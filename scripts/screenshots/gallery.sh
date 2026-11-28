@@ -50,8 +50,8 @@ settings_y() {
   case "$1" in
     general) echo 132 ;; accounts) echo 160 ;; notifications) echo 188 ;; appearance) echo 216 ;;
     list) echo 244 ;; viewing) echo 272 ;; composing) echo 300 ;; ai) echo 328 ;;
-    signatures) echo 356 ;; rules) echo 384 ;; vacation) echo 412 ;; keyboard) echo 440 ;;
-    toybox) echo 468 ;; privacy) echo 496 ;; advanced) echo 524 ;;
+    signatures) echo 356 ;; templates) echo 384 ;; rules) echo 412 ;; vacation) echo 440 ;;
+    keyboard) echo 468 ;; toybox) echo 496 ;; privacy) echo 524 ;; advanced) echo 552 ;;
   esac
 }
 dismiss_toast() { [ -n "${KEEP_TOAST:-}" ] || { ev "click at {2033, 364}"; sleep 0.8; }; }   # the demo's sign-in code alert, top right (KEEP_TOAST=1 leaves it)
@@ -72,6 +72,9 @@ feature_rules() {   # the rule editor, over the list of rules
 scrolldown() { local left=$1; while [ "$left" -gt 0 ]; do "$OUT/bin/scroll" 1500 800 -200; left=$((left - 200)); sleep 0.15; done; sleep 1; }
 scrollup() { local i; for i in 1 2 3 4 5 6; do "$OUT/bin/scroll" "$1" 700 300; sleep 0.15; done; sleep 0.8; }
 
+# The Toybox page down to its screensaver scenes, with Koi pond where `click 807 400`
+# lands. Not to its end: the page has grown below the colors (Reduce motion).
+toybox_scroll() { scrolldown 1600; sleep 1.5; "$OUT/bin/scroll" 1500 800 250; sleep 1; }   # the wait: a step made while the page still coasts is lost
 feature_vacation() { settings vacation; shoot vacation; leave_settings; }
 feature_signatures() { settings signatures; shoot signatures; leave_settings; }
 feature_ai() { settings ai; shoot ai; leave_settings; }
@@ -125,15 +128,15 @@ feature_sky() { set_toy 1096; open_someday; shoot inbox-zero-sky; }
 # The writing assistant: a reply idea turned into a draft by Apple Intelligence.
 # It leaves a draft reply in the conversation, so take each such picture on a fresh demo.
 feature_write_with_ai() {
-  main_view; sclick 600 300 2.2; sclick 1006 766 3.5; sclick 835 673 1; sleep 16
+  main_view; sclick 600 300 2.2; sclick 1006 766 3.5; sclick 835 458 1; sleep 16
   scrolldown 900   # to the bottom of the message, in both themes
   shoot write-with-ai
 }
 
-feature_screensaver_settings() { settings toybox; click 950 626 1; scrolldown 1200; click 807 400 1; click $scheme 1; shoot screensaver-settings; leave_settings; }   # Koi pond, and the theme's colours
+feature_screensaver_settings() { settings toybox; click 950 626 1; toybox_scroll; click 807 400 1; click $scheme 1; shoot screensaver-settings; leave_settings; }   # Koi pond, and the theme's colours
 # A screensaver scene over the empty view (Koi pond, Ocean colours), started from the palette.
 feature_screensaver() {
-  settings toybox; scrolldown 1200; click 807 400 1; click $scheme 1; leave_settings
+  settings toybox; toybox_scroll; click 807 400 1; click $scheme 1; leave_settings
   open_someday; key k command 1.4; ev 'keystroke "screensaver"'; sleep 1; ev "key code 36"; sleep 5
   shoot screensaver
   focus; esc
@@ -173,7 +176,7 @@ feature_send_again() {
 }
 # The ASCII art style: jellyfish over the empty view. Puts Pixel art back after.
 ascii_jellyfish() {
-  settings toybox; pclick 968 352 1; scrolldown 1200; pclick 606 490 1; click $scheme 1; leave_settings
+  settings toybox; pclick 968 352 1; toybox_scroll; pclick 606 490 1; click $scheme 1; leave_settings
   open_someday; key k command 1.4; ev 'keystroke "screensaver"'; sleep 1; ev "key code 36"
 }
 pixel_art_again() { settings toybox; pclick 679 352 1; leave_settings; }
@@ -234,7 +237,7 @@ swipe_and_undo() {
 }
 feature_loop_swipe() { main_view; record swipe-archive 24 swipe_and_undo; }
 feature_loop_koi() {
-  settings toybox; scrolldown 1200; click 807 400 1; click $scheme 1; leave_settings
+  settings toybox; toybox_scroll; click 807 400 1; click $scheme 1; leave_settings
   open_someday; key k command 1.4; ev 'keystroke "screensaver"'; sleep 1; ev "key code 36"; sleep 2
   record koi-pond 10 sleep 9
   focus; esc
@@ -252,7 +255,7 @@ replace_button() {
   python3 "$here/find_button.py" "$OUT/replace.png" 1800 300
 }
 write_with_ai_steps() {
-  sclick 1006 766 3.5; sclick 835 673 1
+  sclick 1006 766 3.5; sclick 835 458 1
   local where="" tries=0
   while [ -z "$where" ] && [ "$tries" -lt 45 ]; do
     where="$(replace_button)"
@@ -264,6 +267,46 @@ write_with_ai_steps() {
   sleep 1
   scrolldown 900                             # down to the text it put in the message
   sleep 2.6
+}
+
+# ---- loops added for 0.4.0 (the release trailer) -------------------------------
+# A new message from the change-control template: Fill in, two changes typed,
+# Insert, and the filled-in message. Discarded after.
+templates_steps() {
+  key k command 1.4; ev 'keystroke "change control"'; sleep 1; ev "key code 36"; sleep 2.2
+  pclick 790 432 0.8
+  ev 'keystroke "Upgrade the build servers"'; ev "key code 36"; sleep 0.4
+  ev 'keystroke "Move the staging database"'; sleep 1.2
+  sclick 1053 612 2.8   # Insert
+}
+feature_loop_templates() {
+  main_view; record templates 20 templates_steps
+  pclick 1378 778 1.2; pclick 831 453 1.2   # the message's trash, then Discard
+}
+# Reading Lisbon with the keyboard: into the conversation (on its newest email,
+# at the bottom), up its emails, one opened and closed, and back down.
+# (Key codes: 124 right, 123 left, 125 down, 126 up.)
+reader_steps() {
+  local k
+  for k in 124 126 126 126 124 123 125 125; do ev "key code $k"; sleep 0.75; done
+  sleep 0.8
+}
+# A real click (pclick) on Lisbon: after a System Events click, → doesn't move into the conversation.
+feature_loop_reader_keyboard() { main_view; pclick 512 260 2.2; record reader-keyboard 16 reader_steps; esc; }
+# A reply to Fernhill growing line by line, staying at the bottom as it grows.
+# Discarded after with its trash button.
+reply_steps() {
+  ev 'keystroke "r"'; sleep 1.6
+  local line
+  for line in "Thanks, Lena, direction B looks great." "The leaf works as a stamp, so let's try it on the bags." \
+    "Can we see it in the darker green too?" "I can review the next round on Thursday."; do
+    ev "keystroke \"$line\""; ev "key code 36"; sleep 0.9
+  done
+  sleep 1.2
+}
+feature_loop_reply() {
+  main_view; sclick 600 444 2.2; record reply-stays 22 reply_steps
+  pclick 1386 785 1.2; pclick 831 453 1.2   # the reply's trash, then Discard if it asks
 }
 
 features=("$@")

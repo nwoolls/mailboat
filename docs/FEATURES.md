@@ -91,7 +91,7 @@ Apple Intelligence runs on your Mac and is the default. You can use your own Cha
 
 *Animated:* [GIF](images/loops/write-with-ai.gif) · [MP4](images/loops/write-with-ai.mp4)
 
-Say how to reply, or tap a reply idea, and the assistant drafts it from the conversation. Refine it, then Insert or Replace. It reads the conversation you're answering, and nothing is sent until you press Send.
+Say how to reply, or tap a reply idea, and the assistant drafts it from the conversation, a word at a time. Refine it, then Insert or Replace. It reads the conversation you're answering, and nothing is sent until you press Send.
 
 ### Summaries
 
@@ -263,7 +263,15 @@ Instant local search across all accounts, with Gmail's own operators (from:, has
   <img src="images/features/templates-light.png" alt="Fill in for a change-control template, with a date and time, a choice and a list of changes, over a new message" width="800">
 </picture>
 
+*Animated:* [GIF](images/loops/templates.gif) · [MP4](images/loops/templates.mp4)
+
 A template holds an email's text, and can also set its From address, the people it goes to and its subject. Its fields are filled in each time it's used: text, a list (each line becomes a paragraph, or a bullet when the field sits in a list), a date or a date and time in the format chosen where it appears, a choice, or a first name or today's date filled in for you. Start a new message from one in the command palette (⌘K), or put one into what you're writing from the Templates button (⇧⌘T), where it goes in at the cursor. A field left empty stays highlighted, and Send asks about it first. Make and edit templates in Settings → Templates, or save what you're writing as one. They're kept on your computer, for all your accounts.
+
+### Replies that stay in view
+
+*Animated:* [GIF](images/loops/reply-stays.gif) · [MP4](images/loops/reply-stays.mp4)
+
+A reply you're writing stays at the bottom of the conversation as it grows, until you scroll up or click or press a key on an email above it. Scroll back down to the end and it stays there again.
 
 ### Send again
 
@@ -309,6 +317,10 @@ A × on a suggested address, or Shift+Delete, takes it out of the To, Cc and Bcc
 </picture>
 
 Each thing that leaves the computer (Google, image hosts, updates, the AI you chose), and the AI apps you allow, which read through Mailboat on this computer: what is sent and when, and a button to the setting that decides it. Below that, what stays on the computer.
+
+### Encrypted cache
+
+The mail database, and the attachments and images Mailboat downloads, are encrypted on your computer, with a key kept in your system's keychain. An attachment you open in another app gets an unencrypted copy, which is deleted when Mailboat quits or starts again (on Windows, a copy another app still has open is deleted at a later start). Attachments you save to Downloads aren't encrypted.
 
 ### Notifications
 
@@ -366,6 +378,12 @@ Two fingers to the left on a conversation archives it from the Inbox (anywhere e
 </picture>
 
 Gmail's own keys (j and k, e, #, g then i, c, r) plus the extras, in a sheet one question mark away.
+
+### Read with the keyboard
+
+*Animated:* [GIF](images/loops/reader-keyboard.gif) · [MP4](images/loops/reader-keyboard.mp4)
+
+Press → or Enter on an open conversation, then ↑ and ↓ move between its emails and the reply you're writing, and → and ← open and close an email. Esc or ← goes back to the list.
 
 ### Keyboard settings
 

@@ -8423,6 +8423,21 @@ item below is built, the owner has tried it, and the owner has published
       `reader-keyboard.spec.ts`, "an arrow after the outline scrolled
       away".
 
+### Pictures and trailer
+
+- [ ] Retake the feature gallery, its loops and the website's copies for
+      0.4.0, and make a trailer for the release *(owner, 2026-11-28; on
+      the held website branch, #272, ticked when it merges)*. Every
+      picture is retaken in both themes, since Settings gained a
+      Templates page and the reply, Write with AI and the shortcuts sheet
+      changed. New loops: templates, reading with the keyboard and a reply
+      that stays in view, in docs/FEATURES.md with sections for the last
+      two and the encrypted cache. The trailer (`TrailerRelease`,
+      video/TRAILERS.md) shows the release's new features and ends with
+      the icon folded from a sheet of paper; the music now comes up over
+      80 ms and goes out on a curve. Where the trailer goes on the website
+      is the owner's call.
+
 ## Later / unscheduled
 
 - [ ] What's new in an available update *(owner idea, 2026-11-08; maybe for
