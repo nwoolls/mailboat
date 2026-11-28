@@ -5644,6 +5644,23 @@ the way, and one bug in the app caused flaky failures; all three are in
         fix it passed 40 of 40 slowed and 40 of 40 at full speed, both on
         8 workers. Not yet run under load (`gitleaks`, which needs the
         owner's OK).
+- [x] `screensaver-night.spec.ts`: "on a light page › starfield paints a
+      night sky and lightens the words" (line 66).
+      - 2026-11-28, CI on #272 (branch `website-0.4.0`, docs, pictures
+        and video code only),
+        https://github.com/nwoolls/mailboat/actions/runs/46192665351,
+        WebKit: the sky's corner read 157.7 where the limit is 110
+        (`toBeLessThan`); 331 others passed. Not run again. The starfield
+        paints its whole sky every frame, so it wasn't early: sampled every
+        frame for 150 frames in 40 runs, the corner read about 32, with 3
+        single frames over 110 (up to 153), each a near star's glow
+        passing over the 11 by 11 patch. The test read one frame, so now
+        and then it read one of those. (Fixed once before, 2026-11-08, for
+        a single pixel; a near star's glow is bigger than the patch.)
+      - Fixed 2026-11-28 (branch `reader-layout-moved-flaky`), in the test:
+        it reads again until a frame without a star in the corner. With
+        the sky painted light instead, it still fails (183 and 184). With
+        the fix, 120 of 120 for the file on 8 workers.
 
 ## Bug backlog
 
