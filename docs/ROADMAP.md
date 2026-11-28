@@ -5537,6 +5537,26 @@ the way, and one bug in the app caused flaky failures; all three are in
       and only then the fold. Passed 50 of 50 after. Left open, so a
       failure now names its step; if it comes back, its trace is the next
       thing to read.
+      - 2026-11-28, local `bun run check` on branch `templates-subject`
+        (which changes nothing in the sidebar): after a click on the
+        Hidden fold, its label was still inside the closed fold (`inert`)
+        when the 15 s wait ran out (`expect.poll(...).toBe(false)`, line
+        33); the 312 other browser tests passed. Run again on its own, it
+        passed 5 of 5; the trace was lost to that run (test-results is
+        cleared on each run: keep it before running again). Not reproduced
+        since: 75 of 75 for the file on 8 workers, 10 of 10 slowed. The
+        fold's `inert` follows its open state directly (`Fold`,
+        `sidebarParts.tsx`), so the click on Hidden didn't toggle it, or
+        something toggled it back; which isn't known yet.
+      - 2026-11-28, still not reproduced: 60 of 60 slowed on 8 workers,
+        and the whole file 50 of 50 on 8 workers. Read for a cause: the
+        Hidden row has a single click handler, the fold's state is kept
+        in `panels` (`localStore`, read and written synchronously, so no
+        stale write undoes it), and the only row above it that appears
+        late is a sync error line the harness never shows. The test
+        already waits for the Labels fold to stop moving before the click
+        and checks each step on its own, so a next failure says whether
+        the click took. Open until it fails again with its trace kept.
 
 - [x] `templates.spec.ts`: "Settings: a new template with a field, changed
       again from the keyboard" (line 269, new on branch `templates`).
@@ -5633,28 +5653,6 @@ the way, and one bug in the app caused flaky failures; all three are in
         under half, as in the failure) and needs no busy machine. With the
         fix it passed 40 of 40 (WebKit and Chromium, 8 workers) and the
         whole file 60 of 60 slowed.
-- [ ] `labels.spec.ts`: "hidden labels sit in a closed Hidden fold, with
-      their menu" (line 23).
-      - 2026-11-28, local `bun run check` on branch `templates-subject`
-        (which changes nothing in the sidebar): after a click on the
-        Hidden fold, its label was still inside the closed fold (`inert`)
-        when the 15 s wait ran out (`expect.poll(...).toBe(false)`, line
-        33); the 312 other browser tests passed. Run again on its own, it
-        passed 5 of 5; the trace was lost to that run (test-results is
-        cleared on each run: keep it before running again). Not reproduced
-        since: 75 of 75 for the file on 8 workers, 10 of 10 slowed. The
-        fold's `inert` follows its open state directly (`Fold`,
-        `sidebarParts.tsx`), so the click on Hidden didn't toggle it, or
-        something toggled it back; which isn't known yet.
-      - 2026-11-28, still not reproduced: 60 of 60 slowed on 8 workers,
-        and the whole file 50 of 50 on 8 workers. Read for a cause: the
-        Hidden row has a single click handler, the fold's state is kept
-        in `panels` (`localStore`, read and written synchronously, so no
-        stale write undoes it), and the only row above it that appears
-        late is a sync error line the harness never shows. The test
-        already waits for the Labels fold to stop moving before the click
-        and checks each step on its own, so a next failure says whether
-        the click took. Open until it fails again with its trace kept.
 - [x] `reader-keyboard.spec.ts`: "an arrow after the layout moved the
       reader goes on from where it is" (line 434).
       - 2026-11-28, CI on #265 (branch `website-templates`, which changes
@@ -5716,6 +5714,27 @@ the way, and one bug in the app caused flaky failures; all three are in
         it reads again until a frame without a star in the corner. With
         the sky painted light instead, it still fails (183 and 184). With
         the fix, 120 of 120 for the file on 8 workers.
+
+- [ ] `reader-keyboard.spec.ts`: "a stall while ↑ is held doesn't send the
+      outline back down" (line 280) and "an arrow straight after n scrolls
+      from where n put the reader" (line 677).
+      - 2026-11-28, CI on #275 (branch `reader-layout-moved-flaky`, a
+        test-only fix to another test in the same file),
+        https://github.com/nwoolls/mailboat/actions/runs/46192655323,
+        WebKit: the first `toEqual` on the outlined emails, the second
+        `toBeCloseTo` (expected 188, received 0: the reader hadn't moved
+        when read, after a set 900 ms). Both failed in the same run; 330
+        others passed. Not run again (#275 merged on its other checks).
+      - Not fixed: the owner timeboxed flaky-test work for the 0.4.0 beta.
+        What was tried, kept on a local branch only: a harness stand-in
+        for the reader's smooth scroll (`tests/browser/smoothScroll.ts`,
+        moving it over a set number of frames instead of WebKit's clock)
+        plus frame-counted waits. It fixed the second test on the slowed
+        page, but "Enter after ↓ from a focused header" then failed 2 of
+        150 at full speed and the first test 1 of 150 slowed, so the
+        races are also in the app's arrow-key logic around a scroll in
+        flight. Next: study "Enter after ↓" with the stand-in, or have the
+        app drive the scroll itself so tests can step it.
 
 ## Bug backlog
 
