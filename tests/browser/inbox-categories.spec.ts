@@ -8,8 +8,9 @@ import { expect, type Page, test } from "@playwright/test";
 const open = (page: Page, categories = "1") =>
   page.goto(`/tests/browser/harness.html?mode=shell&synced=1&categories=${categories}`);
 const tabs = (page: Page) => page.getByRole("tablist", { name: "Inbox categories" });
-const tab = (page: Page, name: string) =>
-  tabs(page).getByRole("tab", { name: new RegExp(`^${name}`) });
+// By its name alone: Playwright matches it within the tab's ("Updates" in
+// "Updates 1"), and no category's name is inside another's.
+const tab = (page: Page, name: string) => tabs(page).getByRole("tab", { name });
 const rows = (page: Page) => page.getByRole("option");
 
 /** Records whether `text` ever shows on the page, so a flash counts too. */
