@@ -5536,6 +5536,25 @@ the way, and one bug in the app caused flaky failures; all three are in
         Without the fix the test fails every time (5 of 5); with it it
         passed 10 of 10, 5 of 5 slowed, 40 of 40 on 8 workers, and the
         whole file 30 of 30 on 8 workers.
+      - 2026-11-28, again: the field wasn't selected after End, ← and ←
+        (`toHaveText("Week")`, element not found). Seen once in a local
+        run on branch `inbox-categories` (reported by the session working
+        there; no trace kept), then in the full `bun run check` on branch
+        `templates-keys-flaky`, whose trace was kept; 305 others passed.
+        A different cause from the first: the saved template had no "."
+        after the field. After Add, the message gets focus back a frame
+        later (TipTap's focus waits a frame, and the field's dialog is
+        still open until then), and when the dialog closes, focus goes
+        back to Add field. The test typed "." straight away, so on a busy
+        machine it went to Add field and was lost, and End, ← and ←
+        started with the field last on the line. A person can't type
+        within that frame, so the app is left as it is.
+      - Fixed 2026-11-28 (branch `templates-keys-flaky`), in the test: it
+        waits for the message to have focus before typing ".". With the
+        frame after Add held back 300 ms, typing straight away fails every
+        time (5 of 5), with the same error and text, and the wait passes 5
+        of 5. With the fix the test passed 20 of 20, 5 of 5 slowed, 40 of
+        40 on 8 workers, and the whole file 30 of 30 on 8 workers.
 - [x] `reader-keyboard.spec.ts`: "End straight after n scrolls the reader"
       (line 678; the same loop runs PageDown and Space).
       - 2026-11-28, CI on #265 (branch `website-templates`, which changes

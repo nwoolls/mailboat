@@ -336,6 +336,11 @@ test("Settings: a new template with a field, changed again from the keyboard", a
   await field.getByLabel("Written here as").selectOption("short");
   await field.getByRole("button", { name: "Add" }).click();
   await expect(body.locator(".template-field")).toHaveText("Week");
+  // The message gets focus back a frame after the field goes in (TipTap
+  // waits a frame, and the field's dialog is still open until then); a key
+  // pressed before then goes to Add field and is lost (docs/ROADMAP.md →
+  // Flaky tests).
+  await expect(body).toBeFocused();
   await page.keyboard.type(".");
   await editor.getByRole("button", { name: "Save" }).click();
   await expect(editor).toHaveCount(0);
