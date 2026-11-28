@@ -217,6 +217,19 @@ Pick one scene or a random one, and a color scheme: mono with your accent color,
 
 Every account in one list, each with its own color. Threads never merge across accounts, and every action uses the account the mail belongs to.
 
+### Inbox categories
+
+**Gmail's Primary, Promotions and the rest, as tabs beside the Inbox.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/categories-dark.png">
+  <img src="images/features/categories-light.png" alt="The unified inbox with tabs beside its title for Primary, Promotions and Social, Primary open" width="800">
+</picture>
+
+*Animated:* [GIF](images/loops/inbox-categories.gif) · [MP4](images/loops/inbox-categories.mp4)
+
+Gmail sorts mail into Primary, Promotions, Social, Updates and Forums. Turn the categories on for an account in Settings → Viewing, pick which ones show, and the Inbox shows Primary on its own, with the rest as tabs beside its title. Mail in a category you don't pick stays in Primary. The Inbox count shows Primary only, and so do the Dock badge and notifications while they're set to Inbox. Off until you turn it on, since Gmail doesn't tell other apps which of its tabs you use.
+
 ### Sign-in codes
 
 **Sign-in codes you can copy in one click.**
