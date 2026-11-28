@@ -15,7 +15,7 @@ use rusqlite::{Connection, OptionalExtension};
 use crate::db::{store, Db};
 use crate::error::Result;
 use crate::gmail::{parse, GmailClient};
-use crate::model::{AccountId, MailView};
+use crate::model::{AccountId, Category, MailView};
 
 /// Threads fetched per call. Each costs 10 quota units, so 25 take about
 /// four seconds at the paced rate; rows appear chunk by chunk meanwhile.
@@ -59,14 +59,39 @@ pub fn gmail_filter(
             .map(|gmail_id| (Some(gmail_id), None)),
         // Without a label, Gmail lists All Mail (no Spam or Trash).
         MailView::AllMail => Some((None, None)),
-        // The whole Inbox: which category a conversation lands in is the
-        // app's own sorting (Settings → Viewing), not Gmail's search.
-        MailView::InboxCategory { .. } => Some((Some("INBOX".into()), None)),
+        MailView::InboxCategory { category } => {
+            let split = crate::settings::load(conn)?.category_split();
+            category_filter(split.shown(account), *category)
+        }
         MailView::Archive => Some((None, Some("-in:inbox".into()))),
         // Gmail's own search, with the text as typed (its operators, like
         // `from:` or `has:attachment`, work too).
         MailView::Search { text, .. } => Some((None, Some(text.clone()))),
     })
+}
+
+/// The Inbox mail one account can add to an Inbox category, given the
+/// categories it shows apart from Primary (`None` when its categories are
+/// off): Gmail's own search narrows the walk, and the app's query sorts
+/// what arrives. An account that doesn't show the category has nothing to
+/// add (`None`), so it isn't asked.
+fn category_filter(
+    shown: Option<&[Category]>,
+    category: Category,
+) -> Option<(Option<String>, Option<String>)> {
+    let inbox = Some("INBOX".to_string());
+    let shown = shown.unwrap_or(&[]);
+    if category == Category::Primary {
+        let q = shown
+            .iter()
+            .map(|c| format!("-category:{}", c.key()))
+            .collect::<Vec<_>>()
+            .join(" ");
+        return Some((inbox, (!q.is_empty()).then_some(q)));
+    }
+    shown
+        .contains(&category)
+        .then(|| (inbox, Some(format!("category:{}", category.key()))))
 }
 
 /// Fetches up to `want` threads of `view` that the cache doesn't have yet,
@@ -189,4 +214,38 @@ fn record_hit(
         rusqlite::params![account, key, gmail_thread_id],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod category_tests {
+    use super::*;
+
+    fn filter(shown: Option<&[Category]>, category: Category) -> Option<(String, Option<String>)> {
+        category_filter(shown, category).map(|(label, q)| (label.unwrap_or_default(), q))
+    }
+
+    #[test]
+    fn older_mail_for_a_category_asks_only_what_can_land_there() {
+        let shown = [Category::Promotions, Category::Social];
+        assert_eq!(
+            filter(Some(&shown), Category::Promotions),
+            Some(("INBOX".into(), Some("category:promotions".into())))
+        );
+        assert_eq!(
+            filter(Some(&shown), Category::Primary),
+            Some((
+                "INBOX".into(),
+                Some("-category:promotions -category:social".into())
+            ))
+        );
+        // Not shown by this account (or its categories are off): it adds
+        // nothing to the tab, and isn't asked.
+        assert_eq!(filter(Some(&shown), Category::Forums), None);
+        assert_eq!(filter(None, Category::Forums), None);
+        // Off: its whole Inbox is Primary.
+        assert_eq!(
+            filter(None, Category::Primary),
+            Some(("INBOX".into(), None))
+        );
+    }
 }

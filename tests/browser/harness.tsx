@@ -70,7 +70,9 @@
  *   &categories=1                 (shell) Inbox categories on, every one
  *                                 shown, the demo's Inbox sorted into them;
  *                                 `=primary-empty` or `=inbox-empty` with
- *                                 nothing in Primary, or anywhere
+ *                                 nothing in Primary, or anywhere;
+ *                                 `&countsDelay=ms`: the category counts
+ *                                 answer late
  *   &bcc=unknown                  (shell) Send again couldn't read Bcc
  *                                 (Send again needs `&conversation=all`,
  *                                 whose emails include yours)
@@ -328,8 +330,13 @@ const answer = (cmd: string, args: unknown): unknown => {
       record("account_remove");
       shellAccountRemoved = true;
       return { revoked: true };
-    case "category_counts":
-      return categoriesMode ? categoryCounts() : [];
+    case "category_counts": {
+      if (!categoriesMode) return [];
+      // `&countsDelay=ms`: the counts answer late, as on a slow start.
+      const delay = Number(new URLSearchParams(location.search).get("countsDelay") ?? 0);
+      if (delay) return new Promise((done) => setTimeout(() => done(categoryCounts()), delay));
+      return categoryCounts();
+    }
     case "threads_list":
       // `&categories=…`: a category of the Inbox lists its own mail.
       if (categoriesMode && (args as { query: ListArgs }).query.view.kind === "inboxCategory")
@@ -814,7 +821,10 @@ if (skyHour !== null) {
 const categoriesMode = new URLSearchParams(location.search).get("categories");
 type ListArgs = { view: { kind: string; label?: string; category?: string } };
 function categorized() {
-  if (categoriesMode === "inbox-empty") return [];
+  // `window.__inboxEmptied = true`: everything was archived elsewhere
+  // (then `window.__invalidateAll()`), for Inbox zero arriving mid-test.
+  const emptied = (window as unknown as { __inboxEmptied?: boolean }).__inboxEmptied;
+  if (categoriesMode === "inbox-empty" || emptied) return [];
   return inboxByCategory()
     .filter(({ category }) => categoriesMode !== "primary-empty" || category !== "primary")
     .map((c) => ({

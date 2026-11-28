@@ -68,6 +68,8 @@ test("the open pill slides from the tab it was on, never in from the left", asyn
   const start = xs[0]!;
   const end = xs.at(-1)!;
   expect(end).toBeGreaterThan(start);
+  // It slides: some frame shows it on the way, not only at either end.
+  expect(xs.some((x) => x > start + 2 && x < end - 2)).toBe(true);
   // Every frame between where it was and where it went: no jump back to
   // the first tab and no restart.
   for (const x of xs) {
@@ -77,17 +79,121 @@ test("the open pill slides from the tab it was on, never in from the left", asyn
   for (let i = 1; i < xs.length; i++) expect(xs[i]!).toBeGreaterThanOrEqual(xs[i - 1]! - 0.5);
 });
 
-test("the list refreshing under an open tab doesn't move the pill", async ({ page }) => {
+test("the pill follows its tab when the list and counts refresh", async ({ page }) => {
   await open(page);
   await tab(page, "Updates").click();
-  await page.waitForTimeout(400);
-  const before = await page.locator(".category-pill").boundingBox();
-  // Archiving refreshes the list and the counts.
-  await rows(page).first().click();
+  await expect(tab(page, "Updates")).toHaveText("Updates1");
+  await expect(rows(page)).toHaveCount(3);
+  // Archiving the unread newsletter refreshes the list and takes the
+  // tab's count away, so the tab narrows.
+  await rows(page).filter({ hasText: "Fewer tabs, better afternoons" }).click();
   await page.keyboard.press("e");
+  await expect(rows(page)).toHaveCount(2);
+  await expect(tab(page, "Updates")).toHaveText("Updates");
   await expect(tab(page, "Updates")).toHaveAttribute("aria-selected", "true");
-  const after = await page.locator(".category-pill").boundingBox();
-  expect(Math.abs(after!.x - before!.x)).toBeLessThan(1);
+  await expect
+    .poll(async () => {
+      const pill = (await page.locator(".category-pill").boundingBox())!;
+      const updates = (await tab(page, "Updates").boundingBox())!;
+      return Math.max(Math.abs(pill.x - updates.x), Math.abs(pill.width - updates.width));
+    })
+    .toBeLessThan(1);
+});
+
+test("switching categories drops the picks of the last one", async ({ page }) => {
+  await open(page);
+  await tab(page, "Promotions").click();
+  await rows(page).first().click();
+  await page.keyboard.press("x");
+  await expect(page.getByText("1 selected")).toBeVisible();
+  await tab(page, "Social").click();
+  await expect(page.getByText(/selected$/)).toHaveCount(0);
+  await tab(page, "Promotions").click();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(page.getByText(/selected$/)).toHaveCount(0);
+  await expect(page.locator('[role="option"][aria-selected="true"]')).toHaveCount(0);
+});
+
+test("clicking the Inbox from another tab opens Primary, as a new list", async ({ page }) => {
+  await open(page);
+  await tab(page, "Promotions").click();
+  await rows(page).first().click();
+  await expect(page.locator(".reader-scroll")).toBeVisible();
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: /^Inbox/ })
+    .click();
+  await expect(tab(page, "Primary")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator('[role="option"][aria-selected="true"]')).toHaveCount(0);
+});
+
+test("the list is Primary from the start, before the tabs show", async ({ page }) => {
+  // The counts answer late: the list mustn't show the whole Inbox meanwhile.
+  await page.goto("/tests/browser/harness.html?mode=shell&synced=1&categories=1&countsDelay=1500");
+  await expect(rows(page).filter({ hasText: "Lisbon in May?" })).toHaveCount(1);
+  await expect(tabs(page)).toHaveCount(0);
+  await expect(rows(page).filter({ hasText: "Winter planners" })).toHaveCount(0);
+  // No Inbox count until Primary's is known.
+  await expect(page.getByRole("navigation").getByRole("button", { name: /^Inbox/ })).toHaveText(
+    "Inbox",
+  );
+  await expect(tabs(page)).toBeVisible();
+  await expect(page.getByRole("navigation").getByRole("button", { name: /^Inbox/ })).toHaveText(
+    "Inbox3",
+  );
+});
+
+test("the tabs are one Tab stop, with the arrows inside", async ({ page }) => {
+  await open(page);
+  await expect(tab(page, "Primary")).toHaveAttribute("tabindex", "0");
+  await expect(tab(page, "Social")).toHaveAttribute("tabindex", "-1");
+  await expect(tab(page, "Primary")).toHaveAttribute("aria-controls", "conversation-list");
+  await tab(page, "Primary").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(tab(page, "Promotions")).toHaveAttribute("aria-selected", "true");
+  await expect(tab(page, "Promotions")).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(tab(page, "Forums")).toBeFocused();
+  // Ctrl+Tab from inside the strip moves the focus with it.
+  await page.keyboard.press("Control+Tab");
+  await expect(tab(page, "Primary")).toBeFocused();
+  // The arrows stayed with the tabs: nothing in the list was selected.
+  await expect(page.locator('[role="option"][aria-selected="true"]')).toHaveCount(0);
+});
+
+test("a narrow list keeps the open tab in view", async ({ page }) => {
+  await open(page);
+  await expect(tabs(page)).toBeVisible();
+  // As narrow as the strip gets beside an open conversation, where it
+  // scrolls (switching tabs closes the conversation, so it's set here).
+  await tabs(page).evaluate((el) => (el.style.maxWidth = "200px"));
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("Control+Shift+Tab");
+  await expect(tab(page, "Forums")).toHaveAttribute("aria-selected", "true");
+  await expect
+    .poll(async () => {
+      const strip = (await tabs(page).boundingBox())!;
+      const forums = (await tab(page, "Forums").boundingBox())!;
+      return forums.x >= strip.x - 1 && forums.x + forums.width <= strip.x + strip.width + 1;
+    })
+    .toBe(true);
+});
+
+test("when the last mail leaves the Inbox, the tabs go", async ({ page }) => {
+  await open(page);
+  await tab(page, "Promotions").click();
+  await expect(rows(page)).toHaveCount(2);
+  await page.evaluate(async () => {
+    const w = window as unknown as {
+      __inboxEmptied: boolean;
+      __invalidateAll: () => Promise<void>;
+    };
+    w.__inboxEmptied = true;
+    await w.__invalidateAll();
+  });
+  await expect(tabs(page)).toHaveCount(0);
+  await expect(page.getByText("All caught up")).toBeVisible();
+  await expect(page.locator("[data-card-title]")).toHaveText("Inbox");
 });
 
 test("Ctrl+Tab goes to the next category and Ctrl+Shift+Tab back", async ({ page }) => {

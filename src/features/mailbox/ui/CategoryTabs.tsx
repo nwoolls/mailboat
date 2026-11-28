@@ -1,9 +1,19 @@
 import { useLayoutEffect, useRef } from "react";
 import type { Category } from "../../../platform/tauri/bindings";
 import { countText } from "../../accounts/model/sidebar";
-import { CATEGORY_TITLES } from "../model/categories";
+import { CATEGORY_TITLES, stepCategory } from "../model/categories";
+import { CONVERSATION_LIST_ID } from "./ThreadList";
 
 type Placed = { at: Category; x: number; width: number };
+
+/** Scrolls the strip, and only the strip, so `tab` shows whole. */
+function keepInView(strip: HTMLElement, tab: HTMLElement) {
+  const left = tab.offsetLeft - 3;
+  const right = tab.offsetLeft + tab.offsetWidth + 3;
+  if (left < strip.scrollLeft) strip.scrollLeft = left;
+  else if (right > strip.scrollLeft + strip.clientWidth)
+    strip.scrollLeft = right - strip.clientWidth;
+}
 
 /**
  * Puts the pill under the `open` tab. It slides only from another tab
@@ -65,8 +75,18 @@ export function CategoryTabs({
   // different tab slides; the same tab in a new place jumps, and the same
   // place does nothing, so a render mid-slide doesn't cut it short.
   useLayoutEffect(() => {
-    if (groove.current && pill.current)
-      placed.current = placePill(groove.current, pill.current, placed.current, open, true);
+    const el = groove.current;
+    if (!el || !pill.current) return;
+    if (placed.current?.at !== open) {
+      const tab = el.querySelector<HTMLElement>(`[data-category="${open}"]`);
+      if (tab) {
+        // A narrow list scrolls the strip: the open tab is brought into
+        // view, and the keyboard follows it if it was on another tab.
+        keepInView(el, tab);
+        if (el.contains(document.activeElement) && document.activeElement !== tab) tab.focus();
+      }
+    }
+    placed.current = placePill(el, pill.current, placed.current, open, true);
   });
   // A tab growing or shrinking without a render (the text size) moves the rest.
   useLayoutEffect(() => {
@@ -88,6 +108,24 @@ export function CategoryTabs({
       aria-label="Inbox categories"
       data-category-tabs
       className="category-tabs"
+      // A tab list's own keys: ← and → (and Home, End) move between tabs
+      // while one is focused, instead of the list's and the reader's.
+      onKeyDown={(e) => {
+        const to =
+          e.key === "ArrowRight"
+            ? stepCategory(tabs, open, 1)
+            : e.key === "ArrowLeft"
+              ? stepCategory(tabs, open, -1)
+              : e.key === "Home"
+                ? tabs[0]
+                : e.key === "End"
+                  ? tabs.at(-1)
+                  : undefined;
+        if (!to || e.metaKey || e.ctrlKey || e.altKey) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onOpen(to);
+      }}
     >
       <span ref={pill} aria-hidden className="category-pill" />
       {tabs.map((c) => {
@@ -98,6 +136,10 @@ export function CategoryTabs({
             key={c}
             type="button"
             role="tab"
+            id={`category-tab-${c}`}
+            aria-controls={CONVERSATION_LIST_ID}
+            // One Tab stop for the strip: the open tab.
+            tabIndex={selected ? 0 : -1}
             data-category={c}
             aria-selected={selected}
             className="category-tab"

@@ -21,6 +21,7 @@ import {
   categoryUnread,
   emptyCategoryNote,
   inboxEmpty,
+  anyCategoriesOn,
   inboxTabs,
   stepCategory,
 } from "../features/mailbox/model/categories";
@@ -344,19 +345,24 @@ export function Shell() {
     chosen ?? (onlyAccount ? systemSelection("inbox", onlyAccount.id) : ALL_INBOXES);
   const [search, setSearch] = useState("");
   const { searchSpamTrash, markRead } = viewingPrefs.use();
-  // Inbox categories (Settings → Viewing): tabs beside the Inbox's title
-  // when an account it shows has them on. Not at Inbox zero (every category
-  // empty), which is the Inbox's own "All caught up"; and not until the
-  // counts are known, so they don't show and go at once.
+  // Inbox categories (Settings → Viewing). As soon as the settings say an
+  // account the Inbox shows has them on, the list is a category (Primary
+  // first), so the whole Inbox never shows in its place. The tabs show
+  // once the counts are known, so they don't show and go at once, and not
+  // at Inbox zero (every category empty), which is the Inbox's own "All
+  // caught up".
   const inboxCategorySettings = useAppSettings().data?.inboxCategories;
-  const categoryCounts = useCategoryCounts().data;
+  const accountIds = accountList.map((a) => a.id);
+  const categoryCounts = useCategoryCounts(
+    anyCategoriesOn(inboxCategorySettings ?? [], accountIds),
+  ).data;
   const allTabs = search.trim()
     ? null
     : inboxTabs(
         baseSelection.view,
         baseSelection.accounts,
         inboxCategorySettings ?? [],
-        accountList.map((a) => a.id),
+        accountIds,
       );
   // Kept as the same array while its tabs are the same, for the listeners.
   const tabsKey =
@@ -380,7 +386,7 @@ export function Shell() {
         accounts: baseSelection.accounts,
         view: { kind: "search", text: search.trim(), withSpamTrash: searchSpamTrash },
       }
-    : tabs
+    : allTabs
       ? {
           accounts: baseSelection.accounts,
           view: { kind: "inboxCategory", category: openCategory },
@@ -426,7 +432,13 @@ export function Shell() {
     emptyView.kind === "inboxCategory" && tabs
       ? emptyCategoryNote(categoryCounts ?? [], baseSelection.accounts, tabs, emptyView.category)
       : null;
-  const baseEmpty = emptyStateFor(emptyView, firstSyncing, accountList.length === 0);
+  // Without tabs (Inbox zero, or the counts not in yet), an empty category
+  // is the empty Inbox: "All caught up".
+  const baseEmpty = emptyStateFor(
+    emptyView.kind === "inboxCategory" && !tabs ? { kind: "system", label: "inbox" } : emptyView,
+    firstSyncing,
+    accountList.length === 0,
+  );
   const emptyState =
     categoryNote && baseEmpty.icon === "inbox" && !firstSyncing
       ? { ...baseEmpty, title: categoryNote.title, detail: categoryNote.detail }
@@ -519,13 +531,16 @@ export function Shell() {
   // A string, stable from render to render (the one-account default is a new
   // object each time), so `goTo` and the listeners using it stay put.
   const shownKey = selectionKey(baseSelection);
-  // Opens a category of the Inbox shown. Like a folder, a new list: nothing
-  // stays selected or open from the last one.
+  // Opens a category of the Inbox shown. Like another folder, it's a new
+  // list: nothing stays open, selected or picked from the last one (picks
+  // kept would come back with that tab, and act from this one).
   const showCategory = useCallback(
     (category: Category) => {
       setCategoryPick({ key: shownKey, category });
       setSelectedId(null);
       setCursorId(null);
+      setChecked(NONE);
+      setRangeEnd(null);
     },
     [shownKey],
   );
@@ -533,15 +548,24 @@ export function Shell() {
     (s: Selection) => {
       // The folder already shown: only a search is cleared, as its clear
       // button does; the preview and selection stay. The Inbox goes back
-      // to Primary, as Gmail's does.
+      // to Primary, as Gmail's does, and that's another list: as a tab.
+      if (staysOnFolderClick(shownKey, s)) {
+        if (categoryPick?.key === shownKey && categoryPick.category !== "primary") {
+          setCategoryPick(null);
+          setSelectedId(null);
+          setCursorId(null);
+          setChecked(NONE);
+          setRangeEnd(null);
+        }
+        return setSearch("");
+      }
       setCategoryPick(null);
-      if (staysOnFolderClick(shownKey, s)) return setSearch("");
       setChosen(s);
       setSearch("");
       setSelectedId(null);
       setCursorId(null);
     },
-    [shownKey, setSearch],
+    [shownKey, setSearch, categoryPick],
   );
   const { mutate: mutateThreads } = useThreadAction();
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = threadsQuery;

@@ -105,6 +105,12 @@ impl CategorySplit {
         Self(map)
     }
 
+    /// What one account shows apart from Primary, or `None` when its
+    /// categories are off (or nothing is picked).
+    pub fn shown(&self, account: AccountId) -> Option<&[Category]> {
+        self.0.get(&account).map(Vec::as_slice)
+    }
+
     /// SQL for the category (its `key`, e.g. `'promotions'`) of the email
     /// `message` in account `account`: the `CATEGORY_*` label it carries if
     /// the account shows that category, else Primary. Account IDs and

@@ -47,6 +47,14 @@ export function inboxTabs(
   return CATEGORY_ORDER.filter((c) => c === "primary" || shown.has(c));
 }
 
+/**
+ * Whether any account there is has categories on with something picked:
+ * only then are the category counts asked for and used.
+ */
+export function anyCategoriesOn(settings: InboxCategories[], accountIds: AccountId[]): boolean {
+  return settings.some((s) => s.on && s.shown.length > 0 && accountIds.includes(s.accountId));
+}
+
 function sum(
   counts: CategoryCount[],
   accounts: AccountFilter,

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CategoryCount, InboxCategories, MailView } from "../../../platform/tauri/bindings";
 import {
   accountCategories,
+  anyCategoriesOn,
   categoryUnread,
   emptyCategoryNote,
   inboxEmpty,
@@ -134,6 +135,15 @@ describe("stepCategory", () => {
   });
   it("starts from Primary when the open tab is gone", () => {
     expect(stepCategory([...tabs], "forums", 1)).toBe("promotions");
+  });
+});
+
+describe("anyCategoriesOn", () => {
+  it("is on only for an account there is, switched on, with something picked", () => {
+    expect(anyCategoriesOn(settings, [1, 2])).toBe(true);
+    expect(anyCategoriesOn(settings, [2])).toBe(false);
+    expect(anyCategoriesOn([{ accountId: 1, on: true, shown: [] }], [1])).toBe(false);
+    expect(anyCategoriesOn([], [1])).toBe(false);
   });
 });
 

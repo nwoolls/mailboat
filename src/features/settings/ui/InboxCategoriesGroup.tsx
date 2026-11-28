@@ -4,6 +4,7 @@ import {
   accountCategories,
   CATEGORY_ORDER,
   CATEGORY_TITLES,
+  DEFAULT_SHOWN,
   withAccountCategories,
 } from "../../mailbox/model/categories";
 import { Group, Row, Toggle } from "./controls";
@@ -43,8 +44,8 @@ export function InboxCategoriesGroup({
             description={
               mine.on ? (
                 <>
-                  Mail in a category you don’t pick stays in Primary. The Inbox count, the Dock
-                  badge and notifications count Primary only.
+                  Mail in a category you don’t pick stays in Primary. The Inbox count shows Primary
+                  only, and so do the Dock badge and notifications while they’re set to Inbox.
                   <span
                     role="group"
                     aria-label={`Categories shown for ${account.email}`}
@@ -52,11 +53,16 @@ export function InboxCategoriesGroup({
                   >
                     {PICKABLE.map((c) => {
                       const picked = mine.shown.includes(c);
+                      // The last one stays: with none, the switch would be
+                      // on and do nothing. Turning it off is the switch's.
+                      const last = picked && mine.shown.length === 1;
                       return (
                         <button
                           key={c}
                           type="button"
                           aria-pressed={picked}
+                          disabled={last}
+                          title={last ? "At least one category shows while this is on" : undefined}
                           className={`rounded-md px-2 py-0.5 text-[12px] ring-1 ring-stroke transition-colors duration-[120ms] ${
                             picked
                               ? "bg-selection-strong text-content"
@@ -84,7 +90,9 @@ export function InboxCategoriesGroup({
               label={`Inbox categories for ${account.email}`}
               on={mine.on}
               disabled={!settings}
-              onChange={(on) => save(on, mine.shown)}
+              onChange={(on) =>
+                save(on, on && mine.shown.length === 0 ? DEFAULT_SHOWN : mine.shown)
+              }
             />
           </Row>
         );

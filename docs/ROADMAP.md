@@ -5514,6 +5514,15 @@ the way, and one bug in the app caused flaky failures; all three are in
         reviews, the file and `reply-esc.spec.ts` passed 460 of 460 (20
         runs each), the file 100 of 100 on a slowed page (5 runs) and 160
         of 160 on 8 workers.
+- [ ] `labels.spec.ts`: "hidden labels sit in a closed Hidden fold, with
+      their menu" *(seen 2026-11-28, local `bun run check` on the branch
+      `inbox-categories`, with `BROWSER_TESTS_PORT=1447`)*. The log:
+      `expect.poll(() => folded("Archive box")).toBe(false)` timed out
+      after 15 s (still `true`): the Hidden fold stayed closed after its
+      click. The trace was overwritten before it was read. The same branch
+      passed the whole suite three times before, the change under test
+      touches the sidebar's Inbox count and not its folds, and the test
+      has categories off. Run again: the file passed 50 of 50 (10 runs).
 
 ## Bug backlog
 
@@ -8133,8 +8142,9 @@ item below is built, the owner has tried it, and the owner has published
       shown stays in Primary; the unified Inbox has one tab per category
       across accounts, and an account with categories off counts as all
       Primary; Inbox zero is the whole Inbox empty (then the tabs go);
-      with categories on, the Inbox count, the Dock badge and
-      notifications count Primary only; Ctrl+Tab and Ctrl+Shift+Tab, and
+      with categories on, the Inbox count shows Primary only, and so do
+      the Dock badge and notifications while they're set to Inbox;
+      Ctrl+Tab and Ctrl+Shift+Tab, and
       the palette, switch categories. Steps:
       - [x] The setting, per account (`AppSettings::inbox_categories`), not
             about privacy: nothing leaves the computer for it
@@ -8142,8 +8152,16 @@ item below is built, the owner has tried it, and the owner has published
             Inbox by each conversation's newest Inbox email, never a copy;
             `category_counts`; a test with two accounts, one with
             categories on and one off
-      - [x] The Dock badge and notifications count Primary only for an
-            account with categories on
+      - [x] The Dock badge and notifications, while set to Inbox, count
+            Primary only for an account with categories on
+      - [x] Older mail for a category asks Gmail only for mail that can
+            land in it, and skips accounts that can't add any (review)
+      - [x] Accessible tabs: linked to the list, one Tab stop, ← / →
+            inside, the open tab kept in view and focused (review)
+      - [x] Tabs that aren't open read over a toy's scene *(owner,
+            2026-11-28, in the demo: they were hard to read over the
+            Sky)*: medium weight at 75%, and the groove over some of the
+            theme's base, so its text has a ground of its own
       - [x] Demo mail in every category (Social, Promotions, Forums added;
             the dental reminder in Updates)
       - [x] The tabs beside the title, the sidebar's Inbox count, the empty

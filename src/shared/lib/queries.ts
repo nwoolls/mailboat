@@ -129,11 +129,13 @@ export function useUnreadCounts() {
  * categories). Under the unread counts' key, so whatever refreshes those
  * refreshes these too.
  */
-export function useCategoryCounts() {
+export function useCategoryCounts(enabled: boolean) {
   return useQuery({
     queryKey: keys.categoryCounts,
     queryFn: () => unwrap(commands.categoryCounts({ kind: "all" })),
-    enabled: IS_TAURI,
+    // Only asked while an account has categories on: otherwise the
+    // unread counts already have the Inbox's.
+    enabled: IS_TAURI && enabled,
   });
 }
 

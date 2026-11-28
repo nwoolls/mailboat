@@ -73,6 +73,9 @@ type Props = {
   onSwipe: (id: ThreadId, action: ThreadAction) => void;
 };
 
+/** The list's ID, which the Inbox's category tabs control. */
+export const CONVERSATION_LIST_ID = "conversation-list";
+
 /** No labels: one array for every render, not a new one each time. */
 const NO_LABELS: Label[] = [];
 
@@ -175,6 +178,7 @@ export function ThreadList({
         setListEl(el);
       }}
       role="listbox"
+      id={CONVERSATION_LIST_ID}
       // Focusable from code only (not a Tab stop): going back from a
       // conversation that filled the window returns focus here.
       tabIndex={-1}
