@@ -8191,7 +8191,8 @@ item below is built, the owner has tried it, and the owner has published
             `cache-encryption-policy`. The website (the policy's bullet on
             stored files, with its exceptions, and a line in the privacy
             panel) is in a pull request of its own, branch
-            `website-encryption-policy`, merged only once 0.4.0 is released,
+            `website-encryption-policy` (2026-11-28: moved into #272, which
+            holds all of 0.4.0's website changes), merged only once 0.4.0 is released,
             because the site deploys on merge and its download buttons give
             the latest release (owner, 2026-11-27). The answer for the lab
             was given to the owner to send after the release, and stays
@@ -8278,9 +8279,10 @@ item below is built, the owner has tried it, and the owner has published
       - [ ] The website's feature card, FEATURES.md and pictures *(owner,
             2026-11-28: a draft pull request of its own, branch
             `inbox-categories-website`, held until 0.4.0 like the other
-            website changes)*: the card, the FEATURES.md entry, the
+            website changes; moved into #272 the same day, which holds all
+            of 0.4.0's website changes)*: the card, the FEATURES.md entry, the
             gallery's `categories` picture and `inbox-categories` loop
-            (`scripts/screenshots/gallery.sh`). Ticked when it merges
+            (`scripts/screenshots/gallery.sh`). Ticked when #272 merges
       - [ ] The owner tries it
 
 ### Templates
@@ -8338,7 +8340,9 @@ item below is built, the owner has tried it, and the owner has published
               `templates`. 2026-11-28: the policy's line, a Templates card
               and a section of `docs/FEATURES.md` are in draft pull
               request #265, held until 0.4.0 is released, as the site
-              deploys on merge (owner). Ticked when it merges.)*
+              deploys on merge (owner); moved into #272 the same day, with
+              the rest of 0.4.0's website changes. Ticked when #272
+              merges.)*
         - [x] Browser tests: inserting at the cursor, and the picker's
               keyboard use. *(Done 2026-11-27, branch `templates`, with the
               rest of the steps above: `tests/browser/templates.spec.ts`.

@@ -152,12 +152,14 @@ function Padlock({ frame }: { frame: number }) {
   );
 }
 
-/** The keys the keyboard shot's loop presses (bar 7), on the beats they fall on. */
+/**
+ * The keys the keyboard shot's loop presses (bar 7), on the beats they fall
+ * on. Its third ↑ (beat 4.5) is left off: it would come in as the row fades.
+ */
 const KEYS = [
   { at: at(7, 1.5), key: "→" },
   { at: at(7, 2.5), key: "↑" },
   { at: at(7, 3.5), key: "↑" },
-  { at: at(7, 4.5), key: "↑" },
 ];
 
 const SPEC: TrailerSpec = {

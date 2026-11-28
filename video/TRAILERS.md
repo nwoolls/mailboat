@@ -268,7 +268,7 @@ the six features in `src/trailers/Release.tsx`.
 | 4 | Fill in with two changes typed, then Insert on beat 3 | loop `templates.mp4` from 7.2 s at 1.6x | Templates / Emails you write often, ready to fill in |
 | 5 | A draft writing itself in | loop `write-with-ai.mp4` from 5.6 s at 1.2x | Write with AI / Drafts that appear word by word |
 | 6 | A padlock over the dimmed Inbox, shut on beat 2 (`Padlock`) | `inbox-dark.png` | Encrypted cache / The mail on your computer, encrypted |
-| 7 | → then ↑ ↑ ↑ in Lisbon, a key on each beat, with keycaps | loop `reader-keyboard.mp4` from 0.52 s at 1.44x | Read with the keyboard / ↑ and ↓ through a conversation |
+| 7 | → then ↑ ↑ ↑ in Lisbon, a key on each beat, with keycaps for the first three (the last would come in as they fade) | loop `reader-keyboard.mp4` from 0.52 s at 1.44x | Read with the keyboard / ↑ and ↓ through a conversation |
 | 8 | A reply growing a line a beat, staying at the bottom | loop `reply-stays.mp4` from 2.6 s at 1.6x | Replies / A reply stays in view as it grows |
 
 The keyboard loop presses a key every 0.93 s from 0.98 s; at 1.44x that is

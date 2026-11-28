@@ -110,7 +110,7 @@ A few points above a long conversation, and a one-line summary in place of each 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/ai-apps-dark.png">
-  <img src="images/features/ai-apps-light.png" alt="Settings, AI: the writing provider, per-account switches for AI apps, and one-click connect buttons for Claude Code and Claude Desktop" width="800">
+  <img src="images/features/ai-apps-light.png" alt="Settings, AI: the writing provider, and the AI apps section with the first account's switches for reading mail and creating drafts" width="800">
 </picture>
 
 Let Claude Desktop, Claude Code or another MCP app search and read your mail through Mailboat, while Mailboat is open, and save drafts. One click adds Mailboat to Claude. It is off for every account until you turn it on, Spam and Trash are never shared, and nothing is ever sent for you.
@@ -265,7 +265,7 @@ Instant local search across all accounts, with Gmail's own operators (from:, has
 
 *Animated:* [GIF](images/loops/templates.gif) · [MP4](images/loops/templates.mp4)
 
-A template holds an email's text, and can also set its From address, the people it goes to and its subject. Its fields are filled in each time it's used: text, a list (each line becomes a paragraph, or a bullet when the field sits in a list), a date or a date and time in the format chosen where it appears, a choice, or a first name or today's date filled in for you. Start a new message from one in the command palette (⌘K), or put one into what you're writing from the Templates button (⇧⌘T), where it goes in at the cursor. A field left empty stays highlighted, and Send asks about it first. Make and edit templates in Settings → Templates, or save what you're writing as one. They're kept on your computer, for all your accounts.
+A template holds an email's text, and can also set its From address, the people it goes to and its subject. Its fields are filled in each time it's used: text, a list (each line becomes a paragraph, or a bullet in a list, when the field is alone in its paragraph or bullet; elsewhere the lines are joined by line breaks), a date or a date and time in the format chosen where it appears, a choice, or a first name or today's date filled in for you. Start a new message from one in the command palette (⌘K), or put one into what you're writing from the Templates button (⇧⌘T), where it goes in at the cursor. A field left empty stays highlighted, and Send asks about it first. Make and edit templates in Settings → Templates, or save what you're writing as one. They're kept on your computer, for all your accounts.
 
 ### Replies that stay in view
 
@@ -320,7 +320,7 @@ Each thing that leaves the computer (Google, image hosts, updates, the AI you ch
 
 ### Encrypted cache
 
-The mail database, and the attachments and images Mailboat downloads, are encrypted on your computer, with a key kept in your system's keychain. An attachment you open in another app gets an unencrypted copy, which is deleted when Mailboat quits or starts again (on Windows, a copy another app still has open is deleted at a later start). Attachments you save to Downloads aren't encrypted.
+The mail database, and the attachments and images Mailboat downloads, are encrypted on your computer, with a key kept in your system's keychain. An attachment you open in another app gets an unencrypted copy, which Mailboat tries to delete when it quits and each time it starts; on Windows, a copy another app still has open stays until that app lets go of it and Mailboat next quits or starts. Attachments you save to Downloads aren't encrypted.
 
 ### Notifications
 
@@ -383,7 +383,7 @@ Gmail's own keys (j and k, e, #, g then i, c, r) plus the extras, in a sheet one
 
 *Animated:* [GIF](images/loops/reader-keyboard.gif) · [MP4](images/loops/reader-keyboard.mp4)
 
-Press → or Enter on an open conversation, then ↑ and ↓ move between its emails and the reply you're writing, and → and ← open and close an email. Esc or ← goes back to the list.
+Press → or Enter on an open conversation, then ↑ and ↓ move between its emails and the reply you're writing, and → and ← open and close an email. ← on a closed email or on the reply, or Esc, goes back to the list; in the reply's text, Esc first steps out to the conversation.
 
 ### Keyboard settings
 
