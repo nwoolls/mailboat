@@ -67,7 +67,12 @@ test.describe("on a light page", () => {
       await start(page, scene);
       const sky = await skyLightness(page);
       expect(sky.alpha).toBeGreaterThan(200);
-      expect(sky.light).toBeLessThan(110);
+      // Read again until a frame without a near star in the corner: its
+      // glow covers the whole patch for a frame or two (a frame over 110,
+      // up to 153, in about one run in thirteen of 150 frames; CI on #272,
+      // 2026-11-28, docs/ROADMAP.md → Flaky tests). With no night sky every
+      // frame reads light, so this still fails.
+      await expect.poll(async () => (await skyLightness(page)).light).toBeLessThan(110);
       // And it shows as painted: the canvas otherwise follows the glass's
       // see-through-ness, which washed the sky out to a pale grey.
       await expect.poll(() => canvasOpacity(page)).toBeGreaterThan(0.95);
