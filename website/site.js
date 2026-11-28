@@ -265,7 +265,7 @@ if (zoomables.length && typeof HTMLDialogElement === "function") {
       return drop(leaving);
     }
     const timing = { duration: 240, easing: EASE };
-    incoming.figure.animate(
+    const fadeIn = incoming.figure.animate(
       [
         { opacity: 0, transform: `translateX(${by * 24}px)` },
         { opacity: 1, transform: "none" },
@@ -281,6 +281,10 @@ if (zoomables.length && typeof HTMLDialogElement === "function") {
       [from, { opacity: 0, transform: `translateX(${by * -24}px)` }],
       { ...timing, fill: "forwards" },
     );
+    // On one clock: started apart, the fade in could begin a frame after the
+    // fade out, and where they cross both pictures were under half shown,
+    // the dimmed backdrop showing through (found in a browser test).
+    fadeIn.startTime = out.startTime = document.timeline.currentTime;
     await out.finished.catch(() => {});
     if (extras.has(leaving)) drop(leaving);
   }

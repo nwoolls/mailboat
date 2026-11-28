@@ -121,6 +121,22 @@ async function stepsWithoutPopping(page: Page) {
   await openFirst(page);
   const next = await zoomOf(page, 1);
   const held = await slowly(page, `**/${next}-*`);
+  // The incoming picture's fade starting two frames after the leaving
+  // one's, as on a busy machine when an animation waits longer to start:
+  // at the crossing both were under half shown (docs/ROADMAP.md → Flaky
+  // tests). The page has to start them together.
+  await page.evaluate(() => {
+    const animate = Element.prototype.animate;
+    let first = true;
+    Element.prototype.animate = function (...args) {
+      const animation = animate.apply(this, args);
+      if (first && this.matches("dialog.lightbox figure")) {
+        first = false;
+        animation.startTime = Number(document.timeline.currentTime) + 34;
+      }
+      return animation;
+    };
+  });
   // Every frame from the click on: the most visible picture's opacity, and
   // whether the next one is in place with no animation left.
   await page.evaluate((base) => {

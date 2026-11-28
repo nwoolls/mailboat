@@ -5600,7 +5600,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         pulls the scroll back and both fail. With the fix it passed 60 of
         60 (the three keys, 15 each), 12 of 12 slowed, 120 of 120 on 8
         workers, and the whole file 75 of 75 on 8 workers.
-- [ ] `website-zoom.spec.ts`: "website zoom (WebKit): stepping doesn't pop
+- [x] `website-zoom.spec.ts`: "website zoom (WebKit): stepping doesn't pop
       the next picture in" (line 177).
       - 2026-11-27, local `bun run check` on branch `templates-subject`,
         which changes nothing on the website or in this test: "frames with
@@ -5617,6 +5617,22 @@ the way, and one bug in the app caused flaky failures; all three are in
         from in `website/site.js` isn't known yet: at that point the
         incoming picture should be fully shown. To investigate with forced
         timings, on a branch of its own.
+      - Fixed 2026-11-28 (branch `website-zoom-flaky`), in `website/site.js`.
+        The two pictures fade on the same curve in opposite directions, so
+        where they cross both are at 0.5, which is exactly the test's
+        limit: a recording of every frame showed 0.51 and 0.49 there, and
+        across 40 slowed runs the lowest frame was 0.50. The leaving and
+        incoming fades were started as separate animations, each starting
+        when it was ready; the incoming one starting a frame or two later
+        puts both under 0.5 at the crossing, which is the frame the trace
+        caught (it isn't at the end of the fade, as read above, but where
+        they cross). Stalls swept through the fade didn't cause it (30
+        timings, none failed); a late start did. Both animations now get
+        the same start time. The test now starts the incoming fade two
+        frames late itself, so it fails without the fix (exactly one frame
+        under half, as in the failure) and needs no busy machine. With the
+        fix it passed 40 of 40 (WebKit and Chromium, 8 workers) and the
+        whole file 60 of 60 slowed.
 - [ ] `labels.spec.ts`: "hidden labels sit in a closed Hidden fold, with
       their menu" (line 23).
       - 2026-11-28, local `bun run check` on branch `templates-subject`
@@ -5630,6 +5646,15 @@ the way, and one bug in the app caused flaky failures; all three are in
         fold's `inert` follows its open state directly (`Fold`,
         `sidebarParts.tsx`), so the click on Hidden didn't toggle it, or
         something toggled it back; which isn't known yet.
+      - 2026-11-28, still not reproduced: 60 of 60 slowed on 8 workers,
+        and the whole file 50 of 50 on 8 workers. Read for a cause: the
+        Hidden row has a single click handler, the fold's state is kept
+        in `panels` (`localStore`, read and written synchronously, so no
+        stale write undoes it), and the only row above it that appears
+        late is a sync error line the harness never shows. The test
+        already waits for the Labels fold to stop moving before the click
+        and checks each step on its own, so a next failure says whether
+        the click took. Open until it fails again with its trace kept.
 - [x] `reader-keyboard.spec.ts`: "an arrow after the layout moved the
       reader goes on from where it is" (line 434).
       - 2026-11-28, CI on #265 (branch `website-templates`, which changes
