@@ -5620,6 +5620,47 @@ the way, and one bug in the app caused flaky failures; all three are in
         wait the test fails every time (5 of 5); with the new wait it
         passed 20 of 20 alone, 5 of 5 slowed, 20 of 20 on 8 workers, and
         the whole file 75 of 75 on 8 workers.
+      - 2026-11-28 again, after that fix, CI on #274 (branch
+        `changeset-release/0.4.0-beta.1`, a version bump only),
+        https://github.com/nwoolls/mailboat/actions/runs/46184068724, and
+        on #272 (branch `website-0.4.0`, docs and pictures),
+        https://github.com/nwoolls/mailboat/actions/runs/46185111671,
+        WebKit, the same error (expected more than 3000, received 3000);
+        331 others passed in each. Not run again. The trace shows the
+        test's wait running out its 300 frames: the reader never moved.
+        Locally the slowed page failed 9 of 30. A copy of the test that
+        recorded every scroll showed the app asking for the same smooth
+        scroll (to 3188) in passing and failing runs, and nothing else
+        scrolling the reader: in the failing ones WebKit dropped it. That
+        takes ↑'s smooth scroll still pending (it hadn't started) when the
+        reader is moved, ↓ in the same frame, and the stall after it:
+        without any one of the three it passed 16 of 16.
+      - Fixed 2026-11-28 (branch `reader-layout-moved-flaky`), in the
+        test: three frames pass after the reader is moved, before ↓, so
+        WebKit has settled ↑'s scroll. ↑'s aim is still held then (it
+        lasts 600 ms and until the reader stands still): with the app's
+        check that forgets an aim the reader moved away from taken out,
+        the test fails 8 of 8 slowed (↓ goes back up to 1500). With the
+        fix it passed 40 of 40 slowed and 40 of 40 at full speed, both on
+        8 workers. Not yet run under load (`gitleaks`, which needs the
+        owner's OK).
+- [x] `screensaver-night.spec.ts`: "on a light page › starfield paints a
+      night sky and lightens the words" (line 66).
+      - 2026-11-28, CI on #272 (branch `website-0.4.0`, docs, pictures
+        and video code only),
+        https://github.com/nwoolls/mailboat/actions/runs/46192665351,
+        WebKit: the sky's corner read 157.7 where the limit is 110
+        (`toBeLessThan`); 331 others passed. Not run again. The starfield
+        paints its whole sky every frame, so it wasn't early: sampled every
+        frame for 150 frames in 40 runs, the corner read about 32, with 3
+        single frames over 110 (up to 153), each a near star's glow
+        passing over the 11 by 11 patch. The test read one frame, so now
+        and then it read one of those. (Fixed once before, 2026-11-08, for
+        a single pixel; a near star's glow is bigger than the patch.)
+      - Fixed 2026-11-28 (branch `reader-layout-moved-flaky`), in the test:
+        it reads again until a frame without a star in the corner. With
+        the sky painted light instead, it still fails (183 and 184). With
+        the fix, 120 of 120 for the file on 8 workers.
 
 ## Bug backlog
 
