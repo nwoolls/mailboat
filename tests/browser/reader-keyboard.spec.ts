@@ -455,6 +455,13 @@ test("an arrow after the layout moved the reader goes on from where it is", asyn
     reader.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
     await frame();
     reader.scrollTo({ top: 3000, behavior: "instant" });
+    // A few frames for WebKit to settle ↑'s smooth scroll, which hadn't
+    // started yet when the reader was moved; ↑'s aim is still held (it
+    // lasts HEADING_MS and until the reader stands still). Pressed in the
+    // same frame, ↓'s smooth scroll was sometimes dropped by WebKit when
+    // the page then stalled, and the reader stayed where the layout put it
+    // (CI, 2026-11-28: docs/ROADMAP.md → Flaky tests).
+    for (let n = 0; n < 3; n++) await frame();
     const moved = reader.scrollTop;
     reader.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     // The page stalls a moment, as a busy runner's did, before ↓'s smooth
