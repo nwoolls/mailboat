@@ -375,7 +375,9 @@ async fn delete_everything(
 #[tauri::command]
 #[specta::specta]
 pub fn threads_list(state: State<'_, AppState>, query: ListQuery) -> CmdResult<ThreadPage> {
-    Ok(query::list_threads(&state.db.conn(), &query)?)
+    let conn = state.db.conn();
+    let split = mail_core::settings::load(&conn)?.category_split();
+    Ok(query::list_threads_split(&conn, &query, &split)?)
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -516,6 +518,19 @@ pub fn unread_counts(
     accounts: AccountFilter,
 ) -> CmdResult<Vec<LabelUnread>> {
     Ok(query::unread_counts(&state.db.conn(), &accounts)?)
+}
+
+/// Inbox conversations per account and category, for the Inbox's tabs and
+/// the sidebar's Inbox counts (Settings → Viewing → Inbox categories).
+#[tauri::command]
+#[specta::specta]
+pub fn category_counts(
+    state: State<'_, AppState>,
+    accounts: AccountFilter,
+) -> CmdResult<Vec<mail_core::model::CategoryCount>> {
+    let conn = state.db.conn();
+    let split = mail_core::settings::load(&conn)?.category_split();
+    Ok(query::category_counts(&conn, &accounts, &split)?)
 }
 
 #[derive(Debug, Clone, Serialize, Type)]

@@ -17,6 +17,20 @@ async function open(page: Page) {
   return nav;
 }
 
+/** Sidebar folds (`Fold`, a grid whose rows transition) still opening or closing. */
+const foldsMoving = (page: Page) =>
+  page.evaluate(
+    () =>
+      document
+        .getAnimations()
+        .filter(
+          (a) =>
+            a.playState === "running" &&
+            (a.effect as KeyframeEffect | null)?.target instanceof Element &&
+            ((a.effect as KeyframeEffect).target as Element).matches("nav .grid"),
+        ).length,
+  );
+
 const order = (page: Page) =>
   page.evaluate(() => (window as unknown as { __order?: string[] }).__order ?? []);
 
@@ -29,7 +43,24 @@ test("hidden labels sit in a closed Hidden fold, with their menu", async ({ page
     nav.getByRole("button", { name, exact: true }).evaluate((el) => el.closest("[inert]") !== null);
   expect(await folded("Archive box")).toBe(true);
   expect(await folded("Receipts")).toBe(false);
-  await nav.getByRole("button", { name: "Hidden", exact: true }).click();
+  // `toBeVisible` passes for rows still clipped by a fold that's opening,
+  // so wait for the Labels fold to finish before clicking inside it
+  // (flaky once, 2026-11-28: the Hidden fold read as closed after its
+  // click; see docs/ROADMAP.md → Flaky tests).
+  await expect(nav.getByRole("button", { name: "Labels", exact: true })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await expect.poll(() => foldsMoving(page)).toBe(0);
+  const hidden = nav.getByRole("button", { name: "Hidden", exact: true });
+  await hidden.click();
+  // Each step on its own, so a failure says which: the click took, the
+  // Labels fold is still open, and the Hidden fold opened.
+  await expect(hidden).toHaveAttribute("aria-expanded", "true");
+  await expect(nav.getByRole("button", { name: "Labels", exact: true })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
   await expect.poll(() => folded("Archive box")).toBe(false);
   // Its menu can show it again.
   await nav.getByRole("button", { name: "Archive box", exact: true }).hover();

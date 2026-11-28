@@ -31,6 +31,12 @@ describe("sidebar unread counts", () => {
 
   it("counts only where unread is actionable: Inbox and labels, not Starred", () => {
     expect(viewUnread(counts, system("inbox"), ALL)).toBe(5);
+    // With Inbox categories counted, the Inbox shows Primary's unread.
+    const categories = [
+      { accountId: 1, category: "primary" as const, total: 4, unread: 2 },
+      { accountId: 1, category: "promotions" as const, total: 3, unread: 3 },
+    ];
+    expect(viewUnread(counts, system("inbox"), ALL, categories)).toBe(2);
     expect(viewUnread(counts, system("starred"), ALL)).toBe(0);
     expect(viewUnread(counts, system("unread"), ALL)).toBe(0);
     expect(viewUnread(counts, system("sent"), ALL)).toBe(0);

@@ -56,7 +56,16 @@ const ICONS: Record<EmptyIcon, (props: IconProps) => React.ReactNode> = {
  * toy is put away. Screensavers have a Toybox switch, and Toybox → Style can
  * draw the glow as ASCII art (`AsciiGlow`).
  */
-export function EmptyState({ state, swapKey }: { state: EmptyStateModel; swapKey: string }) {
+export function EmptyState({
+  state,
+  swapKey,
+  action,
+}: {
+  state: EmptyStateModel;
+  swapKey: string;
+  /** A button under the words (an empty Inbox category: "Show Promotions"). */
+  action?: { label: string; run: () => void };
+}) {
   const Icon = ICONS[state.icon];
   const flags = useFeatureFlags();
   const toy = emptyToy.use();
@@ -138,6 +147,15 @@ export function EmptyState({ state, swapKey }: { state: EmptyStateModel; swapKey
         >
           <p className="text-[15px] font-semibold">{state.title}</p>
           {state.detail && <p className="mt-1 text-content/60">{state.detail}</p>}
+          {action && (
+            <button
+              type="button"
+              className="mt-3 rounded-md bg-selection-subtle px-2.5 py-1 text-xs ring-1 ring-stroke backdrop-blur-md transition-colors duration-[120ms] hover:bg-selection"
+              onClick={action.run}
+            >
+              {action.label}
+            </button>
+          )}
         </div>
       </div>
     </div>

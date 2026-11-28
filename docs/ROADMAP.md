@@ -5514,6 +5514,29 @@ the way, and one bug in the app caused flaky failures; all three are in
         reviews, the file and `reply-esc.spec.ts` passed 460 of 460 (20
         runs each), the file 100 of 100 on a slowed page (5 runs) and 160
         of 160 on 8 workers.
+- [ ] `labels.spec.ts`: "hidden labels sit in a closed Hidden fold, with
+      their menu" *(seen 2026-11-28, local `bun run check` on the branch
+      `inbox-categories`, with `BROWSER_TESTS_PORT=1447`)*. The log:
+      `expect.poll(() => folded("Archive box")).toBe(false)` timed out
+      after 15 s (still `true`): the Hidden fold stayed closed after its
+      click. The trace was overwritten before it was read. The same branch
+      passed the whole suite three times before, the change under test
+      touches the sidebar's Inbox count and not its folds, and the test
+      has categories off. Run again: the file passed 50 of 50 (10 runs).
+      *(worked on the same day, at the owner's word, "I want flaky tests
+      fixed as they are found")*: not reproduced in 20 runs on a slowed
+      page with 8 workers, 40 runs beside a second full suite on another
+      port, a whole suite run, or a sweep that stretched the Labels fold's
+      opening from 0 to 2000 ms (the click always took). What the test did
+      leave open: its labels' `toBeVisible` passes for rows still clipped
+      by a fold that's opening, so it could click Hidden mid-animation, and
+      its check (`closest("[inert]")`) can't tell the Hidden fold from the
+      Labels or the account fold above it. It now waits for the Labels
+      fold to finish (no running transition on `nav .grid`), then checks
+      that the click took (`aria-expanded`), that Labels is still open,
+      and only then the fold. Passed 50 of 50 after. Left open, so a
+      failure now names its step; if it comes back, its trace is the next
+      thing to read.
 
 - [x] `templates.spec.ts`: "Settings: a new template with a field, changed
       again from the keyboard" (line 269, new on branch `templates`).
@@ -8201,6 +8224,61 @@ item below is built, the owner has tried it, and the owner has published
       removing New message across restarts, the Jump Lists setting off,
       update and uninstall)*
 
+- [ ] Inbox category tabs (Promotions, Social, Updates, Forums)
+      *(moved from "Later / unscheduled" into 0.4.0, owner, 2026-11-28,
+      branch `inbox-categories`)*. Gmail sorts mail into categories itself
+      and marks each email with a `CATEGORY_*` label; sync already stored
+      them. Optional, since the owner doesn't use Gmail's tabs. Gmail's API
+      can't say whether its tabs are on, and Gmail sorts mail into
+      categories either way, so each account starts with them off.
+      Agreed with the owner (2026-11-28, "until I try it and say
+      otherwise"): tabs beside the Inbox's title (Inbox, then Primary,
+      Promotions, …), as pills in a sunken groove, the open one lifted out
+      and see-through with the glass; per account, off by default;
+      Primary always, and the account picks the rest; a category not
+      shown stays in Primary; the unified Inbox has one tab per category
+      across accounts, and an account with categories off counts as all
+      Primary; Inbox zero is the whole Inbox empty (then the tabs go);
+      with categories on, the Inbox count shows Primary only, and so do
+      the Dock badge and notifications while they're set to Inbox;
+      Ctrl+Tab and Ctrl+Shift+Tab, and
+      the palette, switch categories. Steps:
+      - [x] The setting, per account (`AppSettings::inbox_categories`), not
+            about privacy: nothing leaves the computer for it
+      - [x] The query layer: `MailView::InboxCategory`, a filter on the
+            Inbox by each conversation's newest Inbox email, never a copy;
+            `category_counts`; a test with two accounts, one with
+            categories on and one off
+      - [x] The Dock badge and notifications, while set to Inbox, count
+            Primary only for an account with categories on
+      - [x] Older mail for a category pages the Inbox's own walk and
+            cursor, sorted locally *(owner, 2026-11-28: review round 2
+            had it ask Gmail per category, `category:promotions`; round 3
+            found that tied paging to the settings and could fetch a
+            thread by an older email of another category, so it went)*
+      - [x] Startup: the Inbox waits for the settings, an empty tab for
+            the counts, and the tab last open is forgotten at Inbox zero
+            (review round 3)
+      - [x] Accessible tabs: a tab panel around the list (there when the
+            tab is empty too), one Tab stop, ← / → inside, the open tab
+            kept in view (resizes too) and focused (review)
+      - [x] Tabs that aren't open read over a toy's scene *(owner,
+            2026-11-28, in the demo: they were hard to read over the
+            Sky)*: medium weight at 75%, and the groove over some of the
+            theme's base, so its text has a ground of its own
+      - [x] Demo mail in every category (Social, Promotions, Forums added;
+            the dental reminder in Updates)
+      - [x] The tabs beside the title, the sidebar's Inbox count, the empty
+            category ("Nothing in Primary", and where the rest is), the tabs
+            gone at Inbox zero and faded under a screensaver
+      - [x] Settings → Viewing → Inbox categories
+      - [x] Ctrl+Tab / Ctrl+Shift+Tab, the palette, the `?` sheet
+      - [x] Browser tests: switching, the pill's slide, the counts, an
+            empty Primary, Inbox zero
+      - [ ] The website's feature card, on the held 0.4.0 website branch
+            (the owner's word first)
+      - [ ] The owner tries it
+
 ### Templates
 
 - [ ] Templates: saved emails to start from or insert while writing
@@ -9127,15 +9205,8 @@ Settings → Privacy, as `AGENTS.md` says.
 
 #### With the permissions the app already has
 
-- [ ] Inbox category tabs (Promotions, Social, Updates, Forums) *(moved
-      from "From Milestone 6", 2026-11-14)*. Gmail sorts mail into
-      categories itself and exposes them as the `CATEGORY_*` labels, which
-      Rules can already set. Tabs or views would show Primary apart from
-      the rest.
-      Permission: existing. Competitors: Mimestream (Gmail's categories);
-      Notion Mail (views filtered by them); Superhuman (its own split
-      inbox). Effort: medium (whether the category labels are synced and
-      cached, the views across accounts, how unread counts work)
+- Inbox category tabs (Promotions, Social, Updates, Forums): *moved to
+  0.4.0 (owner, 2026-11-28)*
 - [ ] One-click unsubscribe. Mailing lists carry a `List-Unsubscribe`
       header, and many also carry `List-Unsubscribe-Post` for one-click
       (RFC 8058). An Unsubscribe button would send that request, or an
