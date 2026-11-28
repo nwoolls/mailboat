@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.4.0-beta.1
+
+### New
+
+- **Templates.** Save emails you write often and start from them, from the Templates button while writing (⇧⌘T) or from ⌘K. A template can set From, the people it's to and the subject, and can have fields that you fill in each time it's used: text, a list of items, a date or a date and time in the format you choose, a choice, or a first name. A field left empty, in the subject or the message, shows as a highlighted field, and Send asks about it. Make and edit them in Settings → Templates, or save what you're writing as one. They're kept on this computer, for all your accounts.
+- **Inbox categories.** Gmail's inbox categories can show as tabs beside the Inbox's title, per account, from Settings → Viewing. With them on, the Inbox count shows Primary only, and so do the Dock badge and notifications while they're set to Inbox.
+- A long subject wraps onto more lines instead of scrolling sideways.
+
+### Windows
+
+- Right-clicking the taskbar icon offers New message and the unified folders (Inbox, Unread, Starred, Drafts, Archive and All Mail).
+- Settings says the theme follows Windows and no longer shows a notification button that only works on a Mac, and the button that shows a saved file says File Explorer instead of Finder.
+
+### Fixes
+
+- Right after n or p in a conversation, the arrow keys, Space, Page Up and Page Down, Home and End now scroll the email instead of being pulled back, and so does the wheel, except over an email's text.
+- Holding ↑ or ↓ in an open conversation no longer sends the outline back to the email on screen when the computer is busy for a moment.
+- In a narrow window, or with a larger system font, a setting's control moves below its description instead of covering it.
+- Removing an account or deleting all data now says it can also sign those accounts out of the app on your other computers, and Windows no longer says "this Mac" in Settings or in its AI messages.
+
+### Security and privacy
+
+- The mail database on your computer is encrypted, with its key kept in your system keychain. A database from an earlier version is encrypted the first time this version starts with no other copy of the app open; quit any older copy before updating, as it can't read the encrypted database. If the keychain doesn't answer, the app waits for it with Try again and Quit; if the key is missing or doesn't match, the app starts a new cache and asks you to sign in again.
+- Downloaded attachments and images are encrypted on your computer too, with a key derived from the mail database's key. The ones downloaded by an earlier version are deleted and downloaded again when needed. Opening an attachment in another app uses a copy that is deleted when the app quits or starts again (on Windows, a copy still open in another app is deleted at a later start).
+- Settings → Privacy says that your mail cache, attachments and downloaded images are encrypted on your computer.
+- An email deleted while it was opening, being replied to or loading its images can no longer have its text, attachments, invitation or Reply-To saved onto another account's email, or its draft linked to one.
+- On Windows, attachments the app saves are marked as downloaded from the internet, as browsers mark their downloads, so Windows and apps such as Office can apply their protections for files from the internet.
+
 ## 0.4.0-beta.0
 
 ### New
