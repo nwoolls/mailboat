@@ -5620,6 +5620,30 @@ the way, and one bug in the app caused flaky failures; all three are in
         wait the test fails every time (5 of 5); with the new wait it
         passed 20 of 20 alone, 5 of 5 slowed, 20 of 20 on 8 workers, and
         the whole file 75 of 75 on 8 workers.
+      - 2026-11-28 again, after that fix, CI on #274 (branch
+        `changeset-release/0.4.0-beta.1`, a version bump only),
+        https://github.com/nwoolls/mailboat/actions/runs/46184068724, and
+        on #272 (branch `website-0.4.0`, docs and pictures),
+        https://github.com/nwoolls/mailboat/actions/runs/46185111671,
+        WebKit, the same error (expected more than 3000, received 3000);
+        331 others passed in each. Not run again. The trace shows the
+        test's wait running out its 300 frames: the reader never moved.
+        Locally the slowed page failed 9 of 30. A copy of the test that
+        recorded every scroll showed the app asking for the same smooth
+        scroll (to 3188) in passing and failing runs, and nothing else
+        scrolling the reader: in the failing ones WebKit dropped it. That
+        takes ↑'s smooth scroll still pending (it hadn't started) when the
+        reader is moved, ↓ in the same frame, and the stall after it:
+        without any one of the three it passed 16 of 16.
+      - Fixed 2026-11-28 (branch `reader-layout-moved-flaky`), in the
+        test: three frames pass after the reader is moved, before ↓, so
+        WebKit has settled ↑'s scroll. ↑'s aim is still held then (it
+        lasts 600 ms and until the reader stands still): with the app's
+        check that forgets an aim the reader moved away from taken out,
+        the test fails 8 of 8 slowed (↓ goes back up to 1500). With the
+        fix it passed 40 of 40 slowed and 40 of 40 at full speed, both on
+        8 workers. Not yet run under load (`gitleaks`, which needs the
+        owner's OK).
 
 ## Bug backlog
 
