@@ -5558,6 +5558,36 @@ the way, and one bug in the app caused flaky failures; all three are in
         pulls the scroll back and both fail. With the fix it passed 60 of
         60 (the three keys, 15 each), 12 of 12 slowed, 120 of 120 on 8
         workers, and the whole file 75 of 75 on 8 workers.
+- [ ] `website-zoom.spec.ts`: "website zoom (WebKit): stepping doesn't pop
+      the next picture in" (line 177).
+      - 2026-11-27, local `bun run check` on branch `templates-subject`,
+        which changes nothing on the website or in this test: "frames with
+        no picture at least half visible", expected 0, received 1 (line
+        174); the 308 other browser tests passed. Run again on its own three
+        times, it passed each time.
+      - 2026-11-28, local `bun run check` on branch `templates-subject`
+        (rebased onto `main`; again nothing on the website): the same
+        error, one frame. Its trace's samples show why it's one frame and
+        not a slow load: the next picture fades in normally (the most
+        visible picture at 0.52 rising to 0.99), then for a single frame
+        at the very end of the 240 ms cross-fade the most visible one is at
+        0.48, and the next frame it's done at 1. Where that frame comes
+        from in `website/site.js` isn't known yet: at that point the
+        incoming picture should be fully shown. To investigate with forced
+        timings, on a branch of its own.
+- [ ] `labels.spec.ts`: "hidden labels sit in a closed Hidden fold, with
+      their menu" (line 23).
+      - 2026-11-28, local `bun run check` on branch `templates-subject`
+        (which changes nothing in the sidebar): after a click on the
+        Hidden fold, its label was still inside the closed fold (`inert`)
+        when the 15 s wait ran out (`expect.poll(...).toBe(false)`, line
+        33); the 312 other browser tests passed. Run again on its own, it
+        passed 5 of 5; the trace was lost to that run (test-results is
+        cleared on each run: keep it before running again). Not reproduced
+        since: 75 of 75 for the file on 8 workers, 10 of 10 slowed. The
+        fold's `inert` follows its open state directly (`Fold`,
+        `sidebarParts.tsx`), so the click on Hidden didn't toggle it, or
+        something toggled it back; which isn't known yet.
 
 ## Bug backlog
 
