@@ -1,7 +1,19 @@
 import { useRef, useState } from "react";
 import { panels, toggleFold } from "../../layout/ui/panels";
-import type { Account, AccountId, AccountSyncState } from "../../../platform/tauri/bindings";
-import { useLabels, useUnreadCounts } from "../../../shared/lib/queries";
+import type {
+  Account,
+  AccountFilter,
+  AccountId,
+  AccountSyncState,
+  MailView,
+} from "../../../platform/tauri/bindings";
+import {
+  useAppSettings,
+  useCategoryCounts,
+  useLabels,
+  useUnreadCounts,
+} from "../../../shared/lib/queries";
+import { anyCategoriesOn } from "../../mailbox/model/categories";
 import { AddIcon, ClearIcon, SettingsIcon } from "../../../shared/ui/icons";
 import { type Selection, systemSelection } from "../../mailbox/model/views";
 import { viewUnread } from "../model/sidebar";
@@ -38,6 +50,20 @@ export function Sidebar({
 }: Props) {
   const labels = useLabels({ kind: "all" }).data ?? [];
   const counts = useUnreadCounts().data ?? [];
+  // With Inbox categories on, the Inbox count is Primary's: until the
+  // settings and those counts are in, no Inbox count rather than the whole
+  // Inbox's.
+  const settings = useAppSettings().data;
+  const categoriesOn = anyCategoriesOn(
+    settings?.inboxCategories ?? [],
+    accounts.map((a) => a.id),
+  );
+  const categoryCounts = useCategoryCounts(categoriesOn).data;
+  const inboxPending = !settings || (categoriesOn && !categoryCounts);
+  const countFor = (view: MailView, filter: AccountFilter) =>
+    inboxPending && view.kind === "system" && view.label === "inbox"
+      ? 0
+      : viewUnread(counts, view, filter, categoriesOn ? categoryCounts : undefined);
   // Which folds are open (or, for ones that start open, closed),
   // remembered between launches.
   const open = new Set(panels.use().folds);
@@ -66,7 +92,7 @@ export function Sidebar({
         <SidebarSections
           accounts={accounts}
           labels={labels}
-          countFor={(view, filter) => viewUnread(counts, view, filter)}
+          countFor={countFor}
           syncStates={syncStates}
           selection={selection}
           onSelect={onSelect}

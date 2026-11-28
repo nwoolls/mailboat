@@ -922,6 +922,34 @@ pub fn new_unread_messages(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Of these emails, the ones in Primary as `split` sorts them (every one,
+/// for an account with Inbox categories off), in the order given: what
+/// notifies about new Inbox mail while categories are on.
+pub fn in_primary(
+    conn: &Connection,
+    ids: &[MessageId],
+    split: &crate::db::query::CategorySplit,
+) -> Result<Vec<MessageId>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sql = format!(
+        "SELECT m.id FROM messages m WHERE m.id IN ({}) AND ({}) = 'primary'",
+        placeholders(ids.len()),
+        split.message_sql(),
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(ids.iter()), |r| {
+        r.get::<_, MessageId>(0)
+    })?;
+    let primary: HashSet<MessageId> = rows.collect::<rusqlite::Result<_>>()?;
+    Ok(ids
+        .iter()
+        .copied()
+        .filter(|id| primary.contains(id))
+        .collect())
+}
+
 /// Forgets everything cached from an account's mail (conversations,
 /// bodies, attachments' records, drafts, search hits, AI summaries) and
 /// its sync progress, so its next sync starts from scratch, as when it was

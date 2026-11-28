@@ -141,10 +141,15 @@ impl SyncEvents for TauriSyncEvents {
         let wanted: Vec<mail_core::model::MessageId> =
             if settings.new_mail_notifications && !settings.quiet_hours.covers_now() {
                 match settings.notify_for {
-                    NotifyFor::Inbox => inbox,
-                    NotifyFor::AllNew => all,
+                    // With Inbox categories on, only Primary, as Gmail's
+                    // phone app does (Settings → Viewing).
+                    NotifyFor::Inbox => {
+                        let conn = self.db.conn();
+                        mail_core::db::store::in_primary(&conn, inbox, &settings.category_split())
+                            .unwrap_or_else(|_| inbox.to_vec())
+                    }
+                    NotifyFor::AllNew => all.to_vec(),
                 }
-                .to_vec()
             } else {
                 Vec::new()
             };

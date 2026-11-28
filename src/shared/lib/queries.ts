@@ -14,6 +14,7 @@ import type {
   AccountSyncState,
   Answer,
   AppSettings,
+  MailView,
   MessageId,
   RuleActions,
   AccountVacation,
@@ -37,6 +38,7 @@ export const keys = {
   syncStates: ["syncStates"] as const,
   labels: (filter: AccountFilter) => ["labels", filter] as const,
   unreadCounts: ["unreadCounts"] as const,
+  categoryCounts: ["unreadCounts", "categories"] as const,
   // The view rides along so optimistic updates know which lists a
   // conversation leaves (see `useThreadAction`).
   threads: (s: Selection) => ["threads", selectionKey(s), s.view] as const,
@@ -125,13 +127,29 @@ export function useUnreadCounts() {
   });
 }
 
-export function useThreads(selection: Selection) {
+/**
+ * Inbox conversations per account and category (Settings → Viewing → Inbox
+ * categories). Under the unread counts' key, so whatever refreshes those
+ * refreshes these too.
+ */
+export function useCategoryCounts(enabled: boolean) {
+  return useQuery({
+    queryKey: keys.categoryCounts,
+    queryFn: () => unwrap(commands.categoryCounts({ kind: "all" })),
+    // Only asked while an account has categories on: otherwise the
+    // unread counts already have the Inbox's.
+    enabled: IS_TAURI && enabled,
+  });
+}
+
+/** `ready`: false holds the list back (the Inbox, until the settings say whether it's split). */
+export function useThreads(selection: Selection, ready = true) {
   return useInfiniteQuery({
     queryKey: keys.threads(selection),
     queryFn: ({ pageParam }) => unwrap(commands.threadsList(toListQuery(selection, pageParam))),
     initialPageParam: null as Parameters<typeof toListQuery>[1],
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    enabled: IS_TAURI,
+    enabled: IS_TAURI && ready,
     // Keep showing the previous view's list until the next one arrives (a
     // local query, so a few milliseconds). Without this the list blanked
     // in between, and an empty state was removed and re-added on every
@@ -368,6 +386,17 @@ export function useSaveAppSettings() {
       // A smaller limit trims the cache at once.
       if (context?.previous?.imageCacheMb !== next.imageCacheMb)
         void qc.invalidateQueries({ queryKey: keys.imageCache });
+      // Inbox categories sort the Inbox's lists and counts in Rust.
+      if (
+        JSON.stringify(context?.previous?.inboxCategories) !== JSON.stringify(next.inboxCategories)
+      ) {
+        void qc.invalidateQueries({ queryKey: keys.categoryCounts });
+        void qc.invalidateQueries({
+          queryKey: ["threads"],
+          predicate: ({ queryKey }) =>
+            (queryKey[2] as MailView | undefined)?.kind === "inboxCategory",
+        });
+      }
     },
   });
 }

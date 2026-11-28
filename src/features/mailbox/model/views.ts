@@ -72,6 +72,8 @@ export function viewTitle(view: MailView): string {
       return "Label";
     case "search":
       return `Search: ${view.text}`;
+    case "inboxCategory":
+      return "Inbox";
   }
 }
 
@@ -124,7 +126,9 @@ export function selectionKey(s: Selection): string {
         ? `label:${v.labelId}`
         : v.kind === "search"
           ? `search:${v.text}`
-          : v.kind;
+          : v.kind === "inboxCategory"
+            ? `inbox:${v.category}`
+            : v.kind;
   return `${accounts}|${view}`;
 }
 
