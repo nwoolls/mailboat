@@ -8275,8 +8275,12 @@ item below is built, the owner has tried it, and the owner has published
       - [x] Ctrl+Tab / Ctrl+Shift+Tab, the palette, the `?` sheet
       - [x] Browser tests: switching, the pill's slide, the counts, an
             empty Primary, Inbox zero
-      - [ ] The website's feature card, on the held 0.4.0 website branch
-            (the owner's word first)
+      - [ ] The website's feature card, FEATURES.md and pictures *(owner,
+            2026-11-28: a draft pull request of its own, branch
+            `inbox-categories-website`, held until 0.4.0 like the other
+            website changes)*: the card, the FEATURES.md entry, the
+            gallery's `categories` picture and `inbox-categories` loop
+            (`scripts/screenshots/gallery.sh`). Ticked when it merges
       - [ ] The owner tries it
 
 ### Templates

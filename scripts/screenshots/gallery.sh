@@ -103,6 +103,14 @@ feature_hero() {
 feature_conversation() { main_view; sclick 600 300 2.2; shoot conversation; }   # Lisbon: the AI summary above the messages
 feature_invitation() { main_view; sclick 600 516 2.2; shoot invitation; }         # a meeting invitation, answered in the email
 feature_codes() { main_view; sclick 600 156 2.2; shoot codes; }                   # the sign-in code, on the row and in the reader
+
+# Inbox categories: Settings -> Viewing's switch for the first account (off on a
+# fresh demo; turning it on picks Promotions and Social), then back off, so the
+# other pictures have no tabs. Tabs in window coordinates: Primary 330, Promotions 412, Social 489 (y 62).
+categories_switch() { settings viewing; pclick 1092 730 1.2; leave_settings; }
+feature_categories() { categories_switch; main_view; shoot categories; categories_switch; }
+step_categories() { pclick 412 62 2.2; pclick 489 62 2.2; pclick 330 62 2.2; }
+feature_loop_categories() { categories_switch; main_view; record inbox-categories 12 step_categories; categories_switch; }
 feature_palette() { main_view; sclick 600 300 2; key k command 1.6; shoot palette; esc; }
 feature_shortcuts() { main_view; key "?" "" 1.6; shoot shortcuts; esc; }
 feature_search() { main_view; sclick 800 60 1; ev 'keystroke "from:priya"'; sleep 2.5; shoot search; esc; esc; }
@@ -262,7 +270,7 @@ features=("$@")
 # The order matters a little: the toys and the screensaver last, since they change settings.
 # `hero` and `codes` are not in it: they need the sign-in popup (KEEP_TOAST=1),
 # which every other feature dismisses. Take them on their own (README).
-[ ${#features[@]} -gt 0 ] || features=( inbox conversation invitation palette shortcuts search
+[ ${#features[@]} -gt 0 ] || features=( inbox categories conversation invitation palette shortcuts search
   rules vacation signatures ai ai_apps appearance keyboard list privacy notifications outside labels templates send_again
   toybox screensaver_settings bubbles sky screensaver screensaver_ascii
   write_with_ai )   # last: its discard click does not always work, and a draft would stay open
