@@ -22,6 +22,13 @@ const GO_TO: Record<string, MailView> = {
   e: { kind: "archive" },
 };
 
+/**
+ * The Inbox's categories, next and previous: Ctrl on both systems, as
+ * tabs go in a browser (Windows keeps Alt+Tab, so it isn't an accelerator
+ * `accelLabel` would turn into Alt there).
+ */
+export const CATEGORY_KEYS = IS_MAC ? "⌃Tab / ⌃⇧Tab" : "Ctrl+Tab / Ctrl+Shift+Tab";
+
 /** How long after `g` the second key still counts. */
 export const GO_TO_MS = 1500;
 
@@ -50,6 +57,7 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
       ["g then d", "Go to Drafts"],
       ["g then a", "Go to All Mail"],
       ["g then e", "Go to Archive"],
+      [CATEGORY_KEYS, "Next / previous Inbox category, with categories on"],
     ],
   },
   {

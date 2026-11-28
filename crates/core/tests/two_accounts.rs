@@ -656,10 +656,182 @@ fn dock_badge_counts_unread_in_every_account() {
         )
         .unwrap();
     }
-    let inbox = query::unread_threads(&db.conn(), true).unwrap();
-    let anywhere = query::unread_threads(&db.conn(), false).unwrap();
+    let none = query::CategorySplit::default();
+    let inbox = query::unread_threads(&db.conn(), true, &none).unwrap();
+    let anywhere = query::unread_threads(&db.conn(), false, &none).unwrap();
     assert_eq!(inbox, 2, "one per account, not merged by Gmail ID");
     assert_eq!(anywhere, 3);
+}
+
+/// Inbox categories (Settings → Viewing) are per account: with A's on and
+/// B's off, and the same Gmail IDs in both, each conversation lands where
+/// its own account's choice puts it, in one unified view per category.
+#[test]
+fn inbox_categories_with_one_account_on_and_one_off() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "sub-a", "me@gmail.com");
+    let b = add_account(&db, "sub-b", "me@work.example.com");
+    // A shows Promotions and Social apart; Updates stays in Primary. B's
+    // categories are off, so its whole Inbox is Primary.
+    let split = query::CategorySplit::new([(a.id, vec![Category::Promotions, Category::Social])]);
+    for (account, t, m, date, labels) in [
+        (
+            a.id,
+            "t1",
+            "m1",
+            1_000,
+            vec!["INBOX", "UNREAD", "CATEGORY_PERSONAL"],
+        ),
+        (
+            a.id,
+            "t2",
+            "m2",
+            2_000,
+            vec!["INBOX", "UNREAD", "CATEGORY_PROMOTIONS"],
+        ),
+        (a.id, "t3", "m3", 3_000, vec!["INBOX", "CATEGORY_UPDATES"]),
+        // Archived: in no category of the Inbox.
+        (
+            a.id,
+            "t4",
+            "m4",
+            4_000,
+            vec!["CATEGORY_PROMOTIONS", "UNREAD"],
+        ),
+        (
+            b.id,
+            "t1",
+            "m1",
+            5_000,
+            vec!["INBOX", "UNREAD", "CATEGORY_PROMOTIONS"],
+        ),
+        (b.id, "t2", "m2", 6_000, vec!["INBOX", "CATEGORY_SOCIAL"]),
+    ] {
+        store::upsert_thread(
+            &mut db.conn(),
+            account,
+            &thread(t, m, "x@y.example", t, date, &labels),
+        )
+        .unwrap();
+    }
+    // A conversation takes its newest Inbox email's category: a promotion
+    // answered by a person is Primary.
+    let mut t5 = thread(
+        "t5",
+        "m5a",
+        "x@y.example",
+        "t5",
+        7_000,
+        &["INBOX", "CATEGORY_PROMOTIONS"],
+    );
+    t5.messages.push(IncomingMessage {
+        gmail_message_id: "m5b".into(),
+        label_ids: vec!["INBOX".into(), "CATEGORY_PERSONAL".into()],
+        internal_date: 8_000,
+        subject: "t5".into(),
+        ..Default::default()
+    });
+    store::upsert_thread(&mut db.conn(), a.id, &t5).unwrap();
+
+    let list_in = |accounts: AccountFilter, category: Category| -> Vec<(AccountId, String)> {
+        query::list_threads_split(
+            &db.conn(),
+            &ListQuery {
+                accounts,
+                view: MailView::InboxCategory { category },
+                cursor: None,
+                limit: 50,
+            },
+            &split,
+        )
+        .unwrap()
+        .threads
+        .into_iter()
+        .map(|t| (t.account_id, t.subject))
+        .collect()
+    };
+    let s = |account: AccountId, subject: &str| (account, subject.to_string());
+    assert_eq!(
+        list_in(AccountFilter::All, Category::Primary),
+        vec![
+            s(a.id, "t5"),
+            s(b.id, "t2"),
+            s(b.id, "t1"),
+            s(a.id, "t3"),
+            s(a.id, "t1")
+        ],
+        "B's promotion and social mail, and A's Updates, stay in Primary"
+    );
+    assert_eq!(
+        list_in(AccountFilter::All, Category::Promotions),
+        vec![s(a.id, "t2")]
+    );
+    assert!(list_in(AccountFilter::All, Category::Social).is_empty());
+    assert_eq!(
+        list_in(AccountFilter::Only(vec![b.id]), Category::Primary),
+        vec![s(b.id, "t2"), s(b.id, "t1")],
+        "one account's view never shows the other's"
+    );
+    // Without the split (every account off), Primary is the whole Inbox.
+    let whole = query::list_threads(
+        &db.conn(),
+        &ListQuery {
+            accounts: AccountFilter::All,
+            view: MailView::InboxCategory {
+                category: Category::Primary,
+            },
+            cursor: None,
+            limit: 50,
+        },
+    )
+    .unwrap()
+    .threads;
+    assert_eq!(whole.len(), list(&db, AccountFilter::All, INBOX).len());
+
+    let counts = query::category_counts(&db.conn(), &AccountFilter::All, &split).unwrap();
+    let count = |account: AccountId, category: Category| {
+        counts
+            .iter()
+            .find(|c| c.account_id == account && c.category == category)
+            .map(|c| (c.total, c.unread))
+    };
+    assert_eq!(count(a.id, Category::Primary), Some((3, 1)));
+    assert_eq!(count(a.id, Category::Promotions), Some((1, 1)));
+    assert_eq!(
+        count(a.id, Category::Social),
+        None,
+        "empty categories are left out"
+    );
+    assert_eq!(count(b.id, Category::Primary), Some((2, 1)));
+    assert_eq!(counts.len(), 3);
+
+    // The badge's Inbox count is Primary's while categories are on.
+    assert_eq!(query::unread_threads(&db.conn(), true, &split).unwrap(), 2);
+    assert_eq!(
+        query::unread_threads(&db.conn(), true, &query::CategorySplit::default()).unwrap(),
+        3
+    );
+
+    // Notifications: of A's new promotion and person, and B's promotion,
+    // only A's promotion is left out.
+    let message = |account: AccountId, gmail: &str| -> MessageId {
+        db.conn()
+            .query_row(
+                "SELECT id FROM messages WHERE account_id = ?1 AND gmail_message_id = ?2",
+                rusqlite::params![account, gmail],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    let new = [
+        message(a.id, "m2"),
+        message(a.id, "m1"),
+        message(b.id, "m1"),
+    ];
+    assert_eq!(
+        store::in_primary(&db.conn(), &new, &split).unwrap(),
+        vec![new[1], new[2]]
+    );
 }
 
 #[test]

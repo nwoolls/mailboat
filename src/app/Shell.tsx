@@ -9,7 +9,22 @@ import {
   useState,
 } from "react";
 import { commands, events } from "../platform/tauri/bindings";
-import type { AccountId, MailView, ThreadId, ThreadSummary } from "../platform/tauri/bindings";
+import type {
+  AccountId,
+  Category,
+  MailView,
+  ThreadId,
+  ThreadSummary,
+} from "../platform/tauri/bindings";
+import {
+  CATEGORY_TITLES,
+  categoryUnread,
+  emptyCategoryNote,
+  inboxEmpty,
+  inboxTabs,
+  stepCategory,
+} from "../features/mailbox/model/categories";
+import { CategoryTabs } from "../features/mailbox/ui/CategoryTabs";
 import { useQueryClient } from "@tanstack/react-query";
 import { IS_TAURI, unwrap } from "../platform/tauri/ipc";
 import { indexAccounts, syncAttention } from "../features/accounts/model/accounts";
@@ -156,6 +171,7 @@ import {
   useAccounts,
   useAiStatus,
   useAppSettings,
+  useCategoryCounts,
   useIdentities,
   useLabels,
   useMailEvents,
@@ -328,12 +344,48 @@ export function Shell() {
     chosen ?? (onlyAccount ? systemSelection("inbox", onlyAccount.id) : ALL_INBOXES);
   const [search, setSearch] = useState("");
   const { searchSpamTrash, markRead } = viewingPrefs.use();
+  // Inbox categories (Settings → Viewing): tabs beside the Inbox's title
+  // when an account it shows has them on. Not at Inbox zero (every category
+  // empty), which is the Inbox's own "All caught up"; and not until the
+  // counts are known, so they don't show and go at once.
+  const inboxCategorySettings = useAppSettings().data?.inboxCategories;
+  const categoryCounts = useCategoryCounts().data;
+  const allTabs = search.trim()
+    ? null
+    : inboxTabs(
+        baseSelection.view,
+        baseSelection.accounts,
+        inboxCategorySettings ?? [],
+        accountList.map((a) => a.id),
+      );
+  // Kept as the same array while its tabs are the same, for the listeners.
+  const tabsKey =
+    allTabs && categoryCounts && !inboxEmpty(categoryCounts, baseSelection.accounts)
+      ? allTabs.join(",")
+      : "";
+  const tabs = useMemo(() => (tabsKey ? (tabsKey.split(",") as Category[]) : null), [tabsKey]);
+  // The open tab, for the folder it was picked in: another folder, or the
+  // tab going away, opens Primary again.
+  const [categoryPick, setCategoryPick] = useState<{ key: string; category: Category } | null>(
+    null,
+  );
+  const openCategory: Category =
+    categoryPick &&
+    categoryPick.key === selectionKey(baseSelection) &&
+    tabs?.includes(categoryPick.category)
+      ? categoryPick.category
+      : "primary";
   const selection: Selection = search.trim()
     ? {
         accounts: baseSelection.accounts,
         view: { kind: "search", text: search.trim(), withSpamTrash: searchSpamTrash },
       }
-    : baseSelection;
+    : tabs
+      ? {
+          accounts: baseSelection.accounts,
+          view: { kind: "inboxCategory", category: openCategory },
+        }
+      : baseSelection;
 
   const showAccount = spansAccounts(selection, accountList.length);
 
@@ -367,6 +419,23 @@ export function Shell() {
   const notReadYet = !readHere && threads.length === 0;
   const waitForRead = notReadYet && lastEmpty === null;
   const emptyView = notReadYet && lastEmpty ? lastEmpty : selection.view;
+  // An empty category, while other tabs still have mail: where the rest is,
+  // and a button to the first tab with unread mail (no nod: the Inbox
+  // isn't empty).
+  const categoryNote =
+    emptyView.kind === "inboxCategory" && tabs
+      ? emptyCategoryNote(categoryCounts ?? [], baseSelection.accounts, tabs, emptyView.category)
+      : null;
+  const baseEmpty = emptyStateFor(emptyView, firstSyncing, accountList.length === 0);
+  const emptyState =
+    categoryNote && baseEmpty.icon === "inbox" && !firstSyncing
+      ? { ...baseEmpty, title: categoryNote.title, detail: categoryNote.detail }
+      : baseEmpty;
+  const goToTab = categoryNote?.goTo;
+  const emptyAction =
+    goToTab && emptyState !== baseEmpty
+      ? { label: `Show ${CATEGORY_TITLES[goToTab]}`, run: () => showCategory(goToTab) }
+      : undefined;
   // In Unread, conversations read during a visit stay, shown as read, until
   // the view changes (unreadList.ts keeps them in the list's data). Leaving
   // the view forgets its list, so the next visit lists only what is unread.
@@ -450,17 +519,29 @@ export function Shell() {
   // A string, stable from render to render (the one-account default is a new
   // object each time), so `goTo` and the listeners using it stay put.
   const shownKey = selectionKey(baseSelection);
+  // Opens a category of the Inbox shown. Like a folder, a new list: nothing
+  // stays selected or open from the last one.
+  const showCategory = useCallback(
+    (category: Category) => {
+      setCategoryPick({ key: shownKey, category });
+      setSelectedId(null);
+      setCursorId(null);
+    },
+    [shownKey],
+  );
   const goTo = useCallback(
     (s: Selection) => {
       // The folder already shown: only a search is cleared, as its clear
-      // button does; the preview and selection stay.
+      // button does; the preview and selection stay. The Inbox goes back
+      // to Primary, as Gmail's does.
+      setCategoryPick(null);
       if (staysOnFolderClick(shownKey, s)) return setSearch("");
       setChosen(s);
       setSearch("");
       setSelectedId(null);
       setCursorId(null);
     },
-    [shownKey],
+    [shownKey, setSearch],
   );
   const { mutate: mutateThreads } = useThreadAction();
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = threadsQuery;
@@ -1004,6 +1085,21 @@ export function Shell() {
         document.getElementById(SEARCH_INPUT_ID)?.focus();
         return;
       }
+      // Ctrl+Tab / Ctrl+Shift+Tab: the next or previous Inbox category, as
+      // tabs go in a browser. Ctrl on both systems: Windows' Alt+Tab is its
+      // own, so this isn't an accelerator `accelLabel` would turn into Alt.
+      if (
+        tabs &&
+        e.key === "Tab" &&
+        e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !isEditable(e.target)
+      ) {
+        e.preventDefault();
+        showCategory(stepCategory(tabs, openCategory, e.shiftKey ? -1 : 1));
+        return;
+      }
       if (e.key === "Escape" && isEditable(e.target)) {
         const reply = inReplyText(e.target);
         (e.target as HTMLElement).blur();
@@ -1259,6 +1355,9 @@ export function Shell() {
     single,
     peekShown,
     closePeek,
+    tabs,
+    openCategory,
+    showCategory,
   ]);
 
   if (accountsQuery.isPending) return null;
@@ -1475,6 +1574,14 @@ export function Shell() {
                 <h2 data-card-title className="truncate text-sm font-semibold">
                   {selectionTitle(selection, accountList, labels)}
                 </h2>
+                {tabs && (
+                  <CategoryTabs
+                    tabs={tabs}
+                    open={openCategory}
+                    unread={(c) => categoryUnread(categoryCounts ?? [], baseSelection.accounts, c)}
+                    onOpen={showCategory}
+                  />
+                )}
                 {checked.size === 0 &&
                   selection.view.kind === "system" &&
                   selection.view.label === "spam" &&
@@ -1551,8 +1658,9 @@ export function Shell() {
                 older={older}
                 empty={
                   <EmptyState
-                    state={emptyStateFor(emptyView, firstSyncing, accountList.length === 0)}
+                    state={emptyState}
                     swapKey={emptyStateKey(emptyView, firstSyncing, accountList.length === 0)}
+                    action={emptyAction}
                   />
                 }
               />
@@ -1783,6 +1891,13 @@ export function Shell() {
               window.dispatchEvent(new CustomEvent(SCREENSAVER_EVENT, { detail: id })),
             destinations: destinations(accountList, labels),
             goTo,
+            categories: (tabs ?? [])
+              .filter((c) => c !== openCategory)
+              .map((c) => ({
+                id: c,
+                title: CATEGORY_TITLES[c],
+                run: () => showCategory(c),
+              })),
           })}
         />
       )}

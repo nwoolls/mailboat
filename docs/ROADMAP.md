@@ -8118,6 +8118,45 @@ item below is built, the owner has tried it, and the owner has published
       removing New message across restarts, the Jump Lists setting off,
       update and uninstall)*
 
+- [ ] Inbox category tabs (Promotions, Social, Updates, Forums)
+      *(moved from "Later / unscheduled" into 0.4.0, owner, 2026-11-28,
+      branch `inbox-categories`)*. Gmail sorts mail into categories itself
+      and marks each email with a `CATEGORY_*` label; sync already stored
+      them. Optional, since the owner doesn't use Gmail's tabs. Gmail's API
+      can't say whether its tabs are on, and Gmail sorts mail into
+      categories either way, so each account starts with them off.
+      Agreed with the owner (2026-11-28, "until I try it and say
+      otherwise"): tabs beside the Inbox's title (Inbox, then Primary,
+      Promotions, …), as pills in a sunken groove, the open one lifted out
+      and see-through with the glass; per account, off by default;
+      Primary always, and the account picks the rest; a category not
+      shown stays in Primary; the unified Inbox has one tab per category
+      across accounts, and an account with categories off counts as all
+      Primary; Inbox zero is the whole Inbox empty (then the tabs go);
+      with categories on, the Inbox count, the Dock badge and
+      notifications count Primary only; Ctrl+Tab and Ctrl+Shift+Tab, and
+      the palette, switch categories. Steps:
+      - [x] The setting, per account (`AppSettings::inbox_categories`), not
+            about privacy: nothing leaves the computer for it
+      - [x] The query layer: `MailView::InboxCategory`, a filter on the
+            Inbox by each conversation's newest Inbox email, never a copy;
+            `category_counts`; a test with two accounts, one with
+            categories on and one off
+      - [x] The Dock badge and notifications count Primary only for an
+            account with categories on
+      - [x] Demo mail in every category (Social, Promotions, Forums added;
+            the dental reminder in Updates)
+      - [x] The tabs beside the title, the sidebar's Inbox count, the empty
+            category ("Nothing in Primary", and where the rest is), the tabs
+            gone at Inbox zero and faded under a screensaver
+      - [x] Settings → Viewing → Inbox categories
+      - [x] Ctrl+Tab / Ctrl+Shift+Tab, the palette, the `?` sheet
+      - [x] Browser tests: switching, the pill's slide, the counts, an
+            empty Primary, Inbox zero
+      - [ ] The website's feature card, on the held 0.4.0 website branch
+            (the owner's word first)
+      - [ ] The owner tries it
+
 ### Bugs
 
 - [x] Holding ↑ with the computer busy for a moment sent the outline back
@@ -8924,15 +8963,8 @@ Settings → Privacy, as `AGENTS.md` says.
 
 #### With the permissions the app already has
 
-- [ ] Inbox category tabs (Promotions, Social, Updates, Forums) *(moved
-      from "From Milestone 6", 2026-11-14)*. Gmail sorts mail into
-      categories itself and exposes them as the `CATEGORY_*` labels, which
-      Rules can already set. Tabs or views would show Primary apart from
-      the rest.
-      Permission: existing. Competitors: Mimestream (Gmail's categories);
-      Notion Mail (views filtered by them); Superhuman (its own split
-      inbox). Effort: medium (whether the category labels are synced and
-      cached, the views across accounts, how unread counts work)
+- Inbox category tabs (Promotions, Social, Updates, Forums): *moved to
+  0.4.0 (owner, 2026-11-28)*
 - [ ] One-click unsubscribe. Mailing lists carry a `List-Unsubscribe`
       header, and many also carry `List-Unsubscribe-Post` for one-click
       (RFC 8058). An Unsubscribe button would send that request, or an

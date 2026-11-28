@@ -2,15 +2,17 @@
 //! Inboxes) and a single-account view are the same query with a different
 //! `AccountFilter`.
 
+use std::collections::BTreeMap;
+
 use rusqlite::types::Value;
 use rusqlite::{params_from_iter, Connection, OptionalExtension, Row};
 
 use super::placeholders;
 use crate::error::{CoreError, Result};
 use crate::model::{
-    AccountFilter, Address, Label, LabelId, LabelKind, LabelSidebar, LabelUnread, ListCursor,
-    ListQuery, MailView, MessageMeta, SystemLabel, ThreadDetail, ThreadId, ThreadPage,
-    ThreadSender, ThreadSummary,
+    AccountFilter, AccountId, Address, Category, CategoryCount, Label, LabelId, LabelKind,
+    LabelSidebar, LabelUnread, ListCursor, ListQuery, MailView, MessageMeta, SystemLabel,
+    ThreadDetail, ThreadId, ThreadPage, ThreadSender, ThreadSummary,
 };
 
 const MAX_LIMIT: u32 = 500;
@@ -65,6 +67,86 @@ pub const SENT_NOT_DRAFT: &str = sent_not_draft!();
 
 const IN_INBOX: &str = "EXISTS (SELECT 1 FROM thread_labels tl JOIN labels l ON l.id = tl.label_id
     WHERE tl.thread_id = t.id AND l.kind = 'system' AND l.gmail_label_id = 'INBOX')";
+
+/// The newest Inbox email of conversation `t` outside Spam and Trash: the
+/// one whose category is the conversation's.
+const NEWEST_IN_INBOX: &str = concat!(
+    "(SELECT m.id FROM messages m WHERE m.thread_id = t.id
+       AND EXISTS (SELECT 1 FROM message_labels il JOIN labels i ON i.id = il.label_id
+                   WHERE il.message_id = m.id AND i.kind = 'system' AND i.gmail_label_id = 'INBOX')
+       AND ",
+    outside_spam_trash!(),
+    " ORDER BY m.internal_date DESC, m.id DESC LIMIT 1)"
+);
+
+/// Which of Gmail's categories each account shows apart from Primary in its
+/// Inbox (`AppSettings::category_split`, from Settings → Viewing). An
+/// account that isn't here, because its categories are off, sorts its whole
+/// Inbox into Primary. A filter for the queries: nothing is copied.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CategorySplit(BTreeMap<AccountId, Vec<Category>>);
+
+impl CategorySplit {
+    /// Primary is never "shown apart" (it's where the rest goes), and an
+    /// account with nothing else picked is left out.
+    pub fn new(accounts: impl IntoIterator<Item = (AccountId, Vec<Category>)>) -> Self {
+        let mut map = BTreeMap::new();
+        for (account, shown) in accounts {
+            let mut shown: Vec<Category> = shown
+                .into_iter()
+                .filter(|c| *c != Category::Primary)
+                .collect();
+            shown.sort();
+            shown.dedup();
+            if !shown.is_empty() {
+                map.insert(account, shown);
+            }
+        }
+        Self(map)
+    }
+
+    /// SQL for the category (its `key`, e.g. `'promotions'`) of the email
+    /// `message` in account `account`: the `CATEGORY_*` label it carries if
+    /// the account shows that category, else Primary. Account IDs and
+    /// label names are written into the SQL; they come from the settings
+    /// and `Category`, never from input.
+    fn case_sql(&self, account: &str, message: &str) -> String {
+        if self.0.is_empty() {
+            return "'primary'".into();
+        }
+        let mut sql = format!("CASE {account}");
+        for (id, shown) in &self.0 {
+            let names = shown
+                .iter()
+                .map(|c| format!("'{}'", c.gmail_id()))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let whens: String = shown
+                .iter()
+                .map(|c| format!(" WHEN '{}' THEN '{}'", c.gmail_id(), c.key()))
+                .collect();
+            sql.push_str(&format!(
+                " WHEN {} THEN COALESCE((SELECT CASE cl.gmail_label_id{whens} END
+                   FROM message_labels cm JOIN labels cl ON cl.id = cm.label_id
+                   WHERE cm.message_id = {message} AND cl.gmail_label_id IN ({names})
+                   ORDER BY cl.gmail_label_id LIMIT 1), 'primary')",
+                id.0
+            ));
+        }
+        sql.push_str(" ELSE 'primary' END");
+        sql
+    }
+
+    /// The category of conversation `t`: its newest Inbox email's.
+    fn thread_sql(&self) -> String {
+        self.case_sql("t.account_id", NEWEST_IN_INBOX)
+    }
+
+    /// The category of the email `m`.
+    pub(crate) fn message_sql(&self) -> String {
+        self.case_sql("m.account_id", "m.id")
+    }
+}
 
 const THREAD_COLUMNS: &str = concat!(
     "t.id, t.account_id, t.subject, t.snippet, t.senders_json, t.last_message_at,
@@ -131,7 +213,17 @@ fn thread_from_row(row: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
 /// Lists threads for any view across any set of accounts, newest first,
 /// with keyset paging.
 pub fn list_threads(conn: &Connection, query: &ListQuery) -> Result<ThreadPage> {
-    list(conn, query, false)
+    list(conn, query, false, &CategorySplit::default())
+}
+
+/// `list_threads`, with the Inbox split into categories as the settings
+/// say (`MailView::InboxCategory`): what the app's list asks for.
+pub fn list_threads_split(
+    conn: &Connection,
+    query: &ListQuery,
+    split: &CategorySplit,
+) -> Result<ThreadPage> {
+    list(conn, query, false, split)
 }
 
 /// `list_threads` as AI apps see mail: a conversation is in a mailbox or
@@ -141,7 +233,7 @@ pub fn list_threads(conn: &Connection, query: &ListQuery) -> Result<ThreadPage> 
 /// The rows are the whole conversations; `outside_spam_trash` projects
 /// them.
 pub fn list_threads_outside_spam_trash(conn: &Connection, query: &ListQuery) -> Result<ThreadPage> {
-    list(conn, query, true)
+    list(conn, query, true, &CategorySplit::default())
 }
 
 /// The newest email outside Spam and Trash: the date `list` orders and
@@ -174,7 +266,12 @@ const VISIBLE_IN_INBOX: &str = concat!(
     ")"
 );
 
-fn list(conn: &Connection, query: &ListQuery, visible: bool) -> Result<ThreadPage> {
+fn list(
+    conn: &Connection,
+    query: &ListQuery,
+    visible: bool,
+    split: &CategorySplit,
+) -> Result<ThreadPage> {
     let last = if visible {
         VISIBLE_LAST
     } else {
@@ -229,6 +326,12 @@ fn list(conn: &Connection, query: &ListQuery, visible: bool) -> Result<ThreadPag
             clauses.push(IN_ALL_MAIL.into());
         }
         MailView::AllMail => clauses.push(IN_ALL_MAIL.into()),
+        MailView::InboxCategory { category } => {
+            clauses.push(if visible { VISIBLE_IN_INBOX } else { IN_INBOX }.into());
+            clauses.push(IN_ALL_MAIL.into());
+            clauses.push(format!("({}) = ?", split.thread_sql()));
+            values.push(Value::Text(category.key().into()));
+        }
         MailView::Archive => {
             clauses.push(IN_ALL_MAIL.into());
             let inbox = if visible { VISIBLE_IN_INBOX } else { IN_INBOX };
@@ -615,12 +718,58 @@ pub fn unread_counts(conn: &Connection, accounts: &AccountFilter) -> Result<Vec<
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Inbox conversations per account and category, all and unread, for the
+/// Inbox's tabs and the sidebar's Inbox count. Same rules as `unread_counts`
+/// for the Inbox (in it, Spam and Trash left out), so with every account's
+/// categories off, each account's Primary is its whole Inbox. Categories
+/// with nothing in them are left out.
+pub fn category_counts(
+    conn: &Connection,
+    accounts: &AccountFilter,
+    split: &CategorySplit,
+) -> Result<Vec<CategoryCount>> {
+    let (filter, values): (String, Vec<Value>) = match accounts {
+        AccountFilter::All => (String::new(), vec![]),
+        AccountFilter::Only(ids) if ids.is_empty() => return Ok(vec![]),
+        AccountFilter::Only(ids) => (
+            format!("AND t.account_id IN ({})", placeholders(ids.len())),
+            ids.iter().map(|i| Value::Integer(i.0)).collect(),
+        ),
+    };
+    let sql = format!(
+        "SELECT t.account_id, {category} AS category, COUNT(*), SUM(t.unread_count > 0)
+         FROM threads t
+         WHERE {IN_INBOX} AND {IN_ALL_MAIL} {filter}
+         GROUP BY t.account_id, category ORDER BY 1, 2",
+        category = split.thread_sql(),
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(params_from_iter(values), |r| {
+        let key: String = r.get(1)?;
+        Ok((r.get(0)?, key, r.get(2)?, r.get(3)?))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (account_id, key, total, unread): (AccountId, String, u32, u32) = row?;
+        let category = Category::from_key(&key)
+            .ok_or_else(|| CoreError::Other(format!("unknown category {key}")))?;
+        out.push(CategoryCount {
+            account_id,
+            category,
+            total,
+            unread,
+        });
+    }
+    Ok(out)
+}
+
 /// Unread conversations across every account, for the Dock badge: in an
 /// Inbox, or anywhere (Spam and Trash left out either way). Same rules as
 /// the sidebar's counts, so All Inboxes and the badge agree.
-pub fn unread_threads(conn: &Connection, inbox_only: bool) -> Result<u32> {
+/// With Inbox categories on for an account, its Inbox count is Primary's.
+pub fn unread_threads(conn: &Connection, inbox_only: bool, split: &CategorySplit) -> Result<u32> {
     let inbox = if inbox_only {
-        format!("AND {IN_INBOX}")
+        format!("AND {IN_INBOX} AND ({}) = 'primary'", split.thread_sql())
     } else {
         String::new()
     };

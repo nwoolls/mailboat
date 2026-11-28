@@ -80,7 +80,9 @@ export function deleteKeyAction(
 
 /** Does a conversation drop out of this view after the action? */
 export function leavesView(action: ThreadAction, view: MailView): boolean {
-  const system = view.kind === "system" ? view.label : null;
+  // A category of the Inbox is the Inbox, for what leaves it.
+  const system =
+    view.kind === "system" ? view.label : view.kind === "inboxCategory" ? "inbox" : null;
   // A search that includes Spam and Trash (Settings → Viewing) shows them:
   // moving to or out of either keeps the conversation in the results.
   const showsSpamTrash = view.kind === "search" && view.withSpamTrash === true;

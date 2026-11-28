@@ -52,6 +52,14 @@
       "name": "Paperleaf Stationery",
       "email": "news@paperleaf.example"
     },
+    "circlet": {
+      "name": "Circlet",
+      "email": "notifications@circlet.example"
+    },
+    "climbers": {
+      "name": "Riverside Climbers",
+      "email": "climbers@lists.riverside.example"
+    },
     "priya": {
       "name": "Priya Raman",
       "email": "priya@northwind.example"
@@ -280,7 +288,7 @@
           ]
         },
         {
-          "labels": ["INBOX"],
+          "labels": ["INBOX", "CATEGORY_UPDATES"],
           "summary": "Your appointment is Thursday at 9:30 am; reply C to confirm.",
           "messages": [
             {
@@ -314,6 +322,54 @@
               "ago": "1d",
               "subject": "Saturday: river loop, 8 am",
               "text": "Morning runners! This Saturday we're doing the 8 km river loop, starting at the boathouse at 8 am. Coffee after, as always."
+            }
+          ]
+        },
+        {
+          "labels": ["INBOX", "CATEGORY_SOCIAL"],
+          "summary": "Sam mentioned you in a comment, asking if you're in for climbing Thursday.",
+          "messages": [
+            {
+              "from": "circlet",
+              "ago": "2d",
+              "subject": "Sam Okafor mentioned you in a comment",
+              "text": "Sam Okafor mentioned you: \"@alex are you in for Thursday? Same wall as last time.\" Reply on Circlet or turn off these emails in your settings."
+            }
+          ]
+        },
+        {
+          "labels": ["INBOX", "CATEGORY_PROMOTIONS"],
+          "summary": "Paperleaf's winter planners are 20% off this week, in four linen colors.",
+          "messages": [
+            {
+              "from": "shop",
+              "ago": "2d",
+              "subject": "Winter planners, 20% off this week",
+              "text": "Our winter planners are here: linen covers in four colors, and the dot grid is back. 20% off until Sunday. Paperleaf Stationery"
+            }
+          ]
+        },
+        {
+          "labels": ["INBOX", "CATEGORY_FORUMS"],
+          "summary": "The climbing list says the north wall closes Thursday from 6 pm for new routes.",
+          "messages": [
+            {
+              "from": "climbers",
+              "ago": "3d",
+              "subject": "[climbers] Route reset on Thursday",
+              "text": "Heads up: the north wall closes from 6 pm on Thursday while the setters put up new routes. The bouldering room stays open. You're getting this because you're on the Riverside Climbers list."
+            }
+          ]
+        },
+        {
+          "labels": ["INBOX", "CATEGORY_PROMOTIONS"],
+          "summary": "Tern Air has spring fares to Lisbon on sale until Sunday.",
+          "messages": [
+            {
+              "from": "ternair",
+              "ago": "4d",
+              "subject": "Fares to Lisbon from $412",
+              "text": "Spring is a good time for Lisbon. Round trips from San Francisco start at $412 for travel in April and May. Sale ends Sunday. Tern Air"
             }
           ]
         },

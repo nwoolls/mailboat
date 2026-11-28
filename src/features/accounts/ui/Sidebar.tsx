@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { panels, toggleFold } from "../../layout/ui/panels";
 import type { Account, AccountId, AccountSyncState } from "../../../platform/tauri/bindings";
-import { useLabels, useUnreadCounts } from "../../../shared/lib/queries";
+import { useCategoryCounts, useLabels, useUnreadCounts } from "../../../shared/lib/queries";
 import { AddIcon, ClearIcon, SettingsIcon } from "../../../shared/ui/icons";
 import { type Selection, systemSelection } from "../../mailbox/model/views";
 import { viewUnread } from "../model/sidebar";
@@ -38,6 +38,7 @@ export function Sidebar({
 }: Props) {
   const labels = useLabels({ kind: "all" }).data ?? [];
   const counts = useUnreadCounts().data ?? [];
+  const categoryCounts = useCategoryCounts().data;
   // Which folds are open (or, for ones that start open, closed),
   // remembered between launches.
   const open = new Set(panels.use().folds);
@@ -66,7 +67,7 @@ export function Sidebar({
         <SidebarSections
           accounts={accounts}
           labels={labels}
-          countFor={(view, filter) => viewUnread(counts, view, filter)}
+          countFor={(view, filter) => viewUnread(counts, view, filter, categoryCounts)}
           syncStates={syncStates}
           selection={selection}
           onSelect={onSelect}

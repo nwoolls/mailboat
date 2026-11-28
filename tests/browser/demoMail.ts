@@ -128,8 +128,28 @@ export function threadOf(c: DemoConversation, id: number) {
 
 /** The personal Inbox, newest first. */
 export function inbox() {
+  return inboxByCategory().map(({ thread }) => thread);
+}
+
+const CATEGORY_LABELS = {
+  CATEGORY_SOCIAL: "social",
+  CATEGORY_PROMOTIONS: "promotions",
+  CATEGORY_UPDATES: "updates",
+  CATEGORY_FORUMS: "forums",
+} as const;
+type Category = "primary" | (typeof CATEGORY_LABELS)[keyof typeof CATEGORY_LABELS];
+
+/**
+ * The personal Inbox, newest first, each conversation with the category
+ * Gmail gave it (its `CATEGORY_*` label; none is Primary).
+ */
+export function inboxByCategory(): { thread: ReturnType<typeof threadOf>; category: Category }[] {
   return personal.conversations
     .filter((c) => c.labels?.includes("INBOX"))
-    .map((c, i) => threadOf(c, i + 1))
-    .toSorted((a, b) => b.lastMessageAt - a.lastMessageAt);
+    .map((c, i) => {
+      const label = c.labels?.find((l): l is keyof typeof CATEGORY_LABELS => l in CATEGORY_LABELS);
+      const category: Category = label ? CATEGORY_LABELS[label] : "primary";
+      return { thread: threadOf(c, i + 1), category };
+    })
+    .toSorted((a, b) => b.thread.lastMessageAt - a.thread.lastMessageAt);
 }

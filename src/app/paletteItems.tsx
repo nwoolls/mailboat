@@ -5,6 +5,7 @@ import type { PaletteItem } from "../features/palette/ui/CommandPalette";
 import { InboxIcon, LabelIcon, SettingsIcon } from "../shared/ui/icons";
 import { commandIcon } from "./commandIcons";
 import { accelLabel } from "../shared/lib/platform";
+import { CATEGORY_KEYS } from "../features/mailbox/model/shortcuts";
 
 /** Where each command sits in the palette. */
 const GROUPS: Partial<Record<CommandId, string>> = {
@@ -35,6 +36,8 @@ export function paletteItems(p: {
   startScreensaver: (id: string | null) => void;
   destinations: Destination[];
   goTo: (s: Selection) => void;
+  /** The Inbox's other categories, while its tabs show. */
+  categories?: { id: string; title: string; run: () => void }[];
 }): PaletteItem[] {
   const items: PaletteItem[] = p.commands
     // The palette is open already, and views are listed below by name.
@@ -70,6 +73,16 @@ export function paletteItems(p: {
     icon: SettingsIcon,
     run: p.openSettings,
   });
+  for (const c of p.categories ?? [])
+    items.push({
+      id: `category:${c.id}`,
+      group: "Go to",
+      title: `Go to ${c.title}`,
+      detail: "Inbox",
+      shortcut: CATEGORY_KEYS,
+      icon: InboxIcon,
+      run: c.run,
+    });
   for (const d of p.destinations)
     items.push({
       id: `go:${d.key}`,

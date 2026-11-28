@@ -91,6 +91,35 @@ fn subject_in<'a>(threads: &'a [ThreadSummary], subject: &str) -> &'a ThreadSumm
         .unwrap_or_else(|| panic!("no conversation \"{subject}\""))
 }
 
+/// Every Inbox category has demo mail, so the Inbox's tabs can be pictured
+/// (Settings → Viewing → Inbox categories, with every category shown).
+#[tokio::test]
+async fn demo_mail_fills_every_inbox_category() {
+    let (google, data) = start().await;
+    let db = Db::open_in_memory().unwrap();
+    let mut ids = Vec::new();
+    for account in &data.accounts {
+        let id = add_account(&db, &account.email);
+        let gmail = demo::client(reqwest::Client::new(), &google, &account.email);
+        sync(&db, &gmail, id).await;
+        ids.push(id);
+    }
+    let everything = vec![
+        Category::Social,
+        Category::Updates,
+        Category::Forums,
+        Category::Promotions,
+    ];
+    let split = query::CategorySplit::new(ids.iter().map(|id| (*id, everything.clone())));
+    let counts = query::category_counts(&db.conn(), &AccountFilter::All, &split).unwrap();
+    for category in Category::ALL {
+        assert!(
+            counts.iter().any(|c| c.category == category && c.total > 0),
+            "no demo mail in {category:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn both_demo_accounts_sync_into_a_unified_inbox() {
     let (google, data) = start().await;

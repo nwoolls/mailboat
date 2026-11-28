@@ -105,6 +105,12 @@ describe("deleteKeyAction", () => {
 describe("leavesView", () => {
   it("knows which views lose a conversation", () => {
     expect(leavesView({ kind: "archive", archived: true }, inbox)).toBe(true);
+    expect(
+      leavesView(
+        { kind: "archive", archived: true },
+        { kind: "inboxCategory", category: "social" },
+      ),
+    ).toBe(true);
     expect(leavesView({ kind: "archive", archived: true }, { kind: "allMail" })).toBe(false);
     expect(leavesView({ kind: "archive", archived: false }, { kind: "archive" })).toBe(true);
     expect(leavesView({ kind: "trash", trashed: true }, { kind: "allMail" })).toBe(true);

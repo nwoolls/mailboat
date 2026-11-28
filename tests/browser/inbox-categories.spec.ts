@@ -1,0 +1,138 @@
+import { expect, type Page, test } from "@playwright/test";
+
+/**
+ * Inbox categories (Settings → Viewing): tabs beside the Inbox's title,
+ * pills in a sunken groove. The whole window with the demo's Inbox sorted
+ * into Gmail's categories by its made-up `CATEGORY_*` labels.
+ */
+const open = (page: Page, categories = "1") =>
+  page.goto(`/tests/browser/harness.html?mode=shell&synced=1&categories=${categories}`);
+const tabs = (page: Page) => page.getByRole("tablist", { name: "Inbox categories" });
+const tab = (page: Page, name: string) =>
+  tabs(page).getByRole("tab", { name: new RegExp(`^${name}`) });
+const rows = (page: Page) => page.getByRole("option");
+
+test("the tabs sit beside the title, and each lists its own mail", async ({ page }) => {
+  await open(page);
+  await expect(tabs(page)).toBeVisible();
+  await expect(tabs(page).getByRole("tab")).toHaveText([
+    "Primary",
+    "Promotions",
+    "Social",
+    "Updates1",
+    "Forums",
+  ]);
+  await expect(tab(page, "Primary")).toHaveAttribute("aria-selected", "true");
+  // Beside the title, on its line.
+  const title = await page.locator("[data-card-title]").boundingBox();
+  const groove = await tabs(page).boundingBox();
+  expect(groove!.x).toBeGreaterThan(title!.x + title!.width);
+  expect(Math.abs(groove!.y + groove!.height / 2 - (title!.y + title!.height / 2))).toBeLessThan(3);
+  await expect(rows(page).filter({ hasText: "Lisbon in May?" })).toHaveCount(1);
+  await expect(rows(page).filter({ hasText: "Winter planners" })).toHaveCount(0);
+
+  await tab(page, "Promotions").click();
+  await expect(tab(page, "Promotions")).toHaveAttribute("aria-selected", "true");
+  await expect(rows(page)).toHaveText([/Winter planners/, /Fares to Lisbon/]);
+});
+
+test("the sidebar's Inbox count is Primary's unread", async ({ page }) => {
+  await open(page);
+  await expect(tabs(page)).toBeVisible();
+  // Primary has three unread (Lisbon, the sign-in code, Sunday dinner);
+  // the unread newsletter is in Updates.
+  await expect(page.getByRole("navigation").getByRole("button", { name: /^Inbox/ })).toHaveText(
+    "Inbox3",
+  );
+});
+
+test("the open pill slides from the tab it was on, never in from the left", async ({ page }) => {
+  await open(page);
+  await tab(page, "Social").click();
+  await expect(tab(page, "Social")).toHaveAttribute("aria-selected", "true");
+  // Let the first slide finish, then sample the next one every frame.
+  await page.waitForTimeout(400);
+  const xs = await page.evaluate(async () => {
+    const groove = document.querySelector("[data-category-tabs]")!;
+    const pill = groove.querySelector(".category-pill")!;
+    const at = () => pill.getBoundingClientRect().left - groove.getBoundingClientRect().left;
+    const seen = [at()];
+    groove.querySelector<HTMLElement>('[data-category="updates"]')!.click();
+    const until = performance.now() + 450;
+    while (performance.now() < until) {
+      await new Promise(requestAnimationFrame);
+      seen.push(at());
+    }
+    return seen;
+  });
+  const start = xs[0]!;
+  const end = xs.at(-1)!;
+  expect(end).toBeGreaterThan(start);
+  // Every frame between where it was and where it went: no jump back to
+  // the first tab and no restart.
+  for (const x of xs) {
+    expect(x).toBeGreaterThanOrEqual(start - 1);
+    expect(x).toBeLessThanOrEqual(end + 1);
+  }
+  for (let i = 1; i < xs.length; i++) expect(xs[i]!).toBeGreaterThanOrEqual(xs[i - 1]! - 0.5);
+});
+
+test("the list refreshing under an open tab doesn't move the pill", async ({ page }) => {
+  await open(page);
+  await tab(page, "Updates").click();
+  await page.waitForTimeout(400);
+  const before = await page.locator(".category-pill").boundingBox();
+  // Archiving refreshes the list and the counts.
+  await rows(page).first().click();
+  await page.keyboard.press("e");
+  await expect(tab(page, "Updates")).toHaveAttribute("aria-selected", "true");
+  const after = await page.locator(".category-pill").boundingBox();
+  expect(Math.abs(after!.x - before!.x)).toBeLessThan(1);
+});
+
+test("Ctrl+Tab goes to the next category and Ctrl+Shift+Tab back", async ({ page }) => {
+  await open(page);
+  await expect(tabs(page)).toBeVisible();
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("Control+Tab");
+  await expect(tab(page, "Promotions")).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Control+Shift+Tab");
+  await page.keyboard.press("Control+Shift+Tab");
+  await expect(tab(page, "Forums")).toHaveAttribute("aria-selected", "true");
+  await expect(rows(page)).toHaveText([/Route reset on Thursday/]);
+});
+
+test("archiving in a category takes the row out", async ({ page }) => {
+  await open(page);
+  await tab(page, "Promotions").click();
+  await expect(rows(page)).toHaveCount(2);
+  await rows(page).first().click();
+  await page.keyboard.press("e");
+  await expect(rows(page)).toHaveText([/Fares to Lisbon/]);
+});
+
+test("an empty Primary says where the rest is and goes there", async ({ page }) => {
+  await open(page, "primary-empty");
+  await expect(tabs(page)).toBeVisible();
+  await expect(page.getByText("Nothing in Primary")).toBeVisible();
+  await expect(page.getByText("1 unread in Updates.")).toBeVisible();
+  // Not Inbox zero: no "All caught up".
+  await expect(page.getByText("All caught up")).toHaveCount(0);
+  await page.getByRole("button", { name: "Show Updates" }).click();
+  await expect(tab(page, "Updates")).toHaveAttribute("aria-selected", "true");
+  await expect(rows(page).filter({ hasText: "Fewer tabs, better afternoons" })).toHaveCount(1);
+  await expect(rows(page).filter({ hasText: "Lisbon in May?" })).toHaveCount(0);
+});
+
+test("at Inbox zero the tabs go and the Inbox is all caught up", async ({ page }) => {
+  await open(page, "inbox-empty");
+  await expect(page.getByText("All caught up")).toBeVisible();
+  await expect(tabs(page)).toHaveCount(0);
+  await expect(page.locator("[data-card-title]")).toHaveText("Inbox");
+});
+
+test("without categories on, the Inbox has no tabs", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&synced=1");
+  await expect(rows(page).first()).toBeVisible();
+  await expect(tabs(page)).toHaveCount(0);
+});

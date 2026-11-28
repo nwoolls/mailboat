@@ -72,6 +72,11 @@ export const commands = {
 	/**  Unread conversations per label, for the sidebar's counts. */
 	unreadCounts: (accounts: AccountFilter) => typedError<LabelUnread[], AppError>(__TAURI_INVOKE("unread_counts", { accounts })),
 	/**
+	 *  Inbox conversations per account and category, for the Inbox's tabs and
+	 *  the sidebar's Inbox counts (Settings → Viewing → Inbox categories).
+	 */
+	categoryCounts: (accounts: AccountFilter) => typedError<CategoryCount[], AppError>(__TAURI_INVOKE("category_counts", { accounts })),
+	/**
 	 *  Returns a message ready for display, downloading its body with the
 	 *  owning account's credentials if it isn't cached yet. An email whose
 	 *  sender was switched to "Original colors" is shown on the white card
@@ -359,6 +364,12 @@ export const commands = {
  *  just means not in INBOX.
  */
 { kind: "archive" } | 
+/**
+ *  One category of the Inbox (Settings → Viewing → Inbox categories),
+ *  unified across accounts. An account whose categories are off, or
+ *  that doesn't show this one, counts its Inbox mail as Primary.
+ */
+{ kind: "inboxCategory"; category: Category } | 
 /**
  *  Full-text search, of the cache and Gmail. Spam and Trash are left
  *  out, as in Gmail, unless `with_spam_trash` (Settings → Viewing).
@@ -703,6 +714,12 @@ export type AppSettings_Deserialize = {
 	 *  finished release newer than the one installed.
 	 */
 	updateChannel?: UpdateChannel,
+	/**
+	 *  Gmail's categories as Inbox tabs, per account (Settings → Viewing).
+	 *  Off for an account until chosen: Gmail doesn't tell other apps
+	 *  whether its tabs are on, and sorts mail into categories either way.
+	 */
+	inboxCategories?: InboxCategories[],
 };
 
 export type AppSettings_Serialize = {
@@ -753,6 +770,12 @@ export type AppSettings_Serialize = {
 	 *  finished release newer than the one installed.
 	 */
 	updateChannel: UpdateChannel,
+	/**
+	 *  Gmail's categories as Inbox tabs, per account (Settings → Viewing).
+	 *  Off for an account until chosen: Gmail doesn't tell other apps
+	 *  whether its tabs are on, and sorts mail into categories either way.
+	 */
+	inboxCategories: InboxCategories[],
 };
 
 /**  What applying a rule to mail already received changed. */
@@ -828,8 +851,24 @@ link: string | null } |
  */
 { kind: "repliedByEmail"; yourAnswer: Answer };
 
-/**  Gmail's inbox tabs. */
+/**
+ *  Gmail's inbox categories (its Inbox tabs). Gmail sorts each email it
+ *  receives into one, whether or not the tabs are on in Gmail, and marks it
+ *  with a `CATEGORY_*` label.
+ */
 export type Category = "primary" | "social" | "updates" | "forums" | "promotions";
+
+/**
+ *  Inbox conversations of one account in one category (Primary included),
+ *  sorted as Settings → Viewing → Inbox categories says: all of an
+ *  account's Inbox is Primary while its categories are off.
+ */
+export type CategoryCount = {
+	accountId: AccountId,
+	category: Category,
+	total: number,
+	unread: number,
+};
 
 export type ChatRole = 
 /**  What the owner asked for. */
@@ -1027,6 +1066,19 @@ export type ImagePolicy =
 
 export type Importance = "leave" | "always" | "never";
 
+/**
+ *  One account's Inbox categories. While `on`, its Inbox shows Primary
+ *  apart from the categories in `shown`; mail of a category not shown stays
+ *  in Primary, as Gmail does with a tab that's turned off. `shown` is kept
+ *  while off, so turning it back on brings back the same picks.
+ */
+export type InboxCategories = {
+	accountId: AccountId,
+	on: boolean,
+	/**  Never Primary, which always shows. */
+	shown: Category[],
+};
+
 export type Invite = {
 	kind: InviteKind,
 	/**  The event's id across calendars (iCalendar `UID`). */
@@ -1143,6 +1195,12 @@ export type MailView =
  *  just means not in INBOX.
  */
 { kind: "archive" } | 
+/**
+ *  One category of the Inbox (Settings → Viewing → Inbox categories),
+ *  unified across accounts. An account whose categories are off, or
+ *  that doesn't show this one, counts its Inbox mail as Primary.
+ */
+{ kind: "inboxCategory"; category: Category } | 
 /**
  *  Full-text search, of the cache and Gmail. Spam and Trash are left
  *  out, as in Gmail, unless `with_spam_trash` (Settings → Viewing).

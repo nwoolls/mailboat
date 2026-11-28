@@ -67,6 +67,10 @@
  *                                 view and search),
  *                                 `&accounts=0` for none; removing the
  *                                 account (`account_remove`) empties the list
+ *   &categories=1                 (shell) Inbox categories on, every one
+ *                                 shown, the demo's Inbox sorted into them;
+ *                                 `=primary-empty` or `=inbox-empty` with
+ *                                 nothing in Primary, or anywhere
  *   &bcc=unknown                  (shell) Send again couldn't read Bcc
  *                                 (Send again needs `&conversation=all`,
  *                                 whose emails include yours)
@@ -98,6 +102,7 @@ import {
   messagesOf,
   threadOf,
   inbox,
+  inboxByCategory,
 } from "./demoMail";
 import trackers from "./fixtures/trackers.json";
 import imageSizes from "./fixtures/image-sizes.json";
@@ -323,7 +328,15 @@ const answer = (cmd: string, args: unknown): unknown => {
       record("account_remove");
       shellAccountRemoved = true;
       return { revoked: true };
+    case "category_counts":
+      return categoriesMode ? categoryCounts() : [];
     case "threads_list":
+      // `&categories=…`: a category of the Inbox lists its own mail.
+      if (categoriesMode && (args as { query: ListArgs }).query.view.kind === "inboxCategory")
+        return {
+          threads: inCategory((args as { query: ListArgs }).query.view.category!),
+          nextCursor: null,
+        };
       // `?mode=shell&rows=1`: the demo's Inbox, for every view and search.
       // `window.__rows = true` turns them on mid-test, as if mail arrived;
       // `window.__rowsIn = ["archive", …]` only in those views (a system
@@ -466,6 +479,18 @@ const answer = (cmd: string, args: unknown): unknown => {
       // The Settings pages need every setting: Rust's defaults, kept
       // current by a core test. Elsewhere only what the modes rely on.
       if (settingsMode()) return settingsDefaults;
+      // `&categories=…`: Inbox categories on, every category shown.
+      if (categoriesMode)
+        return {
+          ai: { writingProvider: "apple" },
+          inboxCategories: [
+            {
+              accountId: account.id,
+              on: true,
+              shown: ["promotions", "social", "updates", "forums"],
+            },
+          ],
+        };
       return { ai: { writingProvider: "apple" } };
     case "ai_status":
       // Settings pages: every kind of row (connected, not installed), so
@@ -777,6 +802,41 @@ const skyHour = new URLSearchParams(location.search).get("hour");
 if (skyHour !== null) {
   const { setSkyHourOverride } = await import("../../src/features/emptyToys/model/sky");
   setSkyHourOverride(Number(skyHour));
+}
+
+/**
+ * `?mode=shell&categories=1`: Inbox categories on for the account, with
+ * every category shown, and the demo's Inbox sorted into them by its
+ * `CATEGORY_*` labels. `=primary-empty`: nothing in Primary.
+ * `=inbox-empty`: nothing anywhere (Inbox zero). Archiving takes a
+ * conversation out, as Rust's would.
+ */
+const categoriesMode = new URLSearchParams(location.search).get("categories");
+type ListArgs = { view: { kind: string; label?: string; category?: string } };
+function categorized() {
+  if (categoriesMode === "inbox-empty") return [];
+  return inboxByCategory()
+    .filter(({ category }) => categoriesMode !== "primary-empty" || category !== "primary")
+    .map((c) => ({
+      thread: { ...c.thread, ...shellChanges.get(c.thread.id) },
+      category: c.category,
+    }))
+    .filter((c) => c.thread.inInbox);
+}
+function inCategory(category: string) {
+  return categorized()
+    .filter((c) => c.category === category)
+    .map((c) => c.thread);
+}
+function categoryCounts() {
+  const counts = new Map<string, { total: number; unread: number }>();
+  for (const c of categorized()) {
+    const n = counts.get(c.category) ?? { total: 0, unread: 0 };
+    n.total += 1;
+    if (c.thread.unread) n.unread += 1;
+    counts.set(c.category, n);
+  }
+  return [...counts].map(([category, n]) => ({ accountId: account.id, category, ...n }));
 }
 
 /** Whether the list asked for is one of `window.__rowsIn`'s views. */

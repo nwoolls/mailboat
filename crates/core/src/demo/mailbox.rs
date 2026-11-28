@@ -12,7 +12,7 @@ use crate::gmail::parse::encode_base64url;
 use crate::gmail::types::{Filter, Vacation};
 
 /// Gmail's system labels, as `labels.list` gives them.
-const SYSTEM_LABELS: [&str; 11] = [
+const SYSTEM_LABELS: [&str; 14] = [
     "INBOX",
     "SENT",
     "DRAFT",
@@ -23,7 +23,10 @@ const SYSTEM_LABELS: [&str; 11] = [
     "IMPORTANT",
     "CHAT",
     "CATEGORY_PERSONAL",
+    "CATEGORY_SOCIAL",
+    "CATEGORY_PROMOTIONS",
     "CATEGORY_UPDATES",
+    "CATEGORY_FORUMS",
 ];
 
 pub(crate) struct UserLabel {

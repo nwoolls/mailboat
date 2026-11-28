@@ -59,6 +59,9 @@ pub fn gmail_filter(
             .map(|gmail_id| (Some(gmail_id), None)),
         // Without a label, Gmail lists All Mail (no Spam or Trash).
         MailView::AllMail => Some((None, None)),
+        // The whole Inbox: which category a conversation lands in is the
+        // app's own sorting (Settings → Viewing), not Gmail's search.
+        MailView::InboxCategory { .. } => Some((Some("INBOX".into()), None)),
         MailView::Archive => Some((None, Some("-in:inbox".into()))),
         // Gmail's own search, with the text as typed (its operators, like
         // `from:` or `has:attachment`, work too).
