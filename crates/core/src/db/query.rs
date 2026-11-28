@@ -105,16 +105,17 @@ impl CategorySplit {
         Self(map)
     }
 
-    /// SQL for the category (its `key`, e.g. `'promotions'`) of the email
-    /// `message` in account `account`: the `CATEGORY_*` label it carries if
-    /// the account shows that category, else Primary. Account IDs and
-    /// label names are written into the SQL; they come from the settings
-    /// and `Category`, never from input.
-    fn case_sql(&self, account: &str, message: &str) -> String {
+    /// SQL for the category (its `key`, e.g. `'promotions'`) of an email:
+    /// the `CATEGORY_*` label it carries if its account shows that
+    /// category, else Primary. `owner_column` and `email_column` are SQL
+    /// expressions for the email's account ID and its ID (`m.account_id`,
+    /// `m.id`). Account IDs and label names are written into the SQL; they
+    /// come from the settings and `Category`, never from input.
+    fn case_sql(&self, owner_column: &str, email_column: &str) -> String {
         if self.0.is_empty() {
             return "'primary'".into();
         }
-        let mut sql = format!("CASE {account}");
+        let mut sql = format!("CASE {owner_column}");
         for (id, shown) in &self.0 {
             let names = shown
                 .iter()
@@ -128,7 +129,7 @@ impl CategorySplit {
             sql.push_str(&format!(
                 " WHEN {} THEN COALESCE((SELECT CASE cl.gmail_label_id{whens} END
                    FROM message_labels cm JOIN labels cl ON cl.id = cm.label_id
-                   WHERE cm.message_id = {message} AND cl.gmail_label_id IN ({names})
+                   WHERE cm.message_id = {email_column} AND cl.gmail_label_id IN ({names})
                    ORDER BY cl.gmail_label_id LIMIT 1), 'primary')",
                 id.0
             ));
