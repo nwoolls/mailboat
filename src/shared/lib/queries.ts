@@ -139,13 +139,14 @@ export function useCategoryCounts(enabled: boolean) {
   });
 }
 
-export function useThreads(selection: Selection) {
+/** `ready`: false holds the list back (the Inbox, until the settings say whether it's split). */
+export function useThreads(selection: Selection, ready = true) {
   return useInfiniteQuery({
     queryKey: keys.threads(selection),
     queryFn: ({ pageParam }) => unwrap(commands.threadsList(toListQuery(selection, pageParam))),
     initialPageParam: null as Parameters<typeof toListQuery>[1],
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    enabled: IS_TAURI,
+    enabled: IS_TAURI && ready,
     // Keep showing the previous view's list until the next one arrives (a
     // local query, so a few milliseconds). Without this the list blanked
     // in between, and an empty state was removed and re-added on every

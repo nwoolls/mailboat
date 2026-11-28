@@ -5523,6 +5523,20 @@ the way, and one bug in the app caused flaky failures; all three are in
       passed the whole suite three times before, the change under test
       touches the sidebar's Inbox count and not its folds, and the test
       has categories off. Run again: the file passed 50 of 50 (10 runs).
+      *(worked on the same day, at the owner's word, "I want flaky tests
+      fixed as they are found")*: not reproduced in 20 runs on a slowed
+      page with 8 workers, 40 runs beside a second full suite on another
+      port, a whole suite run, or a sweep that stretched the Labels fold's
+      opening from 0 to 2000 ms (the click always took). What the test did
+      leave open: its labels' `toBeVisible` passes for rows still clipped
+      by a fold that's opening, so it could click Hidden mid-animation, and
+      its check (`closest("[inert]")`) can't tell the Hidden fold from the
+      Labels or the account fold above it. It now waits for the Labels
+      fold to finish (no running transition on `nav .grid`), then checks
+      that the click took (`aria-expanded`), that Labels is still open,
+      and only then the fold. Passed 50 of 50 after. Left open, so a
+      failure now names its step; if it comes back, its trace is the next
+      thing to read.
 
 ## Bug backlog
 
@@ -8154,10 +8168,17 @@ item below is built, the owner has tried it, and the owner has published
             categories on and one off
       - [x] The Dock badge and notifications, while set to Inbox, count
             Primary only for an account with categories on
-      - [x] Older mail for a category asks Gmail only for mail that can
-            land in it, and skips accounts that can't add any (review)
-      - [x] Accessible tabs: linked to the list, one Tab stop, ← / →
-            inside, the open tab kept in view and focused (review)
+      - [x] Older mail for a category pages the Inbox's own walk and
+            cursor, sorted locally *(owner, 2026-11-28: review round 2
+            had it ask Gmail per category, `category:promotions`; round 3
+            found that tied paging to the settings and could fetch a
+            thread by an older email of another category, so it went)*
+      - [x] Startup: the Inbox waits for the settings, an empty tab for
+            the counts, and the tab last open is forgotten at Inbox zero
+            (review round 3)
+      - [x] Accessible tabs: a tab panel around the list (there when the
+            tab is empty too), one Tab stop, ← / → inside, the open tab
+            kept in view (resizes too) and focused (review)
       - [x] Tabs that aren't open read over a toy's scene *(owner,
             2026-11-28, in the demo: they were hard to read over the
             Sky)*: medium weight at 75%, and the groove over some of the

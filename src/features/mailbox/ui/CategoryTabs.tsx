@@ -2,7 +2,12 @@ import { useLayoutEffect, useRef } from "react";
 import type { Category } from "../../../platform/tauri/bindings";
 import { countText } from "../../accounts/model/sidebar";
 import { CATEGORY_TITLES, stepCategory } from "../model/categories";
-import { CONVERSATION_LIST_ID } from "./ThreadList";
+/** The tab panel the tabs control: the list, rows or empty (`Shell`). */
+export const INBOX_TABPANEL_ID = "inbox-category-panel";
+
+export function categoryTabId(category: Category): string {
+  return `category-tab-${category}`;
+}
 
 type Placed = { at: Category; x: number; width: number };
 
@@ -88,14 +93,18 @@ export function CategoryTabs({
     }
     placed.current = placePill(el, pill.current, placed.current, open, true);
   });
-  // A tab growing or shrinking without a render (the text size) moves the rest.
+  // A tab growing or shrinking without a render (the text size) moves the
+  // rest, and the strip narrowing (the reader opening, the window) can hide
+  // the open tab: it's brought back into view.
   useLayoutEffect(() => {
     const el = groove.current;
     if (!el) return;
     const watch = new ResizeObserver(() => {
       const at = placed.current?.at;
-      if (at && pill.current)
-        placed.current = placePill(el, pill.current, placed.current, at, false);
+      if (!at || !pill.current) return;
+      placed.current = placePill(el, pill.current, placed.current, at, false);
+      const tab = el.querySelector<HTMLElement>(`[data-category="${at}"]`);
+      if (tab) keepInView(el, tab);
     });
     watch.observe(el);
     return () => watch.disconnect();
@@ -136,8 +145,8 @@ export function CategoryTabs({
             key={c}
             type="button"
             role="tab"
-            id={`category-tab-${c}`}
-            aria-controls={CONVERSATION_LIST_ID}
+            id={categoryTabId(c)}
+            aria-controls={INBOX_TABPANEL_ID}
             // One Tab stop for the strip: the open tab.
             tabIndex={selected ? 0 : -1}
             data-category={c}

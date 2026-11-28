@@ -663,13 +663,87 @@ fn dock_badge_counts_unread_in_every_account() {
     assert_eq!(anywhere, 3);
 }
 
+/// Every conversation the Inbox lists is in exactly one category, and no
+/// other conversation is in any, including a conversation whose only Inbox
+/// email is in the Trash while a reply is archived: the Inbox lists it, by
+/// the same rule as before categories, so its tabs must too (Primary, as it
+/// has no visible Inbox email to take a category from). Review, round 3.
+#[test]
+fn every_inbox_conversation_is_in_exactly_one_category() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "sub-a", "me@home.example");
+    let split = query::CategorySplit::new([(a.id, vec![Category::Promotions, Category::Social])]);
+    let message = |id: &str, date: i64, labels: &[&str]| IncomingMessage {
+        gmail_message_id: id.into(),
+        label_ids: labels.iter().map(|l| l.to_string()).collect(),
+        internal_date: date,
+        subject: id.into(),
+        ..Default::default()
+    };
+    let threads = [
+        IncomingThread {
+            gmail_thread_id: "t1".into(),
+            messages: vec![message("m1", 1_000, &["INBOX", "CATEGORY_PROMOTIONS"])],
+        },
+        IncomingThread {
+            gmail_thread_id: "t2".into(),
+            messages: vec![message("m2", 2_000, &["INBOX", "CATEGORY_SOCIAL"])],
+        },
+        // A trashed email that kept INBOX, and an archived reply.
+        IncomingThread {
+            gmail_thread_id: "t3".into(),
+            messages: vec![
+                message("m3a", 3_000, &["INBOX", "TRASH", "CATEGORY_PROMOTIONS"]),
+                message("m3b", 4_000, &["CATEGORY_PROMOTIONS"]),
+            ],
+        },
+        // Archived: in no category.
+        IncomingThread {
+            gmail_thread_id: "t4".into(),
+            messages: vec![message("m4", 5_000, &["CATEGORY_SOCIAL"])],
+        },
+    ];
+    for t in &threads {
+        store::upsert_thread(&mut db.conn(), a.id, t).unwrap();
+    }
+    let ids = |view: MailView| -> Vec<ThreadId> {
+        let mut ids: Vec<ThreadId> = query::list_threads_split(
+            &db.conn(),
+            &ListQuery {
+                accounts: AccountFilter::All,
+                view,
+                cursor: None,
+                limit: 50,
+            },
+            &split,
+        )
+        .unwrap()
+        .threads
+        .into_iter()
+        .map(|t| t.id)
+        .collect();
+        ids.sort();
+        ids
+    };
+    let inbox = ids(INBOX);
+    let mut in_tabs: Vec<ThreadId> = Category::ALL
+        .into_iter()
+        .flat_map(|category| ids(MailView::InboxCategory { category }))
+        .collect();
+    in_tabs.sort();
+    assert_eq!(in_tabs, inbox, "each Inbox conversation once, nothing else");
+    assert_eq!(inbox.len(), 3);
+    let counts = query::category_counts(&db.conn(), &AccountFilter::All, &split).unwrap();
+    assert_eq!(counts.iter().map(|c| c.total).sum::<u32>(), 3);
+}
+
 /// Inbox categories (Settings → Viewing) are per account: with A's on and
 /// B's off, and the same Gmail IDs in both, each conversation lands where
 /// its own account's choice puts it, in one unified view per category.
 #[test]
 fn inbox_categories_with_one_account_on_and_one_off() {
     let db = Db::open_in_memory().unwrap();
-    let a = add_account(&db, "sub-a", "me@gmail.com");
+    let a = add_account(&db, "sub-a", "me@home.example");
     let b = add_account(&db, "sub-b", "me@work.example.com");
     // A shows Promotions and Social apart; Updates stays in Primary. B's
     // categories are off, so its whole Inbox is Primary.

@@ -71,8 +71,10 @@
  *                                 shown, the demo's Inbox sorted into them;
  *                                 `=primary-empty` or `=inbox-empty` with
  *                                 nothing in Primary, or anywhere;
- *                                 `&countsDelay=ms`: the category counts
- *                                 answer late
+ *                                 `&countsDelay=ms` / `&settingsDelay=ms`:
+ *                                 the category counts or the settings
+ *                                 answer late; the plain Inbox answers
+ *                                 with all its mail, unsplit
  *   &bcc=unknown                  (shell) Send again couldn't read Bcc
  *                                 (Send again needs `&conversation=all`,
  *                                 whose emails include yours)
@@ -338,12 +340,17 @@ const answer = (cmd: string, args: unknown): unknown => {
       return categoryCounts();
     }
     case "threads_list":
-      // `&categories=…`: a category of the Inbox lists its own mail.
-      if (categoriesMode && (args as { query: ListArgs }).query.view.kind === "inboxCategory")
-        return {
-          threads: inCategory((args as { query: ListArgs }).query.view.category!),
-          nextCursor: null,
-        };
+      // `&categories=…`: a category of the Inbox lists its own mail, and
+      // the plain Inbox all of it (unsplit), so a flash of it would show.
+      // Each list asked for is recorded (`window.__order`).
+      if (categoriesMode) {
+        const view = (args as { query: ListArgs }).query.view;
+        record(`threads_list ${view.kind}:${view.category ?? view.label ?? ""}`);
+        if (view.kind === "inboxCategory")
+          return { threads: inCategory(view.category!), nextCursor: null };
+        if (view.kind === "system" && view.label === "inbox")
+          return { threads: categorized().map((c) => c.thread), nextCursor: null };
+      }
       // `?mode=shell&rows=1`: the demo's Inbox, for every view and search.
       // `window.__rows = true` turns them on mid-test, as if mail arrived;
       // `window.__rowsIn = ["archive", …]` only in those views (a system
@@ -486,9 +493,10 @@ const answer = (cmd: string, args: unknown): unknown => {
       // The Settings pages need every setting: Rust's defaults, kept
       // current by a core test. Elsewhere only what the modes rely on.
       if (settingsMode()) return settingsDefaults;
-      // `&categories=…`: Inbox categories on, every category shown.
-      if (categoriesMode)
-        return {
+      // `&categories=…`: Inbox categories on, every category shown;
+      // `&settingsDelay=ms`: answered late, as on a slow start.
+      if (categoriesMode) {
+        const settings = {
           ai: { writingProvider: "apple" },
           inboxCategories: [
             {
@@ -498,6 +506,9 @@ const answer = (cmd: string, args: unknown): unknown => {
             },
           ],
         };
+        const delay = Number(new URLSearchParams(location.search).get("settingsDelay") ?? 0);
+        return delay ? new Promise((done) => setTimeout(() => done(settings), delay)) : settings;
+      }
       return { ai: { writingProvider: "apple" } };
     case "ai_status":
       // Settings pages: every kind of row (connected, not installed), so
