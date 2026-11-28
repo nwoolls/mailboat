@@ -53,6 +53,7 @@ import {
   withTint,
 } from "../model/appearance";
 import { Button, ChoiceGrid, Group, Row, Segmented, Slider, Swatches, Toggle } from "./controls";
+import { InboxCategoriesGroup } from "./InboxCategoriesGroup";
 import { SCREENSAVERS } from "../../screensaver/model/catalog";
 import {
   PALETTES,
@@ -803,6 +804,7 @@ export function ViewingSection() {
           />
         </Row>
       </Group>
+      <InboxCategoriesGroup settings={settings} update={update} />
       <Group title="Search">
         <Row
           label="Include Spam and Trash"

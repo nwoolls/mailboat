@@ -1,4 +1,10 @@
-import type { AccountFilter, LabelUnread, MailView } from "../../../platform/tauri/bindings";
+import type {
+  AccountFilter,
+  CategoryCount,
+  LabelUnread,
+  MailView,
+} from "../../../platform/tauri/bindings";
+import { inboxUnread } from "../../mailbox/model/categories";
 
 /** Unread conversations under a Gmail label, summed over the given accounts. */
 export function unreadIn(counts: LabelUnread[], gmailLabelId: string, accounts: AccountFilter) {
@@ -21,10 +27,20 @@ export function unreadIn(counts: LabelUnread[], gmailLabelId: string, accounts: 
  * how many are saved, as Gmail does (owner request, 2026-10-25): Rust
  * counts drafts, not unread, for its row.
  */
-export function viewUnread(counts: LabelUnread[], view: MailView, accounts: AccountFilter): number {
+export function viewUnread(
+  counts: LabelUnread[],
+  view: MailView,
+  accounts: AccountFilter,
+  categoryCounts?: CategoryCount[],
+): number {
   switch (view.kind) {
     case "system":
-      if (view.label === "inbox") return unreadIn(counts, "INBOX", accounts);
+      // With Inbox categories on for an account, its Inbox count is
+      // Primary's (Rust counts an account with them off as all Primary).
+      if (view.label === "inbox")
+        return categoryCounts
+          ? inboxUnread(categoryCounts, accounts)
+          : unreadIn(counts, "INBOX", accounts);
       if (view.label === "draft") return unreadIn(counts, "DRAFT", accounts);
       return 0;
     case "userLabel":

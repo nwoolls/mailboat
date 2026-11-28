@@ -8,6 +8,18 @@ import { type Selection, selectionKey } from "../model/views";
 export type OlderStatus = "idle" | "loading" | "error";
 
 /**
+ * Where a view's older mail comes from: a category of the Inbox pages the
+ * Inbox's own walk, so every tab shares one cursor and one "nothing
+ * older", whatever the settings; the app's query sorts what arrives
+ * (owner, 2026-11-28, review round 3).
+ */
+export function olderSelection(s: Selection): Selection {
+  return s.view.kind === "inboxCategory"
+    ? { accounts: s.accounts, view: { kind: "system", label: "inbox" } }
+    : s;
+}
+
+/**
  * Fetches conversations older than the cache from Gmail when a list
  * reaches its end. For a search, it asks Gmail's own search (`q=`), each
  * account at once; what Gmail matched joins the local results. Remembers (until relaunch) which views Gmail has
@@ -17,11 +29,12 @@ export type OlderStatus = "idle" | "loading" | "error";
  */
 export function useOlderMail(selection: Selection) {
   const qc = useQueryClient();
-  const key = selectionKey(selection);
+  const key = selectionKey(olderSelection(selection));
   const [exhausted, setExhausted] = useState<ReadonlySet<string>>(() => new Set());
   const mutation = useMutation({
     mutationFn: async (s: Selection) => {
-      const result = await unwrap(commands.threadsLoadOlder(s.accounts, s.view));
+      const asked = olderSelection(s);
+      const result = await unwrap(commands.threadsLoadOlder(asked.accounts, asked.view));
       if (result.failed > 0) {
         // The other accounts' rows still show; then the footer offers
         // "Try again", which asks only the accounts not yet exhausted.
@@ -31,13 +44,15 @@ export function useOlderMail(selection: Selection) {
       return result;
     },
     onSuccess: async (result, s) => {
-      if (result.exhausted) setExhausted((prev) => new Set(prev).add(selectionKey(s)));
+      if (result.exhausted)
+        setExhausted((prev) => new Set(prev).add(selectionKey(olderSelection(s))));
       // Stay "loading" until the list has the new rows, so reaching the
       // end again doesn't ask Gmail twice for the same page.
       await qc.invalidateQueries({ queryKey: keys.threads(s) });
     },
   });
-  const forThis = mutation.variables !== undefined && selectionKey(mutation.variables) === key;
+  const forThis =
+    mutation.variables !== undefined && selectionKey(olderSelection(mutation.variables)) === key;
   const status: OlderStatus =
     forThis && mutation.isPending ? "loading" : forThis && mutation.isError ? "error" : "idle";
   return {

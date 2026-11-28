@@ -5514,6 +5514,29 @@ the way, and one bug in the app caused flaky failures; all three are in
         reviews, the file and `reply-esc.spec.ts` passed 460 of 460 (20
         runs each), the file 100 of 100 on a slowed page (5 runs) and 160
         of 160 on 8 workers.
+- [ ] `labels.spec.ts`: "hidden labels sit in a closed Hidden fold, with
+      their menu" *(seen 2026-11-28, local `bun run check` on the branch
+      `inbox-categories`, with `BROWSER_TESTS_PORT=1447`)*. The log:
+      `expect.poll(() => folded("Archive box")).toBe(false)` timed out
+      after 15 s (still `true`): the Hidden fold stayed closed after its
+      click. The trace was overwritten before it was read. The same branch
+      passed the whole suite three times before, the change under test
+      touches the sidebar's Inbox count and not its folds, and the test
+      has categories off. Run again: the file passed 50 of 50 (10 runs).
+      *(worked on the same day, at the owner's word, "I want flaky tests
+      fixed as they are found")*: not reproduced in 20 runs on a slowed
+      page with 8 workers, 40 runs beside a second full suite on another
+      port, a whole suite run, or a sweep that stretched the Labels fold's
+      opening from 0 to 2000 ms (the click always took). What the test did
+      leave open: its labels' `toBeVisible` passes for rows still clipped
+      by a fold that's opening, so it could click Hidden mid-animation, and
+      its check (`closest("[inert]")`) can't tell the Hidden fold from the
+      Labels or the account fold above it. It now waits for the Labels
+      fold to finish (no running transition on `nav .grid`), then checks
+      that the click took (`aria-expanded`), that Labels is still open,
+      and only then the fold. Passed 50 of 50 after. Left open, so a
+      failure now names its step; if it comes back, its trace is the next
+      thing to read.
 
 - [x] `templates.spec.ts`: "Settings: a new template with a field, changed
       again from the keyboard" (line 269, new on branch `templates`).
@@ -5536,6 +5559,25 @@ the way, and one bug in the app caused flaky failures; all three are in
         Without the fix the test fails every time (5 of 5); with it it
         passed 10 of 10, 5 of 5 slowed, 40 of 40 on 8 workers, and the
         whole file 30 of 30 on 8 workers.
+      - 2026-11-28, again: the field wasn't selected after End, ← and ←
+        (`toHaveText("Week")`, element not found). Seen once in a local
+        run on branch `inbox-categories` (reported by the session working
+        there; no trace kept), then in the full `bun run check` on branch
+        `templates-keys-flaky`, whose trace was kept; 305 others passed.
+        A different cause from the first: the saved template had no "."
+        after the field. After Add, the message gets focus back a frame
+        later (TipTap's focus waits a frame, and the field's dialog is
+        still open until then), and when the dialog closes, focus goes
+        back to Add field. The test typed "." straight away, so on a busy
+        machine it went to Add field and was lost, and End, ← and ←
+        started with the field last on the line. A person can't type
+        within that frame, so the app is left as it is.
+      - Fixed 2026-11-28 (branch `templates-keys-flaky`), in the test: it
+        waits for the message to have focus before typing ".". With the
+        frame after Add held back 300 ms, typing straight away fails every
+        time (5 of 5), with the same error and text, and the wait passes 5
+        of 5. With the fix the test passed 20 of 20, 5 of 5 slowed, 40 of
+        40 on 8 workers, and the whole file 30 of 30 on 8 workers.
 - [x] `reader-keyboard.spec.ts`: "End straight after n scrolls the reader"
       (line 678; the same loop runs PageDown and Space).
       - 2026-11-28, CI on #265 (branch `website-templates`, which changes
@@ -5588,6 +5630,26 @@ the way, and one bug in the app caused flaky failures; all three are in
         fold's `inert` follows its open state directly (`Fold`,
         `sidebarParts.tsx`), so the click on Hidden didn't toggle it, or
         something toggled it back; which isn't known yet.
+- [x] `reader-keyboard.spec.ts`: "an arrow after the layout moved the
+      reader goes on from where it is" (line 434).
+      - 2026-11-28, CI on #265 (branch `website-templates`, which changes
+        only the website),
+        https://github.com/nwoolls/mailboat/actions/runs/46164211860,
+        WebKit: the reader hadn't moved from where the layout put it
+        (`toBeGreaterThan`, expected more than 3000, received 3000); 305
+        others passed. The job wasn't run again. The trace has no frames
+        from about 1.6 s to 2.4 s into the test, right after ↓ was
+        pressed: the page stalled through most of the test's set 600 ms
+        wait, so ↓'s smooth scroll hadn't started when the position was
+        read. The same cause as the two "straight after" tests above.
+      - Fixed 2026-11-28 (branch `reader-layout-flaky`), in the test: it
+        waits until ↓'s scroll has moved the reader and stood still for
+        10 frames (at most 300 frames) instead of a set time, and it
+        stalls the page 800 ms right after ↓, as the runner did, so the
+        case no longer needs a busy runner. With the stall and the old
+        wait the test fails every time (5 of 5); with the new wait it
+        passed 20 of 20 alone, 5 of 5 slowed, 20 of 20 on 8 workers, and
+        the whole file 75 of 75 on 8 workers.
 
 ## Bug backlog
 
@@ -8192,6 +8254,61 @@ item below is built, the owner has tried it, and the owner has published
       removing New message across restarts, the Jump Lists setting off,
       update and uninstall)*
 
+- [ ] Inbox category tabs (Promotions, Social, Updates, Forums)
+      *(moved from "Later / unscheduled" into 0.4.0, owner, 2026-11-28,
+      branch `inbox-categories`)*. Gmail sorts mail into categories itself
+      and marks each email with a `CATEGORY_*` label; sync already stored
+      them. Optional, since the owner doesn't use Gmail's tabs. Gmail's API
+      can't say whether its tabs are on, and Gmail sorts mail into
+      categories either way, so each account starts with them off.
+      Agreed with the owner (2026-11-28, "until I try it and say
+      otherwise"): tabs beside the Inbox's title (Inbox, then Primary,
+      Promotions, …), as pills in a sunken groove, the open one lifted out
+      and see-through with the glass; per account, off by default;
+      Primary always, and the account picks the rest; a category not
+      shown stays in Primary; the unified Inbox has one tab per category
+      across accounts, and an account with categories off counts as all
+      Primary; Inbox zero is the whole Inbox empty (then the tabs go);
+      with categories on, the Inbox count shows Primary only, and so do
+      the Dock badge and notifications while they're set to Inbox;
+      Ctrl+Tab and Ctrl+Shift+Tab, and
+      the palette, switch categories. Steps:
+      - [x] The setting, per account (`AppSettings::inbox_categories`), not
+            about privacy: nothing leaves the computer for it
+      - [x] The query layer: `MailView::InboxCategory`, a filter on the
+            Inbox by each conversation's newest Inbox email, never a copy;
+            `category_counts`; a test with two accounts, one with
+            categories on and one off
+      - [x] The Dock badge and notifications, while set to Inbox, count
+            Primary only for an account with categories on
+      - [x] Older mail for a category pages the Inbox's own walk and
+            cursor, sorted locally *(owner, 2026-11-28: review round 2
+            had it ask Gmail per category, `category:promotions`; round 3
+            found that tied paging to the settings and could fetch a
+            thread by an older email of another category, so it went)*
+      - [x] Startup: the Inbox waits for the settings, an empty tab for
+            the counts, and the tab last open is forgotten at Inbox zero
+            (review round 3)
+      - [x] Accessible tabs: a tab panel around the list (there when the
+            tab is empty too), one Tab stop, ← / → inside, the open tab
+            kept in view (resizes too) and focused (review)
+      - [x] Tabs that aren't open read over a toy's scene *(owner,
+            2026-11-28, in the demo: they were hard to read over the
+            Sky)*: medium weight at 75%, and the groove over some of the
+            theme's base, so its text has a ground of its own
+      - [x] Demo mail in every category (Social, Promotions, Forums added;
+            the dental reminder in Updates)
+      - [x] The tabs beside the title, the sidebar's Inbox count, the empty
+            category ("Nothing in Primary", and where the rest is), the tabs
+            gone at Inbox zero and faded under a screensaver
+      - [x] Settings → Viewing → Inbox categories
+      - [x] Ctrl+Tab / Ctrl+Shift+Tab, the palette, the `?` sheet
+      - [x] Browser tests: switching, the pill's slide, the counts, an
+            empty Primary, Inbox zero
+      - [ ] The website's feature card, on the held 0.4.0 website branch
+            (the owner's word first)
+      - [ ] The owner tries it
+
 ### Templates
 
 - [ ] Templates: saved emails to start from or insert while writing
@@ -8285,6 +8402,34 @@ item below is built, the owner has tried it, and the owner has published
               file dropped on Fill in no longer attaches to the message
               behind it. Fill in shows To, Cc and Bcc apart, by the same
               rules as inserting.)*
+        - [x] A field left empty in the subject is a field there too, as in
+              the text *(owner, 2026-11-27, after the second review round:
+              the subject was a plain text box, so such a field was written
+              as `[Name]` and tracked by matching that text, which two
+              rounds found holes in. Built on branch `templates-subject`,
+              after `templates`)*: a new message's subject line is a
+              one-line editor that holds plain text and fields. A field
+              left empty there is highlighted, Send asks about it, "Go to
+              it" reaches it after the text's, and typing over it replaces
+              it. `subject` stays the plain text that's sent and that
+              everything else reads, with a field left empty written there
+              as `[Name]`. Return still sends, Tab goes on to the text, and
+              pasted lines stay on one line. A draft saved to Gmail keeps
+              only the text, so reopened, its subject shows `[Name]` as
+              plain text, which Send no longer asks about.
+              *(Review, 2026-11-28, one reviewer: Send anyway now also holds
+              only for the subject line's fields as they were shown; a
+              subject set from outside keeps its spaces; such a subject is
+              no longer an undo step, as one ⌘Z after typing over a field
+              emptied the line; a long subject scrolls inside a line at
+              most a few lines tall, so Send stays in the card.)*
+              *(Second round, one reviewer: a minimized card restored with
+              a field in its subject reloads the line exactly, spaces
+              beside the field kept; a line break in a `mailto:` link's
+              subject becomes a space, as it's sent; the line is aligned
+              to the top, as centered, the start of a long subject was cut
+              off out of reach; the line's HTML is kept only while it
+              holds a field.)*
 
 ### Bugs
 
@@ -9090,15 +9235,8 @@ Settings → Privacy, as `AGENTS.md` says.
 
 #### With the permissions the app already has
 
-- [ ] Inbox category tabs (Promotions, Social, Updates, Forums) *(moved
-      from "From Milestone 6", 2026-11-14)*. Gmail sorts mail into
-      categories itself and exposes them as the `CATEGORY_*` labels, which
-      Rules can already set. Tabs or views would show Primary apart from
-      the rest.
-      Permission: existing. Competitors: Mimestream (Gmail's categories);
-      Notion Mail (views filtered by them); Superhuman (its own split
-      inbox). Effort: medium (whether the category labels are synced and
-      cached, the views across accounts, how unread counts work)
+- Inbox category tabs (Promotions, Social, Updates, Forums): *moved to
+  0.4.0 (owner, 2026-11-28)*
 - [ ] One-click unsubscribe. Mailing lists carry a `List-Unsubscribe`
       header, and many also carry `List-Unsubscribe-Post` for one-click
       (RFC 8058). An Unsubscribe button would send that request, or an

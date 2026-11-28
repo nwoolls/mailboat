@@ -153,6 +153,36 @@ pub struct AppSettings {
     /// again never goes back to an older version: it only waits for a
     /// finished release newer than the one installed.
     pub update_channel: UpdateChannel,
+    /// Gmail's categories as Inbox tabs, per account (Settings → Viewing).
+    /// Off for an account until chosen: Gmail doesn't tell other apps
+    /// whether its tabs are on, and sorts mail into categories either way.
+    pub inbox_categories: Vec<InboxCategories>,
+}
+
+/// One account's Inbox categories. While `on`, its Inbox shows Primary
+/// apart from the categories in `shown`; mail of a category not shown stays
+/// in Primary, as Gmail does with a tab that's turned off. `shown` is kept
+/// while off, so turning it back on brings back the same picks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxCategories {
+    pub account_id: AccountId,
+    pub on: bool,
+    /// Never Primary, which always shows.
+    pub shown: Vec<crate::model::Category>,
+}
+
+impl AppSettings {
+    /// The categories each account shows apart from Primary, for the
+    /// queries: only accounts with categories on and something picked.
+    pub fn category_split(&self) -> crate::db::query::CategorySplit {
+        crate::db::query::CategorySplit::new(
+            self.inbox_categories
+                .iter()
+                .filter(|c| c.on)
+                .map(|c| (c.account_id, c.shown.clone())),
+        )
+    }
 }
 
 /// Which accounts AI apps may use through the MCP server (`crate::mcp`),
@@ -249,6 +279,7 @@ impl Default for AppSettings {
             mcp: McpSettings::default(),
             auto_check_updates: true,
             update_channel: UpdateChannel::Stable,
+            inbox_categories: Vec::new(),
         }
     }
 }
@@ -353,6 +384,9 @@ mod tests {
         "ai.connected",
         "ai.writingQuality",
         "ai.chatgptModel",
+        // How the Inbox is split into Gmail's categories: what's shown, the
+        // badge and notifications. Nothing leaves the computer for it.
+        "inboxCategories",
     ];
 
     #[test]
@@ -437,6 +471,11 @@ mod tests {
                 read: vec![AccountId(1), AccountId(2)],
                 drafts: vec![AccountId(2)],
             },
+            inbox_categories: vec![InboxCategories {
+                account_id: AccountId(2),
+                on: true,
+                shown: vec![crate::model::Category::Promotions],
+            }],
         };
         save(&conn, &off).unwrap();
         save(&conn, &off).unwrap();
