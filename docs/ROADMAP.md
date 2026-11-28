@@ -5558,6 +5558,26 @@ the way, and one bug in the app caused flaky failures; all three are in
         pulls the scroll back and both fail. With the fix it passed 60 of
         60 (the three keys, 15 each), 12 of 12 slowed, 120 of 120 on 8
         workers, and the whole file 75 of 75 on 8 workers.
+- [x] `reader-keyboard.spec.ts`: "an arrow after the layout moved the
+      reader goes on from where it is" (line 434).
+      - 2026-11-28, CI on #265 (branch `website-templates`, which changes
+        only the website),
+        https://github.com/nwoolls/mailboat/actions/runs/46164211860,
+        WebKit: the reader hadn't moved from where the layout put it
+        (`toBeGreaterThan`, expected more than 3000, received 3000); 305
+        others passed. The job wasn't run again. The trace has no frames
+        from about 1.6 s to 2.4 s into the test, right after ↓ was
+        pressed: the page stalled through most of the test's set 600 ms
+        wait, so ↓'s smooth scroll hadn't started when the position was
+        read. The same cause as the two "straight after" tests above.
+      - Fixed 2026-11-28 (branch `reader-layout-flaky`), in the test: it
+        waits until ↓'s scroll has moved the reader and stood still for
+        10 frames (at most 300 frames) instead of a set time, and it
+        stalls the page 800 ms right after ↓, as the runner did, so the
+        case no longer needs a busy runner. With the stall and the old
+        wait the test fails every time (5 of 5); with the new wait it
+        passed 20 of 20 alone, 5 of 5 slowed, 20 of 20 on 8 workers, and
+        the whole file 75 of 75 on 8 workers.
 
 ## Bug backlog
 
