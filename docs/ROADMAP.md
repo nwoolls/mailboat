@@ -8255,6 +8255,34 @@ item below is built, the owner has tried it, and the owner has published
               file dropped on Fill in no longer attaches to the message
               behind it. Fill in shows To, Cc and Bcc apart, by the same
               rules as inserting.)*
+        - [x] A field left empty in the subject is a field there too, as in
+              the text *(owner, 2026-11-27, after the second review round:
+              the subject was a plain text box, so such a field was written
+              as `[Name]` and tracked by matching that text, which two
+              rounds found holes in. Built on branch `templates-subject`,
+              after `templates`)*: a new message's subject line is a
+              one-line editor that holds plain text and fields. A field
+              left empty there is highlighted, Send asks about it, "Go to
+              it" reaches it after the text's, and typing over it replaces
+              it. `subject` stays the plain text that's sent and that
+              everything else reads, with a field left empty written there
+              as `[Name]`. Return still sends, Tab goes on to the text, and
+              pasted lines stay on one line. A draft saved to Gmail keeps
+              only the text, so reopened, its subject shows `[Name]` as
+              plain text, which Send no longer asks about.
+              *(Review, 2026-11-28, one reviewer: Send anyway now also holds
+              only for the subject line's fields as they were shown; a
+              subject set from outside keeps its spaces; such a subject is
+              no longer an undo step, as one ⌘Z after typing over a field
+              emptied the line; a long subject scrolls inside a line at
+              most a few lines tall, so Send stays in the card.)*
+              *(Second round, one reviewer: a minimized card restored with
+              a field in its subject reloads the line exactly, spaces
+              beside the field kept; a line break in a `mailto:` link's
+              subject becomes a space, as it's sent; the line is aligned
+              to the top, as centered, the start of a long subject was cut
+              off out of reach; the line's HTML is kept only while it
+              holds a field.)*
 
 ### Bugs
 
