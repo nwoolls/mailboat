@@ -28,6 +28,7 @@ import {
 import { CameraMotionBlur } from "@remotion/motion-blur";
 import brand from "../../../brand.json";
 import type { Grid } from "./grid";
+import { PaperBoat, PaperBoatDefs } from "./PaperBoat";
 
 export type Theme = "dark" | "light";
 
@@ -95,6 +96,14 @@ export type TrailerSpec = {
   /** The end card's first bar. */
   endBar: number;
   tagline: string;
+  /**
+   * How the end card's icon arrives: `pop` (the sails and hull spring in
+   * over the drawn outline) or `fold` (a sheet of paper folds into the boat).
+   * `pop` when not given.
+   */
+  mark?: "pop" | "fold";
+  /** The end card's small line, under the tagline; the download line when not given. */
+  small?: string;
   /** Drawn inside the window over its picture (rows moving, text writing in). */
   overlay?: (shot: Shot, frame: number) => ReactNode;
   /** Drawn over the scene (keycaps). */
@@ -396,12 +405,16 @@ export function Keycaps({
   until,
   frame,
   grid,
+  theme = "dark",
 }: {
   keys: { at: number; key: string }[];
   until: number;
   frame: number;
   grid: Grid;
+  /** Light keycaps with dark letters over a light scene. */
+  theme?: Theme;
 }) {
+  const light = theme === "light";
   const { fps } = useVideoConfig();
   if (keys.length === 0 || frame < keys[0]!.at - 2 || frame >= until) return null;
   const exit = interpolate(frame, [until - grid.beats(1), until - grid.beats(0.25)], [1, 0], clamp);
@@ -427,11 +440,14 @@ export function Keycaps({
               fontWeight: 600,
               display: "grid",
               placeItems: "center",
-              color: "#f4f4f8",
-              background:
-                "linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.05))",
-              border: "1px solid rgb(255 255 255 / 0.22)",
-              boxShadow: `0 ${14 - down * 10}px ${36 - down * 20}px rgb(0 0 0 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.25), 0 0 ${down * 60}px rgb(80 160 255 / ${down * 0.7})`,
+              color: light ? "#1a1626" : "#f4f4f8",
+              background: light
+                ? "linear-gradient(180deg, rgb(255 255 255 / 0.95), rgb(238 240 246 / 0.88))"
+                : "linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.05))",
+              border: light
+                ? "1px solid rgb(20 16 40 / 0.12)"
+                : "1px solid rgb(255 255 255 / 0.22)",
+              boxShadow: `0 ${14 - down * 10}px ${36 - down * 20}px rgb(${light ? "40 20 60 / 0.22" : "0 0 0 / 0.45"}), inset 0 1px 0 rgb(255 255 255 / 0.25), 0 0 ${down * 60}px rgb(80 160 255 / ${down * 0.7})`,
               transform: `translateY(${down * 8 + (1 - enter) * 20}px) scale(${0.7 + enter * 0.3 - down * 0.04})`,
               opacity: Math.min(1, enter) * lit,
             }}
@@ -527,7 +543,11 @@ function EndCard({ spec }: { spec: TrailerSpec }) {
     ...clamp,
     easing: Easing.inOut(Easing.cubic),
   });
-  const fill = interpolate(frame, [at(END, 2.5), at(END, 3)], [0, 1], clamp);
+  const folding = spec.mark === "fold";
+  // Folding, the tile fills as the boat lands; popping, before the sails come in.
+  const fill = folding
+    ? interpolate(frame, [at(END, 3.5), at(END, 4)], [0, 1], clamp)
+    : interpolate(frame, [at(END, 2.5), at(END, 3)], [0, 1], clamp);
   const pop = (start: number) =>
     spring({ frame: frame - start, fps, config: { damping: 11, stiffness: 170 } });
   const nearSail = pop(at(END, 3));
@@ -572,20 +592,29 @@ function EndCard({ spec }: { spec: TrailerSpec }) {
           strokeDasharray={1}
           strokeDashoffset={1 - draw}
         />
-        <g style={{ transformOrigin: "512px 590px", transform: `scale(${farSail})` }}>
-          <path d="M 512 282 L 674 590 L 512 590 Z" fill="#064f99" />
-        </g>
-        <g style={{ transformOrigin: "512px 590px", transform: `scale(${nearSail})` }}>
-          <path d="M 512 282 L 512 590 L 350 590 Z" fill="#086acc" />
-        </g>
-        <g
-          style={{
-            transform: `translateY(${(1 - hull) * 220}px)`,
-            opacity: Math.min(1, hull * 1.5),
-          }}
-        >
-          <path d="M 170 570 L 854 570 L 709 750 L 315 750 Z" fill="#0a84ff" />
-        </g>
+        {folding ? (
+          <>
+            <PaperBoatDefs />
+            <PaperBoat frame={frame} fps={fps} beat={(n) => at(END, n)} />
+          </>
+        ) : (
+          <>
+            <g style={{ transformOrigin: "512px 590px", transform: `scale(${farSail})` }}>
+              <path d="M 512 282 L 674 590 L 512 590 Z" fill="#064f99" />
+            </g>
+            <g style={{ transformOrigin: "512px 590px", transform: `scale(${nearSail})` }}>
+              <path d="M 512 282 L 512 590 L 350 590 Z" fill="#086acc" />
+            </g>
+            <g
+              style={{
+                transform: `translateY(${(1 - hull) * 220}px)`,
+                opacity: Math.min(1, hull * 1.5),
+              }}
+            >
+              <path d="M 170 570 L 854 570 L 709 750 L 315 750 Z" fill="#0a84ff" />
+            </g>
+          </>
+        )}
       </svg>
       <div
         style={{
@@ -645,13 +674,25 @@ function EndCard({ spec }: { spec: TrailerSpec }) {
           opacity: small,
         }}
       >
-        {SMALL}
+        {spec.small ?? SMALL}
       </div>
     </AbsoluteFill>
   );
 }
 
 /* ---------------------------------------------------------------- trailer */
+
+/**
+ * The music's level at frame `f`. It starts mid-track, so it comes up over
+ * 80 ms instead of starting at full level. It goes out over the last bar on
+ * a curve (the square of a straight fade), so it gets quieter evenly to the
+ * ear: a straight fade sounds full for most of the bar, then drops at the end.
+ */
+export function musicVolume(f: number, duration: number, bar: number, fps: number): number {
+  const fadeIn = interpolate(f, [0, 0.08 * fps], [0, 1], clamp);
+  const out = interpolate(f, [duration - bar, duration - 1], [1, 0], clamp);
+  return fadeIn * out * out;
+}
 
 export function TrailerFrame({ spec, music }: { spec: TrailerSpec; music: string | null }) {
   const frame = useCurrentFrame();
@@ -671,9 +712,7 @@ export function TrailerFrame({ spec, music }: { spec: TrailerSpec; music: string
         <Audio
           src={staticFile(music)}
           trimBefore={Math.round(trackStart * fps)}
-          volume={(f) =>
-            interpolate(f, [duration - BAR, duration - 1], [1, 0], { extrapolateLeft: "clamp" })
-          }
+          volume={(f) => musicVolume(f, duration, BAR, fps)}
         />
       )}
     </AbsoluteFill>

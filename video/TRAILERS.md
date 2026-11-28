@@ -11,6 +11,7 @@ mail, never a real mailbox.
 | `TrailerToybox` | Inbox Zero: bubble wrap, the pond, ASCII art, screensavers, the Toybox settings, the sky | `src/trailers/Themed.tsx` |
 | `TrailerGmail` | Gmail features: label colors, rules, the vacation responder, invitations, Send again, outside recipients | `src/trailers/Themed.tsx` |
 | `TrailerFast` | Search, swipes, shortcuts, the keyboard settings, the command palette, appearance | `src/trailers/Themed.tsx` |
+| `TrailerRelease` | What's new in a release (now 0.4): inbox categories, templates, Write with AI, the encrypted cache, reading with the keyboard, replies that stay in view | `src/trailers/Release.tsx` |
 
 Render one from this folder (`video/`) with
 `bunx remotionb render src/index.ts Trailer out/trailer.mp4` (about ten
@@ -57,7 +58,12 @@ captions, the flip from dark to light and the end card. A trailer is a
   when it has left.
 - `flip`: the frame where the light half opens.
 - `endBar`: the end card's first bar. The end card is the same in every
-  trailer.
+  trailer, except for how its icon arrives (`mark`): `pop`, the sails and
+  hull springing in over the drawn outline (the default), or `fold`, a sheet
+  of paper folding into the boat (`src/kit/PaperBoat.tsx`): in half, the top
+  corners down into the sail's halves, the bottom strip up into a hat, and
+  the hat opened into the icon as the tile fills, on the end card's first
+  bar.
 
 Times are written in bars and beats with `at(bar, beat)` from
 `src/trailer/beats.ts`, so they follow the music.
@@ -88,6 +94,11 @@ full groove from bar 9 (21.31 s). Every trailer starts on the track's bar
 | 7 | The groove comes in | The flip to light |
 | 8 | | The last feature |
 | 9–11 | | The end card, then a fade |
+
+The music comes up over its first 80 ms, since it starts mid-track, and goes
+out over the last bar on a curve (the square of a straight fade), which
+sounds even to the ear; a straight fade stays loud and then drops at the end
+(`musicVolume` in `src/kit/TrailerKit.tsx`).
 
 To use another track, measure it as this one was: the BPM and the first
 downbeat from the beats, and each section's start from where the loudness
@@ -242,6 +253,27 @@ that the captions' counts (scenes, color schemes) still match the app.
 | 6 | Settings → Keyboard | `keyboard-dark.png` | 825,330 | Keyboard settings / Shortcuts, listed in Settings |
 | 7 | ⌘K and "arch", in light | take `palette-light.mp4` from 1.9 s at 1.8x | 713,332 | Command palette / Actions and places, from ⌘K |
 | 8 | Settings → Appearance | `appearance-light.png` | 825,460 | Appearance / Light, dark, your accent color and app icon |
+
+## Shots of the release trailer
+
+`TrailerRelease` uses the themed trailers' layout (`themed()` with options)
+for the features of one release, a caption on the opening that names the
+version, and the folding end card. For a new release, change `VERSION` and
+the six features in `src/trailers/Release.tsx`.
+
+| Bar | Shot | Source | Caption |
+|---|---|---|---|
+| 1–2 | The Inbox with its category tabs | `categories-dark.png` | New in 0.4 / What's new in (the app's name) |
+| 3 | The tabs stepped through on beats 2 and 4 | loop `inbox-categories.mp4` at 1.7x | Inbox categories / Gmail's tabs, beside the Inbox |
+| 4 | Fill in with two changes typed, then Insert on beat 3 | loop `templates.mp4` from 7.2 s at 1.6x | Templates / Emails you write often, ready to fill in |
+| 5 | A draft writing itself in | loop `write-with-ai.mp4` from 5.6 s at 1.2x | Write with AI / Drafts that appear word by word |
+| 6 | A padlock over the dimmed Inbox, shut on beat 2 (`Padlock`) | `inbox-dark.png` | Encrypted cache / The mail on your computer, encrypted |
+| 7 | → then ↑ ↑ ↑ in Lisbon, a key on each beat, with keycaps | loop `reader-keyboard.mp4` from 0.52 s at 1.44x | Read with the keyboard / ↑ and ↓ through a conversation |
+| 8 | A reply growing a line a beat, staying at the bottom | loop `reply-stays.mp4` from 2.6 s at 1.6x | Replies / A reply stays in view as it grows |
+
+The keyboard loop presses a key every 0.93 s from 0.98 s; at 1.44x that is
+one a beat. The new loops come from `gallery.sh` (`loop_templates`,
+`loop_reader_keyboard` and `loop_reply`, light for the last two).
 
 ## When a screen changes
 
