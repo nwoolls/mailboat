@@ -156,6 +156,11 @@ The installer registers Mailboat as an email app. To have email links open
 it, choose Mailboat for `MAILTO` in Settings → Apps → Default apps (Mailboat's
 Settings → General → Email links opens that page).
 
+The installed app also fills its taskbar icon's right-click menu (New
+message and the unified folders). Only the installed copy does it, so try it
+from the installer, not a build run from `target\`. To redraw the menu's
+icons from the sidebar's, run `bun scripts/build-jump-list-icons.ts`.
+
 ## Linux (built in Docker on the Mac)
 
 Tauri's Linux build needs GTK and WebKitGTK, so it can't be cross-compiled
@@ -383,6 +388,14 @@ of an app, and Windows' single-instance check quits a second one), so it
 stays simple (owner, 2026-11-26). Before the first launch of a development
 build that encrypts the cache, quit the installed app, so the move happens
 with nothing else holding it.
+
+The cache never gives a deleted email's or conversation's ID to a new one
+(`schema::MIGRATION_V26`): a trigger aborts an insert that would. A copy from
+before that rule, open on the same cache, inserts the old way: when it
+would give a new email or conversation a deleted one's ID, its sync fails
+instead, and its Delete all data leaves the cache's record of used IDs
+(`row_ids`, which ignores deletes). Quit the older copy; the newer one
+syncs that mail.
 
 Downloaded attachments and images are encrypted too (`mail_core::sealed`),
 in the cache folder's `attachments-v2` and `images-v2`, with AES-256-GCM

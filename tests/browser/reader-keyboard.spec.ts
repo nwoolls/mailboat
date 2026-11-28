@@ -41,6 +41,53 @@ async function scrollSettled(page: Page) {
   });
 }
 
+/**
+ * Makes the reader's smooth scrolls start `ms` late while it's set, as
+ * WebKit's can on a busy machine: the scroll asked for doesn't move for a
+ * while, so a wait for the reader to stand still returns before it has
+ * started (docs/ROADMAP.md → Flaky tests, 2026-11-28). Call before `goto`;
+ * `setScrollDelay` turns it on and off.
+ */
+async function lateSmoothScrolls(page: Page) {
+  await page.addInitScript(() => {
+    const original = Element.prototype.scrollTo;
+    Element.prototype.scrollTo = function (this: Element, ...args: unknown[]) {
+      const delay = (window as unknown as { __scrollDelay?: number }).__scrollDelay ?? 0;
+      const options = args[0];
+      const smooth =
+        typeof options === "object" && (options as ScrollToOptions | null)?.behavior === "smooth";
+      if (delay > 0 && smooth && this.classList.contains("reader-scroll")) {
+        setTimeout(() => original.apply(this, args as never), delay);
+        return;
+      }
+      return original.apply(this, args as never);
+    } as typeof Element.prototype.scrollTo;
+  });
+}
+
+const setScrollDelay = (page: Page, ms: number) =>
+  page.evaluate((delay) => {
+    (window as unknown as { __scrollDelay: number }).__scrollDelay = delay;
+  }, ms);
+
+/**
+ * Waits until the reader shows the first email's top, where ↑ through the
+ * conversation takes it, and has stopped there. Standing still alone isn't
+ * enough: a smooth scroll that hasn't started yet stands still too.
+ */
+async function atFirstEmail(page: Page) {
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
+        const first = reader.querySelector<HTMLElement>("section[data-message-id]")!;
+        return first.getBoundingClientRect().top - reader.getBoundingClientRect().top;
+      }),
+    )
+    .toBeGreaterThanOrEqual(-1);
+  await scrollSettled(page);
+}
+
 /** `extra`: more of the harness's options (`&threads=distinct`: j / k open another conversation). */
 async function preview(page: Page, extra = "") {
   await page.setViewportSize({ width: 1200, height: 800 });
@@ -101,11 +148,17 @@ test("Esc goes back to the list, and the next Esc hides the reader", async ({ pa
 });
 
 test("↓ reads down a long email before outlining the next", async ({ page }) => {
+  await lateSmoothScrolls(page);
   await preview(page);
   await page.keyboard.press("ArrowRight");
+  // The scroll up to the first email starts a second late, as it did on a
+  // busy CI runner: the test has to wait for the reader to get there, not
+  // only to stand still.
+  await setScrollDelay(page, 1000);
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await setScrollDelay(page, 0);
   await expect.poll(() => outlinedIndex(page)).toBe(0);
-  await scrollSettled(page);
+  await atFirstEmail(page);
   await page.keyboard.press("ArrowRight");
   // Made long, as a newsletter would be.
   await cards(page)
@@ -569,4 +622,98 @@ test("back into the reply by keys, it still sticks to the bottom as it grows", a
     return reader.scrollHeight - reader.clientHeight - reader.scrollTop;
   });
   expect(fromEnd).toBeLessThanOrEqual(2);
+});
+
+/** The conversation with the keyboard at its first email, every email made long. */
+async function longEmailsFromTheTop(page: Page) {
+  await preview(page);
+  await page.keyboard.press("ArrowRight");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await expect.poll(() => outlinedIndex(page)).toBe(0);
+  await scrollSettled(page);
+  // Every email long, so the reader has room to scroll down from any.
+  await page.evaluate(() => {
+    for (const card of document.querySelectorAll(".reader-scroll section[data-message-id]")) {
+      const tall = document.createElement("div");
+      tall.style.height = "2000px";
+      card.append(tall);
+    }
+  });
+}
+
+/**
+ * ↓ pressed while `n` still holds the email it moved to at the top
+ * (`stepEmail`, 350 ms): the hold set the reader's position every frame,
+ * which pulled the arrow's smooth scroll back, while the arrow's aim
+ * stayed set (backlog, found in review). The arrow's scroll ends the hold.
+ * From the top, `n` goes to the outlined first email, so ↓ reads on down
+ * it. (Had the outline scrolled out of view, the first ↓ would only
+ * outline the email showing, as after Space: `an arrow after the outline
+ * scrolled away outlines the first email showing`.)
+ */
+test("an arrow straight after n scrolls from where n put the reader", async ({ page }) => {
+  await longEmailsFromTheTop(page);
+  const result = await page.evaluate(async () => {
+    const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    const key = (k: string) =>
+      reader.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+    key("n");
+    await frame();
+    const held = reader.scrollTop;
+    key("ArrowDown");
+    // Past the hold (350 ms) and the arrow's smooth scroll.
+    await new Promise((done) => setTimeout(done, 900));
+    return { held, after: reader.scrollTop, view: reader.clientHeight };
+  });
+  // One step down from where n put the reader.
+  expect(result.after - result.held).toBeCloseTo(readerLineStep(result.view), -1);
+});
+
+/**
+ * Other ways of scrolling during `n`'s hold take the reader over too
+ * (review). Real keys, since a dispatched key doesn't scroll anything.
+ */
+for (const key of ["End", "PageDown", "Space"] as const) {
+  test(`${key} straight after n scrolls the reader`, async ({ page }) => {
+    await longEmailsFromTheTop(page);
+    await page.keyboard.press("n");
+    const held = await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop);
+    await page.keyboard.press(key);
+    // Waits for the reader to move, rather than a set time: on a busy
+    // runner the page stalled for about a second, the key was taken only
+    // as the stall ended, and the position read a moment later was still
+    // where n put it (CI, 2026-11-28: docs/ROADMAP.md → Flaky tests). The
+    // hold, had it pulled the key's scroll back, would leave the reader
+    // there for good, so this still fails then.
+    await expect
+      .poll(() => page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop))
+      .toBeGreaterThan(held + 100);
+  });
+}
+
+/**
+ * The wheel during `n`'s hold: the reader's wheel handler lets go of it,
+ * so the wheel's scroll isn't pulled back. A dispatched wheel event runs
+ * the handler but scrolls nothing, so the test scrolls the reader itself
+ * after it, as the wheel would. (A real wheel over an email's header
+ * sometimes scrolled nothing in WebKit here, hold or not. Over an email's
+ * text, a frame without scripts, the wheel never reaches the app, so it
+ * can't end the hold: a known limit.)
+ */
+test("the wheel straight after n scrolls the reader", async ({ page }) => {
+  await longEmailsFromTheTop(page);
+  const result = await page.evaluate(async () => {
+    const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    reader.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }));
+    await frame();
+    const held = reader.scrollTop;
+    reader.dispatchEvent(new WheelEvent("wheel", { deltaY: 400, bubbles: true }));
+    reader.scrollTo({ top: held + 400, behavior: "instant" });
+    // Past the hold (350 ms).
+    await new Promise((done) => setTimeout(done, 500));
+    return { held, after: reader.scrollTop };
+  });
+  expect(result.after).toBeGreaterThan(result.held + 300);
 });

@@ -8,6 +8,7 @@ mod email_menu;
 mod error;
 mod events;
 mod files;
+mod jump_list;
 mod links;
 mod mail_handler;
 mod mcp;
@@ -35,7 +36,7 @@ use tauri_specta::{collect_commands, collect_events, Builder, Event};
 
 use crate::events::{
     AccountsChangedEvent, IdentitiesChangedEvent, MailChangedEvent, MailtoEvent, MenuCommandEvent,
-    OpenSettingsEvent, SyncProgressEvent, SyncStatusEvent, TauriSyncEvents,
+    OpenSettingsEvent, SyncProgressEvent, SyncStatusEvent, TauriSyncEvents, ViewRequestEvent,
 };
 use crate::state::{AppDirs, AppState};
 
@@ -101,6 +102,12 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::contacts_hide,
             commands::contacts_unhide,
             commands::contacts_hidden,
+            commands::templates_list,
+            commands::template_create,
+            commands::template_update,
+            commands::template_duplicate,
+            commands::template_delete,
+            commands::template_used,
             commands::reply_source,
             commands::message_send,
             commands::draft_save,
@@ -130,6 +137,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::vacation_list,
             commands::vacation_set,
             commands::mailto_take,
+            commands::view_request_take,
             commands::mail_app_default,
             commands::mail_app_make_default,
             commands::menu_bar_set,
@@ -173,6 +181,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             OpenSettingsEvent,
             AccountsChangedEvent,
             MailtoEvent,
+            ViewRequestEvent,
             MenuCommandEvent,
             notifications::NotificationOpenedEvent,
             trackpad::TrackpadEvent,
@@ -208,6 +217,10 @@ pub fn run() {
     export_bindings(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(BINDINGS_PATH));
 
     let mode = mode::Mode::from_args(std::env::args().skip(1));
+    // Before any window: the app's ID, which the taskbar icon's menu is
+    // kept under (Windows).
+    #[cfg(windows)]
+    jump_list::take_app_id(mode);
     let app = tauri::Builder::default();
     // Windows and Linux start a second copy for a mailto: link clicked
     // while the app is open, and Linux for every click on the app's
@@ -219,7 +232,12 @@ pub fn run() {
     #[cfg(any(windows, target_os = "linux"))]
     let app = if mode.is_normal() {
         app.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            if !mail_handler::open_args(app, argv.into_iter().skip(1)) {
+            let args: Vec<String> = argv.into_iter().skip(1).collect();
+            // A folder from the taskbar icon's menu (Windows) brings the
+            // window forward itself; with no mailto: link either, the
+            // launcher clicked again (Linux) just brings it forward.
+            jump_list::open_args(app, &args);
+            if !mail_handler::open_args(app, args) {
                 mail_handler::bring_forward(app);
             }
         }))
@@ -245,6 +263,7 @@ pub fn run() {
         // The app updating itself (src/updates.rs): Rust only, no web permission.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(mail_handler::MailtoQueue::default())
+        .manage(jump_list::ViewRequest::default())
         .manage(menu::MenuItems::default())
         .manage(ai::AiState::new())
         .register_uri_scheme_protocol(mail_core::mail::links::SCHEME, |ctx, request| {
@@ -254,9 +273,16 @@ pub fn run() {
         .setup(move |app| {
             builder.mount_events(app);
             mail_handler::events_ready();
-            // Windows (and Linux) pass a mailto: link that launched the app as an argument.
+            // Windows and Linux pass a mailto: link that launched the app as
+            // an argument; Windows also a folder from the taskbar icon's menu,
+            // and the menu is written again (it follows the app after an
+            // update).
+            #[cfg(windows)]
+            jump_list::open_args(app.handle(), std::env::args().skip(1));
             #[cfg(any(windows, target_os = "linux"))]
             mail_handler::open_args(app.handle(), std::env::args().skip(1));
+            #[cfg(windows)]
+            jump_list::write(app.handle(), mode);
             menu::install(app.handle())?;
             trackpad::watch(app.handle());
             tooltips::follow_desktop();

@@ -5435,6 +5435,31 @@ the way, and one bug in the app caused flaky failures; all three are in
         of 120 on 8 workers) and 5 of 5 on a slowed page. The CI symptom
         wasn't reproduced locally; that it is the same race on a busier
         machine is likely, not confirmed.
+      - 2026-11-28, CI on #262 (branch `templates`, which changes nothing in
+        the reader), https://github.com/nwoolls/mailboat/actions/runs/46099984365,
+        WebKit: after ↓ the reader ended above where the test measured from
+        (`toBeGreaterThan`, expected more than 213, received 188, line 123;
+        the poll timed out after 15 s); 305 others passed. The job wasn't run
+        again. The trace's snapshots show the cause: the reader sat at 213
+        through the five ↑ presses and both of the test's waits, because the
+        smooth scroll the last ↑ asked for (up to the first email) hadn't
+        started; WebKit can hold one back on a busy machine. A smooth scroll
+        that hasn't started stands still, so the wait for the reader to
+        stop returned, and the test read 213 as where ↓ would start. ↓ then
+        went on from where ↑ was heading, as the app means it to, and ended
+        at 188. Not reproduced locally as the test was (20 of 20, 15 of 15
+        slowed, 40 of 40 on 8 workers); a throwaway spec that started the
+        reader's smooth scrolls late failed from 700 ms on and passed at 0
+        and 300 ms.
+      - Fixed 2026-11-28 (branch `reader-down-flaky`), in the test: it waits
+        for the reader to show the first email's top, where ↑ takes it, and
+        to stand still there (`atFirstEmail`), and it starts the reader's
+        smooth scrolls a second late during the ↑ presses
+        (`lateSmoothScrolls`), so the case no longer needs a busy runner.
+        With the old wait and the late start it fails every time (expected
+        more than 213, received 0). With the fix it passed 40 of 40, 10 of
+        10 on the slowed page, 80 of 80 on 8 workers, and the whole file 125
+        of 125 on 8 workers.
 - [x] `reader-keyboard.spec.ts`: "an arrow after the outline scrolled away
       outlines the first email showing" (line 221).
       - 2026-11-26, CI on `main` after #247 (docs only),
@@ -5490,6 +5515,50 @@ the way, and one bug in the app caused flaky failures; all three are in
         runs each), the file 100 of 100 on a slowed page (5 runs) and 160
         of 160 on 8 workers.
 
+- [x] `templates.spec.ts`: "Settings: a new template with a field, changed
+      again from the keyboard" (line 269, new on branch `templates`).
+      - 2026-11-28, CI on #262 (branch `templates`),
+        https://github.com/nwoolls/mailboat/actions/runs/46114647766,
+        WebKit: the field's settings never opened (`toHaveValue("Week")`,
+        element not found); 305 others passed. The job wasn't run again.
+        The trace: the page stalled about 900 ms as the edit dialog opened,
+        then End, ← and ← came within 30 ms of the click. The frame after
+        shows the second ← didn't select the field: Return split the line
+        between the field and the ".". ProseMirror acts on an arrow from
+        where it last heard the caret was (`selectionchange`), and on a
+        busy runner it hadn't heard the first ←'s move yet.
+      - Fixed 2026-11-28 (branch `templates`), in the test: each key waits
+        until the page has heard its caret move (`pressHeard`), and the
+        test makes the page hear caret moves 80 ms late for that part
+        (`lateCaretMoves`), so the case no longer needs a busy runner. A
+        throwaway spec failed with moves heard 50 or 150 ms late and the
+        keys pressed straight away, and passed when each key waited.
+        Without the fix the test fails every time (5 of 5); with it it
+        passed 10 of 10, 5 of 5 slowed, 40 of 40 on 8 workers, and the
+        whole file 30 of 30 on 8 workers.
+- [x] `reader-keyboard.spec.ts`: "End straight after n scrolls the reader"
+      (line 678; the same loop runs PageDown and Space).
+      - 2026-11-28, CI on #265 (branch `website-templates`, which changes
+        only the website),
+        https://github.com/nwoolls/mailboat/actions/runs/46114619563,
+        WebKit: the reader stayed where n put it (`toBeGreaterThan`,
+        expected more than 157, received 57); 295 others passed. The job
+        wasn't run again. The trace has no frames from just after n to
+        about 900 ms after End was pressed: the page was stalled, End was
+        taken only as the stall ended, and the test's position, read after
+        a set 900 ms, was read a moment later, before End's scroll had
+        started. Read right after End locally, the reader is at 57 every
+        time, as on CI. Not reproduced as the test was (40 of 40, 8 of 8
+        slowed); locally Playwright waits for a stalled page to take a key,
+        so the set wait starts after it.
+      - Fixed 2026-11-28 (branch `reader-end-flaky`), in the test: it waits
+        for the reader to move (with the usual 15 s cap) instead of a set
+        time. It still catches the bug it was written for: with the
+        reader's `endHold()` for End and Page Down taken out, n's hold
+        pulls the scroll back and both fail. With the fix it passed 60 of
+        60 (the three keys, 15 each), 12 of 12 slowed, 120 of 120 on 8
+        workers, and the whole file 75 of 75 on 8 workers.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
@@ -5500,7 +5569,16 @@ items it covers without moving them: they stay here with their full text,
 and new bugs still come here. The open bugs left after it moved to "Later /
 unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
 
-- [ ] A message body fetched while its row is deleted could be written to
+- [ ] A `mailto:` link handed over in the moment the window starts
+      listening can wait until the next one *(found 2026-11-27 in the
+      review of branch `windows-jump-list`, by reading the code; not
+      seen in use)*: `Shell.tsx` empties the link queue before its
+      `MailtoEvent` listener is registered, so a link queued in between
+      fires an event nobody hears. The taskbar menu's folder requests
+      listen first and then empty their queue (`listenThenDrain` in
+      `src/shared/lib`); use it here too
+
+- [x] A message body fetched while its row is deleted could be written to
       another account's message *(reported 2026-11-27 in the review of
       branch `cache-encryption-files`; found by reading the code, not
       reproduced)*. Opening an email notes the message's row ID, fetches
@@ -5512,6 +5590,30 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
       the cache encryption, which stores whatever this writes. Fix: carry
       the account and Gmail's message ID through the open, and write only
       if the row still is that message, as the attachment cache now does.
+      *(Fixed 2026-11-27, branch `body-write-owner`. First as the item
+      says: `fetch_body` notes the account and Gmail's message ID before
+      the fetch, and `store::set_fetched_body` writes the body and its
+      parts only if the row is still that message (otherwise opening it
+      says the message is gone); the invitation's calendar part
+      (`store::set_calendar`, written after a fetch by
+      `calendar::invite_for` too) has the same check. Review then found
+      the same race in five more places that read a row ID, wait on Gmail
+      and write by it: Reply-To saved for a reply, a draft linked to its
+      email, the flag that an email's images are handled, an invitation
+      returned for an email that changed, and the open reading the
+      account twice. So the cause is fixed instead (owner's choice): an
+      email's or a conversation's ID is never given out again
+      (`schema::MIGRATION_V26`, `store::NEXT_MESSAGE_ID`), and a stale ID
+      now points at nothing. A trigger aborts an insert that would reuse
+      one (an older copy open on the same cache), and Delete all
+      data keeps the marks. The check stays as a second guard. Tests:
+      `a_deleted_ids_never_come_back_for_another_account` fails without
+      the new IDs (the new email got the deleted one's ID);
+      `fetch_body_skips_a_row_that_became_another_message` covers each
+      part of the check, and fails without the change;
+      `a_calendar_part_is_kept_only_for_its_own_message` covers the
+      calendar's; `an_insert_that_would_reuse_an_id_is_refused` and the
+      erase test's new IDs fail without their part.)*
 
 - [x] The sanitizer's property test failed on Windows CI with a false alarm
       *(found 2026-11-26 on pull request #249, which doesn't touch the
@@ -5608,13 +5710,22 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
       saying so when it is on, and in general terms what it does to each toy
       and the screensaver. The wording is in
       `emptyToys/model/reducedMotion.ts`, kept general on purpose (owner).
-- [ ] In the demo, clicking the sign-in code email in the Inbox (or
+- [x] In the demo, clicking the sign-in code email in the Inbox (or
       pressing Return on it) selects the row but doesn't open the
       conversation, while the sign-in code alert is up *(seen while
       taking the trailer's pictures, 2026-11-22; not yet investigated)*.
       Other conversations opened with a click in the same session. The
       gallery's `codes` picture, taken for 0.3.0, shows it open, so this
       may be new since then or tied to the alert.
+      *(Closed 2026-11-27 as not a bug, owner's decision. The code and its
+      alert had nothing to do with it: the clicks were scripted while
+      another app was in front, and on a Mac the first click on a window
+      behind another app only brings it forward, so the page never sees
+      it. That is macOS's default, and the app keeps it: apps differ (some
+      act on that click, others only bring the window forward), and the default can't press a
+      button by accident. Turning it off (`acceptFirstMouse`) was tried in
+      #256 and not merged. `video/TRAILERS.md` says how scripted pictures
+      deal with it.)*
 - [x] The first Esc in a reply seemed to do nothing *(owner report,
       2026-11-22; fixed the same day, branch `reply-esc-leaves-reply`)*:
       after clicking Reply, the first Esc only took the cursor out of
@@ -6435,7 +6546,7 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
       nothing was approved. A unit test fails without the change, and so
       does `a_list_line_keeps_only_what_the_conversation_says` with
       "approved" taken off the list.
-- [ ] n / p and an arrow pressed straight after it pull the reader two
+- [x] n / p and an arrow pressed straight after it pull the reader two
       ways *(found 2026-11-26 in review of branch `reader-keyboard-flaky`;
       not seen in the app)*. After n or p, the email it moved to is held
       at the top of the reader for 350 ms (`stepEmail`, `HOLD_MS` in
@@ -6448,6 +6559,21 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
       reader never reached. Likely fix: an arrow's scroll ends the hold.
       Older than that branch; a browser test with the real n key should
       show whether it's visible before anything changes.
+      *(Fixed 2026-11-27, branch `arrow-ends-hold`: it was visible. In a
+      browser test, ↓ pressed in the frame after n left the reader where
+      n put it, every time. These now end the hold (`endHold` in
+      `readerKeys.ts`): the arrows, Space, Page Up and Page Down, Home and
+      End, and the wheel over the reader. The browser tests `an arrow
+      straight after n scrolls from where n put the reader`, `End`,
+      `PageDown` and `Space straight after n scrolls the reader`, and `the
+      wheel straight after n scrolls the reader` each fail without their
+      part of the change. A wheel over an email's text still can't end the
+      hold: it goes to the email's frame, which runs no scripts, so the app
+      never sees it, and the reader can be pulled back for what is left of
+      the 350 ms. Moving the outline to the email n or p goes to was tried
+      in review and dropped (owner, 2026-11-27): each round found a new gap
+      in it. As after Space, the first arrow after n outlines the email
+      showing and the next one scrolls.)*
 
 ## 0.3.0
 
@@ -8013,6 +8139,125 @@ item below is built, the owner has tried it, and the owner has published
             website's pull request merges.)*
       *(moved from "Later / unscheduled" into 0.4.0, owner, 2026-11-26)*
 
+- [x] Windows: the unified folders in the taskbar icon's right-click menu
+      *(owner enhancement, 2026-10-29, with a screenshot)*: the menu shows
+      only "Mailboat / Pin to taskbar / Close window". Add Inbox, Unread,
+      Starred, Drafts, Archive and All Mail (all accounts) in the actions
+      area, which Windows calls the jump list's Tasks. Each entry should
+      show that folder, starting the app or telling the copy that is
+      already running (the app already passes `mailto:` links to a running
+      copy, which may be the way to do it). Tauri has no jump list of its
+      own, so this needs Windows' own API
+      *(moved from "Later / unscheduled" into 0.4.0, owner, 2026-11-27,
+      branch `windows-jump-list`. Owner's plan, 2026-11-27: "New message"
+      at the top in a section of its own, "Write"; under Tasks, Inbox,
+      Unread, Starred, Drafts, Archive and All Mail, fixed (the sidebar
+      can't hide these folders, and Sent stays out); each entry starts
+      the app with an argument, which a running copy takes through the
+      single-instance plugin as it does `mailto:` links (New message is
+      an empty `mailto:` link); gray icons drawn from the sidebar's)*
+      *(review, 2026-11-27: a line on the website's shortcuts card is
+      left for the 0.4.0 website update, since the site deploys on merge
+      and would show the menu before the release has it)*
+      *(owner, 2026-11-27, in the Windows 11 VM: "seems to work well, in
+      all cases", the menu, starting and switching folders, one account,
+      removing New message across restarts, the Jump Lists setting off,
+      update and uninstall)*
+
+### Templates
+
+- [ ] Templates: saved emails to start from or insert while writing
+      (Gmail's own templates aren't in its API, so these are Mailboat's)
+      *(moved from "Later / unscheduled" → Writing into 0.4.0, owner,
+      2026-11-27)*. Designed with the owner, 2026-11-27, from mockups (an
+      artifact outside the repository, made-up content), after looking at
+      Gmail's templates, Superhuman's snippets, Spark's templates, Front's
+      variables and TextExpander's fill-ins:
+      - Kept on this computer only, in a table of their own in the
+        encrypted cache: not in Gmail as drafts (they'd show in Drafts on
+        every device, could be sent by mistake, and would outlive Delete
+        all data) and not in the settings (saved whole, and Restore
+        defaults). Shared by all accounts, like the addresses removed from
+        suggestions; removing an account keeps them, Delete all data
+        removes them.
+      - A template has a name, a rich-text body, and optionally a subject,
+        a From address, and To, Cc and Bcc. No attachments.
+      - Fields, typed and named, filled in each time: text, long text
+        (each line a paragraph, or a bullet when the field sits in a list,
+        in the formatting around it), date, date and time (with an
+        optional end time), a choice, and automatic ones (the recipient's
+        first name, your first name, today). A field can appear more than
+        once and is asked for once; a date's format is chosen where it
+        appears (long, short, month and year, with the time, time only).
+      - Steps:
+        - [x] Storage and its tests in `crates/core` (`templates`), the
+              commands, and demo mode's templates.
+        - [x] Filling in (the fields, the formats, long text taking the
+              place's formatting) as tested logic in
+              `src/features/templates/model`.
+        - [x] Picking one while writing: a Templates button in the
+              composer's bar and ⇧⌘T, a list to filter with ↑ ↓ and
+              Return; the Fill in form; inserted at the cursor as one undo
+              step; the subject and people filled only when empty, never in
+              a reply; the signature and quote untouched.
+        - [x] A field left empty stays highlighted in the message, and
+              Send asks about it first.
+        - [x] ⌘K: each template is a command under "New message from
+              template", which starts a new email from it, and "Manage
+              templates" opens their Settings page. ("Save as template…" is
+              in the composer's Templates list, not ⌘K: ⌘K is Link while
+              writing.)
+        - [x] Settings → Templates (after Signatures): the list, New,
+              Edit, Duplicate, Delete; the editor with Add field and each
+              field's settings.
+        - [x] "Save as template…" from the composer: the text, and the
+              subject and people if ticked.
+        - [ ] Settings → Privacy says templates stay on this computer.
+              The privacy policy and the feature cards are on the held
+              website branch, only with the owner's OK. *(2026-11-27:
+              Settings → Privacy and the README say it, branch
+              `templates`. 2026-11-28: the policy's line, a Templates card
+              and a section of `docs/FEATURES.md` are in draft pull
+              request #265, held until 0.4.0 is released, as the site
+              deploys on merge (owner). Ticked when it merges.)*
+        - [x] Browser tests: inserting at the cursor, and the picker's
+              keyboard use. *(Done 2026-11-27, branch `templates`, with the
+              rest of the steps above: `tests/browser/templates.spec.ts`.
+              Found while writing them: a template now goes in as a paste
+              does, its first and last lines joining the text on either
+              side of the cursor, and closing the picker or Fill in puts
+              the cursor back where it was. Not yet tried by the owner.)*
+              *(From review, 2026-11-27, two reviewers: Insert in Fill in and
+              Save in Save as template sent the message, as React passes a
+              submit up through the portal to the message's form; now only
+              the message's own form sends. From, the people and the subject
+              go in before the text, which counts as writing (From changed
+              only from ⌘K before); From also stays once a subject is
+              written. ⌘K opens a blank message and puts the template in on
+              Insert, so canceling Fill in leaves nothing behind. A template
+              is its own undo step even right after typing. A field left
+              empty in the subject is asked about too, and Send anyway
+              covers only the fields it was shown. A long text repeats its
+              block only when the field is alone in it, so an image or a
+              nested list beside it is never copied. A pasted subject of
+              several lines stays words apart. Only the app's own field
+              marks become fields, so a pasted span is ordinary text.
+              Return on a selected field in the editor opens its settings.
+              Template IDs are never reused, and names clash ignoring case
+              beyond ASCII too. Delete all data's confirmation names
+              templates.)*
+              *(Second round, one reviewer: Send anyway now holds only for
+              the message as it was shown, so any change to the text or
+              subject asks again (it was by field name, and a second field
+              of the same name slipped through). The subject is flattened
+              to one line when pasted and when loaded, as a rich paste of
+              two paragraphs was dropped. Field names keep single spaces,
+              so a subject's `[Name]` always matches. A subject's fields
+              are tracked only when the template supplied the subject. A
+              file dropped on Fill in no longer attaches to the message
+              behind it. Fill in shows To, Cc and Bcc apart, by the same
+              rules as inserting.)*
+
 ### Bugs
 
 - [x] Holding ↑ with the computer busy for a moment sent the outline back
@@ -8176,15 +8421,17 @@ item below is built, the owner has tried it, and the owner has published
       provider). Once it works, Codex can go. The same could take a
       Claude API key
 
-- [ ] Windows: the unified folders in the taskbar icon's right-click menu
-      *(owner enhancement, 2026-10-29, with a screenshot)*: the menu shows
-      only "Mailboat / Pin to taskbar / Close window". Add Inbox, Unread,
-      Starred, Drafts, Archive and All Mail (all accounts) in the actions
-      area, which Windows calls the jump list's Tasks. Each entry should
-      show that folder, starting the app or telling the copy that is
-      already running (the app already passes `mailto:` links to a running
-      copy, which may be the way to do it). Tauri has no jump list of its
-      own, so this needs Windows' own API
+- [ ] Third-party notices in the app *(owner, 2026-11-27, from the
+      review of branch `windows-jump-list`)*: the installers ship no
+      license notices for the open-source packages bundled into the app
+      (Hugeicons, React and others), though MIT-style licenses ask for
+      their notice to travel with copies; only the release's software
+      bill of materials lists them, beside the release. Generate one
+      notices file from the licenses `scripts/make-sbom.ts` already
+      reads, ship it in the macOS, Windows and Linux packages, keep it
+      current with a check, and perhaps link it from Settings. The
+      taskbar menu's icons already carry Hugeicons' notice
+      (`jump-list\HUGEICONS-LICENSE.md`)
 
 - [ ] Task-app integrations: "add to Todoist and archive" *(owner idea,
       2026-10-29; wanted soon after the first release, the owner would use
@@ -8565,7 +8812,7 @@ item below is built, the owner has tried it, and the owner has published
       follow"). The tests for clicking Reply with AI while the
       conversation is still laying out, promised above, are the item
       below)*
-- [ ] A test for clicking Reply with AI while the conversation is still
+- [x] A test for clicking Reply with AI while the conversation is still
       laying out *(split from the closed item above, 2026-11-22, from
       review)*: the slow-machine test in `reply-scroll.spec.ts` waits
       until the conversation has kept the same height for half a second
@@ -8574,6 +8821,18 @@ item below is built, the owner has tried it, and the owner has published
       was left "for tests of its own later". A failure there would show
       as the reply's end left below the reader, as in the 2026-11-11 run
       of "scrolling up slowly" (401 px).
+      *(Done 2026-11-27, branch `reply-ai-during-layout-test`: two tests in
+      `reply-scroll.spec.ts`, "Reply with AI while the conversation is
+      still laying out", at normal speed and with slowed animations. Reply
+      with AI is clicked as soon as the email shows, and the email above
+      then grows four times (during the opening slide, around its end,
+      and after); the reply's end must stay in view. WebKit's scroll
+      anchoring would keep it in view on its own, so the tests turn it off
+      on the reader, as the reader itself does during an arrow's scroll:
+      with it on, they passed even with the reply's own handling of growth
+      removed. With it off, they fail without that handling, or without
+      the reply watching the conversation above. They passed 30 of 30
+      runs, and 10 of 10 with `test:browser:slow`'s loaded page.)*
 - [x] Tooltips don't show when the app's window is on another desktop than
       the one the app is assigned to *(owner report, 2026-11-12, macOS;
       fixed 2026-11-22, branch `native-tooltips-spaces`, tooltips kept
@@ -8768,8 +9027,6 @@ item below is built, the owner has tried it, and the owner has published
 ### Writing (was Milestone 9; moved here, owner, 2026-10-24: "fairly
 niche or extra", so Windows and the Release Spike come first)
 
-- [ ] Templates: saved replies to insert while writing (Gmail's own
-      templates aren't in its API, so these would be Mailboat's)
 - [ ] Images inline in the email being written, as Gmail does *(owner
       request, 2026-10-22)*: dropping (or pasting) an image into the
       composer puts it in the body where it lands, while other files
@@ -9153,7 +9410,7 @@ runs, as with Snooze and Schedule send above.
   warnings" idea in the bytemail notes is the nearest.
 - Confidential mode: can't be built outside Gmail, and such emails arrive
   as a link to read in Gmail.
-- Templates: listed under "Writing" above.
+- Templates: Mailboat's own, in 0.4.0 ("Templates").
 - Nudges (Gmail brings back mail you haven't answered): see "Remind me if
   no reply" in the bytemail notes.
 - Smart Compose: the AI writing features cover a similar need.
