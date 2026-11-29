@@ -8555,6 +8555,16 @@ item below is built, the owner has tried it, and the owner has published
       aren't underlined. Not yet tried on Windows, where the page's
       `spellcheck="false"` applies too.
 
+### Right-click menus
+
+- [x] Take WebKit's browser items out of the right-click menus on macOS
+      *(owner, 2026-11-28; branch `trim-webview-menu`)*: Reload, which
+      showed everywhere in the window and reloaded the whole app, and Open
+      Frame in New Window, over an email. Both are removed by their WebKit
+      names in `src-tauri/src/email_menu.rs`, along with the lines they
+      leave behind; a menu left empty doesn't open. Windows' web view
+      keeps its own menu for now.
+
 ### Bugs
 
 - [x] Holding ↑ with the computer busy for a moment sent the outline back
