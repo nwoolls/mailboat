@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0-beta.2
+
+### New
+
+- **Shipment card.** An email about a package on its way shows a card at the top with what the email gives of its status, carrier, item, tracking number and order number. "Track package" opens the carrier's own tracking page for the number, or Amazon's tracker for an Amazon order, and "View order" opens the store's page for the order.
+- **A template from a sent email.** An email you sent can be saved as a template from its menu. When Send again's copy or a reopened draft ends with a signature Gmail marked, it shows under the message, as a new message's does, so a template saved from them leaves it out.
+- A template's date can leave out the year ("Monday, January 11th", "January 11th", or with the time "Monday, January 11th at 9:00 PM"), and that is what a newly added date field starts with. The "Date" format spells out the month.
+- On the Mac, misspelled words are underlined as you type in a message's subject and text, in a template, in a signature or in a vacation reply.
+
+### Fixes
+
+- Emails that say they're in an older character set no longer show stray characters such as "Â" before a button or "Ã—" in place of "×". Emails already downloaded with them are downloaded again in the background or when opened, and show the fixed text once that download succeeds.
+- On macOS, right-clicking an image or link in an email shows the app's menu again (Save Image, Copy Image, Open Link, Copy Link), Translate selection is back in the menu over text selected in an email, and right-click menus no longer offer Reload, which reloaded the whole app, or Open Frame in New Window over an email.
+
 ## 0.4.0-beta.1
 
 ### New
