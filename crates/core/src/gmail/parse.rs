@@ -309,7 +309,19 @@ fn charset_of(content_type: &str) -> Option<String> {
     })
 }
 
+/// A text part's bytes as a string. Gmail often hands a part over already
+/// converted to UTF-8 while its header still names the original charset
+/// (`iso-8859-1`, say), so decoding by the header alone turns a `×` into
+/// `Ã—` and a non-breaking space into `Â `. Bytes that are valid UTF-8 and
+/// not plain ASCII are read as UTF-8 whatever the header says: text really
+/// in a single-byte charset with accented letters is almost never valid
+/// UTF-8. Plain ASCII and everything else go by the header.
 fn decode_charset(bytes: &[u8], charset: Option<&str>) -> String {
+    if !bytes.is_ascii() {
+        if let Ok(text) = std::str::from_utf8(bytes) {
+            return text.to_string();
+        }
+    }
     let encoding = charset
         .and_then(|c| encoding_rs::Encoding::for_label(c.as_bytes()))
         .unwrap_or(encoding_rs::UTF_8);
@@ -475,6 +487,23 @@ mod tests {
         assert_eq!(
             charset_of("text/plain; charset=\"ISO-8859-1\"").unwrap(),
             "ISO-8859-1"
+        );
+    }
+
+    /// Gmail can send a part already in UTF-8 under its original
+    /// `iso-8859-1` header: it's read as UTF-8, not decoded twice.
+    #[test]
+    fn utf8_bytes_under_a_latin1_header_stay_utf8() {
+        let utf8 = "Pen\u{a0}× 1".as_bytes();
+        assert_eq!(decode_charset(utf8, Some("iso-8859-1")), "Pen\u{a0}× 1");
+        assert_eq!(decode_charset(utf8, Some("windows-1252")), "Pen\u{a0}× 1");
+        // Real Latin-1 bytes for the same text still decode by the header.
+        assert_eq!(
+            decode_charset(
+                &[b'P', b'e', b'n', 0xa0, 0xd7, b' ', b'1'],
+                Some("iso-8859-1")
+            ),
+            "Pen\u{a0}× 1"
         );
     }
 }

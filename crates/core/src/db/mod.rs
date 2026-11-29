@@ -185,6 +185,7 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         (25, schema::MIGRATION_V25),
         (26, schema::MIGRATION_V26),
         (27, schema::MIGRATION_V27),
+        (28, schema::MIGRATION_V28),
     ];
     for (version, sql) in steps {
         if current < *version {
@@ -284,7 +285,7 @@ mod tests {
         let versions: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(versions, 27);
+        assert_eq!(versions, 28);
         // Migration 22's columns, with Gmail's defaults.
         conn.execute("INSERT INTO accounts (id, google_sub, email, color, oauth_client, created_at) VALUES (1, 's', 'a@example.com', '#5b8def', 'default', 0)", []).unwrap();
         conn.execute("INSERT INTO labels (account_id, gmail_label_id, name, kind) VALUES (1, 'L', 'L', 'user')", []).unwrap();
@@ -364,6 +365,53 @@ mod tests {
         saved_summaries(&conn);
         migrate(&mut conn).unwrap();
         assert_eq!(summaries_left(&conn), [(1, "full".to_string())]);
+    }
+
+    /// `MIGRATION_V28`: cached bodies that were decoded twice are fetched
+    /// again; clean ones, accented text included, are kept.
+    #[test]
+    fn upgrading_refetches_bodies_that_were_decoded_twice() {
+        let db = Db::open_in_memory().unwrap();
+        let conn = db.conn();
+        conn.execute_batch(
+            "INSERT INTO accounts (id, google_sub, email, color, oauth_client, created_at)
+               VALUES (1, 's1', 'a@example.com', '#5b8def', 'default', 0);
+             INSERT INTO threads (id, account_id, gmail_thread_id) VALUES (1, 1, 't1');",
+        )
+        .unwrap();
+        let bodies: [(Option<&str>, Option<&str>); 7] = [
+            (Some("<td>\u{c2}\u{a0}</td>"), None),
+            (None, Some("Pen \u{c3}\u{2014} 1")),
+            (Some("It\u{e2}\u{20ac}\u{2122}s here"), None),
+            (Some("<p>Pen\u{a0}× 1, it’s here</p>"), Some("Pen\u{a0}× 1")),
+            (Some("<p>Café in São Paulo, Ångström, Ãgua</p>"), None),
+            (None, Some("ÂÂ, a word")),
+            (None, None),
+        ];
+        for (i, (html, text)) in bodies.iter().enumerate() {
+            let id = i as i64 + 1;
+            conn.execute(
+                "INSERT INTO messages (id, account_id, thread_id, gmail_message_id, internal_date)
+                 VALUES (?1, 1, 1, ?2, 0)",
+                params![id, format!("m{id}")],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO message_bodies (message_id, account_id, html, text, fetched_at, parts_version)
+                 VALUES (?1, 1, ?2, ?3, 0, 1)",
+                params![id, html, text],
+            )
+            .unwrap();
+        }
+        conn.execute_batch(schema::MIGRATION_V28).unwrap();
+        let stale: Vec<i64> = conn
+            .prepare("SELECT message_id FROM message_bodies WHERE parts_version = 0 ORDER BY 1")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert_eq!(stale, [1, 2, 3]);
     }
 
     /// Two list lines and a full summary, as an older version saved them.

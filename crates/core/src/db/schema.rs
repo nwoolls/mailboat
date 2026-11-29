@@ -555,3 +555,18 @@ CREATE TABLE templates (
   used_at INTEGER
 );
 "#;
+
+/// Bodies cached before `gmail::parse` read UTF-8 under a single-byte
+/// header as UTF-8 were decoded twice, so they show `Â ` for a
+/// non-breaking space, `Ã—` for `×`, `â€™` for `’`. Mark the cached
+/// bodies that look like that as not fetched, so each is fetched again
+/// once, the same way `PARTS_VERSION` refreshes old bodies. The pattern is
+/// a UTF-8 lead byte read as Windows-1252 (`Â`, `Ã`, `Å`, or `â` then
+/// `€`/`„`) followed by a continuation byte read the same way. A body
+/// that only looks like it is fetched again for nothing.
+pub const MIGRATION_V28: &str = concat!(
+    "UPDATE message_bodies SET parts_version = 0 WHERE parts_version > 0 AND (",
+    "html GLOB '*[ÂÃÅ][\u{80}-¿€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]*' ",
+    "OR text GLOB '*[ÂÃÅ][\u{80}-¿€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]*' ",
+    "OR html GLOB '*â[€„]*' OR text GLOB '*â[€„]*');"
+);
