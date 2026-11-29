@@ -96,13 +96,17 @@ test("Save as template saves an email you sent, without its signature", async ({
   await expect(page.getByRole("textbox", { name: "Message" })).toHaveCount(0);
 });
 
-test("Save as template from Send again's copy leaves its signature out", async ({ page }) => {
+test("Send again's copy has its signature under the text, left out of a template", async ({
+  page,
+}) => {
   await open(page);
   const menu = await sendAgainFrom(page, "Lisbon in May?");
   await menu.getByRole("menuitem", { name: "Send again…" }).click();
   const body = page.getByRole("textbox", { name: "Message" });
-  // The signature stays in the text, marked as one.
-  await expect(body.locator(".gmail_signature")).toHaveText("Alex Rivera");
+  // The signature is under the text, as a new message's, not in it.
+  await expect(body).toContainText("Sent once already.");
+  await expect(body).not.toContainText("Alex Rivera");
+  await expect(page.getByTitle("Signature (changes with From)")).toBeVisible();
   await page.getByRole("button", { name: "Templates" }).click();
   await page.getByRole("option", { name: "Save as template…" }).click();
   const dialog = page.getByRole("dialog", { name: "Save as template" });
@@ -151,4 +155,15 @@ test("of two Save as template on their way, the last one asked for opens", async
   await expect(dialog.getByLabel("Name")).toHaveValue(/Climbing Thursday\?/);
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   expect((await saved(page))?.subject).toContain("Climbing Thursday?");
+});
+
+test("keeping the people says when Bcc couldn't be read", async ({ page }) => {
+  await open(page, "&bcc=unknown");
+  const menu = await sendAgainFrom(page, "Lisbon in May?");
+  await menu.getByRole("menuitem", { name: "Save as template…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Save as template" });
+  const bcc = dialog.getByRole("note").filter({ hasText: "Bcc" });
+  await expect(bcc).toHaveCount(0);
+  await dialog.getByLabel("Keep From and the people it’s to").check();
+  await expect(bcc).toHaveText("The original’s Bcc couldn’t be read from Gmail, so it isn’t kept.");
 });

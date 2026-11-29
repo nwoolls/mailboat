@@ -35,7 +35,6 @@ import {
 } from "../../../shared/ui/icons";
 import { FONTS, SIZES } from "../model/fonts";
 import { TemplateFieldNode } from "../../templates/ui/fieldNode";
-import { SignatureNode, SignaturePrefixMark } from "./signatureNode";
 import { accelLabel, primaryKey } from "../../../shared/lib/platform";
 
 export type EditorChange = { html: string; text: string; edited: boolean };
@@ -117,12 +116,9 @@ export function clickCaretGuard() {
 }
 
 /** What the message editor knows: Gmail's formatting, and the app's own pieces. */
-export const RICH_EXTENSIONS = [
+const RICH_EXTENSIONS = [
   StarterKit.configure({
     link: { openOnClick: false, autolink: true, defaultProtocol: "https" },
-    // No empty line added under a signature that ends the text: it would
-    // change the text on the first focus (and mark it edited).
-    trailingNode: { notAfter: ["signature"] },
   }),
   TextStyleKit,
   // Signature images (hosted on the web, as Gmail's are). Without
@@ -135,10 +131,6 @@ export const RICH_EXTENSIONS = [
   // A template's fields: where a template's values go, or a field
   // left to fill in in a message.
   TemplateFieldNode,
-  // A signature that came with the text (Send again, a reopened draft),
-  // and Gmail's "-- " line above it.
-  SignatureNode,
-  SignaturePrefixMark,
 ];
 
 /**

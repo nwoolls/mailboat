@@ -313,36 +313,6 @@ export function unfilledFields(html: string): string[] {
   return [...new Set(names)];
 }
 
-/**
- * A message's HTML without a signature that's part of its text (Gmail's
- * `gmail_signature` block, as Send again and reopened drafts have it),
- * with Gmail's "-- " line and the blank lines just before it.
- */
-export function withoutSignature(html: string): string {
-  if (!html.includes("gmail_signature")) return html;
-  const doc = parse(html);
-  const signatures = doc.body.querySelectorAll(".gmail_signature, .gmail_signature_prefix");
-  // Only the word in the text, or in an attribute: left exactly as it was.
-  if (signatures.length === 0) return html;
-  for (const sig of signatures) {
-    if (!sig.isConnected) continue;
-    let before = sig.previousElementSibling;
-    sig.remove();
-    while (before && blank(before)) {
-      const next = before.previousElementSibling;
-      before.remove();
-      before = next;
-    }
-  }
-  return doc.body.innerHTML;
-}
-
-/** An element that shows nothing: an empty line (not a rule or an image itself). */
-function blank(el: Element): boolean {
-  const shows = "img, table, hr";
-  return el.textContent?.trim() === "" && !el.matches(shows) && !el.querySelector(shows);
-}
-
 /** A message's HTML with fields still waiting written as their names (Send anyway). */
 export function withoutFieldMarks(html: string): string {
   if (!html.includes("data-field")) return html;

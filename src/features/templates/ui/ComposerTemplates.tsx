@@ -15,7 +15,6 @@ import {
   subjectText,
   startingValues,
   withoutFieldMarks,
-  withoutSignature,
 } from "../model/fields";
 import { FillInDialog } from "./FillInDialog";
 import { focusWhereItWas, insertHtmlAtCursor } from "./fieldNode";
@@ -185,10 +184,25 @@ function peoplePreview(draft: Draft, t: Template, identities: Identity[]) {
 /**
  * Save as template: what's written (and the subject and people, if
  * ticked) as a new template. "Save and edit" opens it in Settings, for
- * adding fields. The signature (also one that's part of the text, as in
- * Send again's copy), a reply's quote and attachments are never part of
- * it. Also used for an email you sent (its menu's Save as template).
+ * adding fields. The signature (under the text, as in Send again's copy),
+ * a reply's quote and attachments are never part of it. Also used for an
+ * email you sent (its menu's Save as template).
  */
+/**
+ * What Keep From and the people would keep that isn't the original's, from
+ * Send again's note (review): a Bcc Gmail couldn't give, an address that's
+ * no longer yours.
+ */
+function peopleNotes(draft: Draft): string[] {
+  const note = draft.sendAgainNote;
+  if (!note) return [];
+  return [
+    note.bccUnknown && "The original’s Bcc couldn’t be read from Gmail, so it isn’t kept.",
+    note.fromNoLongerYours &&
+      `It was sent from ${note.fromNoLongerYours}, which is no longer one of your addresses, so From is ${draft.from.email}.`,
+  ].filter((l): l is string => !!l);
+}
+
 export function SaveAsTemplateDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) {
   const [name, setName] = useState(draft.subject.trim());
   const hasSubject = draft.kind === "new" && draft.subject.trim() !== "";
@@ -215,7 +229,7 @@ export function SaveAsTemplateDialog({ draft, onClose }: { draft: Draft; onClose
           cc: keepPeople ? draft.cc : [],
           bcc: keepPeople ? draft.bcc : [],
           subject: keepSubject ? textToHtml(draft.subject) : "",
-          body: withoutSignature(withoutFieldMarks(draft.html)),
+          body: withoutFieldMarks(draft.html),
           fields: [],
         },
       },
@@ -288,11 +302,17 @@ export function SaveAsTemplateDialog({ draft, onClose }: { draft: Draft; onClose
                 Keep From and the people it’s to
               </label>
             )}
+            {keepPeople &&
+              peopleNotes(draft).map((line) => (
+                <p key={line} role="note" className="text-xs text-content/60">
+                  {line}
+                </p>
+              ))}
           </div>
         )}
         <p className="mt-3 text-xs text-content/50">
-          The signature and attachments aren’t kept. Add fields to fill in each time in Settings →
-          Templates.
+          Attachments and the signature under the message aren’t kept. Add fields to fill in each
+          time in Settings → Templates.
         </p>
         {save.error && <p className="selectable mt-3 text-xs text-danger">{save.error.message}</p>}
         <div className="mt-4 flex items-center gap-2">
