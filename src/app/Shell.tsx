@@ -149,7 +149,7 @@ import type { SettingsSectionId } from "../features/settings/model/sections";
 import { SettingsNav } from "../features/settings/ui/SettingsNav";
 import { SettingsPage } from "../features/settings/ui/SettingsPage";
 import { SettingsTitleBar } from "../features/settings/ui/SettingsTitleBar";
-import { accountForNew } from "../features/compose/model/draft";
+import { accountForNew, type Draft } from "../features/compose/model/draft";
 import { openCardEntry } from "../features/compose/model/composeState";
 import { ComposeCard } from "../features/compose/ui/ComposeCard";
 import { useSignIn } from "../features/accounts/ui/useSignIn";
@@ -160,6 +160,8 @@ import { CacheResetNotice } from "../features/cache/ui/CacheResetNotice";
 import { useUpdateEvents } from "../features/updates/ui/updateStore";
 import { MinimizedTabs } from "../features/compose/ui/MinimizedTabs";
 import { ReplyArea } from "../features/compose/ui/ReplyArea";
+import { asEditorHtml } from "../features/compose/ui/RichEditor";
+import { SaveAsTemplateDialog } from "../features/templates/ui/ComposerTemplates";
 import {
   resumeThreadDraft,
   useCardSpot,
@@ -317,6 +319,13 @@ const PEEK_DOCK_MS = 220;
 /** "docking": the button was clicked while peeking; the peek glides into
  * the sidebar's place as the sidebar opens under it, then goes. */
 type Peek = "closed" | "open" | "leaving" | "docking";
+
+/**
+ * Save as template from an email you sent: how many have been asked for.
+ * Only the latest one opens the dialog, and each opens a fresh one (review:
+ * two on their way mixed one email's name with another's text).
+ */
+let templateRuns = 0;
 
 export function Shell() {
   useMailEvents();
@@ -526,6 +535,9 @@ export function Shell() {
   const [moreAnchor, setMoreAnchor] = useState<MenuAnchor | null>(null);
   // A rule being made from mail ("Filter messages like these").
   const [ruleEditor, setRuleEditor] = useState<RuleEditorTarget | null>(null);
+  // Save as template from an email you sent: its copy, as Send again has
+  // it, with its request's number (`templateRuns`).
+  const [templateFrom, setTemplateFrom] = useState<{ run: number; draft: Draft } | null>(null);
   const [originalFor, setOriginalFor] = useState<ThreadId | null>(null);
   // The conversation being printed (`run` tells two prints of it apart).
   const [printFor, setPrintFor] = useState<{ threadId: ThreadId; run: number } | null>(null);
@@ -1029,6 +1041,26 @@ export function Shell() {
             criteria: like.criteria,
             fromMail: true,
           });
+        return;
+      }
+      case "saveAsTemplate": {
+        const threadId = ids[0];
+        if (threadId === undefined) return;
+        const run = ++templateRuns;
+        compose.sentDraft(threadId).then(
+          (draft) => {
+            if (run !== templateRuns) return;
+            // As the editor would have it, as if written there.
+            setTemplateFrom({ run, draft: { ...draft, html: asEditorHtml(draft.html) } });
+          },
+          (e: unknown) => {
+            if (run !== templateRuns) return;
+            showToast({
+              tone: "error",
+              message: `Couldn’t save as a template: ${e instanceof Error ? e.message : String(e)}`,
+            });
+          },
+        );
         return;
       }
       case "original":
@@ -1890,7 +1922,16 @@ export function Shell() {
             // Replies only for one conversation; a line after them, and
             // before the rules (where Gmail and Mail draw one too).
             // The AI ones too, while AI isn't set up (Settings → AI).
-            const reply = ["reply", "replyAll", "forward", "replyAi", "sendAgain", "summarize"];
+            // Save as template too: only for an email you sent, as Send again.
+            const reply = [
+              "reply",
+              "replyAll",
+              "forward",
+              "replyAi",
+              "sendAgain",
+              "summarize",
+              "saveAsTemplate",
+            ];
             if (reply.includes(c.id) && !c.enabled) return null;
             // About text selected in an email, not the row.
             if (c.id === "translate") return null;
@@ -1927,8 +1968,11 @@ export function Shell() {
             ...OVERFLOW_ORDER.slice(0, overflow).flatMap((id) =>
               conversationList.filter((c) => c.id === id),
             ),
-            ...conversationList.filter((c) =>
-              ["filterLike", "block", "original", "print"].includes(c.id),
+            ...conversationList.filter(
+              (c) =>
+                ["filterLike", "block", "original", "print"].includes(c.id) ||
+                // Only for an email you sent, as in the right-click menu.
+                (c.id === "saveAsTemplate" && c.enabled),
             ),
           ].map((c, i) => (
             <Fragment key={c.id}>
@@ -1961,6 +2005,13 @@ export function Shell() {
         <ShowOriginalDialog threadId={originalFor} onClose={() => setOriginalFor(null)} />
       )}
       {printFor && <PrintView key={printFor.run} run={printFor.run} threadId={printFor.threadId} />}
+      {templateFrom && (
+        <SaveAsTemplateDialog
+          key={templateFrom.run}
+          draft={templateFrom.draft}
+          onClose={() => setTemplateFrom(null)}
+        />
+      )}
       {ruleEditor && (
         <RuleEditor
           target={ruleEditor}

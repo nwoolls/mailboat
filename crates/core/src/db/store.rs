@@ -567,6 +567,24 @@ pub fn get_body(conn: &Connection, message: MessageId) -> Result<Option<StoredBo
         .optional()?)
 }
 
+/// A body kept from before it was marked to be fetched again (an older
+/// `parts_version`), which `get_body` hides. Shown only when that fetch
+/// fails (offline, say), so the email still opens; it stays marked.
+pub fn get_stale_body(conn: &Connection, message: MessageId) -> Result<Option<StoredBody>> {
+    Ok(conn
+        .query_row(
+            "SELECT html, text FROM message_bodies WHERE message_id = ?1 AND parts_version < ?2",
+            params![message, PARTS_VERSION],
+            |r| {
+                Ok(StoredBody {
+                    html: r.get(0)?,
+                    text: r.get(1)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
 /// A message's calendar part: `Some(None)` if its body was read and has
 /// none, `None` if it hasn't been looked for (not fetched, or cached
 /// before the app kept calendar parts).

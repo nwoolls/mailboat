@@ -184,14 +184,33 @@ function peoplePreview(draft: Draft, t: Template, identities: Identity[]) {
 /**
  * Save as template: what's written (and the subject and people, if
  * ticked) as a new template. "Save and edit" opens it in Settings, for
- * adding fields. The signature, a reply's quote and attachments are never
- * part of it.
+ * adding fields. The signature (under the text, as in Send again's copy),
+ * a reply's quote and attachments are never part of it. Also used for an
+ * email you sent (its menu's Save as template).
  */
-function SaveAsTemplateDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) {
+/**
+ * What Keep From and the people would keep that isn't the original's, from
+ * Send again's note (review): a Bcc Gmail couldn't give, an address that's
+ * no longer yours.
+ */
+function peopleNotes(draft: Draft): string[] {
+  const note = draft.sendAgainNote;
+  if (!note) return [];
+  return [
+    note.bccUnknown && "The original’s Bcc couldn’t be read from Gmail, so it isn’t kept.",
+    note.fromNoLongerYours &&
+      `It was sent from ${note.fromNoLongerYours}, which is no longer one of your addresses, so From is ${draft.from.email}.`,
+  ].filter((l): l is string => !!l);
+}
+
+export function SaveAsTemplateDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) {
   const [name, setName] = useState(draft.subject.trim());
   const hasSubject = draft.kind === "new" && draft.subject.trim() !== "";
+  // Also when Gmail couldn't give the Bcc (sent only to Bcc): From can
+  // still be kept, and the note says the Bcc can't (review).
   const hasPeople =
-    draft.kind === "new" && draft.to.length + draft.cc.length + draft.bcc.length > 0;
+    draft.kind === "new" &&
+    (draft.to.length + draft.cc.length + draft.bcc.length > 0 || !!draft.sendAgainNote?.bccUnknown);
   const [keepSubject, setKeepSubject] = useState(hasSubject);
   const [keepPeople, setKeepPeople] = useState(false);
   const save = useSaveTemplate();
@@ -286,11 +305,17 @@ function SaveAsTemplateDialog({ draft, onClose }: { draft: Draft; onClose: () =>
                 Keep From and the people it’s to
               </label>
             )}
+            {keepPeople &&
+              peopleNotes(draft).map((line) => (
+                <p key={line} role="note" className="text-xs text-content/60">
+                  {line}
+                </p>
+              ))}
           </div>
         )}
         <p className="mt-3 text-xs text-content/50">
-          The signature and attachments aren’t kept. Add fields to fill in each time in Settings →
-          Templates.
+          Attachments and the signature under the message aren’t kept. Add fields to fill in each
+          time in Settings → Templates.
         </p>
         {save.error && <p className="selectable mt-3 text-xs text-danger">{save.error.message}</p>}
         <div className="mt-4 flex items-center gap-2">

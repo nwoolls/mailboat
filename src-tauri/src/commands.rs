@@ -27,7 +27,7 @@ use mail_core::rules::{
     self, AccountRules, MatchCount, RuleActions, RuleCriteria, RulesState, SavedRule,
 };
 use mail_core::settings::{self, AppSettings};
-use mail_core::sync::{fetch_body, load_older, OLDER_BATCH};
+use mail_core::sync::{load_older, open_body, OLDER_BATCH};
 use mail_core::templates::{self, Template, TemplateInput};
 use mail_core::vacation::{self, AccountVacation, VacationSettings, VacationState};
 use mail_core::CoreError;
@@ -548,6 +548,8 @@ pub struct OpenedMessage {
     /// Shown with its original colors on the white card, because its
     /// sender was switched to "Original colors" (remembered by address).
     pub original_colors: bool,
+    /// The package the email says is on its way, for the card above it.
+    pub shipment: Option<mail::shipment::Shipment>,
     #[serde(flatten)]
     pub content: SafeMessage,
 }
@@ -599,7 +601,7 @@ async fn open_message(
         Some(body) => body,
         // The user is waiting: skip ahead of any background sync.
         None => {
-            fetch_body(
+            open_body(
                 &state.db,
                 &state.gmail_for(account)?.interactive(),
                 message_id,
@@ -626,15 +628,27 @@ async fn open_message(
     };
     // Images downloaded when the mail arrived show from their copies; once
     // opened, the rest load now, so there's nothing left to download.
-    let cached = match (&body.html, images_allowed) {
-        (Some(html), true) => {
-            let urls = mail::sanitize::remote_image_urls(html);
-            mail::prefetch::cached_for(&state.db.conn(), &state.images, account, &urls)?
-        }
-        _ => Default::default(),
+    let remote = match (&body.html, images_allowed) {
+        (Some(html), true) => mail::sanitize::remote_image_urls(html),
+        _ => Vec::new(),
     };
+    let cached = mail::prefetch::cached_for(&state.db.conn(), &state.images, account, &remote)?;
     prefetch::mark_done(&state.db.conn(), message_id)?;
     let attachments = store::attachments_for(&state.db.conn(), message_id)?;
+    // The database is let go before the email is read for a shipment.
+    let subject = mail::shipment::subject_if_shown(&state.db.conn(), message_id)?;
+    let mut shipment = subject.and_then(|subject| mail::shipment::from_body(&subject, &body));
+    // The item's picture shows only as the email's own images do: when they
+    // load, and only one the email itself would load (no tracker), from its
+    // cached copy when there is one.
+    if let Some(s) = shipment.as_mut() {
+        s.image = s
+            .image_source
+            .as_deref()
+            .map(mail::sanitize::remote_image_url)
+            .filter(|url| remote.contains(url))
+            .map(|url| cached.get(&url).cloned().unwrap_or(url));
+    }
     Ok(OpenedMessage {
         message_id,
         account_id: account,
@@ -643,6 +657,7 @@ async fn open_message(
         image_policy,
         attachments,
         original_colors,
+        shipment,
         content: if for_print {
             mail::printable_message(&body, images_allowed, &inline, &cached)
         } else {

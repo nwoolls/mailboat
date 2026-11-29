@@ -17,6 +17,7 @@ mod mode;
 mod navigation;
 mod notifications;
 mod print;
+mod spelling;
 mod startup;
 mod state;
 mod sync_log;
@@ -218,6 +219,8 @@ pub fn run() {
     export_bindings(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(BINDINGS_PATH));
 
     let mode = mode::Mode::from_args(std::env::args().skip(1));
+    // Before any web view is made, which reads it once.
+    spelling::check_while_typing();
     // Before any window: the app's ID, which the taskbar icon's menu is
     // kept under (Windows).
     #[cfg(windows)]
@@ -278,7 +281,6 @@ pub fn run() {
             menu::install(app.handle())?;
             trackpad::watch(app.handle());
             tooltips::follow_desktop();
-            email_menu::install(app.handle());
             notifications::install(app.handle());
             // Before the mail database and its folders are read or changed
             // (plugins registered above may already have read their own
@@ -558,6 +560,9 @@ fn open_window(app: &tauri::App, mode: mode::Mode) -> tauri::Result<()> {
             }
         })
         .build()?;
+    // Needs the window's web view, so only once it's built: called earlier,
+    // it found no window and did nothing.
+    email_menu::install(app.handle());
     Ok(())
 }
 

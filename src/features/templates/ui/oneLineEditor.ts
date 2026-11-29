@@ -71,6 +71,8 @@ export function useOneLineEditor(
         "aria-label": "Subject",
         role: "textbox",
         "aria-multiline": "false",
+        // The page turns it off; a subject is checked as typed.
+        spellcheck: "true",
       },
       handleKeyDown: (view, event) => latest.current.onKey?.(view, event) ?? false,
       transformPastedText: (text) => text.replace(/\s*[\r\n]+\s*/g, " "),

@@ -5537,6 +5537,26 @@ the way, and one bug in the app caused flaky failures; all three are in
       and only then the fold. Passed 50 of 50 after. Left open, so a
       failure now names its step; if it comes back, its trace is the next
       thing to read.
+      - 2026-11-28, local `bun run check` on branch `templates-subject`
+        (which changes nothing in the sidebar): after a click on the
+        Hidden fold, its label was still inside the closed fold (`inert`)
+        when the 15 s wait ran out (`expect.poll(...).toBe(false)`, line
+        33); the 312 other browser tests passed. Run again on its own, it
+        passed 5 of 5; the trace was lost to that run (test-results is
+        cleared on each run: keep it before running again). Not reproduced
+        since: 75 of 75 for the file on 8 workers, 10 of 10 slowed. The
+        fold's `inert` follows its open state directly (`Fold`,
+        `sidebarParts.tsx`), so the click on Hidden didn't toggle it, or
+        something toggled it back; which isn't known yet.
+      - 2026-11-28, still not reproduced: 60 of 60 slowed on 8 workers,
+        and the whole file 50 of 50 on 8 workers. Read for a cause: the
+        Hidden row has a single click handler, the fold's state is kept
+        in `panels` (`localStore`, read and written synchronously, so no
+        stale write undoes it), and the only row above it that appears
+        late is a sync error line the harness never shows. The test
+        already waits for the Labels fold to stop moving before the click
+        and checks each step on its own, so a next failure says whether
+        the click took. Open until it fails again with its trace kept.
 
 - [x] `templates.spec.ts`: "Settings: a new template with a field, changed
       again from the keyboard" (line 269, new on branch `templates`).
@@ -5600,6 +5620,39 @@ the way, and one bug in the app caused flaky failures; all three are in
         pulls the scroll back and both fail. With the fix it passed 60 of
         60 (the three keys, 15 each), 12 of 12 slowed, 120 of 120 on 8
         workers, and the whole file 75 of 75 on 8 workers.
+- [x] `website-zoom.spec.ts`: "website zoom (WebKit): stepping doesn't pop
+      the next picture in" (line 177).
+      - 2026-11-27, local `bun run check` on branch `templates-subject`,
+        which changes nothing on the website or in this test: "frames with
+        no picture at least half visible", expected 0, received 1 (line
+        174); the 308 other browser tests passed. Run again on its own three
+        times, it passed each time.
+      - 2026-11-28, local `bun run check` on branch `templates-subject`
+        (rebased onto `main`; again nothing on the website): the same
+        error, one frame. Its trace's samples show why it's one frame and
+        not a slow load: the next picture fades in normally (the most
+        visible picture at 0.52 rising to 0.99), then for a single frame
+        at the very end of the 240 ms cross-fade the most visible one is at
+        0.48, and the next frame it's done at 1. Where that frame comes
+        from in `website/site.js` isn't known yet: at that point the
+        incoming picture should be fully shown. To investigate with forced
+        timings, on a branch of its own.
+      - Fixed 2026-11-28 (branch `website-zoom-flaky`), in `website/site.js`.
+        The two pictures fade on the same curve in opposite directions, so
+        where they cross both are at 0.5, which is exactly the test's
+        limit: a recording of every frame showed 0.51 and 0.49 there, and
+        across 40 slowed runs the lowest frame was 0.50. The leaving and
+        incoming fades were started as separate animations, each starting
+        when it was ready; the incoming one starting a frame or two later
+        puts both under 0.5 at the crossing, which is the frame the trace
+        caught (it isn't at the end of the fade, as read above, but where
+        they cross). Stalls swept through the fade didn't cause it (30
+        timings, none failed); a late start did. Both animations now get
+        the same start time. The test now starts the incoming fade two
+        frames late itself, so it fails without the fix (exactly one frame
+        under half, as in the failure) and needs no busy machine. With the
+        fix it passed 40 of 40 (WebKit and Chromium, 8 workers) and the
+        whole file 60 of 60 slowed.
 - [x] `reader-keyboard.spec.ts`: "an arrow after the layout moved the
       reader goes on from where it is" (line 434).
       - 2026-11-28, CI on #265 (branch `website-templates`, which changes
@@ -5662,6 +5715,69 @@ the way, and one bug in the app caused flaky failures; all three are in
         the sky painted light instead, it still fails (183 and 184). With
         the fix, 120 of 120 for the file on 8 workers.
 
+- [ ] `reader-keyboard.spec.ts`: "a stall while ↑ is held doesn't send the
+      outline back down" (line 280) and "an arrow straight after n scrolls
+      from where n put the reader" (line 677).
+      - 2026-11-28, CI on #275 (branch `reader-layout-moved-flaky`, a
+        test-only fix to another test in the same file),
+        https://github.com/nwoolls/mailboat/actions/runs/46192655323,
+        WebKit: the first `toEqual` on the outlined emails, the second
+        `toBeCloseTo` (expected 188, received 0: the reader hadn't moved
+        when read, after a set 900 ms). Both failed in the same run; 330
+        others passed. Not run again (#275 merged on its other checks).
+      - Not fixed: the owner timeboxed flaky-test work for the 0.4.0 beta.
+        What was tried, kept on a local branch only: a harness stand-in
+        for the reader's smooth scroll (`tests/browser/smoothScroll.ts`,
+        moving it over a set number of frames instead of WebKit's clock)
+        plus frame-counted waits. It fixed the second test on the slowed
+        page, but "Enter after ↓ from a focused header" then failed 2 of
+        150 at full speed and the first test 1 of 150 slowed, so the
+        races are also in the app's arrow-key logic around a scroll in
+        flight. Next: study "Enter after ↓" with the stand-in, or have the
+        app drive the scroll itself so tests can step it.
+      - 2026-11-28 again, CI on #272 (branch `website-0.4.0`),
+        https://github.com/nwoolls/mailboat/actions/runs/46202212948,
+        WebKit: "an arrow straight after n", the same error (received 0);
+        331 others passed.
+      - "An arrow straight after n" fixed 2026-11-28 (branch
+        `arrow-after-n-flaky`), in the test: it waits until the arrow's
+        scroll has moved the reader and stopped, counted in frames (at most
+        300), instead of a set 900 ms. Without the arrow ending n's hold it
+        still fails (4 of 4); with the change it passed 30 of 30 and 30 of
+        30 slowed, on 8 workers. "A stall while ↑ is held" stays open.
+
+- [x] `templates.spec.ts`: "Send anyway asks again when the subject's
+      field comes back" (line 500).
+      - 2026-11-28, CI on #276 (branch `arrow-after-n-flaky`, which
+        changes only a reader test),
+        https://github.com/nwoolls/mailboat/actions/runs/46206469449,
+        WebKit: after ⌘Z the subject's field hadn't come back (`toHaveCount`,
+        expected 1, received 0, for 15 s); 331 others passed. The editor
+        makes typing more than half a second apart separate undo steps,
+        and the test typed "[Last day]" over the field key by key: on a
+        slow runner that became several steps, and one undo only took back
+        the last letters. Typed with 700 ms between keys, it fails every
+        time (2 of 2).
+      - Fixed 2026-11-28 (branch `arrow-after-n-flaky`), in the test: the
+        text goes in as one insertion (`keyboard.insertText`), one undo
+        step whatever the runner's speed. Passed 30 of 30 and 20 of 20
+        slowed, on 8 workers.
+- [ ] CI's "Build (macos-latest)" job (`.github/workflows/build.yml`,
+      `bun tauri build --ci`): making the disk image failed after the app
+      had built.
+      - 2026-11-29, CI on #283 (branch `template-from-sent`),
+        https://github.com/nwoolls/mailboat/actions/runs/46281353479,
+        attempt 1: `failed to bundle project: error running
+        bundle_dmg.sh: … hdiutil: create failed - Resource busy`. The
+        Rust and web code had compiled; only macOS's `hdiutil` failed,
+        when Tauri's script made the `.dmg`. Run again (attempt 2), the
+        job passed with no change. The branch changes no workflow, build
+        or bundle settings, and "Resource busy" from `hdiutil` usually
+        means another process on the runner was holding the image or the
+        volume. Not fixed: if it happens again, retrying `hdiutil
+        create` or the build step is the usual workaround; the release workflow
+        (`.github/workflows/release.yml`) makes a `.dmg` the same way.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
@@ -5672,6 +5788,34 @@ items it covers without moving them: they stay here with their full text,
 and new bugs still come here. The open bugs left after it moved to "Later /
 unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
 
+- [x] Stray characters in emails that declare an older character set
+      *(found 2026-11-29 by the owner, in order and shipping emails from
+      online shops; fixed the same day on branch `latin1-utf8-bodies`)*.
+      A "Â" showed before a button and "Ã—" in place of "×". Gmail sends
+      a part already converted to UTF-8 while its header still says
+      `iso-8859-1`, and `gmail::parse` decoded it by the header, a second
+      time. Under a single-byte charset's header, bytes that are valid
+      UTF-8 (and not plain ASCII) are now read as UTF-8. `MIGRATION_V28`
+      marks cached bodies and calendar parts that look decoded twice as
+      not fetched: each is fetched again when it's next opened or
+      prefetched, and its search text is replaced then. Until then, a
+      marked body still opens offline.
+- [ ] Translate selection is offered over selected text outside an email
+      *(found 2026-11-29 in the second review round of branch
+      `trim-webview-menu`, by reading the code; held back by the owner
+      the same day)*. On macOS, the right-click hook (`email_menu.rs`)
+      adds it to any menu WebKit builds for selected, non-editable text,
+      such as Show original's source or a summary card, but the
+      `translate` command (`Shell.tsx`) only reads a selection inside an
+      email, so there it shows "Select text in an email to translate it."
+      The hook decides inside `willOpenMenu`, in Rust, and WebKit's menu
+      doesn't say which frame the selection is in. A possible fix: the
+      page watches `selectionchange` in its own document and tells Rust
+      through a new command whether the selection is there, and the hook
+      leaves Translate out when it is. A right-click also selects the
+      word under the pointer while the menu is being built, so the flag
+      can lag in that case. It's been this way since Translate was added
+      (2026-10-24).
 - [ ] A `mailto:` link handed over in the moment the window starts
       listening can wait until the next one *(found 2026-11-27 in the
       review of branch `windows-jump-list`, by reading the code; not
@@ -8449,8 +8593,82 @@ item below is built, the owner has tried it, and the owner has published
               to the top, as centered, the start of a long subject was cut
               off out of reach; the line's HTML is kept only while it
               holds a field.)*
+        - [x] "Save as template…" from an email you sent, and the
+              signature left out of a template *(owner, 2026-11-29, after
+              trying Send again and then Save as template, which kept the
+              signature; built on branch `template-from-sent`)*: an email
+              you sent can be saved as a template from its right-click
+              menu, the toolbar's More menu, the Message menu and ⌘K,
+              placed after "Filter messages like this…". It takes the first
+              email you sent in the conversation, as Send again does,
+              and opens the same Save as template dialog; with "Keep From
+              and the people it's to" ticked, it says when Gmail couldn't
+              give the Bcc or the address is no longer yours. The right-click
+              and More menus leave it out for received mail; the Message
+              menu shows it grayed out. Send again's copy and a reopened
+              draft now show a signature Gmail marked under the text, as a
+              new message does (it changes with From and is added when
+              sending), so it's never part of a template. A signature with
+              something after it, inside a quote, a table or a list, or
+              without Gmail's mark, stays in the text. The email is stored as the editor would write it, as
+              if it had been written there.
+              *(Review, 2026-11-29, round 1, two reviewers: Send again no
+              longer drops a message written while its email is on its way
+              (a regression in this branch); of two Save as template on
+              their way, only the last one asked for opens, in a fresh
+              dialog. Round 2, one reviewer: the signature was first kept
+              in the text as a marked block, and Delete and Backspace could
+              move text across its edge, so it's now taken out of the text
+              instead (owner); the dialog says what Keep From and the
+              people can't keep. Round 3, one reviewer: a signature in a
+              table or a list stays where it is; a line with a style isn't
+              taken for an empty one; the signature keeps its own
+              direction, alignment and color; the "Keep From and the
+              people it's to" box also shows for an email sent only to
+              Bcc when Gmail couldn't give the Bcc.)*
+
+- [x] Check spelling as you type on the Mac *(owner request, 2026-11-29;
+      done the same day, branch `compose-spellcheck`)*. Misspelled words
+      are underlined in the subject and text of a message, in a template,
+      in a signature and in the vacation reply (the last two use the same
+      editor as a message). WKWebView underlines only while WebKit's "check
+      spelling while typing" default is on, and that default is off until
+      the user turns it on, so the app registers it as on at startup (`src-tauri/src/spelling.rs`);
+      a choice made in the right-click menu still wins. The page turns
+      spell checking off everywhere else, so addresses, search and rules
+      aren't underlined. Not yet tried on Windows, where the page's
+      `spellcheck="false"` applies too.
+
+### Right-click menus
+
+- [x] Take WebKit's browser items out of the right-click menus on macOS
+      *(owner, 2026-11-28; branch `trim-webview-menu`)*: Reload, which
+      showed everywhere in the window and reloaded the whole app, and Open
+      Frame in New Window, over an email. Both are removed by their WebKit
+      names in `src-tauri/src/email_menu.rs`, along with the lines they
+      leave behind; a menu left empty doesn't open. Windows' web view
+      keeps its own menu for now. From review: a text field's menu (the
+      composer, the search box; WebKit gives it Paste, which an email never
+      has) otherwise stays WebKit's, so a link in the composer keeps its
+      menu and Translate selection isn't offered in a text field.
+      Selected text elsewhere in the app outside an email still gets it:
+      see Bug backlog, "Translate selection is offered over selected text
+      outside an email".
 
 ### Bugs
+
+- [x] On macOS, right-clicking an image or link in an email showed WebKit's
+      menu instead of the app's (Save Image, Copy Image, Open Link, Copy
+      Link), and selected text had no "Translate selection" *(found
+      2026-11-29 while trying the item above in demo mode; done the same
+      day, branch `trim-webview-menu`)*. Since the clean start
+      (2026-10-26), the main window opens later in startup, and the
+      code that watches its menus ran before it, found no window and did
+      nothing. It now runs as soon as the window is built (`open_window`
+      in `src-tauri/src/lib.rs`), and debug builds stop if it ever finds no
+      window again. Back on, the image and link menu showed macOS's
+      Services item on top of the app's menu, so the emptied menu now
+      turns Services off.
 
 - [x] Holding ↑ with the computer busy for a moment sent the outline back
       to the email on screen *(found 2026-11-26 through a flaky test in
@@ -8467,6 +8685,65 @@ item below is built, the owner has tried it, and the owner has published
       from the list, and when the conversation changes. See Flaky tests,
       `reader-keyboard.spec.ts`, "an arrow after the outline scrolled
       away".
+
+- [ ] A shipment card above an email about a package *(moved from "Later /
+      unscheduled" into 0.4.0, owner, 2026-11-29, branch
+      `package-tracking`; a small first version, and the rest of the idea
+      stays in Later)*. Agreed with the owner, 2026-11-29:
+      - [x] The card sits at the top of the email, like a meeting
+        invitation's. It shows what the email gives of these: the status
+        (Shipped, Out for delivery or Delivered), the carrier, the tracking
+        number and the order number, with "Track package" when the carrier
+        is known and "Copy number" when there's a number. Found on this
+        computer when the email is opened (`mail::shipment`): from the
+        email's schema.org markup (a `ParcelDelivery` in JSON-LD) when the
+        store adds it, otherwise from a number labeled as the tracking
+        number ("Tracking number: …", "Tracking #…", "Tracking: …"). The
+        status comes from the markup or the subject, and a subject that
+        says the opposite ("hasn't shipped yet") gives none. The carrier
+        comes from the markup, then the number's shape (UPS's `1Z…`,
+        USPS's 20 to 22 digits), then the email's text when it names
+        exactly one of UPS, USPS, FedEx or DHL.
+      - [x] Amazon's shipping emails give no tracking number, only a link
+        to Amazon's own package tracker *(added 2026-11-29)*. The card finds that link (also inside Amazon's
+        redirect) on Amazon's own sites and shows the status and order
+        number, with "Track package" and no number to copy.
+      - [x] "Track package" opens a page the app builds: the carrier's
+        tracking page for the number, or Amazon's tracker on Amazon's own
+        address from the link's order, shipment and package alone. Never
+        the email's link as it stands, so an email posing as a delivery
+        notice can't pick the page. With no carrier known, the card has no
+        "Track package". No carrier or store is asked for anything until
+        the owner clicks.
+      - [x] More on the card *(owner request, 2026-11-29, with a set of
+        common shipping emails to try)*: the item (from the markup,
+        Shopify's item lines, a quoted name in the subject as Amazon writes
+        it, or the alt text of a store's item picture), "and N more" when
+        the email lists several, and the item's picture (Shopify's, Amazon's
+        and Etsy's item pictures, or the markup's). The picture shows only
+        when the email's own images load, from its cached copy when there is
+        one, and only a picture the email shows itself. "View order" opens
+        Amazon's order page, built from the order number on Amazon's own
+        site, or the email's own link labeled "View your order" (or "View
+        order", "Order details" and the like, web links only, without its
+        tracking codes, as links in the email lose them), with the site it
+        opens shown before the click.
+      - The carrier's status in the background was asked for too, and
+        moved to "Later / unscheduled" (More for the shipment card): asking
+        a carrier would send the tracking number from the computer without a
+        click, and UPS, USPS, FedEx and DHL each need a developer account and
+        API key for it.
+      - [x] Never in Spam or Trash, where delivery notices are often fake.
+        Moving an open email there takes its card away at once (the opened
+        email is read again); one moved there elsewhere, in Gmail or on
+        another device, loses it the next time it's opened after sync.
+      - [x] Settings → Privacy says tracking numbers are found on this
+        computer, and that a package's number or order reaches the
+        carrier or store only when Track package or View order is clicked.
+      - [x] Demo mode has a shipping email (Paperleaf, UPS) with a card,
+        its item and View order.
+      - [ ] The website's feature card: a draft pull request held until
+        0.4.0 is released, like the other 0.4.0 features' website drafts.
 
 ### README
 
@@ -9053,6 +9330,37 @@ item below is built, the owner has tried it, and the owner has published
       email itself doesn't say (Google Contacts data is already read for
       suggestions; the card must ask for no new permission), and how it
       works with the keyboard and with a touchpad, where there is no hover.
+
+- [ ] More for the shipment card *(owner idea, 2026-11-29, from how Gmail
+      shows one; a first version, the card with the tracking number and
+      "Track package", went into 0.4.0, 2026-11-29)*. Gmail's card also
+      shows the store, an "Ordered" status, the expected delivery date,
+      joins the emails about one package, says how many emails the card was
+      built from, and asks whether it is correct. The item, its picture and
+      "View order" went into 0.4.0 too. To decide:
+      - More ways to find the facts: microdata as well as JSON-LD, more
+        carriers and stores' own trackers (only Amazon's so far), and AI to
+        fill the gaps, but only with the provider the owner chose for it.
+      - An "Ordered" status for order confirmations.
+      - "Track package" through the email's own tracking link when the
+        carrier isn't known (some stores give no number, only their own
+        tracking page), with the site shown, as "View order" does.
+      - The carrier's status, fetched in the background *(owner request,
+        2026-11-29; not built in 0.4.0)*. It would send each tracking number
+        to its carrier without a click, so it needs its own setting, off by
+        default, and lines in the privacy policy and Settings → Privacy. UPS,
+        USPS, FedEx and DHL each need a developer account and an API key, which
+        the app would have to ship or have the owner bring, and a request
+        schedule within their limits. A service that tracks every carrier
+        would see every number instead. Reading the carriers' web pages
+        instead of their APIs breaks when the pages change.
+      - Joining emails: "shipped" and "delivered" often arrive as separate
+        conversations. Matching them by tracking or order number, within
+        one account, would let the card show the latest status.
+      - Whether packages also get a place of their own (a list of what's on
+        the way), and how the card sits with the summary shown above a
+        conversation.
+      - Tests use made-up stores, items and numbers only.
 
 ### Writing (was Milestone 9; moved here, owner, 2026-10-24: "fairly
 niche or extra", so Windows and the Release Spike come first)

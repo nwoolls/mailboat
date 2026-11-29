@@ -347,6 +347,8 @@ const answer = (cmd: string, args: unknown): unknown => {
         usedAt: null,
       };
       templates = [...templates.filter((t) => t.id !== saved.id), saved];
+      // What was saved, for a test to read (`__savedTemplate`).
+      (window as unknown as { __savedTemplate?: unknown }).__savedTemplate = input;
       return saved;
     }
     case "template_delete":
@@ -611,23 +613,30 @@ const answer = (cmd: string, args: unknown): unknown => {
       return detail;
     case "send_again_source": {
       // Send again on one of your emails in the conversation: as sent,
-      // with one file. `&bcc=unknown`: Gmail couldn't be asked for Bcc.
+      // with its signature and one file. `&bcc=unknown`: Gmail couldn't be asked for Bcc.
       // The first of your emails, as Rust picks it (Gmail's SENT label).
       const m =
         detail.messages.find((x: { from: { email: string } }) => x.from.email === account.email) ??
         detail.messages[0]!;
-      const unknown = new URLSearchParams(location.search).get("bcc") === "unknown";
+      const params = new URLSearchParams(location.search);
+      const unknown = params.get("bcc") === "unknown";
       return {
         accountId: account.id,
         from: m.from,
         fromStillYours: true,
-        to: m.to,
-        cc: m.cc,
+        // `&to=none`: sent only to Bcc.
+        to: params.get("to") === "none" ? [] : m.to,
+        cc: params.get("to") === "none" ? [] : m.cc,
         bcc: unknown ? [] : [{ name: null, email: "books@rivera.example" }],
         bccUnknown: unknown,
-        subject: m.subject,
-        html: "<p>Sent once already.</p>",
-        text: "Sent once already.",
+        // The conversation's own subject, so two can be told apart.
+        subject:
+          inbox().find((t) => t.id === (args as { threadId: number }).threadId)?.subject ??
+          m.subject,
+        // As the app sends it: the signature in Gmail's wrapper after a
+        // blank line.
+        html: '<p>Sent once already.</p><div><br></div><div class="gmail_signature"><div>Alex Rivera</div></div>',
+        text: "Sent once already.\n\nAlex Rivera",
         attachments: [
           {
             id: 501,
@@ -721,6 +730,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         imagePolicy: "loadedByDefault",
         attachments: [],
         originalColors: false,
+        shipment: null,
         // Email 13 has an image the print test serves late, so its frame
         // finishes loading well after its body arrives.
         document: `<!doctype html><html><body style="margin:0;padding:20px 24px;background:#fff;color:#1f1f1f;font:14px/1.5 sans-serif">${id === 13 ? '<img src="/print-slow-image.png" width="40" height="40">' : ""}${longBody(text)}</body></html>`,
@@ -754,6 +764,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           imagePolicy: "loadedByDefault",
           attachments: [],
           originalColors: false,
+          shipment: null,
           ...imageSizes.loaded,
         };
       }
@@ -767,6 +778,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           imagePolicy: "loadedByDefault",
           attachments: [],
           originalColors: false,
+          shipment: null,
           ...(loading ? trackers.loaded : trackers.blocked),
         };
       }
@@ -781,6 +793,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         imagePolicy: "loadedByDefault",
         attachments: [],
         originalColors: false,
+        shipment: null,
         document: `<!doctype html><html><body style="margin:0;font:14px/1.5 sans-serif">${longBody(text)}</body></html>`,
         blockedImages: 0,
         loadedImages: colorsMode === "1" ? 2 : 0,
@@ -800,6 +813,18 @@ mockIPC(
     // app's query takes a moment (the instant mock never painted a stale
     // list in between).
     const w = window as unknown as { __listDelay?: number };
+    // `&sourceGate=1`: Send again's source answers only when the test lets
+    // it (`window.__releaseSource()`, oldest first, or `(-1)` for the
+    // newest), so a test can act while it's on its way.
+    if (cmd === "send_again_source" && new URLSearchParams(location.search).has("sourceGate")) {
+      const g = window as unknown as {
+        __sources?: (() => void)[];
+        __releaseSource?: (i?: number) => void;
+      };
+      g.__sources ??= [];
+      g.__releaseSource ??= (i = 0) => g.__sources!.splice(i, 1)[0]?.();
+      return new Promise((done) => g.__sources!.push(() => done(answer(cmd, args))));
+    }
     if (cmd === "threads_list" && w.__listDelay) {
       const delay = w.__listDelay;
       w.__listDelay = 0;

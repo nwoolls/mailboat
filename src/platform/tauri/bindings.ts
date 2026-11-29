@@ -872,6 +872,10 @@ link: string | null } |
  */
 { kind: "repliedByEmail"; yourAnswer: Answer };
 
+export type Carrier = "ups" | "usps" | "fedex" | "dhl" | 
+/**  Amazon's own tracker, found only by its link in the email. */
+"amazon";
+
 /**
  *  Gmail's inbox categories (its Inbox tabs). Gmail sorts each email it
  *  receives into one, whether or not the tabs are on in Gmail, and marks it
@@ -1461,6 +1465,8 @@ export type OpenedMessage = {
 	 *  sender was switched to "Original colors" (remembered by address).
 	 */
 	originalColors: boolean,
+	/**  The package the email says is on its way, for the card above it. */
+	shipment: Shipment | null,
 } & SafeMessage;
 
 export type Original = {
@@ -1781,6 +1787,33 @@ export type SendAgainSource = {
 	 */
 	imagesLeftOut: number,
 };
+
+export type Shipment = {
+	/**  None for an Amazon email, which gives only its tracker link. */
+	trackingNumber: string | null,
+	carrier: Carrier | null,
+	/**  The page "Track package" opens; none when the carrier isn't known. */
+	trackUrl: string | null,
+	status: ShipmentStatus | null,
+	orderNumber: string | null,
+	/**
+	 *  The store's page for the order: built on Amazon's own site from its
+	 *  order number, or the email's own "View your order" link.
+	 */
+	orderUrl: string | null,
+	/**  What was shipped, as the email names it (the first item). */
+	item: string | null,
+	/**  How many more items the email lists. */
+	moreItems: number,
+	/**
+	 *  The item's picture, as the reader may show it: set by the app
+	 *  (`message_open`) from `image_source` only when the email's images
+	 *  load, as a cached copy when there is one.
+	 */
+	image: string | null,
+};
+
+export type ShipmentStatus = "shipped" | "outForDelivery" | "delivered";
 
 /**  A sign-in code arrived in new mail. */
 export type SignInCodeEvent = ArrivedCode;
