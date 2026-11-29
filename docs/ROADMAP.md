@@ -5746,6 +5746,23 @@ the way, and one bug in the app caused flaky failures; all three are in
         still fails (4 of 4); with the change it passed 30 of 30 and 30 of
         30 slowed, on 8 workers. "A stall while ↑ is held" stays open.
 
+- [x] `templates.spec.ts`: "Send anyway asks again when the subject's
+      field comes back" (line 500).
+      - 2026-11-28, CI on #276 (branch `arrow-after-n-flaky`, which
+        changes only a reader test),
+        https://github.com/nwoolls/mailboat/actions/runs/46206469449,
+        WebKit: after ⌘Z the subject's field hadn't come back (`toHaveCount`,
+        expected 1, received 0, for 15 s); 331 others passed. The editor
+        makes typing more than half a second apart separate undo steps,
+        and the test typed "[Last day]" over the field key by key: on a
+        slow runner that became several steps, and one undo only took back
+        the last letters. Typed with 700 ms between keys, it fails every
+        time (2 of 2).
+      - Fixed 2026-11-28 (branch `arrow-after-n-flaky`), in the test: the
+        text goes in as one insertion (`keyboard.insertText`), one undo
+        step whatever the runner's speed. Passed 30 of 30 and 20 of 20
+        slowed, on 8 workers.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
