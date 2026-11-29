@@ -8543,6 +8543,16 @@ item below is built, the owner has tried it, and the owner has published
               off out of reach; the line's HTML is kept only while it
               holds a field.)*
 
+### README
+
+- [ ] The README's notice loses "Early development" and "Expect rough
+      edges" with 0.4.0 stable, in the release pull request, which edits
+      the notice's version anyway *(owner, 2026-11-28)*. Kept: the
+      version line (`check:readme` needs "Version X.Y.Z is out") and the
+      sentence about bringing your own Google credentials, which changes
+      only when Google approves Mailboat's own client (Milestone 18).
+      Keep the caveat one more release if 0.4.0's betas turn up real bugs.
+
 ### Bugs
 
 - [x] Holding ↑ with the computer busy for a moment sent the outline back
