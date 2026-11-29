@@ -196,6 +196,68 @@ pub struct LabelUnread {
     pub unread: u32,
 }
 
+/// Gmail's inbox categories (its Inbox tabs). Gmail sorts each email it
+/// receives into one, whether or not the tabs are on in Gmail, and marks it
+/// with a `CATEGORY_*` label.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Type,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum Category {
+    Primary,
+    Social,
+    Updates,
+    Forums,
+    Promotions,
+}
+
+impl Category {
+    pub const ALL: [Category; 5] = [
+        Category::Primary,
+        Category::Social,
+        Category::Updates,
+        Category::Forums,
+        Category::Promotions,
+    ];
+
+    pub fn gmail_id(self) -> &'static str {
+        match self {
+            Category::Primary => "CATEGORY_PERSONAL",
+            Category::Social => "CATEGORY_SOCIAL",
+            Category::Updates => "CATEGORY_UPDATES",
+            Category::Forums => "CATEGORY_FORUMS",
+            Category::Promotions => "CATEGORY_PROMOTIONS",
+        }
+    }
+
+    /// Its name as serde spells it (`"promotions"`), which SQL hands back.
+    pub fn key(self) -> &'static str {
+        match self {
+            Category::Primary => "primary",
+            Category::Social => "social",
+            Category::Updates => "updates",
+            Category::Forums => "forums",
+            Category::Promotions => "promotions",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Category> {
+        Category::ALL.into_iter().find(|c| c.key() == key)
+    }
+}
+
+/// Inbox conversations of one account in one category (Primary included),
+/// sorted as Settings → Viewing → Inbox categories says: all of an
+/// account's Inbox is Primary while its categories are off.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryCount {
+    pub account_id: AccountId,
+    pub category: Category,
+    pub total: u32,
+    pub unread: u32,
+}
+
 /// Which accounts a query covers. A single-account view is `Only` with one ID.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(tag = "kind", content = "ids", rename_all = "camelCase")]
@@ -218,6 +280,10 @@ pub enum MailView {
     /// All Mail minus the Inbox. Gmail has no "archived" label: archived
     /// just means not in INBOX.
     Archive,
+    /// One category of the Inbox (Settings → Viewing → Inbox categories),
+    /// unified across accounts. An account whose categories are off, or
+    /// that doesn't show this one, counts its Inbox mail as Primary.
+    InboxCategory { category: Category },
     /// Full-text search, of the cache and Gmail. Spam and Trash are left
     /// out, as in Gmail, unless `with_spam_trash` (Settings → Viewing).
     #[serde(rename_all = "camelCase")]

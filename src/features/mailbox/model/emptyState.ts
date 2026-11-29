@@ -1,4 +1,5 @@
 import type { AccountSyncState, MailView } from "../../../platform/tauri/bindings";
+import { CATEGORY_TITLES } from "./categories";
 
 /** What an empty list says, and which icon sits above it. */
 export type EmptyState = {
@@ -108,7 +109,14 @@ export function emptyStateFor(view: MailView, syncing = false, noAccounts = fals
         case "trash":
           return { icon: "trash", title: "Trash is empty", detail: "Nothing to take out." };
       }
+      break;
+    case "inboxCategory":
+      // Only while other tabs have mail: an empty Inbox shows as the Inbox
+      // ("All caught up"). The Shell adds where the rest is
+      // (`emptyCategoryNote`).
+      return { icon: "inbox", title: `Nothing in ${CATEGORY_TITLES[view.category]}` };
   }
+  return { icon: "inbox", title: "Nothing here" };
 }
 
 /**

@@ -11,11 +11,26 @@ import {
 import { commands, events } from "../platform/tauri/bindings";
 import type {
   AccountId,
+  Category,
   MailView,
   Template,
   ThreadId,
   ThreadSummary,
 } from "../platform/tauri/bindings";
+import {
+  CATEGORY_TITLES,
+  categoryUnread,
+  emptyCategoryNote,
+  inboxEmpty,
+  anyCategoriesOn,
+  inboxTabs,
+  stepCategory,
+} from "../features/mailbox/model/categories";
+import {
+  CategoryTabs,
+  categoryTabId,
+  INBOX_TABPANEL_ID,
+} from "../features/mailbox/ui/CategoryTabs";
 import { useQueryClient } from "@tanstack/react-query";
 import { IS_TAURI, unwrap } from "../platform/tauri/ipc";
 import { indexAccounts, syncAttention } from "../features/accounts/model/accounts";
@@ -162,6 +177,7 @@ import {
   useAccounts,
   useAiStatus,
   useAppSettings,
+  useCategoryCounts,
   useIdentities,
   useLabels,
   useMailEvents,
@@ -339,16 +355,70 @@ export function Shell() {
     chosen ?? (onlyAccount ? systemSelection("inbox", onlyAccount.id) : ALL_INBOXES);
   const [search, setSearch] = useState("");
   const { searchSpamTrash, markRead } = viewingPrefs.use();
+  // Inbox categories (Settings → Viewing). As soon as the settings say an
+  // account the Inbox shows has them on, the list is a category (Primary
+  // first), so the whole Inbox never shows in its place. The tabs show
+  // once the counts are known, so they don't show and go at once, and not
+  // at Inbox zero (every category empty), which is the Inbox's own "All
+  // caught up".
+  // The Inbox waits for the settings, which say whether it's split (an
+  // error reading them counts as known: not split).
+  const appSettingsQuery = useAppSettings();
+  const inboxCategorySettings = appSettingsQuery.data?.inboxCategories;
+  const settingsKnown = !appSettingsQuery.isPending;
+  const accountIds = accountList.map((a) => a.id);
+  const categoryCountsQuery = useCategoryCounts(
+    anyCategoriesOn(inboxCategorySettings ?? [], accountIds),
+  );
+  const categoryCounts = categoryCountsQuery.data;
+  const allTabs = search.trim()
+    ? null
+    : inboxTabs(
+        baseSelection.view,
+        baseSelection.accounts,
+        inboxCategorySettings ?? [],
+        accountIds,
+      );
+  // Kept as the same array while its tabs are the same, for the listeners.
+  const tabsKey =
+    allTabs && categoryCounts && !inboxEmpty(categoryCounts, baseSelection.accounts)
+      ? allTabs.join(",")
+      : "";
+  const tabs = useMemo(() => (tabsKey ? (tabsKey.split(",") as Category[]) : null), [tabsKey]);
+  // The open tab, for the folder it was picked in: another folder, or the
+  // tab going away, opens Primary again.
+  const [categoryPick, setCategoryPick] = useState<{ key: string; category: Category } | null>(
+    null,
+  );
+  // At Inbox zero the tabs go, and so does the pick: the next email opens
+  // on Primary, not on the tab last open. Adjusted during render.
+  if (categoryPick && allTabs && categoryCounts && !tabs) setCategoryPick(null);
+  const openCategory: Category =
+    categoryPick &&
+    categoryPick.key === selectionKey(baseSelection) &&
+    tabs?.includes(categoryPick.category)
+      ? categoryPick.category
+      : "primary";
+  // The counts are asked for, not in yet: an empty tab isn't "All caught
+  // up" until they say the whole Inbox is empty.
+  const countsPending = !!allTabs && !categoryCounts && !categoryCountsQuery.isError;
   const selection: Selection = search.trim()
     ? {
         accounts: baseSelection.accounts,
         view: { kind: "search", text: search.trim(), withSpamTrash: searchSpamTrash },
       }
-    : baseSelection;
+    : allTabs
+      ? {
+          accounts: baseSelection.accounts,
+          view: { kind: "inboxCategory", category: openCategory },
+        }
+      : baseSelection;
 
   const showAccount = spansAccounts(selection, accountList.length);
 
-  const threadsQuery = useThreads(selection);
+  const inboxShown =
+    !search.trim() && baseSelection.view.kind === "system" && baseSelection.view.label === "inbox";
+  const threadsQuery = useThreads(selection, settingsKnown || !inboxShown);
   const threads = useMemo(
     () => threadsQuery.data?.pages.flatMap((p) => p.threads) ?? [],
     [threadsQuery.data],
@@ -378,6 +448,29 @@ export function Shell() {
   const notReadYet = !readHere && threads.length === 0;
   const waitForRead = notReadYet && lastEmpty === null;
   const emptyView = notReadYet && lastEmpty ? lastEmpty : selection.view;
+  // An empty category, while other tabs still have mail: where the rest is,
+  // and a button to the first tab with unread mail (no nod: the Inbox
+  // isn't empty).
+  const categoryNote =
+    emptyView.kind === "inboxCategory" && tabs
+      ? emptyCategoryNote(categoryCounts ?? [], baseSelection.accounts, tabs, emptyView.category)
+      : null;
+  // Without tabs (Inbox zero, or the counts not in yet), an empty category
+  // is the empty Inbox: "All caught up".
+  const baseEmpty = emptyStateFor(
+    emptyView.kind === "inboxCategory" && !tabs ? { kind: "system", label: "inbox" } : emptyView,
+    firstSyncing,
+    accountList.length === 0,
+  );
+  const emptyState =
+    categoryNote && baseEmpty.icon === "inbox" && !firstSyncing
+      ? { ...baseEmpty, title: categoryNote.title, detail: categoryNote.detail }
+      : baseEmpty;
+  const goToTab = categoryNote?.goTo;
+  const emptyAction =
+    goToTab && emptyState !== baseEmpty
+      ? { label: `Show ${CATEGORY_TITLES[goToTab]}`, run: () => showCategory(goToTab) }
+      : undefined;
   // In Unread, conversations read during a visit stay, shown as read, until
   // the view changes (unreadList.ts keeps them in the list's data). Leaving
   // the view forgets its list, so the next visit lists only what is unread.
@@ -474,17 +567,41 @@ export function Shell() {
   // A string, stable from render to render (the one-account default is a new
   // object each time), so `goTo` and the listeners using it stay put.
   const shownKey = selectionKey(baseSelection);
+  // Opens a category of the Inbox shown. Like another folder, it's a new
+  // list: nothing stays open, selected or picked from the last one (picks
+  // kept would come back with that tab, and act from this one).
+  const showCategory = useCallback(
+    (category: Category) => {
+      setCategoryPick({ key: shownKey, category });
+      setSelectedId(null);
+      setCursorId(null);
+      setChecked(NONE);
+      setRangeEnd(null);
+    },
+    [shownKey],
+  );
   const goTo = useCallback(
     (s: Selection) => {
       // The folder already shown: only a search is cleared, as its clear
-      // button does; the preview and selection stay.
-      if (staysOnFolderClick(shownKey, s)) return setSearch("");
+      // button does; the preview and selection stay. The Inbox goes back
+      // to Primary, as Gmail's does, and that's another list: as a tab.
+      if (staysOnFolderClick(shownKey, s)) {
+        if (categoryPick?.key === shownKey && categoryPick.category !== "primary") {
+          setCategoryPick(null);
+          setSelectedId(null);
+          setCursorId(null);
+          setChecked(NONE);
+          setRangeEnd(null);
+        }
+        return setSearch("");
+      }
+      setCategoryPick(null);
       setChosen(s);
       setSearch("");
       setSelectedId(null);
       setCursorId(null);
     },
-    [shownKey],
+    [shownKey, setSearch, categoryPick],
   );
   const { mutate: mutateThreads } = useThreadAction();
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = threadsQuery;
@@ -1038,6 +1155,21 @@ export function Shell() {
         document.getElementById(SEARCH_INPUT_ID)?.focus();
         return;
       }
+      // Ctrl+Tab / Ctrl+Shift+Tab: the next or previous Inbox category, as
+      // tabs go in a browser. Ctrl on both systems: Windows' Alt+Tab is its
+      // own, so this isn't an accelerator `accelLabel` would turn into Alt.
+      if (
+        tabs &&
+        e.key === "Tab" &&
+        e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !isEditable(e.target)
+      ) {
+        e.preventDefault();
+        showCategory(stepCategory(tabs, openCategory, e.shiftKey ? -1 : 1));
+        return;
+      }
       if (e.key === "Escape" && isEditable(e.target)) {
         const reply = inReplyText(e.target);
         (e.target as HTMLElement).blur();
@@ -1293,6 +1425,9 @@ export function Shell() {
     single,
     peekShown,
     closePeek,
+    tabs,
+    openCategory,
+    showCategory,
   ]);
 
   if (accountsQuery.isPending) return null;
@@ -1504,11 +1639,23 @@ export function Shell() {
               }
               inert={!listShown}
             >
-              <div className="flex h-10 shrink-0 items-center gap-2 px-4">
+              {/* With the Inbox's category tabs, 2px more above the row, so
+                  the groove isn't tight to the card's top (owner, 2026-11-28). */}
+              <div
+                className={`flex shrink-0 items-center gap-2 px-4 ${tabs ? "h-[42px] pt-0.5" : "h-10"}`}
+              >
                 {/* The toys read the title (`data-card-title`) to keep it readable. */}
                 <h2 data-card-title className="truncate text-sm font-semibold">
                   {selectionTitle(selection, accountList, labels)}
                 </h2>
+                {tabs && (
+                  <CategoryTabs
+                    tabs={tabs}
+                    open={openCategory}
+                    unread={(c) => categoryUnread(categoryCounts ?? [], baseSelection.accounts, c)}
+                    onOpen={showCategory}
+                  />
+                )}
                 {checked.size === 0 &&
                   selection.view.kind === "system" &&
                   selection.view.label === "spam" &&
@@ -1531,65 +1678,82 @@ export function Shell() {
                 accounts={accountList}
                 onOpenSettings={() => setSettings("vacation")}
               />
-              <ThreadList
-                labels={labels}
-                viewingLabel={selection.view.kind === "userLabel" ? selection.view.labelId : null}
-                viewKey={selectionKey(selection)}
-                placeholder={threadsQuery.isPlaceholderData}
-                threads={threads}
-                onSwipe={(id, action) => act(action, [id])}
-                accounts={accounts}
-                showAccount={showAccount}
-                selectedId={selectedId}
-                cursorId={cursorId}
-                keepInView={rangeEnd ?? chosenId}
-                checked={checked}
-                onSelect={(id, how) => {
-                  // ⌘-click picks or unpicks one; ⇧-click picks a range.
-                  // Either way the open conversation stays as it is.
-                  if (how === "toggle") {
-                    setChecked(toggleChecked(checked, selectedId, id));
-                    return;
+              {/* With category tabs, the list (rows, loading or empty) is
+                  their tab panel: always mounted, named by the open tab,
+                  and the next Tab stop after the strip. */}
+              <div
+                id={INBOX_TABPANEL_ID}
+                role={tabs ? "tabpanel" : undefined}
+                aria-labelledby={tabs ? categoryTabId(openCategory) : undefined}
+                tabIndex={tabs ? 0 : undefined}
+                className="flex min-h-0 flex-1 flex-col outline-none focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-inset"
+              >
+                <ThreadList
+                  labels={labels}
+                  viewingLabel={selection.view.kind === "userLabel" ? selection.view.labelId : null}
+                  viewKey={selectionKey(selection)}
+                  placeholder={threadsQuery.isPlaceholderData}
+                  threads={threads}
+                  onSwipe={(id, action) => act(action, [id])}
+                  accounts={accounts}
+                  showAccount={showAccount}
+                  selectedId={selectedId}
+                  cursorId={cursorId}
+                  keepInView={rangeEnd ?? chosenId}
+                  checked={checked}
+                  onSelect={(id, how) => {
+                    // ⌘-click picks or unpicks one; ⇧-click picks a range.
+                    // Either way the open conversation stays as it is.
+                    if (how === "toggle") {
+                      setChecked(toggleChecked(checked, selectedId, id));
+                      return;
+                    }
+                    if (how === "range") {
+                      setChecked(rangeChecked(threads, checked, selectedId, id));
+                      return;
+                    }
+                    setChecked(NONE);
+                    // A conversation that's only a draft opens in the composer,
+                    // as in Gmail, rather than as a preview.
+                    if (threads.find((t) => t.id === id)?.onlyDraft) {
+                      void resumeThreadDraft(id);
+                      return;
+                    }
+                    setSelectedId(id);
+                    // Clicking the open conversation again also brings it back.
+                    setReaderOpen(true);
+                    // Opening one of its results means the search was used.
+                    if (search.trim()) rememberSearch(search);
+                  }}
+                  // Nothing selected also slides the reader closed.
+                  onClearSelection={() => {
+                    setChecked(NONE);
+                    setSelectedId(null);
+                    setCursorId(null);
+                  }}
+                  // The menu is about the clicked row (or all picks, if it's
+                  // one); nothing opens, and the reader stays as it is.
+                  onRowMenu={(id, at) => setRowMenu({ at, clicked: id })}
+                  menuRowId={rowMenu?.clicked ?? null}
+                  // Not while the previous view's list stands in for this one.
+                  hasMore={(hasNextPage && !threadsQuery.isPlaceholderData) || fromGmail}
+                  loadMore={loadMore}
+                  loading={
+                    threadsQuery.isPending ||
+                    isFetchingNextPage ||
+                    waitForRead ||
+                    (countsPending && threads.length === 0)
                   }
-                  if (how === "range") {
-                    setChecked(rangeChecked(threads, checked, selectedId, id));
-                    return;
+                  older={older}
+                  empty={
+                    <EmptyState
+                      state={emptyState}
+                      swapKey={emptyStateKey(emptyView, firstSyncing, accountList.length === 0)}
+                      action={emptyAction}
+                    />
                   }
-                  setChecked(NONE);
-                  // A conversation that's only a draft opens in the composer,
-                  // as in Gmail, rather than as a preview.
-                  if (threads.find((t) => t.id === id)?.onlyDraft) {
-                    void resumeThreadDraft(id);
-                    return;
-                  }
-                  setSelectedId(id);
-                  // Clicking the open conversation again also brings it back.
-                  setReaderOpen(true);
-                  // Opening one of its results means the search was used.
-                  if (search.trim()) rememberSearch(search);
-                }}
-                // Nothing selected also slides the reader closed.
-                onClearSelection={() => {
-                  setChecked(NONE);
-                  setSelectedId(null);
-                  setCursorId(null);
-                }}
-                // The menu is about the clicked row (or all picks, if it's
-                // one); nothing opens, and the reader stays as it is.
-                onRowMenu={(id, at) => setRowMenu({ at, clicked: id })}
-                menuRowId={rowMenu?.clicked ?? null}
-                // Not while the previous view's list stands in for this one.
-                hasMore={(hasNextPage && !threadsQuery.isPlaceholderData) || fromGmail}
-                loadMore={loadMore}
-                loading={threadsQuery.isPending || isFetchingNextPage || waitForRead}
-                older={older}
-                empty={
-                  <EmptyState
-                    state={emptyStateFor(emptyView, firstSyncing, accountList.length === 0)}
-                    swapKey={emptyStateKey(emptyView, firstSyncing, accountList.length === 0)}
-                  />
-                }
-              />
+                />
+              </div>
             </section>
             <div
               className="panel-slide on-glass flex overflow-hidden"
@@ -1822,6 +1986,13 @@ export function Shell() {
             templates: accountList.length ? (templates ?? []) : [],
             startFromTemplate,
             manageTemplates: () => openTemplates({ edit: null }),
+            categories: (tabs ?? [])
+              .filter((c) => c !== openCategory)
+              .map((c) => ({
+                id: c,
+                title: CATEGORY_TITLES[c],
+                run: () => showCategory(c),
+              })),
           })}
         />
       )}

@@ -58,36 +58,8 @@ pub enum Importance {
     Never,
 }
 
-/// Gmail's inbox tabs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum Category {
-    Primary,
-    Social,
-    Updates,
-    Forums,
-    Promotions,
-}
-
-impl Category {
-    const ALL: [Category; 5] = [
-        Category::Primary,
-        Category::Social,
-        Category::Updates,
-        Category::Forums,
-        Category::Promotions,
-    ];
-
-    fn gmail_id(self) -> &'static str {
-        match self {
-            Category::Primary => "CATEGORY_PERSONAL",
-            Category::Social => "CATEGORY_SOCIAL",
-            Category::Updates => "CATEGORY_UPDATES",
-            Category::Forums => "CATEGORY_FORUMS",
-            Category::Promotions => "CATEGORY_PROMOTIONS",
-        }
-    }
-}
+/// Gmail's inbox tabs (shared with the Inbox's categories, `model`).
+pub use crate::model::Category;
 
 /// What a rule does to matching mail (Gmail's filter actions).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]

@@ -28,5 +28,6 @@
     "drafts": []
   },
   "autoCheckUpdates": true,
-  "updateChannel": "stable"
+  "updateChannel": "stable",
+  "inboxCategories": []
 }

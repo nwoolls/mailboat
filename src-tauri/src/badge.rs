@@ -53,11 +53,13 @@ fn write_version(db: &Db) -> mail_core::Result<(u64, i64)> {
 /// The number to show, or `None` for no badge (nothing unread, or off).
 fn badge(db: &Db) -> mail_core::Result<Option<i64>> {
     let conn = db.conn();
-    let which = settings::load(&conn)?.dock_badge;
-    let unread = match which {
+    let settings = settings::load(&conn)?;
+    // With Inbox categories on for an account, its Inbox count is Primary's.
+    let split = settings.category_split();
+    let unread = match settings.dock_badge {
         DockBadge::Off => return Ok(None),
-        DockBadge::Inbox => query::unread_threads(&conn, true)?,
-        DockBadge::Unread => query::unread_threads(&conn, false)?,
+        DockBadge::Inbox => query::unread_threads(&conn, true, &split)?,
+        DockBadge::Unread => query::unread_threads(&conn, false, &split)?,
     };
     Ok((unread > 0).then_some(i64::from(unread)))
 }

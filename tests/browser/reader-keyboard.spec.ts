@@ -455,9 +455,32 @@ test("an arrow after the layout moved the reader goes on from where it is", asyn
     reader.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
     await frame();
     reader.scrollTo({ top: 3000, behavior: "instant" });
+    // A few frames for WebKit to settle ↑'s smooth scroll, which hadn't
+    // started yet when the reader was moved; ↑'s aim is still held (it
+    // lasts HEADING_MS and until the reader stands still). Pressed in the
+    // same frame, ↓'s smooth scroll was sometimes dropped by WebKit when
+    // the page then stalled, and the reader stayed where the layout put it
+    // (CI, 2026-11-28: docs/ROADMAP.md → Flaky tests).
+    for (let n = 0; n < 3; n++) await frame();
     const moved = reader.scrollTop;
     reader.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-    await new Promise((done) => setTimeout(done, 600));
+    // The page stalls a moment, as a busy runner's did, before ↓'s smooth
+    // scroll can start.
+    setTimeout(() => {
+      const end = performance.now() + 800;
+      while (performance.now() < end);
+    }, 0);
+    // Until ↓'s scroll has moved the reader and stopped, counted in frames
+    // (at most 300): on a busy runner the page stalled through a set
+    // 600 ms, the scroll hadn't started, and the reader was read where the
+    // layout put it (CI, 2026-11-28: docs/ROADMAP.md → Flaky tests).
+    let last = reader.scrollTop;
+    let still = 0;
+    for (let n = 0; n < 300 && !(reader.scrollTop !== moved && still >= 10); n++) {
+      await frame();
+      still = reader.scrollTop === last ? still + 1 : 0;
+      last = reader.scrollTop;
+    }
     return { moved, after: reader.scrollTop };
   });
   // On down from where the layout put it, not back up from the old aim.
@@ -662,8 +685,18 @@ test("an arrow straight after n scrolls from where n put the reader", async ({ p
     await frame();
     const held = reader.scrollTop;
     key("ArrowDown");
-    // Past the hold (350 ms) and the arrow's smooth scroll.
-    await new Promise((done) => setTimeout(done, 900));
+    // Until the arrow's scroll has moved the reader and stopped, counted in
+    // frames (at most 300): on a busy runner the scroll hadn't started
+    // after a set 900 ms (CI, 2026-11-28: docs/ROADMAP.md → Flaky tests).
+    // Had the hold pulled the scroll back, the reader would stay where n
+    // put it, so this still fails then.
+    let last = reader.scrollTop;
+    let still = 0;
+    for (let n = 0; n < 300 && !(reader.scrollTop !== held && still >= 10); n++) {
+      await frame();
+      still = reader.scrollTop === last ? still + 1 : 0;
+      last = reader.scrollTop;
+    }
     return { held, after: reader.scrollTop, view: reader.clientHeight };
   });
   // One step down from where n put the reader.
