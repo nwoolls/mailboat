@@ -5735,6 +5735,16 @@ the way, and one bug in the app caused flaky failures; all three are in
         races are also in the app's arrow-key logic around a scroll in
         flight. Next: study "Enter after ↓" with the stand-in, or have the
         app drive the scroll itself so tests can step it.
+      - 2026-11-28 again, CI on #272 (branch `website-0.4.0`),
+        https://github.com/nwoolls/mailboat/actions/runs/46202212948,
+        WebKit: "an arrow straight after n", the same error (received 0);
+        331 others passed.
+      - "An arrow straight after n" fixed 2026-11-28 (branch
+        `arrow-after-n-flaky`), in the test: it waits until the arrow's
+        scroll has moved the reader and stopped, counted in frames (at most
+        300), instead of a set 900 ms. Without the arrow ending n's hold it
+        still fails (4 of 4); with the change it passed 30 of 30 and 30 of
+        30 slowed, on 8 workers. "A stall while ↑ is held" stays open.
 
 ## Bug backlog
 
