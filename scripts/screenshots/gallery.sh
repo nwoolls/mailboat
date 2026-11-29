@@ -106,6 +106,10 @@ feature_hero() {
 feature_conversation() { main_view; sclick 600 300 2.2; shoot conversation; }   # Lisbon: the AI summary above the messages
 feature_invitation() { main_view; sclick 600 516 2.2; shoot invitation; }         # a meeting invitation, answered in the email
 feature_codes() { main_view; sclick 600 156 2.2; shoot codes; }                   # the sign-in code, on the row and in the reader
+# The shipment card: "Your Paperleaf order has shipped", in the first account's
+# Inbox (sidebar 56,330), the seventh row once the sign-in code email has come
+# (about 45 seconds in; every gallery run starts later than that).
+feature_shipment() { main_view; pclick 56 330 1.5; pclick 500 620 2.6; shoot shipment; }
 
 # Inbox categories: Settings -> Viewing's switch for the first account (off on a
 # fresh demo; turning it on picks Promotions and Social), then back off, so the
@@ -313,7 +317,7 @@ features=("$@")
 # The order matters a little: the toys and the screensaver last, since they change settings.
 # `hero` and `codes` are not in it: they need the sign-in popup (KEEP_TOAST=1),
 # which every other feature dismisses. Take them on their own (README).
-[ ${#features[@]} -gt 0 ] || features=( inbox categories conversation invitation palette shortcuts search
+[ ${#features[@]} -gt 0 ] || features=( inbox categories conversation invitation shipment palette shortcuts search
   rules vacation signatures ai ai_apps appearance keyboard list privacy notifications outside labels templates send_again
   toybox screensaver_settings bubbles sky screensaver screensaver_ascii
   write_with_ai )   # last: its discard click does not always work, and a draft would stay open

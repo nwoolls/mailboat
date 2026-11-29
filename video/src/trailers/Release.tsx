@@ -3,8 +3,8 @@
  * the shared opening and end card, on the same track as the others. The end
  * card's icon folds from a sheet of paper.
  *
- * 0.4: Inbox categories, templates, Write with AI writing in a word at a
- * time, the encrypted cache, reading with the keyboard, and replies that stay
+ * 0.4: Inbox categories, templates, the shipment card, the encrypted
+ * cache, reading with the keyboard, and replies that stay
  * in view. The pictures and loops are the feature gallery's (docs/images/,
  * 1x); the encrypted cache has no screen of its own, so a padlock is drawn
  * over the Inbox.
@@ -19,7 +19,7 @@ import categoriesDark from "../../../docs/images/features/categories-dark.png";
 import inboxDark from "../../../docs/images/features/inbox-dark.png";
 import categoriesLoop from "../../../docs/images/loops/inbox-categories.mp4";
 import templatesLoop from "../../../docs/images/loops/templates.mp4";
-import writeWithAi from "../../../docs/images/loops/write-with-ai.mp4";
+import shipmentDark from "../../../docs/images/features/shipment-dark.png";
 import readerKeyboard from "../../../docs/images/loops/reader-keyboard.mp4";
 import replyStays from "../../../docs/images/loops/reply-stays.mp4";
 
@@ -52,14 +52,15 @@ export const RELEASE = themed(
       title: "Emails you write often, ready to fill in",
     },
     {
-      // The draft writes itself in from about 6 s.
-      source: { video: writeWithAi, from: 5.6, rate: 1.2 },
+      // The card at the top of the shipping email (window pixels).
+      source: { still: shipmentDark },
       theme: "dark",
-      fx: 1060,
-      fy: 430,
-      s: 1.35,
-      eyebrow: "Write with AI",
-      title: "Drafts that appear word by word",
+      fx: 1040,
+      fy: 250,
+      s: 1.5,
+      y: 60,
+      eyebrow: "Shipment cards",
+      title: "Track a package from its email",
     },
     {
       source: { still: inboxDark },

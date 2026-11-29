@@ -8742,8 +8742,10 @@ item below is built, the owner has tried it, and the owner has published
         carrier or store only when Track package or View order is clicked.
       - [x] Demo mode has a shipping email (Paperleaf, UPS) with a card,
         its item and View order.
-      - [ ] The website's feature card: a draft pull request held until
-        0.4.0 is released, like the other 0.4.0 features' website drafts.
+      - [x] The website's feature card *(2026-11-29: in #272, held until
+        0.4.0 is released with the other 0.4.0 website changes)*: the card,
+        a line in the privacy policy, a section of docs/FEATURES.md, and
+        the gallery's `shipment` picture (`scripts/screenshots/gallery.sh`).
 
 ### README
 
@@ -8767,7 +8769,8 @@ item below is built, the owner has tried it, and the owner has published
       two and the encrypted cache. The trailer (`TrailerRelease`,
       video/TRAILERS.md) shows the release's new features and ends with
       the icon folded from a sheet of paper; the music now comes up over
-      80 ms and goes out on a curve. Where the trailer goes on the website
+      80 ms and goes out on a curve. *(2026-11-29, owner: the shipment card
+      replaces Write with AI's bar in the trailer.)* Where the trailer goes on the website
       is the owner's call.
 
 ## Later / unscheduled

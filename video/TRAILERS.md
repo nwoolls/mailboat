@@ -11,7 +11,7 @@ mail, never a real mailbox.
 | `TrailerToybox` | Inbox Zero: bubble wrap, the pond, ASCII art, screensavers, the Toybox settings, the sky | `src/trailers/Themed.tsx` |
 | `TrailerGmail` | Gmail features: label colors, rules, the vacation responder, invitations, Send again, outside recipients | `src/trailers/Themed.tsx` |
 | `TrailerFast` | Search, swipes, shortcuts, the keyboard settings, the command palette, appearance | `src/trailers/Themed.tsx` |
-| `TrailerRelease` | What's new in a release (now 0.4): inbox categories, templates, Write with AI, the encrypted cache, reading with the keyboard, replies that stay in view | `src/trailers/Release.tsx` |
+| `TrailerRelease` | What's new in a release (now 0.4): inbox categories, templates, the shipment card, the encrypted cache, reading with the keyboard, replies that stay in view | `src/trailers/Release.tsx` |
 
 Render one from this folder (`video/`) with
 `bunx remotionb render src/index.ts Trailer out/trailer.mp4` (about ten
@@ -266,7 +266,7 @@ the six features in `src/trailers/Release.tsx`.
 | 1–2 | The Inbox with its category tabs | `categories-dark.png` | New in 0.4 / What's new in (the app's name) |
 | 3 | The tabs stepped through on beats 2 and 4 | loop `inbox-categories.mp4` at 1.7x | Inbox categories / Gmail's tabs, beside the Inbox |
 | 4 | Fill in with two changes typed, then Insert on beat 3 | loop `templates.mp4` from 7.2 s at 1.6x | Templates / Emails you write often, ready to fill in |
-| 5 | A draft writing itself in | loop `write-with-ai.mp4` from 5.6 s at 1.2x | Write with AI / Drafts that appear word by word |
+| 5 | The shipment card at the top of a shipping email | `shipment-dark.png`, close on the card | Shipment cards / Track a package from its email |
 | 6 | A padlock over the dimmed Inbox, shut on beat 2 (`Padlock`) | `inbox-dark.png` | Encrypted cache / The mail on your computer, encrypted |
 | 7 | → then ↑ ↑ ↑ in Lisbon, a key on each beat, with keycaps for the first three (the last would come in as they fade) | loop `reader-keyboard.mp4` from 0.52 s at 1.44x | Read with the keyboard / ↑ and ↓ through a conversation |
 | 8 | A reply growing a line a beat, staying at the bottom | loop `reply-stays.mp4` from 2.6 s at 1.6x | Replies / A reply stays in view as it grows |

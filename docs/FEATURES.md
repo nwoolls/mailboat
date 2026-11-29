@@ -241,6 +241,17 @@ Gmail sorts mail into Primary, Promotions, Social, Updates and Forums. Turn the 
 
 One-time codes come out of the email as a pill on its row (click it to copy the code), and arrive in a notification that leads with the code and has a Copy button.
 
+### Shipment cards
+
+**A package's status, tracking number and order, at the top of the email.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/shipment-dark.png">
+  <img src="images/features/shipment-light.png" alt="A shipping email with a card at the top: shipped with UPS, the item, the tracking and order numbers, and Track package, View order and Copy number" width="800">
+</picture>
+
+An email about a package gets a card with what the email gives of its status, carrier, item and picture (when the email's images load), tracking number and order number. Track package opens the carrier's tracking page for the number (UPS, USPS, FedEx or DHL), or Amazon's tracker for an Amazon order. View order opens Amazon's order page, or the store's own order link from the email, with the site named first. It's all found on your computer: no carrier is asked for the package's status, and the number or order goes to the carrier or store only when you click. There's no card in Spam or Trash.
+
 ### Search
 
 **Search all your Gmail accounts at once.**
@@ -265,7 +276,7 @@ Instant local search across all accounts, with Gmail's own operators (from:, has
 
 *Animated:* [GIF](images/loops/templates.gif) · [MP4](images/loops/templates.mp4)
 
-A template holds an email's text, and can also set its From address, the people it goes to and its subject. Its fields are filled in each time it's used: text, a list (each line becomes a paragraph, or a bullet in a list, when the field is alone in its paragraph or bullet; elsewhere the lines are joined by line breaks), a date or a date and time in the format chosen where it appears, a choice, or a first name or today's date filled in for you. Start a new message from one in the command palette (⌘K), or put one into what you're writing from the Templates button (⇧⌘T), where it goes in at the cursor. A field left empty stays highlighted, and Send asks about it first. Make and edit templates in Settings → Templates, or save what you're writing as one. They're kept on your computer, for all your accounts.
+A template holds an email's text, and can also set its From address, the people it goes to and its subject. Its fields are filled in each time it's used: text, a list (each line becomes a paragraph, or a bullet in a list, when the field is alone in its paragraph or bullet; elsewhere the lines are joined by line breaks), a date or a date and time in the format chosen where it appears, a choice, or a first name or today's date filled in for you. Start a new message from one in the command palette (⌘K), or put one into what you're writing from the Templates button (⇧⌘T), where it goes in at the cursor. A field left empty stays highlighted, and Send asks about it first. Make and edit templates in Settings → Templates, or save what you're writing, or an email you sent (from its menu), as one. They're kept on your computer, for all your accounts.
 
 ### Replies that stay in view
 
