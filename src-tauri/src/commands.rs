@@ -27,7 +27,7 @@ use mail_core::rules::{
     self, AccountRules, MatchCount, RuleActions, RuleCriteria, RulesState, SavedRule,
 };
 use mail_core::settings::{self, AppSettings};
-use mail_core::sync::{fetch_body, load_older, OLDER_BATCH};
+use mail_core::sync::{load_older, open_body, OLDER_BATCH};
 use mail_core::templates::{self, Template, TemplateInput};
 use mail_core::vacation::{self, AccountVacation, VacationSettings, VacationState};
 use mail_core::CoreError;
@@ -601,7 +601,7 @@ async fn open_message(
         Some(body) => body,
         // The user is waiting: skip ahead of any background sync.
         None => {
-            fetch_body(
+            open_body(
                 &state.db,
                 &state.gmail_for(account)?.interactive(),
                 message_id,

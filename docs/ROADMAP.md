@@ -5788,6 +5788,18 @@ items it covers without moving them: they stay here with their full text,
 and new bugs still come here. The open bugs left after it moved to "Later /
 unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
 
+- [x] Stray characters in emails that declare an older character set
+      *(found 2026-11-29 by the owner, in order and shipping emails from
+      online shops; fixed the same day on branch `latin1-utf8-bodies`)*.
+      A "Â" showed before a button and "Ã—" in place of "×". Gmail sends
+      a part already converted to UTF-8 while its header still says
+      `iso-8859-1`, and `gmail::parse` decoded it by the header, a second
+      time. Under a single-byte charset's header, bytes that are valid
+      UTF-8 (and not plain ASCII) are now read as UTF-8. `MIGRATION_V28`
+      marks cached bodies and calendar parts that look decoded twice as
+      not fetched: each is fetched again when it's next opened or
+      prefetched, and its search text is replaced then. Until then, a
+      marked body still opens offline.
 - [ ] Translate selection is offered over selected text outside an email
       *(found 2026-11-29 in the second review round of branch
       `trim-webview-menu`, by reading the code; held back by the owner
