@@ -8468,6 +8468,16 @@ item below is built, the owner has tried it, and the owner has published
       `reader-keyboard.spec.ts`, "an arrow after the outline scrolled
       away".
 
+### README
+
+- [ ] The README's notice loses "Early development" and "Expect rough
+      edges" with 0.4.0 *(owner, 2026-11-28; on the held website branch,
+      #272, ticked when it merges after 0.4.0 is released)*. Kept: the
+      version line (`check:readme` needs "Version X.Y.Z is out"; 0.4.0's
+      release pull request changes it) and the sentence about bringing
+      your own Google credentials, which changes only when Google approves
+      Mailboat's own client (Milestone 18).
+
 ### Pictures and trailer
 
 - [ ] Retake the feature gallery, its loops and the website's copies for
