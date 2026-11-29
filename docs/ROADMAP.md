@@ -9000,6 +9000,31 @@ item below is built, the owner has tried it, and the owner has published
       *(moved from Milestone 12 when it closed, owner, 2026-11-14)*
       *(moved into 0.3.0 and fixed, owner, 2026-11-18: see its item there)*
 
+- [ ] Saved searches (smart folders) *(requested in
+      [#278](https://github.com/nwoolls/mailboat/issues/278); added by the
+      owner, 2026-11-29)*: keep a search such as `in:inbox label:Waiting`
+      in the sidebar as a folder. A label doesn't fit: its view also shows
+      archived conversations, so archiving doesn't remove a conversation
+      from the list. A Gmail rule doesn't fit either, since it runs only
+      once, when mail arrives. Typing the search works today (it goes to
+      Gmail and its hits are cached), but the app has no way to keep it in
+      the sidebar; search history keeps the last 10 searches, and none can
+      be pinned. Design (proposed, 2026-11-29):
+      - Translate the common operators (`in:`, `label:`, `is:unread`,
+        `is:starred`, `from:`) into the local query layer
+        (`mail_core::db::query`), so the folder opens at once, works
+        offline and shows an unread count like a label. A search that uses
+        any other operator goes to Gmail when opened, as search does now.
+      - Saved searches are kept on this computer only, like search history
+        (Gmail's API has no saved searches to sync with).
+      - Accounts: decide whether a saved search belongs to one account or,
+        in the unified view, matches a label by name in each account (user
+        labels stay per account, multi-account rule 3).
+      - Shown in the sidebar under Labels and in ⌘K, with create, rename and
+        delete; a mockup comes first.
+      A smaller option, an "Inbox only" switch on a label's view, was
+      considered and left out: saved searches cover the same case and others.
+
 ### Open bugs (moved from the Bug backlog, owner, 2026-11-14)
 
 - [x] Esc doesn't put away a floating sidebar that came in under a resting
