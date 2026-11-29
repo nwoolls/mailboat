@@ -683,6 +683,13 @@ notes for people:
   not one per screensaver).
 - Leave out a fix to something new in the same release (people never saw the
   problem) and details only the change's author would notice.
+- For a stable release, roll each feature up across its betas: one entry
+  that describes it as it ships, not one per beta. If a feature came in
+  beta.0, was fixed in beta.1 and gained an option in beta.3, the stable
+  notes have one entry for it with the option in it, and the fix drops out
+  (people on the stable channel never saw the problem).
+  Roll up only what the changesets show to be the same feature; when that
+  isn't clear, keep the entries apart (owner, 2026-11-29).
 - Keep every change people can see or rely on, with its facts: names of
   settings and menus, shortcuts, defaults, platforms. Add nothing the
   changesets don't say.
