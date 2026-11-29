@@ -404,18 +404,28 @@ export function useComposeActions(accounts: Account[]) {
   );
 
   /**
+   * The first email you sent in a conversation, as a new message: what
+   * Send again opens and Save as template saves from.
+   */
+  const sentDraft = useCallback(
+    async (threadId: ThreadId) => {
+      // Rust picks the email: the first you sent (Gmail's SENT label).
+      const [source, list] = await Promise.all([
+        unwrap(commands.sendAgainSource(threadId)),
+        identities(),
+      ]);
+      return sendAgainDraft(source, list, emailOf(source.accountId));
+    },
+    [identities, emailOf],
+  );
+  /**
    * Send again: the first email you sent in a conversation, as a new
    * message in the card (Apple Mail's Message → Send Again).
    */
   const startSendAgain = useCallback(
     async (threadId: ThreadId) => {
       try {
-        // Rust picks the email: the first you sent (Gmail's SENT label).
-        const [source, list] = await Promise.all([
-          unwrap(commands.sendAgainSource(threadId)),
-          identities(),
-        ]);
-        set(S.openCard(state, sendAgainDraft(source, list, emailOf(source.accountId))));
+        set(S.openCard(state, await sentDraft(threadId)));
       } catch (e) {
         showToast({
           tone: "error",
@@ -423,7 +433,7 @@ export function useComposeActions(accounts: Account[]) {
         });
       }
     },
-    [identities, emailOf],
+    [sentDraft],
   );
 
   /** Turns a reply into reply all or a forward (or back), keeping the text. */
@@ -520,9 +530,19 @@ export function useComposeActions(accounts: Account[]) {
       startFromMailto,
       startReply,
       startSendAgain,
+      sentDraft,
       switchKind,
       send,
     }),
-    [startNew, startFromTemplate, startFromMailto, startReply, startSendAgain, switchKind, send],
+    [
+      startNew,
+      startFromTemplate,
+      startFromMailto,
+      startReply,
+      startSendAgain,
+      sentDraft,
+      switchKind,
+      send,
+    ],
   );
 }

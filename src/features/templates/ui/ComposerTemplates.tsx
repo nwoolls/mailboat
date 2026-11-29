@@ -15,6 +15,7 @@ import {
   subjectText,
   startingValues,
   withoutFieldMarks,
+  withoutSignature,
 } from "../model/fields";
 import { FillInDialog } from "./FillInDialog";
 import { focusWhereItWas, insertHtmlAtCursor } from "./fieldNode";
@@ -184,10 +185,11 @@ function peoplePreview(draft: Draft, t: Template, identities: Identity[]) {
 /**
  * Save as template: what's written (and the subject and people, if
  * ticked) as a new template. "Save and edit" opens it in Settings, for
- * adding fields. The signature, a reply's quote and attachments are never
- * part of it.
+ * adding fields. The signature (also one that's part of the text, as in
+ * Send again's copy), a reply's quote and attachments are never part of
+ * it. Also used for an email you sent (its menu's Save as template).
  */
-function SaveAsTemplateDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) {
+export function SaveAsTemplateDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) {
   const [name, setName] = useState(draft.subject.trim());
   const hasSubject = draft.kind === "new" && draft.subject.trim() !== "";
   const hasPeople =
@@ -213,7 +215,7 @@ function SaveAsTemplateDialog({ draft, onClose }: { draft: Draft; onClose: () =>
           cc: keepPeople ? draft.cc : [],
           bcc: keepPeople ? draft.bcc : [],
           subject: keepSubject ? textToHtml(draft.subject) : "",
-          body: withoutFieldMarks(draft.html),
+          body: withoutSignature(withoutFieldMarks(draft.html)),
           fields: [],
         },
       },

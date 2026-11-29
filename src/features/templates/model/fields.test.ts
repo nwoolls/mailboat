@@ -16,6 +16,7 @@ import {
   valueText,
   waitingFields,
   withoutFieldMarks,
+  withoutSignature,
 } from "./fields";
 
 const field = (id: string, kind: TemplateField["kind"], extra: Partial<TemplateField> = {}) =>
@@ -255,5 +256,29 @@ describe("oneLine", () => {
       `<p><strong>Change:</strong> ${mark}</p>`,
     );
     expect(oneLine("")).toBe("");
+  });
+});
+
+describe("withoutSignature", () => {
+  it("leaves out the signature and the blank line before it, as the app sends them", () => {
+    expect(
+      withoutSignature(
+        '<p>See you then.</p><div><br></div><div class="gmail_signature"><div>Jordan</div></div>',
+      ),
+    ).toBe("<p>See you then.</p>");
+  });
+
+  it("leaves out Gmail's \"-- \" line and a signature inside the text's wrapper", () => {
+    expect(
+      withoutSignature(
+        '<div dir="ltr"><div>Hi Sam</div><br><span class="gmail_signature_prefix">-- </span><br><div dir="ltr" class="gmail_signature">Maya Chen<br>555-0142</div></div>',
+      ),
+    ).toBe('<div dir="ltr"><div>Hi Sam</div></div>');
+  });
+
+  it("keeps what isn't a signature, an image line before it too", () => {
+    const html = '<p>Hello</p><p><img src="https://x.example/a.png"></p>';
+    expect(withoutSignature(html)).toBe(html);
+    expect(withoutSignature(`${html}<div class="gmail_signature"><p>Jordan</p></div>`)).toBe(html);
   });
 });

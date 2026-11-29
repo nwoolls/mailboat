@@ -22,6 +22,7 @@ import {
   SpamIcon,
   StarIcon,
   SyncIcon,
+  TemplateIcon,
   TrashIcon,
 } from "../shared/ui/icons";
 
@@ -41,6 +42,7 @@ const COMMAND_ICONS: Partial<Record<CommandId, (props: IconProps) => React.React
   spam: SpamIcon,
   labels: LabelIcon,
   filterLike: RulesIcon,
+  saveAsTemplate: TemplateIcon,
   block: BlockIcon,
   original: SourceIcon,
   print: PrintIcon,

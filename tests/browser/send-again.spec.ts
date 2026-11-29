@@ -4,7 +4,8 @@ import { expect, type Page, test } from "@playwright/test";
  * Send again (docs/ROADMAP.md → 0.3.0 → "Clone a sent email"): a
  * conversation holding an email you sent offers "Send again…" in its
  * right-click menu, which opens that email as a new message with the
- * same people, subject, body and file, and a note about the file.
+ * same people, subject, body and file, and a note about the file. And
+ * "Save as template…", which saves the same email as a template.
  */
 const open = (page: Page, extra = "") =>
   page.goto(`/tests/browser/harness.html?mode=shell&rows=1&conversation=all${extra}`);
@@ -60,4 +61,54 @@ test("a conversation with only received mail doesn't offer it", async ({ page })
   const menu = page.getByRole("menu", { name: "Conversation" });
   await expect(menu.getByRole("menuitem", { name: "Forward" })).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "Send again…" })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: "Save as template…" })).toHaveCount(0);
+});
+
+/** What the last Save as template saved (the harness keeps it). */
+const saved = (page: Page) =>
+  page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          __savedTemplate?: { name: string; subject: string; body: string; to: unknown[] };
+        }
+      ).__savedTemplate,
+  );
+
+test("Save as template saves an email you sent, without its signature", async ({ page }) => {
+  await open(page);
+  const menu = await sendAgainFrom(page, "Lisbon in May?");
+  await menu.getByRole("menuitem", { name: "Save as template…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Save as template" });
+  await expect(dialog.getByLabel("Name")).toHaveValue("Re: Lisbon in May?");
+  await expect(dialog.getByLabel("Keep the subject")).toBeChecked();
+  await expect(dialog.getByLabel("Keep From and the people it’s to")).not.toBeChecked();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Saved as the template “Re: Lisbon in May?”")).toBeVisible();
+  const t = await saved(page);
+  expect(t?.body).toContain("Sent once already.");
+  expect(t?.body).not.toContain("Alex Rivera");
+  expect(t?.body).not.toContain("gmail_signature");
+  expect(t?.subject).toContain("Lisbon in May?");
+  expect(t?.to).toEqual([]);
+  // Nothing was opened to send.
+  await expect(page.getByRole("textbox", { name: "Message" })).toHaveCount(0);
+});
+
+test("Save as template from Send again's copy leaves its signature out", async ({ page }) => {
+  await open(page);
+  const menu = await sendAgainFrom(page, "Lisbon in May?");
+  await menu.getByRole("menuitem", { name: "Send again…" }).click();
+  const body = page.getByRole("textbox", { name: "Message" });
+  // The signature stays in the text, marked as one.
+  await expect(body.locator(".gmail_signature")).toHaveText("Alex Rivera");
+  await page.getByRole("button", { name: "Templates" }).click();
+  await page.getByRole("option", { name: "Save as template…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Save as template" });
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const t = await saved(page);
+  expect(t?.body).toContain("Sent once already.");
+  expect(t?.body).not.toContain("Alex Rivera");
 });

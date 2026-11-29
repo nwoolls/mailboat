@@ -8558,6 +8558,22 @@ item below is built, the owner has tried it, and the owner has published
               to the top, as centered, the start of a long subject was cut
               off out of reach; the line's HTML is kept only while it
               holds a field.)*
+        - [x] "Save as template…" from an email you sent, and no
+              signature in a template *(owner, 2026-11-29, after trying
+              Send again and then Save as template, which kept the
+              signature; built on branch `template-from-sent`)*: an email
+              you sent can be saved as a template from its right-click
+              menu, the toolbar's More menu, the Message menu and ⌘K,
+              placed after "Filter messages like this…". It takes the first
+              email you sent in the conversation, as Send again does,
+              and opens the same Save as template dialog. The right-click
+              and More menus leave it out for received mail; the Message
+              menu shows it grayed out. A signature that's part of the text
+              (Send again's copy, a reopened draft) is now kept in the
+              editor as Gmail's signature block, so Save as template
+              leaves it out, with the blank lines just before it, from the
+              composer too. The email is stored as the editor would
+              write it, as if it had been written there.
 
 - [x] Check spelling as you type on the Mac *(owner request, 2026-11-29;
       done the same day, branch `compose-spellcheck`)*. Misspelled words

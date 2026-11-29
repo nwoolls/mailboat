@@ -347,6 +347,8 @@ const answer = (cmd: string, args: unknown): unknown => {
         usedAt: null,
       };
       templates = [...templates.filter((t) => t.id !== saved.id), saved];
+      // What was saved, for a test to read (`__savedTemplate`).
+      (window as unknown as { __savedTemplate?: unknown }).__savedTemplate = input;
       return saved;
     }
     case "template_delete":
@@ -611,7 +613,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       return detail;
     case "send_again_source": {
       // Send again on one of your emails in the conversation: as sent,
-      // with one file. `&bcc=unknown`: Gmail couldn't be asked for Bcc.
+      // with its signature and one file. `&bcc=unknown`: Gmail couldn't be asked for Bcc.
       // The first of your emails, as Rust picks it (Gmail's SENT label).
       const m =
         detail.messages.find((x: { from: { email: string } }) => x.from.email === account.email) ??
@@ -626,8 +628,10 @@ const answer = (cmd: string, args: unknown): unknown => {
         bcc: unknown ? [] : [{ name: null, email: "books@rivera.example" }],
         bccUnknown: unknown,
         subject: m.subject,
-        html: "<p>Sent once already.</p>",
-        text: "Sent once already.",
+        // As the app sends it: the signature in Gmail's wrapper after a
+        // blank line.
+        html: '<p>Sent once already.</p><div><br></div><div class="gmail_signature"><div>Alex Rivera</div></div>',
+        text: "Sent once already.\n\nAlex Rivera",
         attachments: [
           {
             id: 501,

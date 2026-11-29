@@ -2,7 +2,14 @@ import { Image } from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
 import { TextAlign } from "@tiptap/extension-text-align";
 import { TextStyleKit } from "@tiptap/extension-text-style";
-import { type Editor, EditorContent, useEditor, useEditorState } from "@tiptap/react";
+import {
+  type Editor,
+  EditorContent,
+  generateHTML,
+  generateJSON,
+  useEditor,
+  useEditorState,
+} from "@tiptap/react";
 import { TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { StarterKit } from "@tiptap/starter-kit";
@@ -28,6 +35,7 @@ import {
 } from "../../../shared/ui/icons";
 import { FONTS, SIZES } from "../model/fonts";
 import { TemplateFieldNode } from "../../templates/ui/fieldNode";
+import { SignatureNode } from "./signatureNode";
 import { accelLabel, primaryKey } from "../../../shared/lib/platform";
 
 export type EditorChange = { html: string; text: string; edited: boolean };
@@ -108,6 +116,38 @@ export function clickCaretGuard() {
   };
 }
 
+/** What the message editor knows: Gmail's formatting, and the app's own pieces. */
+const RICH_EXTENSIONS = [
+  StarterKit.configure({
+    link: { openOnClick: false, autolink: true, defaultProtocol: "https" },
+    // No empty line added under a signature that ends the text: it would
+    // change the text on the first focus (and mark it edited).
+    trailingNode: { notAfter: ["signature"] },
+  }),
+  TextStyleKit,
+  // Signature images (hosted on the web, as Gmail's are). Without
+  // this the editor dropped them and left their empty lines.
+  Image.configure({ inline: true, allowBase64: false }),
+  TextAlign.configure({ types: ["heading", "paragraph"] }),
+  // Tables the writing assistant writes (or pasted ones). Plain: no
+  // column resizing, styled for sending by `emailHtml`.
+  TableKit.configure({ table: { resizable: false } }),
+  // A template's fields: where a template's values go, or a field
+  // left to fill in in a message.
+  TemplateFieldNode,
+  // A signature that came with the text (Send again, a reopened draft).
+  SignatureNode,
+];
+
+/**
+ * HTML as the message editor would write it, without showing it: what an
+ * email (Save as template from a sent email) becomes once in the editor,
+ * so it's stored as if it had been written there.
+ */
+export function asEditorHtml(html: string): string {
+  return generateHTML(generateJSON(html, RICH_EXTENSIONS), RICH_EXTENSIONS);
+}
+
 /**
  * The message text, with Gmail's formatting (TipTap). Reports its HTML
  * and plain text on load and on every change; `edited` is true only once
@@ -134,22 +174,7 @@ export function useRichEditor(
       edited,
     });
   return useEditor({
-    extensions: [
-      StarterKit.configure({
-        link: { openOnClick: false, autolink: true, defaultProtocol: "https" },
-      }),
-      TextStyleKit,
-      // Signature images (hosted on the web, as Gmail's are). Without
-      // this the editor dropped them and left their empty lines.
-      Image.configure({ inline: true, allowBase64: false }),
-      TextAlign.configure({ types: ["heading", "paragraph"] }),
-      // Tables the writing assistant writes (or pasted ones). Plain: no
-      // column resizing, styled for sending by `emailHtml`.
-      TableKit.configure({ table: { resizable: false } }),
-      // A template's fields: where a template's values go, or a field
-      // left to fill in in a message.
-      TemplateFieldNode,
-    ],
+    extensions: RICH_EXTENSIONS,
     content: initialHtml,
     editorProps: {
       attributes: {
