@@ -685,8 +685,18 @@ test("an arrow straight after n scrolls from where n put the reader", async ({ p
     await frame();
     const held = reader.scrollTop;
     key("ArrowDown");
-    // Past the hold (350 ms) and the arrow's smooth scroll.
-    await new Promise((done) => setTimeout(done, 900));
+    // Until the arrow's scroll has moved the reader and stopped, counted in
+    // frames (at most 300): on a busy runner the scroll hadn't started
+    // after a set 900 ms (CI, 2026-11-28: docs/ROADMAP.md → Flaky tests).
+    // Had the hold pulled the scroll back, the reader would stay where n
+    // put it, so this still fails then.
+    let last = reader.scrollTop;
+    let still = 0;
+    for (let n = 0; n < 300 && !(reader.scrollTop !== held && still >= 10); n++) {
+      await frame();
+      still = reader.scrollTop === last ? still + 1 : 0;
+      last = reader.scrollTop;
+    }
     return { held, after: reader.scrollTop, view: reader.clientHeight };
   });
   // One step down from where n put the reader.
