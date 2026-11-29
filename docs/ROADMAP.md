@@ -8563,7 +8563,10 @@ item below is built, the owner has tried it, and the owner has published
       Frame in New Window, over an email. Both are removed by their WebKit
       names in `src-tauri/src/email_menu.rs`, along with the lines they
       leave behind; a menu left empty doesn't open. Windows' web view
-      keeps its own menu for now.
+      keeps its own menu for now. From review: a text field's menu (the
+      composer, the search box; WebKit gives it Paste, which an email never
+      has) otherwise stays WebKit's, so a link in the composer keeps its
+      menu and Translate selection isn't offered where it can't work.
 
 ### Bugs
 
@@ -8575,7 +8578,10 @@ item below is built, the owner has tried it, and the owner has published
       (2026-10-26), the main window opens later in startup, and the
       code that watches its menus ran before it, found no window and did
       nothing. It now runs as soon as the window is built (`open_window`
-      in `src-tauri/src/lib.rs`).
+      in `src-tauri/src/lib.rs`), and debug builds stop if it ever finds no
+      window again. Back on, the image and link menu showed macOS's
+      Services item on top of the app's menu, so the emptied menu now
+      turns Services off.
 
 - [x] Holding ↑ with the computer busy for a moment sent the outline back
       to the email on screen *(found 2026-11-26 through a flaky test in
