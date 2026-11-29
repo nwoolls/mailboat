@@ -80,12 +80,12 @@ test("Save as template saves an email you sent, without its signature", async ({
   const menu = await sendAgainFrom(page, "Lisbon in May?");
   await menu.getByRole("menuitem", { name: "Save as template…" }).click();
   const dialog = page.getByRole("dialog", { name: "Save as template" });
-  await expect(dialog.getByLabel("Name")).toHaveValue("Re: Lisbon in May?");
+  await expect(dialog.getByLabel("Name")).toHaveValue("Lisbon in May?");
   await expect(dialog.getByLabel("Keep the subject")).toBeChecked();
   await expect(dialog.getByLabel("Keep From and the people it’s to")).not.toBeChecked();
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByText("Saved as the template “Re: Lisbon in May?”")).toBeVisible();
+  await expect(page.getByText("Saved as the template “Lisbon in May?”")).toBeVisible();
   const t = await saved(page);
   expect(t?.body).toContain("Sent once already.");
   expect(t?.body).not.toContain("Alex Rivera");
@@ -111,4 +111,44 @@ test("Save as template from Send again's copy leaves its signature out", async (
   const t = await saved(page);
   expect(t?.body).toContain("Sent once already.");
   expect(t?.body).not.toContain("Alex Rivera");
+});
+
+test("a message written while Send again is on its way is kept", async ({ page }) => {
+  await open(page, "&sourceGate=1");
+  const menu = await sendAgainFrom(page, "Lisbon in May?");
+  await menu.getByRole("menuitem", { name: "Send again…" }).click();
+  // Meanwhile, a new message with something in it.
+  await page.keyboard.press("c");
+  const subject = page.getByRole("textbox", { name: "Subject" });
+  await subject.click();
+  await page.keyboard.type("Kept draft");
+  await page.evaluate(() =>
+    (window as unknown as { __releaseSource: () => void }).__releaseSource(),
+  );
+  await expect(page.locator("[data-address-line=bcc]")).toContainText("books@rivera.example");
+  // The message written meanwhile is set aside, not lost (review).
+  await expect(page.getByRole("button", { name: "Kept draft" })).toBeVisible();
+});
+
+test("of two Save as template on their way, the last one asked for opens", async ({ page }) => {
+  await open(page, "&sourceGate=1");
+  for (const subject of ["Lisbon in May?", "Climbing Thursday?"]) {
+    const menu = await sendAgainFrom(page, subject);
+    await menu.getByRole("menuitem", { name: "Save as template…" }).click();
+  }
+  const release = (which: number) =>
+    page.evaluate(
+      (i) => (window as unknown as { __releaseSource: (i: number) => void }).__releaseSource(i),
+      which,
+    );
+  // The second answers first, then the first: the first is too late.
+  await release(1);
+  const dialog = page.getByRole("dialog", { name: "Save as template" });
+  await expect(dialog.getByLabel("Name")).toHaveValue(/Climbing Thursday\?/);
+  await release(0);
+  await page.waitForTimeout(300);
+  await expect(dialog).toHaveCount(1);
+  await expect(dialog.getByLabel("Name")).toHaveValue(/Climbing Thursday\?/);
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await saved(page))?.subject).toContain("Climbing Thursday?");
 });

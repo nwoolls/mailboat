@@ -627,7 +627,10 @@ const answer = (cmd: string, args: unknown): unknown => {
         cc: m.cc,
         bcc: unknown ? [] : [{ name: null, email: "books@rivera.example" }],
         bccUnknown: unknown,
-        subject: m.subject,
+        // The conversation's own subject, so two can be told apart.
+        subject:
+          inbox().find((t) => t.id === (args as { threadId: number }).threadId)?.subject ??
+          m.subject,
         // As the app sends it: the signature in Gmail's wrapper after a
         // blank line.
         html: '<p>Sent once already.</p><div><br></div><div class="gmail_signature"><div>Alex Rivera</div></div>',
@@ -804,6 +807,18 @@ mockIPC(
     // app's query takes a moment (the instant mock never painted a stale
     // list in between).
     const w = window as unknown as { __listDelay?: number };
+    // `&sourceGate=1`: Send again's source answers only when the test lets
+    // it (`window.__releaseSource()`, oldest first, or `(-1)` for the
+    // newest), so a test can act while it's on its way.
+    if (cmd === "send_again_source" && new URLSearchParams(location.search).has("sourceGate")) {
+      const g = window as unknown as {
+        __sources?: (() => void)[];
+        __releaseSource?: (i?: number) => void;
+      };
+      g.__sources ??= [];
+      g.__releaseSource ??= (i = 0) => g.__sources!.splice(i, 1)[0]?.();
+      return new Promise((done) => g.__sources!.push(() => done(answer(cmd, args))));
+    }
     if (cmd === "threads_list" && w.__listDelay) {
       const delay = w.__listDelay;
       w.__listDelay = 0;

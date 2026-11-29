@@ -425,7 +425,10 @@ export function useComposeActions(accounts: Account[]) {
   const startSendAgain = useCallback(
     async (threadId: ThreadId) => {
       try {
-        set(S.openCard(state, await sentDraft(threadId)));
+        const draft = await sentDraft(threadId);
+        // The state as it is now, after the wait: a draft changed or opened
+        // meanwhile stays (review).
+        set(S.openCard(state, draft));
       } catch (e) {
         showToast({
           tone: "error",

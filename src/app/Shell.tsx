@@ -320,6 +320,13 @@ const PEEK_DOCK_MS = 220;
  * the sidebar's place as the sidebar opens under it, then goes. */
 type Peek = "closed" | "open" | "leaving" | "docking";
 
+/**
+ * Save as template from an email you sent: how many have been asked for.
+ * Only the latest one opens the dialog, and each opens a fresh one (review:
+ * two on their way mixed one email's name with another's text).
+ */
+let templateRuns = 0;
+
 export function Shell() {
   useMailEvents();
   useUpdateEvents();
@@ -528,8 +535,9 @@ export function Shell() {
   const [moreAnchor, setMoreAnchor] = useState<MenuAnchor | null>(null);
   // A rule being made from mail ("Filter messages like these").
   const [ruleEditor, setRuleEditor] = useState<RuleEditorTarget | null>(null);
-  // Save as template from an email you sent: its copy, as Send again has it.
-  const [templateFrom, setTemplateFrom] = useState<Draft | null>(null);
+  // Save as template from an email you sent: its copy, as Send again has
+  // it, with its request's number (`templateRuns`).
+  const [templateFrom, setTemplateFrom] = useState<{ run: number; draft: Draft } | null>(null);
   const [originalFor, setOriginalFor] = useState<ThreadId | null>(null);
   // The conversation being printed (`run` tells two prints of it apart).
   const [printFor, setPrintFor] = useState<{ threadId: ThreadId; run: number } | null>(null);
@@ -1038,14 +1046,20 @@ export function Shell() {
       case "saveAsTemplate": {
         const threadId = ids[0];
         if (threadId === undefined) return;
+        const run = ++templateRuns;
         compose.sentDraft(threadId).then(
-          // As the editor would have it, as if written there.
-          (draft) => setTemplateFrom({ ...draft, html: asEditorHtml(draft.html) }),
-          (e: unknown) =>
+          (draft) => {
+            if (run !== templateRuns) return;
+            // As the editor would have it, as if written there.
+            setTemplateFrom({ run, draft: { ...draft, html: asEditorHtml(draft.html) } });
+          },
+          (e: unknown) => {
+            if (run !== templateRuns) return;
             showToast({
               tone: "error",
               message: `Couldn’t save as a template: ${e instanceof Error ? e.message : String(e)}`,
-            }),
+            });
+          },
         );
         return;
       }
@@ -1992,7 +2006,11 @@ export function Shell() {
       )}
       {printFor && <PrintView key={printFor.run} run={printFor.run} threadId={printFor.threadId} />}
       {templateFrom && (
-        <SaveAsTemplateDialog draft={templateFrom} onClose={() => setTemplateFrom(null)} />
+        <SaveAsTemplateDialog
+          key={templateFrom.run}
+          draft={templateFrom.draft}
+          onClose={() => setTemplateFrom(null)}
+        />
       )}
       {ruleEditor && (
         <RuleEditor

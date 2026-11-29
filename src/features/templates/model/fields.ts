@@ -321,7 +321,10 @@ export function unfilledFields(html: string): string[] {
 export function withoutSignature(html: string): string {
   if (!html.includes("gmail_signature")) return html;
   const doc = parse(html);
-  for (const sig of doc.body.querySelectorAll(".gmail_signature, .gmail_signature_prefix")) {
+  const signatures = doc.body.querySelectorAll(".gmail_signature, .gmail_signature_prefix");
+  // Only the word in the text, or in an attribute: left exactly as it was.
+  if (signatures.length === 0) return html;
+  for (const sig of signatures) {
     if (!sig.isConnected) continue;
     let before = sig.previousElementSibling;
     sig.remove();
@@ -334,9 +337,10 @@ export function withoutSignature(html: string): string {
   return doc.body.innerHTML;
 }
 
-/** An element that shows nothing: an empty line. */
+/** An element that shows nothing: an empty line (not a rule or an image itself). */
 function blank(el: Element): boolean {
-  return el.textContent?.trim() === "" && !el.querySelector("img, table, hr");
+  const shows = "img, table, hr";
+  return el.textContent?.trim() === "" && !el.matches(shows) && !el.querySelector(shows);
 }
 
 /** A message's HTML with fields still waiting written as their names (Send anyway). */

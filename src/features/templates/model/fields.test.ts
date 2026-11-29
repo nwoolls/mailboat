@@ -276,6 +276,17 @@ describe("withoutSignature", () => {
     ).toBe('<div dir="ltr"><div>Hi Sam</div></div>');
   });
 
+  it("keeps a rule just before the signature", () => {
+    expect(withoutSignature('<p>Hello</p><hr><div class="gmail_signature">Jordan</div>')).toBe(
+      "<p>Hello</p><hr>",
+    );
+  });
+
+  it("returns HTML with only the word in it exactly as it was", () => {
+    const html = '<P title="gmail_signature">Hi</P>';
+    expect(withoutSignature(html)).toBe(html);
+  });
+
   it("keeps what isn't a signature, an image line before it too", () => {
     const html = '<p>Hello</p><p><img src="https://x.example/a.png"></p>';
     expect(withoutSignature(html)).toBe(html);
