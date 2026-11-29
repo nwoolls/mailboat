@@ -17,6 +17,7 @@ import type {
 } from "../../../platform/tauri/bindings";
 import { PLAIN_STYLE, styleCss, type TextStyle } from "./fonts";
 import { formatAddress, isValidEmail, sameEmail, uniqueAddresses } from "./addresses";
+import { splitSignature } from "./signature";
 import { withoutFieldMarks } from "../../templates/model/fields";
 
 export type ComposeKind = "new" | "reply" | "replyAll" | "forward";
@@ -96,9 +97,9 @@ export type Draft = {
    */
   sendAgainNote?: SendAgainNote;
   /**
-   * The signature is already in the text (Send again copies an email as
-   * sent; a reopened draft was saved with it), so changing From doesn't
-   * add one under it.
+   * A signature may be in the text (Send again's copy or a reopened draft
+   * whose signature Gmail didn't mark, so it couldn't be taken apart), so
+   * changing From doesn't add one under it.
    */
   signatureInBody?: boolean;
 };
@@ -253,9 +254,10 @@ export function newDraft(
 /**
  * Send again (Apple Mail's Message → Send Again): a new message from the
  * same address as an email you sent, to the same people, with its subject,
- * body and files. The body is as it was sent, its signature included, so
- * the current one isn't added again. Not tied to the original's
- * conversation: it's a new message, and the original is untouched.
+ * body and files. The body is as it was sent; its signature, when Gmail's
+ * mark shows where it is, goes under the text as a new message's does (and
+ * changes with From). Not tied to the original's conversation: it's a new
+ * message, and the original is untouched.
  */
 export function sendAgainDraft(
   source: SendAgainSource,
@@ -268,7 +270,10 @@ export function sendAgainDraft(
   // Sent from an address that's no longer yours (an alias since removed):
   // the account's default instead, and the note says so.
   const draft = newDraft(identities, source.accountId, accountEmail);
-  const html = source.html?.trim() ? source.html : textToHtml(source.text);
+  // Its signature apart, as a new message's (none found: it stays in the text).
+  const { html, signature } = splitSignature(
+    source.html?.trim() ? source.html : textToHtml(source.text),
+  );
   const note: SendAgainNote = {
     files: source.attachments.length,
     bccUnknown: source.bccUnknown,
@@ -286,8 +291,10 @@ export function sendAgainDraft(
     subject: source.subject,
     html,
     text: htmlToText(html),
-    signature: "",
-    signatureInBody: true,
+    signature,
+    // A signature without Gmail's mark may still be in the text: then From
+    // changing adds none under it.
+    signatureInBody: signature === "",
     forwarded: source.attachments,
     showCc: source.cc.length > 0,
     showBcc: source.bcc.length > 0,
@@ -479,12 +486,15 @@ export function replyDraft(
 
 /**
  * A saved draft (made here or in Gmail elsewhere) back on screen: a reply
- * goes inline in its conversation, anything else in the card. Its whole
- * saved body goes into the editor (signature and quote included, as
- * saved), so nothing is added again when it's sent.
+ * goes inline in its conversation, anything else in the card. Its saved
+ * body goes into the editor (a quote included, as saved), except a
+ * signature that ends it, which goes under the text as it was when written
+ * (`splitSignature`); nothing is added again when it's sent.
  */
 export function resumedDraft(opened: OpenedDraft, from: MessageId): Draft {
   const reply = opened.replyingTo !== null;
+  // Its signature apart, as when it was written, when it ends the text.
+  const { html: body, signature } = splitSignature(opened.html || textToHtml(opened.text));
   return {
     id: nextId++,
     kind: reply ? "reply" : "new",
@@ -494,15 +504,15 @@ export function resumedDraft(opened: OpenedDraft, from: MessageId): Draft {
     cc: opened.cc,
     bcc: opened.bcc,
     subject: opened.subject,
-    html: opened.html || textToHtml(opened.text),
-    text: opened.text,
+    html: body,
+    text: signature ? htmlToText(body) : opened.text,
     edited: false,
     quote: "",
     quoteText: "",
-    signature: "",
-    // Saved with its signature in the text (as sent, or as Send again
-    // copied it), so changing From doesn't add another under it (review).
-    signatureInBody: true,
+    signature,
+    // A signature left in the text (no mark, or something after it): then
+    // changing From doesn't add another under it (review).
+    signatureInBody: signature === "",
     savedId: opened.draft,
     resumedFrom: from,
     opened: fieldsKey({ ...opened, attachments: opened.files }),
@@ -543,7 +553,7 @@ export function withIdentity(draft: Draft, identity: Identity): Draft {
     ...draft,
     accountId: identity.accountId,
     from,
-    // Send again's text already ends with the signature it was sent with.
+    // A signature left in the text (no Gmail mark): none added under it.
     signature: draft.signatureInBody ? "" : trimSignature(identity.signature ?? ""),
   };
 }
