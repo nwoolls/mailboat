@@ -312,20 +312,24 @@ fn charset_of(content_type: &str) -> Option<String> {
 /// A text part's bytes as a string. Gmail often hands a part over already
 /// converted to UTF-8 while its header still names the original charset
 /// (`iso-8859-1`, say), so decoding by the header alone turns a `×` into
-/// `Ã—` and a non-breaking space into `Â `. Bytes that are valid UTF-8 and
-/// not plain ASCII are read as UTF-8 whatever the header says: text really
-/// in a single-byte charset with accented letters is almost never valid
-/// UTF-8. Plain ASCII and everything else go by the header.
+/// `Ã—` and a non-breaking space into `Â `. Under a single-byte charset's
+/// header, bytes that are valid UTF-8 and not plain ASCII are read as
+/// UTF-8 (a byte-order mark dropped, as the header's decoder would): text
+/// really in a single-byte charset with accented letters is almost never
+/// valid UTF-8. Every other header (UTF-8, UTF-16, the multi-byte Asian
+/// charsets) goes by the header as before; UTF-16 text without a
+/// byte-order mark can be valid UTF-8 too.
 fn decode_charset(bytes: &[u8], charset: Option<&str>) -> String {
-    if !bytes.is_ascii() {
-        if let Ok(text) = std::str::from_utf8(bytes) {
-            return text.to_string();
-        }
-    }
-    let encoding = charset
+    let declared = charset
         .and_then(|c| encoding_rs::Encoding::for_label(c.as_bytes()))
         .unwrap_or(encoding_rs::UTF_8);
-    encoding.decode(bytes).0.into_owned()
+    if declared.is_single_byte() && !bytes.is_ascii() && std::str::from_utf8(bytes).is_ok() {
+        return encoding_rs::UTF_8
+            .decode_with_bom_removal(bytes)
+            .0
+            .into_owned();
+    }
+    declared.decode(bytes).0.into_owned()
 }
 
 /// Crude HTML → text for the search index only (never displayed).
@@ -505,5 +509,29 @@ mod tests {
             ),
             "Pen\u{a0}× 1"
         );
+    }
+
+    /// A byte-order mark is dropped on every path, so an inline invitation
+    /// still starts with `BEGIN:VCALENDAR`.
+    #[test]
+    fn a_utf8_byte_order_mark_is_dropped() {
+        let mut bytes = vec![0xef, 0xbb, 0xbf];
+        bytes.extend_from_slice("BEGIN:VCALENDAR\r\nSUMMARY:Café".as_bytes());
+        for header in [Some("iso-8859-1"), Some("utf-8"), None] {
+            assert_eq!(
+                decode_charset(&bytes, header),
+                "BEGIN:VCALENDAR\r\nSUMMARY:Café",
+                "{header:?}"
+            );
+        }
+    }
+
+    /// Only a single-byte header gives way to valid UTF-8: UTF-16 without
+    /// a byte-order mark can be valid UTF-8 too, and still decodes as UTF-16.
+    #[test]
+    fn utf16_without_a_byte_order_mark_goes_by_its_header() {
+        let bytes: Vec<u8> = "계 1".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert!(std::str::from_utf8(&bytes).is_ok());
+        assert_eq!(decode_charset(&bytes, Some("utf-16le")), "계 1");
     }
 }

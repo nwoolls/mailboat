@@ -379,16 +379,32 @@ mod tests {
              INSERT INTO threads (id, account_id, gmail_thread_id) VALUES (1, 1, 't1');",
         )
         .unwrap();
-        let bodies: [(Option<&str>, Option<&str>); 7] = [
-            (Some("<td>\u{c2}\u{a0}</td>"), None),
-            (None, Some("Pen \u{c3}\u{2014} 1")),
-            (Some("It\u{e2}\u{20ac}\u{2122}s here"), None),
-            (Some("<p>Pen\u{a0}× 1, it’s here</p>"), Some("Pen\u{a0}× 1")),
-            (Some("<p>Café in São Paulo, Ångström, Ãgua</p>"), None),
-            (None, Some("ÂÂ, a word")),
-            (None, None),
+        // (html, text, calendar part); every body was read for a calendar.
+        let bodies: [(Option<&str>, Option<&str>, Option<&str>); 9] = [
+            (Some("<td>\u{c2}\u{a0}</td>"), None, None),
+            (None, Some("Pen \u{c3}\u{2014} 1"), None),
+            (Some("It\u{e2}\u{20ac}\u{2122}s here"), None, None),
+            (
+                Some("<p>Pen\u{a0}× 1, it’s here</p>"),
+                Some("Pen\u{a0}× 1"),
+                None,
+            ),
+            (Some("<p>Café in São Paulo, Ångström, Ãgua</p>"), None, None),
+            (None, Some("ÂÂ, a word"), None),
+            (None, None, None),
+            // Plain body, but the invitation was decoded twice.
+            (
+                Some("<p>Invited</p>"),
+                Some("Invited"),
+                Some("SUMMARY:Caf\u{c3}\u{a9}"),
+            ),
+            (
+                Some("<p>Invited</p>"),
+                Some("Invited"),
+                Some("SUMMARY:Café"),
+            ),
         ];
-        for (i, (html, text)) in bodies.iter().enumerate() {
+        for (i, (html, text, calendar)) in bodies.iter().enumerate() {
             let id = i as i64 + 1;
             conn.execute(
                 "INSERT INTO messages (id, account_id, thread_id, gmail_message_id, internal_date)
@@ -397,21 +413,29 @@ mod tests {
             )
             .unwrap();
             conn.execute(
-                "INSERT INTO message_bodies (message_id, account_id, html, text, fetched_at, parts_version)
-                 VALUES (?1, 1, ?2, ?3, 0, 1)",
-                params![id, html, text],
+                "INSERT INTO message_bodies (message_id, account_id, html, text, fetched_at, parts_version, calendar, calendar_read)
+                 VALUES (?1, 1, ?2, ?3, 0, 1, ?4, 1)",
+                params![id, html, text, calendar],
             )
             .unwrap();
         }
         conn.execute_batch(schema::MIGRATION_V28).unwrap();
-        let stale: Vec<i64> = conn
-            .prepare("SELECT message_id FROM message_bodies WHERE parts_version = 0 ORDER BY 1")
-            .unwrap()
-            .query_map([], |r| r.get(0))
-            .unwrap()
-            .collect::<std::result::Result<_, _>>()
-            .unwrap();
-        assert_eq!(stale, [1, 2, 3]);
+        let ids = |sql: &str| -> Vec<i64> {
+            conn.prepare(sql)
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<std::result::Result<_, _>>()
+                .unwrap()
+        };
+        assert_eq!(
+            ids("SELECT message_id FROM message_bodies WHERE parts_version = 0 ORDER BY 1"),
+            [1, 2, 3, 8]
+        );
+        assert_eq!(
+            ids("SELECT message_id FROM message_bodies WHERE NOT calendar_read ORDER BY 1"),
+            [8]
+        );
     }
 
     /// Two list lines and a full summary, as an older version saved them.

@@ -508,7 +508,16 @@ pub async fn fetch_body(db: &Db, gmail: &GmailClient, message: MessageId) -> Res
         return Ok(body);
     }
     let (account, gmail_id) = store::message_gmail_ref(&db.conn(), message)?;
-    let full = gmail.message_full(&gmail_id).await?;
+    let full = match gmail.message_full(&gmail_id).await {
+        Ok(full) => full,
+        Err(e) => {
+            // A body marked to be fetched again is still better than
+            // nothing when Gmail can't be reached; it stays marked, so the
+            // next open tries again.
+            let stale = store::get_stale_body(&db.conn(), message)?;
+            return stale.ok_or(e);
+        }
+    };
     let body = full
         .payload
         .as_ref()

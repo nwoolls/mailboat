@@ -5779,9 +5779,12 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
       A "Â" showed before a button and "Ã—" in place of "×". Gmail sends
       a part already converted to UTF-8 while its header still says
       `iso-8859-1`, and `gmail::parse` decoded it by the header, a second
-      time. Bytes that are valid UTF-8 (and not plain ASCII) are now read
-      as UTF-8, and `MIGRATION_V28` marks cached bodies that look decoded
-      twice as not fetched, so each is fetched again once.
+      time. Under a single-byte charset's header, bytes that are valid
+      UTF-8 (and not plain ASCII) are now read as UTF-8. `MIGRATION_V28`
+      marks cached bodies and calendar parts that look decoded twice as
+      not fetched: each is fetched again when it's next opened or
+      prefetched, and its search text is replaced then. Until then, a
+      marked body still opens offline.
 - [ ] Translate selection is offered over selected text outside an email
       *(found 2026-11-29 in the second review round of branch
       `trim-webview-menu`, by reading the code; held back by the owner

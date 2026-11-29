@@ -558,13 +558,22 @@ CREATE TABLE templates (
 
 /// Bodies cached before `gmail::parse` read UTF-8 under a single-byte
 /// header as UTF-8 were decoded twice, so they show `Â ` for a
-/// non-breaking space, `Ã—` for `×`, `â€™` for `’`. Mark the cached
-/// bodies that look like that as not fetched, so each is fetched again
-/// once, the same way `PARTS_VERSION` refreshes old bodies. The pattern is
-/// a UTF-8 lead byte read as Windows-1252 (`Â`, `Ã`, `Å`, or `â` then
-/// `€`/`„`) followed by a continuation byte read the same way. A body
-/// that only looks like it is fetched again for nothing.
+/// non-breaking space, `Ã—` for `×`, `â€™` for `’`; an inline calendar
+/// part kept with the body (`calendar`) went through the same decoder.
+/// Mark the cached bodies that look like that as not fetched, the same way
+/// `PARTS_VERSION` refreshes old bodies: each is fetched again when it's
+/// next opened or prefetched, and its search text is replaced then. A
+/// calendar part that looks like it is also marked as not read, so
+/// `calendar::invite_for` doesn't show it before then. The pattern is `Â`,
+/// `Ã` or `Å` (UTF-8 lead bytes C2, C3, C5 read as Windows-1252) followed
+/// by a continuation byte read the same way (U+0080–U+00BF or one of
+/// Windows-1252's characters for 0x80–0x9F), or `â` followed by `€` or
+/// `„` (lead E2: curly quotes, dashes, ™). Other lead bytes aren't looked
+/// for. A body that only looks like it is fetched again for nothing.
 pub const MIGRATION_V28: &str = concat!(
+    "UPDATE message_bodies SET parts_version = 0, calendar_read = 0 WHERE calendar_read AND (",
+    "calendar GLOB '*[ÂÃÅ][\u{80}-¿€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]*' ",
+    "OR calendar GLOB '*â[€„]*');\n",
     "UPDATE message_bodies SET parts_version = 0 WHERE parts_version > 0 AND (",
     "html GLOB '*[ÂÃÅ][\u{80}-¿€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]*' ",
     "OR text GLOB '*[ÂÃÅ][\u{80}-¿€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]*' ",
