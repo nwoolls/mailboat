@@ -508,7 +508,11 @@ test("Send anyway asks again when the subject's field comes back", async ({ page
   // "Last day" is left in both the text and the subject. The subject's is
   // typed over with text that reads the same as the field.
   await subjectLine(page).locator(".template-field").click();
-  await page.keyboard.type("[Last day]");
+  // In one go, so one undo takes it back: typed key by key, a runner slow
+  // enough to leave half a second between keys split it into several undo
+  // steps, and the undo below only took back the last letters (CI,
+  // 2026-11-28: docs/ROADMAP.md → Flaky tests).
+  await page.keyboard.insertText("[Last day]");
   await expect(subjectLine(page).locator(".template-field")).toHaveCount(0);
   await card(page).getByRole("button", { name: "Send" }).click();
   const alert = card(page).getByRole("alert").filter({ hasText: "filled in" });
