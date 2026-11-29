@@ -1104,3 +1104,53 @@ fn an_older_copys_erase_keeps_the_id_marks() {
     assert!(highest("messages") > message, "a new email's ID");
     assert!(highest("threads") > conversation, "a new conversation's ID");
 }
+
+#[test]
+fn shipment_cards_are_left_out_of_spam_and_trash_per_account() {
+    use mail_core::db::store::StoredBody;
+    use mail_core::mail::shipment;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "sub-a", "a@x.example");
+    let b = add_account(&db, "sub-b", "b@x.example");
+    // Same Gmail IDs: spam in A, inbox in B, trash in B.
+    for (account, t, m, labels) in [
+        (a.id, "t1", "m1", "SPAM"),
+        (b.id, "t1", "m1", "INBOX"),
+        (b.id, "t2", "m2", "TRASH"),
+    ] {
+        store::upsert_thread(
+            &mut db.conn(),
+            account,
+            &thread(
+                t,
+                m,
+                "store@x.example",
+                "Your order has shipped",
+                1,
+                &[labels],
+            ),
+        )
+        .unwrap();
+    }
+    let id = |account: AccountId, gmail: &str| -> MessageId {
+        MessageId(
+            db.conn()
+                .query_row(
+                    "SELECT id FROM messages WHERE account_id = ?1 AND gmail_message_id = ?2",
+                    (account.0, gmail),
+                    |r| r.get(0),
+                )
+                .unwrap(),
+        )
+    };
+    let body = StoredBody {
+        html: None,
+        text: Some("Tracking number: 1Z999AA10123456784".into()),
+    };
+    let card = |m| shipment::for_message(&db.conn(), m, &body).unwrap();
+    assert_eq!(card(id(a.id, "m1")), None);
+    assert_eq!(card(id(b.id, "m2")), None);
+    let inbox = card(id(b.id, "m1")).unwrap();
+    assert_eq!(inbox.carrier, Some(shipment::Carrier::Ups));
+    assert_eq!(inbox.status, Some(shipment::ShipmentStatus::Shipped));
+}

@@ -16,6 +16,7 @@ pub mod sanitize;
 #[cfg(any(test, feature = "fuzzing"))]
 pub mod sanitize_check;
 pub mod saved_image;
+pub mod shipment;
 pub mod stylesheet;
 mod windows_zones;
 

@@ -742,6 +742,10 @@ export function useMailEvents() {
         void qc.invalidateQueries({ queryKey: ["labels"] });
         void qc.invalidateQueries({ queryKey: keys.unreadCounts });
         void qc.invalidateQueries({ queryKey: ["contacts"] });
+        // An email moved to Spam or Trash elsewhere loses its shipment
+        // card: opened emails are read again the next time they're shown,
+        // not now (re-reading the one on screen on every change is wasted).
+        void qc.invalidateQueries({ queryKey: ["message"], refetchType: "none" });
         // An open conversation's AI summary and reply ideas are asked
         // again: Rust answers from its cache unless the conversation
         // changed (an email arrived or left; code review R9-02). A request

@@ -401,6 +401,30 @@ mod tests {
     }
 
     #[test]
+    fn the_demo_has_one_shipment_card() {
+        use crate::mail::shipment::{self, Carrier};
+        let data = DemoData::builtin();
+        let cards: Vec<_> = data
+            .accounts
+            .iter()
+            .flat_map(|a| &a.conversations)
+            .filter(|c| !c.labels.iter().any(|l| l == "SPAM" || l == "TRASH"))
+            .flat_map(|c| &c.messages)
+            .filter_map(|m| {
+                shipment::find(
+                    m.subject.as_deref().unwrap_or(""),
+                    m.html.as_deref(),
+                    &m.text,
+                )
+            })
+            .collect();
+        assert_eq!(cards.len(), 1, "{cards:?}");
+        assert_eq!(cards[0].carrier, Some(Carrier::Ups));
+        assert_eq!(cards[0].item.as_deref(), Some("Linen planner"));
+        assert!(cards[0].order_url.is_some());
+    }
+
+    #[test]
     fn times_are_relative_to_now() {
         assert_eq!(ago_ms("25m").unwrap(), 25 * 60_000);
         assert_eq!(ago_ms("2d").unwrap(), 2 * 86_400_000);

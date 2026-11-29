@@ -172,6 +172,14 @@ describe("what stays on the computer", () => {
     );
   });
 
+  it("says tracking numbers are found here and leave only on a click", () => {
+    // `mail::shipment`: found when an email opens; Track package and View
+    // order open the carrier's or store's page only when clicked.
+    expect(STAYS_ON_THIS_COMPUTER).toContain(
+      "Searching the mail stored here, and finding the sign-in codes and package tracking numbers in it. A package's number or order goes to its carrier or store only when you click Track package or View order, which open their page in your browser.",
+    );
+  });
+
   it("says how long addresses removed from suggestions are kept", () => {
     expect(STAYS_ON_THIS_COMPUTER).toContain(
       "Addresses you removed from compose suggestions, for all your accounts, until you restore them or delete all data. Removing an account keeps them.",

@@ -19,6 +19,14 @@ export type ThreadAction =
 
 type Flags = Pick<ThreadSummary, "unread" | "starred" | "inInbox" | "inTrash" | "inSpam">;
 
+/**
+ * Whether an action changes how an opened email shows: in Spam and Trash
+ * its shipment card goes and its images follow their stricter rules.
+ */
+export function changesOpenedEmails(action: ThreadAction): boolean {
+  return action.kind === "spam" || action.kind === "trash";
+}
+
 /** Whether a label is on all, some or none of these conversations. */
 export function labelState(
   threads: Pick<ThreadSummary, "labelIds">[],

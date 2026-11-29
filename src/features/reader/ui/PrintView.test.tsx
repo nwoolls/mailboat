@@ -57,6 +57,7 @@ const opened = (id: number) => ({
   imagePolicy: "loadedByDefault",
   attachments: [],
   originalColors: false,
+  shipment: null,
   document: "<p>Hi</p>",
   blockedImages: 0,
   loadedImages: 0,

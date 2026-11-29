@@ -9,13 +9,19 @@ import {
 import { commands } from "../../../platform/tauri/bindings";
 import type {
   MailView,
+  OpenedMessage,
   ThreadDetail,
   ThreadId,
   ThreadPage,
 } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { keys } from "../../../shared/lib/queries";
-import { type ThreadAction, withAction, withDetailAction } from "../model/threadActions";
+import {
+  changesOpenedEmails,
+  type ThreadAction,
+  withAction,
+  withDetailAction,
+} from "../model/threadActions";
 
 export type ActionVars = { ids: ThreadId[]; action: ThreadAction };
 /**
@@ -91,12 +97,22 @@ export function useThreadAction() {
         if (view) qc.setQueryData(key, withAction(data, set, action, view));
       }
       for (const id of ids) {
+        // A shipment card goes at once from an email moved to Spam or
+        // Trash; reading the email again (onSettled) brings it back if the
+        // move fails or the email comes out again.
+        if (changesOpenedEmails(action))
+          for (const m of qc.getQueryData<ThreadDetail>(keys.thread(id))?.messages ?? [])
+            qc.setQueryData<OpenedMessage>(
+              keys.message(m.id),
+              (o) => o && { ...o, shipment: null },
+            );
         qc.setQueryData<ThreadDetail>(keys.thread(id), (d) => withDetailAction(d, action));
       }
       return snapshot;
     },
     onError: (_error, _vars, snapshot) => rollback(qc, snapshot ?? []),
-    onSettled: () => {
+    onSettled: (_data, _error, { action }) => {
+      if (changesOpenedEmails(action)) void qc.invalidateQueries({ queryKey: ["message"] });
       void qc.invalidateQueries({ queryKey: ["threads"] });
       void qc.invalidateQueries({ queryKey: ["thread"] });
       void qc.invalidateQueries({ queryKey: keys.unreadCounts });
