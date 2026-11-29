@@ -12,8 +12,11 @@ export function splitSignature(html: string): { html: string; signature: string 
   const none = { html, signature: "" };
   if (!html.includes("gmail_signature")) return none;
   const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
+  // Not one inside a quote, or in a table or a list, whose place a move
+  // under the text would change (review).
   const sig = [...doc.body.querySelectorAll(".gmail_signature")].find(
-    (el) => !el.parentElement?.closest(".gmail_signature, .gmail_quote, blockquote"),
+    (el) =>
+      !el.parentElement?.closest(".gmail_signature, .gmail_quote, blockquote, table, ul, ol, li"),
   );
   if (!sig || !nothingAfter(sig, doc.body)) return none;
   for (let before = sig.previousSibling; before && spacerOrPrefix(before);) {
@@ -21,7 +24,16 @@ export function splitSignature(html: string): { html: string; signature: string 
     before.remove();
     before = next;
   }
-  const signature = sig.innerHTML.trim();
+  // Its own direction, alignment or color stay with it, on a plain
+  // wrapper: sending adds Gmail's mark around it again (review).
+  const kept = [...sig.attributes].filter((a) => !["class", "data-smartmail"].includes(a.name));
+  let signature = sig.innerHTML.trim();
+  if (kept.length > 0) {
+    const wrapper = doc.createElement("div");
+    for (const a of kept) wrapper.setAttribute(a.name, a.value);
+    wrapper.append(...sig.childNodes);
+    signature = wrapper.outerHTML;
+  }
   sig.remove();
   return { html: doc.body.innerHTML, signature };
 }
@@ -33,12 +45,17 @@ function nothingAfter(el: Element, root: Element): boolean {
   return true;
 }
 
-/** An empty line: a line break, white space, or a paragraph or division of only those. */
+/**
+ * An empty line: a line break, white space, or a plain paragraph or
+ * division of only those (one with a style or a class may show, as a
+ * colored band does, so it's not one; review).
+ */
 function spacer(node: Node): boolean {
-  if (node.nodeType === Node.TEXT_NODE) return !node.textContent?.replace(/ /g, " ").trim();
+  if (node.nodeType === Node.TEXT_NODE) return !node.textContent?.replace(/\u00a0/g, " ").trim();
   if (!(node instanceof Element)) return true;
   if (node.tagName === "BR") return true;
-  return ["P", "DIV"].includes(node.tagName) && [...node.childNodes].every(spacer);
+  const plain = [...node.attributes].every((a) => a.name === "dir");
+  return ["P", "DIV"].includes(node.tagName) && plain && [...node.childNodes].every(spacer);
 }
 
 function spacerOrPrefix(node: Node): boolean {

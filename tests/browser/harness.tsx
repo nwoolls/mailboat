@@ -618,13 +618,15 @@ const answer = (cmd: string, args: unknown): unknown => {
       const m =
         detail.messages.find((x: { from: { email: string } }) => x.from.email === account.email) ??
         detail.messages[0]!;
-      const unknown = new URLSearchParams(location.search).get("bcc") === "unknown";
+      const params = new URLSearchParams(location.search);
+      const unknown = params.get("bcc") === "unknown";
       return {
         accountId: account.id,
         from: m.from,
         fromStillYours: true,
-        to: m.to,
-        cc: m.cc,
+        // `&to=none`: sent only to Bcc.
+        to: params.get("to") === "none" ? [] : m.to,
+        cc: params.get("to") === "none" ? [] : m.cc,
         bcc: unknown ? [] : [{ name: null, email: "books@rivera.example" }],
         bccUnknown: unknown,
         // The conversation's own subject, so two can be told apart.

@@ -206,8 +206,11 @@ function peopleNotes(draft: Draft): string[] {
 export function SaveAsTemplateDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) {
   const [name, setName] = useState(draft.subject.trim());
   const hasSubject = draft.kind === "new" && draft.subject.trim() !== "";
+  // Also when Gmail couldn't give the Bcc (sent only to Bcc): From can
+  // still be kept, and the note says the Bcc can't (review).
   const hasPeople =
-    draft.kind === "new" && draft.to.length + draft.cc.length + draft.bcc.length > 0;
+    draft.kind === "new" &&
+    (draft.to.length + draft.cc.length + draft.bcc.length > 0 || !!draft.sendAgainNote?.bccUnknown);
   const [keepSubject, setKeepSubject] = useState(hasSubject);
   const [keepPeople, setKeepPeople] = useState(false);
   const save = useSaveTemplate();

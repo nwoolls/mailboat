@@ -17,7 +17,8 @@ describe("splitSignature", () => {
       ),
     ).toEqual({
       html: '<div dir="ltr">Hi Sam</div>',
-      signature: "Maya Chen<br>555-0142",
+      // Its own direction stays with it.
+      signature: '<div dir="ltr">Maya Chen<br>555-0142</div>',
     });
   });
 
@@ -42,6 +43,31 @@ describe("splitSignature", () => {
     const html =
       '<p>Yes</p><blockquote><p>Earlier</p><div class="gmail_signature">M</div></blockquote>';
     expect(splitSignature(html)).toEqual({ html, signature: "" });
+  });
+
+  it("keeps the signature's own alignment and color, without Gmail's mark", () => {
+    expect(
+      splitSignature(
+        '<p>Hi</p><div class="gmail_signature" data-smartmail="gmail_signature" style="text-align:right;color:#336">J</div>',
+      ).signature,
+    ).toBe('<div style="text-align:right;color:#336">J</div>');
+  });
+
+  it("leaves one in a table or a list, whose place a move would change", () => {
+    const table =
+      '<table><tr><td>Hi</td><td><div class="gmail_signature">J</div></td></tr></table>';
+    expect(splitSignature(table)).toEqual({ html: table, signature: "" });
+    const list = '<ul><li>Hi</li><li><div class="gmail_signature">J</div></li></ul>';
+    expect(splitSignature(list)).toEqual({ html: list, signature: "" });
+  });
+
+  it("takes a styled line for something that shows, before or after it", () => {
+    const band = '<div style="background:#fc0;height:8px"><br></div>';
+    expect(splitSignature(`<p>Hi</p>${band}<div class="gmail_signature">J</div>`).html).toBe(
+      `<p>Hi</p>${band}`,
+    );
+    const after = `<p>Hi</p><div class="gmail_signature">J</div>${band}`;
+    expect(splitSignature(after)).toEqual({ html: after, signature: "" });
   });
 
   it("returns HTML without a signature exactly as it was", () => {

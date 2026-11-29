@@ -8574,8 +8574,8 @@ item below is built, the owner has tried it, and the owner has published
               draft now show a signature Gmail marked under the text, as a
               new message does (it changes with From and is added when
               sending), so it's never part of a template. A signature with
-              something after it, or without Gmail's mark, stays in the
-              text. The email is stored as the editor would write it, as
+              something after it, inside a quote, a table or a list, or
+              without Gmail's mark, stays in the text. The email is stored as the editor would write it, as
               if it had been written there.
               *(Review, 2026-11-29, round 1, two reviewers: Send again no
               longer drops a message written while its email is on its way
@@ -8585,7 +8585,12 @@ item below is built, the owner has tried it, and the owner has published
               in the text as a marked block, and Delete and Backspace could
               move text across its edge, so it's now taken out of the text
               instead (owner); the dialog says what Keep From and the
-              people can't keep.)*
+              people can't keep. Round 3, one reviewer: a signature in a
+              table or a list stays where it is; a line with a style isn't
+              taken for an empty one; the signature keeps its own
+              direction, alignment and color; the "Keep From and the
+              people it's to" box also shows for an email sent only to
+              Bcc when Gmail couldn't give the Bcc.)*
 
 - [x] Check spelling as you type on the Mac *(owner request, 2026-11-29;
       done the same day, branch `compose-spellcheck`)*. Misspelled words

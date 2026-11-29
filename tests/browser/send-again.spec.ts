@@ -167,3 +167,12 @@ test("keeping the people says when Bcc couldn't be read", async ({ page }) => {
   await dialog.getByLabel("Keep From and the people it’s to").check();
   await expect(bcc).toHaveText("The original’s Bcc couldn’t be read from Gmail, so it isn’t kept.");
 });
+
+test("sent only to a Bcc Gmail couldn't give, From can still be kept", async ({ page }) => {
+  await open(page, "&bcc=unknown&to=none");
+  const menu = await sendAgainFrom(page, "Lisbon in May?");
+  await menu.getByRole("menuitem", { name: "Save as template…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Save as template" });
+  await dialog.getByLabel("Keep From and the people it’s to").check();
+  await expect(dialog.getByRole("note")).toContainText("Bcc couldn’t be read");
+});
