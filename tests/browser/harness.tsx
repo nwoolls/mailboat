@@ -721,6 +721,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         imagePolicy: "loadedByDefault",
         attachments: [],
         originalColors: false,
+        shipment: null,
         // Email 13 has an image the print test serves late, so its frame
         // finishes loading well after its body arrives.
         document: `<!doctype html><html><body style="margin:0;padding:20px 24px;background:#fff;color:#1f1f1f;font:14px/1.5 sans-serif">${id === 13 ? '<img src="/print-slow-image.png" width="40" height="40">' : ""}${longBody(text)}</body></html>`,
@@ -754,6 +755,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           imagePolicy: "loadedByDefault",
           attachments: [],
           originalColors: false,
+          shipment: null,
           ...imageSizes.loaded,
         };
       }
@@ -767,6 +769,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           imagePolicy: "loadedByDefault",
           attachments: [],
           originalColors: false,
+          shipment: null,
           ...(loading ? trackers.loaded : trackers.blocked),
         };
       }
@@ -781,6 +784,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         imagePolicy: "loadedByDefault",
         attachments: [],
         originalColors: false,
+        shipment: null,
         document: `<!doctype html><html><body style="margin:0;font:14px/1.5 sans-serif">${longBody(text)}</body></html>`,
         blockedImages: 0,
         loadedImages: colorsMode === "1" ? 2 : 0,

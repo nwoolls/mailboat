@@ -6,6 +6,7 @@ import type {
   ThreadSummary,
 } from "../../../platform/tauri/bindings";
 import {
+  changesOpenedEmails,
   actionLabel,
   actionMessage,
   deleteKeyAction,
@@ -431,5 +432,14 @@ describe("undoActions", () => {
     expect(undoActions(toInbox, [id(1)], new Set())).toEqual([
       { action: { kind: "archive", archived: true }, ids: [id(1)] },
     ]);
+  });
+});
+
+describe("changesOpenedEmails", () => {
+  it("is true for moves into or out of Spam and Trash only", () => {
+    expect(changesOpenedEmails({ kind: "spam", spam: true })).toBe(true);
+    expect(changesOpenedEmails({ kind: "trash", trashed: false })).toBe(true);
+    expect(changesOpenedEmails({ kind: "archive", archived: true })).toBe(false);
+    expect(changesOpenedEmails({ kind: "read", read: true })).toBe(false);
   });
 });

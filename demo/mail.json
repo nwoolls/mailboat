@@ -374,6 +374,19 @@
           ]
         },
         {
+          "labels": ["INBOX", "CATEGORY_UPDATES"],
+          "summary": "Your Paperleaf linen planner has shipped with UPS and should arrive Thursday.",
+          "messages": [
+            {
+              "from": "shop",
+              "ago": "20h",
+              "subject": "Your Paperleaf order has shipped",
+              "text": "Good news, Alex! Your linen planner is on its way.\n\nOrder #PL-20417\nUPS tracking number: 1Z999AA10123456784\n\nIt should arrive by Thursday. Thanks for shopping with Paperleaf.",
+              "html": "<div style=\"font-family:Helvetica,Arial,sans-serif;color:#333;padding:24px\">\n<p style=\"color:#999;text-transform:uppercase\">Order #PL-20417</p>\n<h2 style=\"font-weight:normal;margin:0 0 12px\">Your order is on the way</h2>\n<p>Good news, Alex! It should arrive by Thursday.</p>\n<p><a href=\"https://paperleaf.example/orders/PL-20417\" style=\"background:#7a4b2a;color:#fff;text-decoration:none;padding:12px 18px;border-radius:6px\">View your order</a></p>\n<p style=\"color:#999\">UPS tracking number: 1Z999AA10123456784</p>\n<h3 style=\"font-weight:normal\">Items in this shipment</h3>\n<p><span class=\"order-list__item-title\">Linen planner × 1</span></p></div>"
+            }
+          ]
+        },
+        {
           "labels": ["Receipts"],
           "messages": [
             {

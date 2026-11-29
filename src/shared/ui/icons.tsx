@@ -80,6 +80,7 @@ import Settings02 from "@hugeicons/core-free-icons/Settings02Icon";
 import SlidersHorizontal from "@hugeicons/core-free-icons/SlidersHorizontalIcon";
 import Tick02 from "@hugeicons/core-free-icons/Tick02Icon";
 import Calendar03 from "@hugeicons/core-free-icons/Calendar03Icon";
+import Package01 from "@hugeicons/core-free-icons/Package01Icon";
 import UserMultiple from "@hugeicons/core-free-icons/UserMultipleIcon";
 import Sparkles from "@hugeicons/core-free-icons/SparklesIcon";
 import MagicWand01 from "@hugeicons/core-free-icons/MagicWand01Icon";
@@ -192,6 +193,7 @@ export const BlockIcon = wrap(UserBlock01);
 export const SourceIcon = wrap(SourceCode);
 export const CheckIcon = wrap(Tick02);
 export const CalendarIcon = wrap(Calendar03);
+export const PackageIcon = wrap(Package01);
 /** AI: summaries and writing help. */
 export const AiIcon = wrap(Sparkles);
 /** Rewrite selected text (the composer's formatting bar). */

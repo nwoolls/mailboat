@@ -8573,6 +8573,65 @@ item below is built, the owner has tried it, and the owner has published
       `reader-keyboard.spec.ts`, "an arrow after the outline scrolled
       away".
 
+- [ ] A shipment card above an email about a package *(moved from "Later /
+      unscheduled" into 0.4.0, owner, 2026-11-29, branch
+      `package-tracking`; a small first version, and the rest of the idea
+      stays in Later)*. Agreed with the owner, 2026-11-29:
+      - [x] The card sits at the top of the email, like a meeting
+        invitation's. It shows what the email gives of these: the status
+        (Shipped, Out for delivery or Delivered), the carrier, the tracking
+        number and the order number, with "Track package" when the carrier
+        is known and "Copy number" when there's a number. Found on this
+        computer when the email is opened (`mail::shipment`): from the
+        email's schema.org markup (a `ParcelDelivery` in JSON-LD) when the
+        store adds it, otherwise from a number labeled as the tracking
+        number ("Tracking number: …", "Tracking #…", "Tracking: …"). The
+        status comes from the markup or the subject, and a subject that
+        says the opposite ("hasn't shipped yet") gives none. The carrier
+        comes from the markup, then the number's shape (UPS's `1Z…`,
+        USPS's 20 to 22 digits), then the email's text when it names
+        exactly one of UPS, USPS, FedEx or DHL.
+      - [x] Amazon's shipping emails give no tracking number, only a link
+        to Amazon's own package tracker *(added 2026-11-29)*. The card finds that link (also inside Amazon's
+        redirect) on Amazon's own sites and shows the status and order
+        number, with "Track package" and no number to copy.
+      - [x] "Track package" opens a page the app builds: the carrier's
+        tracking page for the number, or Amazon's tracker on Amazon's own
+        address from the link's order, shipment and package alone. Never
+        the email's link as it stands, so an email posing as a delivery
+        notice can't pick the page. With no carrier known, the card has no
+        "Track package". No carrier or store is asked for anything until
+        the owner clicks.
+      - [x] More on the card *(owner request, 2026-11-29, with a set of
+        common shipping emails to try)*: the item (from the markup,
+        Shopify's item lines, a quoted name in the subject as Amazon writes
+        it, or the alt text of a store's item picture), "and N more" when
+        the email lists several, and the item's picture (Shopify's, Amazon's
+        and Etsy's item pictures, or the markup's). The picture shows only
+        when the email's own images load, from its cached copy when there is
+        one, and only a picture the email shows itself. "View order" opens
+        Amazon's order page, built from the order number on Amazon's own
+        site, or the email's own link labeled "View your order" (or "View
+        order", "Order details" and the like, web links only, without its
+        tracking codes, as links in the email lose them), with the site it
+        opens shown before the click.
+      - The carrier's status in the background was asked for too, and
+        moved to "Later / unscheduled" (More for the shipment card): asking
+        a carrier would send the tracking number from the computer without a
+        click, and UPS, USPS, FedEx and DHL each need a developer account and
+        API key for it.
+      - [x] Never in Spam or Trash, where delivery notices are often fake.
+        Moving an open email there takes its card away at once (the opened
+        email is read again); one moved there elsewhere, in Gmail or on
+        another device, loses it the next time it's opened after sync.
+      - [x] Settings → Privacy says tracking numbers are found on this
+        computer, and that a package's number or order reaches the
+        carrier or store only when Track package or View order is clicked.
+      - [x] Demo mode has a shipping email (Paperleaf, UPS) with a card,
+        its item and View order.
+      - [ ] The website's feature card: a draft pull request held until
+        0.4.0 is released, like the other 0.4.0 features' website drafts.
+
 ## Later / unscheduled
 
 - [ ] What's new in an available update *(owner idea, 2026-11-08; maybe for
@@ -9134,28 +9193,32 @@ item below is built, the owner has tried it, and the owner has published
       suggestions; the card must ask for no new permission), and how it
       works with the keyboard and with a touchpad, where there is no hover.
 
-- [ ] A shipment card above a conversation about a package *(owner idea,
-      2026-11-29, from how Gmail shows one)*: when an email says an order
-      has shipped, a card above the conversation shows the item and the
-      store, the status (ordered, shipped, out for delivery, delivered),
-      the order number and the tracking number, with buttons to track the
-      package and to view the order. Gmail also says how many emails the
-      card was built from, and asks whether it is correct. To decide:
-      - Where the facts come from. Many stores put them in the email as
-        schema.org markup (an order or a parcel delivery, in JSON-LD or
-        microdata); others need the text read: a tracking number
-        recognized by each carrier's format, an order number near the word "order", a status
-        from the subject. AI could fill the gaps, but only with the
-        provider the owner chose for it.
-      - What "Track package" opens: the link the email gives, or the
-        carrier's tracking page for that number. The app must never ask a
-        carrier for the status on its own, so no request about the package
-        leaves the computer until the owner clicks.
+- [ ] More for the shipment card *(owner idea, 2026-11-29, from how Gmail
+      shows one; a first version, the card with the tracking number and
+      "Track package", went into 0.4.0, 2026-11-29)*. Gmail's card also
+      shows the store, an "Ordered" status, the expected delivery date,
+      joins the emails about one package, says how many emails the card was
+      built from, and asks whether it is correct. The item, its picture and
+      "View order" went into 0.4.0 too. To decide:
+      - More ways to find the facts: microdata as well as JSON-LD, more
+        carriers and stores' own trackers (only Amazon's so far), and AI to
+        fill the gaps, but only with the provider the owner chose for it.
+      - An "Ordered" status for order confirmations.
+      - "Track package" through the email's own tracking link when the
+        carrier isn't known (some stores give no number, only their own
+        tracking page), with the site shown, as "View order" does.
+      - The carrier's status, fetched in the background *(owner request,
+        2026-11-29; not built in 0.4.0)*. It would send each tracking number
+        to its carrier without a click, so it needs its own setting, off by
+        default, and lines in the privacy policy and Settings → Privacy. UPS,
+        USPS, FedEx and DHL each need a developer account and an API key, which
+        the app would have to ship or have the owner bring, and a request
+        schedule within their limits. A service that tracks every carrier
+        would see every number instead. Reading the carriers' web pages
+        instead of their APIs breaks when the pages change.
       - Joining emails: "shipped" and "delivered" often arrive as separate
         conversations. Matching them by tracking or order number, within
         one account, would let the card show the latest status.
-      - Product images in the card follow the remote-image setting, like
-        any image in the email.
       - Whether packages also get a place of their own (a list of what's on
         the way), and how the card sits with the summary shown above a
         conversation.

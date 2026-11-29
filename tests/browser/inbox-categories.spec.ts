@@ -98,12 +98,12 @@ test("the pill follows its tab when the list and counts refresh", async ({ page 
   await open(page);
   await tab(page, "Updates").click();
   await expect(tab(page, "Updates")).toHaveText("Updates1");
-  await expect(rows(page)).toHaveCount(3);
+  await expect(rows(page)).toHaveCount(4);
   // Archiving the unread newsletter refreshes the list and takes the
   // tab's count away, so the tab narrows.
   await rows(page).filter({ hasText: "Fewer tabs, better afternoons" }).click();
   await page.keyboard.press("e");
-  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page)).toHaveCount(3);
   await expect(tab(page, "Updates")).toHaveText("Updates");
   await expect(tab(page, "Updates")).toHaveAttribute("aria-selected", "true");
   await expect

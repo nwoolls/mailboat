@@ -6,6 +6,7 @@ import { unwrap } from "../../../platform/tauri/ipc";
 import { useOpenedMessage } from "../../../shared/lib/queries";
 import { imageNotice } from "../model/imageNotice";
 import { InviteCard } from "./InviteCard";
+import { ShipmentCard } from "./ShipmentCard";
 import { AttachmentList } from "./AttachmentList";
 import { useTextZoom } from "../../settings/ui/textSize";
 import { TranslationCard } from "../../ai/ui/TranslationCard";
@@ -192,6 +193,7 @@ export function MessageFrame({ messageId }: { messageId: MessageId }) {
     // Takes the focus back from the frame (see above); never shows a ring.
     <div ref={holderRef} tabIndex={-1} className="outline-none">
       <InviteCard messageId={m.messageId} accountId={m.accountId} />
+      {m.shipment && <ShipmentCard shipment={m.shipment} />}
       {notice ? (
         <div
           // A lighter layer inside the message card, always one line.
