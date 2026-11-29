@@ -5762,6 +5762,21 @@ the way, and one bug in the app caused flaky failures; all three are in
         text goes in as one insertion (`keyboard.insertText`), one undo
         step whatever the runner's speed. Passed 30 of 30 and 20 of 20
         slowed, on 8 workers.
+- [ ] CI's "Build (macos-latest)" job (`.github/workflows/build.yml`,
+      `bun tauri build --ci`): making the disk image failed after the app
+      had built.
+      - 2026-11-29, CI on #283 (branch `template-from-sent`),
+        https://github.com/nwoolls/mailboat/actions/runs/46281353479,
+        attempt 1: `failed to bundle project: error running
+        bundle_dmg.sh: … hdiutil: create failed - Resource busy`. The
+        Rust and web code had compiled; only macOS's `hdiutil` failed,
+        when Tauri's script made the `.dmg`. Run again (attempt 2), the
+        job passed with no change. The branch changes no workflow, build
+        or bundle settings, and "Resource busy" from `hdiutil` usually
+        means another process on the runner was holding the image or the
+        volume. Not fixed: if it happens again, retrying `hdiutil
+        create` or the build step is the usual workaround; the release workflow
+        (`.github/workflows/release.yml`) makes a `.dmg` the same way.
 
 ## Bug backlog
 
