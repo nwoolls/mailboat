@@ -278,8 +278,9 @@ mod mac {
     }
 }
 
-/// Starts watching the web view's menus (macOS). Elsewhere the web view's
-/// own menu stays for now.
+/// Starts watching the web view's menus (macOS). Call it once the main
+/// window is built: before that there's no web view, and it does nothing.
+/// Elsewhere the web view's own menu stays for now.
 pub fn install(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     mac::install(app);

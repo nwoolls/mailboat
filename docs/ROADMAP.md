@@ -8567,6 +8567,16 @@ item below is built, the owner has tried it, and the owner has published
 
 ### Bugs
 
+- [x] On macOS, right-clicking an image or link in an email showed WebKit's
+      menu instead of the app's (Save Image, Copy Image, Open Link, Copy
+      Link), and selected text had no "Translate selection" *(found
+      2026-11-29 while trying the item above in demo mode; done the same
+      day, branch `trim-webview-menu`)*. Since the clean start
+      (2026-10-26), the main window opens later in startup, and the
+      code that watches its menus ran before it, found no window and did
+      nothing. It now runs as soon as the window is built (`open_window`
+      in `src-tauri/src/lib.rs`).
+
 - [x] Holding ↑ with the computer busy for a moment sent the outline back
       to the email on screen *(found 2026-11-26 through a flaky test in
       CI; done the same day, branch `reader-keyboard-flaky`)*. A key
