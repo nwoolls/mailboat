@@ -9134,6 +9134,33 @@ item below is built, the owner has tried it, and the owner has published
       suggestions; the card must ask for no new permission), and how it
       works with the keyboard and with a touchpad, where there is no hover.
 
+- [ ] A shipment card above a conversation about a package *(owner idea,
+      2026-11-29, from how Gmail shows one)*: when an email says an order
+      has shipped, a card above the conversation shows the item and the
+      store, the status (ordered, shipped, out for delivery, delivered),
+      the order number and the tracking number, with buttons to track the
+      package and to view the order. Gmail also says how many emails the
+      card was built from, and asks whether it is correct. To decide:
+      - Where the facts come from. Many stores put them in the email as
+        schema.org markup (an order or a parcel delivery, in JSON-LD or
+        microdata); others need the text read: a tracking number
+        recognized by each carrier's format, an order number near the word "order", a status
+        from the subject. AI could fill the gaps, but only with the
+        provider the owner chose for it.
+      - What "Track package" opens: the link the email gives, or the
+        carrier's tracking page for that number. The app must never ask a
+        carrier for the status on its own, so no request about the package
+        leaves the computer until the owner clicks.
+      - Joining emails: "shipped" and "delivered" often arrive as separate
+        conversations. Matching them by tracking or order number, within
+        one account, would let the card show the latest status.
+      - Product images in the card follow the remote-image setting, like
+        any image in the email.
+      - Whether packages also get a place of their own (a list of what's on
+        the way), and how the card sits with the summary shown above a
+        conversation.
+      - Tests use made-up stores, items and numbers only.
+
 ### Writing (was Milestone 9; moved here, owner, 2026-10-24: "fairly
 niche or extra", so Windows and the Release Spike come first)
 
