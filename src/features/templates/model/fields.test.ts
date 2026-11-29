@@ -97,6 +97,9 @@ describe("dates", () => {
     // Other languages write the day their own way, without an English ending.
     expect(valueText(window, "monthDay", jan11, "fr-FR")).toBe("11 janvier");
     expect(valueText(window, "monthDay", jan11, "de-DE")).toBe("11. Januar");
+    // In another script's digits, the ending still follows the day (review).
+    const jan1 = value({ date: "2027-01-01" });
+    expect(valueText(window, "monthDay", jan1, "en-US-u-nu-arab")).toBe("January ١st");
   });
 
   it("starts on today, tomorrow or the next such weekday", () => {

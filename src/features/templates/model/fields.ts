@@ -167,13 +167,12 @@ function ordinalDay(format: Intl.DateTimeFormat, day: Date): string {
   const locale = format.resolvedOptions().locale;
   const english = new Intl.Locale(locale).language === "en";
   const rule = new Intl.PluralRules(locale, { type: "ordinal" });
+  // The ending by the day's number, not its digits, which may be another
+  // script's (en-US-u-nu-arab writes ١; review).
+  const ending = ORDINAL[rule.select(day.getDate())] ?? "";
   return format
     .formatToParts(day)
-    .map((p) =>
-      english && p.type === "day"
-        ? `${p.value}${ORDINAL[rule.select(Number(p.value))] ?? ""}`
-        : p.value,
-    )
+    .map((p) => (english && p.type === "day" ? `${p.value}${ending}` : p.value))
     .join("");
 }
 

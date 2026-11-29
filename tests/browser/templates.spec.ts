@@ -14,6 +14,10 @@ async function newMessageWith(page: Page, text: string) {
   await page.keyboard.type(text);
 }
 
+// Dates are written in the computer's language and region; these tests
+// read them in US English (review).
+test.use({ locale: "en-US" });
+
 test("a template goes in at the cursor, as one undo step", async ({ page }) => {
   await newMessageWith(page, "Before after");
   // The cursor between the two words.
@@ -422,16 +426,15 @@ test("a field left empty in the subject is a field there too", async ({ page }) 
   await page.keyboard.type("out next week");
   await page.keyboard.press("Enter");
   const out = page.getByRole("dialog", { name: "Out next week" });
+  await out.getByLabel("First day").fill("2027-01-01");
   await out.getByLabel("Last day").fill("");
   await out.getByRole("button", { name: "Insert" }).click();
   const field = subjectLine(page).locator(".template-field");
   await expect(field).toHaveText("Last day");
   // The first day as its month and day, the day an English ordinal (in
-  // WebKit's own rules): "Out January 11th to".
-  await expect(subjectLine(page)).toHaveText(/^Out [A-Z][a-z]+ \d{1,2}(st|nd|rd|th) to Last day$/);
-  await expect(message(page)).toContainText(
-    /I'm out from [A-Z][a-z]+day, [A-Z][a-z]+ \d{1,2}(st|nd|rd|th) to/,
-  );
+  // WebKit's own rules).
+  await expect(subjectLine(page)).toHaveText("Out January 1st to Last day");
+  await expect(message(page)).toContainText("I'm out from Friday, January 1st to");
 
   // Send asks about both (in the text and the subject), and Go to it
   // goes to the text's first; once that's typed over, to the subject's.
