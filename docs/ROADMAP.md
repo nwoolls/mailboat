@@ -8618,6 +8618,20 @@ item below is built, the owner has tried it, and the owner has published
               direction, alignment and color; the "Keep From and the
               people it's to" box also shows for an email sent only to
               Bcc when Gmail couldn't give the Bcc.)*
+        - [x] Dates without the year, written out *(owner, 2026-11-29:
+              the year is nearly always this one or the next, so it needn't
+              be written; built on branch `template-date-formats`)*: a date
+              field offers "Day and date" (Monday, January 11th), now the
+              default, and "Month and day" (January 11th). It still offers
+              the long date, the date and the month and year; the date now
+              writes the month out (January 11, 2027, which was Jan 11,
+              2027). A date-and-time field adds "Day, date and time"
+              (Monday, January 11th at 9:00 PM), its default. The year
+              comes from the date picked in Fill in; these formats don't
+              write it, and nothing guesses it. The day is an ordinal
+              (11th) in English only, from the browser's own ordinal
+              rules; other languages write the day their own way. The
+              demo's "Out next week" uses the new formats.
 
 - [x] Check spelling as you type on the Mac *(owner request, 2026-11-29;
       done the same day, branch `compose-spellcheck`)*. Misspelled words

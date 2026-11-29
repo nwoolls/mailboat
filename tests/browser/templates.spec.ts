@@ -426,6 +426,12 @@ test("a field left empty in the subject is a field there too", async ({ page }) 
   await out.getByRole("button", { name: "Insert" }).click();
   const field = subjectLine(page).locator(".template-field");
   await expect(field).toHaveText("Last day");
+  // The first day as its month and day, the day an English ordinal (in
+  // WebKit's own rules): "Out January 11th to".
+  await expect(subjectLine(page)).toHaveText(/^Out [A-Z][a-z]+ \d{1,2}(st|nd|rd|th) to Last day$/);
+  await expect(message(page)).toContainText(
+    /I'm out from [A-Z][a-z]+day, [A-Z][a-z]+ \d{1,2}(st|nd|rd|th) to/,
+  );
 
   // Send asks about both (in the text and the subject), and Go to it
   // goes to the text's first; once that's typed over, to the subject's.

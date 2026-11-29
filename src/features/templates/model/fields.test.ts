@@ -45,9 +45,32 @@ describe("dates", () => {
       "Monday, January 11, 2027 from 9:00 PM to 11:00 PM",
     );
     expect(valueText(window, "long", jan11, locale)).toBe("Monday, January 11, 2027");
-    expect(valueText(window, "short", jan11, locale)).toBe("Jan 11, 2027");
+    expect(valueText(window, "short", jan11, locale)).toBe("January 11, 2027");
     expect(valueText(window, "monthYear", jan11, locale)).toBe("January 2027");
     expect(valueText(window, "time", jan11, locale)).toBe("9:00 PM to 11:00 PM");
+    expect(valueText(window, "dayDate", jan11, locale)).toBe("Monday, January 11th");
+    expect(valueText(window, "monthDay", jan11, locale)).toBe("January 11th");
+    expect(valueText(window, "dayDateTime", jan11, locale)).toBe(
+      "Monday, January 11th from 9:00 PM to 11:00 PM",
+    );
+  });
+
+  it("writes the day as an ordinal by English's own rules", () => {
+    const day = field("day", "date");
+    const on = (d: string) => valueText(day, "monthDay", value({ date: `2027-01-${d}` }), locale);
+    expect(["01", "02", "03", "04", "11", "12", "13", "21", "22", "23", "31"].map(on)).toEqual([
+      "January 1st",
+      "January 2nd",
+      "January 3rd",
+      "January 4th",
+      "January 11th",
+      "January 12th",
+      "January 13th",
+      "January 21st",
+      "January 22nd",
+      "January 23rd",
+      "January 31st",
+    ]);
   });
 
   it("says 'at' without an end time, and leaves out a time that isn't set", () => {
@@ -60,8 +83,9 @@ describe("dates", () => {
 
   it("falls back to the kind's first format, and needs a day", () => {
     const day = field("day", "date");
-    expect(valueText(day, "longTime", jan11, locale)).toBe("Monday, January 11, 2027");
-    expect(valueText(day, null, jan11, locale)).toBe("Monday, January 11, 2027");
+    // Without the year first: usually it's this year's.
+    expect(valueText(day, "longTime", jan11, locale)).toBe("Monday, January 11th");
+    expect(valueText(day, null, jan11, locale)).toBe("Monday, January 11th");
     expect(valueText(day, "long", value({ date: "" }), locale)).toBe("");
     expect(valueText(day, "long", value({ date: "2027-1-11" }), locale)).toBe("");
   });
@@ -69,6 +93,10 @@ describe("dates", () => {
   it("follows the computer's region", () => {
     // The day before the month; the comma after the weekday varies by ICU version.
     expect(valueText(window, "long", jan11, "en-GB")).toMatch(/^Monday,? 11 January 2027$/);
+    expect(valueText(window, "monthDay", jan11, "en-GB")).toBe("11th January");
+    // Other languages write the day their own way, without an English ending.
+    expect(valueText(window, "monthDay", jan11, "fr-FR")).toBe("11 janvier");
+    expect(valueText(window, "monthDay", jan11, "de-DE")).toBe("11. Januar");
   });
 
   it("starts on today, tomorrow or the next such weekday", () => {
@@ -183,7 +211,7 @@ describe("fillBody", () => {
       { window: jan11, rollback: value({ text: " " }) },
       locale,
     );
-    expect(out).toBe(`<p>January 2027, Jan 11, 2027. ${span("rollback")}</p>`);
+    expect(out).toBe(`<p>January 2027, January 11, 2027. ${span("rollback")}</p>`);
     expect(unfilledFields(out)).toEqual(["Rollback"]);
   });
 

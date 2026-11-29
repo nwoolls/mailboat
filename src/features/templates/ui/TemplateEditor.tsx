@@ -54,9 +54,12 @@ const DAYS: { value: DayDefault | null; label: string }[] = [
 
 /** How each date format reads, with an example (a made-up day). */
 export const FORMAT_LABELS: Record<DateFormat, string> = {
+  dayDate: "Day and date: Monday, January 11th",
+  monthDay: "Month and day: January 11th",
   long: "Long date: Monday, January 11, 2027",
-  short: "Short date: Jan 11, 2027",
+  short: "Date: January 11, 2027",
   monthYear: "Month and year: January 2027",
+  dayDateTime: "Day, date and time: Monday, January 11th at 9:00 PM",
   longTime: "Long date and time: Monday, January 11, 2027 at 9:00 PM",
   time: "Time: 9:00 PM",
 };

@@ -15,13 +15,23 @@ import type {
  */
 
 /** How a date is written where it appears. */
-export type DateFormat = "long" | "short" | "monthYear" | "longTime" | "time";
+export type DateFormat =
+  | "dayDate"
+  | "monthDay"
+  | "long"
+  | "short"
+  | "monthYear"
+  | "dayDateTime"
+  | "longTime"
+  | "time";
+
+/** The date formats, shared by every dated kind. Without the year first: usually it's this year's. */
+const DATE_FORMATS: DateFormat[] = ["dayDate", "monthDay", "long", "short", "monthYear"];
 
 /** The formats offered for a kind, the first being the default. */
 export function formatsFor(kind: FieldKind, auto?: AutoValue | null): DateFormat[] {
-  if (kind === "dateTime") return ["longTime", "long", "short", "monthYear", "time"];
-  if (kind === "date" || (kind === "auto" && auto === "today"))
-    return ["long", "short", "monthYear"];
+  if (kind === "dateTime") return ["dayDateTime", "longTime", ...DATE_FORMATS, "time"];
+  if (kind === "date" || (kind === "auto" && auto === "today")) return DATE_FORMATS;
   return [];
 }
 
@@ -120,8 +130,16 @@ export function valueText(
   const how = offered.includes(format as DateFormat) ? (format as DateFormat) : offered[0];
   const date = (opts: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat(locale, opts).format(day);
+  // Without the year, the day reads as one: "January 11th".
+  const dayDate = ordinalDay(
+    new Intl.DateTimeFormat(locale, { weekday: "long", month: "long", day: "numeric" }),
+    day,
+  );
   const long = date({ dateStyle: "full" });
-  if (how === "short") return date({ dateStyle: "medium" });
+  if (how === "dayDate") return dayDate;
+  if (how === "monthDay")
+    return ordinalDay(new Intl.DateTimeFormat(locale, { month: "long", day: "numeric" }), day);
+  if (how === "short") return date({ dateStyle: "long" });
   if (how === "monthYear") return date({ month: "long", year: "numeric" });
   if (how === "long") return long;
   // With the time.
@@ -133,7 +151,30 @@ export function valueText(
   const end = field.endTime ? time(value.end) : "";
   const times = start && end ? `from ${start} to ${end}` : start ? `at ${start}` : "";
   if (how === "time") return start && end ? `${start} to ${end}` : start;
-  return times ? `${long} ${times}` : long;
+  const which = how === "dayDateTime" ? dayDate : long;
+  return times ? `${which} ${times}` : which;
+}
+
+/** English's ordinal endings, by the plural rule's category. */
+const ORDINAL: Record<string, string> = { one: "st", two: "nd", few: "rd", other: "th" };
+
+/**
+ * A date with its day as an ordinal ("January 11th", "11th January") when
+ * the language is English, from the browser's own ordinal rules. Other
+ * languages write the day their own way, so they keep the plain number.
+ */
+function ordinalDay(format: Intl.DateTimeFormat, day: Date): string {
+  const locale = format.resolvedOptions().locale;
+  const english = new Intl.Locale(locale).language === "en";
+  const rule = new Intl.PluralRules(locale, { type: "ordinal" });
+  return format
+    .formatToParts(day)
+    .map((p) =>
+      english && p.type === "day"
+        ? `${p.value}${ORDINAL[rule.select(Number(p.value))] ?? ""}`
+        : p.value,
+    )
+    .join("");
 }
 
 /** The lines of a long text, without blank ones. */
