@@ -79,7 +79,9 @@ objc2-web-kit = { version = "0.3", default-features = false, features = ["std", 
 # NSBundle, NSURL, NSString and NSError for src/mail_handler.rs;
 # NSNotification, NSOperation and block2 to watch the tooltip window show
 # (src/tooltips.rs).
-objc2-foundation = { version = "0.3", features = ["NSData", "NSBundle", "NSURL", "NSString", "NSError", "NSArray", "NSGeometry", "NSNotification", "NSOperation", "block2"] }
+# NSUserDefaults, NSDictionary and NSValue (NSNumber): spell checking as
+# you type (src/spelling.rs).
+objc2-foundation = { version = "0.3", features = ["NSData", "NSBundle", "NSURL", "NSString", "NSError", "NSArray", "NSGeometry", "NSNotification", "NSOperation", "NSUserDefaults", "NSDictionary", "NSValue", "block2"] }
 # The trackpad monitor's handler (src/trackpad.rs); same version as Tauri's.
 block2 = "0.6"
 # New-mail notifications through macOS's own notification center, so a

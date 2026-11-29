@@ -157,6 +157,8 @@ export function useRichEditor(
         "aria-label": "Message",
         role: "textbox",
         "aria-multiline": "true",
+        // The page turns it off; a message's text is checked as typed.
+        spellcheck: "true",
       },
       // ⌘↩ sends (the form handles it); the editor mustn't also insert a
       // line break, which is what it would otherwise do.

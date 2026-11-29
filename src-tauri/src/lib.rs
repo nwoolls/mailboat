@@ -17,6 +17,7 @@ mod mode;
 mod navigation;
 mod notifications;
 mod print;
+mod spelling;
 mod startup;
 mod state;
 mod sync_log;
@@ -218,6 +219,8 @@ pub fn run() {
     export_bindings(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(BINDINGS_PATH));
 
     let mode = mode::Mode::from_args(std::env::args().skip(1));
+    // Before any web view is made, which reads it once.
+    spelling::check_while_typing();
     // Before any window: the app's ID, which the taskbar icon's menu is
     // kept under (Windows).
     #[cfg(windows)]

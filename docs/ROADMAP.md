@@ -8543,6 +8543,18 @@ item below is built, the owner has tried it, and the owner has published
               off out of reach; the line's HTML is kept only while it
               holds a field.)*
 
+- [x] Check spelling as you type on the Mac *(owner request, 2026-11-29;
+      done the same day, branch `compose-spellcheck`)*. Misspelled words
+      are underlined in the subject and text of a message, in a template,
+      in a signature and in the vacation reply (the last two use the same
+      editor as a message). WKWebView underlines only while WebKit's "check
+      spelling while typing" default is on, and that default is off until
+      the user turns it on, so the app registers it as on at startup (`src-tauri/src/spelling.rs`);
+      a choice made in the right-click menu still wins. The page turns
+      spell checking off everywhere else, so addresses, search and rules
+      aren't underlined. Not yet tried on Windows, where the page's
+      `spellcheck="false"` applies too.
+
 ### Bugs
 
 - [x] Holding ↑ with the computer busy for a moment sent the outline back
