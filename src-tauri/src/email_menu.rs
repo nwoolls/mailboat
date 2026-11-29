@@ -6,11 +6,17 @@
 //! (WebKit hands downloads to the app, and Tauri doesn't take them). macOS
 //! lets the app see that menu just before it opens (`willOpenMenu:
 //! withEvent:`, the documented way to change a WKWebView's menu): when
-//! WebKit built it for an image or a link, it's emptied (an empty menu
-//! doesn't show) and the page is told where the click was, so it shows
+//! WebKit built it for an image or a link, it's emptied, Services included
+//! (an empty menu doesn't show), and the page is told where the click was, so it shows
 //! the app's menu instead. Over text the system menu stays (Copy, Look Up…),
 //! with the app's "Translate selection" added at the top while text is
 //! selected; choosing it runs the same command as the menu bar's.
+//! A text field's menu (the composer, the search box: WebKit gives it
+//! Paste, which an email's frame never has) stays WebKit's, links included,
+//! since the app's menu only knows emails.
+//! WebKit's browser items that make no sense in a mail app (Reload, which
+//! reloads the whole app, and Open Frame in New Window, over an email) are
+//! taken out of every menu, along with the lines they leave behind.
 //!
 //! Also the clipboard, for the menu's Copy Image and Copy Link.
 
@@ -49,6 +55,13 @@ mod mac {
     ];
     /// WebKit's Copy, there when text is selected.
     const COPY_ITEM: &str = "WKMenuItemIdentifierCopy";
+    /// WebKit's Paste, there only in a text field (never in an email).
+    const PASTE_ITEM: &str = "WKMenuItemIdentifierPaste";
+    /// WebKit's browser items the app takes out of every menu.
+    const REMOVED_ITEMS: [&str; 2] = [
+        "WKMenuItemIdentifierReload",
+        "WKMenuItemIdentifierOpenFrameInNewWindow",
+    ];
     const LINK_ITEMS: [&str; 4] = [
         "WKMenuItemIdentifierOpenLink",
         "WKMenuItemIdentifierOpenLinkInNewWindow",
@@ -82,11 +95,15 @@ mod mac {
             // method expects.
             unsafe { original(this, cmd, menu, event) };
         }
+        remove_browser_items(menu);
         let ids: Vec<String> = menu
             .itemArray()
             .iter()
             .filter_map(|item| item.identifier().map(|id| id.to_string()))
             .collect();
+        if ids.iter().any(|id| id == PASTE_ITEM) {
+            return;
+        }
         let image = ids.iter().any(|id| IMAGE_ITEMS.contains(&id.as_str()));
         let link = ids.iter().any(|id| LINK_ITEMS.contains(&id.as_str()));
         if !image && !link {
@@ -96,6 +113,9 @@ mod mac {
             return;
         }
         menu.removeAllItems();
+        // Or AppKit adds its Services item to the emptied menu, which then
+        // opens on top of the app's.
+        menu.setAllowsContextMenuPlugIns(false);
         // SAFETY: the method was installed on the web view's class, an
         // NSView subclass.
         let view: &NSView = unsafe { &*(this as *const AnyObject).cast::<NSView>() };
@@ -113,6 +133,34 @@ mod mac {
                 link,
             }
             .emit(app);
+        }
+    }
+
+    /// Takes out `REMOVED_ITEMS`, then any line left at either end or next
+    /// to another. A menu left empty doesn't show.
+    fn remove_browser_items(menu: &NSMenu) {
+        for item in menu.itemArray().iter() {
+            if item
+                .identifier()
+                .is_some_and(|id| REMOVED_ITEMS.contains(&id.to_string().as_str()))
+            {
+                menu.removeItem(&item);
+            }
+        }
+        let mut previous_was_line = true;
+        for item in menu.itemArray().iter() {
+            let line = item.isSeparatorItem();
+            if line && previous_was_line {
+                menu.removeItem(&item);
+            } else {
+                previous_was_line = line;
+            }
+        }
+        let items = menu.itemArray();
+        if let Some(last) = items.lastObject() {
+            if last.isSeparatorItem() {
+                menu.removeItem(&last);
+            }
         }
     }
 
@@ -159,7 +207,14 @@ mod mac {
     }
 
     pub fn install(app: &AppHandle) {
-        let Some(window) = app.get_webview_window("main") else {
+        let window = app.get_webview_window("main");
+        // Called before the window is built, it would hook nothing, without
+        // a word: that went unnoticed for a month (2026-10-26 to 11-29).
+        debug_assert!(
+            window.is_some(),
+            "email_menu::install needs the main window"
+        );
+        let Some(window) = window else {
             return;
         };
         if APP.set(app.clone()).is_err() {
@@ -241,8 +296,9 @@ mod mac {
     }
 }
 
-/// Starts watching the web view's menus (macOS). Elsewhere the web view's
-/// own menu stays for now.
+/// Starts watching the web view's menus (macOS). Call it once the main
+/// window is built: before that there's no web view, and it does nothing.
+/// Elsewhere the web view's own menu stays for now.
 pub fn install(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     mac::install(app);

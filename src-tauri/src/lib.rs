@@ -281,7 +281,6 @@ pub fn run() {
             menu::install(app.handle())?;
             trackpad::watch(app.handle());
             tooltips::follow_desktop();
-            email_menu::install(app.handle());
             notifications::install(app.handle());
             // Before the mail database and its folders are read or changed
             // (plugins registered above may already have read their own
@@ -561,6 +560,9 @@ fn open_window(app: &tauri::App, mode: mode::Mode) -> tauri::Result<()> {
             }
         })
         .build()?;
+    // Needs the window's web view, so only once it's built: called earlier,
+    // it found no window and did nothing.
+    email_menu::install(app.handle());
     Ok(())
 }
 

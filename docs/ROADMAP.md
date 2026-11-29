@@ -5773,6 +5773,22 @@ items it covers without moving them: they stay here with their full text,
 and new bugs still come here. The open bugs left after it moved to "Later /
 unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
 
+- [ ] Translate selection is offered over selected text outside an email
+      *(found 2026-11-29 in the second review round of branch
+      `trim-webview-menu`, by reading the code; held back by the owner
+      the same day)*. On macOS, the right-click hook (`email_menu.rs`)
+      adds it to any menu WebKit builds for selected, non-editable text,
+      such as Show original's source or a summary card, but the
+      `translate` command (`Shell.tsx`) only reads a selection inside an
+      email, so there it shows "Select text in an email to translate it."
+      The hook decides inside `willOpenMenu`, in Rust, and WebKit's menu
+      doesn't say which frame the selection is in. A possible fix: the
+      page watches `selectionchange` in its own document and tells Rust
+      through a new command whether the selection is there, and the hook
+      leaves Translate out when it is. A right-click also selects the
+      word under the pointer while the menu is being built, so the flag
+      can lag in that case. It's been this way since Translate was added
+      (2026-10-24).
 - [ ] A `mailto:` link handed over in the moment the window starts
       listening can wait until the next one *(found 2026-11-27 in the
       review of branch `windows-jump-list`, by reading the code; not
@@ -8555,7 +8571,36 @@ item below is built, the owner has tried it, and the owner has published
       aren't underlined. Not yet tried on Windows, where the page's
       `spellcheck="false"` applies too.
 
+### Right-click menus
+
+- [x] Take WebKit's browser items out of the right-click menus on macOS
+      *(owner, 2026-11-28; branch `trim-webview-menu`)*: Reload, which
+      showed everywhere in the window and reloaded the whole app, and Open
+      Frame in New Window, over an email. Both are removed by their WebKit
+      names in `src-tauri/src/email_menu.rs`, along with the lines they
+      leave behind; a menu left empty doesn't open. Windows' web view
+      keeps its own menu for now. From review: a text field's menu (the
+      composer, the search box; WebKit gives it Paste, which an email never
+      has) otherwise stays WebKit's, so a link in the composer keeps its
+      menu and Translate selection isn't offered in a text field.
+      Selected text elsewhere in the app outside an email still gets it:
+      see Bug backlog, "Translate selection is offered over selected text
+      outside an email".
+
 ### Bugs
+
+- [x] On macOS, right-clicking an image or link in an email showed WebKit's
+      menu instead of the app's (Save Image, Copy Image, Open Link, Copy
+      Link), and selected text had no "Translate selection" *(found
+      2026-11-29 while trying the item above in demo mode; done the same
+      day, branch `trim-webview-menu`)*. Since the clean start
+      (2026-10-26), the main window opens later in startup, and the
+      code that watches its menus ran before it, found no window and did
+      nothing. It now runs as soon as the window is built (`open_window`
+      in `src-tauri/src/lib.rs`), and debug builds stop if it ever finds no
+      window again. Back on, the image and link menu showed macOS's
+      Services item on top of the app's menu, so the emptied menu now
+      turns Services off.
 
 - [x] Holding ↑ with the computer busy for a moment sent the outline back
       to the email on screen *(found 2026-11-26 through a flaky test in
