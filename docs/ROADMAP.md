@@ -5537,6 +5537,26 @@ the way, and one bug in the app caused flaky failures; all three are in
       and only then the fold. Passed 50 of 50 after. Left open, so a
       failure now names its step; if it comes back, its trace is the next
       thing to read.
+      - 2026-11-28, local `bun run check` on branch `templates-subject`
+        (which changes nothing in the sidebar): after a click on the
+        Hidden fold, its label was still inside the closed fold (`inert`)
+        when the 15 s wait ran out (`expect.poll(...).toBe(false)`, line
+        33); the 312 other browser tests passed. Run again on its own, it
+        passed 5 of 5; the trace was lost to that run (test-results is
+        cleared on each run: keep it before running again). Not reproduced
+        since: 75 of 75 for the file on 8 workers, 10 of 10 slowed. The
+        fold's `inert` follows its open state directly (`Fold`,
+        `sidebarParts.tsx`), so the click on Hidden didn't toggle it, or
+        something toggled it back; which isn't known yet.
+      - 2026-11-28, still not reproduced: 60 of 60 slowed on 8 workers,
+        and the whole file 50 of 50 on 8 workers. Read for a cause: the
+        Hidden row has a single click handler, the fold's state is kept
+        in `panels` (`localStore`, read and written synchronously, so no
+        stale write undoes it), and the only row above it that appears
+        late is a sync error line the harness never shows. The test
+        already waits for the Labels fold to stop moving before the click
+        and checks each step on its own, so a next failure says whether
+        the click took. Open until it fails again with its trace kept.
 
 - [x] `templates.spec.ts`: "Settings: a new template with a field, changed
       again from the keyboard" (line 269, new on branch `templates`).
@@ -5600,6 +5620,39 @@ the way, and one bug in the app caused flaky failures; all three are in
         pulls the scroll back and both fail. With the fix it passed 60 of
         60 (the three keys, 15 each), 12 of 12 slowed, 120 of 120 on 8
         workers, and the whole file 75 of 75 on 8 workers.
+- [x] `website-zoom.spec.ts`: "website zoom (WebKit): stepping doesn't pop
+      the next picture in" (line 177).
+      - 2026-11-27, local `bun run check` on branch `templates-subject`,
+        which changes nothing on the website or in this test: "frames with
+        no picture at least half visible", expected 0, received 1 (line
+        174); the 308 other browser tests passed. Run again on its own three
+        times, it passed each time.
+      - 2026-11-28, local `bun run check` on branch `templates-subject`
+        (rebased onto `main`; again nothing on the website): the same
+        error, one frame. Its trace's samples show why it's one frame and
+        not a slow load: the next picture fades in normally (the most
+        visible picture at 0.52 rising to 0.99), then for a single frame
+        at the very end of the 240 ms cross-fade the most visible one is at
+        0.48, and the next frame it's done at 1. Where that frame comes
+        from in `website/site.js` isn't known yet: at that point the
+        incoming picture should be fully shown. To investigate with forced
+        timings, on a branch of its own.
+      - Fixed 2026-11-28 (branch `website-zoom-flaky`), in `website/site.js`.
+        The two pictures fade on the same curve in opposite directions, so
+        where they cross both are at 0.5, which is exactly the test's
+        limit: a recording of every frame showed 0.51 and 0.49 there, and
+        across 40 slowed runs the lowest frame was 0.50. The leaving and
+        incoming fades were started as separate animations, each starting
+        when it was ready; the incoming one starting a frame or two later
+        puts both under 0.5 at the crossing, which is the frame the trace
+        caught (it isn't at the end of the fade, as read above, but where
+        they cross). Stalls swept through the fade didn't cause it (30
+        timings, none failed); a late start did. Both animations now get
+        the same start time. The test now starts the incoming fade two
+        frames late itself, so it fails without the fix (exactly one frame
+        under half, as in the failure) and needs no busy machine. With the
+        fix it passed 40 of 40 (WebKit and Chromium, 8 workers) and the
+        whole file 60 of 60 slowed.
 - [x] `reader-keyboard.spec.ts`: "an arrow after the layout moved the
       reader goes on from where it is" (line 434).
       - 2026-11-28, CI on #265 (branch `website-templates`, which changes
@@ -5661,6 +5714,54 @@ the way, and one bug in the app caused flaky failures; all three are in
         it reads again until a frame without a star in the corner. With
         the sky painted light instead, it still fails (183 and 184). With
         the fix, 120 of 120 for the file on 8 workers.
+
+- [ ] `reader-keyboard.spec.ts`: "a stall while ↑ is held doesn't send the
+      outline back down" (line 280) and "an arrow straight after n scrolls
+      from where n put the reader" (line 677).
+      - 2026-11-28, CI on #275 (branch `reader-layout-moved-flaky`, a
+        test-only fix to another test in the same file),
+        https://github.com/nwoolls/mailboat/actions/runs/46192655323,
+        WebKit: the first `toEqual` on the outlined emails, the second
+        `toBeCloseTo` (expected 188, received 0: the reader hadn't moved
+        when read, after a set 900 ms). Both failed in the same run; 330
+        others passed. Not run again (#275 merged on its other checks).
+      - Not fixed: the owner timeboxed flaky-test work for the 0.4.0 beta.
+        What was tried, kept on a local branch only: a harness stand-in
+        for the reader's smooth scroll (`tests/browser/smoothScroll.ts`,
+        moving it over a set number of frames instead of WebKit's clock)
+        plus frame-counted waits. It fixed the second test on the slowed
+        page, but "Enter after ↓ from a focused header" then failed 2 of
+        150 at full speed and the first test 1 of 150 slowed, so the
+        races are also in the app's arrow-key logic around a scroll in
+        flight. Next: study "Enter after ↓" with the stand-in, or have the
+        app drive the scroll itself so tests can step it.
+      - 2026-11-28 again, CI on #272 (branch `website-0.4.0`),
+        https://github.com/nwoolls/mailboat/actions/runs/46202212948,
+        WebKit: "an arrow straight after n", the same error (received 0);
+        331 others passed.
+      - "An arrow straight after n" fixed 2026-11-28 (branch
+        `arrow-after-n-flaky`), in the test: it waits until the arrow's
+        scroll has moved the reader and stopped, counted in frames (at most
+        300), instead of a set 900 ms. Without the arrow ending n's hold it
+        still fails (4 of 4); with the change it passed 30 of 30 and 30 of
+        30 slowed, on 8 workers. "A stall while ↑ is held" stays open.
+
+- [x] `templates.spec.ts`: "Send anyway asks again when the subject's
+      field comes back" (line 500).
+      - 2026-11-28, CI on #276 (branch `arrow-after-n-flaky`, which
+        changes only a reader test),
+        https://github.com/nwoolls/mailboat/actions/runs/46206469449,
+        WebKit: after ⌘Z the subject's field hadn't come back (`toHaveCount`,
+        expected 1, received 0, for 15 s); 331 others passed. The editor
+        makes typing more than half a second apart separate undo steps,
+        and the test typed "[Last day]" over the field key by key: on a
+        slow runner that became several steps, and one undo only took back
+        the last letters. Typed with 700 ms between keys, it fails every
+        time (2 of 2).
+      - Fixed 2026-11-28 (branch `arrow-after-n-flaky`), in the test: the
+        text goes in as one insertion (`keyboard.insertText`), one undo
+        step whatever the runner's speed. Passed 30 of 30 and 20 of 20
+        slowed, on 8 workers.
 
 ## Bug backlog
 
