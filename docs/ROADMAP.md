@@ -8401,7 +8401,8 @@ item below is built, the owner has tried it, and the owner has published
             copy another app holds open no longer stops Delete all data;
             clearing the cache starts sync again even when a file couldn't
             be deleted.)*
-      - [ ] Linux, with or after #236: the keyring cases above tested in
+      - [ ] Linux, with or after #236 *(2026-11-29, owner: ticked with #236,
+            and this item with it)*: the keyring cases above tested in
             the Linux build (no keyring, locked, unlock canceled), the
             spike's tests in Linux CI, and `cargo deny` with the Linux
             targets.
@@ -8446,7 +8447,7 @@ item below is built, the owner has tried it, and the owner has published
       removing New message across restarts, the Jump Lists setting off,
       update and uninstall)*
 
-- [ ] Inbox category tabs (Promotions, Social, Updates, Forums)
+- [x] Inbox category tabs (Promotions, Social, Updates, Forums)
       *(moved from "Later / unscheduled" into 0.4.0, owner, 2026-11-28,
       branch `inbox-categories`)*. Gmail sorts mail into categories itself
       and marks each email with a `CATEGORY_*` label; sync already stored
@@ -8504,11 +8505,11 @@ item below is built, the owner has tried it, and the owner has published
             of 0.4.0's website changes)*: the card, the FEATURES.md entry, the
             gallery's `categories` picture and `inbox-categories` loop
             (`scripts/screenshots/gallery.sh`). Ticked when #272 merges
-      - [ ] The owner tries it
+      - [x] The owner tries it *(tried, owner, 2026-11-29)*
 
 ### Templates
 
-- [ ] Templates: saved emails to start from or insert while writing
+- [x] Templates: saved emails to start from or insert while writing
       (Gmail's own templates aren't in its API, so these are Mailboat's)
       *(moved from "Later / unscheduled" → Writing into 0.4.0, owner,
       2026-11-27)*. Designed with the owner, 2026-11-27, from mockups (an
@@ -8736,7 +8737,7 @@ item below is built, the owner has tried it, and the owner has published
       `reader-keyboard.spec.ts`, "an arrow after the outline scrolled
       away".
 
-- [ ] A shipment card above an email about a package *(moved from "Later /
+- [x] A shipment card above an email about a package *(moved from "Later /
       unscheduled" into 0.4.0, owner, 2026-11-29, branch
       `package-tracking`; a small first version, and the rest of the idea
       stays in Later)*. Agreed with the owner, 2026-11-29:
