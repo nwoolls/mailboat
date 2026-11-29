@@ -8405,7 +8405,7 @@ item below is built, the owner has tried it, and the owner has published
             the Linux build (no keyring, locked, unlock canceled), the
             spike's tests in Linux CI, and `cargo deny` with the Linux
             targets.
-      - [ ] The privacy policy, the feature cards and Settings → Privacy
+      - [x] The privacy policy, the feature cards and Settings → Privacy
             say that the cache is encrypted and how; the written answer to
             DASA 1.2.2 for the lab. *(2026-11-27: Settings → Privacy's first
             "stays on this computer" line and the README say it, branch
@@ -8497,7 +8497,7 @@ item below is built, the owner has tried it, and the owner has published
       - [x] Ctrl+Tab / Ctrl+Shift+Tab, the palette, the `?` sheet
       - [x] Browser tests: switching, the pill's slide, the counts, an
             empty Primary, Inbox zero
-      - [ ] The website's feature card, FEATURES.md and pictures *(owner,
+      - [x] The website's feature card, FEATURES.md and pictures *(owner,
             2026-11-28: a draft pull request of its own, branch
             `inbox-categories-website`, held until 0.4.0 like the other
             website changes; moved into #272 the same day, which holds all
@@ -8554,7 +8554,7 @@ item below is built, the owner has tried it, and the owner has published
               field's settings.
         - [x] "Save as template…" from the composer: the text, and the
               subject and people if ticked.
-        - [ ] Settings → Privacy says templates stay on this computer.
+        - [x] Settings → Privacy says templates stay on this computer.
               The privacy policy and the feature cards are on the held
               website branch, only with the owner's OK. *(2026-11-27:
               Settings → Privacy and the README say it, branch
@@ -8799,7 +8799,7 @@ item below is built, the owner has tried it, and the owner has published
 
 ### README
 
-- [ ] The README's notice loses "Early development" and "Expect rough
+- [x] The README's notice loses "Early development" and "Expect rough
       edges" with 0.4.0 *(owner, 2026-11-28; on the held website branch,
       #272, ticked when it merges after 0.4.0 is released)*. Kept: the
       version line (`check:readme` needs "Version X.Y.Z is out"; 0.4.0's
@@ -8809,7 +8809,7 @@ item below is built, the owner has tried it, and the owner has published
 
 ### Pictures and trailer
 
-- [ ] Retake the feature gallery, its loops and the website's copies for
+- [x] Retake the feature gallery, its loops and the website's copies for
       0.4.0, and make a trailer for the release *(owner, 2026-11-28; on
       the held website branch, #272, ticked when it merges)*. Every
       picture is retaken in both themes, since Settings gained a
