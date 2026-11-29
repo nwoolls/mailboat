@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.4.0
+
+### New
+
+- **Templates.** Save emails you write often and start from them, from the Templates button while writing (⇧⌘T) or from ⌘K. A template can set From, the people it's to and the subject, and can have fields that you fill in each time it's used: text, a list of items, a date or a date and time in the format you choose (some formats leave out the year, and "Date" spells out the month), a choice, or a first name. A field left empty, in the subject or the message, stays highlighted, and Send asks about it. Make and edit them in Settings → Templates, or save what you're writing or an email you sent (from its menu) as one. They're kept on this computer, for all your accounts.
+- **Inbox categories.** Gmail's inbox categories can show as tabs beside the Inbox's title, per account, from Settings → Viewing. With them on, the Inbox count shows Primary only, and so do the Dock badge and notifications while those are set to Inbox.
+- **Shipment card.** An email about a package on its way shows a card at the top with what the email says of its status, carrier, item, tracking number and order number. "Track package" opens the carrier's own tracking page for the number, or Amazon's tracker for an Amazon order, and "View order" opens the store's page for the order.
+- **Read a conversation with the keyboard.** Press → or Enter on an open conversation (or click it), then ↑ and ↓ move between its emails and the reply you're writing, → and ← open and close an email, → or Enter on the reply goes back into its text, and Esc or ← goes back to the list. Esc in a reply now steps out to the conversation first.
+- A reply you're writing now stays at the bottom of the conversation as it grows, until you scroll up or click or press a key on an email above it. Scroll back down to the end and it stays there again.
+- On the Mac, misspelled words are underlined as you type in a message's subject and text, in a template, in a signature or in a vacation reply.
+- A long subject wraps onto more lines instead of scrolling sideways.
+- When Send again's copy or a reopened draft ends with a signature Gmail marked, it shows under the message, as a new message's does.
+
+### AI
+
+- AI answers in the writing assistant and the summary card now appear a word at a time at an even pace, with an animated ✦ and sweeping placeholders while they're written. Insert and Replace rise in once a draft is finished.
+
+### Windows
+
+- Right-clicking the taskbar icon offers New message and the unified folders (Inbox, Unread, Starred, Drafts, Archive and All Mail).
+- Settings says the theme follows Windows and no longer shows a notification button that only works on a Mac, and the button that shows a saved file says File Explorer instead of Finder.
+
+### Fixes
+
+- Emails that say they're in an older character set no longer show stray characters such as "Â" before a button or "Ã—" in place of "×". Emails already downloaded with them are downloaded again in the background or when opened, and show the fixed text once that download succeeds.
+- On macOS, right-clicking an image or link in an email shows the app's menu again (Save Image, Copy Image, Open Link, Copy Link), Translate selection is back in the menu over text selected in an email, and right-click menus no longer offer Reload, which reloaded the whole app, or Open Frame in New Window over an email.
+- Right after n or p in a conversation, the arrow keys, Space, Page Up and Page Down, Home and End now scroll the email instead of being pulled back, and so does the scroll wheel, unless the pointer is over an email's text.
+- On a busy computer, a reply being written no longer ends up slightly out of place after the writing assistant above it opens or closes.
+- In a narrow window, or with a larger system font, a setting's control moves below its description instead of covering it.
+- Removing an account or deleting all data now says it can also sign those accounts out of the app on your other computers, and Windows no longer says "this Mac" in Settings or in its AI messages.
+
+### Security and privacy
+
+- The mail database on your computer is encrypted, with its key kept in your system keychain. A database from an earlier version is encrypted the first time this version starts with no other copy of the app open; quit any older copy before updating, as it can't read the encrypted database. If the keychain doesn't answer, the app waits for it with Try again and Quit; if the key is missing or doesn't match, the app starts a new cache and asks you to sign in again.
+- Downloaded attachments and images are encrypted on your computer too, with a key derived from the mail database's key. The ones downloaded by an earlier version are deleted and downloaded again when needed. Opening an attachment in another app uses a copy that is deleted when the app quits or starts again (on Windows, a copy still open in another app is deleted at a later start). Settings → Privacy says so.
+- An email deleted while it was opening, being replied to or loading its images can no longer have its text, attachments, invitation or Reply-To saved onto another account's email, or its draft linked to one.
+- On Windows, attachments the app saves are marked as downloaded from the internet, as browsers mark their downloads, so Windows and apps such as Office can apply their protections for files from the internet.
+
+## 0.4.0-beta.2
+
+### New
+
+- **Shipment card.** An email about a package on its way shows a card at the top with what the email gives of its status, carrier, item, tracking number and order number. "Track package" opens the carrier's own tracking page for the number, or Amazon's tracker for an Amazon order, and "View order" opens the store's page for the order.
+- **A template from a sent email.** An email you sent can be saved as a template from its menu. When Send again's copy or a reopened draft ends with a signature Gmail marked, it shows under the message, as a new message's does, so a template saved from them leaves it out.
+- A template's date can leave out the year ("Monday, January 11th", "January 11th", or with the time "Monday, January 11th at 9:00 PM"), and that is what a newly added date field starts with. The "Date" format spells out the month.
+- On the Mac, misspelled words are underlined as you type in a message's subject and text, in a template, in a signature or in a vacation reply.
+
+### Fixes
+
+- Emails that say they're in an older character set no longer show stray characters such as "Â" before a button or "Ã—" in place of "×". Emails already downloaded with them are downloaded again in the background or when opened, and show the fixed text once that download succeeds.
+- On macOS, right-clicking an image or link in an email shows the app's menu again (Save Image, Copy Image, Open Link, Copy Link), Translate selection is back in the menu over text selected in an email, and right-click menus no longer offer Reload, which reloaded the whole app, or Open Frame in New Window over an email.
+
 ## 0.4.0-beta.1
 
 ### New
