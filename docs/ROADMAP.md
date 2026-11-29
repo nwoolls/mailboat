@@ -5762,6 +5762,21 @@ the way, and one bug in the app caused flaky failures; all three are in
         text goes in as one insertion (`keyboard.insertText`), one undo
         step whatever the runner's speed. Passed 30 of 30 and 20 of 20
         slowed, on 8 workers.
+- [ ] CI's "Build (macos-latest)" job (`.github/workflows/build.yml`,
+      `bun tauri build --ci`): making the disk image failed after the app
+      had built.
+      - 2026-11-29, CI on #283 (branch `template-from-sent`),
+        https://github.com/nwoolls/mailboat/actions/runs/46281353479,
+        attempt 1: `failed to bundle project: error running
+        bundle_dmg.sh: … hdiutil: create failed - Resource busy`. The
+        Rust and web code had compiled; only macOS's `hdiutil` failed,
+        when Tauri's script made the `.dmg`. Run again (attempt 2), the
+        job passed with no change. The branch changes no workflow, build
+        or bundle settings, and "Resource busy" from `hdiutil` usually
+        means another process on the runner was holding the image or the
+        volume. Not fixed: if it happens again, retrying `hdiutil
+        create` or the build step is the usual workaround; the release workflow
+        (`.github/workflows/release.yml`) makes a `.dmg` the same way.
 
 ## Bug backlog
 
@@ -5773,6 +5788,22 @@ items it covers without moving them: they stay here with their full text,
 and new bugs still come here. The open bugs left after it moved to "Later /
 unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
 
+- [ ] Translate selection is offered over selected text outside an email
+      *(found 2026-11-29 in the second review round of branch
+      `trim-webview-menu`, by reading the code; held back by the owner
+      the same day)*. On macOS, the right-click hook (`email_menu.rs`)
+      adds it to any menu WebKit builds for selected, non-editable text,
+      such as Show original's source or a summary card, but the
+      `translate` command (`Shell.tsx`) only reads a selection inside an
+      email, so there it shows "Select text in an email to translate it."
+      The hook decides inside `willOpenMenu`, in Rust, and WebKit's menu
+      doesn't say which frame the selection is in. A possible fix: the
+      page watches `selectionchange` in its own document and tells Rust
+      through a new command whether the selection is there, and the hook
+      leaves Translate out when it is. A right-click also selects the
+      word under the pointer while the menu is being built, so the flag
+      can lag in that case. It's been this way since Translate was added
+      (2026-10-24).
 - [ ] A `mailto:` link handed over in the moment the window starts
       listening can wait until the next one *(found 2026-11-27 in the
       review of branch `windows-jump-list`, by reading the code; not
@@ -8542,6 +8573,39 @@ item below is built, the owner has tried it, and the owner has published
               to the top, as centered, the start of a long subject was cut
               off out of reach; the line's HTML is kept only while it
               holds a field.)*
+        - [x] "Save as template…" from an email you sent, and the
+              signature left out of a template *(owner, 2026-11-29, after
+              trying Send again and then Save as template, which kept the
+              signature; built on branch `template-from-sent`)*: an email
+              you sent can be saved as a template from its right-click
+              menu, the toolbar's More menu, the Message menu and ⌘K,
+              placed after "Filter messages like this…". It takes the first
+              email you sent in the conversation, as Send again does,
+              and opens the same Save as template dialog; with "Keep From
+              and the people it's to" ticked, it says when Gmail couldn't
+              give the Bcc or the address is no longer yours. The right-click
+              and More menus leave it out for received mail; the Message
+              menu shows it grayed out. Send again's copy and a reopened
+              draft now show a signature Gmail marked under the text, as a
+              new message does (it changes with From and is added when
+              sending), so it's never part of a template. A signature with
+              something after it, inside a quote, a table or a list, or
+              without Gmail's mark, stays in the text. The email is stored as the editor would write it, as
+              if it had been written there.
+              *(Review, 2026-11-29, round 1, two reviewers: Send again no
+              longer drops a message written while its email is on its way
+              (a regression in this branch); of two Save as template on
+              their way, only the last one asked for opens, in a fresh
+              dialog. Round 2, one reviewer: the signature was first kept
+              in the text as a marked block, and Delete and Backspace could
+              move text across its edge, so it's now taken out of the text
+              instead (owner); the dialog says what Keep From and the
+              people can't keep. Round 3, one reviewer: a signature in a
+              table or a list stays where it is; a line with a style isn't
+              taken for an empty one; the signature keeps its own
+              direction, alignment and color; the "Keep From and the
+              people it's to" box also shows for an email sent only to
+              Bcc when Gmail couldn't give the Bcc.)*
 
 - [x] Check spelling as you type on the Mac *(owner request, 2026-11-29;
       done the same day, branch `compose-spellcheck`)*. Misspelled words
@@ -8555,7 +8619,36 @@ item below is built, the owner has tried it, and the owner has published
       aren't underlined. Not yet tried on Windows, where the page's
       `spellcheck="false"` applies too.
 
+### Right-click menus
+
+- [x] Take WebKit's browser items out of the right-click menus on macOS
+      *(owner, 2026-11-28; branch `trim-webview-menu`)*: Reload, which
+      showed everywhere in the window and reloaded the whole app, and Open
+      Frame in New Window, over an email. Both are removed by their WebKit
+      names in `src-tauri/src/email_menu.rs`, along with the lines they
+      leave behind; a menu left empty doesn't open. Windows' web view
+      keeps its own menu for now. From review: a text field's menu (the
+      composer, the search box; WebKit gives it Paste, which an email never
+      has) otherwise stays WebKit's, so a link in the composer keeps its
+      menu and Translate selection isn't offered in a text field.
+      Selected text elsewhere in the app outside an email still gets it:
+      see Bug backlog, "Translate selection is offered over selected text
+      outside an email".
+
 ### Bugs
+
+- [x] On macOS, right-clicking an image or link in an email showed WebKit's
+      menu instead of the app's (Save Image, Copy Image, Open Link, Copy
+      Link), and selected text had no "Translate selection" *(found
+      2026-11-29 while trying the item above in demo mode; done the same
+      day, branch `trim-webview-menu`)*. Since the clean start
+      (2026-10-26), the main window opens later in startup, and the
+      code that watches its menus ran before it, found no window and did
+      nothing. It now runs as soon as the window is built (`open_window`
+      in `src-tauri/src/lib.rs`), and debug builds stop if it ever finds no
+      window again. Back on, the image and link menu showed macOS's
+      Services item on top of the app's menu, so the emptied menu now
+      turns Services off.
 
 - [x] Holding ↑ with the computer busy for a moment sent the outline back
       to the email on screen *(found 2026-11-26 through a flaky test in

@@ -40,6 +40,17 @@ describe("conversationCommands", () => {
     expect(sendAgain([row({ inSent: true }), row({ inSent: true })])?.enabled).toBe(false);
   });
 
+  it("offers Save as template only for one conversation holding an email you sent", () => {
+    const save = (rows: ReturnType<typeof row>[]) =>
+      conversationCommands(rows, none).find((c) => c.id === "saveAsTemplate");
+    expect(save([row({ inSent: true })])).toMatchObject({
+      title: "Save as template…",
+      enabled: true,
+    });
+    expect(save([row()])?.enabled).toBe(false);
+    expect(save([row({ inSent: true }), row({ inSent: true })])?.enabled).toBe(false);
+  });
+
   it("names actions after what they'll do", () => {
     const byId = new Map(
       conversationCommands([row({ unread: false, inInbox: false, starred: true })], none).map(

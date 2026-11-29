@@ -314,6 +314,29 @@ describe("drafts", () => {
     expect(hasChanges({ ...reply, edited: true })).toBe(true);
   });
 
+  it("a reopened draft's marked signature goes under the text, as it was written", () => {
+    const d = resumedDraft(
+      {
+        draft: 9,
+        accountId: ME,
+        from: { name: null, email: "me@x.example" },
+        to: [],
+        cc: [],
+        bcc: [],
+        subject: "Notes",
+        html: '<p>Hey</p><div><br></div><div class="gmail_signature"><p>Jordan</p></div>',
+        text: "Hey\n\nJordan",
+        files: [],
+        replyingTo: null,
+        threadId: 3,
+      },
+      44,
+    );
+    expect([d.html, d.text, d.signature]).toEqual(["<p>Hey</p>", "Hey", "<p>Jordan</p>"]);
+    expect(d.signatureInBody).toBe(false);
+    expect(hasChanges(d)).toBe(false);
+  });
+
   it("a reopened draft isn't changed by opening it, only by editing", () => {
     const file = { filename: "a.txt", mimeType: "text/plain", data: "aGVsbG8=" };
     const d = resumedDraft(
@@ -552,6 +575,22 @@ describe("sendAgainDraft", () => {
     expect(moved.signature).toBe("");
     // A new message adds its signature as before.
     expect(withIdentity(newDraft(withSig, ME, "me@x.example"), withSig[2]!).signature).not.toBe("");
+  });
+
+  it("puts a signature Gmail marked under the text, as a new message's, changing with From", () => {
+    const marked = {
+      ...sent,
+      html: '<p>Attached is the invoice.</p><div><br></div><div class="gmail_signature"><p>Alex</p></div>',
+    };
+    const d = sendAgainDraft(marked, withSig, "me@x.example");
+    expect(d.html).toBe("<p>Attached is the invoice.</p>");
+    expect(d.text).not.toContain("Alex");
+    expect(d.signature).toBe("<p>Alex</p>");
+    expect(d.signatureInBody).toBe(false);
+    // Sent as before: the signature in Gmail's mark under the text.
+    expect(toOutgoing(d).html).toContain('<div class="gmail_signature"><p>Alex</p></div>');
+    // Another address brings its own signature, as in a new message.
+    expect(withIdentity(d, withSig[2]!).signature).toBe("<p>-- current</p>");
   });
 
   it("starts from the default address when it was sent from one no longer yours", () => {
