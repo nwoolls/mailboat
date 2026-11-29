@@ -10,7 +10,7 @@ use mail_core::db::{accounts, store, Db};
 use mail_core::gmail::parse;
 use mail_core::gmail::types::Thread;
 use mail_core::model::*;
-use mail_core::sync::fetch_body;
+use mail_core::sync::{fetch_body, open_body};
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -113,35 +113,46 @@ async fn a_body_decoded_twice_is_fetched_again_once_and_read_as_utf8() {
     assert_eq!(again.text.as_deref(), Some(TEXT));
 }
 
-#[tokio::test]
-async fn a_marked_body_still_opens_when_gmail_cant_be_reached() {
-    let server = MockServer::start().await;
+async fn unreachable(server: &MockServer) {
     Mock::given(method("GET"))
         .and(path("/gmail/v1/users/me/messages/m2"))
         .respond_with(ResponseTemplate::new(503))
-        .mount(&server)
+        .mount(server)
         .await;
+}
+
+#[tokio::test]
+async fn a_marked_body_still_opens_when_gmail_cant_be_reached() {
+    let server = MockServer::start().await;
+    unreachable(&server).await;
     let (db, m2) = setup();
     let gmail = client(&server.uri()).0;
 
-    let body = fetch_body(&db, &gmail, m2).await.unwrap();
+    let body = open_body(&db, &gmail, m2).await.unwrap();
     assert_eq!(body.text.as_deref(), Some(TWICE));
     // Still marked, so the next open tries again.
     assert!(store::get_body(&db.conn(), m2).unwrap().is_none());
 }
 
+/// Sync's prefetch uses `fetch_body`: a failed download is an error there,
+/// so the account's sync fails and backs off instead of looking done.
 #[tokio::test]
-async fn a_body_never_fetched_still_fails_when_gmail_cant_be_reached() {
+async fn fetching_a_marked_body_for_sync_still_fails_when_gmail_cant_be_reached() {
     let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/gmail/v1/users/me/messages/m2"))
-        .respond_with(ResponseTemplate::new(503))
-        .mount(&server)
-        .await;
+    unreachable(&server).await;
+    let (db, m2) = setup();
+    let gmail = client(&server.uri()).0;
+    assert!(fetch_body(&db, &gmail, m2).await.is_err());
+}
+
+#[tokio::test]
+async fn a_body_never_fetched_still_fails_to_open_when_gmail_cant_be_reached() {
+    let server = MockServer::start().await;
+    unreachable(&server).await;
     let (db, m2) = setup();
     db.conn()
         .execute("DELETE FROM message_bodies WHERE message_id = ?1", [m2])
         .unwrap();
     let gmail = client(&server.uri()).0;
-    assert!(fetch_body(&db, &gmail, m2).await.is_err());
+    assert!(open_body(&db, &gmail, m2).await.is_err());
 }
