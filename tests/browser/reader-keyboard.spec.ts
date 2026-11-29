@@ -25,7 +25,8 @@ const outlinedIndex = (page: Page) =>
  * a key pressed meanwhile goes on from where that scroll is heading, so a
  * position read mid-scroll isn't where the next key starts from (on a busy
  * runner the test read it before the scroll had moved: docs/ROADMAP.md →
- * Flaky tests).
+ * Flaky tests). At most 600 frames, so a reader that never stands still
+ * fails here with where it was, not at the test's time limit.
  */
 async function scrollSettled(page: Page) {
   await page.evaluate(async () => {
@@ -33,10 +34,14 @@ async function scrollSettled(page: Page) {
     const frame = () => new Promise((done) => requestAnimationFrame(done));
     let top = reader.scrollTop;
     let still = 0;
-    while (still < 10) {
+    const seen: number[] = [];
+    for (let n = 0; still < 10; n++) {
+      if (n >= 600)
+        throw new Error(`the reader kept moving for 600 frames: ${seen.slice(-20).join(", ")}`);
       await frame();
       still = reader.scrollTop === top ? still + 1 : 0;
       top = reader.scrollTop;
+      seen.push(top);
     }
   });
 }
@@ -88,12 +93,40 @@ async function atFirstEmail(page: Page) {
   await scrollSettled(page);
 }
 
-/** `extra`: more of the harness's options (`&threads=distinct`: j / k open another conversation). */
+/**
+ * `extra`: more of the harness's options (`&threads=distinct`: j / k open
+ * another conversation). The emails' text answers a moment after the
+ * cards show (`&openDelay`), as on a busy runner, so a test that presses a
+ * key before the reader has landed fails every time, not now and then.
+ */
 async function preview(page: Page, extra = "") {
   await page.setViewportSize({ width: 1200, height: 800 });
-  await page.goto(`/tests/browser/harness.html?mode=shell&rows=1&conversation=all${extra}`);
+  await page.goto(
+    `/tests/browser/harness.html?mode=shell&rows=1&conversation=all&openDelay=300${extra}`,
+  );
   await page.getByRole("option").first().click();
   await expect(cards(page).first()).toBeVisible();
+  // Every open email's text loaded and shown (its frame fades in once it
+  // has measured its height), and the reader landed on the first unread
+  // and still. The cards show before the text, and a key stops the
+  // landing: on a busy runner → was pressed while the text was loading,
+  // the reader stayed at the top with the whole conversation in view, and
+  // ↑ had nothing to scroll, so it set no aim (docs/ROADMAP.md → Flaky
+  // tests, 2026-11-29).
+  await expect(page.getByRole("status", { name: "Loading message" })).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const frames = [
+          ...document.querySelectorAll<HTMLIFrameElement>(
+            '.reader-scroll iframe[title="Message content"]',
+          ),
+        ];
+        return frames.length > 0 && frames.every((f) => f.style.opacity === "1");
+      }),
+    )
+    .toBe(true);
+  await scrollSettled(page);
   // Back on the list, as after a click on a row.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 }
@@ -582,7 +615,11 @@ test("another conversation opened mid-scroll lets go of the arrow's aim", async 
       reader.scrollTop += i % 2 ? -1 : 1;
       await frame();
     }
-    return { aiming, gone: !reader.isConnected, after: reader.style.overflowAnchor };
+    return {
+      aiming,
+      gone: !reader.isConnected,
+      after: reader.style.overflowAnchor,
+    };
   });
   expect(result).toEqual({ aiming: "none", gone: true, after: "" });
 });

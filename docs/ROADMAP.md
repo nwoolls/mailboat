@@ -5745,6 +5745,12 @@ the way, and one bug in the app caused flaky failures; all three are in
         300), instead of a set 900 ms. Without the arrow ending n's hold it
         still fails (4 of 4); with the change it passed 30 of 30 and 30 of
         30 slowed, on 8 workers. "A stall while ↑ is held" stays open.
+      - 2026-11-29: when the harness answers each email's text late (see
+        the entry for "another conversation opened mid-scroll" below), "a
+        stall while ↑ is held" fails every time, and passes with that
+        entry's fix. Late text may be what caused the failure above, but
+        that failure's CI trace wasn't checked against it, so this entry
+        stays open.
 
 - [x] `templates.spec.ts`: "Send anyway asks again when the subject's
       field comes back" (line 500).
@@ -5777,6 +5783,36 @@ the way, and one bug in the app caused flaky failures; all three are in
         volume. Not fixed: if it happens again, retrying `hdiutil
         create` or the build step is the usual workaround; the release workflow
         (`.github/workflows/release.yml`) makes a `.dmg` the same way.
+- [x] `reader-keyboard.spec.ts`: "another conversation opened mid-scroll
+      lets go of the arrow's aim" and "a stopped arrow scroll keeps its aim
+      until the reader has stood still".
+      - 2026-11-29, CI on #272 (branch `website-0.4.0`, docs, pictures
+        and video code only),
+        https://github.com/nwoolls/mailboat/actions/runs/46301861631,
+        WebKit: right after ↑ the reader had no aim (`aiming` was `""`,
+        not `"none"`; 0 frames where at least 20 were expected); 337
+        others passed. Not run again. The trace's last frame shows the
+        emails' text still loading: the cards had placeholders, the whole
+        conversation fit in the view, and the reader was at the top. While
+        the text loads, the reader keeps landing on the first unread email
+        for up to 1.5 s. A key stops the landing, and the test pressed → as
+        soon as the first card showed. So the reader stayed at the top,
+        ↑ outlined an email already in view, nothing scrolled, and no aim
+        was set.
+      - Fixed 2026-11-29 (branch `arrow-aim-flaky`), in the test: the
+        file's `preview` waits until every email's text has loaded, each
+        email's frame is showing, and the reader has stood still. The
+        harness can now answer each email's text late (`&openDelay=ms`),
+        and `preview` always has it answer 300 ms late, so a test that
+        presses a key before the reader has landed fails every time. With that delay and no wait,
+        six tests in the file fail (the two above, "a stall while ↑ is
+        held", "an arrow after the outline scrolled away", "a click inside
+        an email's text" and "the keyboard back from the list"). With the
+        wait, the file passed 500 of 500 on 8 workers with the machine
+        busy, and 75 of 75 slowed on 8 workers. In one earlier run of 250,
+        `scrollSettled` ran into the test's time limit twice, which didn't
+        happen in the runs after it; it now gives up after 600 frames and
+        reports the reader's last positions, so a failure there says why.
 
 ## Bug backlog
 
