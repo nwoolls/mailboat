@@ -75,6 +75,10 @@
  *                                 the category counts or the settings
  *                                 answer late; the plain Inbox answers
  *                                 with all its mail, unsplit
+ *   &openDelay=ms                 (any mode) each email's text answers
+ *                                 late, as on a busy machine: the reader
+ *                                 shows its cards with the text still
+ *                                 loading
  *   &bcc=unknown                  (shell) Send again couldn't read Bcc
  *                                 (Send again needs `&conversation=all`,
  *                                 whose emails include yours)
@@ -825,6 +829,10 @@ mockIPC(
       g.__releaseSource ??= (i = 0) => g.__sources!.splice(i, 1)[0]?.();
       return new Promise((done) => g.__sources!.push(() => done(answer(cmd, args))));
     }
+    // `&openDelay=ms`: each email's text answers late.
+    const openDelay = Number(new URLSearchParams(location.search).get("openDelay") ?? 0);
+    if (cmd === "message_open" && openDelay > 0)
+      return new Promise((done) => setTimeout(() => done(answer(cmd, args)), openDelay));
     if (cmd === "threads_list" && w.__listDelay) {
       const delay = w.__listDelay;
       w.__listDelay = 0;

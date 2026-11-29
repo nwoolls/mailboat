@@ -754,8 +754,8 @@
     },
     {
       "name": "Out next week",
-      "subject": "<p>Out <span class=\"template-field\" data-field=\"first\" data-format=\"short\">First day</span> to <span class=\"template-field\" data-field=\"last\" data-format=\"short\">Last day</span></p>",
-      "body": "<p>Hi,</p><p>I'm out from <span class=\"template-field\" data-field=\"first\" data-format=\"long\">First day</span> to <span class=\"template-field\" data-field=\"last\" data-format=\"long\">Last day</span>. For anything urgent, Omar can help.</p>",
+      "subject": "<p>Out <span class=\"template-field\" data-field=\"first\" data-format=\"monthDay\">First day</span> to <span class=\"template-field\" data-field=\"last\" data-format=\"monthDay\">Last day</span></p>",
+      "body": "<p>Hi,</p><p>I'm out from <span class=\"template-field\" data-field=\"first\" data-format=\"dayDate\">First day</span> to <span class=\"template-field\" data-field=\"last\" data-format=\"dayDate\">Last day</span>. For anything urgent, Omar can help.</p>",
       "fields": [
         {
           "id": "first",
