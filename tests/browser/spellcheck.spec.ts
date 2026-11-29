@@ -15,6 +15,17 @@ test("only the subject and the message are spell checked", async ({ page }) => {
   await expect(card.getByRole("textbox", { name: "Message" })).toBeVisible();
   expect(await spellcheck("Message")).toBe(true);
   expect(await spellcheck("Subject")).toBe(true);
-  // Off for the page, which every other field inherits.
+  // Off for the page, which every other field inherits: the harness's
+  // page, and the app's own, which this harness doesn't load.
   expect(await page.evaluate(() => document.documentElement.spellcheck)).toBe(false);
+  const app = await (await page.request.get("/index.html")).text();
+  expect(
+    await page.evaluate(
+      (html) =>
+        new DOMParser()
+          .parseFromString(html, "text/html")
+          .documentElement.getAttribute("spellcheck"),
+      app,
+    ),
+  ).toBe("false");
 });

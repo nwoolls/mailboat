@@ -5,8 +5,8 @@
 //! and it's off until the user turns it on, so the fields showed nothing.
 //! It's registered as on, not written: a registered default yields to a
 //! choice made in the right-click menu, which macOS keeps in the app's own
-//! defaults. Grammar checking and automatic correction stay as macOS
-//! leaves them (off).
+//! defaults. Grammar checking and automatic correction are left alone:
+//! off unless the user has turned them on.
 
 /// Turn spell checking on before the first web view reads it (WebKit reads
 /// the default once per process).
