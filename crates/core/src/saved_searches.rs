@@ -143,17 +143,45 @@ pub fn create(conn: &Connection, input: &SavedSearchInput) -> Result<SavedSearch
     get(conn, SavedSearchId(conn.last_insert_rowid()))
 }
 
-/// Changes a folder's name, search or accounts.
-pub fn update(
+/// Changes only a saved search's name (its search and accounts as they
+/// are now, whatever an open dialog last read).
+pub fn rename(conn: &Connection, id: SavedSearchId, name: &str) -> Result<SavedSearch> {
+    let now = get(conn, id)?;
+    let input = checked(
+        conn,
+        &SavedSearchInput {
+            name: name.to_string(),
+            query: now.query,
+            account: now.account,
+        },
+    )?;
+    conn.execute(
+        "UPDATE saved_searches SET name = ?1 WHERE id = ?2",
+        params![input.name, id],
+    )?;
+    get(conn, id)
+}
+
+/// Changes only a saved search's search and accounts (its name as it is
+/// now).
+pub fn set_search(
     conn: &Connection,
     id: SavedSearchId,
-    input: &SavedSearchInput,
+    query: &str,
+    account: Option<AccountId>,
 ) -> Result<SavedSearch> {
-    get(conn, id)?;
-    let input = checked(conn, input)?;
+    let now = get(conn, id)?;
+    let input = checked(
+        conn,
+        &SavedSearchInput {
+            name: now.name,
+            query: query.to_string(),
+            account,
+        },
+    )?;
     conn.execute(
-        "UPDATE saved_searches SET name = ?1, query = ?2, account_id = ?3 WHERE id = ?4",
-        params![input.name, input.query, input.account, id],
+        "UPDATE saved_searches SET query = ?1, account_id = ?2 WHERE id = ?3",
+        params![input.query, input.account, id],
     )?;
     get(conn, id)
 }

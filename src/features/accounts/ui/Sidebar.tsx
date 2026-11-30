@@ -8,13 +8,11 @@ import type {
   MailView,
   SavedSearch,
 } from "../../../platform/tauri/bindings";
-import { commands } from "../../../platform/tauri/bindings";
-import { unwrap } from "../../../platform/tauri/ipc";
 import {
   useAppSettings,
   useCategoryCounts,
   useLabels,
-  useSavedSearchChange,
+  useCreateSavedSearch,
   useSavedSearchCounts,
   useSavedSearches,
   useUnreadCounts,
@@ -87,7 +85,7 @@ export function Sidebar({
 
   const folders = useSavedSearches().data ?? [];
   const folderCounts = useSavedSearchCounts().data ?? [];
-  const changeSaved = useSavedSearchChange();
+  const createSaved = useCreateSavedSearch();
   const [folderMenu, setFolderMenu] = useState<SavedSearchMenuTarget | null>(null);
   // The + of Saved searches: a new one, its search typed in the dialog.
   const [newFolder, setNewFolder] = useState(false);
@@ -200,7 +198,7 @@ export function Sidebar({
           onSave={(input) => {
             setNewBusy(true);
             setNewError(null);
-            changeSaved(unwrap(commands.savedSearchCreate(input)))
+            createSaved(input)
               .then((folder) => {
                 setNewFolder(false);
                 onSelect(savedSelection(folder));

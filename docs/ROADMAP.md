@@ -8909,6 +8909,23 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         to the Inbox once the list, read again, shows it's gone; Settings
         → Privacy says Gmail gets a saved search's words when the app asks
         it for older mail.
+      - Reviews, round 3 (2026-11-30, two reviewers), fixed: Save in the
+        edit bar switched to the new accounts before the save finished, so
+        a refused save left the window on accounts that weren't stored; it
+        now stays on the stored saved search and switches to the new
+        accounts only after the save succeeds. A one-account saved search lists only its
+        account's mail, whatever accounts the window asks for, and paging
+        Gmail reads its text and accounts once, from its row, so one
+        request never mixes an old and a new version of the saved search.
+        When Gmail says it has no older mail for a saved search, the app
+        remembers that only for the current text, so changing the text
+        asks Gmail again. Rename changes only the name and Save only the search
+        and accounts. A new saved search goes into the list at once, so if
+        reloading the list fails, the app doesn't treat it as deleted. A grouped search such as
+        `(in:trash has:attachment)` includes Trash. Gmail isn't asked
+        while the edit box is empty. Removing the account being edited
+        ends the edit. Settings → Privacy now says, under what leaves the
+        computer, that Gmail gets saved searches' words.
       - Demo mode starts with four (`demo/mail.json` → `savedSearches`).
       - Its website card, privacy policy line and FEATURES.md section
         are in the release docs item below.

@@ -342,14 +342,23 @@ fn list(
             text,
             with_spam_trash,
         } => search_clauses(text, *with_spam_trash, &mut clauses, &mut values),
-        MailView::SavedSearch { .. } | MailView::SavedSearchDraft { .. } => {
-            let Some(text) = local_search::view_text(conn, &query.view)? else {
+        MailView::SavedSearch { id } => {
+            let Some((text, account)) = local_search::saved_row(conn, *id)? else {
                 return Ok(ThreadPage {
                     threads: vec![],
                     next_cursor: None,
                 });
             };
+            // Its own account, as stored, whatever accounts were asked for:
+            // a one-account saved search never lists another's mail.
+            if let Some(account) = account {
+                clauses.push("t.account_id = ?".into());
+                values.push(Value::Integer(account.0));
+            }
             saved_clauses(conn, &text, &mut clauses, &mut values)?;
+        }
+        MailView::SavedSearchDraft { query: text } => {
+            saved_clauses(conn, text, &mut clauses, &mut values)?;
         }
     }
 

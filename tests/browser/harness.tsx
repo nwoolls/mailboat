@@ -410,8 +410,26 @@ const answer = (cmd: string, args: unknown): unknown => {
       return savedSearches.filter((f) => f.local).map((f) => ({ id: f.id, count: 2 }));
     case "search_is_local":
       return !(args as { query: string }).query.includes("has:");
-    case "saved_search_create":
-    case "saved_search_update": {
+    case "saved_search_rename":
+    case "saved_search_set_search": {
+      // Rust's own check: a search longer than 1000 characters is refused.
+      const a = args as { id: number; name?: string; query?: string; account?: number | null };
+      if ((a.query?.length ?? 0) > 1000)
+        throw { kind: "invalid", message: "That search is too long." };
+      const old = savedSearches.find((f) => f.id === a.id)!;
+      const saved =
+        cmd === "saved_search_rename"
+          ? { ...old, name: a.name!.trim() }
+          : {
+              ...old,
+              query: a.query!.trim(),
+              account: a.account ?? null,
+              local: !a.query!.includes("has:"),
+            };
+      savedSearches = savedSearches.map((f) => (f.id === a.id ? saved : f));
+      return saved;
+    }
+    case "saved_search_create": {
       const { id, input } = args as {
         id?: number;
         input: { name: string; query: string; account: number | null };

@@ -185,6 +185,7 @@ import {
   useMailEvents,
   useOAuthSetup,
   usePrefetchAiReplyIdeas,
+  useCreateSavedSearch,
   useSavedSearchChange,
   useSavedSearches,
   useSyncStates,
@@ -404,6 +405,7 @@ export function Shell() {
 
   const savedSearches = savedSearchList ?? [];
   const changeSaved = useSavedSearchChange();
+  const createSaved = useCreateSavedSearch();
   // Saving a search as a saved search (or Save as new while editing one).
   const [savedDialog, setSavedDialog] = useState<SavedSearchDialogMode | null>(null);
   const [savedBusy, setSavedBusy] = useState(false);
@@ -483,7 +485,7 @@ export function Shell() {
   );
   // Past the last cached page, ask Gmail for older mail. Not while the
   // list is refreshing or standing in for the previous view.
-  const older = useOlderMail(selection);
+  const older = useOlderMail(selection, savedSearchFor(selection, savedSearches)?.query);
   // A view's saved list can be from before mail moved into it: opening it
   // showed that list, empty, for a moment, so the empty state (the sky, say)
   // flashed before the mail (owner, 2026-11-19). While the view is being
@@ -694,22 +696,26 @@ export function Shell() {
       queryEditable: false,
     });
   };
-  // Save goes back to the saved search (by its ID, so the same view) and
-  // saves: its list is read again when the save is in. If saving fails, a
-  // toast says why and it shows its old search.
+  // Save ends the edit and stays on the saved search as it's stored (its
+  // old text and accounts until the save is in). Once saved, its list is
+  // read again, and if its accounts changed, the window follows them, but
+  // only while that saved search is still the one shown. If saving fails,
+  // a toast says why and nothing has changed.
   const saveEdit = () => {
     const query = search.trim();
     if (!editingSearch || !query) return;
-    goTo(savedSelection({ id: editingSearch.id, account: editAccount }));
-    changeSaved(
-      unwrap(
-        commands.savedSearchUpdate(editingSearch.id, {
-          name: editingSearch.name,
-          query,
-          account: editAccount,
-        }),
-      ),
-    ).catch(savedFailed);
+    const { id } = editingSearch;
+    setEditingSearch(null);
+    setSearch("");
+    changeSaved(unwrap(commands.savedSearchSetSearch(id, query, editAccount)))
+      .then((saved) =>
+        setChosen((current) =>
+          current?.view.kind === "savedSearch" && current.view.id === id
+            ? savedSelection(saved)
+            : current,
+        ),
+      )
+      .catch(savedFailed);
   };
   const cancelEdit = () => {
     setEditingSearch(null);
@@ -723,7 +729,10 @@ export function Shell() {
   const settledSearch = useSettled(search.trim(), SEARCH_SETTLE_MS);
   const typed = selection.view.kind === "search" || editingSearch !== null;
   const searchReady = !typed || settledSearch === search.trim();
-  const fromGmail = !hasNextPage && settled && older.available && searchReady;
+  // Not while a saved search's text is being edited with the box emptied:
+  // there's no text to ask Gmail for yet.
+  const emptyDraft = editingSearch !== null && !search.trim();
+  const fromGmail = !hasNextPage && settled && older.available && searchReady && !emptyDraft;
   const { load: loadOlder } = older;
   const loadMore = useCallback(
     () => void (hasNextPage ? fetchNextPage() : loadOlder()),
@@ -1584,6 +1593,9 @@ export function Shell() {
       setChosen(null);
       setSearch("");
     }
+    // An edit of a saved search for that account, or with it picked: the
+    // edit ends (the saved search for it is deleted with it).
+    if (editingSearch && (editingSearch.account === id || editAccount === id)) cancelEdit();
     if (threads.find((t) => t.id === selectedId)?.accountId === id) setSelectedId(null);
   };
   // The reader only appears with a conversation to show.
@@ -2218,7 +2230,7 @@ export function Shell() {
           onSave={(input) => {
             setSavedBusy(true);
             setSavedError(null);
-            changeSaved(unwrap(commands.savedSearchCreate(input)))
+            createSaved(input)
               .then((folder) => {
                 setSavedDialog(null);
                 goTo(savedSelection(folder));

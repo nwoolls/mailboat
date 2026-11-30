@@ -192,6 +192,28 @@ pub fn view_text(conn: &Connection, view: &crate::model::MailView) -> Result<Opt
     })
 }
 
+/// A saved search's text and its one account (`None` for every account),
+/// read together from its row; `None` if it no longer exists. Paging Gmail
+/// reads them once, so one request never mixes two versions of it.
+pub fn saved_row(
+    conn: &Connection,
+    id: crate::model::SavedSearchId,
+) -> Result<Option<(String, Option<crate::model::AccountId>)>> {
+    use rusqlite::OptionalExtension;
+    Ok(conn
+        .query_row(
+            "SELECT query, account_id FROM saved_searches WHERE id = ?1",
+            [id],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<i64>>(1)?.map(crate::model::AccountId),
+                ))
+            },
+        )
+        .optional()?)
+}
+
 /// Whether a saved search's text takes in Spam and Trash: as
 /// `takes_spam_trash` when the cache answers it; otherwise when it names
 /// them (`in:trash`, `in:spam`, `in:anywhere`, `label:trash`,
@@ -202,10 +224,15 @@ pub fn spam_trash_for(text: &str) -> bool {
         return takes_spam_trash(&terms);
     }
     let words = tokens(text).unwrap_or_else(|| text.split_whitespace().map(String::from).collect());
+    // A group's brackets around a word don't hide it (`(in:trash …)`); a
+    // `-` before the group or the word does.
     words.iter().any(|w| {
         let w = w.to_lowercase().replace('"', "");
+        let w = w
+            .trim_start_matches(['(', '{'])
+            .trim_end_matches([')', '}']);
         matches!(
-            w.as_str(),
+            w,
             "in:trash" | "in:spam" | "in:anywhere" | "label:trash" | "label:spam"
         )
     })
@@ -375,6 +402,9 @@ mod tests {
         assert!(!spam_trash_for("-in:trash has:attachment"));
         assert!(!spam_trash_for("has:attachment"));
         assert!(spam_trash_for("in:trash from:maya"));
+        assert!(spam_trash_for("(in:trash has:attachment)"));
+        assert!(spam_trash_for("{in:spam larger:5M}"));
+        assert!(!spam_trash_for("-(in:trash has:attachment)"));
         assert!(!spam_trash_for("in:inbox from:maya"));
     }
 

@@ -134,7 +134,7 @@ export function SavedSearchDialog({
             {!local && <CloudIcon size={13} className="mt-px shrink-0" />}
             {local
               ? "Opens at once, works offline and shows an unread count."
-              : "Searches Gmail, so it needs a connection and shows no count."}
+              : "Searches Gmail for mail not on this computer yet, and shows no count."}
           </p>
         )}
         {error && <p className="selectable mt-2 text-xs text-danger">{error}</p>}

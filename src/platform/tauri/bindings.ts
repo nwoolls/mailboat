@@ -262,9 +262,10 @@ export const commands = {
 	searchIsLocal: (query: string) => __TAURI_INVOKE<boolean>("search_is_local", { query }),
 	/**  Saves a search as a saved search. */
 	savedSearchCreate: (input: SavedSearchInput) => typedError<SavedSearch, AppError>(__TAURI_INVOKE("saved_search_create", { input })),
-	/**  Changes a saved search's name, search or accounts. */
-	savedSearchUpdate: (id: SavedSearchId, input: SavedSearchInput) => typedError<SavedSearch, AppError>(__TAURI_INVOKE("saved_search_update", { id, input })),
-	/**  Changes the number a saved search shows. */
+	/**  Renames a saved search (only its name). */
+	savedSearchRename: (id: SavedSearchId, name: string) => typedError<SavedSearch, AppError>(__TAURI_INVOKE("saved_search_rename", { id, name })),
+	/**  Changes a saved search's search and accounts (not its name). */
+	savedSearchSetSearch: (id: SavedSearchId, query: string, account: number | null) => typedError<SavedSearch, AppError>(__TAURI_INVOKE("saved_search_set_search", { id, query, account })),
 	savedSearchSetCount: (id: SavedSearchId, count: CountShown) => typedError<SavedSearch, AppError>(__TAURI_INVOKE("saved_search_set_count", { id, count })),
 	/**  Moves a saved search one place up or down the sidebar. */
 	savedSearchMove: (id: SavedSearchId, up: boolean) => typedError<SavedSearch[], AppError>(__TAURI_INVOKE("saved_search_move", { id, up })),

@@ -161,15 +161,7 @@ export function SavedSearchMenu({
           onSave={(input) => {
             setBusy(true);
             setError(null);
-            change(
-              unwrap(
-                commands.savedSearchUpdate(renaming.id, {
-                  name: input.name,
-                  query: renaming.query,
-                  account: renaming.account,
-                }),
-              ),
-            )
+            change(unwrap(commands.savedSearchRename(renaming.id, input.name)))
               .then(() => setRenaming(null))
               .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
               .finally(() => setBusy(false));

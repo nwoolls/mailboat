@@ -306,12 +306,7 @@ fn folders_are_saved_ordered_and_deleted_with_undo() {
     saved_searches::move_by_one(&conn, gmail.id, true).unwrap();
     assert_eq!(names(&conn), ["Big", "Waiting", "Waiting (a)"]);
 
-    let renamed = saved_searches::update(
-        &conn,
-        waiting.id,
-        &input("Pending", "in:inbox label:Waiting", None),
-    )
-    .unwrap();
+    let renamed = saved_searches::rename(&conn, waiting.id, "Pending").unwrap();
     assert_eq!(renamed.name, "Pending");
     let counted = saved_searches::set_count(&conn, waiting.id, CountShown::All).unwrap();
     assert_eq!(counted.count, CountShown::All);
@@ -450,7 +445,7 @@ fn a_saved_search_is_opened_by_its_id_and_lists_its_current_text() {
         .collect()
     };
     assert_eq!(by_id(&db, saved.id), ["Subject t1"]);
-    saved_searches::update(&db.conn(), saved.id, &input("Maya", "from:priya@", None)).unwrap();
+    saved_searches::set_search(&db.conn(), saved.id, "from:priya@", None).unwrap();
     assert_eq!(
         by_id(&db, saved.id),
         ["Subject t2"],
@@ -471,4 +466,59 @@ fn a_search_keeps_its_spaces_inside_quotes() {
     .unwrap();
     assert_eq!(saved.name, "On hold");
     assert_eq!(saved.query, r#"label:"On  hold""#);
+}
+
+#[test]
+fn rename_and_a_new_search_each_change_only_their_part() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let conn = db.conn();
+    let saved = saved_searches::create(&conn, &input("Waiting", "in:inbox", None)).unwrap();
+    // Another copy of the app changes the search meanwhile; the rename
+    // keeps it.
+    saved_searches::set_search(&conn, saved.id, "from:maya", Some(a)).unwrap();
+    let renamed = saved_searches::rename(&conn, saved.id, "Maya").unwrap();
+    assert_eq!(
+        (
+            renamed.name.as_str(),
+            renamed.query.as_str(),
+            renamed.account
+        ),
+        ("Maya", "from:maya", Some(a))
+    );
+    let changed = saved_searches::set_search(&conn, saved.id, "is:starred", None).unwrap();
+    assert_eq!(
+        (
+            changed.name.as_str(),
+            changed.query.as_str(),
+            changed.account
+        ),
+        ("Maya", "is:starred", None)
+    );
+    assert!(saved_searches::set_search(&conn, saved.id, &"x".repeat(1001), None).is_err());
+    assert!(saved_searches::rename(&conn, saved.id, "  ").is_err());
+}
+
+#[test]
+fn a_saved_search_for_one_account_lists_only_its_mail_whatever_is_asked() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let b = add_account(&db, "b");
+    labels(&db, a, "Waiting");
+    labels(&db, b, "Waiting");
+    put(&db, a, "t1", "maya@x.example", 2_000, &["INBOX"]);
+    put(&db, b, "t2", "maya@x.example", 1_000, &["INBOX"]);
+    let saved = saved_searches::create(&db.conn(), &input("Inbox", "in:inbox", Some(b))).unwrap();
+    let shown = query::list_threads(
+        &db.conn(),
+        &ListQuery {
+            accounts: AccountFilter::All,
+            view: MailView::SavedSearch { id: saved.id },
+            cursor: None,
+            limit: 50,
+        },
+    )
+    .unwrap();
+    assert_eq!(shown.threads.len(), 1);
+    assert_eq!(shown.threads[0].account_id, b);
 }

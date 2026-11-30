@@ -409,6 +409,30 @@ pub async fn threads_load_older(
     accounts: AccountFilter,
     view: MailView,
 ) -> CmdResult<OlderLoaded> {
+    // A saved search pages as its text, read once from its row with its
+    // accounts: the cursor is then the text's (a changed text starts a walk
+    // of its own), and one request never mixes two versions of it.
+    let (accounts, view) = match view {
+        MailView::SavedSearch { id } => {
+            let row = {
+                let conn = state.db.conn();
+                mail_core::db::local_search::saved_row(&conn, id)?
+            };
+            let Some((query, account)) = row else {
+                return Ok(OlderLoaded {
+                    added: 0,
+                    exhausted: true,
+                    failed: 0,
+                });
+            };
+            let accounts = match account {
+                Some(a) => AccountFilter::Only(vec![a]),
+                None => accounts,
+            };
+            (accounts, MailView::SavedSearchDraft { query })
+        }
+        view => (accounts, view),
+    };
     let ids: Vec<AccountId> = match accounts {
         AccountFilter::All => accounts::list(&state.db.conn())?
             .into_iter()
@@ -1285,18 +1309,34 @@ pub fn saved_search_create(
     Ok(saved_searches::create(&state.db.conn(), &input)?)
 }
 
-/// Changes a saved search's name, search or accounts.
+/// Renames a saved search (only its name).
 #[tauri::command]
 #[specta::specta]
-pub fn saved_search_update(
+pub fn saved_search_rename(
     state: State<'_, AppState>,
     id: SavedSearchId,
-    input: SavedSearchInput,
+    name: String,
 ) -> CmdResult<SavedSearch> {
-    Ok(saved_searches::update(&state.db.conn(), id, &input)?)
+    Ok(saved_searches::rename(&state.db.conn(), id, &name)?)
 }
 
-/// Changes the number a saved search shows.
+/// Changes a saved search's search and accounts (not its name).
+#[tauri::command]
+#[specta::specta]
+pub fn saved_search_set_search(
+    state: State<'_, AppState>,
+    id: SavedSearchId,
+    query: String,
+    account: Option<AccountId>,
+) -> CmdResult<SavedSearch> {
+    Ok(saved_searches::set_search(
+        &state.db.conn(),
+        id,
+        &query,
+        account,
+    )?)
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn saved_search_set_count(

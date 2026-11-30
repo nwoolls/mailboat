@@ -19,6 +19,8 @@ import type {
   RuleActions,
   AccountVacation,
   RuleCriteria,
+  SavedSearch,
+  SavedSearchInput,
   TemplateId,
   TemplateInput,
   ThreadId,
@@ -751,6 +753,25 @@ export function useSavedSearchChange() {
     await refresh();
     return result;
   };
+}
+
+/**
+ * Saves a new saved search and puts it in the list held here at once, then
+ * reads the list again: if that read fails, the new one is still there, so
+ * the window doesn't take it for deleted when it opens it.
+ */
+export function useCreateSavedSearch() {
+  const qc = useQueryClient();
+  const change = useSavedSearchChange();
+  return (input: SavedSearchInput) =>
+    change(
+      unwrap(commands.savedSearchCreate(input)).then((created) => {
+        qc.setQueryData<SavedSearch[]>(keys.savedSearches, (list) =>
+          list && !list.some((s) => s.id === created.id) ? [...list, created] : list,
+        );
+        return created;
+      }),
+    );
 }
 
 /** Saves a template: a new one without `id`. The list is read again after. */

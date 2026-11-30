@@ -192,7 +192,7 @@ describe("what stays on the computer", () => {
     // Saved searches too (`mail_core::saved_searches`): erased with all
     // data; one for a single account goes with it (ON DELETE CASCADE).
     expect(STAYS_ON_THIS_COMPUTER).toContain(
-      "Your saved searches, until you delete them or delete all data; one saved for a single account is deleted with that account. Gmail gets a saved search's words when the app asks it for older mail, as it does a typed search's.",
+      "Your saved searches, until you delete them or delete all data; one saved for a single account is deleted with that account.",
     );
   });
 

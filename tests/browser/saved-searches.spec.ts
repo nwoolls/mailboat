@@ -42,7 +42,7 @@ test("a search only Gmail can answer says so before saving", async ({ page }) =>
   await searchBox(page).fill("has:attachment");
   await page.getByRole("button", { name: "Save search" }).click();
   const dialog = page.getByRole("dialog", { name: "New saved search" });
-  await expect(dialog.getByText(/Searches Gmail, so it needs a connection/)).toBeVisible();
+  await expect(dialog.getByText(/Searches Gmail for mail not on this computer yet/)).toBeVisible();
 });
 
 test("Edit search changes it in place, with its results as you type", async ({ page }) => {
@@ -61,9 +61,16 @@ test("Edit search changes it in place, with its results as you type", async ({ p
   await expect.poll(() => rows.count()).toBeLessThan(before);
   await expect(rows.first()).toContainText("Maya");
   await expect(page.getByRole("button", { name: "Travel" }).first()).toBeVisible();
+  const asked = (await order(page)).filter((o) => o === "threads_list savedSearch:1 all").length;
   await page.getByRole("button", { name: "Save", exact: true }).click();
   // Back to the saved search (the same one, by its ID), with its new search
-  // and its name kept.
+  // and its name kept; its list is read again once the save is in.
+  await expect
+    .poll(
+      async () => (await order(page)).filter((o) => o === "threads_list savedSearch:1 all").length,
+    )
+    .toBeGreaterThan(asked);
+  await expect(rows.first()).toContainText("Maya");
   await expect(page.locator("[data-card-title]")).toHaveText("Travel");
   await expect(page.getByText("from:maya", { exact: true })).toBeVisible();
   await expect.poll(() => order(page)).toContain("threads_list savedSearch:1 all");
@@ -193,4 +200,23 @@ test("Save as new keeps the saved search as it was and adds another", async ({ p
   await expect(page.locator("[data-card-title]")).toHaveText("Maya's trips");
   await page.getByRole("button", { name: "Travel" }).first().click();
   await expect(page.getByText("in:inbox label:Travel", { exact: true })).toBeVisible();
+});
+
+test("a save that fails leaves the saved search's text and accounts as they were", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=1&accounts=2");
+  const row = page.getByRole("button", { name: "Attachments" }).first();
+  await row.click();
+  const heading = page.locator("[data-card-title]");
+  await expect(heading).toHaveText("Attachments · alex@northwind.example");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("combobox", { name: "Accounts" }).selectOption({ label: "All accounts" });
+  // Longer than Rust takes: the save is refused.
+  await searchBox(page).fill(`has:attachment ${"x".repeat(1000)}`);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/That search is too long/)).toBeVisible();
+  await expect(heading).toHaveText("Attachments · alex@northwind.example");
+  await expect(page.getByText("has:attachment", { exact: true })).toBeVisible();
+  await expect(row).toHaveAttribute("aria-current", "page");
 });

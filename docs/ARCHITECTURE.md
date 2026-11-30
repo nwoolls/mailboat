@@ -187,8 +187,12 @@ still shows. Results merge by date like every list.
 A saved search (`mail_core::saved_searches`, table `saved_searches`) is a
 search kept in the sidebar, for every account or one. Opening it lists
 `MailView::SavedSearch` by its ID, and the query layer reads its text from
-its row (`db::local_search::view_text`), so saving a changed text leaves
-the same view open, and a deleted one's view lists nothing. While its text is
+its row (`db::local_search::saved_row`), so saving a changed text leaves
+the same view open, and a deleted one's view lists nothing. A one-account
+saved search lists only its account's mail, whatever accounts are asked
+for. Paging Gmail (`threads_load_older`) reads its text and accounts once
+and pages as that text, so the paging cursor is tied to that text, and
+changing the text starts paging again from the beginning. While its text is
 edited, the list is `MailView::SavedSearchDraft` with the text typed. When
 every part of the text is an
 operator the cache can answer (`db::local_search::parse`: `in:` a system
