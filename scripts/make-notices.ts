@@ -23,7 +23,9 @@ import { cargoMetadata, cargoTree } from "./cargo";
 import {
   type NoticePackage,
   isLicenseFile,
+  NESTED_NOTICES,
   NOTICES_FILE,
+  noticesTarget,
   noticesText,
   STANDARD_TEXTS,
 } from "./notices";
@@ -76,21 +78,37 @@ function license(key: string): string | undefined {
   return undefined;
 }
 
-/** The JavaScript packages bundled into the app (the same for every target). */
+/** Bundled optional JavaScript packages not installed here, so not in this build. */
+const skipped: string[] = [];
+
+/**
+ * The JavaScript packages bundled into the app (the same for every target).
+ * A name and version can be installed in several places (nested under
+ * different packages); any installed copy will do. An optional one that
+ * isn't installed on this computer isn't in this build either, so it is
+ * left out and listed; a required one that isn't installed stops the run.
+ */
 function javascriptPackages(): NoticePackage[] {
   const lock = Bun.JSONC.parse(readFileSync("bun.lock", "utf8")) as BunLock;
-  const keys = new Map<string, string>();
+  const keys = new Map<string, string[]>();
   for (const [key, entry] of Object.entries(lock.packages)) {
-    if (!keys.has(entry[0])) keys.set(entry[0], key);
+    keys.set(entry[0], [...(keys.get(entry[0]) ?? []), key]);
   }
-  return npmComponents(lock, license)
-    .filter((c) => c.scope !== "excluded")
-    .map((c) => {
-      const key = keys.get(`${c.name}@${c.version}`);
-      if (key === undefined) fail(`${c.name} ${c.version} isn't in bun.lock`);
-      const m = manifest(key);
-      if (m === undefined) fail(`${c.name} ${c.version} isn't installed: run bun install first`);
-      return {
+  return npmComponents(lock, (key) => license(key)).flatMap((c): NoticePackage[] => {
+    if (c.scope === "excluded") return [];
+    const all = keys.get(`${c.name}@${c.version}`);
+    if (all === undefined) fail(`${c.name} ${c.version} isn't in bun.lock`);
+    const key = all.find((k) => manifest(k) !== undefined);
+    if (key === undefined) {
+      if (c.scope === "optional") {
+        skipped.push(`${c.name} ${c.version}`);
+        return [];
+      }
+      fail(`${c.name} ${c.version} isn't installed: run bun install first`);
+    }
+    const m = manifest(key);
+    return [
+      {
         kind: "JavaScript package",
         name: c.name,
         version: c.version,
@@ -98,8 +116,9 @@ function javascriptPackages(): NoticePackage[] {
         repository: text(m.repository),
         authors: [person(m.author)].filter((a): a is string => a !== undefined),
         files: licenseFiles(installPath(key)),
-      };
-    });
+      },
+    ];
+  });
 }
 
 /** The Rust crates linked into the app for `target`, as the bill of materials picks them. */
@@ -119,6 +138,16 @@ function rustPackages(target: string): NoticePackage[] {
     if (p.license_file && !files.some((f) => f.name === p.license_file)) {
       const path = join(folder, p.license_file);
       if (existsSync(path)) files.push({ name: p.license_file, text: readFileSync(path, "utf8") });
+    }
+    // The notices of C source compiled into the app, below the top.
+    for (const nested of NESTED_NOTICES[c.name] ?? []) {
+      const path = join(folder, nested);
+      if (!existsSync(path)) {
+        fail(
+          `${c.name} ${c.version} no longer has ${nested}: find its notice, then update NESTED_NOTICES in scripts/notices.ts`,
+        );
+      }
+      files.push({ name: nested, text: readFileSync(path, "utf8") });
     }
     return {
       kind: "Rust crate",
@@ -140,7 +169,11 @@ const standard = Object.fromEntries(
 );
 
 function make(target: string): string {
-  const { text: notices, missing } = noticesText({
+  const {
+    text: notices,
+    missing,
+    unattributed,
+  } = noticesText({
     app: brand.name,
     version: pkg.version,
     target,
@@ -152,16 +185,44 @@ function make(target: string): string {
       `no license text for ${target}:\n  ${missing.join("\n  ")}\nAdd the license's standard text to scripts/licenses/ (and STANDARD_TEXTS), or find the package's own.`,
     );
   }
+  if (unattributed.length > 0) {
+    console.log(
+      `make-notices: ${target}: ${unattributed.length} package(s) ship no license file and name no authors, so the notices point to their source for the copyright holders:\n  ${unattributed.join("\n  ")}`,
+    );
+  }
   return notices;
 }
 
+/** Stops the run unless the notices file at `path` was made for `target`. */
+function verify(path: string, target: string) {
+  if (!existsSync(path)) fail(`${path} is missing`);
+  const made = noticesTarget(readFileSync(path, "utf8"));
+  if (made !== target) {
+    fail(`${path} was made for ${made ?? "no target it names"}, not ${target}: make it again`);
+  }
+  console.log(`make-notices: ${path} is for ${target}`);
+}
+
 try {
-  if (process.argv.includes("--check")) {
+  const verifying = option("verify");
+  if (verifying !== undefined) {
+    // Before bundling (tauri.notices.conf.json's beforeBundleCommand), and on
+    // a finished build in CI: the file is the one made for this target, not
+    // another build's that wrote the same path meanwhile.
+    const target = option("target") ?? process.env.TAURI_ENV_TARGET_TRIPLE;
+    if (!target) fail("missing --target (or TAURI_ENV_TARGET_TRIPLE, which Tauri sets)");
+    verify(verifying, target);
+  } else if (process.argv.includes("--check")) {
     const downloads = sbomDownloadsBuiltOn(process.platform, process.arch);
     if (downloads.length === 0) fail(`no download is built on ${process.platform}`);
     for (const d of downloads) {
       const notices = make(d.target);
       console.log(`make-notices: ${d.target}: ${notices.length} characters, every package covered`);
+    }
+    if (skipped.length > 0) {
+      console.log(
+        `make-notices: optional packages not installed here, so not in a build made here:\n  ${[...new Set(skipped)].join("\n  ")}`,
+      );
     }
   } else {
     const target = option("target") ?? process.env.TAURI_ENV_TARGET_TRIPLE;

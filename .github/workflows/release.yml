@@ -106,6 +106,17 @@ jobs:
           # the environment of the build.
           unset APPLE_API_KEY_CONTENT
           bun tauri build --ci --bundles app,dmg --config src-tauri/tauri.updater-artifacts.conf.json --config src-tauri/tauri.notices.conf.json
+      # The third-party notices in the app are the ones made for this target
+      # (scripts/make-notices.ts).
+      - name: Check the bundled third-party notices
+        run: |
+          shopt -s nullglob
+          apps=(target/release/bundle/macos/*.app)
+          if [ "${#apps[@]}" -ne 1 ]; then
+            echo "Expected one app, found ${#apps[@]}" >&2
+            exit 1
+          fi
+          bun scripts/make-notices.ts --verify "${apps[0]}/Contents/Resources/THIRD-PARTY-NOTICES.txt" --target aarch64-apple-darwin
       - name: Notarize the disk image
         env:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
@@ -279,6 +290,12 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: scripts/windows.sh build
+      # The third-party notices the installer takes, made for this target
+      # (scripts/make-notices.ts).
+      - name: Check the bundled third-party notices
+        env:
+          WINDOWS_TARGET: ${{ matrix.target }}
+        run: bun scripts/make-notices.ts --verify "target/$WINDOWS_TARGET/release/THIRD-PARTY-NOTICES.txt" --target "$WINDOWS_TARGET"
       # The program's hardening (DASA 2.1.1 to 2.1.4): ASLR, DEP, Control
       # Flow Guard, high-entropy ASLR, 64-bit. Homebrew's llvm (installed
       # above) reads it.

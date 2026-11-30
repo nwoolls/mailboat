@@ -729,7 +729,11 @@ notes for people:
    beside the program on Windows). `src-tauri/tauri.notices.conf.json` runs `scripts/make-notices.ts` to make the file for the target being built, and adds it to the bundle; the release, the test builds and `scripts/windows.sh
    build` all pass it. A package with no license file gets its license's
    standard text from `scripts/licenses/`; one whose license has none there
-   stops the build. CI checks every download's notices on each pull request that changes the app (`bun scripts/make-notices.ts --check`). A
+   stops the build. Just before bundling, and again on each finished
+   build in the release and test-build workflows, `--verify` checks that
+   the file was made for the target being built. CI checks every
+   download's notices on each pull request that changes the app (`bun
+   scripts/make-notices.ts --check`). A
    local `bun tauri build` without that config makes an app without the
    notices.
 4. Read the draft on GitHub (files, notes), then **Publish release**. Only a

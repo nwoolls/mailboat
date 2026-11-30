@@ -14,6 +14,23 @@
 /** Where a build writes the notices, from the repository's root (bundled by `src-tauri/tauri.notices.conf.json`). */
 export const NOTICES_FILE = "target/notices/THIRD-PARTY-NOTICES.txt";
 
+/**
+ * License files below the top of a crate that the notices must carry: the
+ * C source a build compiles into the app comes with its own. Each path must
+ * be there; a crate update that moves one stops the build.
+ * `sqlite3mc-src` (`COMPILED_IN` in `sbom.ts`) holds SQLite3 Multiple
+ * Ciphers, whose MIT notice is in `sqlite3mc/LICENSE`; the one at its top
+ * is the Rust wrapper's.
+ */
+export const NESTED_NOTICES: Record<string, string[]> = {
+  "sqlite3mc-src": ["sqlite3mc/LICENSE"],
+};
+
+/** The target a notices file was made for, from its first line, or undefined. */
+export function noticesTarget(text: string): string | undefined {
+  return /^Third-party notices for .* \(([^()\s]+)\)$/m.exec(text.split("\n", 1)[0] ?? "")?.[1];
+}
+
 /** One package built into the app, as found on disk. */
 export type NoticePackage = {
   kind: "Rust crate" | "JavaScript package";
@@ -52,12 +69,22 @@ type Expr =
   | { op: "AND" | "OR"; parts: Expr[] }
   | { with: string; license: string };
 
-/** An SPDX expression as a tree, or undefined when it isn't one. */
+/** The words SPDX's grammar keeps for itself, which can't stand for a license. */
+const KEYWORDS = new Set(["AND", "OR", "WITH"]);
+/** A license or exception ID: `MIT`, `LicenseRef-x`, `DocumentRef-y:LicenseRef-x`. */
+const ID = /^(?:DocumentRef-[A-Za-z0-9.-]+:)?[A-Za-z0-9][A-Za-z0-9.+-]*$/;
+const isId = (t: string | undefined): t is string =>
+  t !== undefined && !KEYWORDS.has(t) && ID.test(t);
+
+/**
+ * An SPDX expression as a tree, or undefined when it doesn't follow SPDX's
+ * grammar (`https://spdx.github.io/spdx-spec/v2.3/SPDX-license-expressions/`):
+ * IDs, `WITH` an exception, `AND` binding tighter than `OR`, parentheses.
+ */
 function parse(expression: string): Expr | undefined {
   // Cargo's old form, "MIT/Apache-2.0", means either.
   const tokens = expression.replace(/\s*\/\s*/g, " OR ").match(/\(|\)|[^\s()]+/g) ?? [];
   let at = 0;
-  const id = /^[A-Za-z0-9][A-Za-z0-9.+-]*$/;
   const license = (): Expr | undefined => {
     if (tokens[at] === "(") {
       at++;
@@ -67,35 +94,27 @@ function parse(expression: string): Expr | undefined {
       return inner;
     }
     const t = tokens[at];
-    if (t === undefined || !id.test(t) || ["AND", "OR", "WITH"].includes(t)) return undefined;
+    if (!isId(t)) return undefined;
     at++;
     if (tokens[at] === "WITH") {
       const exception = tokens[at + 1];
-      if (exception === undefined || !id.test(exception)) return undefined;
+      if (!isId(exception)) return undefined;
       at += 2;
       return { with: exception, license: t };
     }
     return { id: t };
   };
-  // AND binds tighter than OR, as SPDX says.
-  const andExpr = (): Expr | undefined => {
-    const parts = [license()];
-    while (tokens[at] === "AND") {
+  const join = (op: "AND" | "OR", next: () => Expr | undefined) => (): Expr | undefined => {
+    const parts = [next()];
+    while (tokens[at] === op) {
       at++;
-      parts.push(license());
+      parts.push(next());
     }
     if (parts.some((p) => p === undefined)) return undefined;
-    return parts.length === 1 ? parts[0] : { op: "AND", parts: parts as Expr[] };
+    return parts.length === 1 ? parts[0] : { op, parts: parts as Expr[] };
   };
-  const orExpr = (): Expr | undefined => {
-    const parts = [andExpr()];
-    while (tokens[at] === "OR") {
-      at++;
-      parts.push(andExpr());
-    }
-    if (parts.some((p) => p === undefined)) return undefined;
-    return parts.length === 1 ? parts[0] : { op: "OR", parts: parts as Expr[] };
-  };
+  const andExpr = join("AND", license);
+  const orExpr = join("OR", andExpr);
   const tree = orExpr();
   return tree !== undefined && at === tokens.length ? tree : undefined;
 }
@@ -106,26 +125,35 @@ const rank = (ids: string[]) =>
 
 /**
  * The standard texts that cover a package without license files: every
- * license an AND needs, and for an OR the alternative that needs the
- * fewest, earliest in `STANDARD_TEXTS`. Undefined when no choice is covered
- * (an exception such as "WITH LLVM-exception", a license with no text here,
- * or a declared license that isn't an SPDX expression).
+ * license an AND needs, any one alternative of an OR, and of all the
+ * combinations that satisfy the whole expression, the one that prints the
+ * fewest texts, earliest in `STANDARD_TEXTS` ("(MIT OR BSD-3-Clause) AND
+ * BSD-3-Clause" is BSD-3-Clause alone). Undefined when no combination is
+ * covered (an exception such as "WITH LLVM-exception", a license with no
+ * text here), or when the declared license isn't an SPDX expression at all.
  */
 export function standardTextsFor(expression: string | undefined): string[] | undefined {
   const tree = expression === undefined ? undefined : parse(expression);
-  const cover = (e: Expr): string[] | undefined => {
-    if ("with" in e) return undefined;
-    if ("id" in e) return (STANDARD_TEXTS as readonly string[]).includes(e.id) ? [e.id] : undefined;
-    const parts = e.parts.map(cover);
-    if (e.op === "AND") {
-      return parts.every((p) => p !== undefined)
-        ? [...new Set(parts.flat() as string[])]
-        : undefined;
-    }
-    const options = parts.filter((p): p is string[] => p !== undefined);
-    return options.length === 0 ? undefined : options.toSorted((a, b) => rank(a) - rank(b))[0];
+  if (tree === undefined) return undefined;
+  // Every combination of covered licenses that satisfies `e`, each once.
+  const choices = (e: Expr): string[][] => {
+    if ("with" in e) return [];
+    if ("id" in e) return (STANDARD_TEXTS as readonly string[]).includes(e.id) ? [[e.id]] : [];
+    const parts = e.parts.map(choices);
+    if (e.op === "OR") return parts.flat();
+    return parts.reduce<string[][]>(
+      (sofar, options) => sofar.flatMap((a) => options.map((b) => [...new Set([...a, ...b])])),
+      [[]],
+    );
   };
-  return tree === undefined ? undefined : cover(tree);
+  const all = choices(tree).map((ids) =>
+    ids.toSorted(
+      (a, b) =>
+        (STANDARD_TEXTS as readonly string[]).indexOf(a) -
+        (STANDARD_TEXTS as readonly string[]).indexOf(b),
+    ),
+  );
+  return all.length === 0 ? undefined : all.toSorted((a, b) => rank(a) - rank(b))[0];
 }
 
 /** A text as it is printed: line endings made plain, blank edges gone. */
@@ -156,9 +184,10 @@ export function noticesText(o: {
   target: string;
   packages: NoticePackage[];
   standard: Record<string, string>;
-}): { text: string; missing: string[] } {
+}): { text: string; missing: string[]; unattributed: string[] } {
   const groups = new Map<string, { text: string; packages: string[] }>();
   const missing: string[] = [];
+  const unattributed: string[] = [];
   const sorted = o.packages.toSorted(
     (a, b) =>
       a.name.localeCompare(b.name) ||
@@ -180,7 +209,13 @@ export function noticesText(o: {
         continue;
       }
       texts = ids.map((id) => clean(o.standard[id]!));
-      const by = p.authors?.length ? `; authors: ${p.authors.join(", ")}` : "";
+      let by = `; authors: ${p.authors?.join(", ")}`;
+      if (!p.authors?.length) {
+        // Nothing in the package says who holds the copyright: say so,
+        // and where its source (and so its holders) can be found.
+        by = `; the package names no authors: its copyright holders are those of ${p.repository ?? "its published source"}`;
+        unattributed.push(`${p.kind} ${p.name} ${p.version}`);
+      }
       note = `\n    No license file in the package: the standard text of ${ids.join(" and ")}${by}`;
     }
     if (texts.length === 0) {
@@ -205,5 +240,5 @@ export function noticesText(o: {
     "licenses, or ships several license files, is listed under each of them.",
   ].join("\n");
   const body = [...groups.values()].map((g) => [RULE, ...g.packages, THIN, g.text].join("\n"));
-  return { text: `${[head, ...body].join("\n\n")}\n`, missing };
+  return { text: `${[head, ...body].join("\n\n")}\n`, missing, unattributed };
 }

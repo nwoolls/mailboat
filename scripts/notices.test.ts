@@ -1,10 +1,13 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   isLicenseFile,
   type NoticePackage,
   NOTICES_FILE,
+  noticesTarget,
   noticesText,
   STANDARD_TEXTS,
   standardTextsFor,
@@ -71,6 +74,19 @@ describe("standardTextsFor", () => {
     expect(standardTextsFor("SEE LICENSE IN LICENSE.md")).toBeUndefined();
     expect(standardTextsFor("(MIT")).toBeUndefined();
     expect(standardTextsFor(undefined)).toBeUndefined();
+  });
+
+  it("follows SPDX's grammar: keywords aren't licenses, document references are", () => {
+    expect(standardTextsFor("MIT OR Apache-2.0 WITH AND OR ISC")).toBeUndefined();
+    expect(standardTextsFor("MIT AND")).toBeUndefined();
+    expect(standardTextsFor("OR")).toBeUndefined();
+    expect(standardTextsFor("DocumentRef-example:LicenseRef-custom OR MIT")).toEqual(["MIT"]);
+    expect(standardTextsFor("LicenseRef-custom")).toBeUndefined();
+  });
+
+  it("weighs whole combinations, so a license an AND already needs isn't added twice", () => {
+    expect(standardTextsFor("(MIT OR BSD-3-Clause) AND BSD-3-Clause")).toEqual(["BSD-3-Clause"]);
+    expect(standardTextsFor("(Apache-2.0 OR MIT) AND (MIT OR ISC)")).toEqual(["MIT"]);
   });
 
   it("has a standard text in scripts/licenses/ for each license it names", () => {
@@ -142,6 +158,17 @@ describe("noticesText", () => {
     );
   });
 
+  it("says when a fallback has no authors to name, and lists it", () => {
+    const { text, unattributed } = make([
+      pkg({ name: "alpha", repository: "https://example.com/alpha" }),
+      pkg({ name: "beta", authors: ["Maya Chen"] }),
+    ]);
+    expect(text).toContain(
+      "the package names no authors: its copyright holders are those of https://example.com/alpha",
+    );
+    expect(unattributed).toEqual(["Rust crate alpha 1.0.0"]);
+  });
+
   it("lists the packages it can't cover instead of leaving them out quietly", () => {
     const { missing } = make([
       pkg({ name: "alpha", license: "Unicode-3.0" }),
@@ -174,6 +201,11 @@ describe("the builds", () => {
     expect(overlay.build.beforeBuildCommand).toBe(
       `${base.build.beforeBuildCommand} && bun scripts/make-notices.ts`,
     );
+    // Just before bundling: the file is still this target's (another build
+    // can write the same path meanwhile).
+    expect(overlay.build.beforeBundleCommand).toBe(
+      `bun scripts/make-notices.ts --verify ${NOTICES_FILE}`,
+    );
     expect(overlay.bundle.resources).toEqual({
       [`../${NOTICES_FILE}`]: "THIRD-PARTY-NOTICES.txt",
     });
@@ -194,5 +226,70 @@ describe("the builds", () => {
     const windows = read("scripts/windows.sh");
     expect(windows).toContain("extra_config=(--config src-tauri/tauri.notices.conf.json)");
     expect(windows).not.toMatch(/^\s*extra_config=\(\)/m);
+    expect(windows).toMatch(
+      /^\s*bun tauri build .*\$\{extra_config\[@\]\+"\$\{extra_config\[@\]\}"\}/m,
+    );
+    // And the finished builds are checked: the file made for their target.
+    expect(read(".github/workflows/release.yml")).toContain(
+      'bun scripts/make-notices.ts --verify "${apps[0]}/Contents/Resources/THIRD-PARTY-NOTICES.txt" --target aarch64-apple-darwin',
+    );
+    expect(read(".github/workflows/release.yml")).toContain(
+      'bun scripts/make-notices.ts --verify "target/$WINDOWS_TARGET/release/THIRD-PARTY-NOTICES.txt" --target "$WINDOWS_TARGET"',
+    );
+    expect(read(".github/workflows/build.yml")).toContain(
+      "bun scripts/make-notices.ts --verify target/release/THIRD-PARTY-NOTICES.txt",
+    );
   });
+});
+
+describe("noticesTarget", () => {
+  it("reads the target from the first line only", () => {
+    expect(noticesTarget("Third-party notices for App 0.1.0 (x86_64-pc-windows-msvc)\n")).toBe(
+      "x86_64-pc-windows-msvc",
+    );
+    expect(noticesTarget("Something else\nThird-party notices for App 0.1.0 (x-test)")).toBe(
+      undefined,
+    );
+  });
+});
+
+// The generator itself, on this repository: it runs `cargo tree` and `cargo
+// metadata`, which download every crate, so it runs on the Mac in every
+// local check and not in CI's unit tests (CI's Rust job runs `--check`).
+describe.skipIf(process.env.CI === "true" || process.platform !== "darwin")("make-notices", () => {
+  const repo = resolve(__dirname, "..");
+  const run = (...args: string[]) =>
+    spawnSync("bun", ["scripts/make-notices.ts", ...args], { cwd: repo, encoding: "utf8" });
+
+  it(
+    "writes nothing with --check, and carries the C source's own notice",
+    { timeout: 120_000 },
+    () => {
+      const file = join(repo, NOTICES_FILE);
+      const before = existsSync(file) ? statSync(file).mtimeMs : undefined;
+      const check = run("--check");
+      expect(check.status, check.stderr).toBe(0);
+      expect(existsSync(file) ? statSync(file).mtimeMs : undefined).toBe(before);
+
+      const dir = mkdtempSync(join(tmpdir(), "notices-"));
+      try {
+        const out = join(dir, "notices.txt");
+        const made = run("--target", "aarch64-apple-darwin", "--out", out);
+        expect(made.status, made.stderr).toBe(0);
+        const text = readFileSync(out, "utf8");
+        expect(noticesTarget(text)).toBe("aarch64-apple-darwin");
+        // sqlite3mc-src is listed under two texts: its wrapper's and the
+        // compiled SQLite3 Multiple Ciphers' (NESTED_NOTICES).
+        expect(text.match(/^ {2}sqlite3mc-src /gm)?.length).toBe(2);
+        expect(run("--verify", out, "--target", "aarch64-apple-darwin").status).toBe(0);
+        const wrong = run("--verify", out, "--target", "x86_64-pc-windows-msvc");
+        expect(wrong.status).toBe(1);
+        expect(wrong.stderr).toContain(
+          "was made for aarch64-apple-darwin, not x86_64-pc-windows-msvc",
+        );
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });

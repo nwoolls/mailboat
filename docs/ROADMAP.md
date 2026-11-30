@@ -9150,6 +9150,20 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         names; one whose license has no standard text there stops the
         build. CI checks every download's notices on each pull request that
         changes the app.
+        - Review, round 1 (2026-11-30), fixed:
+          - The notice of the C source compiled into the app (SQLite3
+            Multiple Ciphers, in `sqlite3mc-src`'s `sqlite3mc/LICENSE`)
+            was missing; `NESTED_NOTICES` now carries it.
+          - Two builds for different targets on one computer could bundle
+            each other's file; a check before bundling and on each finished
+            build in CI (`--verify`) now stops a file made for another
+            target.
+          - A fallback for a package that names no authors now says so and
+            points to its source, and `--check` lists those packages.
+          - An installed copy of a JavaScript package is found wherever it
+            sits, and an optional one that isn't installed is left out.
+          - The SPDX parser no longer takes a keyword for a license, reads
+            document references, and weighs whole combinations.
       - [ ] A link to the notices in Settings (perhaps "Open-source
         licenses" in Settings → About): mockup first.
 
