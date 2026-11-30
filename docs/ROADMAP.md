@@ -8843,8 +8843,11 @@ item below is built, the owner has tried it, and the owner has published
 
 ## 0.5.0
 
-*The owner opened 0.5.0 on 2026-11-29, with saved searches. More items
-may be pulled in from "Later / unscheduled". Done when: each item below is
+*The owner opened 0.5.0 on 2026-11-29, with saved searches. On
+2026-11-30 the owner pulled in seven more from "Later / unscheduled",
+chosen because none needs a new Google permission or sends anything new
+off the computer while Google's verification and the CASA assessment are
+under way (Linux waits on both). More items may be pulled in. Done when: each item below is
 built, the owner has tried it, the release docs are ready, and the owner
 has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
 
@@ -8959,6 +8962,124 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         are in the release docs item below.
       A smaller option, an "Inbox only" switch on a label's view, was
       considered and left out: saved searches cover the same case and others.
+
+- [ ] Act on a single message in a conversation, from a menu on each email in
+      the reader (a "…" button, as Gmail has) *(owner, 2026-11-14, when
+      printing was built for whole conversations: "a per-email menu … for
+      individual email actions, e.g. reply, forward, print, translate, show
+      original, stuff that's in gmail")*. Reply, Reply all, Forward, Print,
+      Translate and Show original for that one email, then the actions
+      below. Every action today works on
+      whole conversations. Gmail also lets you delete one message, mark
+      unread from a message on, and label one message. These use
+      `messages.trash`, `messages.untrash` and `messages.modify`.
+      Permission: existing. Competitors: Apple Mail and Outlook (message
+      by message), Mimestream. Effort: medium to high (per-message state in
+      the cache, the conversation's summary worked out again, menus in the
+      reader, undo)
+      *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      *(from the review of the 0.5.0 plan, 2026-11-30)*: Translate today
+      takes selected text, and when Apple's translation can't do the
+      language it goes to the cloud provider chosen for writing
+      (`ai::tasks::translate`). Translating a whole email that way would
+      send more than the person selected, so for 0.5.0 a whole-email
+      Translate stays on Apple's on-device translation, or the menu's
+      Translate works on a selection as it does now. Which one is a
+      design call for the owner.
+
+- [ ] More for the shipment card *(owner idea, 2026-11-29, from how Gmail
+      shows one; a first version, the card with the tracking number and
+      "Track package", went into 0.4.0, 2026-11-29)*. Gmail's card also
+      shows the store, an "Ordered" status, the expected delivery date,
+      joins the emails about one package, says how many emails the card was
+      built from, and asks whether it is correct. The item, its picture and
+      "View order" went into 0.4.0 too. To decide:
+      - More ways to find the facts: microdata as well as JSON-LD, more
+        carriers and stores' own trackers (only Amazon's so far), and AI to
+        fill the gaps, but only with the provider the owner chose for it.
+      - An "Ordered" status for order confirmations.
+      - "Track package" through the email's own tracking link when the
+        carrier isn't known (some stores give no number, only their own
+        tracking page), with the site shown, as "View order" does.
+      - The carrier's status, fetched in the background, stays in
+        "Later / unscheduled" (owner, 2026-11-30): it sends tracking
+        numbers to the carriers, and the privacy policy Google is
+        reviewing doesn't cover that.
+      - Joining emails: "shipped" and "delivered" often arrive as separate
+        conversations. Matching them by tracking or order number, within
+        one account, would let the card show the latest status.
+      - Whether packages also get a place of their own (a list of what's on
+        the way), and how the card sits with the summary shown above a
+        conversation.
+      - Tests use made-up stores, items and numbers only.
+      *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+
+- [ ] Images inline in the email being written, as Gmail does *(owner
+      request, 2026-10-22)*: dropping (or pasting) an image into the
+      composer puts it in the body where it lands, while other files
+      (documents, PDFs…) still become attachments. Today every dropped
+      file is an attachment. Sent as inline parts with Content-IDs
+      (`cid:`), the same way forwards already carry the original's
+      embedded images; to decide: resizing in the editor (Gmail offers
+      small / best fit / original), and a large image's share of
+      Gmail's 25 MB limit
+      *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+
+- [ ] A card on hover for each person in an email's Details *(owner idea,
+      2026-11-08, from the Details button; maybe for the Polish Spike, not
+      likely)*: hovering over a name or address floats a small card with
+      their name and address, which can be clicked (to start a new message
+      to them) or copied. To decide: whether the card shows anything the
+      email itself doesn't say (Google Contacts data is already read for
+      suggestions; the card must ask for no new permission), and how it
+      works with the keyboard and with a touchpad, where there is no hover.
+      *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      *(from the review of the 0.5.0 plan, 2026-11-30)*: in 0.5.0 the card
+      shows only what the email says. The privacy policy says Contacts are
+      read to suggest addresses as you type, so showing a saved contact's
+      name on the card waits until the policy covers that use.
+
+- [ ] The conversation's outline for screen readers *(owner, 2026-11-23,
+      from review of "The open conversation with the keyboard", under
+      Reading in "Later / unscheduled")*: the outlined email (or reply) is
+      drawn, not announced. Focus stays on the reader while ↑ / ↓ move
+      the outline, so a screen reader says nothing as it moves. The likely
+      way: move real focus onto each email as it's outlined (its header,
+      or the card itself), so the screen reader reads the sender and
+      date, and leave the outline to follow focus. To check with VoiceOver
+      on macOS and Narrator on Windows.
+      *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+
+- [ ] Third-party notices in the app *(owner, 2026-11-27, from the
+      review of branch `windows-jump-list`)*: the installers ship no
+      license notices for the open-source packages bundled into the app
+      (Hugeicons, React and others), though MIT-style licenses ask for
+      their notice to travel with copies; only the release's software
+      bill of materials lists them, beside the release. Generate one
+      notices file from the licenses `scripts/make-sbom.ts` already
+      reads, ship it in the macOS, Windows and Linux packages, keep it
+      current with a check, and perhaps link it from Settings. The
+      taskbar menu's icons already carry Hugeicons' notice
+      (`jump-list\HUGEICONS-LICENSE.md`)
+      *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      *(2026-11-30)*: in 0.5.0, the notices ship in the macOS and Windows
+      packages, and go into the Linux packages when those are added.
+
+- [ ] Pin more of the privacy policy's claims in `check:website`
+      (`scripts/policy.ts`) *(from the review of the first check,
+      2026-11-07)*: it covers the Google permissions and the stated
+      defaults, but not the policy's behavior claims: Spam never loads
+      remote images and Trash doesn't unless the sender is allowed, known
+      tracking pixels are always removed, sign-in tokens are kept in the
+      keychain and never in a file, AI apps can never send and never share
+      Spam or Trash, and removing an account deletes its cache and sign-in.
+      Each is easy to pin to the code that does it (`mail/images.rs`,
+      `auth/tokens.rs`, `mcp/`), or to the test that already proves it. The
+      update check's version and machine details are harder, as they are
+      behavior of the updater, not a setting. The owner decided on
+      2026-11-07 that this is a follow-up, after the Polish Spike's first
+      check lands, and not part of the spike
+      *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
 
 - [ ] Release docs for 0.5.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
@@ -9086,20 +9207,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       for shared computers
       *(moved from Milestone 16 when it closed, 2026-11-11; to plan)*
 
-- [ ] Pin more of the privacy policy's claims in `check:website`
-      (`scripts/policy.ts`) *(from the review of the first check,
-      2026-11-07)*: it covers the Google permissions and the stated
-      defaults, but not the policy's behavior claims: Spam never loads
-      remote images and Trash doesn't unless the sender is allowed, known
-      tracking pixels are always removed, sign-in tokens are kept in the
-      keychain and never in a file, AI apps can never send and never share
-      Spam or Trash, and removing an account deletes its cache and sign-in.
-      Each is easy to pin to the code that does it (`mail/images.rs`,
-      `auth/tokens.rs`, `mcp/`), or to the test that already proves it. The
-      update check's version and machine details are harder, as they are
-      behavior of the updater, not a setting. The owner decided on
-      2026-11-07 that this is a follow-up, after the Polish Spike's first
-      check lands, and not part of the spike
+- Pinning more of the privacy policy's claims in `check:website`: *moved to 0.5.0 (owner, 2026-11-30)*
 
 - [x] Fuzz the code that reads untrusted text: the email HTML cleaner and
       the MIME and `mailto:` parsers (Scorecard's "Fuzzing" check; cargo-fuzz
@@ -9116,17 +9224,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       provider). Once it works, Codex can go. The same could take a
       Claude API key
 
-- [ ] Third-party notices in the app *(owner, 2026-11-27, from the
-      review of branch `windows-jump-list`)*: the installers ship no
-      license notices for the open-source packages bundled into the app
-      (Hugeicons, React and others), though MIT-style licenses ask for
-      their notice to travel with copies; only the release's software
-      bill of materials lists them, beside the release. Generate one
-      notices file from the licenses `scripts/make-sbom.ts` already
-      reads, ship it in the macOS, Windows and Linux packages, keep it
-      current with a check, and perhaps link it from Settings. The
-      taskbar menu's icons already carry Hugeicons' notice
-      (`jump-list\HUGEICONS-LICENSE.md`)
+- Third-party notices in the app: *moved to 0.5.0 (owner, 2026-11-30)*
 
 - [ ] Task-app integrations: "add to Todoist and archive" *(owner idea,
       2026-10-29; wanted soon after the first release, the owner would use
@@ -9515,67 +9613,28 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       its text, where it was. Esc in its text outlines the reply itself,
       so ↑ goes on to the email above. ↓ stops on the reply rather than
       going into the text, so holding ↓ never leaves you typing)*
-- [ ] The conversation's outline for screen readers *(owner, 2026-11-23,
-      from review of the item above)*: the outlined email (or reply) is
-      drawn, not announced. Focus stays on the reader while ↑ / ↓ move
-      the outline, so a screen reader says nothing as it moves. The likely
-      way: move real focus onto each email as it's outlined (its header,
-      or the card itself), so the screen reader reads the sender and
-      date, and leave the outline to follow focus. To check with VoiceOver
-      on macOS and Narrator on Windows.
+- The conversation's outline for screen readers: *moved to 0.5.0 (owner, 2026-11-30)*
 
-- [ ] A card on hover for each person in an email's Details *(owner idea,
-      2026-11-08, from the Details button; maybe for the Polish Spike, not
-      likely)*: hovering over a name or address floats a small card with
-      their name and address, which can be clicked (to start a new message
-      to them) or copied. To decide: whether the card shows anything the
-      email itself doesn't say (Google Contacts data is already read for
-      suggestions; the card must ask for no new permission), and how it
-      works with the keyboard and with a touchpad, where there is no hover.
+- A card on hover for each person in an email's Details: *moved to 0.5.0 (owner, 2026-11-30)*
 
-- [ ] More for the shipment card *(owner idea, 2026-11-29, from how Gmail
-      shows one; a first version, the card with the tracking number and
-      "Track package", went into 0.4.0, 2026-11-29)*. Gmail's card also
-      shows the store, an "Ordered" status, the expected delivery date,
-      joins the emails about one package, says how many emails the card was
-      built from, and asks whether it is correct. The item, its picture and
-      "View order" went into 0.4.0 too. To decide:
-      - More ways to find the facts: microdata as well as JSON-LD, more
-        carriers and stores' own trackers (only Amazon's so far), and AI to
-        fill the gaps, but only with the provider the owner chose for it.
-      - An "Ordered" status for order confirmations.
-      - "Track package" through the email's own tracking link when the
-        carrier isn't known (some stores give no number, only their own
-        tracking page), with the site shown, as "View order" does.
-      - The carrier's status, fetched in the background *(owner request,
-        2026-11-29; not built in 0.4.0)*. It would send each tracking number
-        to its carrier without a click, so it needs its own setting, off by
-        default, and lines in the privacy policy and Settings → Privacy. UPS,
-        USPS, FedEx and DHL each need a developer account and an API key, which
-        the app would have to ship or have the owner bring, and a request
-        schedule within their limits. A service that tracks every carrier
-        would see every number instead. Reading the carriers' web pages
-        instead of their APIs breaks when the pages change.
-      - Joining emails: "shipped" and "delivered" often arrive as separate
-        conversations. Matching them by tracking or order number, within
-        one account, would let the card show the latest status.
-      - Whether packages also get a place of their own (a list of what's on
-        the way), and how the card sits with the summary shown above a
-        conversation.
-      - Tests use made-up stores, items and numbers only.
+- More for the shipment card: *moved to 0.5.0 (owner, 2026-11-30), except the carrier's status, which stays below*
+
+- [ ] The shipment card shows the carrier's status, fetched in the
+      background *(owner request, 2026-11-29; not built in 0.4.0; kept here
+      when the rest of "More for the shipment card" moved to 0.5.0, owner,
+      2026-11-30: wait for Google's verification)*. It would send each tracking number
+      to its carrier without a click, so it needs its own setting, off by
+      default, and lines in the privacy policy and Settings → Privacy. UPS,
+      USPS, FedEx and DHL each need a developer account and an API key, which
+      the app would have to ship or have the owner bring, and a request
+      schedule within their limits. A service that tracks every carrier
+      would see every number instead. Reading the carriers' web pages
+      instead of their APIs breaks when the pages change.
 
 ### Writing (was Milestone 9; moved here, owner, 2026-10-24: "fairly
 niche or extra", so Windows and the Release Spike come first)
 
-- [ ] Images inline in the email being written, as Gmail does *(owner
-      request, 2026-10-22)*: dropping (or pasting) an image into the
-      composer puts it in the body where it lands, while other files
-      (documents, PDFs…) still become attachments. Today every dropped
-      file is an attachment. Sent as inline parts with Content-IDs
-      (`cid:`), the same way forwards already carry the original's
-      embedded images; to decide: resizing in the editor (Gmail offers
-      small / best fit / original), and a large image's share of
-      Gmail's 25 MB limit
+- Images inline in the email being written: *moved to 0.5.0 (owner, 2026-11-30)*
 - [x] A new reply that needs no follow (first proposed as one that opens
       at its final size) *(moved from Open bugs, owner, 2026-11-22)*: until
       2026-11-23 the reader scrolled to a new reply and followed it for up to 10 s while it grew (the signature, the
@@ -9803,20 +9862,7 @@ Settings → Privacy, as `AGENTS.md` says.
       request contacts the sender's server, which the privacy policy and
       Settings → Privacy must then say; refuse local and private hosts as
       in "Images from local or private hosts")
-- [ ] Act on a single message in a conversation, from a menu on each email in
-      the reader (a "…" button, as Gmail has) *(owner, 2026-11-14, when
-      printing was built for whole conversations: "a per-email menu … for
-      individual email actions, e.g. reply, forward, print, translate, show
-      original, stuff that's in gmail")*. Reply, Reply all, Forward, Print,
-      Translate and Show original for that one email, then the actions
-      below. Every action today works on
-      whole conversations. Gmail also lets you delete one message, mark
-      unread from a message on, and label one message. These use
-      `messages.trash`, `messages.untrash` and `messages.modify`.
-      Permission: existing. Competitors: Apple Mail and Outlook (message
-      by message), Mimestream. Effort: medium to high (per-message state in
-      the cache, the conversation's summary worked out again, menus in the
-      reader, undo)
+- Act on a single message in a conversation: *moved to 0.5.0 (owner, 2026-11-30)*
 - [ ] Create a calendar event from an email. Gmail's "Create event" fills
       the title, guests and description from the email. The app already
       reads and answers invitations through Calendar.
