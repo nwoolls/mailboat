@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  installedCopy,
   isLicenseFile,
+  isLicensePath,
   type NoticePackage,
   NOTICES_FILE,
   noticesTarget,
@@ -47,6 +49,30 @@ describe("isLicenseFile", () => {
     for (const name of ["README.md", "licensed.rs", "noticeboard.txt", "Cargo.toml"]) {
       expect(isLicenseFile(name), name).toBe(false);
     }
+  });
+});
+
+describe("isLicensePath", () => {
+  it("finds notices at any depth, not source files or other packages' files", () => {
+    expect(isLicensePath("LICENSE")).toBe(true);
+    expect(isLicensePath("src/unicode_tables/LICENSE-UNICODE")).toBe(true);
+    expect(isLicensePath("aws-lc/third_party/fiat/LICENSE")).toBe(true);
+    expect(isLicensePath("src/copying.rs")).toBe(false);
+    expect(isLicensePath("lib/license.js")).toBe(false);
+    expect(isLicensePath("node_modules/other/LICENSE")).toBe(false);
+    expect(isLicensePath("target/debug/LICENSE")).toBe(false);
+  });
+});
+
+describe("installedCopy", () => {
+  const installed = new Set(["b/x", "x"]);
+  const isInstalled = (k: string) => installed.has(k);
+  it("reads the first installed copy, whichever key it is", () => {
+    expect(installedCopy(["a/x", "b/x", "x"], isInstalled, "required")).toEqual({ key: "b/x" });
+  });
+  it("leaves out an optional package that isn't installed, and stops on a required one", () => {
+    expect(installedCopy(["a/x"], isInstalled, "optional")).toBe("skip");
+    expect(installedCopy(["a/x"], isInstalled, "required")).toBe("missing");
   });
 });
 
@@ -236,9 +262,9 @@ describe("the builds", () => {
     expect(read(".github/workflows/release.yml")).toContain(
       'bun scripts/make-notices.ts --verify "target/$WINDOWS_TARGET/release/THIRD-PARTY-NOTICES.txt" --target "$WINDOWS_TARGET"',
     );
-    expect(read(".github/workflows/build.yml")).toContain(
-      "bun scripts/make-notices.ts --verify target/release/THIRD-PARTY-NOTICES.txt",
-    );
+    const build = read(".github/workflows/build.yml");
+    expect(build).toContain('file="${apps[0]}/Contents/Resources/THIRD-PARTY-NOTICES.txt"');
+    expect(build).toContain('bun scripts/make-notices.ts --verify "$file" --target "$target"');
   });
 });
 
@@ -281,6 +307,11 @@ describe.skipIf(process.env.CI === "true" || process.platform !== "darwin")("mak
         // sqlite3mc-src is listed under two texts: its wrapper's and the
         // compiled SQLite3 Multiple Ciphers' (NESTED_NOTICES).
         expect(text.match(/^ {2}sqlite3mc-src /gm)?.length).toBe(2);
+        // And the notices other crates keep below their top (NESTED_NOTICES).
+        expect(text).toContain("UNICODE LICENSE");
+        expect(text).toMatch(/Fiat|fiat-crypto/);
+        expect(text.match(/^ {2}regex-syntax /gm)?.length).toBeGreaterThanOrEqual(2);
+        expect(text.match(/^ {2}aws-lc-sys /gm)?.length).toBeGreaterThanOrEqual(2);
         expect(run("--verify", out, "--target", "aarch64-apple-darwin").status).toBe(0);
         const wrong = run("--verify", out, "--target", "x86_64-pc-windows-msvc");
         expect(wrong.status).toBe(1);

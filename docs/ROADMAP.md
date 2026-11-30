@@ -9164,6 +9164,15 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
             sits, and an optional one that isn't installed is left out.
           - The SPDX parser no longer takes a keyword for a license, reads
             document references, and weighs whole combinations.
+        - Review, round 2 (2026-11-30), fixed: two more notices kept below
+          a crate's top were missing (the Unicode tables in `regex-syntax`,
+          the Fiat code in `aws-lc-sys`). Rather than add each to a list,
+          the scan now reads license files at any depth of a package, and
+          `NESTED_NOTICES` lists the ones it must find. The test build on
+          the Mac now checks the notices in the finished app. The key
+          choice for a JavaScript package has tests of its own. Left as a
+          rule: two builds at once from one checkout can still swap files
+          (`docs/DEVELOPMENT.md`).
       - [ ] A link to the notices in Settings (perhaps "Open-source
         licenses" in Settings → About): mockup first.
 

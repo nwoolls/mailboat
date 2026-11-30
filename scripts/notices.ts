@@ -15,15 +15,18 @@
 export const NOTICES_FILE = "target/notices/THIRD-PARTY-NOTICES.txt";
 
 /**
- * License files below the top of a crate that the notices must carry: the
- * C source a build compiles into the app comes with its own. Each path must
- * be there; a crate update that moves one stops the build.
- * `sqlite3mc-src` (`COMPILED_IN` in `sbom.ts`) holds SQLite3 Multiple
- * Ciphers, whose MIT notice is in `sqlite3mc/LICENSE`; the one at its top
- * is the Rust wrapper's.
+ * Notices below the top of a package that the scan (`isLicensePath`) must
+ * find, so a crate update that moves one stops the build instead of
+ * dropping it: each carries code or data compiled into the app under its
+ * own license. SQLite3 Multiple Ciphers' C source in `sqlite3mc-src`
+ * (`COMPILED_IN` in `sbom.ts`; the file at its top is the Rust wrapper's),
+ * the Unicode data tables in `regex-syntax`, and the Fiat code `aws-lc-sys`
+ * compiles into libcrypto.
  */
 export const NESTED_NOTICES: Record<string, string[]> = {
   "sqlite3mc-src": ["sqlite3mc/LICENSE"],
+  "regex-syntax": ["src/unicode_tables/LICENSE-UNICODE"],
+  "aws-lc-sys": ["aws-lc/third_party/fiat/LICENSE"],
 };
 
 /** The target a notices file was made for, from its first line, or undefined. */
@@ -61,7 +64,41 @@ export const STANDARD_TEXTS = [
 
 /** Whether a file name at the top of a package is a license or notice file. */
 export function isLicenseFile(name: string): boolean {
-  return /^(?:un)?(?:licen[cs]e|copying|copyright|notice)(?:$|[-_.])/i.test(name);
+  return (
+    /^(?:un)?(?:licen[cs]e|copying|copyright|notice)(?:$|[-_.])/i.test(name) &&
+    // Source files named after the topic (`copying.rs`), not notices.
+    !/\.(?:rs|c|h|cc|cpp|hpp|go|py|js|mjs|cjs|ts|tsx|jsx|json|toml|ya?ml|sh|html?|css)$/i.test(name)
+  );
+}
+
+/**
+ * Whether a path inside a package (with `/`) is a license or notice file to
+ * carry: one at any depth, since bundled code keeps its notice beside it
+ * (`regex-syntax`'s Unicode tables, `aws-lc`'s third-party code), but not
+ * inside another package (`node_modules`) or a build's output (`target`).
+ */
+export function isLicensePath(path: string): boolean {
+  const parts = path.split("/");
+  return (
+    isLicenseFile(parts.at(-1) ?? "") &&
+    !parts.slice(0, -1).some((p) => p === "node_modules" || p === "target" || p === ".git")
+  );
+}
+
+/**
+ * Which installed copy of a JavaScript package to read: the first of its
+ * lock keys that is installed. An optional package with none isn't in a
+ * build made on this computer ("skip"); a required one with none is an
+ * error ("missing").
+ */
+export function installedCopy(
+  keys: string[],
+  isInstalled: (key: string) => boolean,
+  scope: "required" | "optional",
+): { key: string } | "skip" | "missing" {
+  const key = keys.find(isInstalled);
+  if (key !== undefined) return { key };
+  return scope === "optional" ? "skip" : "missing";
 }
 
 type Expr =
@@ -119,7 +156,11 @@ function parse(expression: string): Expr | undefined {
   return tree !== undefined && at === tokens.length ? tree : undefined;
 }
 
-/** How much text a choice of standard texts prints: fewer first, then shorter ones. */
+/**
+ * How a choice of standard texts ranks: fewer texts first, then by the
+ * latest text it needs in `STANDARD_TEXTS`'s fixed order (MIT before ISC,
+ * though ISC's text is shorter). Ties keep the expression's order.
+ */
 const rank = (ids: string[]) =>
   ids.length * 100 + Math.max(...ids.map((i) => (STANDARD_TEXTS as readonly string[]).indexOf(i)));
 

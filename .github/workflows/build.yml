@@ -46,13 +46,19 @@ jobs:
       # The third-party notices are made and bundled as the release does
       # (scripts/make-notices.ts).
       - run: bun tauri build --ci --config src-tauri/tauri.notices.conf.json
-      # The notices next to the program, which the app and installer take,
-      # are the ones made for this computer's target.
+      # The notices in the built app (on the Mac) or next to the program (on
+      # Windows, the installer's source) are the ones made for this
+      # computer's target.
       - name: Check the bundled third-party notices
         shell: bash
         run: |
           target="$(rustc -vV | sed -n 's/^host: //p')"
-          bun scripts/make-notices.ts --verify target/release/THIRD-PARTY-NOTICES.txt --target "$target"
+          file=target/release/THIRD-PARTY-NOTICES.txt
+          if [ "$RUNNER_OS" = macOS ]; then
+            apps=(target/release/bundle/macos/*.app)
+            file="${apps[0]}/Contents/Resources/THIRD-PARTY-NOTICES.txt"
+          fi
+          bun scripts/make-notices.ts --verify "$file" --target "$target"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-build-${{ matrix.os }}

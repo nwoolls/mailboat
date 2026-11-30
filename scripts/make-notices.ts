@@ -22,7 +22,8 @@ import pkg from "../package.json";
 import { cargoMetadata, cargoTree } from "./cargo";
 import {
   type NoticePackage,
-  isLicenseFile,
+  isLicensePath,
+  installedCopy,
   NESTED_NOTICES,
   NOTICES_FILE,
   noticesTarget,
@@ -45,8 +46,9 @@ function fail(message: string): never {
 /** The license and notice files at the top of a package's folder. */
 function licenseFiles(folder: string): NoticePackage["files"] {
   if (!existsSync(folder)) return [];
-  return readdirSync(folder)
-    .filter((name) => isLicenseFile(name) && statSync(join(folder, name)).isFile())
+  return readdirSync(folder, { recursive: true })
+    .map((name) => String(name).replaceAll("\\", "/"))
+    .filter((name) => isLicensePath(name) && statSync(join(folder, name)).isFile())
     .map((name) => ({ name, text: readFileSync(join(folder, name), "utf8") }));
 }
 
@@ -98,14 +100,13 @@ function javascriptPackages(): NoticePackage[] {
     if (c.scope === "excluded") return [];
     const all = keys.get(`${c.name}@${c.version}`);
     if (all === undefined) fail(`${c.name} ${c.version} isn't in bun.lock`);
-    const key = all.find((k) => manifest(k) !== undefined);
-    if (key === undefined) {
-      if (c.scope === "optional") {
-        skipped.push(`${c.name} ${c.version}`);
-        return [];
-      }
-      fail(`${c.name} ${c.version} isn't installed: run bun install first`);
+    const copy = installedCopy(all, (k) => manifest(k) !== undefined, c.scope);
+    if (copy === "skip") {
+      skipped.push(`${c.name} ${c.version}`);
+      return [];
     }
+    if (copy === "missing") fail(`${c.name} ${c.version} isn't installed: run bun install first`);
+    const key = copy.key;
     const m = manifest(key);
     return [
       {
@@ -139,15 +140,13 @@ function rustPackages(target: string): NoticePackage[] {
       const path = join(folder, p.license_file);
       if (existsSync(path)) files.push({ name: p.license_file, text: readFileSync(path, "utf8") });
     }
-    // The notices of C source compiled into the app, below the top.
+    // Notices the scan must have found (code compiled in under its own license).
     for (const nested of NESTED_NOTICES[c.name] ?? []) {
-      const path = join(folder, nested);
-      if (!existsSync(path)) {
+      if (!files.some((f) => f.name === nested)) {
         fail(
           `${c.name} ${c.version} no longer has ${nested}: find its notice, then update NESTED_NOTICES in scripts/notices.ts`,
         );
       }
-      files.push({ name: nested, text: readFileSync(path, "utf8") });
     }
     return {
       kind: "Rust crate",

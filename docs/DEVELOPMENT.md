@@ -735,7 +735,9 @@ notes for people:
    download's notices on each pull request that changes the app (`bun
    scripts/make-notices.ts --check`). A
    local `bun tauri build` without that config makes an app without the
-   notices.
+   notices. Build one target at a time from a checkout: every target
+   writes the same notices file, and two builds at once can bundle each
+   other's.
 4. Read the draft on GitHub (files, notes), then **Publish release**. Only a
    published release is what the update addresses redirect to. Publishing
    also runs `update-channel.yml`, which points the Beta channel at it.
