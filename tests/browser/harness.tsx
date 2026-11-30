@@ -1095,6 +1095,18 @@ const client = new QueryClient({
 // Marks every list out of date, as the app does after an action moves mail.
 (window as unknown as { __invalidateLists: () => Promise<void> }).__invalidateLists = () =>
   client.invalidateQueries({ queryKey: ["threads"] });
+// Changes the templates the fake backend lists (call `__invalidateAll` after
+// to have the app ask again).
+(
+  window as unknown as { __setTemplates: (f: (ts: typeof templates) => typeof templates) => void }
+).__setTemplates = (f) => {
+  templates = f(templates);
+};
+// Folds the open message into its tab, as opening Settings does. Loaded
+// when called (the app's own copy by then): importing it up here changes
+// the order the app's modules load in, and the harness stops working.
+(window as unknown as { __minimizeOpenCard: () => Promise<void> }).__minimizeOpenCard = () =>
+  import("../../src/features/compose/ui/useCompose").then((m) => m.minimizeOpenCard());
 // Marks everything out of date (after `window.__synced`, say).
 (window as unknown as { __invalidateAll: () => Promise<void> }).__invalidateAll = () =>
   client.invalidateQueries();

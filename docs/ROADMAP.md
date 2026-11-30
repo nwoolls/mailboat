@@ -9106,6 +9106,37 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       check lands, and not part of the spike
       *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
 
+- [ ] A template without fields, started from ⌘K, leaves the message
+      unfocused *(found in the review of branch `fix-template-effect-lint`;
+      added to 0.5.0 by the owner, 2026-11-30)*: a new message started
+      from such a template in ⌘K gets the template's text, but the message
+      box doesn't have focus afterwards, so typing goes nowhere until it's
+      clicked. A template with fields goes through Fill in, and Insert
+      there does focus the message. Main did the same before that branch.
+      The browser test "⌘K puts in a template without fields at once"
+      (`tests/browser/templates.spec.ts`) covers the insert; add the focus
+      check to it once fixed.
+
+- [ ] A test for a template deleted between ⌘K and the message opening
+      *(found in the review of branch `fix-template-effect-lint`; added to
+      0.5.0 by the owner, 2026-11-30)*: the composer then shows "That
+      template no longer exists." and leaves the message blank, but no test
+      covers it. The browser harness's fake backend can't yet place the
+      deletion between picking the template and the message opening, so
+      the test needs a way to hold back the template list's answer, as
+      `window.__listDelay` does for the mail list.
+
+- [ ] Vitest tests time out while the computer is busy *(found in the
+      review of branch `fix-template-effect-lint`; added to 0.5.0 by the
+      owner, 2026-11-30)*: while a Rust build (`cargo clippy`) ran on the
+      same computer, `bun run test` had a few tests time out, in different
+      files each time (among them `security.test.ts`, `catalog.test.ts`
+      and the Toybox's `koi`, `jellyfish` and `deepJellies` tests). The
+      same tree passed every test with `--maxWorkers=2`, and with nothing
+      else running. Find the tests that run close to the default timeout
+      and make them faster or give them a longer one, so `bun run check`
+      doesn't fail on a busy computer.
+
 - [ ] Release docs for 0.5.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
       feature's pull request adds what it needs here:
