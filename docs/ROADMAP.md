@@ -8978,6 +8978,14 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       the cache, the conversation's summary worked out again, menus in the
       reader, undo)
       *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      *(from the review of the 0.5.0 plan, 2026-11-30)*: Translate today
+      takes selected text, and when Apple's translation can't do the
+      language it goes to the cloud provider chosen for writing
+      (`ai::tasks::translate`). Translating a whole email that way would
+      send more than the person selected, so for 0.5.0 a whole-email
+      Translate stays on Apple's on-device translation, or the menu's
+      Translate works on a selection as it does now. Which one is a
+      design call for the owner.
 
 - [ ] More for the shipment card *(owner idea, 2026-11-29, from how Gmail
       shows one; a first version, the card with the tracking number and
@@ -9026,9 +9034,14 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       suggestions; the card must ask for no new permission), and how it
       works with the keyboard and with a touchpad, where there is no hover.
       *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      *(from the review of the 0.5.0 plan, 2026-11-30)*: in 0.5.0 the card
+      shows only what the email says. The privacy policy says Contacts are
+      read to suggest addresses as you type, so showing a saved contact's
+      name on the card waits until the policy covers that use.
 
 - [ ] The conversation's outline for screen readers *(owner, 2026-11-23,
-      from review of the item above)*: the outlined email (or reply) is
+      from review of "The open conversation with the keyboard", under
+      Reading in "Later / unscheduled")*: the outlined email (or reply) is
       drawn, not announced. Focus stays on the reader while ↑ / ↓ move
       the outline, so a screen reader says nothing as it moves. The likely
       way: move real focus onto each email as it's outlined (its header,
@@ -9049,6 +9062,8 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       taskbar menu's icons already carry Hugeicons' notice
       (`jump-list\HUGEICONS-LICENSE.md`)
       *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      *(2026-11-30)*: in 0.5.0, the notices ship in the macOS and Windows
+      packages, and go into the Linux packages when those are added.
 
 - [ ] Pin more of the privacy policy's claims in `check:website`
       (`scripts/policy.ts`) *(from the review of the first check,
