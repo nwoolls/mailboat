@@ -189,6 +189,11 @@ describe("what stays on the computer", () => {
     expect(STAYS_ON_THIS_COMPUTER).toContain(
       "Your templates, for all your accounts, until you delete them or delete all data. Removing an account keeps them.",
     );
+    // Saved searches too (`mail_core::saved_searches`): erased with all
+    // data; one for a single account goes with it (ON DELETE CASCADE).
+    expect(STAYS_ON_THIS_COMPUTER).toContain(
+      "Your saved searches, until you delete them or delete all data. One saved for a single account is deleted with that account.",
+    );
   });
 
   it("says what notifications show, as Settings → Notifications has it", () => {

@@ -67,6 +67,10 @@ pub fn gmail_filter(
         // Gmail's own search, with the text as typed (its operators, like
         // `from:` or `has:attachment`, work too).
         MailView::Search { text, .. } => Some((None, Some(text.clone()))),
+        // A saved search asks Gmail with its search too: what arrives is
+        // checked by the cache like the rest, or, for a search only Gmail
+        // can answer, joins its hits.
+        MailView::SavedSearch { query } => Some((None, Some(query.clone()))),
     })
 }
 
@@ -93,6 +97,9 @@ pub async fn load_older(
             text,
             with_spam_trash,
         } => Some(crate::db::query::search_key(text, *with_spam_trash)),
+        MailView::SavedSearch { query } if crate::db::local_search::parse(query).is_none() => {
+            Some(crate::db::query::search_key(query, false))
+        }
         _ => None,
     };
 

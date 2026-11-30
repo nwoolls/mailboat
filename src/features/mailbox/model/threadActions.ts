@@ -1,4 +1,5 @@
 import type { InfiniteData } from "@tanstack/react-query";
+import { leavesSavedSearch } from "../../savedSearches/model/savedSearches";
 import type {
   Label,
   MailView,
@@ -88,6 +89,7 @@ export function deleteKeyAction(
 
 /** Does a conversation drop out of this view after the action? */
 export function leavesView(action: ThreadAction, view: MailView): boolean {
+  if (view.kind === "savedSearch") return leavesSavedSearch(action, view.query);
   // A category of the Inbox is the Inbox, for what leaves it.
   const system =
     view.kind === "system" ? view.label : view.kind === "inboxCategory" ? "inbox" : null;

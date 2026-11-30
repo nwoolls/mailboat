@@ -58,8 +58,8 @@ export function useOlderMail(selection: Selection) {
   return {
     /** More may be waiting in Gmail, and it's fine to ask now. */
     available: !exhausted.has(key) && status === "idle",
-    /** A search: the footer says "Searching Gmail…". */
-    searching: selection.view.kind === "search",
+    /** A search (a saved search's too): the footer says "Searching Gmail…". */
+    searching: selection.view.kind === "search" || selection.view.kind === "savedSearch",
     /** Any view's load is running (one at a time). */
     busy: mutation.isPending,
     status,

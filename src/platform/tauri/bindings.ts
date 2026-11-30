@@ -251,6 +251,27 @@ export const commands = {
 	templateDelete: (id: TemplateId) => typedError<null, AppError>(__TAURI_INVOKE("template_delete", { id })),
 	/**  Notes that a template was used, for ⌘K's order. */
 	templateUsed: (id: TemplateId) => typedError<null, AppError>(__TAURI_INVOKE("template_used", { id })),
+	/**  Every saved search, in the sidebar's order (kept on this computer). */
+	savedSearchesList: () => typedError<SavedSearch[], AppError>(__TAURI_INVOKE("saved_searches_list")),
+	/**  The number each saved search shows, for those with one. */
+	savedSearchCounts: () => typedError<SavedSearchCount[], AppError>(__TAURI_INVOKE("saved_search_counts")),
+	/**
+	 *  Whether the cache can answer a search itself (`db::local_search::parse`): a
+	 *  saved search with it opens at once, works offline and has a count.
+	 */
+	searchIsLocal: (query: string) => __TAURI_INVOKE<boolean>("search_is_local", { query }),
+	/**  Saves a search as a saved search. */
+	savedSearchCreate: (input: SavedSearchInput) => typedError<SavedSearch, AppError>(__TAURI_INVOKE("saved_search_create", { input })),
+	/**  Changes a saved search's name, search or accounts. */
+	savedSearchUpdate: (id: SavedSearchId, input: SavedSearchInput) => typedError<SavedSearch, AppError>(__TAURI_INVOKE("saved_search_update", { id, input })),
+	/**  Changes the number a saved search shows. */
+	savedSearchSetCount: (id: SavedSearchId, count: CountShown) => typedError<SavedSearch, AppError>(__TAURI_INVOKE("saved_search_set_count", { id, count })),
+	/**  Moves a saved search one place up or down the sidebar. */
+	savedSearchMove: (id: SavedSearchId, up: boolean) => typedError<SavedSearch[], AppError>(__TAURI_INVOKE("saved_search_move", { id, up })),
+	/**  Deletes a saved search; hands it back for Undo. */
+	savedSearchDelete: (id: SavedSearchId) => typedError<SavedSearch, AppError>(__TAURI_INVOKE("saved_search_delete", { id })),
+	/**  Puts a deleted saved search back (Undo). */
+	savedSearchRestore: (folder: SavedSearch) => typedError<null, AppError>(__TAURI_INVOKE("saved_search_restore", { folder })),
 	/**
 	 *  What a reply or forward needs from a message (people, subject, text),
 	 *  fetched with its own account's credentials if not cached.
@@ -386,7 +407,14 @@ export const commands = {
  *  Full-text search, of the cache and Gmail. Spam and Trash are left
  *  out, as in Gmail, unless `with_spam_trash` (Settings → Viewing).
  */
-{ kind: "search"; text: string; withSpamTrash?: boolean } | null>("view_request_take"),
+{ kind: "search"; text: string; withSpamTrash?: boolean } | 
+/**
+ *  A saved search's search (`crate::saved_searches`). When every part of
+ *  it is one the cache can answer (`db::local_search::parse`), the cache
+ *  answers it, so archiving a conversation takes it off the list at
+ *  once; otherwise it's a search, as `Search` without Spam and Trash.
+ */
+{ kind: "savedSearch"; query: string } | null>("view_request_take"),
 	/**  Which app opens `mailto:` links (Settings → General). */
 	mailAppDefault: () => __TAURI_INVOKE<DefaultMailApp>("mail_app_default"),
 	/**
@@ -963,6 +991,15 @@ export type Contact = {
 	wrote: boolean,
 };
 
+/**  The number a folder shows in the sidebar. */
+export type CountShown = 
+/**  Unread conversations, as labels show (the default). */
+"unread" | 
+/**  Every conversation in it. */
+"all" | 
+/**  None. */
+"none";
+
 /**  What deleting everything did that can fail without stopping it. */
 export type DataDeleted = {
 	/**
@@ -1251,7 +1288,14 @@ export type MailView =
  *  Full-text search, of the cache and Gmail. Spam and Trash are left
  *  out, as in Gmail, unless `with_spam_trash` (Settings → Viewing).
  */
-{ kind: "search"; text: string; withSpamTrash?: boolean };
+{ kind: "search"; text: string; withSpamTrash?: boolean } | 
+/**
+ *  A saved search's search (`crate::saved_searches`). When every part of
+ *  it is one the cache can answer (`db::local_search::parse`), the cache
+ *  answers it, so archiving a conversation takes it off the list at
+ *  once; otherwise it's a search, as `Search` without Spam and Trash.
+ */
+{ kind: "savedSearch"; query: string };
 
 /**
  *  What a `mailto:` link fills in. Recipients are kept as written (a
@@ -1747,6 +1791,39 @@ export type SavedRule = {
 	applied: Applied | null,
 	/**  The rule saved, but applying it to existing mail failed. */
 	applyError: string | null,
+};
+
+/**  A saved saved search. */
+export type SavedSearch = {
+	id: SavedSearchId,
+	name: string,
+	query: string,
+	account: AccountId | null,
+	count: CountShown,
+	/**  Its place in the sidebar (lower first). */
+	position: number,
+	/**
+	 *  The cache answers its search: it opens at once, works offline and
+	 *  can show a count. Otherwise Gmail is asked each time it opens.
+	 */
+	local: boolean,
+};
+
+/**  The number a folder shows, for those with one. */
+export type SavedSearchCount = {
+	id: SavedSearchId,
+	count: number,
+};
+
+export type SavedSearchId = number;
+
+/**  A folder as written when saving or editing one. */
+export type SavedSearchInput = {
+	name: string,
+	/**  Gmail's search language, as typed in the search box. */
+	query: string,
+	/**  One account's, or every account's (`None`). */
+	account: AccountId | null,
 };
 
 /**  What a new message needs from the email it copies. */

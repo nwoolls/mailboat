@@ -50,6 +50,10 @@ export const keys = {
   outsideRule: (account: AccountId) => ["contacts", "outside", account] as const,
   hiddenContacts: ["contacts", "hidden"] as const,
   templates: ["templates"] as const,
+  savedSearches: ["savedSearches"] as const,
+  // Under the unread counts' key, so whatever refreshes those (new mail,
+  // an action) refreshes these too.
+  savedSearchCounts: ["unreadCounts", "savedSearches"] as const,
   appInfo: ["appInfo"] as const,
   defaultMailApp: ["defaultMailApp"] as const,
   appSettings: ["appSettings"] as const,
@@ -695,6 +699,40 @@ export function useTemplates() {
   });
 }
 
+/** Saved searches, in the sidebar's order. */
+export function useSavedSearchs() {
+  return useQuery({
+    queryKey: keys.savedSearches,
+    queryFn: () => unwrap(commands.savedSearchesList()),
+    enabled: IS_TAURI,
+  });
+}
+
+/** The number each saved search shows (those the cache can count). */
+export function useSavedSearchCounts() {
+  return useQuery({
+    queryKey: keys.savedSearchCounts,
+    queryFn: () => unwrap(commands.savedSearchCounts()),
+    enabled: IS_TAURI,
+  });
+}
+
+/**
+ * Runs a change to the saved searches, then reads them and their counts
+ * again (whether it worked or not).
+ */
+export function useSavedSearchChange() {
+  const qc = useQueryClient();
+  return async <T>(work: Promise<T>): Promise<T> => {
+    try {
+      return await work;
+    } finally {
+      void qc.invalidateQueries({ queryKey: keys.savedSearches });
+      void qc.invalidateQueries({ queryKey: keys.savedSearchCounts });
+    }
+  };
+}
+
 /** Saves a template: a new one without `id`. The list is read again after. */
 export function useSaveTemplate() {
   const qc = useQueryClient();
@@ -757,6 +795,8 @@ export function useMailEvents() {
       }),
       events.accountsChangedEvent.listen(() => {
         void qc.invalidateQueries({ queryKey: keys.accounts });
+        // A removed account's saved searches go with it.
+        void qc.invalidateQueries({ queryKey: keys.savedSearches });
         // A new sign-in may have added the permission rules need.
         void qc.invalidateQueries({ queryKey: keys.rules });
         void qc.invalidateQueries({ queryKey: keys.vacations });

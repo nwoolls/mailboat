@@ -170,6 +170,7 @@ export function Harness({
           onOpenSettings={() => {}}
           signIn={signIn}
           errorInNotice={notices.list.some((a) => a.email === signIn.hint)}
+          onEditSavedSearch={() => {}}
         />
         <div className="fixed top-12 right-3 z-50">
           <SignedOutNotices list={notices.list} onDismiss={notices.dismiss} signIn={signIn} />

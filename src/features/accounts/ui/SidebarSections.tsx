@@ -62,6 +62,7 @@ export function SidebarSections(props: SidebarBodyProps) {
           })}
         </Section>
       )}
+      {props.afterUnified}
       {accounts.map((account) => {
         const filter = { kind: "only" as const, ids: [account.id] };
         // Stored as "collapsed" so accounts start open.

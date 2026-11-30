@@ -27,6 +27,20 @@ pub struct DemoData {
     /// Templates, saved as if the owner had written them.
     #[serde(default)]
     pub templates: Vec<DemoTemplate>,
+    /// Saved searches, saved as if the owner had made them.
+    #[serde(default)]
+    pub saved_searches: Vec<DemoSavedSearch>,
+}
+
+/// A saved search in the demo's file: every account's, or the one with
+/// `account` as its address.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DemoSavedSearch {
+    pub name: String,
+    pub query: String,
+    #[serde(default)]
+    pub account: Option<String>,
 }
 
 /// A template in the demo's file, where what's empty can be left out.

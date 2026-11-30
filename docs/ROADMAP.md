@@ -8824,6 +8824,79 @@ item below is built, the owner has tried it, and the owner has published
       replaces Write with AI's bar in the trailer.)* Where the trailer goes on the website
       is the owner's call.
 
+## 0.5.0
+
+*The owner opened 0.5.0 on 2026-11-29, with saved searches. More items
+may be pulled in from "Later / unscheduled". Done when: each item below is
+built, the owner has tried it, the release docs are ready, and the owner
+has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
+
+- [x] Saved searches (smart folders) *(requested in
+      [#278](https://github.com/nwoolls/mailboat/issues/278); added by the
+      owner, 2026-11-29; built 2026-11-29, branch `saved-searches`;
+      moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-29)*: keep a search such as
+      `in:inbox label:Waiting` in the sidebar as a folder. A label doesn't
+      fit: its view also shows archived conversations, so archiving doesn't
+      remove a conversation from the list. A Gmail rule doesn't fit either,
+      since it runs only once, when mail arrives. Typing the search worked
+      (it goes to Gmail and its hits are cached), but the app had no way to
+      keep it in the sidebar; search history keeps the last 10 searches,
+      and none can be pinned. Design (mockups agreed with the owner,
+      2026-11-29):
+      - Called "Saved searches" (the owner first picked "Smart folders",
+        then switched).
+      - The operators `in:`, `is:` (unread, read, starred, important),
+        `label:` and `from:`, each with an optional `-`, run on the cache
+        (`mail_core::db::local_search`), so the saved search opens at once,
+        works offline and has a count. Anything else (plain words, `OR`,
+        groups, `has:`, dates) goes to Gmail when it's opened, as search
+        does; its row shows a cloud and no count.
+      - Kept on this computer only (`saved_searches` table, Gmail's API has
+        no saved searches to sync with); Delete all data empties it.
+      - Accounts: a saved search keeps the accounts it was saved with,
+        every account or one, and goes with that one account. In every
+        account, `label:` matches the label of that name in each account
+        that has one; the sidebar still keeps each account's labels apart
+        (multi-account rule 3).
+      - The sidebar's own Saved searches section, between All accounts and
+        the first account (not under Labels, as first proposed), shown only
+        once one is saved.
+      - Saved from a search's results (Save search in the list's heading),
+        ⌘K or the section's +; opens as a folder (its name as the heading,
+        its search beside it, the search box empty).
+      - Its menu (right-click or ⋮): Edit search, in place in the search
+        box with the results as they change (Save, Save as new…, Cancel,
+        and an Accounts picker with more than one account); Rename…; Count
+        (Unread by default, All or None); Move up and down; Delete, at once
+        with Undo.
+      - With more than one account, a search saved for a single account
+        shows which one: its heading names the account ("Fernhill ·" and
+        the address), and its row has the account's ring. A saved search
+        that Gmail answers, rather than the cache, shows a cloud on its
+        row. Each mark has a tooltip (owner's trial, 2026-11-29: the marks
+        meant nothing without one, and in the first version the row hid
+        them under the pointer, so the tooltips never appeared).
+      - A row's ⋮ shows only while the pointer is over the row, for labels
+        too, so on a selected row it no longer hides the count, as in
+        Gmail (owner, 2026-11-29; it used to show on the selected row as
+        well).
+      - Demo mode starts with four (`demo/mail.json` → `savedSearches`).
+      - Its website card, privacy policy line and FEATURES.md section
+        are in the release docs item below.
+      A smaller option, an "Inbox only" switch on a label's view, was
+      considered and left out: saved searches cover the same case and others.
+
+- [ ] Release docs for 0.5.0: one draft pull request, merged after the
+      release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
+      feature's pull request adds what it needs here:
+      - [ ] Saved searches: a feature card on the website's home page, a
+        line in the privacy policy (saved searches are kept on the computer
+        until they're deleted or Delete all data is used in Settings; one
+        saved for a single account is deleted when that account is
+        removed), a FEATURES.md section with its pictures, and gallery
+        screenshots that show the demo's saved searches in the app's
+        sidebar.
+
 ## Later / unscheduled
 
 - [ ] What's new in an available update *(owner idea, 2026-11-08; maybe for
@@ -9086,31 +9159,6 @@ item below is built, the owner has tried it, and the owner has published
       2026-11-07: only if it becomes a problem)*
       *(moved from Milestone 12 when it closed, owner, 2026-11-14)*
       *(moved into 0.3.0 and fixed, owner, 2026-11-18: see its item there)*
-
-- [ ] Saved searches (smart folders) *(requested in
-      [#278](https://github.com/nwoolls/mailboat/issues/278); added by the
-      owner, 2026-11-29)*: keep a search such as `in:inbox label:Waiting`
-      in the sidebar as a folder. A label doesn't fit: its view also shows
-      archived conversations, so archiving doesn't remove a conversation
-      from the list. A Gmail rule doesn't fit either, since it runs only
-      once, when mail arrives. Typing the search works today (it goes to
-      Gmail and its hits are cached), but the app has no way to keep it in
-      the sidebar; search history keeps the last 10 searches, and none can
-      be pinned. Design (proposed, 2026-11-29):
-      - Translate the common operators (`in:`, `label:`, `is:unread`,
-        `is:starred`, `from:`) into the local query layer
-        (`mail_core::db::query`), so the folder opens at once, works
-        offline and shows an unread count like a label. A search that uses
-        any other operator goes to Gmail when opened, as search does now.
-      - Saved searches are kept on this computer only, like search history
-        (Gmail's API has no saved searches to sync with).
-      - Accounts: decide whether a saved search belongs to one account or,
-        in the unified view, matches a label by name in each account (user
-        labels stay per account, multi-account rule 3).
-      - Shown in the sidebar under Labels and in ⌘K, with create, rename and
-        delete; a mockup comes first.
-      A smaller option, an "Inbox only" switch on a label's view, was
-      considered and left out: saved searches cover the same case and others.
 
 ### Open bugs (moved from the Bug backlog, owner, 2026-11-14)
 

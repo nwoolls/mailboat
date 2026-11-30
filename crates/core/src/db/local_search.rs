@@ -1,0 +1,331 @@
+//! The part of Gmail's search language the cache can answer itself, for
+//! saved searches (`crate::saved_searches`): `in:`, `is:`, `label:` and
+//! `from:`, each optionally negated with `-`. A search made only of these
+//! opens from the cache at once, works offline and has an unread count; a
+//! search with anything else (words, `OR`, groups, `has:`, dates) is left
+//! to Gmail, as the search box does (`MailView::Search`).
+//!
+//! Terms are checked against the conversation as the app's own views are:
+//! a label on any of its emails (`thread_labels`), a sender of any of them.
+//! Gmail checks each email on its own, which differs only for a
+//! conversation whose emails carry different labels; the folder then
+//! agrees with the label's own view in the sidebar.
+
+use rusqlite::types::Value;
+use rusqlite::Connection;
+
+use super::placeholders;
+use crate::error::Result;
+
+/// One part of a search the cache can answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Term {
+    /// Written with a leading `-`.
+    pub negated: bool,
+    pub kind: TermKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TermKind {
+    /// One of Gmail's system labels, by its Gmail ID (`INBOX`, `STARRED`).
+    System(&'static str),
+    /// `is:unread` (and, negated, `is:read`).
+    Unread,
+    /// `in:anywhere`: Spam and Trash too.
+    Anywhere,
+    /// `label:`, by its name as `label_key` writes it.
+    UserLabel(String),
+    /// `from:`, a piece of the sender's address or name, in lower case.
+    From(String),
+    /// `from:me`: emails the account sent.
+    FromMe,
+}
+
+/// The terms of `text`, or `None` when any part of it is something only
+/// Gmail can answer (or it's empty).
+pub fn parse(text: &str) -> Option<Vec<Term>> {
+    let mut terms = Vec::new();
+    for token in tokens(text)? {
+        let (negated, token) = match token.strip_prefix('-') {
+            Some(rest) => (true, rest),
+            None => (false, token.as_str()),
+        };
+        let (key, value) = token.split_once(':')?;
+        let value = unquote(value)?;
+        if value.is_empty() {
+            return None;
+        }
+        let lower = value.to_lowercase();
+        let kind = match key.to_ascii_lowercase().as_str() {
+            "in" => match lower.as_str() {
+                "anywhere" if !negated => TermKind::Anywhere,
+                other => TermKind::System(system_label(other)?),
+            },
+            "is" => match lower.as_str() {
+                "unread" => TermKind::Unread,
+                "read" => {
+                    terms.push(Term {
+                        negated: !negated,
+                        kind: TermKind::Unread,
+                    });
+                    continue;
+                }
+                "starred" => TermKind::System("STARRED"),
+                "important" => TermKind::System("IMPORTANT"),
+                _ => return None,
+            },
+            "label" => {
+                let key = label_key(&lower);
+                if key == "unread" {
+                    TermKind::Unread
+                } else if let Some(id) = system_label(&key) {
+                    TermKind::System(id)
+                } else {
+                    TermKind::UserLabel(key)
+                }
+            }
+            "from" if lower == "me" => TermKind::FromMe,
+            "from" => TermKind::From(lower),
+            _ => return None,
+        };
+        terms.push(Term { negated, kind });
+    }
+    (!terms.is_empty()).then_some(terms)
+}
+
+/// A system label's Gmail ID by the name `in:` and `label:` take.
+fn system_label(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "inbox" => "INBOX",
+        "sent" => "SENT",
+        "draft" | "drafts" => "DRAFT",
+        "spam" => "SPAM",
+        "trash" => "TRASH",
+        "starred" => "STARRED",
+        "important" => "IMPORTANT",
+        _ => return None,
+    })
+}
+
+/// A label's name as `label:` matches it: Gmail lets a space or the `/` of
+/// a nested label be written as `-` (`label:on-hold` for "On hold"), and
+/// ignores case.
+pub fn label_key(name: &str) -> String {
+    name.to_lowercase()
+        .chars()
+        .map(|c| {
+            if c.is_whitespace() || c == '/' {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+/// Splits on spaces outside quotes. `None` for an unclosed quote.
+fn tokens(text: &str) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+    for c in text.chars() {
+        if c == '"' {
+            quoted = !quoted;
+            current.push(c);
+        } else if c.is_whitespace() && !quoted {
+            if !current.is_empty() {
+                out.push(std::mem::take(&mut current));
+            }
+        } else {
+            current.push(c);
+        }
+    }
+    if quoted {
+        return None;
+    }
+    if !current.is_empty() {
+        out.push(current);
+    }
+    Some(out)
+}
+
+/// A value, without the quotes around it. `None` for quotes anywhere else,
+/// or for a group (`(…)`, `{…}`), which only Gmail reads.
+fn unquote(value: &str) -> Option<String> {
+    let inner = match value.strip_prefix('"') {
+        Some(rest) => rest.strip_suffix('"')?,
+        None => value,
+    };
+    if inner.contains(['"', '(', ')', '{', '}']) {
+        return None;
+    }
+    Some(inner.trim().to_string())
+}
+
+/// Whether the terms take in Spam and Trash, as `in:spam`, `in:trash` and
+/// `in:anywhere` do in Gmail; otherwise they're left out.
+pub fn takes_spam_trash(terms: &[Term]) -> bool {
+    terms.iter().any(|t| {
+        !t.negated
+            && matches!(
+                t.kind,
+                TermKind::Anywhere | TermKind::System("SPAM") | TermKind::System("TRASH")
+            )
+    })
+}
+
+/// SQL conditions on the conversation `t`, one per term, with their values.
+/// A `label:` is looked up by name in every account (the account filter
+/// narrows it); one no account has matches nothing.
+pub(crate) fn clauses(conn: &Connection, terms: &[Term]) -> Result<(Vec<String>, Vec<Value>)> {
+    let mut clauses = Vec::new();
+    let mut values = Vec::new();
+    for term in terms {
+        let clause = match &term.kind {
+            TermKind::Anywhere => continue,
+            TermKind::System(id) => {
+                values.push(Value::Text((*id).into()));
+                "EXISTS (SELECT 1 FROM thread_labels tl JOIN labels l ON l.id = tl.label_id
+                   WHERE tl.thread_id = t.id AND l.kind = 'system' AND l.gmail_label_id = ?)"
+                    .to_string()
+            }
+            TermKind::Unread => "t.unread_count > 0".to_string(),
+            TermKind::UserLabel(key) => {
+                let ids = user_labels_named(conn, key)?;
+                if ids.is_empty() {
+                    "0".to_string()
+                } else {
+                    let sql = format!(
+                        "EXISTS (SELECT 1 FROM thread_labels tl
+                           WHERE tl.thread_id = t.id AND tl.label_id IN ({}))",
+                        placeholders(ids.len())
+                    );
+                    values.extend(ids.into_iter().map(Value::Integer));
+                    sql
+                }
+            }
+            TermKind::From(text) => {
+                let pattern = format!("%{}%", like_escape(text));
+                values.push(Value::Text(pattern.clone()));
+                values.push(Value::Text(pattern));
+                "EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id
+                   AND (m.from_email LIKE ? ESCAPE '\\' OR COALESCE(m.from_name, '') LIKE ? ESCAPE '\\'))"
+                    .to_string()
+            }
+            TermKind::FromMe => {
+                "EXISTS (SELECT 1 FROM messages m JOIN accounts a ON a.id = m.account_id
+                   WHERE m.thread_id = t.id AND m.from_email = a.email COLLATE NOCASE)"
+                    .to_string()
+            }
+        };
+        clauses.push(if term.negated {
+            format!("NOT ({clause})")
+        } else {
+            clause
+        });
+    }
+    Ok((clauses, values))
+}
+
+/// IDs of the user labels, in any account, whose name `label:` would match.
+fn user_labels_named(conn: &Connection, key: &str) -> Result<Vec<i64>> {
+    let mut stmt = conn.prepare("SELECT id, name FROM labels WHERE kind = 'user'")?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+    let mut ids = Vec::new();
+    for row in rows {
+        let (id, name) = row?;
+        if label_key(&name) == key {
+            ids.push(id);
+        }
+    }
+    Ok(ids)
+}
+
+fn like_escape(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kinds(text: &str) -> Option<Vec<(bool, TermKind)>> {
+        parse(text).map(|t| t.into_iter().map(|t| (t.negated, t.kind)).collect())
+    }
+
+    #[test]
+    fn reads_the_operators_the_cache_can_answer() {
+        assert_eq!(
+            kinds("in:inbox label:Waiting"),
+            Some(vec![
+                (false, TermKind::System("INBOX")),
+                (false, TermKind::UserLabel("waiting".into())),
+            ])
+        );
+        assert_eq!(
+            kinds("is:unread -is:starred from:maya"),
+            Some(vec![
+                (false, TermKind::Unread),
+                (true, TermKind::System("STARRED")),
+                (false, TermKind::From("maya".into())),
+            ])
+        );
+        assert_eq!(
+            kinds("is:read from:me"),
+            Some(vec![(true, TermKind::Unread), (false, TermKind::FromMe)])
+        );
+        assert_eq!(
+            kinds("IN:Inbox label:inbox in:anywhere"),
+            Some(vec![
+                (false, TermKind::System("INBOX")),
+                (false, TermKind::System("INBOX")),
+                (false, TermKind::Anywhere),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_label_name_matches_as_gmail_writes_it() {
+        assert_eq!(
+            kinds(r#"label:"On hold""#),
+            Some(vec![(false, TermKind::UserLabel("on-hold".into()))])
+        );
+        assert_eq!(
+            kinds("label:on-hold"),
+            Some(vec![(false, TermKind::UserLabel("on-hold".into()))])
+        );
+        assert_eq!(label_key("Work/Clients"), "work-clients");
+    }
+
+    #[test]
+    fn leaves_everything_else_to_gmail() {
+        for text in [
+            "",
+            "   ",
+            "invoice",
+            "from:maya invoice",
+            "has:attachment",
+            "older_than:1y",
+            "in:inbox OR in:sent",
+            "from:(maya OR priya)",
+            "{from:maya from:priya}",
+            "label:",
+            r#"label:"unclosed"#,
+            "-in:anywhere",
+            "in:archive",
+            "is:snoozed",
+        ] {
+            assert_eq!(parse(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn spam_and_trash_only_when_asked_for() {
+        assert!(!takes_spam_trash(&parse("in:inbox").unwrap()));
+        assert!(!takes_spam_trash(&parse("-in:trash").unwrap()));
+        assert!(takes_spam_trash(&parse("in:trash").unwrap()));
+        assert!(takes_spam_trash(&parse("in:anywhere from:maya").unwrap()));
+    }
+}

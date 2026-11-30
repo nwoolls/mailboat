@@ -1,0 +1,154 @@
+import { expect, type Page, test } from "@playwright/test";
+
+/**
+ * Saved searches (owner, 2026-11-29): a search's results offer "Save
+ * search"; a saved one shows in the sidebar's Saved searches section,
+ * opens as a folder (its name as the heading, the search beside it, the
+ * search box empty), is edited in place in the search box, and is deleted
+ * at once with Undo. The whole window, with the demo's Inbox listed.
+ */
+const searchBox = (page: Page) => page.getByLabel("Search mail").first();
+const section = (page: Page) => page.getByText("Saved searches", { exact: true }).first();
+
+test("a search is saved from its results and opens as a folder", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  // Nothing saved: no section.
+  await expect(page.getByRole("option").first()).toBeVisible();
+  await expect(section(page)).toHaveCount(0);
+
+  await searchBox(page).fill("in:inbox label:Travel");
+  await page.getByRole("button", { name: "Save search" }).click();
+  const dialog = page.getByRole("dialog", { name: "New saved search" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("in:inbox label:Travel")).toBeVisible();
+  await expect(dialog.getByText(/Opens at once/)).toBeVisible();
+  await dialog.getByLabel("Name").fill("Trips");
+  await dialog.getByRole("button", { name: "Save" }).click();
+
+  await expect(dialog).toHaveCount(0);
+  await expect(section(page)).toBeVisible();
+  const row = page.getByRole("button", { name: "Trips" }).first();
+  await expect(row).toHaveAttribute("aria-current", "page");
+  // Opened as a folder: its name heads the list, the search box is empty.
+  await expect(page.locator("[data-card-title]")).toHaveText("Trips");
+  await expect(searchBox(page)).toHaveValue("");
+  await expect(page.getByRole("option").first()).toBeVisible();
+});
+
+test("a search only Gmail can answer says so before saving", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  await searchBox(page).fill("has:attachment");
+  await page.getByRole("button", { name: "Save search" }).click();
+  const dialog = page.getByRole("dialog", { name: "New saved search" });
+  await expect(dialog.getByText(/Asks Gmail each time it opens/)).toBeVisible();
+});
+
+test("Edit search changes it in place, with its results as you type", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=1");
+  await page.getByRole("button", { name: "Travel" }).first().click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(searchBox(page)).toHaveValue("in:inbox label:Travel");
+  await expect(page.locator("[data-card-title]")).toContainText("Editing");
+
+  await searchBox(page).fill("in:inbox label:Travel is:unread");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  // Back to the folder, with its new search and its name kept.
+  await expect(page.locator("[data-card-title]")).toHaveText("Travel");
+  await expect(page.getByText("in:inbox label:Travel is:unread")).toBeVisible();
+  await expect(searchBox(page)).toHaveValue("");
+});
+
+test("Cancel leaves the search as it was", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=1");
+  await page.getByRole("button", { name: "Travel" }).first().click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await searchBox(page).fill("from:maya");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.locator("[data-card-title]")).toHaveText("Travel");
+  await expect(page.getByText("in:inbox label:Travel")).toBeVisible();
+  await expect(searchBox(page)).toHaveValue("");
+});
+
+test("Delete happens at once, and Undo brings it back", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=1");
+  const row = page.getByRole("button", { name: "Travel" }).first();
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  // Gone from the sidebar at once; the list goes back to the Inbox.
+  await expect(page.getByRole("button", { name: "Travel" })).toHaveCount(0);
+  await expect(page.locator("[data-card-title]")).toHaveText("Inbox");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("button", { name: "Travel" }).first()).toBeVisible();
+});
+
+test("a row's mark stays under the pointer, clear of its ⋮, so its tooltip can show", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=1");
+  const row = page.getByRole("button", { name: "Attachments" }).first();
+  const mark = row.locator("[data-row-badge]");
+  const menu = page.getByRole("button", { name: "Attachments: saved search options" });
+  for (const state of ["resting", "hovered", "selected"]) {
+    if (state === "hovered") await row.hover();
+    if (state === "selected") await row.click();
+    await expect(mark, state).toBeVisible();
+    await expect(mark.locator("[title]"), state).toHaveAttribute("title", /Gmail/);
+    if (state === "resting") continue;
+    const a = (await mark.boundingBox())!;
+    const b = (await menu.boundingBox())!;
+    expect(a.x + a.width, `${state}: the mark ends before the ⋮`).toBeLessThanOrEqual(b.x);
+  }
+});
+
+test("a selected saved search keeps its count; the ⋮ shows only under the pointer", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=1");
+  const row = page.getByRole("button", { name: "Travel" }).first();
+  const dots = page.getByRole("button", { name: "Travel: saved search options" });
+  await row.click();
+  await page.mouse.move(900, 500);
+  await expect(dots).toHaveCSS("opacity", "0");
+  await expect(row.getByText("2", { exact: true })).toBeVisible();
+  await row.hover();
+  await expect(dots).toHaveCSS("opacity", "1");
+  await expect(row.getByText("2", { exact: true })).toBeHidden();
+});
+
+test("a saved search for one account shows its ring beside the cloud, close to the count", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=1&accounts=2");
+  const row = page.getByRole("button", { name: "Attachments" }).first();
+  const ring = row.locator("[data-account-mark]");
+  await expect(ring).toHaveAttribute("title", "Searches alex@northwind.example only");
+  // The ring itself says the same, not just the address.
+  await expect(ring.locator("span")).toHaveAttribute(
+    "title",
+    "Searches alex@northwind.example only",
+  );
+  await expect(row.locator('[title="Searches Gmail when opened"]')).toBeVisible();
+  // Close to the row's right edge: only the ⋮'s room after the marks.
+  const r = (await row.boundingBox())!;
+  const m = (await row.locator("[data-row-badge]").boundingBox())!;
+  expect(r.x + r.width - (m.x + m.width)).toBeLessThanOrEqual(28);
+});
+
+test("the heading names a saved search's one account, and Edit search can change it", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=1&accounts=2");
+  const row = page.getByRole("button", { name: "Attachments" }).first();
+  await row.click();
+  const heading = page.locator("[data-card-title]");
+  await expect(heading).toHaveText("Attachments · alex@northwind.example");
+
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const accounts = page.getByRole("combobox", { name: "Accounts" });
+  await expect(accounts).toHaveValue("2");
+  await accounts.selectOption({ label: "All accounts" });
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  // Saved for every account: no account in the heading, no ring on the row.
+  await expect(heading).toHaveText("Attachments");
+  await expect(row.locator("[data-account-mark]")).toHaveCount(0);
+});

@@ -79,6 +79,10 @@
  *                                 late, as on a busy machine: the reader
  *                                 shows its cards with the text still
  *                                 loading
+ *   &saved=1                      (shell) two saved searches: "Travel",
+ *                                 and "Attachments", which asks Gmail
+ *                                 (with `&accounts=2`, a second account's
+ *                                 only)
  *   &bcc=unknown                  (shell) Send again couldn't read Bcc
  *                                 (Send again needs `&conversation=all`,
  *                                 whose emails include yours)
@@ -176,6 +180,48 @@ const demoContacts = [
 ];
 let hiddenContacts: string[] = [];
 // Demo mode's templates; `window.__templatesUsed` lists the ones used.
+/** `?mode=shell&accounts=2`: a second account, as the demo's work one. */
+const workAccount = {
+  ...account,
+  id: 2,
+  email: "alex@northwind.example",
+  displayName: "Alex Rivera",
+  color: "#e8710a",
+};
+
+/** Saved searches (`saved_searches_*`); `&saved=1` starts with two. */
+let savedSearches: {
+  id: number;
+  name: string;
+  query: string;
+  account: number | null;
+  count: "unread" | "all" | "none";
+  position: number;
+  local: boolean;
+}[] =
+  new URLSearchParams(location.search).get("saved") === "1"
+    ? [
+        {
+          id: 1,
+          name: "Travel",
+          query: "in:inbox label:Travel",
+          account: null,
+          count: "unread",
+          position: 1,
+          local: true,
+        },
+        {
+          id: 2,
+          name: "Attachments",
+          query: "has:attachment",
+          // With `&accounts=2`, the second account's only: a ring and a cloud.
+          account: new URLSearchParams(location.search).get("accounts") === "2" ? 2 : null,
+          count: "unread",
+          position: 2,
+          local: false,
+        },
+      ]
+    : [];
 let templates = structuredClone(demoTemplates);
 /** `?mode=shell`: stars and read states changed by the app, by conversation. */
 const shellChanges = new Map<number, { starred?: boolean; unread?: boolean; inInbox?: boolean }>();
@@ -355,6 +401,45 @@ const answer = (cmd: string, args: unknown): unknown => {
       (window as unknown as { __savedTemplate?: unknown }).__savedTemplate = input;
       return saved;
     }
+    // Saved searches, kept here as Rust keeps them. `&saved=1` (shell)
+    // starts with one, for every account. A search is "local" (answered
+    // from the cache) unless it uses `has:`, as Rust decides for real.
+    case "saved_searches_list":
+      return savedSearches.toSorted((a, b) => a.position - b.position);
+    case "saved_search_counts":
+      return savedSearches.filter((f) => f.local).map((f) => ({ id: f.id, count: 2 }));
+    case "search_is_local":
+      return !(args as { query: string }).query.includes("has:");
+    case "saved_search_create":
+    case "saved_search_update": {
+      const { id, input } = args as {
+        id?: number;
+        input: { name: string; query: string; account: number | null };
+      };
+      const old = savedSearches.find((f) => f.id === id);
+      const saved = {
+        id: id ?? Math.max(0, ...savedSearches.map((f) => f.id)) + 1,
+        name: input.name.trim(),
+        query: input.query.trim(),
+        account: input.account,
+        count: old?.count ?? ("unread" as const),
+        position: old?.position ?? savedSearches.length + 1,
+        local: !input.query.includes("has:"),
+      };
+      savedSearches = [...savedSearches.filter((f) => f.id !== saved.id), saved];
+      return saved;
+    }
+    case "saved_search_delete": {
+      const id = (args as { id: number }).id;
+      const gone = savedSearches.find((f) => f.id === id);
+      savedSearches = savedSearches.filter((f) => f.id !== id);
+      return gone;
+    }
+    case "saved_search_restore": {
+      const { folder } = args as { folder: (typeof savedSearches)[number] };
+      savedSearches = [...savedSearches, folder];
+      return null;
+    }
     case "template_delete":
       templates = templates.filter((t) => t.id !== (args as { id: number }).id);
       return null;
@@ -370,7 +455,11 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "accounts_list":
       if (harnessMode === "shell")
-        return shellAccountRemoved || onboardingParams.get("accounts") === "0" ? [] : [account];
+        return shellAccountRemoved || onboardingParams.get("accounts") === "0"
+          ? []
+          : onboardingParams.get("accounts") === "2"
+            ? [account, workAccount]
+            : [account];
       return onboardingAccounts ? [account] : [];
     case "account_remove":
       record("account_remove");

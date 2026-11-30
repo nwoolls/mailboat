@@ -185,10 +185,25 @@ import {
   useMailEvents,
   useOAuthSetup,
   usePrefetchAiReplyIdeas,
+  useSavedSearchChange,
+  useSavedSearchs,
   useSyncStates,
   useTemplates,
   useThreads,
 } from "../shared/lib/queries";
+import type { SavedSearch } from "../platform/tauri/bindings";
+import {
+  savedTitle,
+  defaultAccount,
+  savedSearchFor,
+  savedSelection,
+  suggestedName,
+} from "../features/savedSearches/model/savedSearches";
+import {
+  type SavedSearchDialogMode,
+  SavedSearchDialog,
+} from "../features/savedSearches/ui/SavedSearchDialog";
+import { BookmarkIcon, SavedSearchIcon } from "../shared/ui/icons";
 import {
   TEMPLATE_SETTINGS_EVENT,
   type TemplateSettingsTarget,
@@ -363,6 +378,18 @@ export function Shell() {
   const baseSelection =
     chosen ?? (onlyAccount ? systemSelection("inbox", onlyAccount.id) : ALL_INBOXES);
   const [search, setSearch] = useState("");
+  // A saved search whose search is being changed in the search box
+  // (its menu's Edit search): the list shows what it will show.
+  const [editingSearch, setEditingSearch] = useState<SavedSearch | null>(null);
+  // The accounts it will cover once saved: its own, or as the edit bar's
+  // picker changes them (null: every account).
+  const [editAccount, setEditAccount] = useState<AccountId | null>(null);
+  const savedSearches = useSavedSearchs().data ?? [];
+  const changeSaved = useSavedSearchChange();
+  // Saving a search as a saved search (or Save as new while editing one).
+  const [savedDialog, setSavedDialog] = useState<SavedSearchDialogMode | null>(null);
+  const [savedBusy, setSavedBusy] = useState(false);
+  const [savedError, setSavedError] = useState<string | null>(null);
   const { searchSpamTrash, markRead } = viewingPrefs.use();
   // Inbox categories (Settings → Viewing). As soon as the settings say an
   // account the Inbox shows has them on, the list is a category (Primary
@@ -411,17 +438,21 @@ export function Shell() {
   // The counts are asked for, not in yet: an empty tab isn't "All caught
   // up" until they say the whole Inbox is empty.
   const countsPending = !!allTabs && !categoryCounts && !categoryCountsQuery.isError;
-  const selection: Selection = search.trim()
-    ? {
-        accounts: baseSelection.accounts,
-        view: { kind: "search", text: search.trim(), withSpamTrash: searchSpamTrash },
-      }
-    : allTabs
+  const selection: Selection = editingSearch
+    ? // What it will show: the search as typed (or as it was, while the
+      // box is empty), over the accounts picked.
+      savedSelection({ query: search.trim() || editingSearch.query, account: editAccount })
+    : search.trim()
       ? {
           accounts: baseSelection.accounts,
-          view: { kind: "inboxCategory", category: openCategory },
+          view: { kind: "search", text: search.trim(), withSpamTrash: searchSpamTrash },
         }
-      : baseSelection;
+      : allTabs
+        ? {
+            accounts: baseSelection.accounts,
+            view: { kind: "inboxCategory", category: openCategory },
+          }
+        : baseSelection;
 
   const showAccount = spansAccounts(selection, accountList.length);
 
@@ -605,23 +636,73 @@ export function Shell() {
           setChecked(NONE);
           setRangeEnd(null);
         }
+        setEditingSearch(null);
         return setSearch("");
       }
       setCategoryPick(null);
       setChosen(s);
       setSearch("");
+      setEditingSearch(null);
       setSelectedId(null);
       setCursorId(null);
     },
-    [shownKey, setSearch, categoryPick],
+    [shownKey, setSearch, setEditingSearch, categoryPick],
   );
+  // The saved search the list shows (or whose search is being changed).
+  const shownSaved = editingSearch ?? savedSearchFor(selection, savedSearches);
+  // Edit search: the folder's search goes into the search box, and the
+  // list shows what the folder will show as it changes.
+  const startEditing = useCallback(
+    (folder: SavedSearch) => {
+      goTo(savedSelection(folder));
+      setEditingSearch(folder);
+      setEditAccount(folder.account);
+      setSearch(folder.query);
+      requestAnimationFrame(() => document.getElementById(SEARCH_INPUT_ID)?.focus());
+    },
+    [goTo, setEditingSearch, setEditAccount, setSearch],
+  );
+  const saveSearch = () => {
+    const query = search.trim();
+    if (!query) return;
+    setSavedError(null);
+    setSavedDialog({
+      kind: "new",
+      input: {
+        name: suggestedName(query, labels),
+        query,
+        account: editingSearch ? editAccount : defaultAccount(baseSelection.accounts),
+      },
+      queryEditable: false,
+    });
+  };
+  const saveEdit = () => {
+    const query = search.trim();
+    if (!editingSearch || !query) return;
+    changeSaved(
+      unwrap(
+        commands.savedSearchUpdate(editingSearch.id, {
+          name: editingSearch.name,
+          query,
+          account: editAccount,
+        }),
+      ),
+    )
+      .then((folder) => goTo(savedSelection(folder)))
+      .catch(savedFailed);
+  };
+  const cancelEdit = () => {
+    setEditingSearch(null);
+    setSearch("");
+  };
   const { mutate: mutateThreads } = useThreadAction();
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = threadsQuery;
   const settled = !threadsQuery.isPlaceholderData && !threadsQuery.isFetching;
   // A search asks Gmail only once its text has stopped changing, not for
   // every half-typed word (local results still show as you type).
   const settledSearch = useSettled(search.trim(), SEARCH_SETTLE_MS);
-  const searchReady = selection.view.kind !== "search" || settledSearch === search.trim();
+  const typed = selection.view.kind === "search" || editingSearch !== null;
+  const searchReady = !typed || settledSearch === search.trim();
   const fromGmail = !hasNextPage && settled && older.available && searchReady;
   const { load: loadOlder } = older;
   const loadMore = useCallback(
@@ -1589,6 +1670,7 @@ export function Shell() {
                   onOpenSettings={openSettings}
                   signIn={signIn}
                   errorInNotice={signedOutNotices.list.some((a) => a.email === signIn.hint)}
+                  onEditSavedSearch={startEditing}
                 />
               </div>
               {settings && (
@@ -1646,6 +1728,7 @@ export function Shell() {
               onOpenSettings={openSettings}
               signIn={signIn}
               errorInNotice={signedOutNotices.list.some((a) => a.email === signIn.hint)}
+              onEditSavedSearch={startEditing}
             />
           </div>
         )}
@@ -1676,10 +1759,94 @@ export function Shell() {
               <div
                 className={`flex shrink-0 items-center gap-2 px-4 ${tabs ? "h-[42px] pt-0.5" : "h-10"}`}
               >
-                {/* The toys read the title (`data-card-title`) to keep it readable. */}
-                <h2 data-card-title className="truncate text-sm font-semibold">
-                  {selectionTitle(selection, accountList, labels)}
-                </h2>
+                {editingSearch ? (
+                  // Changing a saved search's search: what it will show is below.
+                  <>
+                    <h2 data-card-title className="flex min-w-0 items-baseline gap-1.5 text-sm">
+                      <span className="shrink-0 text-xs text-content/55">Editing</span>
+                      <span className="truncate font-semibold">{editingSearch.name}</span>
+                    </h2>
+                    <span className="ml-auto flex shrink-0 items-center gap-1.5">
+                      {accountList.length > 1 && (
+                        <select
+                          aria-label="Accounts"
+                          value={editAccount ?? ""}
+                          onChange={(e) =>
+                            setEditAccount(e.target.value ? Number(e.target.value) : null)
+                          }
+                          className="h-6 max-w-48 rounded-md bg-selection px-1 text-xs outline-none"
+                        >
+                          <option value="">All accounts</option>
+                          {accountList.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.email}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <button
+                        type="button"
+                        onClick={cancelEdit}
+                        className="h-6 rounded-md px-2 text-xs text-content/60 hover:bg-selection hover:text-content"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!search.trim()}
+                        onClick={saveSearch}
+                        className="h-6 rounded-md px-2 text-xs ring-1 ring-stroke hover:bg-selection disabled:opacity-50"
+                      >
+                        Save as new…
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!search.trim()}
+                        onClick={saveEdit}
+                        className="h-6 rounded-md bg-accent px-2.5 text-xs font-medium text-white hover:brightness-110 disabled:opacity-60"
+                      >
+                        Save
+                      </button>
+                    </span>
+                  </>
+                ) : (
+                  /* The toys read the title (`data-card-title`) to keep it readable. */
+                  <h2 data-card-title className="truncate text-sm font-semibold">
+                    {shownSaved
+                      ? savedTitle(shownSaved, accountList)
+                      : selectionTitle(selection, accountList, labels)}
+                  </h2>
+                )}
+                {!editingSearch && shownSaved && (
+                  <>
+                    <span
+                      className="selectable min-w-0 truncate rounded bg-selection px-1.5 font-mono text-[11px] text-content/55"
+                      title={shownSaved.query}
+                    >
+                      {shownSaved.query}
+                    </span>
+                    {checked.size === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => startEditing(shownSaved)}
+                        className="ml-auto h-6 shrink-0 rounded-md px-2 text-xs text-content/60 hover:bg-selection hover:text-content"
+                      >
+                        Edit
+                      </button>
+                    )}
+                  </>
+                )}
+                {!editingSearch && selection.view.kind === "search" && checked.size === 0 && (
+                  <button
+                    type="button"
+                    onClick={saveSearch}
+                    title="Keep this search in the sidebar"
+                    className="ml-auto flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-content/70 ring-1 ring-stroke hover:bg-selection hover:text-content"
+                  >
+                    <BookmarkIcon size={13} />
+                    Save search
+                  </button>
+                )}
                 {tabs && (
                   <CategoryTabs
                     tabs={tabs}
@@ -1818,7 +1985,9 @@ export function Shell() {
                       back={
                         single
                           ? {
-                              label: selectionTitle(selection, accountList, labels),
+                              label: shownSaved
+                                ? savedTitle(shownSaved, accountList)
+                                : selectionTitle(selection, accountList, labels),
                               onBack: () => setReaderOpen(false),
                             }
                           : undefined
@@ -2019,6 +2188,26 @@ export function Shell() {
           onClose={() => setRuleEditor(null)}
         />
       )}
+      {savedDialog && (
+        <SavedSearchDialog
+          mode={savedDialog}
+          accounts={accountList}
+          busy={savedBusy}
+          error={savedError}
+          onCancel={() => setSavedDialog(null)}
+          onSave={(input) => {
+            setSavedBusy(true);
+            setSavedError(null);
+            changeSaved(unwrap(commands.savedSearchCreate(input)))
+              .then((folder) => {
+                setSavedDialog(null);
+                goTo(savedSelection(folder));
+              })
+              .catch((e: unknown) => setSavedError(e instanceof Error ? e.message : String(e)))
+              .finally(() => setSavedBusy(false));
+          }}
+        />
+      )}
       {paletteOpen && (
         <CommandPalette
           onClose={() => setPaletteOpen(false)}
@@ -2037,6 +2226,41 @@ export function Shell() {
             templates: accountList.length ? (templates ?? []) : [],
             startFromTemplate,
             manageTemplates: () => openTemplates({ edit: null }),
+            savedSearches: [
+              ...savedSearches.map((f) => ({
+                id: `saved:${f.id}`,
+                group: "Go to",
+                title: `Go to ${f.name}`,
+                detail:
+                  f.account !== null && accountList.length > 1
+                    ? (accountList.find((a) => a.id === f.account)?.email ?? null)
+                    : "Saved search",
+                icon: SavedSearchIcon,
+                run: () => goTo(savedSelection(f)),
+              })),
+              ...(selection.view.kind === "search" && !editingSearch
+                ? [
+                    {
+                      id: "saved:save",
+                      group: "Mail",
+                      title: "Save search…",
+                      icon: BookmarkIcon,
+                      run: saveSearch,
+                    },
+                  ]
+                : []),
+              ...(shownSaved && !editingSearch
+                ? [
+                    {
+                      id: "saved:edit",
+                      group: "Mail",
+                      title: "Edit saved search…",
+                      icon: SavedSearchIcon,
+                      run: () => startEditing(shownSaved),
+                    },
+                  ]
+                : []),
+            ],
             categories: (tabs ?? [])
               .filter((c) => c !== openCategory)
               .map((c) => ({
@@ -2051,4 +2275,12 @@ export function Shell() {
       <Toast toast={toast} onDismiss={dismissToast} />
     </div>
   );
+}
+
+/** Says a saved search couldn't be saved, and why. */
+function savedFailed(e: unknown) {
+  showToast({
+    tone: "error",
+    message: `Couldn’t save the search: ${e instanceof Error ? e.message : String(e)}`,
+  });
 }

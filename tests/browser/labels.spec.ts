@@ -73,6 +73,20 @@ test("hidden labels sit in a closed Hidden fold, with their menu", async ({ page
   await expect.poll(() => order(page)).toContain('label_set_sidebar 104 "show"');
 });
 
+test("a selected label keeps its count; the ⋮ shows only under the pointer", async ({ page }) => {
+  // Owner, 2026-11-29: as Gmail does. Showing it on the selected row hid
+  // the row's count for as long as it was selected.
+  const nav = await open(page);
+  const row = nav.getByRole("button", { name: "Receipts", exact: true });
+  const dots = nav.getByRole("button", { name: "Receipts: label options" });
+  await row.click();
+  await expect(row).toHaveAttribute("aria-current", "page");
+  await page.mouse.move(900, 500);
+  await expect(dots).toHaveCSS("opacity", "0");
+  await row.hover();
+  await expect(dots).toHaveCSS("opacity", "1");
+});
+
 test("a label's ⋮ button shows on hover and opens its menu", async ({ page }) => {
   const nav = await open(page);
   const dots = nav.getByRole("button", { name: "Receipts: label options" });

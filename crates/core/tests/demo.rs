@@ -408,6 +408,27 @@ async fn prepare_adds_the_accounts_synced_with_their_summaries() {
         .await
         .unwrap();
     assert_eq!(names(&db).len(), data.templates.len());
+
+    // Its saved searches too, once, each showing some of the demo's mail.
+    let folders = mail_core::saved_searches::list(&db.conn()).unwrap();
+    assert_eq!(folders.len(), data.saved_searches.len());
+    for folder in folders.iter().filter(|f| f.local) {
+        let shown = mail_core::db::query::list_threads(
+            &db.conn(),
+            &ListQuery {
+                accounts: folder.accounts(),
+                view: MailView::SavedSearch {
+                    query: folder.query.clone(),
+                },
+                cursor: None,
+                limit: 50,
+            },
+        )
+        .unwrap();
+        assert!(!shown.threads.is_empty(), "{} is empty", folder.name);
+    }
+    assert!(folders.iter().any(|f| f.account.is_some()));
+    assert!(folders.iter().any(|f| !f.local));
 }
 
 /// The accounts start with rules, and a vacation reply that is on but not

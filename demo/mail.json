@@ -665,6 +665,12 @@
       ]
     }
   ],
+  "savedSearches": [
+    { "name": "Travel in Inbox", "query": "in:inbox label:Travel" },
+    { "name": "From Maya", "query": "from:maya" },
+    { "name": "Fernhill", "query": "label:clients-fernhill", "account": "alex@northwind.example" },
+    { "name": "Attachments", "query": "has:attachment" }
+  ],
   "templates": [
     {
       "name": "Change control",
