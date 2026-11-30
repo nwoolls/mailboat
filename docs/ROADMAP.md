@@ -5813,6 +5813,22 @@ the way, and one bug in the app caused flaky failures; all three are in
         `scrollSettled` ran into the test's time limit twice, which didn't
         happen in the runs after it; it now gives up after 600 frames and
         reports the reader's last positions, so a failure there says why.
+- [ ] `send-again.spec.ts`: "a message written while Send again is on
+      its way is kept".
+      - 2026-11-29, local `bun run check` on branch `saved-searches`
+        (which doesn't touch Send again), WebKit: `locator.click: Test
+        timeout of 30000ms exceeded`, still waiting, in the test's
+        first step, for the list's "Lisbon in May?" row (demo mail). The
+        file's other tests passed but took 5 to 24 s each (about 1 s
+        normally), so the whole file was slow, not this test's steps.
+        Run again: the full check passed, and on branch
+        `flaky-send-again-list` the test passed 20 of 20 repeated, the
+        file 27 of 27 on the slowed page and 90 of 90 on 8 workers.
+        Vitals' history for those minutes shows the Mac's GPU at 91% and
+        its CPU at 98 °C, with other apps the heaviest users; WebKit draws
+        the test pages with the GPU. The test waits for no timer before
+        the step that failed, so there was nothing in it to fix: left
+        open, to fix if it fails again with the machine at rest.
 
 ## Bug backlog
 
