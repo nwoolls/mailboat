@@ -52,25 +52,25 @@ export function ComposerTemplates({
   const [savingAs, setSavingAs] = useState(false);
 
   // A new message started from a template in ⌘K: it goes in once both the
-  // editor and the list are ready. One with fields opens Fill in first,
-  // derived here rather than set from an effect; `pendingDone` closes it.
+  // editor and the list are ready. One with fields opens Fill in, set here
+  // during render (once) rather than from an effect. Fill in keeps that copy
+  // of the template, so a refresh of the list while it's open changes
+  // nothing.
   const pending = draft.pendingTemplate;
-  const [pendingDone, setPendingDone] = useState(false);
+  const [pendingOpened, setPendingOpened] = useState(false);
   const pendingTemplate =
-    pending !== undefined && !pendingDone && editor && templates
+    pending !== undefined && !pendingOpened && editor && templates
       ? templates.find((x) => x.id === pending)
       : undefined;
-  const shown =
-    filling ??
-    (pendingTemplate && pendingTemplate.fields.length > 0 ? fillingFor(pendingTemplate) : null);
+  if (pendingTemplate && pendingTemplate.fields.length > 0) {
+    setPendingOpened(true);
+    setFilling(fillingFor(pendingTemplate));
+  }
 
   // Fill in closes first (at once), so the text can take focus: nothing
   // outside a modal dialog can while it's open.
   const closeFillIn = () => {
-    flushSync(() => {
-      setFilling(null);
-      if (pending !== undefined) setPendingDone(true);
-    });
+    flushSync(() => setFilling(null));
     if (pending !== undefined) onChange((d) => ({ ...d, pendingTemplate: undefined }));
   };
   const insert = (t: Template, values: FieldValues) => {
@@ -124,12 +124,12 @@ export function ComposerTemplates({
   });
   const started = useRef(false);
   useEffect(() => {
-    if (pending === undefined || !editor || !templates || started.current) return;
+    if (pending === undefined || !editor || !templates || pendingOpened || started.current) return;
     const t = templates.find((x) => x.id === pending);
     if (t && t.fields.length > 0) return;
     started.current = true;
     putInPending(t);
-  }, [pending, editor, templates]);
+  }, [pending, editor, templates, pendingOpened]);
 
   const written = draft.text.trim() !== "" || draft.subject.trim() !== "";
   return (
@@ -165,13 +165,13 @@ export function ComposerTemplates({
       )}
       {/* In the page's body, not inside the message's own form: a form
           can't hold another, and its keys mustn't send the message. */}
-      {shown &&
+      {filling &&
         createPortal(
           <FillInDialog
-            template={shown.template}
-            initial={shown.initial}
-            people={peoplePreview(draft, shown.template, identities)}
-            onInsert={(values) => insert(shown.template, values)}
+            template={filling.template}
+            initial={filling.initial}
+            people={peoplePreview(draft, filling.template, identities)}
+            onInsert={(values) => insert(filling.template, values)}
             onCancel={() => {
               closeFillIn();
               if (editor) focusWhereItWas(editor);

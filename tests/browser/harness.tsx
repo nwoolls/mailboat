@@ -1095,6 +1095,13 @@ const client = new QueryClient({
 // Marks every list out of date, as the app does after an action moves mail.
 (window as unknown as { __invalidateLists: () => Promise<void> }).__invalidateLists = () =>
   client.invalidateQueries({ queryKey: ["threads"] });
+// Changes the templates the fake backend lists (call `__invalidateAll` after
+// to have the app ask again).
+(
+  window as unknown as { __setTemplates: (f: (ts: typeof templates) => typeof templates) => void }
+).__setTemplates = (f) => {
+  templates = f(templates);
+};
 // Marks everything out of date (after `window.__synced`, say).
 (window as unknown as { __invalidateAll: () => Promise<void> }).__invalidateAll = () =>
   client.invalidateQueries();
