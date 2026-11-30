@@ -51,18 +51,30 @@ async function scrollSettled(page: Page) {
  * WebKit's can on a busy machine: the scroll asked for doesn't move for a
  * while, so a wait for the reader to stand still returns before it has
  * started (docs/ROADMAP.md → Flaky tests, 2026-11-28). Call before `goto`;
- * `setScrollDelay` turns it on and off.
+ * `setScrollDelay` turns it on and off. A later scroll replaces one still
+ * waiting, as in WebKit: kept, each late scroll from a run of keys landed
+ * on its own, and under load the last one pulled the reader back after the
+ * test had moved on (docs/ROADMAP.md → Flaky tests, 2026-11-30).
  */
 async function lateSmoothScrolls(page: Page) {
   await page.addInitScript(() => {
     const original = Element.prototype.scrollTo;
+    const waiting = new WeakMap<Element, number>();
     Element.prototype.scrollTo = function (this: Element, ...args: unknown[]) {
+      clearTimeout(waiting.get(this));
+      waiting.delete(this);
       const delay = (window as unknown as { __scrollDelay?: number }).__scrollDelay ?? 0;
       const options = args[0];
       const smooth =
         typeof options === "object" && (options as ScrollToOptions | null)?.behavior === "smooth";
       if (delay > 0 && smooth && this.classList.contains("reader-scroll")) {
-        setTimeout(() => original.apply(this, args as never), delay);
+        waiting.set(
+          this,
+          window.setTimeout(() => {
+            waiting.delete(this);
+            original.apply(this, args as never);
+          }, delay),
+        );
         return;
       }
       return original.apply(this, args as never);

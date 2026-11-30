@@ -5768,10 +5768,15 @@ the way, and one bug in the app caused flaky failures; all three are in
         `longEmailsFromTheTop` waits for the reader to reach the first
         email (`atFirstEmail`), and starts that scroll a second late
         (`lateSmoothScrolls`), so the race happens every run. Without the
-        wait it fails every time (`n` lands at 2109 px, as in CI); with it,
-        the five tests that share the setup passed 150 of 150 and 100 of
-        100 slowed, on 8 workers, and the whole file 75 of 75. Not run
-        under load (`gitleaks` on every core needs the owner's OK).
+        wait it fails every time (`n` lands at 2109 px, as in CI). Under
+        load (`gitleaks` on every core) it then failed 1 of 50 another
+        way: the stand-in queued a late scroll for each ↑, and the last one
+        pulled the reader back to the top after `n`. WebKit replaces a
+        waiting smooth scroll with the next, so the stand-in does too now.
+        With both changes, the six tests that use them ("↓ reads down a
+        long email" and the five sharing the setup) passed 180 of 180,
+        120 of 120 slowed and 120 of 120 under load, on 8 workers, and the
+        whole file 75 of 75.
 
 - [x] `templates.spec.ts`: "Send anyway asks again when the subject's
       field comes back" (line 500).
