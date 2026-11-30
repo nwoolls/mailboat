@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 // Keeps the privacy policy (website/privacy.html) true to the code. Google's
 // verification reads the policy against the app, so these fail the checks
@@ -61,7 +63,7 @@ export function plainText(html: string): string {
  * strings included, except that a string spanning lines becomes an empty one:
  * its lines can't pass for code.
  */
-export function withoutComments(rust: string): string {
+export function withoutComments(rust: string, keepMultiline = false): string {
   let out = "";
   let i = 0;
   while (i < rust.length) {
@@ -77,13 +79,13 @@ export function withoutComments(rust: string): string {
       const end = rust.indexOf(closing, i + raw[0].length);
       const stop = end === -1 ? rust.length : end + closing.length;
       const literal = rust.slice(i, stop);
-      out += literal.includes("\n") ? '""' : literal;
+      out += literal.includes("\n") && !keepMultiline ? '""' : literal;
       i = stop;
     } else if (c === '"') {
       let j = i + 1;
       while (j < rust.length && rust[j] !== '"') j += rust[j] === "\\" ? 2 : 1;
       const literal = rust.slice(i, j + 1);
-      out += literal.includes("\n") ? '""' : literal;
+      out += literal.includes("\n") && !keepMultiline ? '""' : literal;
       i = j + 1;
     } else if (c === "/" && next === "/") {
       while (i < rust.length && rust[i] !== "\n") i++;
@@ -220,7 +222,7 @@ function rustItem(source: string, header: string): string | undefined {
   const indent = /^[ \t]*$/.test(before) ? before : "";
   const closing = `\n${indent}}\n`;
   const end = source.indexOf(closing, start);
-  return source.slice(start, end === -1 ? undefined : end + closing.length);
+  return end === -1 ? undefined : source.slice(start, end + closing.length);
 }
 
 /**
@@ -239,7 +241,8 @@ const UPDATES_RS = "src-tauri/src/updates.rs";
 const TAURI_CONF = "src-tauri/tauri.conf.json";
 // TypeScript: the Settings → AI rule a policy sentence depends on.
 const PROVIDERS_TS = "src/features/ai/model/providers.ts";
-const DEFAULT_SOURCES = [SETTINGS_RS, UPDATES_RS, TAURI_CONF, PROVIDERS_TS];
+const OAUTH_RS = "crates/core/src/auth/oauth.rs";
+const DEFAULT_SOURCES = [OAUTH_RS, SETTINGS_RS, UPDATES_RS, TAURI_CONF, PROVIDERS_TS];
 
 type Claim = {
   /**
@@ -534,7 +537,14 @@ type Behavior = {
    * The functions in an item marked with an attribute (the AI apps' tools), which
    * must be exactly these, so a new one fails until someone rereads the sentence.
    */
-  only?: { file: string; item: string; attribute: string; names: string[] };
+  only?: {
+    file: string;
+    item: string;
+    /** The item's attribute, which no other Rust file in `folder` may use. */
+    unique: string;
+    folder: string;
+    names: string[];
+  };
   /** Text no Rust file in the folder (or under it) may have, comments aside. */
   never?: { folder: string; text: string[] };
   /** Anything else to check, on the sources; a problem, or undefined. */
@@ -583,17 +593,17 @@ export const BEHAVIORS: Behavior[] = [
       {
         file: IMAGES_RS,
         name: "spam_is_always_blocked_even_for_an_allowed_sender",
-        fingerprint: "504433b2e03c",
+        fingerprint: "3a0817346a05",
       },
       {
         file: IMAGES_RS,
         name: "trash_blocks_unless_the_sender_is_allowed",
-        fingerprint: "1a28bf1e4cd3",
+        fingerprint: "6ea7982ab3c6",
       },
       {
         file: `${TESTS}two_accounts.rs`,
         name: "spam_and_trash_for_images_are_decided_per_account",
-        fingerprint: "f65f1de654d8",
+        fingerprint: "61152d7126a3",
       },
     ],
   },
@@ -604,17 +614,17 @@ export const BEHAVIORS: Behavior[] = [
       {
         file: SANITIZE_RS,
         name: "trusted_sender_loads_images_but_trackers_stay_removed",
-        fingerprint: "ac466333865c",
+        fingerprint: "883c269442ba",
       },
       {
         file: SANITIZE_RS,
         name: "css_and_background_trackers_are_removed_even_when_images_load",
-        fingerprint: "fd9ca38a0795",
+        fingerprint: "15f378c2c12e",
       },
       {
         file: SANITIZE_RS,
         name: "disguised_tracker_addresses_are_still_trackers",
-        fingerprint: "1522d0af0636",
+        fingerprint: "bf9f69b5f92b",
       },
     ],
   },
@@ -647,29 +657,35 @@ export const BEHAVIORS: Behavior[] = [
     tests: [
       {
         file: `${TESTS}mcp.rs`,
+        name: "the_tools_are_reading_and_drafts_only",
+        fingerprint: "53f09ccc9b63",
+      },
+      {
+        file: `${TESTS}mcp.rs`,
         name: "nothing_is_shared_until_an_account_is_turned_on",
-        fingerprint: "ca22ceee9a47",
+        fingerprint: "e4d09fa7b775",
       },
       {
         file: `${TESTS}mcp.rs`,
         name: "only_shared_accounts_and_never_spam",
-        fingerprint: "de6b7dbc9460",
+        fingerprint: "24c70a92b3ba",
       },
       {
         file: `${TESTS}mcp.rs`,
         name: "drafts_only_where_allowed_and_never_sent",
-        fingerprint: "6554d74840ec",
+        fingerprint: "58da72480a4b",
       },
       {
         file: `${TESTS}mcp.rs`,
         name: "a_conversations_emails_in_spam_or_trash_stay_hidden",
-        fingerprint: "d499da755f24",
+        fingerprint: "37012b53cd6b",
       },
     ],
     only: {
       file: MCP_SERVER_RS,
       item: "#[tool_router]",
-      attribute: "#[tool",
+      unique: "#[tool_router",
+      folder: MCP_FOLDER,
       names: [
         "list_accounts",
         "search_mail",
@@ -705,38 +721,37 @@ export const BEHAVIORS: Behavior[] = [
       },
       {
         file: COMMANDS_RS,
+        // Whole: which accounts ask Google to end access is decided here.
         item: "pub async fn account_remove(",
-        lines: [
-          ".then_some(mail_core::auth::oauth::GOOGLE_REVOKE_URI);",
-          "let revoked = tokens::remove_account_revoking(",
-        ],
+        exact:
+          "pub async fn account_remove( state: State<'_, AppState>, account_id: AccountId, ) -> CmdResult<AccountRemoved> { state.supervisor.stop_and_wait(account_id).await; state.forget_account(account_id); let endpoint = state .demo .is_none() .then_some(mail_core::auth::oauth::GOOGLE_REVOKE_URI); let revoked = tokens::remove_account_revoking( &state.db, state.secrets.as_ref(), &state.http, endpoint, account_id, &state.images.dir, ) .await?; Ok(AccountRemoved { revoked }) }",
       },
     ],
     tests: [
       {
         file: `${TESTS}two_accounts.rs`,
         name: "two_accounts_with_overlapping_gmail_ids",
-        fingerprint: "a3f24c07d15e",
+        fingerprint: "5cf8c8ad03c4",
       },
       {
         file: `${TESTS}ai.rs`,
         name: "summaries_stay_with_their_account_and_go_stale_on_new_mail",
-        fingerprint: "c34fd0c0735e",
+        fingerprint: "be354cc6d25b",
       },
       {
         file: PREFETCH_RS,
         name: "removing_an_account_deletes_its_images_and_leaves_the_others",
-        fingerprint: "f670bd6f6a4b",
+        fingerprint: "4edf011f3d9e",
       },
       {
         file: `${TESTS}auth_tokens.rs`,
         name: "removing_an_account_revokes_its_refresh_token_at_google",
-        fingerprint: "d39839abb041",
+        fingerprint: "034cc4b1c521",
       },
       {
         file: `${TESTS}auth_tokens.rs`,
         name: "removal_goes_ahead_whether_or_not_google_confirms_the_revoke",
-        fingerprint: "b500be703110",
+        fingerprint: "3d291afed792",
       },
     ],
   },
@@ -791,54 +806,120 @@ export const POLICY_FOLDERS = [
 ];
 
 /**
- * A test function in a Rust file (comments already gone): its whole text, or
- * a reason it doesn't count as a test that runs: missing, there more than
- * once, without `#[test]` or `#[tokio::test]`, or `#[ignore]`d.
+ * The attributes written just before `at` (each without its `#[` and `]`,
+ * white space collapsed), nearest last. Brackets inside an attribute's
+ * strings don't end it.
  */
-function testItem(source: string, name: string): { text: string } | { problem: string } {
+function attributesBefore(source: string, at: number): string[] {
+  const found: string[] = [];
+  let i = at - 1;
+  for (;;) {
+    while (i >= 0 && /\s/.test(source[i]!)) i--;
+    if (source[i] !== "]") break;
+    let depth = 0;
+    let inString = false;
+    let j = i;
+    for (; j >= 0; j--) {
+      const c = source[j]!;
+      if (c === '"' && source[j - 1] !== "\\") inString = !inString;
+      if (inString) continue;
+      if (c === "]") depth++;
+      else if (c === "[" && --depth === 0) break;
+    }
+    if (j < 1 || source[j - 1] !== "#") break;
+    found.unshift(
+      source
+        .slice(j + 1, i)
+        .replace(/\s+/g, " ")
+        .trim(),
+    );
+    i = j - 2;
+  }
+  return found;
+}
+
+/** Attributes a pinned test may carry: they can't stop it running or change what counts as a pass. */
+const TEST_ATTRIBUTE = /^(?:test|tokio::test(?:\(.*\))?|allow\(.*\))$/;
+/** Attributes a module around a pinned test may carry. */
+const TEST_MODULE_ATTRIBUTE = /^(?:cfg\(test\)|allow\(.*\))$/;
+
+/**
+ * A test function in a Rust file: its text (comments gone, string contents
+ * kept whole, blank lines and line ends trimmed), or a reason it doesn't
+ * count as a test that runs and proves something: missing, there more than
+ * once, without `#[test]` or `#[tokio::test]`, carrying another attribute
+ * (`#[ignore]`, `#[should_panic]`, `#[cfg(…)]`, …), or inside a module or
+ * file compiled other than for tests.
+ */
+function testItem(raw: string, name: string): { text: string } | { problem: string } {
+  const source = withoutComments(raw, true);
+  // CI runs the Rust tests on macOS, so a file kept to Unix or macOS still runs there.
+  for (const m of source.matchAll(/^\s*#!\[(cfg(?:_attr)?\([^\]]*\))\]/gm)) {
+    if (!/^cfg\((?:unix|target_os = "macos")\)$/.test(m[1]!)) {
+      return { problem: `is in a file marked #![${m[1]}]` };
+    }
+  }
   // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- a test name from our own table
-  const header = new RegExp(`^[ \\t]*(?:async )?fn ${name}\\(`, "gm");
+  const header = new RegExp(`^([ \\t]*)(?:async )?fn ${name}\\(`, "gm");
   const found = [...source.matchAll(header)];
   if (found.length === 0) return { problem: "is gone" };
   if (found.length > 1) return { problem: "is there more than once" };
-  const at = found[0]!.index;
-  const attributes: string[] = [];
-  const above = source.slice(0, at).split("\n");
-  for (let i = above.length - 2; i >= 0; i--) {
-    const line = above[i]!.trim();
-    if (line === "") continue;
-    if (!line.startsWith("#[")) break;
-    attributes.push(line);
-  }
-  if (!attributes.some((a) => a === "#[test]" || /^#\[tokio::test\b/.test(a))) {
+  const at = found[0]!.index + found[0]![1]!.length;
+  const attributes = attributesBefore(source, at);
+  if (!attributes.some((a) => a === "test" || /^tokio::test\b/.test(a))) {
     return { problem: "is no longer marked as a test" };
   }
-  if (attributes.some((a) => a.startsWith("#[ignore"))) return { problem: "is ignored" };
-  const header0 = source.slice(at, source.indexOf("(", at) + 1);
-  const text = itemText(source.slice(at), header0.trimStart());
-  return text === undefined ? { problem: "is gone" } : { text };
+  const other = attributes.find((a) => !TEST_ATTRIBUTE.test(a));
+  if (other !== undefined) {
+    return {
+      problem: `has #[${other}], which can stop it running or change what counts as a pass`,
+    };
+  }
+  for (const m of source.matchAll(/^([ \t]*)(?:pub(?:\([^)]*\))? )?mod \w+ \{/gm)) {
+    if (m.index > at) break;
+    const end = source.indexOf(`\n${m[1]}}\n`, m.index);
+    if (end !== -1 && end < at) continue;
+    const marked = attributesBefore(source, m.index + m[1]!.length).find(
+      (a) => !TEST_MODULE_ATTRIBUTE.test(a),
+    );
+    if (marked !== undefined) return { problem: `is in a module marked #[${marked}]` };
+  }
+  const item = rustItem(source.slice(at), source.slice(at, source.indexOf("(", at) + 1));
+  if (item === undefined) return { problem: "is gone" };
+  const text = item
+    .split("\n")
+    .map((l) => l.trimEnd())
+    .filter((l) => l !== "")
+    .join("\n");
+  return { text };
 }
 
-/** A short fingerprint of a test's text, comments and layout aside. */
+/** A short fingerprint of a test's text (`testItem`). */
 export function testFingerprint(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 12);
 }
 
-/** The names of the functions in `item` that carry `attribute` (`#[tool` matches `#[tool(…)]`). */
-function markedFunctions(item: string, attribute: string): string[] {
+/**
+ * The functions in `item` marked `#[tool…]`, each with the attributes
+ * written above it (or before it on its line), and what makes one count as
+ * something other than the tool its name says: an explicit `name = …`, or
+ * conditional compilation.
+ */
+function toolFunctions(item: string): { names: string[]; problems: string[] } {
   const names: string[] = [];
-  const lines = item.split("\n").map((l) => l.trim());
-  for (let i = 0; i < lines.length; i++) {
-    if (!lines[i]!.startsWith(attribute) || /\w/.test(lines[i]![attribute.length] ?? "")) continue;
-    for (let j = i + 1; j < lines.length; j++) {
-      const fn = /^(?:pub(?:\([^)]*\))? )?(?:async )?fn (\w+)\(/.exec(lines[j]!);
-      if (fn) {
-        names.push(fn[1]!);
-        break;
-      }
-    }
+  const problems: string[] = [];
+  const fn = /(?:pub(?:\([^)]*\))? )?(?:async )?fn (\w+)\s*[<(]/g;
+  for (const m of item.matchAll(fn)) {
+    const attributes = attributesBefore(item, m.index);
+    const tool = attributes.find((a) => /^tool(?:\(|$)/.test(a));
+    if (tool === undefined) continue;
+    names.push(m[1]!);
+    if (/\bname\s*=/.test(tool))
+      problems.push(`${m[1]} has its own name in #[${tool.slice(0, 40)}…]`);
+    const cfg = attributes.find((a) => /^cfg(?:_attr)?\(/.test(a));
+    if (cfg !== undefined) problems.push(`${m[1]} is compiled only sometimes (#[${cfg}])`);
   }
-  return names;
+  return { names, problems };
 }
 
 /**
@@ -890,8 +971,7 @@ export function behaviorProblems(policyHtml: string, sources: Record<string, str
     }
     for (const pin of behavior.tests) {
       const text = sources[pin.file];
-      const test =
-        text === undefined ? { problem: "is gone" } : testItem(withoutComments(text), pin.name);
+      const test = text === undefined ? { problem: "is gone" } : testItem(text, pin.name);
       if ("problem" in test) {
         report(
           `the policy says "${said}…", and the test ${pin.name} in ${pin.file} that proves it ${test.problem}`,
@@ -903,18 +983,30 @@ export function behaviorProblems(policyHtml: string, sources: Record<string, str
       }
     }
     if (behavior.only) {
-      const { file, item: header, attribute, names } = behavior.only;
+      const { file, item: header, unique, folder, names } = behavior.only;
       const text = sources[file];
       const item = text === undefined ? undefined : rustItem(withoutComments(text), header);
       if (item === undefined) {
         report(`${file}: can't find "${header}" for the policy's "${said}…"`);
       } else {
-        const found = markedFunctions(item, attribute);
-        const added = found.filter((n) => !names.includes(n));
-        const gone = names.filter((n) => !found.includes(n));
+        const found = toolFunctions(item);
+        const added = found.names.filter((n) => !names.includes(n));
+        const gone = names.filter((n) => !found.names.includes(n));
         if (added.length > 0 || gone.length > 0) {
           report(
             `the policy says "${said}…", but ${file} (${header}) now has ${[...added.map((n) => `${n} (new)`), ...gone.map((n) => `no ${n}`)].join(", ")}: reread the sentence, then update BEHAVIORS`,
+          );
+        }
+        for (const problem of found.problems) {
+          report(`the policy says "${said}…", but in ${file}, ${problem}`);
+        }
+      }
+      for (const [path, code] of Object.entries(sources)) {
+        if (!path.startsWith(folder) || !path.endsWith(".rs")) continue;
+        const uses = withoutComments(code).split(unique).length - 1;
+        if (uses > (path === file ? 1 : 0)) {
+          report(
+            `the policy says "${said}…", but ${path} has another ${unique}…], whose tools aren't checked`,
           );
         }
       }
@@ -934,4 +1026,38 @@ export function behaviorProblems(policyHtml: string, sources: Record<string, str
     if (problem !== undefined) report(problem);
   }
   return problems;
+}
+
+/**
+ * The files the checks read, from the repository at `root`, by path from
+ * there: `POLICY_SOURCES`, and every Rust file anywhere under
+ * `POLICY_FOLDERS`. A file that isn't there is left out, so the check that
+ * needs it reports it.
+ */
+export function readPolicySources(root: string): Record<string, string> {
+  const inFolders = POLICY_FOLDERS.flatMap((folder) =>
+    existsSync(join(root, folder))
+      ? readdirSync(join(root, folder), { recursive: true })
+          .map((name) => String(name).replaceAll("\\", "/"))
+          .filter((name) => name.endsWith(".rs"))
+          .map((name) => `${folder}${name}`)
+      : [],
+  );
+  const sources: Record<string, string> = {};
+  for (const path of [...POLICY_SOURCES, ...inFolders]) {
+    if (existsSync(join(root, path))) sources[path] = readFileSync(join(root, path), "utf8");
+  }
+  return sources;
+}
+
+/** Every problem between the policy and the code: permissions, defaults and behavior. */
+export function policyProblems(policyHtml: string, sources: Record<string, string>): string[] {
+  const oauth = sources[OAUTH_RS];
+  return [
+    ...(oauth === undefined
+      ? [`${OAUTH_RS}: missing, so the permissions can't be checked`]
+      : scopeProblems(parseScopes(oauth), policyHtml)),
+    ...claimProblems(policyHtml, sources),
+    ...behaviorProblems(policyHtml, sources),
+  ];
 }

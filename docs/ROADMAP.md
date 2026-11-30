@@ -9204,18 +9204,27 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       check lands, and not part of the spike
       *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
       *(built 2026-11-30, branch `policy-behavior-claims`)*: a second table,
-      `BEHAVIORS`, pins each behavior sentence of the policy two ways: the
-      code that does it, by a function's whole text or a line in it, and
-      the tests that prove it, by name and a fingerprint of their text (a
-      test that is gone, ignored, no longer marked as a test or changed
-      fails, comments aside). AI apps' tool functions must be exactly the six listed, and no Rust
-      file in `mcp/` may contain `send_message`, `send_with_files` or
-      `compose::send(`. The update check is pinned as well: the updater's addresses in
-      `tauri.conf.json` may hold no placeholder that the updater would fill
-      with the version or the kind of computer, and the function that
-      builds the request is pinned whole. Not covered: what a newer version
-      of the updater plugin sends; whoever upgrades the plugin has to check
-      that.
+      `BEHAVIORS`, pins each behavior sentence of the policy to the code
+      that does it, the tests that prove it, or both. Code is pinned by a
+      function's whole text (comments and layout aside). A test is pinned
+      by name and a fingerprint of its text, string contents included; it
+      fails the check when it is gone, no longer marked as a test, carries
+      an attribute that can stop it running or change what counts as a
+      pass (`#[ignore]`, `#[should_panic]`, `#[cfg(…)]`), or sits in a
+      module or file not compiled for tests. Spam and Trash images and
+      account removal have both; tracking pixels have tests only (their
+      code is a list that grows); the keychain has code only. For AI apps, a Rust test checks the tools the server registers. The tool functions must be exactly the six listed, none renamed or compiled only sometimes; `mcp/` must hold one tool router, and no Rust file under it may contain `send_message`, `send_with_files` or
+      `compose::send(`. The update check is pinned by its code, and the
+      updater's addresses in `tauri.conf.json` may hold no placeholder
+      that the updater would fill with the version or the kind of
+      computer. Not covered: what a newer version of the updater plugin
+      sends; whoever upgrades the plugin has to check that.
+      - Review, round 1 (2026-11-30), fixed: a pinned test could be skipped or made to pass by an attribute, a module or file setting, or a change inside its strings, and a tool could be added with its attribute on the same line, through a second router, or under another name; the condition that decides which accounts ask
+        Google to end access (now pinned whole), and string contents left
+        out of the fingerprint. Found as well: a reply's or forward's
+        quoted email loads its remote images whatever the image rule
+        says, Spam and Trash included (`html_preview`); fixed on its own
+        branch, with a pin added here once it is in.
 
 - [ ] A template without fields, started from ⌘K, leaves the message
       unfocused *(found in the review of branch `fix-template-effect-lint`;

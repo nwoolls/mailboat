@@ -239,6 +239,29 @@ fn host(uri: Option<String>) -> Arc<FakeHost> {
     })
 }
 
+/// The tools AI apps can call, as the server registers them: reading and
+/// saving drafts, and nothing that sends. The privacy policy says AI apps
+/// can never send (scripts/policy.ts pins this test).
+#[test]
+fn the_tools_are_reading_and_drafts_only() {
+    let mut names: Vec<String> = MailServer::tools()
+        .into_iter()
+        .map(|t| t.name.to_string())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "create_draft",
+            "list_accounts",
+            "list_conversations",
+            "list_labels",
+            "read_conversation",
+            "search_mail",
+        ]
+    );
+}
+
 #[tokio::test]
 async fn nothing_is_shared_until_an_account_is_turned_on() {
     let m = mail();

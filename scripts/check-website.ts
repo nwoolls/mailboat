@@ -12,6 +12,7 @@
 // linked against the videos in website/video/ (trailerLengthProblems).
 // Run by `bun run check:website`, which `bun run check:web` includes.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
   checkSite,
   SECURITY_TXT_PATH,
@@ -23,14 +24,7 @@ import {
   trailerLengthProblems,
   versionChipProblems,
 } from "./website";
-import {
-  behaviorProblems,
-  claimProblems,
-  parseScopes,
-  POLICY_FOLDERS,
-  POLICY_SOURCES,
-  scopeProblems,
-} from "./policy";
+import { policyProblems, readPolicySources } from "./policy";
 
 const root = new URL("../website/", import.meta.url).pathname;
 const read = (name: string) =>
@@ -57,23 +51,8 @@ const repoFile = (path: string) =>
   readFileSync(new URL(`../${path}`, import.meta.url).pathname, "utf8");
 const policyChecks = (): string[] => {
   try {
-    const policy = pages["privacy.html"] ?? "";
-    const inFolders = POLICY_FOLDERS.flatMap((folder) =>
-      readdirSync(new URL(`../${folder}`, import.meta.url).pathname, {
-        recursive: true,
-      })
-        .map(String)
-        .filter((name) => name.endsWith(".rs"))
-        .map((name) => `${folder}${name}`),
-    );
-    const sources = Object.fromEntries(
-      [...POLICY_SOURCES, ...inFolders].map((path) => [path, repoFile(path)]),
-    );
-    return [
-      ...scopeProblems(parseScopes(repoFile("crates/core/src/auth/oauth.rs")), policy),
-      ...claimProblems(policy, sources),
-      ...behaviorProblems(policy, sources),
-    ];
+    const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+    return policyProblems(pages["privacy.html"] ?? "", readPolicySources(repoRoot));
   } catch (e) {
     return [`policy: ${e instanceof Error ? e.message : String(e)}`];
   }
