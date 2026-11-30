@@ -1102,6 +1102,11 @@ const client = new QueryClient({
 ).__setTemplates = (f) => {
   templates = f(templates);
 };
+// Folds the open message into its tab, as opening Settings does. Loaded
+// when called (the app's own copy by then): importing it up here changes
+// the order the app's modules load in, and the harness stops working.
+(window as unknown as { __minimizeOpenCard: () => Promise<void> }).__minimizeOpenCard = () =>
+  import("../../src/features/compose/ui/useCompose").then((m) => m.minimizeOpenCard());
 // Marks everything out of date (after `window.__synced`, say).
 (window as unknown as { __invalidateAll: () => Promise<void> }).__invalidateAll = () =>
   client.invalidateQueries();

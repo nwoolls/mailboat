@@ -217,6 +217,27 @@ test("Fill in after ⌘K keeps its template when the list is refreshed", async (
   await expect(message(page)).toContainText("Rollback: Restore the previous image");
 });
 
+test("a message minimized during Fill in after ⌘K comes back blank, without Fill in", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  await fromPalette(page, "Change control");
+  const fill = page.getByRole("dialog", { name: "Change control" });
+  await expect(fill).toBeVisible();
+
+  // As opening Settings does: the card folds into its tab, then comes back.
+  await page.evaluate(() =>
+    (window as unknown as { __minimizeOpenCard: () => Promise<void> }).__minimizeOpenCard(),
+  );
+  await expect(card(page)).toHaveCount(0);
+  await expect(fill).toHaveCount(0);
+  await page.getByTitle("Open “New message”").click();
+  await expect(message(page)).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(fill).toHaveCount(0);
+  await expect(message(page)).toHaveText("");
+});
+
 test("⌘K puts in a template without fields at once", async ({ page }) => {
   await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
   await expect(page.getByRole("option").first()).toBeVisible();

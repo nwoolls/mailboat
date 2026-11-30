@@ -55,7 +55,8 @@ export function ComposerTemplates({
   // editor and the list are ready. One with fields opens Fill in, set here
   // during render (once) rather than from an effect. Fill in keeps that copy
   // of the template, so a refresh of the list while it's open changes
-  // nothing.
+  // nothing; the effect below takes the template off the draft, so a card
+  // shown again (after Settings minimized it) doesn't open Fill in again.
   const pending = draft.pendingTemplate;
   const [pendingOpened, setPendingOpened] = useState(false);
   const pendingTemplate =
@@ -69,10 +70,7 @@ export function ComposerTemplates({
 
   // Fill in closes first (at once), so the text can take focus: nothing
   // outside a modal dialog can while it's open.
-  const closeFillIn = () => {
-    flushSync(() => setFilling(null));
-    if (pending !== undefined) onChange((d) => ({ ...d, pendingTemplate: undefined }));
-  };
+  const closeFillIn = () => flushSync(() => setFilling(null));
   const insert = (t: Template, values: FieldValues) => {
     closeFillIn();
     putIn(t, values);
@@ -114,22 +112,23 @@ export function ComposerTemplates({
     setFilling(fillingFor(t));
   };
 
-  // The pending template without fields (or one deleted meanwhile) goes in
-  // straight away: that's the editor, so it's an effect. `putIn` reads the
-  // draft as it is now, which is what's wanted.
-  const putInPending = useEffectEvent((t: Template | undefined) => {
+  // Once the editor and the list are ready, the pending template comes off
+  // the draft. One without fields (or one deleted meanwhile) goes in
+  // straight away: that's the editor, so it's an effect. One with fields
+  // has opened Fill in by now (above, in the same render). `putIn` reads
+  // the draft as it is now, which is what's wanted.
+  const takePending = useEffectEvent((t: Template | undefined) => {
     onChange((d) => ({ ...d, pendingTemplate: undefined }));
+    if (pendingOpened) return;
     if (t) putIn(t, {});
     else showToast({ tone: "error", message: "That template no longer exists." });
   });
   const started = useRef(false);
   useEffect(() => {
-    if (pending === undefined || !editor || !templates || pendingOpened || started.current) return;
-    const t = templates.find((x) => x.id === pending);
-    if (t && t.fields.length > 0) return;
+    if (pending === undefined || !editor || !templates || started.current) return;
     started.current = true;
-    putInPending(t);
-  }, [pending, editor, templates, pendingOpened]);
+    takePending(templates.find((x) => x.id === pending));
+  }, [pending, editor, templates]);
 
   const written = draft.text.trim() !== "" || draft.subject.trim() !== "";
   return (
