@@ -16,7 +16,7 @@ import {
   useLabels,
   useSavedSearchChange,
   useSavedSearchCounts,
-  useSavedSearchs,
+  useSavedSearches,
   useUnreadCounts,
 } from "../../../shared/lib/queries";
 import { defaultAccount, savedSelection } from "../../savedSearches/model/savedSearches";
@@ -28,12 +28,7 @@ import {
 import { SavedSearchSection } from "../../savedSearches/ui/SavedSearchSection";
 import { anyCategoriesOn } from "../../mailbox/model/categories";
 import { AddIcon, ClearIcon, SettingsIcon } from "../../../shared/ui/icons";
-import {
-  ALL_INBOXES,
-  sameSelection,
-  type Selection,
-  systemSelection,
-} from "../../mailbox/model/views";
+import { type Selection, systemSelection } from "../../mailbox/model/views";
 import { viewUnread } from "../model/sidebar";
 import { AccountMenu, type AccountMenuTarget } from "./AccountMenu";
 import { LabelMenu, type LabelMenuTarget } from "./LabelMenu";
@@ -55,6 +50,8 @@ type Props = {
   errorInNotice: boolean;
   /** Edit a saved search's search (in the search box, with its results). */
   onEditSavedSearch: (folder: SavedSearch) => void;
+  /** One was deleted from its menu (the window leaves it if it's shown). */
+  onSavedSearchDeleted: (folder: SavedSearch) => void;
 };
 
 export function Sidebar({
@@ -68,6 +65,7 @@ export function Sidebar({
   signIn,
   errorInNotice,
   onEditSavedSearch,
+  onSavedSearchDeleted,
 }: Props) {
   const labels = useLabels({ kind: "all" }).data ?? [];
   const counts = useUnreadCounts().data ?? [];
@@ -90,7 +88,7 @@ export function Sidebar({
   const open = new Set(panels.use().folds);
   const toggle = toggleFold;
 
-  const folders = useSavedSearchs().data ?? [];
+  const folders = useSavedSearches().data ?? [];
   const folderCounts = useSavedSearchCounts().data ?? [];
   const changeSaved = useSavedSearchChange();
   const [folderMenu, setFolderMenu] = useState<SavedSearchMenuTarget | null>(null);
@@ -190,13 +188,7 @@ export function Sidebar({
         accounts={accounts}
         onClose={() => setFolderMenu(null)}
         onEdit={onEditSavedSearch}
-        onDeleted={(folder) => {
-          // Viewing the deleted folder: go to the Inbox.
-          if (sameSelection(selection, savedSelection(folder)))
-            onSelect(
-              accounts.length === 1 ? systemSelection("inbox", accounts[0]!.id) : ALL_INBOXES,
-            );
-        }}
+        onDeleted={onSavedSearchDeleted}
       />
       {newFolder && (
         <SavedSearchDialog

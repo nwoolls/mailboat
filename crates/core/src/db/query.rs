@@ -832,10 +832,13 @@ pub fn saved_search_count(
     let (more, more_values) = local_search::clauses(conn, &terms)?;
     clauses.extend(more);
     values.extend(more_values);
-    let sql = format!(
-        "SELECT COUNT(*) FROM threads t WHERE {}",
-        clauses.join(" AND ")
-    );
+    // `in:anywhere` over every account adds no condition at all.
+    let where_sql = if clauses.is_empty() {
+        String::new()
+    } else {
+        format!("WHERE {}", clauses.join(" AND "))
+    };
+    let sql = format!("SELECT COUNT(*) FROM threads t {where_sql}");
     Ok(Some(conn.query_row(
         &sql,
         params_from_iter(values),

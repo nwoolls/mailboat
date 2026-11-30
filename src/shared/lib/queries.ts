@@ -700,7 +700,7 @@ export function useTemplates() {
 }
 
 /** Saved searches, in the sidebar's order. */
-export function useSavedSearchs() {
+export function useSavedSearches() {
   return useQuery({
     queryKey: keys.savedSearches,
     queryFn: () => unwrap(commands.savedSearchesList()),

@@ -702,3 +702,85 @@ fn a_draft_leaving_keeps_the_threads_ai_results() {
         assert_eq!(cached, 2, "by_history={by_history}");
     }
 }
+
+/// A saved search only Gmail can answer (`has:` here) records what Gmail
+/// matched, so its list shows it, as a search does.
+#[tokio::test]
+async fn a_saved_search_gmail_answers_lists_what_gmail_matched() {
+    use mail_core::db::query;
+    let server = MockServer::start().await;
+    Mock::given(path("/gmail/v1/users/me/threads"))
+        .and(query_param("q", "has:attachment"))
+        .and(query_param_is_missing("includeSpamTrash"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "threads": [{ "id": "t2" }, { "id": "t1" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/batch/gmail/v1"))
+        .respond_with(batch())
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    cache(&db, a, "thread_t1.json");
+    let view = MailView::SavedSearch {
+        query: "has:attachment".into(),
+    };
+    let list = |db: &Db| {
+        query::list_threads(
+            &db.conn(),
+            &ListQuery {
+                accounts: AccountFilter::All,
+                view: view.clone(),
+                cursor: None,
+                limit: 50,
+            },
+        )
+        .unwrap()
+        .threads
+        .len()
+    };
+    assert_eq!(list(&db), 0, "nothing recorded yet");
+    let (gmail, _) = client(&server.uri());
+    let mut cursor = OlderCursor::default();
+    load_older(&db, &gmail, a, &view, 25, &mut cursor, &|| {})
+        .await
+        .unwrap();
+    assert_eq!(list(&db), 2, "the cached and the fetched match both show");
+}
+
+/// A saved search the cache answers that looks in Trash asks Gmail for
+/// Spam and Trash too when it pages, and one that doesn't, without them.
+#[tokio::test]
+async fn a_saved_search_for_trash_pages_gmail_with_spam_and_trash() {
+    let server = MockServer::start().await;
+    Mock::given(path("/gmail/v1/users/me/threads"))
+        .and(query_param("q", "in:trash from:maya"))
+        .and(query_param("includeSpamTrash", "true"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/gmail/v1/users/me/threads"))
+        .and(query_param("q", "in:inbox from:maya"))
+        .and(query_param_is_missing("includeSpamTrash"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let (gmail, _) = client(&server.uri());
+    for query in ["in:trash from:maya", "in:inbox from:maya"] {
+        let view = MailView::SavedSearch {
+            query: query.into(),
+        };
+        let mut cursor = OlderCursor::default();
+        load_older(&db, &gmail, a, &view, 25, &mut cursor, &|| {})
+            .await
+            .unwrap();
+        assert!(cursor.exhausted);
+    }
+}

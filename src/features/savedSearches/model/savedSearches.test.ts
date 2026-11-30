@@ -9,6 +9,7 @@ import {
   savedSelection,
   labelKey,
   leavesSavedSearch,
+  localTerms,
   suggestedName,
 } from "./savedSearches";
 
@@ -75,32 +76,76 @@ describe("countOf", () => {
   });
 });
 
+describe("localTerms", () => {
+  it("reads what the cache answers, as Rust does", () => {
+    expect(localTerms('in:"inbox" -label:"On hold" is:read from:ME')).toEqual([
+      { negated: false, kind: "system", id: "INBOX" },
+      { negated: true, kind: "label", key: "on-hold" },
+      { negated: true, kind: "unread" },
+      { negated: false, kind: "fromMe" },
+    ]);
+    expect(localTerms("label:starred")).toEqual([
+      { negated: false, kind: "system", id: "STARRED" },
+    ]);
+  });
+  it("leaves the rest to Gmail", () => {
+    for (const q of [
+      "",
+      "invoice",
+      "in:inbox OR is:starred",
+      "in:inbox has:attachment",
+      "in:archive",
+      "-in:anywhere",
+      'label:"unclosed',
+      "from:(maya OR priya)",
+    ])
+      expect(localTerms(q), q).toBeNull();
+  });
+});
+
 describe("leavesSavedSearch", () => {
+  const named = (name: string) => ({ id: 7, name }) as unknown as Label;
   it("drops what is archived from an Inbox search", () => {
     expect(leavesSavedSearch({ kind: "archive", archived: true }, "in:inbox label:Waiting")).toBe(
       true,
     );
+    expect(leavesSavedSearch({ kind: "archive", archived: true }, 'in:"inbox"')).toBe(true);
     expect(leavesSavedSearch({ kind: "archive", archived: true }, "label:Waiting")).toBe(false);
     expect(leavesSavedSearch({ kind: "archive", archived: false }, "-in:inbox")).toBe(true);
   });
-  it("drops what goes to Spam or Trash unless the search looks there", () => {
+  it("keeps rows of a search Gmail answers: its matches don't change", () => {
+    expect(leavesSavedSearch({ kind: "archive", archived: true }, "in:inbox has:attachment")).toBe(
+      false,
+    );
+    expect(leavesSavedSearch({ kind: "archive", archived: true }, "in:inbox OR is:starred")).toBe(
+      false,
+    );
+  });
+  it("drops what goes to Spam or Trash unless the search takes them in", () => {
     expect(leavesSavedSearch({ kind: "trash", trashed: true }, "from:maya")).toBe(true);
     expect(leavesSavedSearch({ kind: "trash", trashed: true }, "in:anywhere from:maya")).toBe(
       false,
     );
+    expect(leavesSavedSearch({ kind: "trash", trashed: true }, "in:anywhere -in:trash")).toBe(true);
     expect(leavesSavedSearch({ kind: "trash", trashed: false }, "in:trash")).toBe(true);
+    expect(leavesSavedSearch({ kind: "trash", trashed: false }, "label:trash")).toBe(true);
     expect(leavesSavedSearch({ kind: "spam", spam: true }, "in:spam")).toBe(false);
   });
-  it("drops what loses the star or the label it shows", () => {
+  it("drops what loses the star or a label it shows, or gets one it leaves out", () => {
     expect(leavesSavedSearch({ kind: "star", starred: false }, "is:starred")).toBe(true);
+    expect(leavesSavedSearch({ kind: "star", starred: false }, "label:starred")).toBe(true);
+    expect(leavesSavedSearch({ kind: "star", starred: true }, "-is:starred")).toBe(true);
     expect(leavesSavedSearch({ kind: "star", starred: false }, "from:maya")).toBe(false);
-    const waiting = label("On hold");
+    const hold = named("On hold");
     expect(
-      leavesSavedSearch({ kind: "labels", add: [], remove: [waiting] }, "in:inbox label:on-hold"),
+      leavesSavedSearch({ kind: "labels", add: [], remove: [hold] }, "in:inbox label:on-hold"),
     ).toBe(true);
-    expect(leavesSavedSearch({ kind: "labels", add: [], remove: [waiting] }, "in:inbox")).toBe(
-      false,
+    expect(leavesSavedSearch({ kind: "labels", add: [hold], remove: [] }, '-label:"On hold"')).toBe(
+      true,
     );
+    expect(leavesSavedSearch({ kind: "labels", add: [], remove: [hold] }, "in:inbox")).toBe(false);
+  });
+  it("keeps a row marked read until the list is read again, as Unread does", () => {
     expect(leavesSavedSearch({ kind: "read", read: true }, "is:unread")).toBe(false);
   });
 });

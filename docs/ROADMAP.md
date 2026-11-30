@@ -8845,12 +8845,14 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       2026-11-29):
       - Called "Saved searches" (the owner first picked "Smart folders",
         then switched).
-      - The operators `in:`, `is:` (unread, read, starred, important),
-        `label:` and `from:`, each with an optional `-`, run on the cache
-        (`mail_core::db::local_search`), so the saved search opens at once,
-        works offline and has a count. Anything else (plain words, `OR`,
-        groups, `has:`, dates) goes to Gmail when it's opened, as search
-        does; its row shows a cloud and no count.
+      - The operators `in:` (inbox, sent, drafts, spam, trash, starred,
+        important, anywhere), `is:` (unread, read, starred, important),
+        `label:` and `from:`, each with an optional `-` (but not
+        `-in:anywhere`), run on the cache (`mail_core::db::local_search`),
+        so the saved search opens at once, works offline and can show a
+        count. Anything else (plain words, `OR`, groups, `has:`, dates,
+        `in:archive`) searches Gmail, as the search box does; its row
+        shows a cloud and no count.
       - Kept on this computer only (`saved_searches` table, Gmail's API has
         no saved searches to sync with); Delete all data empties it.
       - Accounts: a saved search keeps the accounts it was saved with,
@@ -8876,10 +8878,24 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         row. Each mark has a tooltip (owner's trial, 2026-11-29: the marks
         meant nothing without one, and in the first version the row hid
         them under the pointer, so the tooltips never appeared).
-      - A row's ⋮ shows only while the pointer is over the row, for labels
-        too, so on a selected row it no longer hides the count, as in
-        Gmail (owner, 2026-11-29; it used to show on the selected row as
-        well).
+      - A row's ⋮ shows only while the pointer is over the row (or the
+        keyboard is on it), for labels too, so on a selected row it no
+        longer hides the count, as in Gmail (owner, 2026-11-29; it used to
+        show on the selected row as well).
+      - Reviews, round 1 (2026-11-30), fixed: the count of an `in:anywhere`
+        search for every account failed and hid every count; Undo could
+        bring back a search saved again meanwhile, or put it in the wrong
+        place; spaces inside quotes were squeezed when saving; `from:`
+        ignored case only for A to Z; paging Gmail for a search of Trash
+        left Trash out; rows of a search only Gmail answers went and came
+        back on an action; deleting the search being edited, or removing
+        its account, left the edit open; the new fields showed no focus
+        ring; and the row marks are read out to screen readers. Left as
+        they are: rows of the previous list show for a moment while a new
+        one loads, in every view; once Gmail has nothing more for a search
+        only it answers, it isn't asked again until the app starts again,
+        as for searches and every view, so an account added meanwhile
+        isn't asked until then.
       - Demo mode starts with four (`demo/mail.json` → `savedSearches`).
       - Its website card, privacy policy line and FEATURES.md section
         are in the release docs item below.

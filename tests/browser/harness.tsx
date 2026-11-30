@@ -473,6 +473,15 @@ const answer = (cmd: string, args: unknown): unknown => {
       return categoryCounts();
     }
     case "threads_list":
+      // A saved search's list is recorded with its search and accounts,
+      // so a test can tell what it asked for (`window.__order`).
+      {
+        const q = (args as { query: ListArgs & { accounts: { kind: string; ids?: number[] } } })
+          .query;
+        const v = q.view as unknown as { kind: string; query?: string };
+        if (v.kind === "savedSearch")
+          record(`threads_list savedSearch:${v.query} ${q.accounts.ids?.join(",") ?? "all"}`);
+      }
       // `&categories=…`: a category of the Inbox lists its own mail, and
       // the plain Inbox all of it (unsplit), so a flash of it would show.
       // Each list asked for is recorded (`window.__order`).

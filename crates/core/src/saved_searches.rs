@@ -73,7 +73,7 @@ pub struct SavedSearch {
     /// Its place in the sidebar (lower first).
     pub position: i64,
     /// The cache answers its search: it opens at once, works offline and
-    /// can show a count. Otherwise Gmail is asked each time it opens.
+    /// can show a count. Otherwise it searches Gmail, as the search box does.
     pub local: bool,
 }
 
@@ -201,8 +201,10 @@ pub fn delete(conn: &Connection, id: SavedSearchId) -> Result<SavedSearch> {
     Ok(folder)
 }
 
-/// Puts a deleted folder back as it was, with its ID and place. Nothing
-/// if a folder with that ID exists, or its account has gone since.
+/// Puts a deleted saved search back as it was, with its ID and its place
+/// (the ones from there on move down one). Refused, as saving would be, when
+/// the same search for the same accounts was saved again meanwhile, or its
+/// account has gone since. Nothing if one with that ID exists.
 pub fn restore(conn: &Connection, folder: &SavedSearch) -> Result<()> {
     let input = checked(
         conn,
@@ -212,7 +214,13 @@ pub fn restore(conn: &Connection, folder: &SavedSearch) -> Result<()> {
             account: folder.account,
         },
     )?;
-    conn.execute(
+    not_saved_yet(conn, &input, Some(folder.id))?;
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "UPDATE saved_searches SET position = position + 1 WHERE position >= ?1",
+        [folder.position],
+    )?;
+    tx.execute(
         "INSERT OR IGNORE INTO saved_searches (id, name, query, account_id, count, position, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
@@ -225,6 +233,7 @@ pub fn restore(conn: &Connection, folder: &SavedSearch) -> Result<()> {
             now_millis()
         ],
     )?;
+    tx.commit()?;
     Ok(())
 }
 
@@ -261,11 +270,12 @@ pub fn seed(conn: &Connection, folders: &[SavedSearchInput]) -> Result<()> {
     Ok(())
 }
 
-/// The input tidied (trimmed, spaces in the search made single) and checked.
+/// The input tidied (trimmed) and checked. The search keeps its spaces as
+/// typed: inside quotes they're part of a label's or a name's text.
 fn checked(conn: &Connection, input: &SavedSearchInput) -> Result<SavedSearchInput> {
     let invalid = |why: &str| Err(CoreError::Invalid(why.into()));
     let name = input.name.trim().to_string();
-    let query = input.query.split_whitespace().collect::<Vec<_>>().join(" ");
+    let query = input.query.trim().to_string();
     if name.is_empty() {
         return invalid("Give the saved search a name.");
     }

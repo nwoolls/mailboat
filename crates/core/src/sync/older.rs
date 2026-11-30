@@ -103,6 +103,17 @@ pub async fn load_older(
         _ => None,
     };
 
+    // Spam and Trash too: a search set to take them in, and a saved search
+    // the cache answers that asks for them (`in:trash`, `in:anywhere`), so
+    // an older conversation only there isn't left out of what's fetched.
+    let with_spam_trash = match view {
+        MailView::Search {
+            with_spam_trash, ..
+        } => *with_spam_trash,
+        MailView::SavedSearch { query } => crate::db::local_search::parse(query)
+            .is_some_and(|terms| crate::db::local_search::takes_spam_trash(&terms)),
+        _ => false,
+    };
     let mut wanted: Vec<String> = Vec::new();
     while wanted.len() < want {
         if let Some(id) = cursor.pending.pop_front() {
@@ -123,13 +134,7 @@ pub async fn load_older(
             .search_threads(
                 label.as_deref(),
                 q.as_deref(),
-                matches!(
-                    view,
-                    MailView::Search {
-                        with_spam_trash: true,
-                        ..
-                    }
-                ),
+                with_spam_trash,
                 cursor.page_token.as_deref(),
                 LIST_PAGE,
             )

@@ -205,11 +205,13 @@ pub(crate) fn clauses(conn: &Connection, terms: &[Term]) -> Result<(Vec<String>,
                 }
             }
             TermKind::From(text) => {
-                let pattern = format!("%{}%", like_escape(text));
-                values.push(Value::Text(pattern.clone()));
-                values.push(Value::Text(pattern));
+                // Folded on both sides, so case is ignored beyond ASCII
+                // (SQLite's own LIKE and lower() fold only A to Z).
+                values.push(Value::Text(text.clone()));
+                values.push(Value::Text(text.clone()));
                 "EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id
-                   AND (m.from_email LIKE ? ESCAPE '\\' OR COALESCE(m.from_name, '') LIKE ? ESCAPE '\\'))"
+                   AND (instr(casefold(m.from_email), ?) > 0
+                        OR instr(casefold(COALESCE(m.from_name, '')), ?) > 0))"
                     .to_string()
             }
             TermKind::FromMe => {
@@ -241,10 +243,18 @@ fn user_labels_named(conn: &Connection, key: &str) -> Result<Vec<i64>> {
     Ok(ids)
 }
 
-fn like_escape(text: &str) -> String {
-    text.replace('\\', "\\\\")
-        .replace('%', "\\%")
-        .replace('_', "\\_")
+/// Registers `casefold(text)`, Rust's lower case of the text (beyond
+/// ASCII, which SQLite's `lower()` doesn't reach), on a connection: `from:`
+/// compares with it. `Db::init` calls it for every connection.
+pub(crate) fn register_casefold(conn: &Connection) -> Result<()> {
+    use rusqlite::functions::FunctionFlags;
+    conn.create_scalar_function(
+        "casefold",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| Ok(ctx.get::<Option<String>>(0)?.map(|t| t.to_lowercase())),
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]

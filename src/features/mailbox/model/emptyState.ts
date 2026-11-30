@@ -65,7 +65,7 @@ export function emptyStateFor(view: MailView, syncing = false, noAccounts = fals
       return {
         icon: "search",
         title: "Nothing matches this search",
-        detail: "Conversations that match its search show up here.",
+        detail: "Edit search, from its menu, can change what it looks for.",
       };
     case "allMail":
     case "archive":

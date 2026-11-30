@@ -44,6 +44,18 @@ fn labels(db: &Db, account: AccountId, waiting: &str) {
 }
 
 fn put(db: &Db, account: AccountId, id: &str, from: &str, date: i64, labels: &[&str]) -> ThreadId {
+    put_named(db, account, id, "Maya Chen", from, date, labels)
+}
+
+fn put_named(
+    db: &Db,
+    account: AccountId,
+    id: &str,
+    name: &str,
+    from: &str,
+    date: i64,
+    labels: &[&str],
+) -> ThreadId {
     store::upsert_thread(
         &mut db.conn(),
         account,
@@ -56,7 +68,7 @@ fn put(db: &Db, account: AccountId, id: &str, from: &str, date: i64, labels: &[&
                 snippet: String::new(),
                 subject: format!("Subject {id}"),
                 from: Some(Address {
-                    name: Some("Maya Chen".into()),
+                    name: Some(name.into()),
                     email: from.into(),
                 }),
                 ..Default::default()
@@ -254,7 +266,10 @@ fn folders_are_saved_ordered_and_deleted_with_undo() {
         saved_searches::create(&conn, &input(" Waiting ", "in:inbox  label:Waiting", None))
             .unwrap();
     assert_eq!(waiting.name, "Waiting");
-    assert_eq!(waiting.query, "in:inbox label:Waiting");
+    assert_eq!(
+        waiting.query, "in:inbox  label:Waiting",
+        "trimmed, spaces kept"
+    );
     assert!(waiting.local);
     assert_eq!(waiting.count, CountShown::Unread);
     let gmail = saved_searches::create(&conn, &input("Big", "larger:5M", Some(a))).unwrap();
@@ -342,4 +357,85 @@ fn counts_follow_each_folders_choice() {
         .map(|c| (c.id, c.count))
         .collect();
     assert_eq!(counts, [(unread.id, 1), (all.id, 2)]);
+}
+
+#[test]
+fn case_is_ignored_beyond_ascii_in_from() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    labels(&db, a, "Waiting");
+    put_named(
+        &db,
+        a,
+        "t1",
+        "Élodie Martin",
+        "elodie@x.example",
+        1_000,
+        &["INBOX"],
+    );
+    for q in ["from:élodie", "from:ÉLODIE", "from:Élodie"] {
+        assert_eq!(shown(&db, AccountFilter::All, q), ["Subject t1"], "{q}");
+    }
+}
+
+#[test]
+fn in_anywhere_over_every_account_counts_every_conversation() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    labels(&db, a, "Waiting");
+    put(&db, a, "t1", "maya@x.example", 2_000, &["INBOX", "UNREAD"]);
+    put(&db, a, "t2", "maya@x.example", 1_000, &["TRASH"]);
+    // No condition at all: still a query, and the list agrees.
+    assert_eq!(
+        count(&db, &AccountFilter::All, "in:anywhere", false),
+        Some(2)
+    );
+    assert_eq!(
+        count(&db, &AccountFilter::All, "in:anywhere", true),
+        Some(1)
+    );
+    assert_eq!(shown(&db, AccountFilter::All, "in:anywhere").len(), 2);
+}
+
+#[test]
+fn undo_puts_it_back_in_its_place_unless_it_was_saved_again() {
+    let db = Db::open_in_memory().unwrap();
+    add_account(&db, "a");
+    let conn = db.conn();
+    let names = |c: &rusqlite::Connection| -> Vec<String> { smart_list(c) };
+    fn smart_list(c: &rusqlite::Connection) -> Vec<String> {
+        saved_searches::list(c)
+            .unwrap()
+            .into_iter()
+            .map(|f| f.name)
+            .collect()
+    }
+    let one = saved_searches::create(&conn, &input("One", "in:inbox", None)).unwrap();
+    saved_searches::create(&conn, &input("Two", "is:starred", None)).unwrap();
+    let three = saved_searches::create(&conn, &input("Three", "from:maya", None)).unwrap();
+    // Three moved up, then the first deleted and put back: first again.
+    saved_searches::move_by_one(&conn, three.id, true).unwrap();
+    let deleted = saved_searches::delete(&conn, one.id).unwrap();
+    saved_searches::restore(&conn, &deleted).unwrap();
+    assert_eq!(names(&conn), ["One", "Three", "Two"]);
+
+    // Saved again meanwhile: Undo is refused, so one row, one selection.
+    let deleted = saved_searches::delete(&conn, one.id).unwrap();
+    saved_searches::create(&conn, &input("Again", "IN:INBOX", None)).unwrap();
+    let err = saved_searches::restore(&conn, &deleted).unwrap_err();
+    assert!(err.to_string().contains("Again"), "{err}");
+    assert_eq!(names(&conn), ["Three", "Two", "Again"]);
+}
+
+#[test]
+fn a_search_keeps_its_spaces_inside_quotes() {
+    let db = Db::open_in_memory().unwrap();
+    add_account(&db, "a");
+    let saved = saved_searches::create(
+        &db.conn(),
+        &input(" On hold ", r#"  label:"On  hold"  "#, None),
+    )
+    .unwrap();
+    assert_eq!(saved.name, "On hold");
+    assert_eq!(saved.query, r#"label:"On  hold""#);
 }

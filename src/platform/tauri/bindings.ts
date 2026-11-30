@@ -1804,7 +1804,7 @@ export type SavedSearch = {
 	position: number,
 	/**
 	 *  The cache answers its search: it opens at once, works offline and
-	 *  can show a count. Otherwise Gmail is asked each time it opens.
+	 *  can show a count. Otherwise it searches Gmail, as the search box does.
 	 */
 	local: boolean,
 };

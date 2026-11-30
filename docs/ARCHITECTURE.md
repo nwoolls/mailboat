@@ -187,8 +187,9 @@ still shows. Results merge by date like every list.
 A saved search (`mail_core::saved_searches`, table `saved_searches`) is a
 search kept in the sidebar, for every account or one. Opening it lists
 `MailView::SavedSearch` with its text. When every part of the text is an
-operator the cache can answer (`db::local_search::parse`: `in:`, `is:`,
-`label:`, `from:`, each optionally negated), the query layer turns them
+operator the cache can answer (`db::local_search::parse`: `in:` a system
+label or `anywhere`, `is:` unread, read, starred or important, `label:`,
+`from:`, each optionally negated), the query layer turns them
 into SQL on the conversation, as the label and Inbox views work: a label
 on any of its emails, a sender of any of them. So archiving takes a
 conversation out of an `in:inbox label:Waiting` list at once, offline, and
@@ -196,8 +197,12 @@ the sidebar can count it (`query::saved_search_count`). Spam and Trash are
 left out unless the text asks for them, as in Gmail. Any other text is a
 search (local matches plus Gmail's hits), and its row shows no count.
 Either way, reaching the end of the list asks Gmail with the text for
-older mail. `label:` is matched by name (Gmail's form: case ignored, a
-space or `/` written as `-`) in every account the search covers.
+older mail, with Spam and Trash when the text takes them in. `label:` is
+matched by name (Gmail's form: case ignored, a space or `/` written as
+`-`) in every account the search covers. `from:` ignores case beyond
+ASCII through `casefold()`, Rust's lower case registered as an SQL function
+on every connection (`Db::init`), since SQLite's own `LIKE` and `lower()`
+fold only A to Z.
 
 ## Sign-in and tokens
 
@@ -984,3 +989,4 @@ made-up mail.
 | 2026-11-29 | `email_menu::install` runs at the end of `open_window`, right after the main window is built, and asserts in debug builds that the window is there | Since the clean start (2026-10-26) the window isn't created from the config by itself (`"create": false`) but built later in startup. The install still ran first, found no window and returned without a word, so the hook didn't run for a month. `open_window` is the one place every startup path that opens the main window goes through (a cache that fails to open for another reason stops startup before it). |
 | 2026-11-29 | Under a single-byte charset's header (`iso-8859-1`, `windows-1252` and the like), a text part whose bytes are valid UTF-8 and not plain ASCII is read as UTF-8 (`gmail::parse::decode_charset`); `MIGRATION_V28` marks cached bodies, and kept calendar parts, that look decoded twice as not fetched; in the reader, a marked body still opens when Gmail can't be reached (`sync::open_body`); cached AI summaries of those threads are kept | Gmail sends parts already converted to UTF-8 while the header still names the original charset, so decoding by the header turned a non-breaking space into "Â " and "×" into "Ã—". Text really in a single-byte charset with accented letters is almost never valid UTF-8, so trusting valid UTF-8 there rarely misreads one. Other headers keep their decoder: UTF-16 without a byte-order mark can be valid UTF-8 too. The migration looks for `Â`, `Ã` or `Å` followed by a continuation byte read as Windows-1252, or `â` followed by `€` or `„`, and not for other lead bytes; a body that only looks like that is fetched again for nothing, which costs one request. Bumping `PARTS_VERSION` instead would fetch every cached body again. Without the fallback, a marked body would be hidden offline until Gmail answered. Only the reader falls back: sync's prefetch, compose and the rest get the error, so a failed download still fails the account's sync and backs off. A summary written from the broken text stays until the thread gets a new message (owner, 2026-11-29): the stray characters rarely reach a summary, and writing them again would send those threads to the model. |
 | 2026-11-29 | Saved searches are kept in a table of their own (`saved_searches`) in the encrypted cache, with an optional `account_id` (NULL for every account, ON DELETE CASCADE for one); a search made only of `in:`, `is:`, `label:` and `from:` runs on the cache, checked against the whole conversation; anything else is left to Gmail's search | Gmail's API has no saved searches. The point of the feature (#278) is a list that archiving empties at once, which Gmail's hits can't do: a hit stays until Gmail is asked again. The operators covered are the ones such lists are made of; plain words aren't run locally, because the cache's text search matches word prefixes and not every body is downloaded, so it would miss what Gmail finds. Terms are checked on the conversation, like the app's label and Inbox views, so a saved search agrees with the label's own view (Gmail checks each email). A `label:` in a search for every account matches each account's label of that name: that's what the search box already does, and the sidebar still never merges labels. The same text for the same accounts is saved once, so two rows never light up for one list. AUTOINCREMENT, so Undo can put a deleted one back with its ID. The table is created `IF NOT EXISTS`, as the upgrade tests run migrations again |
+| 2026-11-30 | rusqlite's `functions` feature, for one SQL function, `casefold()` (`db::local_search::register_casefold`) | A saved search's `from:` must ignore case as Gmail does, also for names beyond ASCII ("Élodie"), and SQLite's `LIKE` and `lower()` fold only A to Z. The feature is part of the crate already used, so no new dependency; the function is deterministic and only lower-cases text. Alternatives were SQLite's ICU extension (a C library to bundle) or reading every sender into Rust per search |

@@ -186,7 +186,7 @@ import {
   useOAuthSetup,
   usePrefetchAiReplyIdeas,
   useSavedSearchChange,
-  useSavedSearchs,
+  useSavedSearches,
   useSyncStates,
   useTemplates,
   useThreads,
@@ -384,7 +384,8 @@ export function Shell() {
   // The accounts it will cover once saved: its own, or as the edit bar's
   // picker changes them (null: every account).
   const [editAccount, setEditAccount] = useState<AccountId | null>(null);
-  const savedSearches = useSavedSearchs().data ?? [];
+
+  const savedSearches = useSavedSearches().data ?? [];
   const changeSaved = useSavedSearchChange();
   // Saving a search as a saved search (or Save as new while editing one).
   const [savedDialog, setSavedDialog] = useState<SavedSearchDialogMode | null>(null);
@@ -676,9 +677,14 @@ export function Shell() {
       queryEditable: false,
     });
   };
+  // Save opens the saved search with its new search at once, then saves:
+  // nothing arrives later to take the window back from where it went next.
+  // If saving fails (the same search saved already), a toast says why and
+  // Edit search can be used again.
   const saveEdit = () => {
     const query = search.trim();
     if (!editingSearch || !query) return;
+    goTo(savedSelection({ query, account: editAccount }));
     changeSaved(
       unwrap(
         commands.savedSearchUpdate(editingSearch.id, {
@@ -687,13 +693,20 @@ export function Shell() {
           account: editAccount,
         }),
       ),
-    )
-      .then((folder) => goTo(savedSelection(folder)))
-      .catch(savedFailed);
+    ).catch(savedFailed);
   };
   const cancelEdit = () => {
     setEditingSearch(null);
     setSearch("");
+  };
+  // A saved search deleted from its menu: if it's the one shown, or the one
+  // being edited, the list goes to the Inbox and the edit ends.
+  const onSavedSearchDeleted = (deleted: SavedSearch) => {
+    if (
+      editingSearch?.id === deleted.id ||
+      selectionKey(baseSelection) === selectionKey(savedSelection(deleted))
+    )
+      goTo(onlyAccount ? systemSelection("inbox", onlyAccount.id) : ALL_INBOXES);
   };
   const { mutate: mutateThreads } = useThreadAction();
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = threadsQuery;
@@ -1564,6 +1577,9 @@ export function Shell() {
       setChosen(null);
       setSearch("");
     }
+    // An edit of a saved search for that account (deleted with it), or
+    // with it picked: the edit ends.
+    if (editingSearch && (editingSearch.account === id || editAccount === id)) cancelEdit();
     if (threads.find((t) => t.id === selectedId)?.accountId === id) setSelectedId(null);
   };
   // The reader only appears with a conversation to show.
@@ -1671,6 +1687,7 @@ export function Shell() {
                   signIn={signIn}
                   errorInNotice={signedOutNotices.list.some((a) => a.email === signIn.hint)}
                   onEditSavedSearch={startEditing}
+                  onSavedSearchDeleted={onSavedSearchDeleted}
                 />
               </div>
               {settings && (
@@ -1729,6 +1746,7 @@ export function Shell() {
               signIn={signIn}
               errorInNotice={signedOutNotices.list.some((a) => a.email === signIn.hint)}
               onEditSavedSearch={startEditing}
+              onSavedSearchDeleted={onSavedSearchDeleted}
             />
           </div>
         )}
@@ -1774,7 +1792,7 @@ export function Shell() {
                           onChange={(e) =>
                             setEditAccount(e.target.value ? Number(e.target.value) : null)
                           }
-                          className="h-6 max-w-48 rounded-md bg-selection px-1 text-xs outline-none"
+                          className="h-6 max-w-48 rounded-md bg-selection px-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
                         >
                           <option value="">All accounts</option>
                           {accountList.map((a) => (

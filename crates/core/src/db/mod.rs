@@ -84,6 +84,7 @@ impl Db {
 
     fn init(mut conn: Connection) -> Result<Self> {
         cipher_version(&conn)?;
+        local_search::register_casefold(&conn)?;
         migrate(&mut conn)?;
         let version = data_version(&conn)?;
         Ok(Self {

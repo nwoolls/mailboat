@@ -80,11 +80,13 @@ export function SavedSearchSection({
                       className="flex h-[13px] w-[13px] items-center justify-center"
                     >
                       <AccountRing account={account} title={`Searches ${account.email} only`} />
+                      <span className="sr-only">{`, searches ${account.email} only`}</span>
                     </span>
                   )}
                   {!folder.local && (
-                    <span title="Searches Gmail when opened">
+                    <span title="Searches Gmail">
                       <CloudIcon size={13} />
+                      <span className="sr-only">, searches Gmail</span>
                     </span>
                   )}
                 </>

@@ -8,6 +8,8 @@ import { expect, type Page, test } from "@playwright/test";
  * at once with Undo. The whole window, with the demo's Inbox listed.
  */
 const searchBox = (page: Page) => page.getByLabel("Search mail").first();
+const order = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __order?: string[] }).__order ?? []);
 const section = (page: Page) => page.getByText("Saved searches", { exact: true }).first();
 
 test("a search is saved from its results and opens as a folder", async ({ page }) => {
@@ -40,7 +42,7 @@ test("a search only Gmail can answer says so before saving", async ({ page }) =>
   await searchBox(page).fill("has:attachment");
   await page.getByRole("button", { name: "Save search" }).click();
   const dialog = page.getByRole("dialog", { name: "New saved search" });
-  await expect(dialog.getByText(/Asks Gmail each time it opens/)).toBeVisible();
+  await expect(dialog.getByText(/Searches Gmail, so it needs a connection/)).toBeVisible();
 });
 
 test("Edit search changes it in place, with its results as you type", async ({ page }) => {
@@ -51,6 +53,11 @@ test("Edit search changes it in place, with its results as you type", async ({ p
   await expect(page.locator("[data-card-title]")).toContainText("Editing");
 
   await searchBox(page).fill("in:inbox label:Travel is:unread");
+  // The list shows what the saved search will, before it's saved.
+  await expect
+    .poll(() => order(page))
+    .toContain("threads_list savedSearch:in:inbox label:Travel is:unread all");
+  await expect(page.getByRole("button", { name: "Travel" }).first()).toBeVisible();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   // Back to the folder, with its new search and its name kept.
   await expect(page.locator("[data-card-title]")).toHaveText("Travel");
@@ -72,6 +79,9 @@ test("Cancel leaves the search as it was", async ({ page }) => {
 test("Delete happens at once, and Undo brings it back", async ({ page }) => {
   await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=1");
   const row = page.getByRole("button", { name: "Travel" }).first();
+  // Deleted while it's the list shown.
+  await row.click();
+  await expect(page.locator("[data-card-title]")).toHaveText("Travel");
   await row.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Delete" }).click();
   // Gone from the sidebar at once; the list goes back to the Inbox.
@@ -123,11 +133,11 @@ test("a saved search for one account shows its ring beside the cloud, close to t
   const ring = row.locator("[data-account-mark]");
   await expect(ring).toHaveAttribute("title", "Searches alex@northwind.example only");
   // The ring itself says the same, not just the address.
-  await expect(ring.locator("span")).toHaveAttribute(
+  await expect(ring.locator("span[title]")).toHaveAttribute(
     "title",
     "Searches alex@northwind.example only",
   );
-  await expect(row.locator('[title="Searches Gmail when opened"]')).toBeVisible();
+  await expect(row.locator('[title="Searches Gmail"]')).toBeVisible();
   // Close to the row's right edge: only the ⋮'s room after the marks.
   const r = (await row.boundingBox())!;
   const m = (await row.locator("[data-row-badge]").boundingBox())!;
@@ -151,4 +161,31 @@ test("the heading names a saved search's one account, and Edit search can change
   // Saved for every account: no account in the heading, no ring on the row.
   await expect(heading).toHaveText("Attachments");
   await expect(row.locator("[data-account-mark]")).toHaveCount(0);
+});
+
+test("deleting the saved search being edited ends the edit", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=1");
+  const row = page.getByRole("button", { name: "Travel" }).first();
+  await row.click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await searchBox(page).fill("from:maya");
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(page.locator("[data-card-title]")).toHaveText("Inbox");
+  await expect(page.getByRole("button", { name: "Save as new…" })).toHaveCount(0);
+  await expect(searchBox(page)).toHaveValue("");
+});
+
+test("Save as new keeps the saved search as it was and adds another", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=1");
+  await page.getByRole("button", { name: "Travel" }).first().click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await searchBox(page).fill("in:inbox label:Travel from:maya");
+  await page.getByRole("button", { name: "Save as new…" }).click();
+  const dialog = page.getByRole("dialog", { name: "New saved search" });
+  await dialog.getByLabel("Name").fill("Maya's trips");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator("[data-card-title]")).toHaveText("Maya's trips");
+  await page.getByRole("button", { name: "Travel" }).first().click();
+  await expect(page.getByText("in:inbox label:Travel", { exact: true })).toBeVisible();
 });

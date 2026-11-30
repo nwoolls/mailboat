@@ -91,7 +91,7 @@ export function SavedSearchDialog({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="in:inbox label:Waiting"
               spellCheck={false}
-              className="h-8 w-full rounded-md bg-selection px-2 font-mono text-xs outline-none"
+              className="h-8 w-full rounded-md bg-selection px-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
             />
           </label>
         )}
@@ -101,7 +101,7 @@ export function SavedSearchDialog({
             ref={queryEditable ? undefined : field}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="h-8 w-full rounded-md bg-selection px-2 outline-none"
+            className="h-8 w-full rounded-md bg-selection px-2 outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
           />
         </label>
         {isNew && !queryEditable && (
@@ -118,7 +118,7 @@ export function SavedSearchDialog({
             <select
               value={account ?? ""}
               onChange={(e) => setAccount(e.target.value ? Number(e.target.value) : null)}
-              className="h-8 w-full rounded-md bg-selection px-1.5 outline-none"
+              className="h-8 w-full rounded-md bg-selection px-1.5 outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
             >
               <option value="">All accounts</option>
               {accounts.map((a) => (
@@ -134,7 +134,7 @@ export function SavedSearchDialog({
             {!local && <CloudIcon size={13} className="mt-px shrink-0" />}
             {local
               ? "Opens at once, works offline and shows an unread count."
-              : "Asks Gmail each time it opens, so it needs a connection and shows no count."}
+              : "Searches Gmail, so it needs a connection and shows no count."}
           </p>
         )}
         {error && <p className="selectable mt-2 text-xs text-danger">{error}</p>}
