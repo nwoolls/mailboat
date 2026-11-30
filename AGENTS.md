@@ -92,6 +92,18 @@ How this is enforced:
 - `docs/RELEASE.md`: the release plans (closed and paid, open source,
   hybrid) and the research behind them. The owner chose the hybrid
   (2026-10-25); its work is tracked in the roadmap, Milestones 10–18.
+- Release docs: while a release is being built, the website, the policy,
+  `docs/FEATURES.md`, pictures, loops and trailers for its features wait in
+  one draft pull request of their own, merged after the release
+  (`docs/DEVELOPMENT.md` → Releasing → Release docs; owner, 2026-11-29). A
+  feature's pull request doesn't touch them; it adds what they need to the
+  release's "Release docs" item in the roadmap. The rules below for the
+  website and the policy apply to that pull request, and "in the same
+  commit" below means that pull request for an unreleased feature. Two
+  exceptions stay with the code, since a check ties them to it: a change to
+  `SCOPES` or to a default the policy states updates the policy in the
+  feature's own pull request, and the version notice and chip change in the
+  release's version pull request (that section says how).
 - `website/`: the public site. Its feature cards and `website/privacy.html`
   must match what the app does, because Google's verification reads the
   policy against the app. A change to what leaves the device, the Google
@@ -111,8 +123,9 @@ How this is enforced:
   and the setting behind each part, read from the real settings, and says what
   stays on the computer. A change to what leaves the device, to a setting that
   decides it (a new setting, a changed default or choice), or to what is kept
-  or for how long, updates this page in the same commit as the policy and the
-  cards, and says only what the code does. A test in
+  or for how long, updates this page in the feature's own commit (the policy
+  and the cards follow in the release docs pull request, or in the same
+  commit for the exceptions above), and says only what the code does. A test in
   `crates/core/src/settings.rs` backs it: every setting must be listed as on
   the page or as not about privacy, so a new setting fails until someone
   decides which, and the page's wording for each row has tests of its own.

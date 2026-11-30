@@ -9,7 +9,8 @@ and say why.
 earlier spikes built the app and are closed; they stay as history. From 0.3.0 on,
 work is planned by release: each release has a section (`## 0.3.0`) holding
 the items pulled into it from "Later / unscheduled", with their full text,
-and is closed when the owner publishes it. A patch release is usually a
+and is closed when the owner publishes it and its release docs pull
+request has merged (`docs/DEVELOPMENT.md` → Releasing → Release docs). A patch release is usually a
 round of fixes from the Bug backlog; a minor one adds features. A milestone
 is kept only for a project that spans releases and waits on something of
 its own: Milestone 18 waits on Google. New bugs go to the Bug backlog and
@@ -9024,8 +9025,9 @@ item below is built, the owner has tried it, and the owner has published
       (the subject, a snippet, or a title and description written by AI) to
       Todoist. That is Google user data going to another app, so the privacy
       policy's "When data leaves your computer" list and its Limited Use
-      paragraph, the feature card and Settings → Privacy would change in the
-      same commit (`AGENTS.md` → Docs to keep current), and Google is
+      paragraph and the feature card would change in the release docs pull
+      request, and Settings → Privacy with the feature (`AGENTS.md` → Docs
+      to keep current), and Google is
       reviewing that policy
       *(planned for 0.3.0 and moved back here the same day, owner,
       2026-11-14: held until Google answers the verification)*
