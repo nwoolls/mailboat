@@ -20,11 +20,14 @@ use mail_core::mail::mailto::Mailto;
 use mail_core::mail::{self, prefetch, SafeMessage};
 use mail_core::model::{
     Account, AccountFilter, AccountId, AccountSyncState, Attachment, AttachmentId, DraftId, Label,
-    LabelId, LabelUnread, ListQuery, MailView, MessageId, TemplateId, ThreadDetail, ThreadId,
-    ThreadPage,
+    LabelId, LabelUnread, ListQuery, MailView, MessageId, SavedSearchId, TemplateId, ThreadDetail,
+    ThreadId, ThreadPage,
 };
 use mail_core::rules::{
     self, AccountRules, MatchCount, RuleActions, RuleCriteria, RulesState, SavedRule,
+};
+use mail_core::saved_searches::{
+    self, CountShown, SavedSearch, SavedSearchCount, SavedSearchInput,
 };
 use mail_core::settings::{self, AppSettings};
 use mail_core::sync::{load_older, open_body, OLDER_BATCH};
@@ -406,6 +409,30 @@ pub async fn threads_load_older(
     accounts: AccountFilter,
     view: MailView,
 ) -> CmdResult<OlderLoaded> {
+    // A saved search pages as its text, read once from its row with its
+    // accounts: the cursor is then the text's (a changed text starts a walk
+    // of its own), and one request never mixes two versions of it.
+    let (accounts, view) = match view {
+        MailView::SavedSearch { id } => {
+            let row = {
+                let conn = state.db.conn();
+                mail_core::db::local_search::saved_row(&conn, id)?
+            };
+            let Some((query, account)) = row else {
+                return Ok(OlderLoaded {
+                    added: 0,
+                    exhausted: true,
+                    failed: 0,
+                });
+            };
+            let accounts = match account {
+                Some(a) => AccountFilter::Only(vec![a]),
+                None => accounts,
+            };
+            (accounts, MailView::SavedSearchDraft { query })
+        }
+        view => (accounts, view),
+    };
     let ids: Vec<AccountId> = match accounts {
         AccountFilter::All => accounts::list(&state.db.conn())?
             .into_iter()
@@ -1248,6 +1275,104 @@ pub fn template_delete(state: State<'_, AppState>, id: TemplateId) -> CmdResult<
 #[specta::specta]
 pub fn template_used(state: State<'_, AppState>, id: TemplateId) -> CmdResult<()> {
     Ok(templates::mark_used(&state.db.conn(), id)?)
+}
+
+/// Every saved search, in the sidebar's order (kept on this computer).
+#[tauri::command]
+#[specta::specta]
+pub fn saved_searches_list(state: State<'_, AppState>) -> CmdResult<Vec<SavedSearch>> {
+    Ok(saved_searches::list(&state.db.conn())?)
+}
+
+/// The number each saved search shows, for those with one.
+#[tauri::command]
+#[specta::specta]
+pub fn saved_search_counts(state: State<'_, AppState>) -> CmdResult<Vec<SavedSearchCount>> {
+    Ok(saved_searches::counts(&state.db.conn())?)
+}
+
+/// Whether the cache can answer a search itself (`db::local_search::parse`): a
+/// saved search with it opens at once, works offline and has a count.
+#[tauri::command]
+#[specta::specta]
+pub fn search_is_local(query: String) -> bool {
+    mail_core::db::local_search::parse(&query).is_some()
+}
+
+/// Saves a search as a saved search.
+#[tauri::command]
+#[specta::specta]
+pub fn saved_search_create(
+    state: State<'_, AppState>,
+    input: SavedSearchInput,
+) -> CmdResult<SavedSearch> {
+    Ok(saved_searches::create(&state.db.conn(), &input)?)
+}
+
+/// Renames a saved search (only its name).
+#[tauri::command]
+#[specta::specta]
+pub fn saved_search_rename(
+    state: State<'_, AppState>,
+    id: SavedSearchId,
+    name: String,
+) -> CmdResult<SavedSearch> {
+    Ok(saved_searches::rename(&state.db.conn(), id, &name)?)
+}
+
+/// Changes a saved search's search and accounts (not its name).
+#[tauri::command]
+#[specta::specta]
+pub fn saved_search_set_search(
+    state: State<'_, AppState>,
+    id: SavedSearchId,
+    query: String,
+    account: Option<AccountId>,
+) -> CmdResult<SavedSearch> {
+    Ok(saved_searches::set_search(
+        &state.db.conn(),
+        id,
+        &query,
+        account,
+    )?)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn saved_search_set_count(
+    state: State<'_, AppState>,
+    id: SavedSearchId,
+    count: CountShown,
+) -> CmdResult<SavedSearch> {
+    Ok(saved_searches::set_count(&state.db.conn(), id, count)?)
+}
+
+/// Moves a saved search one place up or down the sidebar.
+#[tauri::command]
+#[specta::specta]
+pub fn saved_search_move(
+    state: State<'_, AppState>,
+    id: SavedSearchId,
+    up: bool,
+) -> CmdResult<Vec<SavedSearch>> {
+    Ok(saved_searches::move_by_one(&state.db.conn(), id, up)?)
+}
+
+/// Deletes a saved search; hands it back for Undo.
+#[tauri::command]
+#[specta::specta]
+pub fn saved_search_delete(
+    state: State<'_, AppState>,
+    id: SavedSearchId,
+) -> CmdResult<SavedSearch> {
+    Ok(saved_searches::delete(&state.db.conn(), id)?)
+}
+
+/// Puts a deleted saved search back (Undo).
+#[tauri::command]
+#[specta::specta]
+pub fn saved_search_restore(state: State<'_, AppState>, folder: SavedSearch) -> CmdResult<()> {
+    Ok(saved_searches::restore(&state.db.conn(), &folder)?)
 }
 
 /// What a reply or forward needs from a message (people, subject, text),

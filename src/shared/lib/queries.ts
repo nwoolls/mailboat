@@ -19,6 +19,8 @@ import type {
   RuleActions,
   AccountVacation,
   RuleCriteria,
+  SavedSearch,
+  SavedSearchInput,
   TemplateId,
   TemplateInput,
   ThreadId,
@@ -50,6 +52,10 @@ export const keys = {
   outsideRule: (account: AccountId) => ["contacts", "outside", account] as const,
   hiddenContacts: ["contacts", "hidden"] as const,
   templates: ["templates"] as const,
+  savedSearches: ["savedSearches"] as const,
+  // Under the unread counts' key, so whatever refreshes those (new mail,
+  // an action) refreshes these too.
+  savedSearchCounts: ["unreadCounts", "savedSearches"] as const,
   appInfo: ["appInfo"] as const,
   defaultMailApp: ["defaultMailApp"] as const,
   appSettings: ["appSettings"] as const,
@@ -157,8 +163,12 @@ export function useThreads(selection: Selection, ready = true) {
     placeholderData: keepPreviousData,
     // Every page loaded stays until the app quits (not 5 minutes after
     // leaving), so a view comes back scrolled as far down as it was left
-    // (`ThreadList`). Not searches: each typed letter is a new one.
-    gcTime: selection.view.kind === "search" ? undefined : Infinity,
+    // (`ThreadList`). Not searches, or a saved search's text being edited:
+    // each typed letter is a new one.
+    gcTime:
+      selection.view.kind === "search" || selection.view.kind === "savedSearchDraft"
+        ? undefined
+        : Infinity,
     // Unread keeps what was read during a visit (unreadList.ts).
     structuralSharing:
       selection.view.kind === "system" && selection.view.label === "unread"
@@ -695,6 +705,95 @@ export function useTemplates() {
   });
 }
 
+/** Saved searches, in the sidebar's order. */
+export function useSavedSearches() {
+  return useQuery({
+    queryKey: keys.savedSearches,
+    queryFn: () => unwrap(commands.savedSearchesList()),
+    enabled: IS_TAURI,
+  });
+}
+
+/** The number each saved search shows (those the cache can count). */
+export function useSavedSearchCounts() {
+  return useQuery({
+    queryKey: keys.savedSearchCounts,
+    queryFn: () => unwrap(commands.savedSearchCounts()),
+    enabled: IS_TAURI,
+  });
+}
+
+/**
+ * Runs a change to the saved searches, then reads them and their counts
+ * again (whether it worked or not). It resolves once the list has been read
+ * again, so what follows sees the change: the window opens a new saved
+ * search only when the list has it (one missing from the list counts as
+ * deleted).
+ */
+export function useSavedSearchChange() {
+  const qc = useQueryClient();
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: keys.savedSearchCounts });
+    // A saved search's list reads its text by its ID: a changed text shows
+    // on the next read.
+    void qc.invalidateQueries({
+      queryKey: ["threads"],
+      predicate: ({ queryKey }) => (queryKey[2] as MailView | undefined)?.kind === "savedSearch",
+    });
+    return qc.invalidateQueries({ queryKey: keys.savedSearches });
+  };
+  return async <T>(work: Promise<T>): Promise<T> => {
+    let result: T;
+    try {
+      result = await work;
+    } catch (e) {
+      void refresh();
+      throw e;
+    }
+    await refresh();
+    return result;
+  };
+}
+
+/**
+ * Saves a new saved search and puts it in the list held here at once, then
+ * reads the list again: if that read fails, the new one is still there, so
+ * the window doesn't take it for deleted when it opens it.
+ */
+export function useCreateSavedSearch() {
+  const qc = useQueryClient();
+  const change = useSavedSearchChange();
+  return (input: SavedSearchInput) =>
+    change(
+      unwrap(commands.savedSearchCreate(input)).then((created) => {
+        qc.setQueryData<SavedSearch[]>(keys.savedSearches, (list) =>
+          list && !list.some((s) => s.id === created.id) ? [...list, created] : list,
+        );
+        return created;
+      }),
+    );
+}
+
+/**
+ * Saves a change to one saved search (its name, or its search and
+ * accounts) and puts the row Rust gave back in the list held here at once,
+ * so the heading, its marks and what Gmail is asked follow what's stored
+ * even if reading the list again fails.
+ */
+export function useUpdateSavedSearch() {
+  const qc = useQueryClient();
+  const change = useSavedSearchChange();
+  return (work: Promise<SavedSearch>) =>
+    change(
+      work.then((saved) => {
+        qc.setQueryData<SavedSearch[]>(keys.savedSearches, (list) =>
+          list?.map((s) => (s.id === saved.id ? saved : s)),
+        );
+        return saved;
+      }),
+    );
+}
+
 /** Saves a template: a new one without `id`. The list is read again after. */
 export function useSaveTemplate() {
   const qc = useQueryClient();
@@ -757,6 +856,8 @@ export function useMailEvents() {
       }),
       events.accountsChangedEvent.listen(() => {
         void qc.invalidateQueries({ queryKey: keys.accounts });
+        // A removed account's saved searches go with it.
+        void qc.invalidateQueries({ queryKey: keys.savedSearches });
         // A new sign-in may have added the permission rules need.
         void qc.invalidateQueries({ queryKey: keys.rules });
         void qc.invalidateQueries({ queryKey: keys.vacations });

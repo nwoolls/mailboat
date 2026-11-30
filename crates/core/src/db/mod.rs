@@ -4,6 +4,7 @@
 pub mod accounts;
 pub mod cache;
 pub mod erase;
+pub mod local_search;
 pub mod query;
 mod schema;
 pub mod store;
@@ -83,6 +84,7 @@ impl Db {
 
     fn init(mut conn: Connection) -> Result<Self> {
         cipher_version(&conn)?;
+        local_search::register_casefold(&conn)?;
         migrate(&mut conn)?;
         let version = data_version(&conn)?;
         Ok(Self {
@@ -186,6 +188,7 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         (26, schema::MIGRATION_V26),
         (27, schema::MIGRATION_V27),
         (28, schema::MIGRATION_V28),
+        (29, schema::MIGRATION_V29),
     ];
     for (version, sql) in steps {
         if current < *version {
@@ -285,7 +288,7 @@ mod tests {
         let versions: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(versions, 28);
+        assert_eq!(versions, 29);
         // Migration 22's columns, with Gmail's defaults.
         conn.execute("INSERT INTO accounts (id, google_sub, email, color, oauth_client, created_at) VALUES (1, 's', 'a@example.com', '#5b8def', 'default', 0)", []).unwrap();
         conn.execute("INSERT INTO labels (account_id, gmail_label_id, name, kind) VALUES (1, 'L', 'L', 'user')", []).unwrap();

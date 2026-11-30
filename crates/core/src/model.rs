@@ -35,6 +35,7 @@ id_type!(LabelId);
 id_type!(AttachmentId);
 id_type!(DraftId);
 id_type!(TemplateId);
+id_type!(SavedSearchId);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -292,6 +293,16 @@ pub enum MailView {
         #[serde(default)]
         with_spam_trash: bool,
     },
+    /// A saved search (`crate::saved_searches`), by its ID: its text is read
+    /// from its row, so saving a change doesn't change the view. When every
+    /// part of the text is one the cache can answer
+    /// (`db::local_search::parse`), the cache answers it, so archiving a
+    /// conversation takes it off the list at once; otherwise it's a search,
+    /// as `Search`. One that no longer exists lists nothing.
+    SavedSearch { id: SavedSearchId },
+    /// The same for text not saved yet: what a saved search being edited
+    /// will show.
+    SavedSearchDraft { query: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]

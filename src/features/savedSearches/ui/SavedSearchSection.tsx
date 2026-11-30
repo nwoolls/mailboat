@@ -1,0 +1,100 @@
+import type { Account, SavedSearch, SavedSearchCount } from "../../../platform/tauri/bindings";
+import { AddIcon, CloudIcon, SavedSearchIcon } from "../../../shared/ui/icons";
+import { anchorBelow, type MenuAnchor } from "../../../shared/ui/Menu";
+import { AccountRing, Row, Section } from "../../accounts/ui/sidebarParts";
+import { sameSelection, type Selection } from "../../mailbox/model/views";
+import { countOf, savedSelection } from "../model/savedSearches";
+
+/**
+ * The sidebar's Saved searches, between All accounts and the first account
+ * (owner, 2026-11-29): a folder can cover every account, so it isn't under
+ * one. Shown only once one is saved. A folder for one account shows its
+ * ring (with more than one account); one whose search only Gmail can
+ * answer shows a cloud, and no count. Its menu: right-click or ⋮; the +
+ * starts a new one.
+ */
+export function SavedSearchSection({
+  folders,
+  counts,
+  accounts,
+  selection,
+  onSelect,
+  onMenu,
+  onNew,
+}: {
+  folders: SavedSearch[];
+  counts: SavedSearchCount[];
+  accounts: Account[];
+  selection: Selection;
+  onSelect: (s: Selection) => void;
+  onMenu: (folder: SavedSearch, at: MenuAnchor) => void;
+  onNew: () => void;
+}) {
+  if (folders.length === 0) return null;
+  return (
+    <Section
+      title="Saved searches"
+      aside={
+        <button
+          type="button"
+          aria-label="New saved search"
+          title="New saved search"
+          onClick={onNew}
+          className="flex h-5 w-5 items-center justify-center rounded text-content/50 hover:bg-selection hover:text-content"
+        >
+          <AddIcon size={13} />
+        </button>
+      }
+    >
+      {folders.map((folder) => {
+        const s = savedSelection(folder);
+        const account =
+          accounts.length > 1 && folder.account !== null
+            ? accounts.find((a) => a.id === folder.account)
+            : undefined;
+        return (
+          <Row
+            key={folder.id}
+            title={folder.name}
+            icon={<SavedSearchIcon size={15} />}
+            count={countOf(counts, folder)}
+            selected={sameSelection(selection, s)}
+            onClick={() => onSelect(s)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              onMenu(folder, { x: e.clientX, y: e.clientY });
+            }}
+            menu={{
+              label: `${folder.name}: saved search options`,
+              onOpen: (button) => onMenu(folder, anchorBelow(button)),
+            }}
+            badge={
+              (account || !folder.local) && (
+                <>
+                  {account && (
+                    // A wrapper the size of the cloud, so the tooltip has
+                    // more than the ring's 8px to land on.
+                    <span
+                      data-account-mark
+                      title={`Searches ${account.email} only`}
+                      className="flex h-[13px] w-[13px] items-center justify-center"
+                    >
+                      <AccountRing account={account} title={`Searches ${account.email} only`} />
+                      <span className="sr-only">{`, searches ${account.email} only`}</span>
+                    </span>
+                  )}
+                  {!folder.local && (
+                    <span title="Searches Gmail">
+                      <CloudIcon size={13} />
+                      <span className="sr-only">, searches Gmail</span>
+                    </span>
+                  )}
+                </>
+              )
+            }
+          />
+        );
+      })}
+    </Section>
+  );
+}

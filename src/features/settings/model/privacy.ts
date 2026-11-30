@@ -91,7 +91,7 @@ export function leavesRows(
     {
       id: "google",
       where: "Google",
-      gets: "Your mail, drafts, contacts and meeting invitations, and your search words when a search goes past the mail stored here.",
+      gets: "Your mail, drafts, contacts and meeting invitations, and your search words, typed or saved, when a search goes past the mail stored here.",
       when: "Whenever it syncs, when you act on mail, and when a list or search reaches older mail.",
       now: "Always. It is your mail.",
       section: "accounts",
@@ -181,5 +181,6 @@ export const STAYS_ON_THIS_COMPUTER: readonly string[] = [
   "Saved summaries stay until they are written again, cleared, or removed with their conversation or by an update, or until you quit if you turn off Keep saved summaries.",
   "Addresses you removed from compose suggestions, for all your accounts, until you restore them or delete all data. Removing an account keeps them.",
   "Your templates, for all your accounts, until you delete them or delete all data. Removing an account keeps them.",
+  "Your saved searches, until you delete them or delete all data; one saved for a single account is deleted with that account.",
   "No account with us, no analytics and no crash reports.",
 ];

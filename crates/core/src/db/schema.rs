@@ -579,3 +579,22 @@ pub const MIGRATION_V28: &str = concat!(
     "OR text GLOB '*[ÂÃÅ][\u{80}-¿€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]*' ",
     "OR html GLOB '*â[€„]*' OR text GLOB '*â[€„]*');"
 );
+
+/// Saved searches (`crate::saved_searches`): searches kept in the sidebar,
+/// on this computer only (Gmail's API has no saved searches). A folder
+/// covers every account (`account_id` NULL) or one, and goes with that
+/// account. `position` is the sidebar's order. AUTOINCREMENT, so a deleted
+/// folder's ID never comes back for another, and Undo can put it back with
+/// its own. `IF NOT EXISTS`, as the upgrade tests run migrations again on a
+/// database that has them.
+pub const MIGRATION_V29: &str = r#"
+CREATE TABLE IF NOT EXISTS saved_searches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  query TEXT NOT NULL,
+  account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+  count TEXT NOT NULL DEFAULT 'unread',
+  position INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+"#;

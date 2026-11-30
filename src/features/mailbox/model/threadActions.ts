@@ -88,6 +88,10 @@ export function deleteKeyAction(
 
 /** Does a conversation drop out of this view after the action? */
 export function leavesView(action: ThreadAction, view: MailView): boolean {
+  // A saved search's rows go when its list is read again, right after the
+  // action (a local query): reading its text here would need a second copy
+  // of the rules the cache uses (owner, 2026-11-30, after two reviews).
+  if (view.kind === "savedSearch" || view.kind === "savedSearchDraft") return false;
   // A category of the Inbox is the Inbox, for what leaves it.
   const system =
     view.kind === "system" ? view.label : view.kind === "inboxCategory" ? "inbox" : null;

@@ -182,6 +182,41 @@ lowercased text, thread), cached or not, and the Search view is the local
 matches plus those hits, so a match on a body Mailboat hasn't downloaded
 still shows. Results merge by date like every list.
 
+### Saved searches
+
+A saved search (`mail_core::saved_searches`, table `saved_searches`) is a
+search kept in the sidebar, for every account or one. Opening it lists
+`MailView::SavedSearch` by its ID, and the query layer reads its text from
+its row (`db::local_search::saved_row`), so saving a changed text leaves
+the same view open, and a deleted one's view lists nothing. A one-account
+saved search lists only its account's mail, whatever accounts are asked
+for. Paging Gmail (`threads_load_older`) reads its text and accounts once
+and pages as that text, so the paging cursor is tied to that text, not
+to the saved search: a new text has a cursor of its own (shared with the
+edit preview of the same text, which may have paged it already). While its text is
+edited, the list is `MailView::SavedSearchDraft` with the text typed. When
+every part of the text is an
+operator the cache can answer (`db::local_search::parse`: `in:` a system
+label or `anywhere`, `is:` unread, read, starred or important, `label:`,
+`from:`, each optionally negated), the query layer turns them
+into SQL on the conversation, as the label and Inbox views work: a label
+on any of its emails, a sender of any of them. So archiving takes a
+conversation out of an `in:inbox label:Waiting` list at once, offline, and
+the sidebar can count it (`query::saved_search_count`). Spam and Trash are
+left out unless the text asks for them, as in Gmail. Any other text is a
+search (local matches plus Gmail's hits, with Spam and Trash when the text
+names them: `local_search::spam_trash_for`), and its row shows no count.
+Unlike the Inbox and labels, which remove a row as soon as an action
+runs, a saved search keeps its rows until its list is read again, right
+after the action.
+Either way, reaching the end of the list asks Gmail with the text for
+older mail, with Spam and Trash when the text takes them in. `label:` is
+matched by name (Gmail's form: case ignored, a space or `/` written as
+`-`) in every account the search covers. `from:` ignores case beyond
+ASCII through `casefold()`, Rust's lower case registered as an SQL function
+on every connection (`Db::init`), since SQLite's own `LIKE` and `lower()`
+fold only A to Z.
+
 ## Sign-in and tokens
 
 Desktop OAuth with a loopback redirect and PKCE: Mailboat listens on
@@ -966,3 +1001,6 @@ made-up mail.
 | 2026-11-29 | On macOS, the right-click hook (`email_menu.rs`) takes WebKit's Reload and Open Frame in New Window out of every menu, by their `WKMenuItemIdentifier…` names, along with the lines they leave; a menu with Paste in it (a text field: the composer, the search box) otherwise stays WebKit's, links included, and gets no Translate selection | Reload reloaded the whole app from anywhere in the window, and Open Frame in New Window opened an email's frame on its own; neither belongs in a mail app (owner, 2026-11-28). WebKit gives Paste to every editable field and never to an email's frame, so it tells the two apart without knowing where the click was: the app's image and link menu only knows emails, so emptying a text field's link menu left nothing, and Translate selection only reads a selection in an email. When the hook empties a menu for the app's image and link menu, it also turns off `allowsContextMenuPlugIns`: otherwise AppKit adds its Services item, and the menu opens on top of the app's. Windows keeps WebView2's menu for now. |
 | 2026-11-29 | `email_menu::install` runs at the end of `open_window`, right after the main window is built, and asserts in debug builds that the window is there | Since the clean start (2026-10-26) the window isn't created from the config by itself (`"create": false`) but built later in startup. The install still ran first, found no window and returned without a word, so the hook didn't run for a month. `open_window` is the one place every startup path that opens the main window goes through (a cache that fails to open for another reason stops startup before it). |
 | 2026-11-29 | Under a single-byte charset's header (`iso-8859-1`, `windows-1252` and the like), a text part whose bytes are valid UTF-8 and not plain ASCII is read as UTF-8 (`gmail::parse::decode_charset`); `MIGRATION_V28` marks cached bodies, and kept calendar parts, that look decoded twice as not fetched; in the reader, a marked body still opens when Gmail can't be reached (`sync::open_body`); cached AI summaries of those threads are kept | Gmail sends parts already converted to UTF-8 while the header still names the original charset, so decoding by the header turned a non-breaking space into "Â " and "×" into "Ã—". Text really in a single-byte charset with accented letters is almost never valid UTF-8, so trusting valid UTF-8 there rarely misreads one. Other headers keep their decoder: UTF-16 without a byte-order mark can be valid UTF-8 too. The migration looks for `Â`, `Ã` or `Å` followed by a continuation byte read as Windows-1252, or `â` followed by `€` or `„`, and not for other lead bytes; a body that only looks like that is fetched again for nothing, which costs one request. Bumping `PARTS_VERSION` instead would fetch every cached body again. Without the fallback, a marked body would be hidden offline until Gmail answered. Only the reader falls back: sync's prefetch, compose and the rest get the error, so a failed download still fails the account's sync and backs off. A summary written from the broken text stays until the thread gets a new message (owner, 2026-11-29): the stray characters rarely reach a summary, and writing them again would send those threads to the model. |
+| 2026-11-29 | Saved searches are kept in a table of their own (`saved_searches`) in the encrypted cache, with an optional `account_id` (NULL for every account, ON DELETE CASCADE for one); a search made only of `in:`, `is:`, `label:` and `from:` runs on the cache, checked against the whole conversation; anything else is left to Gmail's search | Gmail's API has no saved searches. The point of the feature (#278) is a list that archiving empties at once, which Gmail's hits can't do: a hit is kept after the conversation stops matching (later answers from Gmail add hits and remove none). The operators covered are the ones such lists are made of; plain words aren't run locally, because the cache's text search matches word prefixes and not every body is downloaded, so it would miss what Gmail finds. Terms are checked on the conversation, like the app's label and Inbox views, so a saved search agrees with the label's own view (Gmail checks each email). A `label:` in a search for every account matches each account's label of that name: that's what the search box already does, and the sidebar still never merges labels. AUTOINCREMENT, so Undo can put a deleted one back with its ID. The table is created `IF NOT EXISTS`, as the upgrade tests run migrations again |
+| 2026-11-30 | rusqlite's `functions` feature, for one SQL function, `casefold()` (`db::local_search::register_casefold`) | A saved search's `from:` must ignore case as Gmail does, also for names beyond ASCII ("Élodie"), and SQLite's `LIKE` and `lower()` fold only A to Z. The feature is part of the crate already used, so no new dependency; the function is deterministic and only lower-cases text. Alternatives were SQLite's ICU extension (a C library to bundle) or reading every sender into Rust per search |
+| 2026-11-30 | A saved search's view is its ID (`MailView::SavedSearch { id }`, text read from its row), with a separate draft view while its text is edited; the same text can be saved more than once; its rows aren't taken off the list ahead of time after an action | The owner chose this because two review rounds kept finding problems in the same two places. Identifying a saved search by its text and accounts meant saving an edit changed what was open (the heading and selection disappeared until the list caught up), needed a rule against saving the same text twice (and checks on Undo), and could show one search's count against another's text. Removing rows ahead of time needed a second copy of the search rules in TypeScript, which kept disagreeing with Rust's. The list is a local query read again right after any action, so waiting for it costs little |

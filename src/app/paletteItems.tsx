@@ -45,6 +45,8 @@ export function paletteItems(p: {
   manageTemplates: () => void;
   /** The Inbox's other categories, while its tabs show. */
   categories?: { id: string; title: string; run: () => void }[];
+  /** Each saved search to go to, and saving or editing one. */
+  savedSearches?: PaletteItem[];
 }): PaletteItem[] {
   const items: PaletteItem[] = p.commands
     // The palette is open already, and views are listed below by name.
@@ -102,6 +104,7 @@ export function paletteItems(p: {
     icon: SettingsIcon,
     run: p.openSettings,
   });
+  items.push(...(p.savedSearches ?? []));
   for (const c of p.categories ?? [])
     items.push({
       id: `category:${c.id}`,

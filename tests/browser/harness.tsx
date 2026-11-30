@@ -79,6 +79,10 @@
  *                                 late, as on a busy machine: the reader
  *                                 shows its cards with the text still
  *                                 loading
+ *   &saved=1                      (shell) two saved searches: "Travel",
+ *                                 and "Attachments", which asks Gmail
+ *                                 (with `&accounts=2`, a second account's
+ *                                 only)
  *   &bcc=unknown                  (shell) Send again couldn't read Bcc
  *                                 (Send again needs `&conversation=all`,
  *                                 whose emails include yours)
@@ -176,6 +180,48 @@ const demoContacts = [
 ];
 let hiddenContacts: string[] = [];
 // Demo mode's templates; `window.__templatesUsed` lists the ones used.
+/** `?mode=shell&accounts=2`: a second account, as the demo's work one. */
+const workAccount = {
+  ...account,
+  id: 2,
+  email: "alex@northwind.example",
+  displayName: "Alex Rivera",
+  color: "#e8710a",
+};
+
+/** Saved searches (`saved_searches_*`); `&saved=1` starts with two. */
+let savedSearches: {
+  id: number;
+  name: string;
+  query: string;
+  account: number | null;
+  count: "unread" | "all" | "none";
+  position: number;
+  local: boolean;
+}[] =
+  new URLSearchParams(location.search).get("saved") === "1"
+    ? [
+        {
+          id: 1,
+          name: "Travel",
+          query: "in:inbox label:Travel",
+          account: null,
+          count: "unread",
+          position: 1,
+          local: true,
+        },
+        {
+          id: 2,
+          name: "Attachments",
+          query: "has:attachment",
+          // With `&accounts=2`, the second account's only: a ring and a cloud.
+          account: new URLSearchParams(location.search).get("accounts") === "2" ? 2 : null,
+          count: "unread",
+          position: 2,
+          local: false,
+        },
+      ]
+    : [];
 let templates = structuredClone(demoTemplates);
 /** `?mode=shell`: stars and read states changed by the app, by conversation. */
 const shellChanges = new Map<number, { starred?: boolean; unread?: boolean; inInbox?: boolean }>();
@@ -355,6 +401,63 @@ const answer = (cmd: string, args: unknown): unknown => {
       (window as unknown as { __savedTemplate?: unknown }).__savedTemplate = input;
       return saved;
     }
+    // Saved searches, kept here as Rust keeps them. `&saved=1` (shell)
+    // starts with one, for every account. A search is "local" (answered
+    // from the cache) unless it uses `has:`, as Rust decides for real.
+    case "saved_searches_list":
+      return savedSearches.toSorted((a, b) => a.position - b.position);
+    case "saved_search_counts":
+      return savedSearches.filter((f) => f.local).map((f) => ({ id: f.id, count: 2 }));
+    case "search_is_local":
+      return !(args as { query: string }).query.includes("has:");
+    case "saved_search_rename":
+    case "saved_search_set_search": {
+      // Rust's own check: a search longer than 1000 characters is refused.
+      const a = args as { id: number; name?: string; query?: string; account?: number | null };
+      if ((a.query?.length ?? 0) > 1000)
+        throw { kind: "invalid", message: "That search is too long." };
+      const old = savedSearches.find((f) => f.id === a.id)!;
+      const saved =
+        cmd === "saved_search_rename"
+          ? { ...old, name: a.name!.trim() }
+          : {
+              ...old,
+              query: a.query!.trim(),
+              account: a.account ?? null,
+              local: !a.query!.includes("has:"),
+            };
+      savedSearches = savedSearches.map((f) => (f.id === a.id ? saved : f));
+      return saved;
+    }
+    case "saved_search_create": {
+      const { id, input } = args as {
+        id?: number;
+        input: { name: string; query: string; account: number | null };
+      };
+      const old = savedSearches.find((f) => f.id === id);
+      const saved = {
+        id: id ?? Math.max(0, ...savedSearches.map((f) => f.id)) + 1,
+        name: input.name.trim(),
+        query: input.query.trim(),
+        account: input.account,
+        count: old?.count ?? ("unread" as const),
+        position: old?.position ?? savedSearches.length + 1,
+        local: !input.query.includes("has:"),
+      };
+      savedSearches = [...savedSearches.filter((f) => f.id !== saved.id), saved];
+      return saved;
+    }
+    case "saved_search_delete": {
+      const id = (args as { id: number }).id;
+      const gone = savedSearches.find((f) => f.id === id);
+      savedSearches = savedSearches.filter((f) => f.id !== id);
+      return gone;
+    }
+    case "saved_search_restore": {
+      const { folder } = args as { folder: (typeof savedSearches)[number] };
+      savedSearches = [...savedSearches, folder];
+      return null;
+    }
     case "template_delete":
       templates = templates.filter((t) => t.id !== (args as { id: number }).id);
       return null;
@@ -370,7 +473,11 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "accounts_list":
       if (harnessMode === "shell")
-        return shellAccountRemoved || onboardingParams.get("accounts") === "0" ? [] : [account];
+        return shellAccountRemoved || onboardingParams.get("accounts") === "0"
+          ? []
+          : onboardingParams.get("accounts") === "2"
+            ? [account, workAccount]
+            : [account];
       return onboardingAccounts ? [account] : [];
     case "account_remove":
       record("account_remove");
@@ -384,6 +491,32 @@ const answer = (cmd: string, args: unknown): unknown => {
       return categoryCounts();
     }
     case "threads_list":
+      // A saved search's list (by its ID) or a draft's (by its text) is
+      // recorded with its accounts, so a test can tell what it asked for
+      // (`window.__order`). A text with `from:maya` lists only Maya's
+      // conversations, so a test can see the list follow the text.
+      {
+        const q = (args as { query: ListArgs & { accounts: { kind: string; ids?: number[] } } })
+          .query;
+        const v = q.view as unknown as { kind: string; query?: string; id?: number };
+        const scope = q.accounts.ids?.join(",") ?? "all";
+        const text =
+          v.kind === "savedSearch"
+            ? savedSearches.find((f) => f.id === v.id)?.query
+            : v.kind === "savedSearchDraft"
+              ? v.query
+              : undefined;
+        if (v.kind === "savedSearch") record(`threads_list savedSearch:${v.id} ${scope}`);
+        if (v.kind === "savedSearchDraft")
+          record(`threads_list savedSearchDraft:${v.query} ${scope}`);
+        if (text?.includes("from:maya") && harnessMode === "shell")
+          return {
+            threads: inbox().filter((t) =>
+              t.senders.some((s: { name?: string | null }) => s.name?.startsWith("Maya")),
+            ),
+            nextCursor: null,
+          };
+      }
       // `&categories=…`: a category of the Inbox lists its own mail, and
       // the plain Inbox all of it (unsplit), so a flash of it would show.
       // Each list asked for is recorded (`window.__order`).
@@ -438,7 +571,10 @@ const answer = (cmd: string, args: unknown): unknown => {
       // `window.__olderFailsIn = ["draft", …]`: in those views Gmail fails,
       // and the list shows "Try again".
       const fails = (window as unknown as { __olderFailsIn?: string[] }).__olderFailsIn;
-      const view = (args as { view?: { kind: string; label?: string } }).view;
+      const view = (args as { view?: { kind: string; label?: string; query?: string } }).view;
+      // What Gmail is asked for, for a test to read (`window.__order`).
+      if (view?.kind === "savedSearchDraft" || view?.kind === "savedSearch")
+        record(`threads_load_older ${view.kind}:${view.query ?? ""}`);
       if (fails && view && fails.includes(view.label ?? view.kind))
         return { added: 0, exhausted: false, failed: 1 };
       return { added: 0, exhausted: true, failed: 0 };

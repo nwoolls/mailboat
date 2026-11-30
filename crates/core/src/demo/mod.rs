@@ -169,6 +169,32 @@ pub async fn prepare(
             crate::templates::create(&conn, &template.into())?;
         }
     }
+    let folders = data
+        .saved_searches
+        .iter()
+        .map(|f| {
+            let account = match &f.account {
+                Some(email) => Some(
+                    added
+                        .iter()
+                        .find(|(_, e)| e == email)
+                        .map(|(id, _)| *id)
+                        .ok_or_else(|| {
+                            crate::CoreError::Config(format!(
+                                "No demo account {email} for a saved search"
+                            ))
+                        })?,
+                ),
+                None => None,
+            };
+            Ok(crate::saved_searches::SavedSearchInput {
+                name: f.name.clone(),
+                query: f.query.clone(),
+                account,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    crate::saved_searches::seed(&conn, &folders)?;
     Ok(added)
 }
 
