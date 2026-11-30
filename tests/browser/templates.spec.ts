@@ -154,6 +154,28 @@ test("⌘K starts a new message from a template", async ({ page }) => {
   await expect(message(page)).toBeFocused();
 });
 
+test("canceling Fill in after ⌘K leaves a blank message, and it stays closed", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  await expect(page.getByRole("option").first()).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+K");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await page.keyboard.type("change control");
+  await expect(palette.getByRole("option", { selected: true })).toContainText("Change control");
+  await page.keyboard.press("Enter");
+
+  const fill = page.getByRole("dialog", { name: "Change control" });
+  await expect(fill).toBeVisible();
+  await fill.getByRole("button", { name: "Cancel" }).click();
+  await expect(fill).toHaveCount(0);
+  await expect(message(page)).toBeFocused();
+  // Typing (a new render of the card) doesn't bring Fill in back.
+  await page.keyboard.type("Hello");
+  await expect(message(page)).toHaveText("Hello");
+  await expect(card(page).getByRole("textbox", { name: "Subject" })).toHaveText("");
+  await page.waitForTimeout(300);
+  await expect(fill).toHaveCount(0);
+});
+
 const sent = (page: Page) =>
   page.evaluate(() =>
     ((window as unknown as { __order?: string[] }).__order ?? []).includes("message_send"),

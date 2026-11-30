@@ -1,5 +1,5 @@
 import type { Editor } from "@tiptap/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import type { Identity, Template } from "../../../platform/tauri/bindings";
 import { accelLabel, primaryKey } from "../../../shared/lib/platform";
@@ -51,11 +51,33 @@ export function ComposerTemplates({
   const [filling, setFilling] = useState<{ template: Template; initial: FieldValues } | null>(null);
   const [savingAs, setSavingAs] = useState(false);
 
+  // A new message started from a template in ⌘K: it goes in once both the
+  // editor and the list are ready. One with fields opens Fill in first,
+  // derived here rather than set from an effect; `pendingDone` closes it.
+  const pending = draft.pendingTemplate;
+  const [pendingDone, setPendingDone] = useState(false);
+  const pendingTemplate =
+    pending !== undefined && !pendingDone && editor && templates
+      ? templates.find((x) => x.id === pending)
+      : undefined;
+  const shown =
+    filling ??
+    (pendingTemplate && pendingTemplate.fields.length > 0 ? fillingFor(pendingTemplate) : null);
+
   // Fill in closes first (at once), so the text can take focus: nothing
   // outside a modal dialog can while it's open.
-  const closeFillIn = () => flushSync(() => setFilling(null));
+  const closeFillIn = () => {
+    flushSync(() => {
+      setFilling(null);
+      if (pending !== undefined) setPendingDone(true);
+    });
+    if (pending !== undefined) onChange((d) => ({ ...d, pendingTemplate: undefined }));
+  };
   const insert = (t: Template, values: FieldValues) => {
     closeFillIn();
+    putIn(t, values);
+  };
+  const putIn = (t: Template, values: FieldValues) => {
     if (!editor || editor.isDestroyed) return;
     const body = fillBody(t.body, t.fields, values);
     // The subject as the subject line shows it (a field left empty kept as
@@ -77,34 +99,36 @@ export function ComposerTemplates({
     else focusWhereItWas(editor);
     used.mutate({ id: t.id, action: "used" });
   };
-  const pick = (t: Template) => {
-    onOpenChange(false);
-    if (t.fields.length === 0) return insert(t, {});
-    // What the message will have once the template is in: its people if
-    // it has none, and its From if nothing is written yet, which "your
-    // first name" is taken from.
+  // Fill in's template and starting values. What the message will have
+  // once the template is in: its people if it has none, and its From if
+  // nothing is written yet, which "your first name" is taken from.
+  function fillingFor(t: Template) {
     const to = draft.kind === "new" && draft.to.length === 0 ? t.to : draft.to;
     const identity = templateIdentity(draft, t, identities);
     const from = identity ? { name: identity.name, email: identity.email } : draft.from;
-    setFilling({
-      template: t,
-      initial: startingValues(t.fields, { to, from, now: new Date() }),
-    });
+    return { template: t, initial: startingValues(t.fields, { to, from, now: new Date() }) };
+  }
+  const pick = (t: Template) => {
+    onOpenChange(false);
+    if (t.fields.length === 0) return insert(t, {});
+    setFilling(fillingFor(t));
   };
 
-  // A new message started from a template in ⌘K: put it in once both the
-  // editor and the list are ready.
-  const pending = draft.pendingTemplate;
+  // The pending template without fields (or one deleted meanwhile) goes in
+  // straight away: that's the editor, so it's an effect. `putIn` reads the
+  // draft as it is now, which is what's wanted.
+  const putInPending = useEffectEvent((t: Template | undefined) => {
+    onChange((d) => ({ ...d, pendingTemplate: undefined }));
+    if (t) putIn(t, {});
+    else showToast({ tone: "error", message: "That template no longer exists." });
+  });
   const started = useRef(false);
   useEffect(() => {
     if (pending === undefined || !editor || !templates || started.current) return;
-    started.current = true;
-    onChange((d) => ({ ...d, pendingTemplate: undefined }));
     const t = templates.find((x) => x.id === pending);
-    if (t) pick(t);
-    else showToast({ tone: "error", message: "That template no longer exists." });
-    // `pick` reads the draft as it is now, which is what's wanted.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (t && t.fields.length > 0) return;
+    started.current = true;
+    putInPending(t);
   }, [pending, editor, templates]);
 
   const written = draft.text.trim() !== "" || draft.subject.trim() !== "";
@@ -141,13 +165,13 @@ export function ComposerTemplates({
       )}
       {/* In the page's body, not inside the message's own form: a form
           can't hold another, and its keys mustn't send the message. */}
-      {filling &&
+      {shown &&
         createPortal(
           <FillInDialog
-            template={filling.template}
-            initial={filling.initial}
-            people={peoplePreview(draft, filling.template, identities)}
-            onInsert={(values) => insert(filling.template, values)}
+            template={shown.template}
+            initial={shown.initial}
+            people={peoplePreview(draft, shown.template, identities)}
+            onInsert={(values) => insert(shown.template, values)}
             onCancel={() => {
               closeFillIn();
               if (editor) focusWhereItWas(editor);
