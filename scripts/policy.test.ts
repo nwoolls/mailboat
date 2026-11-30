@@ -1,11 +1,14 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  BEHAVIORS,
+  behaviorProblems,
   CLAIMS,
   claimProblems,
   parseScopes,
   plainText,
+  POLICY_FOLDERS,
   policyPermissionItems,
   POLICY_SOURCES,
   SCOPE_LABELS,
@@ -18,7 +21,15 @@ const read = (path: string) => readFileSync(resolve(__dirname, "..", path), "utf
 // The real files: the policy, and the Rust that decides what the app asks for.
 const POLICY = read("website/privacy.html");
 const OAUTH = read("crates/core/src/auth/oauth.rs");
-const SOURCES = Object.fromEntries(POLICY_SOURCES.map((path) => [path, read(path)]));
+const IN_FOLDERS = POLICY_FOLDERS.flatMap((folder) =>
+  readdirSync(resolve(__dirname, "..", folder), { recursive: true })
+    .map(String)
+    .filter((name) => name.endsWith(".rs"))
+    .map((name) => `${folder}${name}`),
+);
+const SOURCES = Object.fromEntries(
+  [...POLICY_SOURCES, ...IN_FOLDERS].map((path) => [path, read(path)]),
+);
 const SETTINGS_PATH = "crates/core/src/settings.rs";
 const UPDATES_PATH = "src-tauri/src/updates.rs";
 const PROVIDERS_PATH = "src/features/ai/model/providers.ts";
@@ -389,5 +400,140 @@ ${real.slice(end)}`;
     expect(claimProblems(POLICY, { ...SOURCES, [SETTINGS_PATH]: noDefault })).toEqual([
       expect.stringContaining("McpSettings no longer derives Default"),
     ]);
+  });
+});
+
+describe("the behavior the policy states", () => {
+  const IMAGES = "crates/core/src/mail/images.rs";
+  const SANITIZE = "crates/core/src/mail/sanitize.rs";
+  const MCP_TESTS = "crates/core/tests/mcp.rs";
+  const MCP_SERVER = "crates/core/src/mcp/server.rs";
+  const COMMANDS = "src-tauri/src/commands.rs";
+
+  /** behaviorProblems with one file edited (the edit must apply). */
+  function edited(path: string, edit: (source: string) => string): string[] {
+    const source = SOURCES[path]!;
+    const after = edit(source);
+    expect(after, `the edit to ${path} applies`).not.toBe(source);
+    return behaviorProblems(POLICY, { ...SOURCES, [path]: after });
+  }
+
+  it("is what the code does today", () => {
+    expect(behaviorProblems(POLICY, SOURCES)).toEqual([]);
+  });
+
+  it("pins every sentence to something, and every sentence is in the policy", () => {
+    expect(BEHAVIORS.length).toBeGreaterThanOrEqual(6);
+    const text = plainText(POLICY);
+    for (const behavior of BEHAVIORS) {
+      const pins =
+        behavior.code.length +
+        behavior.tests.length +
+        (behavior.only ? 1 : 0) +
+        (behavior.never ? 1 : 0) +
+        (behavior.check ? 1 : 0);
+      expect(pins, behavior.says[0]).toBeGreaterThan(0);
+      for (const sentence of behavior.says) expect(text, sentence).toContain(sentence);
+    }
+    expect(IN_FOLDERS.length).toBeGreaterThan(0);
+  });
+
+  it("fail when the policy stops saying one, or qualifies it", () => {
+    const qualified = POLICY.replace(/(Known\s+tracking pixels are )always/, "$1usually");
+    expect(qualified).not.toBe(POLICY);
+    expect(behaviorProblems(qualified, SOURCES)).toEqual([
+      expect.stringContaining('no longer says "Known tracking pixels are always removed.'),
+    ]);
+  });
+
+  it("fail when the code that does it changes", () => {
+    expect(
+      edited(IMAGES, (s) =>
+        s.replace(
+          "None if c.in_trash => ImagePolicy::BlockedInTrash,",
+          "None if c.in_trash => ImagePolicy::LoadedByDefault,",
+        ),
+      ),
+    ).toEqual([expect.stringContaining("(pub fn image_policy() changed")]);
+    // A function inside an impl is pinned on its own, not with the rest of the impl.
+    expect(
+      edited(IMAGES, (s) =>
+        s.replace(
+          "matches!(self, Self::LoadedByDefault | Self::LoadedForSender)",
+          "!matches!(self, Self::BlockedInSpam)",
+        ),
+      ),
+    ).toEqual([expect.stringContaining("(pub fn allows(self)) changed")]);
+    expect(
+      edited(COMMANDS, (s) =>
+        s.replace(".then_some(mail_core::auth::oauth::GOOGLE_REVOKE_URI);", ".then_some(None);"),
+      ),
+    ).toEqual([expect.stringContaining("no longer has `.then_some(")]);
+  });
+
+  it("don't count a comment as a change", () => {
+    expect(
+      edited(IMAGES, (s) =>
+        s.replace("    if c.in_spam {\n", "    // Spam first.\n    if c.in_spam {\n"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("fail when a test that proves one is gone, ignored, no longer a test or changed", () => {
+    const name = "trusted_sender_loads_images_but_trackers_stay_removed";
+    expect(edited(SANITIZE, (s) => s.replace(`fn ${name}(`, `fn ${name}_renamed(`))).toEqual([
+      expect.stringContaining(`${name} in ${SANITIZE} that proves it is gone`),
+    ]);
+    expect(
+      edited(SANITIZE, (s) =>
+        s.replace(`#[test]\n    fn ${name}(`, `#[test]\n    #[ignore]\n    fn ${name}(`),
+      ),
+    ).toEqual([expect.stringContaining("that proves it is ignored")]);
+    expect(edited(SANITIZE, (s) => s.replace(`#[test]\n    fn ${name}(`, `fn ${name}(`))).toEqual([
+      expect.stringContaining("that proves it is no longer marked as a test"),
+    ]);
+    expect(
+      edited(MCP_TESTS, (s) =>
+        s.replace('assert!(!tools.iter().any(|t| t.name == "create_draft"));\n', ""),
+      ),
+    ).toEqual([
+      expect.stringMatching(
+        /drafts_only_where_allowed_and_never_sent .* changed: .* set its fingerprint in BEHAVIORS to "[0-9a-f]{12}"/,
+      ),
+    ]);
+  });
+
+  it("fail when AI apps get a tool, or lose one", () => {
+    const labels = `    #[tool(description = "The user's own labels`;
+    expect(
+      edited(MCP_SERVER, (s) =>
+        s.replace(
+          labels,
+          `    #[tool(description = "Send.")]\n    async fn send_draft(&self) -> Outcome<()> {\n        todo!()\n    }\n\n${labels}`,
+        ),
+      ),
+    ).toEqual([expect.stringContaining("now has send_draft (new)")]);
+    expect(
+      edited(MCP_SERVER, (s) => s.replace("async fn list_labels(", "async fn list_user_labels(")),
+    ).toEqual([expect.stringContaining("list_user_labels (new), no list_labels")]);
+  });
+
+  it("fail when AI apps' code can reach a way to send, in any file of the folder", () => {
+    const mod = "crates/core/src/mcp/mod.rs";
+    expect(
+      edited(mod, (s) => `${s}\nfn oops(g: &GmailClient) { let _ = g.send_message(b"", None); }\n`),
+    ).toEqual([expect.stringContaining(`${mod} has \`send_message\``)]);
+    expect(edited(mod, (s) => `${s}\n// Never calls send_message.\n`)).toEqual([]);
+  });
+
+  it("fail when the updater's address carries the version or the kind of computer", () => {
+    const conf = "src-tauri/tauri.conf.json";
+    for (const placeholder of ["{{current_version}}", "%7B%7Btarget%7D%7D"]) {
+      expect(
+        edited(conf, (s) =>
+          s.replace("/updates/latest.json", `/updates/${placeholder}/latest.json`),
+        ),
+      ).toEqual([expect.stringContaining("has a placeholder the updater fills in")]);
+    }
   });
 });

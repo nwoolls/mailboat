@@ -9188,7 +9188,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       - [ ] A link to the notices in Settings (perhaps "Open-source
         licenses" in Settings → About): mockup first.
 
-- [ ] Pin more of the privacy policy's claims in `check:website`
+- [x] Pin more of the privacy policy's claims in `check:website`
       (`scripts/policy.ts`) *(from the review of the first check,
       2026-11-07)*: it covers the Google permissions and the stated
       defaults, but not the policy's behavior claims: Spam never loads
@@ -9203,6 +9203,19 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       2026-11-07 that this is a follow-up, after the Polish Spike's first
       check lands, and not part of the spike
       *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      *(built 2026-11-30, branch `policy-behavior-claims`)*: a second table,
+      `BEHAVIORS`, pins each behavior sentence of the policy two ways: the
+      code that does it, by a function's whole text or a line in it, and
+      the tests that prove it, by name and a fingerprint of their text (a
+      test that is gone, ignored, no longer marked as a test or changed
+      fails, comments aside). AI apps' tool functions must be exactly the six listed, and no Rust
+      file in `mcp/` may contain `send_message`, `send_with_files` or
+      `compose::send(`. The update check is pinned as well: the updater's addresses in
+      `tauri.conf.json` may hold no placeholder that the updater would fill
+      with the version or the kind of computer, and the function that
+      builds the request is pinned whole. Not covered: what a newer version
+      of the updater plugin sends; whoever upgrades the plugin has to check
+      that.
 
 - [ ] A template without fields, started from ⌘K, leaves the message
       unfocused *(found in the review of branch `fix-template-effect-lint`;
