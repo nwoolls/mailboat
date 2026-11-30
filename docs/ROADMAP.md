@@ -9223,8 +9223,8 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         Google to end access (now pinned whole), and string contents left
         out of the fingerprint. Found as well: a reply's or forward's
         quoted email loads its remote images whatever the image rule
-        says, Spam and Trash included (`html_preview`); fixed on its own
-        branch, with a pin added here once it is in.
+        says, Spam and Trash included (`html_preview`); recorded under
+        0.5.0 → Bugs, with a pin to add here once it is fixed.
 
 - [ ] A template without fields, started from ⌘K, leaves the message
       unfocused *(found in the review of branch `fix-template-effect-lint`;
@@ -9267,6 +9267,24 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         removed), a FEATURES.md section with its pictures, and gallery
         screenshots that show the demo's saved searches in the app's
         sidebar.
+
+### Bugs
+
+- [ ] The quote in a reply or forward loads its remote images whatever
+      the image rule says: from Spam, from Trash, from a blocked sender,
+      and with Settings → Viewing set to block them *(found 2026-11-30 in
+      the review of branch `policy-behavior-claims`)*. The quote is shown
+      through `html_preview`, which always lets images load, and a
+      forward opens its quote at once. A saved reply opened again puts
+      its body, quote included, straight into the composer, which loads
+      remote images itself. Until it is fixed, the privacy policy's
+      "Spam never loads them, and Trash doesn't unless you've allowed the
+      sender" isn't true of quotes. A first attempt is on branch
+      `fix-quote-images`, parked by the owner (2026-11-30) after its
+      reviews kept finding gaps in the same places. The direction to
+      decide: whether the quote in compose loads remote images at all,
+      and filtering a reopened draft's images in the editor (TipTap)
+      rather than in Rust.
 
 ## Later / unscheduled
 
