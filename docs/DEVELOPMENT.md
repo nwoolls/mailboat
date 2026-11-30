@@ -724,6 +724,14 @@ notes for people:
    changes the app, so a shipped dependency without a license fails there
    first. To make them locally, on a Mac:
    `bun scripts/make-sbom.ts --version <version> --out <folder>`.
+   Each build also puts the license texts of the packages it ships inside
+   the app, as `THIRD-PARTY-NOTICES.txt` (in the app's Resources on the Mac,
+   beside the program on Windows). `src-tauri/tauri.notices.conf.json` runs `scripts/make-notices.ts` to make the file for the target being built, and adds it to the bundle; the release, the test builds and `scripts/windows.sh
+   build` all pass it. A package with no license file gets its license's
+   standard text from `scripts/licenses/`; one whose license has none there
+   stops the build. CI checks every download's notices on each pull request that changes the app (`bun scripts/make-notices.ts --check`). A
+   local `bun tauri build` without that config makes an app without the
+   notices.
 4. Read the draft on GitHub (files, notes), then **Publish release**. Only a
    published release is what the update addresses redirect to. Publishing
    also runs `update-channel.yml`, which points the Beta channel at it.

@@ -9133,6 +9133,25 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
       *(2026-11-30)*: in 0.5.0, the notices ship in the macOS and Windows
       packages, and go into the Linux packages when those are added.
+      Owner's choices (2026-11-30): the file is made by each build, not
+      committed; a package with no license file gets its license's
+      standard text; the link in Settings gets a mockup first.
+      - [x] The notices file in the macOS and Windows builds *(built
+        2026-11-30, branch `third-party-notices`)*: `THIRD-PARTY-NOTICES.txt`,
+        made for the target being built by `scripts/make-notices.ts` from the
+        packages the bill of materials marks as shipped, with each one's
+        license files (`cargo metadata` gives a crate's folder, `bun.lock`
+        a JavaScript package's), and bundled by
+        `src-tauri/tauri.notices.conf.json`, which the release, the test
+        builds and `scripts/windows.sh build` pass. Each distinct license
+        text is printed once, under the packages that come with it. A
+        package without a license file gets the standard text from
+        `scripts/licenses/` (SPDX's list), with the authors its manifest
+        names; one whose license has no standard text there stops the
+        build. CI checks every download's notices on each pull request that
+        changes the app.
+      - [ ] A link to the notices in Settings (perhaps "Open-source
+        licenses" in Settings → About): mockup first.
 
 - [ ] Pin more of the privacy policy's claims in `check:website`
       (`scripts/policy.ts`) *(from the review of the first check,

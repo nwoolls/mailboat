@@ -105,7 +105,7 @@ jobs:
           # Tauri reads the path, not the key itself: don't leave the key in
           # the environment of the build.
           unset APPLE_API_KEY_CONTENT
-          bun tauri build --ci --bundles app,dmg --config src-tauri/tauri.updater-artifacts.conf.json
+          bun tauri build --ci --bundles app,dmg --config src-tauri/tauri.updater-artifacts.conf.json --config src-tauri/tauri.notices.conf.json
       - name: Notarize the disk image
         env:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
