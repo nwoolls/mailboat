@@ -51,18 +51,30 @@ async function scrollSettled(page: Page) {
  * WebKit's can on a busy machine: the scroll asked for doesn't move for a
  * while, so a wait for the reader to stand still returns before it has
  * started (docs/ROADMAP.md → Flaky tests, 2026-11-28). Call before `goto`;
- * `setScrollDelay` turns it on and off.
+ * `setScrollDelay` turns it on and off. A later scroll replaces one still
+ * waiting, as in WebKit: kept, each late scroll from a run of keys landed
+ * on its own, and under load the last one pulled the reader back after the
+ * test had moved on (docs/ROADMAP.md → Flaky tests, 2026-11-30).
  */
 async function lateSmoothScrolls(page: Page) {
   await page.addInitScript(() => {
     const original = Element.prototype.scrollTo;
+    const waiting = new WeakMap<Element, number>();
     Element.prototype.scrollTo = function (this: Element, ...args: unknown[]) {
+      clearTimeout(waiting.get(this));
+      waiting.delete(this);
       const delay = (window as unknown as { __scrollDelay?: number }).__scrollDelay ?? 0;
       const options = args[0];
       const smooth =
         typeof options === "object" && (options as ScrollToOptions | null)?.behavior === "smooth";
       if (delay > 0 && smooth && this.classList.contains("reader-scroll")) {
-        setTimeout(() => original.apply(this, args as never), delay);
+        waiting.set(
+          this,
+          window.setTimeout(() => {
+            waiting.delete(this);
+            original.apply(this, args as never);
+          }, delay),
+        );
         return;
       }
       return original.apply(this, args as never);
@@ -684,13 +696,24 @@ test("back into the reply by keys, it still sticks to the bottom as it grows", a
   expect(fromEnd).toBeLessThanOrEqual(2);
 });
 
-/** The conversation with the keyboard at its first email, every email made long. */
+/**
+ * The conversation with the keyboard at its first email, every email made
+ * long. The scroll up to the first email starts a second late, as it can
+ * on a busy runner, so this waits for the reader to get there, not only to
+ * stand still: `n` pressed short of the top went to the second email
+ * instead, the first, still outlined, was out of view, and the next ↓ only
+ * outlined the email showing (CI, 2026-11-30: docs/ROADMAP.md → Flaky
+ * tests).
+ */
 async function longEmailsFromTheTop(page: Page) {
+  await lateSmoothScrolls(page);
   await preview(page);
   await page.keyboard.press("ArrowRight");
+  await setScrollDelay(page, 1000);
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await setScrollDelay(page, 0);
   await expect.poll(() => outlinedIndex(page)).toBe(0);
-  await scrollSettled(page);
+  await atFirstEmail(page);
   // Every email long, so the reader has room to scroll down from any.
   await page.evaluate(() => {
     for (const card of document.querySelectorAll(".reader-scroll section[data-message-id]")) {
