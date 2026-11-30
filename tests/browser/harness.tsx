@@ -571,7 +571,10 @@ const answer = (cmd: string, args: unknown): unknown => {
       // `window.__olderFailsIn = ["draft", …]`: in those views Gmail fails,
       // and the list shows "Try again".
       const fails = (window as unknown as { __olderFailsIn?: string[] }).__olderFailsIn;
-      const view = (args as { view?: { kind: string; label?: string } }).view;
+      const view = (args as { view?: { kind: string; label?: string; query?: string } }).view;
+      // What Gmail is asked for, for a test to read (`window.__order`).
+      if (view?.kind === "savedSearchDraft" || view?.kind === "savedSearch")
+        record(`threads_load_older ${view.kind}:${view.query ?? ""}`);
       if (fails && view && fails.includes(view.label ?? view.kind))
         return { added: 0, exhausted: false, failed: 1 };
       return { added: 0, exhausted: true, failed: 0 };

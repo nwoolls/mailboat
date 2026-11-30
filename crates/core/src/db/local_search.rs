@@ -224,18 +224,47 @@ pub fn spam_trash_for(text: &str) -> bool {
         return takes_spam_trash(&terms);
     }
     let words = tokens(text).unwrap_or_else(|| text.split_whitespace().map(String::from).collect());
-    // A group's brackets around a word don't hide it (`(in:trash …)`); a
-    // `-` before the group or the word does.
-    words.iter().any(|w| {
-        let w = w.to_lowercase().replace('"', "");
-        let w = w
+    // Groups' brackets don't hide a word (`(in:trash …)`), and a `-` before
+    // a group negates every word in it (`-(has:attachment in:trash)`), as
+    // a `-` before the word does. `negated` holds, per open group, whether
+    // it or a group around it is negated.
+    let mut negated: Vec<bool> = Vec::new();
+    let mut found = false;
+    for word in &words {
+        let mut w = word.to_lowercase().replace('"', "");
+        let mut minus = false;
+        if let Some(rest) = w.strip_prefix('-') {
+            minus = true;
+            w = rest.to_string();
+        }
+        let outer = negated.last().copied().unwrap_or(false);
+        let opens = w.chars().take_while(|c| matches!(c, '(' | '{')).count();
+        for _ in 0..opens {
+            negated.push(outer || minus);
+        }
+        let inside = negated.last().copied().unwrap_or(false);
+        let closes = w
+            .chars()
+            .rev()
+            .take_while(|c| matches!(c, ')' | '}'))
+            .count();
+        let core = w
             .trim_start_matches(['(', '{'])
             .trim_end_matches([')', '}']);
-        matches!(
-            w,
-            "in:trash" | "in:spam" | "in:anywhere" | "label:trash" | "label:spam"
-        )
-    })
+        let is_negated = inside || (opens == 0 && minus);
+        if !is_negated
+            && matches!(
+                core,
+                "in:trash" | "in:spam" | "in:anywhere" | "label:trash" | "label:spam"
+            )
+        {
+            found = true;
+        }
+        for _ in 0..closes {
+            negated.pop();
+        }
+    }
+    found
 }
 
 /// SQL conditions on the conversation `t`, one per term, with their values.
@@ -405,6 +434,9 @@ mod tests {
         assert!(spam_trash_for("(in:trash has:attachment)"));
         assert!(spam_trash_for("{in:spam larger:5M}"));
         assert!(!spam_trash_for("-(in:trash has:attachment)"));
+        assert!(!spam_trash_for("-(has:attachment in:trash)"));
+        assert!(!spam_trash_for("-{larger:5M (has:attachment in:spam)}"));
+        assert!(spam_trash_for("-(has:attachment) in:trash"));
         assert!(!spam_trash_for("in:inbox from:maya"));
     }
 

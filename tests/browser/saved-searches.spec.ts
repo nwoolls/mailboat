@@ -220,3 +220,25 @@ test("a save that fails leaves the saved search's text and accounts as they were
   await expect(page.getByText("has:attachment", { exact: true })).toBeVisible();
   await expect(row).toHaveAttribute("aria-current", "page");
 });
+
+test("deleting the saved search shown closes its conversation too", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=1");
+  const row = page.getByRole("button", { name: "Travel" }).first();
+  await row.click();
+  await page.getByRole("option").first().click();
+  await expect(page.locator(".reader-scroll")).toBeVisible();
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(page.locator("[data-card-title]")).toHaveText("Inbox");
+  await expect(page.locator('[role="option"][aria-selected="true"]')).toHaveCount(0);
+});
+
+test("a saved search asks Gmail for its text, not its ID", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&saved=1");
+  // No rows: the list is at its end at once, so Gmail is asked.
+  await page.getByRole("button", { name: "Attachments" }).first().click();
+  await expect
+    .poll(() => order(page))
+    .toContain("threads_load_older savedSearchDraft:has:attachment");
+  expect(await order(page)).not.toContain("threads_load_older savedSearch:");
+});

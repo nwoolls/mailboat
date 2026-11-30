@@ -774,6 +774,26 @@ export function useCreateSavedSearch() {
     );
 }
 
+/**
+ * Saves a change to one saved search (its name, or its search and
+ * accounts) and puts the row Rust gave back in the list held here at once,
+ * so the heading, its marks and what Gmail is asked follow what's stored
+ * even if reading the list again fails.
+ */
+export function useUpdateSavedSearch() {
+  const qc = useQueryClient();
+  const change = useSavedSearchChange();
+  return (work: Promise<SavedSearch>) =>
+    change(
+      work.then((saved) => {
+        qc.setQueryData<SavedSearch[]>(keys.savedSearches, (list) =>
+          list?.map((s) => (s.id === saved.id ? saved : s)),
+        );
+        return saved;
+      }),
+    );
+}
+
 /** Saves a template: a new one without `id`. The list is read again after. */
 export function useSaveTemplate() {
   const qc = useQueryClient();

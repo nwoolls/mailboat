@@ -186,7 +186,7 @@ import {
   useOAuthSetup,
   usePrefetchAiReplyIdeas,
   useCreateSavedSearch,
-  useSavedSearchChange,
+  useUpdateSavedSearch,
   useSavedSearches,
   useSyncStates,
   useTemplates,
@@ -383,7 +383,8 @@ export function Shell() {
   // shown: back to the Inbox. Adjusted during render, from what the list
   // says now, so a deletion that answers late can't move a window that has
   // gone elsewhere meanwhile.
-  if (chosen?.view.kind === "savedSearch" && savedGone(chosen.view.id)) setChosen(null);
+  const shownSavedGone = chosen?.view.kind === "savedSearch" && savedGone(chosen.view.id);
+  if (shownSavedGone) setChosen(null);
   const onlyAccount = accountList.length === 1 ? accountList[0] : undefined;
   const baseSelection =
     chosen ?? (onlyAccount ? systemSelection("inbox", onlyAccount.id) : ALL_INBOXES);
@@ -404,8 +405,8 @@ export function Shell() {
     setEditAccount(null);
 
   const savedSearches = savedSearchList ?? [];
-  const changeSaved = useSavedSearchChange();
   const createSaved = useCreateSavedSearch();
+  const updateSaved = useUpdateSavedSearch();
   // Saving a search as a saved search (or Save as new while editing one).
   const [savedDialog, setSavedDialog] = useState<SavedSearchDialogMode | null>(null);
   const [savedBusy, setSavedBusy] = useState(false);
@@ -485,7 +486,13 @@ export function Shell() {
   );
   // Past the last cached page, ask Gmail for older mail. Not while the
   // list is refreshing or standing in for the previous view.
-  const older = useOlderMail(selection, savedSearchFor(selection, savedSearches)?.query);
+  // A saved search pages as its text and accounts as the window has them,
+  // so what's asked and what's remembered of the answer are the same.
+  const pagedSaved = savedSearchFor(selection, savedSearches);
+  const older = useOlderMail(
+    selection,
+    pagedSaved ? draftSelection(pagedSaved.query, pagedSaved.account) : selection,
+  );
   // A view's saved list can be from before mail moved into it: opening it
   // showed that list, empty, for a moment, so the empty state (the sky, say)
   // flashed before the mail (owner, 2026-11-19). While the view is being
@@ -553,6 +560,12 @@ export function Shell() {
   // conversation (or leaving the view) drops it.
   const [cursorState, setCursorId] = useState<ThreadId | null>(null);
   if (selectedId !== null && cursorState !== null) setCursorId(null);
+  // Leaving a deleted saved search closes its conversation, as going to
+  // another folder does.
+  if (shownSavedGone && (selectedId !== null || cursorState !== null)) {
+    setSelectedId(null);
+    setCursorId(null);
+  }
   const cursorId = threads.some((t) => t.id === cursorState) ? cursorState : null;
   // The conversation the buttons and keys act on: previewed or not.
   const chosenId = selectedId ?? cursorId;
@@ -707,7 +720,7 @@ export function Shell() {
     const { id } = editingSearch;
     setEditingSearch(null);
     setSearch("");
-    changeSaved(unwrap(commands.savedSearchSetSearch(id, query, editAccount)))
+    updateSaved(unwrap(commands.savedSearchSetSearch(id, query, editAccount)))
       .then((saved) =>
         setChosen((current) =>
           current?.view.kind === "savedSearch" && current.view.id === id
@@ -1975,7 +1988,9 @@ export function Shell() {
                     waitForRead ||
                     (countsPending && threads.length === 0)
                   }
-                  older={older}
+                  // With the edit box emptied there's no text to ask Gmail
+                  // for: no Try again either.
+                  older={emptyDraft ? { ...older, status: "idle", retry: () => {} } : older}
                   empty={
                     <EmptyState
                       state={emptyState}

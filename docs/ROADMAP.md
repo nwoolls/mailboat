@@ -8926,6 +8926,17 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         while the edit box is empty. Removing the account being edited
         ends the edit. Settings → Privacy now says, under what leaves the
         computer, that Gmail gets saved searches' words.
+      - Reviews, round 4 (2026-11-30, one reviewer), fixed: the window now
+        asks Gmail for a saved search's text and accounts as it has them,
+        so the answer is remembered for the text that was asked; a saved
+        or renamed search goes into the list at once, so the heading and
+        its marks follow what's stored even if reading the list again
+        fails; a `-` before a group now covers every word in it when
+        deciding whether a search takes in Spam and Trash; Try again does
+        nothing while the edit box is empty; and deleting the saved search
+        shown closes its open conversation. The rounds had narrowed to
+        failure paths in the same few places, so the owner was advised to
+        stop reviewing here.
       - Demo mode starts with four (`demo/mail.json` → `savedSearches`).
       - Its website card, privacy policy line and FEATURES.md section
         are in the release docs item below.

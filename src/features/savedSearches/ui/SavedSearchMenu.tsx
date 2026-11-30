@@ -6,7 +6,7 @@ import {
   type SavedSearch,
 } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
-import { useSavedSearchChange } from "../../../shared/lib/queries";
+import { useSavedSearchChange, useUpdateSavedSearch } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
 import {
   CheckIcon,
@@ -53,6 +53,7 @@ export function SavedSearchMenu({
   onEdit: (folder: SavedSearch) => void;
 }) {
   const change = useSavedSearchChange();
+  const update = useUpdateSavedSearch();
   const [renaming, setRenaming] = useState<SavedSearch | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -161,7 +162,7 @@ export function SavedSearchMenu({
           onSave={(input) => {
             setBusy(true);
             setError(null);
-            change(unwrap(commands.savedSearchRename(renaming.id, input.name)))
+            update(unwrap(commands.savedSearchRename(renaming.id, input.name)))
               .then(() => setRenaming(null))
               .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
               .finally(() => setBusy(false));

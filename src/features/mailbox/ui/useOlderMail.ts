@@ -20,47 +20,45 @@ export function olderSelection(s: Selection): Selection {
 }
 
 /**
- * What "nothing more" is remembered under: the view, and for a saved search
- * its text (Gmail having nothing more for its old text says nothing about
- * the new one).
- */
-function keyOf(s: Selection, rev: string) {
-  return `${selectionKey(olderSelection(s))}|${rev}`;
-}
-
-/**
  * Fetches conversations older than the cache from Gmail when a list
  * reaches its end. For a search, it asks Gmail's own search (`q=`), each
  * account at once; what Gmail matched joins the local results. Remembers (until relaunch) which views Gmail has
  * nothing older for, so they stop asking. After an error, even one
  * account's, it waits for `retry` instead of asking again on every scroll
  * (an empty view is always at its end, so it would ask again at once).
+ *
+ * `paged` is what Gmail is asked for, when it isn't the list shown: a saved
+ * search pages as its text and accounts (`draftSelection`), so what's asked
+ * and what "nothing more" is remembered under are the same text, whatever
+ * its row says by the time the answer comes.
  */
-export function useOlderMail(selection: Selection, revision = "") {
+export function useOlderMail(selection: Selection, paged: Selection = selection) {
   const qc = useQueryClient();
-  const key = keyOf(selection, revision);
+  const key = selectionKey(olderSelection(paged));
   const [exhausted, setExhausted] = useState<ReadonlySet<string>>(() => new Set());
   const mutation = useMutation({
-    mutationFn: async ({ s }: { s: Selection; rev: string }) => {
-      const asked = olderSelection(s);
-      const result = await unwrap(commands.threadsLoadOlder(asked.accounts, asked.view));
+    mutationFn: async ({ shown, asked }: { shown: Selection; asked: Selection }) => {
+      const a = olderSelection(asked);
+      const result = await unwrap(commands.threadsLoadOlder(a.accounts, a.view));
       if (result.failed > 0) {
         // The other accounts' rows still show; then the footer offers
         // "Try again", which asks only the accounts not yet exhausted.
-        await qc.invalidateQueries({ queryKey: keys.threads(s) });
+        await qc.invalidateQueries({ queryKey: keys.threads(shown) });
         throw new Error("Some accounts couldn't load older mail");
       }
       return result;
     },
-    onSuccess: async (result, { s, rev }) => {
-      if (result.exhausted) setExhausted((prev) => new Set(prev).add(keyOf(s, rev)));
+    onSuccess: async (result, { shown, asked }) => {
+      if (result.exhausted)
+        setExhausted((prev) => new Set(prev).add(selectionKey(olderSelection(asked))));
       // Stay "loading" until the list has the new rows, so reaching the
       // end again doesn't ask Gmail twice for the same page.
-      await qc.invalidateQueries({ queryKey: keys.threads(s) });
+      await qc.invalidateQueries({ queryKey: keys.threads(shown) });
     },
   });
   const forThis =
-    mutation.variables !== undefined && keyOf(mutation.variables.s, mutation.variables.rev) === key;
+    mutation.variables !== undefined &&
+    selectionKey(olderSelection(mutation.variables.asked)) === key;
   const status: OlderStatus =
     forThis && mutation.isPending ? "loading" : forThis && mutation.isError ? "error" : "idle";
   return {
@@ -74,7 +72,7 @@ export function useOlderMail(selection: Selection, revision = "") {
     /** Any view's load is running (one at a time). */
     busy: mutation.isPending,
     status,
-    load: () => mutation.mutate({ s: selection, rev: revision }),
-    retry: () => mutation.mutate({ s: selection, rev: revision }),
+    load: () => mutation.mutate({ shown: selection, asked: paged }),
+    retry: () => mutation.mutate({ shown: selection, asked: paged }),
   };
 }
