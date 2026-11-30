@@ -91,7 +91,7 @@ Apple Intelligence runs on your Mac and is the default. You can use your own Cha
 
 *Animated:* [GIF](images/loops/write-with-ai.gif) · [MP4](images/loops/write-with-ai.mp4)
 
-Say how to reply, or tap a reply idea, and the assistant drafts it from the conversation. Refine it, then Insert or Replace. It reads the conversation you're answering, and nothing is sent until you press Send.
+Say how to reply, or tap a reply idea, and the assistant drafts it from the conversation, a word at a time. Refine it, then Insert or Replace. It reads the conversation you're answering, and nothing is sent until you press Send.
 
 ### Summaries
 
@@ -110,7 +110,7 @@ A few points above a long conversation, and a one-line summary in place of each 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/ai-apps-dark.png">
-  <img src="images/features/ai-apps-light.png" alt="Settings, AI: the writing provider, per-account switches for AI apps, and one-click connect buttons for Claude Code and Claude Desktop" width="800">
+  <img src="images/features/ai-apps-light.png" alt="Settings, AI: the writing provider, and the AI apps section with the first account's switches for reading mail and creating drafts" width="800">
 </picture>
 
 Let Claude Desktop, Claude Code or another MCP app search and read your mail through Mailboat, while Mailboat is open, and save drafts. One click adds Mailboat to Claude. It is off for every account until you turn it on, Spam and Trash are never shared, and nothing is ever sent for you.
@@ -217,6 +217,19 @@ Pick one scene or a random one, and a color scheme: mono with your accent color,
 
 Every account in one list, each with its own color. Threads never merge across accounts, and every action uses the account the mail belongs to.
 
+### Inbox categories
+
+**Gmail's Primary, Promotions and the rest, as tabs beside the Inbox.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/categories-dark.png">
+  <img src="images/features/categories-light.png" alt="The unified inbox with tabs beside its title for Primary, Promotions and Social, Primary open" width="800">
+</picture>
+
+*Animated:* [GIF](images/loops/inbox-categories.gif) · [MP4](images/loops/inbox-categories.mp4)
+
+Gmail sorts mail into Primary, Promotions, Social, Updates and Forums. Turn the categories on for an account in Settings → Viewing, pick which ones show, and the Inbox shows Primary on its own, with the rest as tabs beside its title. Mail in a category you don't pick stays in Primary. The Inbox count shows Primary only, and so do the Dock badge and notifications while they're set to Inbox. Off until you turn it on, since Gmail doesn't tell other apps which of its tabs you use.
+
 ### Sign-in codes
 
 **Sign-in codes you can copy in one click.**
@@ -227,6 +240,17 @@ Every account in one list, each with its own color. Threads never merge across a
 </picture>
 
 One-time codes come out of the email as a pill on its row (click it to copy the code), and arrive in a notification that leads with the code and has a Copy button.
+
+### Shipment cards
+
+**A package's status, tracking number and order, at the top of the email.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/shipment-dark.png">
+  <img src="images/features/shipment-light.png" alt="A shipping email with a card at the top: shipped with UPS, the item, the tracking and order numbers, and Track package, View order and Copy number" width="800">
+</picture>
+
+An email about a package gets a card with what the email gives of its status, carrier, item and picture (when the email's images load), tracking number and order number. Track package opens the carrier's tracking page for the number (UPS, USPS, FedEx or DHL), or Amazon's tracker for an Amazon order. View order opens Amazon's order page, or the store's own order link from the email, with the site named first. It's all found on your computer: no carrier is asked for the package's status, and the number or order goes to the carrier or store only when you click. There's no card in Spam or Trash.
 
 ### Search
 
@@ -240,6 +264,25 @@ One-time codes come out of the email as a pill on its row (click it to copy the 
 Instant local search across all accounts, with Gmail's own operators (from:, has:attachment and the rest) merged in as the answer arrives.
 
 ## Writing and sending
+
+### Templates
+
+**Emails you write often, with fields you fill in each time.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/templates-dark.png">
+  <img src="images/features/templates-light.png" alt="Fill in for a change-control template, with a date and time, a choice and a list of changes, over a new message" width="800">
+</picture>
+
+*Animated:* [GIF](images/loops/templates.gif) · [MP4](images/loops/templates.mp4)
+
+A template holds an email's text, and can also set its From address, the people it goes to and its subject. Its fields are filled in each time it's used: text, a list (each line becomes a paragraph, or a bullet in a list, when the field is alone in its paragraph or bullet; elsewhere the lines are joined by line breaks), a date or a date and time in the format chosen where it appears, a choice, or a first name or today's date filled in for you. Start a new message from one in the command palette (⌘K), or put one into what you're writing from the Templates button (⇧⌘T), where it goes in at the cursor. A field left empty stays highlighted, and Send asks about it first. Make and edit templates in Settings → Templates, or save what you're writing, or an email you sent (from its menu), as one. They're kept on your computer, for all your accounts.
+
+### Replies that stay in view
+
+*Animated:* [GIF](images/loops/reply-stays.gif) · [MP4](images/loops/reply-stays.mp4)
+
+A reply you're writing stays at the bottom of the conversation as it grows, until you scroll up or click or press a key on an email above it. Scroll back down to the end and it stays there again.
 
 ### Send again
 
@@ -285,6 +328,10 @@ A × on a suggested address, or Shift+Delete, takes it out of the To, Cc and Bcc
 </picture>
 
 Each thing that leaves the computer (Google, image hosts, updates, the AI you chose), and the AI apps you allow, which read through Mailboat on this computer: what is sent and when, and a button to the setting that decides it. Below that, what stays on the computer.
+
+### Encrypted cache
+
+The mail database, and the attachments and images Mailboat downloads, are encrypted on your computer, with a key kept in your system's keychain. An attachment you open in another app gets an unencrypted copy, which Mailboat tries to delete when it quits and each time it starts; on Windows, a copy another app still has open stays until that app lets go of it and Mailboat next quits or starts. Attachments you save to Downloads aren't encrypted.
 
 ### Notifications
 
@@ -342,6 +389,12 @@ Two fingers to the left on a conversation archives it from the Inbox (anywhere e
 </picture>
 
 Gmail's own keys (j and k, e, #, g then i, c, r) plus the extras, in a sheet one question mark away.
+
+### Read with the keyboard
+
+*Animated:* [GIF](images/loops/reader-keyboard.gif) · [MP4](images/loops/reader-keyboard.mp4)
+
+Press → or Enter on an open conversation, then ↑ and ↓ move between its emails and the reply you're writing, and → and ← open and close an email. ← on a closed email or on the reply, or Esc, goes back to the list; in the reply's text, Esc first steps out to the conversation.
 
 ### Keyboard settings
 

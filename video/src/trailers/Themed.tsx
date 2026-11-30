@@ -30,7 +30,7 @@ import jellyfish from "../../../docs/images/loops/jellyfish-ascii.mp4";
 import swipeArchive from "../../../docs/images/loops/swipe-archive.mp4";
 
 /** One feature: what the window shows, where the camera looks (window pixels), how close, and its caption. */
-type Feature = {
+export type Feature = {
   source: Source;
   theme: Theme;
   fx: number;
@@ -44,10 +44,25 @@ type Feature = {
 const END = 9;
 const FIRST = 3;
 
+/** What a trailer can change besides its features: the opening's caption and the end card. */
+export type ThemedOptions = {
+  opening?: { eyebrow: string; title: string };
+  /** The opening's picture: the 2x take of the dark Inbox when not given. */
+  openingSource?: Source;
+  tagline?: string;
+  small?: string;
+  mark?: TrailerSpec["mark"];
+};
+
 /** A trailer of six features, one bar each from bar 3, between the shared opening and end card. */
-function themed(features: Feature[]): TrailerSpec {
+export function themed(features: Feature[], options: ThemedOptions = {}): TrailerSpec {
   const shots: Shot[] = [
-    { start: 0, theme: "dark", source: { still: staticFile("rec/inbox-dark.png") }, name: "inbox" },
+    {
+      start: 0,
+      theme: "dark",
+      source: options.openingSource ?? { still: staticFile("rec/inbox-dark.png") },
+      name: "inbox",
+    },
   ];
   const moves: Move[] = [...opening(grid, at(FIRST))];
   const captions: Caption[] = [
@@ -56,6 +71,7 @@ function themed(features: Feature[]): TrailerSpec {
       to: at(FIRST),
       eyebrow: "Unified inbox",
       title: "One inbox for all your Gmail",
+      ...options.opening,
     },
   ];
   features.forEach((f, i) => {
@@ -93,7 +109,9 @@ function themed(features: Feature[]): TrailerSpec {
     captions,
     flip: at(FIRST + 4),
     endBar: END,
-    tagline: "All your Gmail accounts, in one calm inbox.",
+    tagline: options.tagline ?? "All your Gmail accounts, in one calm inbox.",
+    small: options.small,
+    mark: options.mark,
   };
 }
 
