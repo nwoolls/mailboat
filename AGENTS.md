@@ -92,6 +92,13 @@ How this is enforced:
 - `docs/RELEASE.md`: the release plans (closed and paid, open source,
   hybrid) and the research behind them. The owner chose the hybrid
   (2026-10-25); its work is tracked in the roadmap, Milestones 10–18.
+- Release docs: while a release is being built, the website, the policy,
+  `docs/FEATURES.md`, pictures, loops and trailers for its features wait in
+  one draft pull request of their own, merged after the release
+  (`docs/DEVELOPMENT.md` → Releasing → Release docs; owner, 2026-11-29). A
+  feature's pull request doesn't touch them; it adds what they need to the
+  release's "Release docs" item in the roadmap. The rules below for the
+  website and the policy apply to that pull request.
 - `website/`: the public site. Its feature cards and `website/privacy.html`
   must match what the app does, because Google's verification reads the
   policy against the app. A change to what leaves the device, the Google

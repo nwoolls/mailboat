@@ -759,6 +759,50 @@ publishes nothing, to try the builds without a tag.
   its signed statements, which OpenSSF Scorecard looks for. Both are made
   after the checksums, so `SHA256SUMS` doesn't list them.
 
+### Release docs
+
+While a release is being built, everything people see about it outside the
+app waits for the release in one draft pull request (owner, 2026-11-29;
+#272 did this for 0.4.0). The website deploys when its changes merge, and
+its download buttons give the latest release, so a feature card or a
+policy line for a feature that isn't released yet would describe something
+the app people can download doesn't do.
+
+**What goes in it, and only in it:**
+- the website: the feature cards on its home page, the privacy policy
+  (`website/privacy.html`), other pages, and the images in
+  `website/images/`
+- `docs/FEATURES.md` (the features gallery), and the README's pictures and
+  text about features
+- the pictures in `docs/images/` (the gallery's screenshots, the README's
+  main picture and GitHub's social preview) and the short looping videos in
+  `docs/images/loops/`
+- the trailers (`video/`)
+
+**What a feature's pull request carries:** the code and its tests, the text
+the app shows (Settings → Privacy included, since it ships with the code),
+its changeset, `docs/ARCHITECTURE.md`, and its roadmap item. It doesn't
+touch anything in the list above. Instead it adds a line to the release's
+"Release docs" item in `docs/ROADMAP.md`, saying what the docs need: a
+card, a policy line, a FEATURES.md section, a picture, a loop.
+
+**How it runs:**
+1. When the owner says to, an agent session of its own (not the one
+   building a feature) branches
+   `release-docs-<version>` from `main` and opens a draft pull request,
+   with an empty changeset (it changes nothing the app does).
+2. It works through the "Release docs" item as features merge to `main`.
+   Pictures and loops are taken of the merged features, in demo mode
+   (`scripts/screenshots/README.md`), so it rebases on `main` as it goes.
+3. Reviews follow the usual review rounds (`AGENTS.md` → Pull requests). The
+   policy and the cards must say only what the code does, as `bun run
+   check:website` partly checks.
+4. It merges only after the owner publishes the release, and then the
+   release's "Release docs" item in `docs/ROADMAP.md` is ticked. Anything
+   left for later is said in its description: a picture to retake, or
+   GitHub's social preview image, which is uploaded again by hand in the
+   repository's settings.
+
 ## Versions and the changelog
 
 The version is written once, in `package.json` (`0.x` until the owner calls
