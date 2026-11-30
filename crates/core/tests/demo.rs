@@ -248,25 +248,35 @@ async fn sending_lands_in_sent_and_the_other_person_answers() {
         .await
         .unwrap();
 
-    let outcome = sync(&db, &gmail, id).await;
-    assert_eq!(outcome.kind, SyncKind::Incremental);
+    // Sync until Maya's answer is in. On a busy machine the sync right after
+    // sending can already find it (it comes `reply_after` later), so the
+    // test doesn't count on a sync between the two.
+    let mut arrived = Vec::new();
+    for _ in 0..100 {
+        let outcome = sync(&db, &gmail, id).await;
+        assert_eq!(outcome.kind, SyncKind::Incremental);
+        arrived.extend(outcome.new_inbox);
+        if !arrived.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(arrived.len(), 1, "Maya's answer arrives as new mail");
+
     let after = subject_in(&inbox(&db), "Lisbon in May?").clone();
     assert_eq!(
-        after.message_count, 6,
+        after.message_count, 7,
+        "the sent reply and the answer join it"
+    );
+    assert!(after.unread);
+    let detail = query::thread_detail(&db.conn(), after.id).unwrap();
+    assert!(
+        detail.messages.iter().any(|m| m.from.email == account.email
+            && !m.draft
+            && m.snippet.contains("Yes, book it!")),
         "the sent reply joins the conversation"
     );
-
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    let outcome = sync(&db, &gmail, id).await;
-    assert_eq!(
-        outcome.new_inbox.len(),
-        1,
-        "Maya's answer arrives as new mail"
-    );
-    let after = subject_in(&inbox(&db), "Lisbon in May?").clone();
-    assert_eq!(after.message_count, 7);
-    assert!(after.unread);
-    let body = fetch_body(&db, &gmail, outcome.new_inbox[0]).await.unwrap();
+    let body = fetch_body(&db, &gmail, arrived[0]).await.unwrap();
     assert!(body.text.unwrap().contains("book the apartment tonight"));
 }
 

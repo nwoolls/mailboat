@@ -26,7 +26,9 @@ describe("KoiScene", () => {
     expect(inMiddle / samples).toBeLessThan(0.3);
   });
 
-  it("sends one koi at a time to nibble the letters", () => {
+  // Ten simulated minutes, frame by frame: about a second alone, but it ran
+  // past the default 5 s on a busy machine, as catalog.test.ts's scenes can.
+  it("sends one koi at a time to nibble the letters", { timeout: 30_000 }, () => {
     const scene = new KoiScene(testSetup(460, 260, seeded(2)));
     let visits = 0;
     let wasVisiting = false;
