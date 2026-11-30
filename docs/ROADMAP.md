@@ -5752,6 +5752,26 @@ the way, and one bug in the app caused flaky failures; all three are in
         entry's fix. Late text may be what caused the failure above, but
         that failure's CI trace wasn't checked against it, so this entry
         stays open.
+      - 2026-11-30, CI on `main` after #296 (docs only),
+        https://github.com/nwoolls/mailboat/actions/runs/46486879754,
+        WebKit: "an arrow straight after n" again, expected 188, received
+        0; 353 others passed. The 2026-11-28 fix waited longer for the
+        arrow, but CI's trace shows the arrow never scrolled: `n` had put
+        the reader at the second email (2109 px), not the first. The
+        setup's scroll up to the first email hadn't got there when the
+        test pressed `n` (it waited only for the reader to stand still,
+        and a smooth scroll that hasn't started stands still too), so the
+        first email was partly scrolled past and `n` went on to the next.
+        The first email, still outlined, was then out of view, and ↓ only
+        outlined the email showing, as designed.
+      - Fixed 2026-11-30 (branch `arrow-after-n-flaky-2`), in the test:
+        `longEmailsFromTheTop` waits for the reader to reach the first
+        email (`atFirstEmail`), and starts that scroll a second late
+        (`lateSmoothScrolls`), so the race happens every run. Without the
+        wait it fails every time (`n` lands at 2109 px, as in CI); with it,
+        the five tests that share the setup passed 150 of 150 and 100 of
+        100 slowed, on 8 workers, and the whole file 75 of 75. Not run
+        under load (`gitleaks` on every core needs the owner's OK).
 
 - [x] `templates.spec.ts`: "Send anyway asks again when the subject's
       field comes back" (line 500).

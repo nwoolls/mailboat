@@ -684,13 +684,24 @@ test("back into the reply by keys, it still sticks to the bottom as it grows", a
   expect(fromEnd).toBeLessThanOrEqual(2);
 });
 
-/** The conversation with the keyboard at its first email, every email made long. */
+/**
+ * The conversation with the keyboard at its first email, every email made
+ * long. The scroll up to the first email starts a second late, as it can
+ * on a busy runner, so this waits for the reader to get there, not only to
+ * stand still: `n` pressed short of the top went to the second email
+ * instead, the first, still outlined, was out of view, and the next ↓ only
+ * outlined the email showing (CI, 2026-11-30: docs/ROADMAP.md → Flaky
+ * tests).
+ */
 async function longEmailsFromTheTop(page: Page) {
+  await lateSmoothScrolls(page);
   await preview(page);
   await page.keyboard.press("ArrowRight");
+  await setScrollDelay(page, 1000);
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await setScrollDelay(page, 0);
   await expect.poll(() => outlinedIndex(page)).toBe(0);
-  await scrollSettled(page);
+  await atFirstEmail(page);
   // Every email long, so the reader has room to scroll down from any.
   await page.evaluate(() => {
     for (const card of document.querySelectorAll(".reader-scroll section[data-message-id]")) {
