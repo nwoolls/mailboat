@@ -181,6 +181,6 @@ export const STAYS_ON_THIS_COMPUTER: readonly string[] = [
   "Saved summaries stay until they are written again, cleared, or removed with their conversation or by an update, or until you quit if you turn off Keep saved summaries.",
   "Addresses you removed from compose suggestions, for all your accounts, until you restore them or delete all data. Removing an account keeps them.",
   "Your templates, for all your accounts, until you delete them or delete all data. Removing an account keeps them.",
-  "Your saved searches, until you delete them or delete all data. One saved for a single account is deleted with that account.",
+  "Your saved searches, until you delete them or delete all data; one saved for a single account is deleted with that account. Gmail gets a saved search's words when the app asks it for older mail, as it does a typed search's.",
   "No account with us, no analytics and no crash reports.",
 ];

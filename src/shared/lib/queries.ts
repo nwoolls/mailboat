@@ -161,8 +161,12 @@ export function useThreads(selection: Selection, ready = true) {
     placeholderData: keepPreviousData,
     // Every page loaded stays until the app quits (not 5 minutes after
     // leaving), so a view comes back scrolled as far down as it was left
-    // (`ThreadList`). Not searches: each typed letter is a new one.
-    gcTime: selection.view.kind === "search" ? undefined : Infinity,
+    // (`ThreadList`). Not searches, or a saved search's text being edited:
+    // each typed letter is a new one.
+    gcTime:
+      selection.view.kind === "search" || selection.view.kind === "savedSearchDraft"
+        ? undefined
+        : Infinity,
     // Unread keeps what was read during a visit (unreadList.ts).
     structuralSharing:
       selection.view.kind === "system" && selection.view.label === "unread"
@@ -719,17 +723,33 @@ export function useSavedSearchCounts() {
 
 /**
  * Runs a change to the saved searches, then reads them and their counts
- * again (whether it worked or not).
+ * again (whether it worked or not). It resolves once the list has been read
+ * again, so what follows sees the change: the window opens a new saved
+ * search only when the list has it (one missing from the list counts as
+ * deleted).
  */
 export function useSavedSearchChange() {
   const qc = useQueryClient();
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: keys.savedSearchCounts });
+    // A saved search's list reads its text by its ID: a changed text shows
+    // on the next read.
+    void qc.invalidateQueries({
+      queryKey: ["threads"],
+      predicate: ({ queryKey }) => (queryKey[2] as MailView | undefined)?.kind === "savedSearch",
+    });
+    return qc.invalidateQueries({ queryKey: keys.savedSearches });
+  };
   return async <T>(work: Promise<T>): Promise<T> => {
+    let result: T;
     try {
-      return await work;
-    } finally {
-      void qc.invalidateQueries({ queryKey: keys.savedSearches });
-      void qc.invalidateQueries({ queryKey: keys.savedSearchCounts });
+      result = await work;
+    } catch (e) {
+      void refresh();
+      throw e;
     }
+    await refresh();
+    return result;
   };
 }
 

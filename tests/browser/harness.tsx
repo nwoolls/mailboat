@@ -473,14 +473,31 @@ const answer = (cmd: string, args: unknown): unknown => {
       return categoryCounts();
     }
     case "threads_list":
-      // A saved search's list is recorded with its search and accounts,
-      // so a test can tell what it asked for (`window.__order`).
+      // A saved search's list (by its ID) or a draft's (by its text) is
+      // recorded with its accounts, so a test can tell what it asked for
+      // (`window.__order`). A text with `from:maya` lists only Maya's
+      // conversations, so a test can see the list follow the text.
       {
         const q = (args as { query: ListArgs & { accounts: { kind: string; ids?: number[] } } })
           .query;
-        const v = q.view as unknown as { kind: string; query?: string };
-        if (v.kind === "savedSearch")
-          record(`threads_list savedSearch:${v.query} ${q.accounts.ids?.join(",") ?? "all"}`);
+        const v = q.view as unknown as { kind: string; query?: string; id?: number };
+        const scope = q.accounts.ids?.join(",") ?? "all";
+        const text =
+          v.kind === "savedSearch"
+            ? savedSearches.find((f) => f.id === v.id)?.query
+            : v.kind === "savedSearchDraft"
+              ? v.query
+              : undefined;
+        if (v.kind === "savedSearch") record(`threads_list savedSearch:${v.id} ${scope}`);
+        if (v.kind === "savedSearchDraft")
+          record(`threads_list savedSearchDraft:${v.query} ${scope}`);
+        if (text?.includes("from:maya") && harnessMode === "shell")
+          return {
+            threads: inbox().filter((t) =>
+              t.senders.some((s: { name?: string | null }) => s.name?.startsWith("Maya")),
+            ),
+            nextCursor: null,
+          };
       }
       // `&categories=…`: a category of the Inbox lists its own mail, and
       // the plain Inbox all of it (unsplit), so a flash of it would show.

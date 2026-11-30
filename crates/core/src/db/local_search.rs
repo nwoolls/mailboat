@@ -174,6 +174,43 @@ pub fn takes_spam_trash(terms: &[Term]) -> bool {
     })
 }
 
+/// The text a saved search's view shows: its row's (`None` if it no longer
+/// exists), or the draft's. `None` for any other view.
+pub fn view_text(conn: &Connection, view: &crate::model::MailView) -> Result<Option<String>> {
+    use crate::model::MailView;
+    use rusqlite::OptionalExtension;
+    Ok(match view {
+        MailView::SavedSearch { id } => conn
+            .query_row(
+                "SELECT query FROM saved_searches WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?,
+        MailView::SavedSearchDraft { query } => Some(query.clone()),
+        _ => None,
+    })
+}
+
+/// Whether a saved search's text takes in Spam and Trash: as
+/// `takes_spam_trash` when the cache answers it; otherwise when it names
+/// them (`in:trash`, `in:spam`, `in:anywhere`, `label:trash`,
+/// `label:spam`, not negated), so Gmail is asked for them and the list
+/// keeps what it finds there.
+pub fn spam_trash_for(text: &str) -> bool {
+    if let Some(terms) = parse(text) {
+        return takes_spam_trash(&terms);
+    }
+    let words = tokens(text).unwrap_or_else(|| text.split_whitespace().map(String::from).collect());
+    words.iter().any(|w| {
+        let w = w.to_lowercase().replace('"', "");
+        matches!(
+            w.as_str(),
+            "in:trash" | "in:spam" | "in:anywhere" | "label:trash" | "label:spam"
+        )
+    })
+}
+
 /// SQL conditions on the conversation `t`, one per term, with their values.
 /// A `label:` is looked up by name in every account (the account filter
 /// narrows it); one no account has matches nothing.
@@ -329,6 +366,16 @@ mod tests {
         ] {
             assert_eq!(parse(text), None, "{text:?}");
         }
+    }
+
+    #[test]
+    fn a_search_gmail_answers_takes_spam_and_trash_when_it_names_them() {
+        assert!(spam_trash_for("in:trash has:attachment"));
+        assert!(spam_trash_for(r#"label:"spam" larger:5M"#));
+        assert!(!spam_trash_for("-in:trash has:attachment"));
+        assert!(!spam_trash_for("has:attachment"));
+        assert!(spam_trash_for("in:trash from:maya"));
+        assert!(!spam_trash_for("in:inbox from:maya"));
     }
 
     #[test]

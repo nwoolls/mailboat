@@ -62,6 +62,7 @@ export function emptyStateFor(view: MailView, syncing = false, noAccounts = fals
         detail: "Search covers mail synced so far. Try fewer or different words.",
       };
     case "savedSearch":
+    case "savedSearchDraft":
       return {
         icon: "search",
         title: "Nothing matches this search",

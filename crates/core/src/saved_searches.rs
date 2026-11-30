@@ -135,7 +135,6 @@ pub fn get(conn: &Connection, id: SavedSearchId) -> Result<SavedSearch> {
 /// Saves a new folder, last in the sidebar.
 pub fn create(conn: &Connection, input: &SavedSearchInput) -> Result<SavedSearch> {
     let input = checked(conn, input)?;
-    not_saved_yet(conn, &input, None)?;
     conn.execute(
         "INSERT INTO saved_searches (name, query, account_id, position, created_at)
          VALUES (?1, ?2, ?3, (SELECT COALESCE(MAX(position), 0) + 1 FROM saved_searches), ?4)",
@@ -152,7 +151,6 @@ pub fn update(
 ) -> Result<SavedSearch> {
     get(conn, id)?;
     let input = checked(conn, input)?;
-    not_saved_yet(conn, &input, Some(id))?;
     conn.execute(
         "UPDATE saved_searches SET name = ?1, query = ?2, account_id = ?3 WHERE id = ?4",
         params![input.name, input.query, input.account, id],
@@ -202,9 +200,9 @@ pub fn delete(conn: &Connection, id: SavedSearchId) -> Result<SavedSearch> {
 }
 
 /// Puts a deleted saved search back as it was, with its ID and its place
-/// (the ones from there on move down one). Refused, as saving would be, when
-/// the same search for the same accounts was saved again meanwhile, or its
-/// account has gone since. Nothing if one with that ID exists.
+/// (the ones from there on move down one). Refused when its account has
+/// gone since. Nothing at all if one with that ID exists (an Undo run
+/// twice).
 pub fn restore(conn: &Connection, folder: &SavedSearch) -> Result<()> {
     let input = checked(
         conn,
@@ -214,14 +212,23 @@ pub fn restore(conn: &Connection, folder: &SavedSearch) -> Result<()> {
             account: folder.account,
         },
     )?;
-    not_saved_yet(conn, &input, Some(folder.id))?;
+    let exists: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM saved_searches WHERE id = ?1",
+            [folder.id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if exists.is_some() {
+        return Ok(());
+    }
     let tx = conn.unchecked_transaction()?;
     tx.execute(
         "UPDATE saved_searches SET position = position + 1 WHERE position >= ?1",
         [folder.position],
     )?;
     tx.execute(
-        "INSERT OR IGNORE INTO saved_searches (id, name, query, account_id, count, position, created_at)
+        "INSERT INTO saved_searches (id, name, query, account_id, count, position, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             folder.id,
@@ -303,26 +310,4 @@ fn checked(conn: &Connection, input: &SavedSearchInput) -> Result<SavedSearchInp
         query,
         account: input.account,
     })
-}
-
-/// The same search for the same accounts is saved once: two such folders
-/// would show the same list and both light up when it's open.
-fn not_saved_yet(
-    conn: &Connection,
-    input: &SavedSearchInput,
-    except: Option<SavedSearchId>,
-) -> Result<()> {
-    let key = query::search_key(&input.query, false);
-    let same = list(conn)?.into_iter().find(|f| {
-        Some(f.id) != except
-            && f.account == input.account
-            && query::search_key(&f.query, false) == key
-    });
-    match same {
-        Some(f) => Err(CoreError::Invalid(format!(
-            "That search is already saved as “{}”.",
-            f.name
-        ))),
-        None => Ok(()),
-    }
 }

@@ -417,9 +417,7 @@ async fn prepare_adds_the_accounts_synced_with_their_summaries() {
             &db.conn(),
             &ListQuery {
                 accounts: folder.accounts(),
-                view: MailView::SavedSearch {
-                    query: folder.query.clone(),
-                },
+                view: MailView::SavedSearch { id: folder.id },
                 cursor: None,
                 limit: 50,
             },

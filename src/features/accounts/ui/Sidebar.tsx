@@ -50,8 +50,6 @@ type Props = {
   errorInNotice: boolean;
   /** Edit a saved search's search (in the search box, with its results). */
   onEditSavedSearch: (folder: SavedSearch) => void;
-  /** One was deleted from its menu (the window leaves it if it's shown). */
-  onSavedSearchDeleted: (folder: SavedSearch) => void;
 };
 
 export function Sidebar({
@@ -65,7 +63,6 @@ export function Sidebar({
   signIn,
   errorInNotice,
   onEditSavedSearch,
-  onSavedSearchDeleted,
 }: Props) {
   const labels = useLabels({ kind: "all" }).data ?? [];
   const counts = useUnreadCounts().data ?? [];
@@ -188,7 +185,6 @@ export function Sidebar({
         accounts={accounts}
         onClose={() => setFolderMenu(null)}
         onEdit={onEditSavedSearch}
-        onDeleted={onSavedSearchDeleted}
       />
       {newFolder && (
         <SavedSearchDialog

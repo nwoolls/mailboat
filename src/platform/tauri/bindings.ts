@@ -409,12 +409,19 @@ export const commands = {
  */
 { kind: "search"; text: string; withSpamTrash?: boolean } | 
 /**
- *  A saved search's search (`crate::saved_searches`). When every part of
- *  it is one the cache can answer (`db::local_search::parse`), the cache
- *  answers it, so archiving a conversation takes it off the list at
- *  once; otherwise it's a search, as `Search` without Spam and Trash.
+ *  A saved search (`crate::saved_searches`), by its ID: its text is read
+ *  from its row, so saving a change doesn't change the view. When every
+ *  part of the text is one the cache can answer
+ *  (`db::local_search::parse`), the cache answers it, so archiving a
+ *  conversation takes it off the list at once; otherwise it's a search,
+ *  as `Search`. One that no longer exists lists nothing.
  */
-{ kind: "savedSearch"; query: string } | null>("view_request_take"),
+{ kind: "savedSearch"; id: SavedSearchId } | 
+/**
+ *  The same for text not saved yet: what a saved search being edited
+ *  will show.
+ */
+{ kind: "savedSearchDraft"; query: string } | null>("view_request_take"),
 	/**  Which app opens `mailto:` links (Settings → General). */
 	mailAppDefault: () => __TAURI_INVOKE<DefaultMailApp>("mail_app_default"),
 	/**
@@ -1290,12 +1297,19 @@ export type MailView =
  */
 { kind: "search"; text: string; withSpamTrash?: boolean } | 
 /**
- *  A saved search's search (`crate::saved_searches`). When every part of
- *  it is one the cache can answer (`db::local_search::parse`), the cache
- *  answers it, so archiving a conversation takes it off the list at
- *  once; otherwise it's a search, as `Search` without Spam and Trash.
+ *  A saved search (`crate::saved_searches`), by its ID: its text is read
+ *  from its row, so saving a change doesn't change the view. When every
+ *  part of the text is one the cache can answer
+ *  (`db::local_search::parse`), the cache answers it, so archiving a
+ *  conversation takes it off the list at once; otherwise it's a search,
+ *  as `Search`. One that no longer exists lists nothing.
  */
-{ kind: "savedSearch"; query: string };
+{ kind: "savedSearch"; id: SavedSearchId } | 
+/**
+ *  The same for text not saved yet: what a saved search being edited
+ *  will show.
+ */
+{ kind: "savedSearchDraft"; query: string };
 
 /**
  *  What a `mailto:` link fills in. Recipients are kept as written (a

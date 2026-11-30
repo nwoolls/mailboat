@@ -83,7 +83,7 @@ fn shown(db: &Db, accounts: AccountFilter, query: &str) -> Vec<String> {
         &db.conn(),
         &ListQuery {
             accounts,
-            view: MailView::SavedSearch {
+            view: MailView::SavedSearchDraft {
                 query: query.into(),
             },
             cursor: None,
@@ -169,7 +169,7 @@ fn a_label_is_matched_by_name_in_each_account() {
         &db.conn(),
         &ListQuery {
             accounts: AccountFilter::Only(vec![a]),
-            view: MailView::SavedSearch {
+            view: MailView::SavedSearchDraft {
                 query: "label:on-hold".into(),
             },
             cursor: None,
@@ -275,11 +275,10 @@ fn folders_are_saved_ordered_and_deleted_with_undo() {
     let gmail = saved_searches::create(&conn, &input("Big", "larger:5M", Some(a))).unwrap();
     assert!(!gmail.local);
 
-    // The same search for the same accounts is saved once.
-    let err =
-        saved_searches::create(&conn, &input("Again", "IN:INBOX label:waiting", None)).unwrap_err();
-    assert!(err.to_string().contains("Waiting"), "{err}");
-    // For other accounts it's another folder.
+    // The same search can be saved again: each is opened by its ID.
+    let again =
+        saved_searches::create(&conn, &input("Again", "in:inbox  label:Waiting", None)).unwrap();
+    saved_searches::delete(&conn, again.id).unwrap();
     saved_searches::create(
         &conn,
         &input("Waiting (a)", "in:inbox label:Waiting", Some(a)),
@@ -398,33 +397,67 @@ fn in_anywhere_over_every_account_counts_every_conversation() {
 }
 
 #[test]
-fn undo_puts_it_back_in_its_place_unless_it_was_saved_again() {
+fn undo_puts_it_back_in_its_place_once() {
     let db = Db::open_in_memory().unwrap();
     add_account(&db, "a");
     let conn = db.conn();
-    let names = |c: &rusqlite::Connection| -> Vec<String> { smart_list(c) };
-    fn smart_list(c: &rusqlite::Connection) -> Vec<String> {
+    let order = |c: &rusqlite::Connection| -> Vec<(String, i64)> {
         saved_searches::list(c)
             .unwrap()
             .into_iter()
-            .map(|f| f.name)
+            .map(|f| (f.name, f.position))
             .collect()
-    }
+    };
     let one = saved_searches::create(&conn, &input("One", "in:inbox", None)).unwrap();
     saved_searches::create(&conn, &input("Two", "is:starred", None)).unwrap();
     let three = saved_searches::create(&conn, &input("Three", "from:maya", None)).unwrap();
-    // Three moved up, then the first deleted and put back: first again.
+    let deleted = saved_searches::delete(&conn, one.id).unwrap();
+    // Three moves into the place One left, then Undo: One is first again.
     saved_searches::move_by_one(&conn, three.id, true).unwrap();
-    let deleted = saved_searches::delete(&conn, one.id).unwrap();
     saved_searches::restore(&conn, &deleted).unwrap();
-    assert_eq!(names(&conn), ["One", "Three", "Two"]);
+    let once = order(&conn);
+    assert_eq!(
+        once.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+        ["One", "Three", "Two"]
+    );
+    // Undo again changes nothing, positions included.
+    saved_searches::restore(&conn, &deleted).unwrap();
+    assert_eq!(order(&conn), once);
+}
 
-    // Saved again meanwhile: Undo is refused, so one row, one selection.
-    let deleted = saved_searches::delete(&conn, one.id).unwrap();
-    saved_searches::create(&conn, &input("Again", "IN:INBOX", None)).unwrap();
-    let err = saved_searches::restore(&conn, &deleted).unwrap_err();
-    assert!(err.to_string().contains("Again"), "{err}");
-    assert_eq!(names(&conn), ["Three", "Two", "Again"]);
+#[test]
+fn a_saved_search_is_opened_by_its_id_and_lists_its_current_text() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    labels(&db, a, "Waiting");
+    put(&db, a, "t1", "maya@x.example", 2_000, &["INBOX"]);
+    put(&db, a, "t2", "priya@x.example", 1_000, &["INBOX"]);
+    let saved = saved_searches::create(&db.conn(), &input("Maya", "from:maya@", None)).unwrap();
+    let by_id = |db: &Db, id: SavedSearchId| -> Vec<String> {
+        query::list_threads(
+            &db.conn(),
+            &ListQuery {
+                accounts: AccountFilter::All,
+                view: MailView::SavedSearch { id },
+                cursor: None,
+                limit: 50,
+            },
+        )
+        .unwrap()
+        .threads
+        .into_iter()
+        .map(|t| t.subject)
+        .collect()
+    };
+    assert_eq!(by_id(&db, saved.id), ["Subject t1"]);
+    saved_searches::update(&db.conn(), saved.id, &input("Maya", "from:priya@", None)).unwrap();
+    assert_eq!(
+        by_id(&db, saved.id),
+        ["Subject t2"],
+        "the same view, its new text"
+    );
+    saved_searches::delete(&db.conn(), saved.id).unwrap();
+    assert!(by_id(&db, saved.id).is_empty(), "gone: nothing listed");
 }
 
 #[test]

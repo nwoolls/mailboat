@@ -342,18 +342,15 @@ fn list(
             text,
             with_spam_trash,
         } => search_clauses(text, *with_spam_trash, &mut clauses, &mut values),
-        MailView::SavedSearch { query: text } => match local_search::parse(text) {
-            Some(terms) => {
-                if !local_search::takes_spam_trash(&terms) {
-                    clauses.push(IN_ALL_MAIL.into());
-                }
-                let (more, more_values) = local_search::clauses(conn, &terms)?;
-                clauses.extend(more);
-                values.extend(more_values);
-            }
-            // Only Gmail can answer it: a search, as the search box's.
-            None => search_clauses(text, false, &mut clauses, &mut values),
-        },
+        MailView::SavedSearch { .. } | MailView::SavedSearchDraft { .. } => {
+            let Some(text) = local_search::view_text(conn, &query.view)? else {
+                return Ok(ThreadPage {
+                    threads: vec![],
+                    next_cursor: None,
+                });
+            };
+            saved_clauses(conn, &text, &mut clauses, &mut values)?;
+        }
     }
 
     if let Some(cursor) = &query.cursor {
@@ -448,6 +445,29 @@ fn search_clauses(
         None => clauses.push(hits),
     }
     values.push(Value::Text(search_key(text, with_spam_trash)));
+}
+
+/// The conditions of a saved search's text: the cache's own when it can
+/// answer it (`local_search::parse`), else a search, as the search box's,
+/// with Spam and Trash when the text names them.
+fn saved_clauses(
+    conn: &Connection,
+    text: &str,
+    clauses: &mut Vec<String>,
+    values: &mut Vec<Value>,
+) -> Result<()> {
+    match local_search::parse(text) {
+        Some(terms) => {
+            if !local_search::takes_spam_trash(&terms) {
+                clauses.push(IN_ALL_MAIL.into());
+            }
+            let (more, more_values) = local_search::clauses(conn, &terms)?;
+            clauses.extend(more);
+            values.extend(more_values);
+        }
+        None => search_clauses(text, local_search::spam_trash_for(text), clauses, values),
+    }
+    Ok(())
 }
 
 /// Turns user input into a safe FTS5 query: every word must match, as a

@@ -293,11 +293,16 @@ pub enum MailView {
         #[serde(default)]
         with_spam_trash: bool,
     },
-    /// A saved search's search (`crate::saved_searches`). When every part of
-    /// it is one the cache can answer (`db::local_search::parse`), the cache
-    /// answers it, so archiving a conversation takes it off the list at
-    /// once; otherwise it's a search, as `Search` without Spam and Trash.
-    SavedSearch { query: String },
+    /// A saved search (`crate::saved_searches`), by its ID: its text is read
+    /// from its row, so saving a change doesn't change the view. When every
+    /// part of the text is one the cache can answer
+    /// (`db::local_search::parse`), the cache answers it, so archiving a
+    /// conversation takes it off the list at once; otherwise it's a search,
+    /// as `Search`. One that no longer exists lists nothing.
+    SavedSearch { id: SavedSearchId },
+    /// The same for text not saved yet: what a saved search being edited
+    /// will show.
+    SavedSearchDraft { query: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]

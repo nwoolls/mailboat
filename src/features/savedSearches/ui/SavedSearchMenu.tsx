@@ -45,14 +45,12 @@ export function SavedSearchMenu({
   accounts,
   onClose,
   onEdit,
-  onDeleted,
 }: {
   target: SavedSearchMenuTarget | null;
   folders: SavedSearch[];
   accounts: Account[];
   onClose: () => void;
   onEdit: (folder: SavedSearch) => void;
-  onDeleted: (folder: SavedSearch) => void;
 }) {
   const change = useSavedSearchChange();
   const [renaming, setRenaming] = useState<SavedSearch | null>(null);
@@ -137,7 +135,6 @@ export function SavedSearchMenu({
               onClose();
               change(unwrap(commands.savedSearchDelete(id)))
                 .then((deleted) => {
-                  onDeleted(deleted);
                   showToast({
                     message: `Deleted “${deleted.name}”`,
                     action: {

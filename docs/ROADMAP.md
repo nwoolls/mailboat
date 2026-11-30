@@ -8896,6 +8896,19 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         only it answers, it isn't asked again until the app starts again,
         as for searches and every view, so an account added meanwhile
         isn't asked until then.
+      - Reviews, round 2 (2026-11-30): it found more problems in the same
+        two places as round 1, so the owner chose to change the design
+        instead of patching again. A saved search is now opened by its ID
+        (saving an edit keeps it open, and the same text can be saved more
+        than once), and its rows go when the list is read again after an
+        action rather than ahead of it (no second copy of the search rules
+        in TypeScript). Also fixed: a search that only Gmail can answer now
+        includes Trash or Spam when it names them; pressing Undo twice no
+        longer changes the order of the other saved searches; a saved
+        search deleted while shown, or while edited, switches the window
+        to the Inbox once the list, read again, shows it's gone; Settings
+        → Privacy says Gmail gets a saved search's words when the app asks
+        it for older mail.
       - Demo mode starts with four (`demo/mail.json` → `savedSearches`).
       - Its website card, privacy policy line and FEATURES.md section
         are in the release docs item below.

@@ -52,16 +52,21 @@ test("Edit search changes it in place, with its results as you type", async ({ p
   await expect(searchBox(page)).toHaveValue("in:inbox label:Travel");
   await expect(page.locator("[data-card-title]")).toContainText("Editing");
 
-  await searchBox(page).fill("in:inbox label:Travel is:unread");
-  // The list shows what the saved search will, before it's saved.
-  await expect
-    .poll(() => order(page))
-    .toContain("threads_list savedSearch:in:inbox label:Travel is:unread all");
+  const rows = page.getByRole("option");
+  const before = await rows.count();
+  await searchBox(page).fill("from:maya");
+  // The list shows what the saved search will, before it's saved: only
+  // Maya's conversations (the harness lists them for `from:maya`).
+  await expect.poll(() => order(page)).toContain("threads_list savedSearchDraft:from:maya all");
+  await expect.poll(() => rows.count()).toBeLessThan(before);
+  await expect(rows.first()).toContainText("Maya");
   await expect(page.getByRole("button", { name: "Travel" }).first()).toBeVisible();
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  // Back to the folder, with its new search and its name kept.
+  // Back to the saved search (the same one, by its ID), with its new search
+  // and its name kept.
   await expect(page.locator("[data-card-title]")).toHaveText("Travel");
-  await expect(page.getByText("in:inbox label:Travel is:unread")).toBeVisible();
+  await expect(page.getByText("from:maya", { exact: true })).toBeVisible();
+  await expect.poll(() => order(page)).toContain("threads_list savedSearch:1 all");
   await expect(searchBox(page)).toHaveValue("");
 });
 
