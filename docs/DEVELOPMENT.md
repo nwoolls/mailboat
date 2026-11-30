@@ -782,9 +782,24 @@ the app people can download doesn't do.
 **What a feature's pull request carries:** the code and its tests, the text
 the app shows (Settings → Privacy included, since it ships with the code),
 its changeset, `docs/ARCHITECTURE.md`, and its roadmap item. It doesn't
-touch anything in the list above. Instead it adds a line to the release's
-"Release docs" item in `docs/ROADMAP.md`, saying what the docs need: a
-card, a policy line, a FEATURES.md section, a picture, a loop.
+touch anything in the list above, with the two exceptions below. Instead
+it adds a line to the release's "Release docs" item in `docs/ROADMAP.md`,
+saying what the docs need: a card, a policy line, a FEATURES.md section, a
+picture, a loop.
+
+Two changes don't wait for the release docs pull request. A check in CI
+compares them with the code on `main`, so they change in the same pull
+request as that code, and go live on the site when it merges, before the
+release:
+- A change to the Google permissions the app asks for (`SCOPES`) or to a
+  default the policy states (an entry in `CLAIMS`, `scripts/policy.ts`)
+  updates the policy in the feature's pull request: `bun run
+  check:website` compares `website/privacy.html` with the code and fails
+  CI when the two disagree.
+- The version notice in `README.md` and the version chip on the home page
+  change in the release's own version pull request (Releasing → A stable
+  release, step 3): `bun run check:readme` and `check:website` compare them
+  with `package.json`.
 
 **How it runs:**
 1. When the owner says to, an agent session of its own (not the one
@@ -794,11 +809,16 @@ card, a policy line, a FEATURES.md section, a picture, a loop.
 2. It works through the "Release docs" item as features merge to `main`.
    Pictures and loops are taken of the merged features, in demo mode
    (`scripts/screenshots/README.md`), so it rebases on `main` as it goes.
+   Before it merges, each claim and picture is checked against the
+   release's tag: a feature merged to `main` after the tag was cut goes to
+   the next release's docs.
 3. Reviews follow the usual review rounds (`AGENTS.md` → Pull requests). The
    policy and the cards must say only what the code does, as `bun run
    check:website` partly checks.
-4. It merges only after the owner publishes the release, and then the
-   release's "Release docs" item in `docs/ROADMAP.md` is ticked. Anything
+4. It merges only after the owner publishes the stable release (a beta
+   doesn't count: the site's download buttons link to the latest stable
+   release), and then the release docs session ticks the release's
+   "Release docs" item in `docs/ROADMAP.md`. Anything
    left for later is said in its description: a picture to retake, or
    GitHub's social preview image, which is uploaded again by hand in the
    repository's settings.
