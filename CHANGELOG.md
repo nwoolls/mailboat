@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.0-beta.0
+
+### New
+
+- **Saved searches.** Save a search to keep it in the sidebar under Saved searches. One that uses only the common `in:`, `is:`, `label:` and `from:` searches opens at once, works offline, can show a count, and updates as you work: `in:inbox label:Waiting` drops a conversation when you archive it. Edit a saved search in the search box with its results showing, rename it, choose whether it counts unread conversations, all of them or none, move it up or down, or delete it with Undo.
+- **Open-source licenses.** Settings → General has a new Open-source licenses row that lists the open-source packages built into the app, with each one's license. The app also includes their license notices in a file named THIRD-PARTY-NOTICES.txt.
+
+### Sidebar
+
+- A label's ⋮ button now shows only while the pointer or the keyboard is on the label, so a selected label keeps its count in view.
+
+### Fixes
+
+- With the reply outlined in a conversation, Enter or → now always goes back into its text, even when pressed right after an arrow key, before the reader has scrolled down to it.
+
+### Security and privacy
+
+- Saved searches are kept on this computer. When the app asks Gmail for older mail, Gmail gets the saved search's words, as it does for a typed search; Settings → Privacy says so.
+
 ## 0.4.0
 
 ### New
