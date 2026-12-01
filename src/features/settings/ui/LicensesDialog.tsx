@@ -80,7 +80,7 @@ export function LicensesDialog({ onClose }: { onClose: () => void }) {
           <div className="max-w-[40ch]">
             <p className="mb-1.5 font-semibold">The license list isn’t in this build</p>
             <p className="mb-4 text-[12px] text-content/55">
-              {APP_NAME}’s release builds include it. A development build leaves it out.
+              {APP_NAME}’s release builds include it. This one was built without it.
             </p>
             <button type="button" className={BUTTON} onClick={onClose}>
               Close
@@ -309,6 +309,8 @@ function PackageButtons({
     <div className="mt-1.5 flex flex-wrap gap-1">
       {indexes.map((i) => {
         const p = notices.packages[i]!;
+        // Two versions of one package can share a text: then say which.
+        const twin = indexes.some((j) => j !== i && notices.packages[j]!.name === p.name);
         return (
           <button
             key={i}
@@ -316,7 +318,7 @@ function PackageButtons({
             onClick={() => onPackage(i, text)}
             className="rounded-[5px] border border-content/10 px-1.5 py-px text-[11.5px] text-content/75 hover:bg-selection hover:text-content"
           >
-            {p.name}
+            {twin ? `${p.name} ${p.version}` : p.name}
           </button>
         );
       })}

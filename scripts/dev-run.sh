@@ -25,8 +25,9 @@
 #    THIRD-PARTY-NOTICES.txt from the app's Resources, which only a
 #    packaged build has. When target/notices/ holds one (made by
 #    `bun scripts/make-notices.ts --target aarch64-apple-darwin`), it is
-#    copied in, so dev and demo runs show the list (screenshots need it);
-#    when not, the dev app has none and the sheet says so.
+#    copied in when it was made for this Mac, so dev and demo runs show
+#    the list (screenshots need it); otherwise the dev app has none and
+#    the sheet says so.
 set -e
 bin="$1"
 shift
@@ -51,7 +52,13 @@ cp "$bin" "$app/Contents/MacOS/$short"
 cp "$root/src-tauri/icons/icon.icns" "$app/Contents/Resources/AppIcon.icns"
 cp "$root/src-tauri/macos/Assets.car" "$app/Contents/Resources/Assets.car"
 notices="$root/target/notices/THIRD-PARTY-NOTICES.txt"
-if [ -f "$notices" ]; then
+case "$(uname -m)" in
+  arm64) triple=aarch64-apple-darwin ;;
+  *) triple="$(uname -m)-apple-darwin" ;;
+esac
+# Only notices made for this Mac (their first line names the target): the
+# file is shared, and the last build may have been for Windows.
+if [ -f "$notices" ] && head -n 1 "$notices" | grep -q "($triple)\$"; then
   cp "$notices" "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
 else
   rm -f "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"

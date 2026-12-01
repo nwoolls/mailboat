@@ -274,6 +274,8 @@ function clean(text: string): string {
 }
 
 const RULE = "=".repeat(78);
+/** A manifest's field on one line: the file's layout gives each a line of its own. */
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 const THIN = "-".repeat(78);
 
 /** Two copies of a text count as the same when only their spacing differs. */
@@ -323,28 +325,31 @@ export function noticesText(o: {
         missing.push(`${p.kind} ${p.name} ${p.version} (${p.license ?? "no license declared"})`);
         continue;
       }
-      texts = ids.map((id) => clean(o.standard[id]!));
-      let by = `; authors: ${p.authors?.join(", ")}`;
+      texts = ids.map((id) => clean(o.standard[id]!)).filter((t) => t !== "");
+      let by = `; authors: ${p.authors?.map(oneLine).join(", ")}`;
       if (!p.authors?.length) {
         // Nothing in the package says who holds the copyright: say so,
         // and where its source (and so its holders) can be found.
-        by = `; the package names no authors: its copyright holders are those of ${p.repository ?? "its published source"}`;
+        by = `; the package names no authors: its copyright holders are those of ${p.repository ? oneLine(p.repository) : "its published source"}`;
         unattributed.push(`${p.kind} ${p.name} ${p.version}`);
       }
       note = `\n    No license file in the package: the standard text of ${ids.join(" and ")}${by}`;
     }
     if (texts.length === 0) {
-      missing.push(`${p.kind} ${p.name} ${p.version} (its license files are empty)`);
+      const empty =
+        p.files.length > 0 ? "its license files are empty" : "its standard text is empty";
+      missing.push(`${p.kind} ${p.name} ${p.version} (${empty})`);
       continue;
     }
     if (texts.some((t) => t.split("\n").includes(RULE))) {
       clashes.push(`${p.kind} ${p.name} ${p.version}`);
       continue;
     }
-    const where = p.repository ? `\n    ${p.repository}` : "";
+    const repository = p.repository ? oneLine(p.repository) : "";
+    const where = repository ? `\n    ${repository}` : "";
     // A blank declared license reads as none (the app's reader needs one).
-    const license = p.license?.trim() ? p.license : "see below";
-    const line = `  ${p.name} ${p.version} (${p.kind}), license: ${license}${where}${note}`;
+    const license = p.license?.trim() ? oneLine(p.license) : "see below";
+    const line = `  ${oneLine(p.name)} ${oneLine(p.version)} (${p.kind}), license: ${license}${where}${note}`;
     for (const text of texts) {
       const key = sameKey(text);
       const group = groups.get(key) ?? { text, packages: [] };

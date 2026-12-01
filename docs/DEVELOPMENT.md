@@ -744,8 +744,8 @@ notes for people:
    and `bun run demo` on a Mac show them in Settings → General →
    Open-source licenses once the file has been made with
    `bun scripts/make-notices.ts --target aarch64-apple-darwin`:
-   `scripts/dev-run.sh` copies it into the dev app (screenshots of the
-   sheet need this). Without it, the sheet says the list isn't in this
+   `scripts/dev-run.sh` copies it into the dev app when its first line
+   names this Mac's target (screenshots of the sheet need this). Without it, the sheet says the list isn't in this
    build. Build one target
    at a time from a checkout: every target writes the same notices file,
    and two builds at once can bundle each other's.

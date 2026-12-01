@@ -48,6 +48,9 @@ export const NOTICES: Notices = {
     // MIT then Apache, as alpha-crate: a jump from alpha-crate's Apache text
     // must open it on Apache, its second.
     pkg("omega-dual", [0, 1], { license: "MIT OR Apache-2.0" }),
+    // Two versions of one package under the same text: "Same text" says which.
+    pkg("twin-crate", [0], { license: "MIT" }),
+    pkg("twin-crate", [0], { version: "2.0.0", license: "MIT" }),
     pkg("zz-last-crate", [0], { license: "MIT" }),
   ],
 };

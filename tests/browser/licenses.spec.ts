@@ -18,10 +18,10 @@ const open = async (page: Page, query = "") => {
 
 test("search finds a package, and its two license texts are tabs", async ({ page }) => {
   const sheet = await open(page);
-  await expect(sheet).toContainText("is built with 45 open-source packages");
+  await expect(sheet).toContainText("is built with 47 open-source packages");
   // Before a choice: what the list holds.
   await expect(sheet.getByRole("heading", { name: "About these licenses" })).toBeVisible();
-  await expect(sheet).toContainText("43Rust crates");
+  await expect(sheet).toContainText("45Rust crates");
   // The search box has focus, so typing searches.
   await page.keyboard.type("alpha");
   const list = sheet.getByRole("list", { name: "Packages" });
@@ -62,7 +62,7 @@ test("Same text shows a package far down the list, clearing a search that hides 
   const sheet = await open(page);
   await sheet.getByRole("searchbox").fill("alpha");
   await sheet.getByRole("button", { name: /alpha-crate/ }).click();
-  await expect(sheet).toContainText("Same text: 3 other packages");
+  await expect(sheet).toContainText("Same text: 5 other packages");
   await sheet.getByRole("button", { name: "zz-last-crate", exact: true }).click();
 
   await expect(sheet.getByRole("heading", { name: /zz-last-crate/ })).toBeVisible();
@@ -96,7 +96,7 @@ test("the sheet lists packages only, and the intro says to choose one", async ({
   const sheet = await open(page);
   await expect(sheet).toContainText("Choose a package to read its license.");
   await expect(sheet.getByRole("radiogroup", { name: "Show" })).toHaveCount(0);
-  await expect(sheet.getByRole("list", { name: "Packages" }).getByRole("button")).toHaveCount(45);
+  await expect(sheet.getByRole("list", { name: "Packages" }).getByRole("button")).toHaveCount(47);
 });
 
 test("opened again, the search box has focus", async ({ page }) => {
@@ -211,4 +211,14 @@ test("a file that can't be read says why", async ({ page }) => {
   );
   await sheet.getByRole("button", { name: "Close" }).click();
   await expect(sheet).toBeHidden();
+});
+
+test("Same text names the version when two versions share the text", async ({ page }) => {
+  const sheet = await open(page);
+  await sheet.getByRole("searchbox").fill("alpha");
+  await sheet.getByRole("button", { name: /alpha-crate/ }).click();
+  await expect(sheet.getByRole("button", { name: "twin-crate 1.0.0", exact: true })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "twin-crate 2.0.0", exact: true })).toBeVisible();
+  // A name that appears once keeps its plain label.
+  await expect(sheet.getByRole("button", { name: "zz-last-crate", exact: true })).toBeVisible();
 });

@@ -524,3 +524,47 @@ describe("a license text holding the line that starts a group", () => {
     expect(made.text).toContain("fine-crate");
   });
 });
+
+describe("fields the file's layout gives a line of their own", () => {
+  it("are written on one line, so the app can read them back", () => {
+    const made = noticesText({
+      app: "App",
+      version: "0.1.0",
+      target: "x-test",
+      standard: STANDARD,
+      packages: [
+        {
+          kind: "Rust crate",
+          name: "multi-line",
+          version: "1.0.0",
+          license: "MIT\nOR Apache-2.0",
+          repository: "https://example.com/a\nb",
+          files: [{ name: "LICENSE", text: "Some text." }],
+        },
+        {
+          kind: "Rust crate",
+          name: "no-file",
+          version: "1.0.0",
+          license: "MIT",
+          authors: ["Maya\nChen"],
+          files: [],
+        },
+      ],
+    });
+    expect(made.text).toContain(
+      "  multi-line 1.0.0 (Rust crate), license: MIT OR Apache-2.0\n    https://example.com/a b\n",
+    );
+    expect(made.text).toContain("authors: Maya Chen\n");
+  });
+
+  it("an empty standard text stops the build like an empty license file", () => {
+    const made = noticesText({
+      app: "App",
+      version: "0.1.0",
+      target: "x-test",
+      standard: { ...STANDARD, MIT: "  \n " },
+      packages: [{ kind: "Rust crate", name: "bare", version: "1.0.0", license: "MIT", files: [] }],
+    });
+    expect(made.missing).toEqual(["Rust crate bare 1.0.0 (its standard text is empty)"]);
+  });
+});

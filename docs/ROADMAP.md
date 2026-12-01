@@ -5938,8 +5938,8 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
 - [ ] The segmented controls in Settings don't move with the arrow keys
       *(found 2026-12-01 in the review of branch `settings-licenses`)*:
       `Segmented` (`src/features/settings/ui/controls.tsx`) marks its
-      buttons as a radio group, but only a click or Space chooses, and each
-      choice is its own Tab stop. A radio group is expected to be one Tab
+      buttons as a radio group, but the arrow keys don't move the choice,
+      and each choice is its own Tab stop. A radio group is expected to be one Tab
       stop with the arrow keys moving the choice (WAI-ARIA's radio group
       pattern). It is shared by many Settings rows and the Open-source
       licenses sheet, so the fix belongs in that one control, with a
@@ -9288,6 +9288,15 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
           - `bun tauri dev` and `bun run demo` on a Mac show the list once
             the notices are made (`scripts/dev-run.sh` copies them into
             the dev app), for screenshots.
+        - Review, round 3 (2026-12-01, one reviewer), fixed: the
+          generator writes each package field on one line and treats an
+          empty standard text like an empty license file, so a file the
+          app would reject now stops the build; the dev runner copies only
+          notices made for that Mac; "Same text" shows the version when two
+          versions of one package share a text; the missing-file message
+          now says the list isn't in this build, instead of saying a dev
+          build leaves it out, since a dev build can now include it. The License texts view was
+          dropped and tabs kept (owner, 2026-12-01).
 
 - [x] Pin more of the privacy policy's claims in `check:website`
       (`scripts/policy.ts`) *(from the review of the first check,
