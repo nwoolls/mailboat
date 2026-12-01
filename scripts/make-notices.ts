@@ -45,7 +45,6 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-/** The license and notice files at the top of a package's folder. */
 /** A package.json's repository or author, which may be a string or an object. */
 const text = (v: unknown): string | undefined =>
   typeof v === "string"
