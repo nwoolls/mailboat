@@ -11,6 +11,9 @@
 // there), with the authors its manifest names. One whose license has no
 // standard text there stops the build, naming the package.
 
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 /** Where a build writes the notices, from the repository's root (bundled by `src-tauri/tauri.notices.conf.json`). */
 export const NOTICES_FILE = "target/notices/THIRD-PARTY-NOTICES.txt";
 
@@ -28,6 +31,67 @@ export const NESTED_NOTICES: Record<string, string[]> = {
   "regex-syntax": ["src/unicode_tables/LICENSE-UNICODE"],
   "aws-lc-sys": ["aws-lc/third_party/fiat/LICENSE"],
 };
+
+/**
+ * Notices written inside a source file rather than in a file of their own,
+ * which no scan of file names finds: each is the comment that opens with
+ * `marker`, cut from `file` in the package as it ships. SQLite3 Multiple
+ * Ciphers' amalgamation compiles in a SHA-2 implementation whose BSD-style
+ * license asks for its notice in binary distributions. (Its other notices,
+ * for an MD5 and an Argon2 implementation, are public-domain dedications
+ * that ask for nothing.) A marker that can't be found stops the build.
+ */
+export const EMBEDDED_NOTICES: { crate: string; file: string; marker: string }[] = [
+  {
+    crate: "sqlite3mc-src",
+    file: "sqlite3mc/sqlite3mc_amalgamation.c",
+    marker: "FIPS 180-2 SHA-224/256/384/512 implementation",
+  },
+];
+
+/**
+ * The comment holding `marker` in C source, as plain text (its `/*`, `*\/`
+ * and leading ` * ` gone), or undefined if there is none.
+ */
+export function embeddedNotice(source: string, marker: string): string | undefined {
+  const at = source.indexOf(marker);
+  if (at === -1) return undefined;
+  const start = source.lastIndexOf("/*", at);
+  const end = source.indexOf("*/", at);
+  if (start === -1 || end === -1 || source.slice(start, at).includes("*/")) return undefined;
+  return source
+    .slice(start + 2, end)
+    .split("\n")
+    .map((line) => line.replace(/^\s*\* ?/, "").trimEnd())
+    .join("\n")
+    .trim();
+}
+
+/**
+ * The license and notice files in a package's folder, at any depth
+ * (`isLicensePath`), by path from the folder with `/`. The walk skips
+ * symbolic links, so it never leaves the package or loops, and never
+ * enters `node_modules`, `target` or `.git`.
+ */
+export function licenseFilesIn(folder: string): { name: string; text: string }[] {
+  if (!existsSync(folder)) return [];
+  const found: { name: string; text: string }[] = [];
+  const walk = (dir: string, prefix: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = `${prefix}${entry.name}`;
+      if (entry.isSymbolicLink() || lstatSync(join(dir, entry.name)).isSymbolicLink()) continue;
+      if (entry.isDirectory()) {
+        if (!["node_modules", "target", ".git"].includes(entry.name)) {
+          walk(join(dir, entry.name), `${path}/`);
+        }
+      } else if (entry.isFile() && isLicensePath(path)) {
+        found.push({ name: path, text: readFileSync(join(dir, entry.name), "utf8") });
+      }
+    }
+  };
+  walk(folder, "");
+  return found;
+}
 
 /** The target a notices file was made for, from its first line, or undefined. */
 export function noticesTarget(text: string): string | undefined {
@@ -48,9 +112,9 @@ export type NoticePackage = {
 };
 
 /**
- * The licenses `scripts/licenses/` has a standard text for, in the order a
- * choice between them is made ("MIT OR Apache-2.0" takes MIT): the shortest
- * first, since any of the alternatives may be chosen.
+ * The licenses `scripts/licenses/` has a standard text for, in the fixed
+ * order a choice between them is made ("MIT OR Apache-2.0" and "ISC OR
+ * MIT" both take MIT), since any of the alternatives may be chosen.
  */
 export const STANDARD_TEXTS = [
   "MIT",
@@ -65,7 +129,10 @@ export const STANDARD_TEXTS = [
 /** Whether a file name at the top of a package is a license or notice file. */
 export function isLicenseFile(name: string): boolean {
   return (
-    /^(?:un)?(?:licen[cs]e|copying|copyright|notice)(?:$|[-_.])/i.test(name) &&
+    (/^(?:un)?(?:licen[cs]e|copying|copyright|notice)(?:$|[-_.])/i.test(name) ||
+      // THIRD_PARTY_LICENSES.md, THIRD-PARTY-NOTICES, CopyrightNotice.txt.
+      /^third[-_ ]?party(?:$|[-_. ])/i.test(name) ||
+      /^copyright[-_ ]?notice(?:$|[-_.])/i.test(name)) &&
     // Source files named after the topic (`copying.rs`), not notices.
     !/\.(?:rs|c|h|cc|cpp|hpp|go|py|js|mjs|cjs|ts|tsx|jsx|json|toml|ya?ml|sh|html?|css)$/i.test(name)
   );
@@ -141,7 +208,7 @@ function parse(expression: string): Expr | undefined {
     }
     return { id: t };
   };
-  const join = (op: "AND" | "OR", next: () => Expr | undefined) => (): Expr | undefined => {
+  const joined = (op: "AND" | "OR", next: () => Expr | undefined) => (): Expr | undefined => {
     const parts = [next()];
     while (tokens[at] === op) {
       at++;
@@ -150,8 +217,8 @@ function parse(expression: string): Expr | undefined {
     if (parts.some((p) => p === undefined)) return undefined;
     return parts.length === 1 ? parts[0] : { op, parts: parts as Expr[] };
   };
-  const andExpr = join("AND", license);
-  const orExpr = join("OR", andExpr);
+  const andExpr = joined("AND", license);
+  const orExpr = joined("OR", andExpr);
   const tree = orExpr();
   return tree !== undefined && at === tokens.length ? tree : undefined;
 }

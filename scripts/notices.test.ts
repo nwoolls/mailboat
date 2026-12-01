@@ -1,12 +1,23 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  embeddedNotice,
   installedCopy,
   isLicenseFile,
   isLicensePath,
+  licenseFilesIn,
   type NoticePackage,
   NOTICES_FILE,
   noticesTarget,
@@ -64,6 +75,68 @@ describe("isLicensePath", () => {
   });
 });
 
+describe("isLicenseFile, other names notices go by", () => {
+  it("reads third-party and copyright-notice files too", () => {
+    for (const name of [
+      "THIRD_PARTY_LICENSES.md",
+      "THIRD-PARTY-NOTICES",
+      "THIRD_PARTY",
+      "CopyrightNotice.txt",
+    ]) {
+      expect(isLicenseFile(name), name).toBe(true);
+    }
+    expect(isLicenseFile("third_party_tests.rs")).toBe(false);
+  });
+});
+
+describe("licenseFilesIn", () => {
+  it("walks the package without following links or entering other packages", () => {
+    const root = mkdtempSync(join(tmpdir(), "notices-walk-"));
+    try {
+      const folder = join(root, "pkg");
+      mkdirSync(join(folder, "src/tables"), { recursive: true });
+      mkdirSync(join(folder, "node_modules/inner"), { recursive: true });
+      mkdirSync(join(root, "sibling"));
+      writeFileSync(join(folder, "LICENSE"), "top");
+      writeFileSync(join(folder, "src/tables/LICENSE-DATA"), "nested");
+      writeFileSync(join(folder, "node_modules/inner/LICENSE"), "another package");
+      writeFileSync(join(root, "sibling/LICENSE"), "outside");
+      // A link out of the package, and a loop.
+      symlinkSync(join(root, "sibling"), join(folder, "alias"));
+      symlinkSync(folder, join(folder, "src/loop"));
+      expect(
+        licenseFilesIn(folder)
+          .map((f) => f.name)
+          .toSorted(),
+      ).toEqual(["LICENSE", "src/tables/LICENSE-DATA"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("embeddedNotice", () => {
+  it("cuts the comment holding the marker out of C source", () => {
+    const source = [
+      "int a;",
+      "/* not this one */",
+      "/*",
+      " * Made-up hash implementation",
+      " *",
+      " * Copyright (C) 2020 Maya Chen",
+      " * Redistributions must keep this notice.",
+      " */",
+      "int b;",
+    ].join("\n");
+    expect(embeddedNotice(source, "Made-up hash implementation")).toBe(
+      "Made-up hash implementation\n\nCopyright (C) 2020 Maya Chen\nRedistributions must keep this notice.",
+    );
+    expect(embeddedNotice(source, "Not there")).toBeUndefined();
+    // Text outside any comment isn't a notice.
+    expect(embeddedNotice(source, "int b;")).toBeUndefined();
+  });
+});
+
 describe("installedCopy", () => {
   const installed = new Set(["b/x", "x"]);
   const isInstalled = (k: string) => installed.has(k);
@@ -77,11 +150,13 @@ describe("installedCopy", () => {
 });
 
 describe("standardTextsFor", () => {
-  it("takes the one license, or the shortest choice of an OR", () => {
+  it("takes the one license, or an OR's choice in the fixed order", () => {
     expect(standardTextsFor("MPL-2.0")).toEqual(["MPL-2.0"]);
     expect(standardTextsFor("Apache-2.0 OR MIT")).toEqual(["MIT"]);
     expect(standardTextsFor("Zlib OR Apache-2.0 OR MIT")).toEqual(["MIT"]);
     expect(standardTextsFor("MIT/Apache-2.0")).toEqual(["MIT"]);
+    // The fixed order, not the length of the text: ISC's is shorter.
+    expect(standardTextsFor("ISC OR MIT")).toEqual(["MIT"]);
   });
 
   it("needs every license of an AND, and AND binds tighter than OR", () => {
@@ -263,6 +338,7 @@ describe("the builds", () => {
       'bun scripts/make-notices.ts --verify "target/$WINDOWS_TARGET/release/THIRD-PARTY-NOTICES.txt" --target "$WINDOWS_TARGET"',
     );
     const build = read(".github/workflows/build.yml");
+    expect(build).toContain("file=target/release/THIRD-PARTY-NOTICES.txt");
     expect(build).toContain('file="${apps[0]}/Contents/Resources/THIRD-PARTY-NOTICES.txt"');
     expect(build).toContain('bun scripts/make-notices.ts --verify "$file" --target "$target"');
   });
@@ -304,14 +380,17 @@ describe.skipIf(process.env.CI === "true" || process.platform !== "darwin")("mak
         expect(made.status, made.stderr).toBe(0);
         const text = readFileSync(out, "utf8");
         expect(noticesTarget(text)).toBe("aarch64-apple-darwin");
-        // sqlite3mc-src is listed under two texts: its wrapper's and the
-        // compiled SQLite3 Multiple Ciphers' (NESTED_NOTICES).
-        expect(text.match(/^ {2}sqlite3mc-src /gm)?.length).toBe(2);
+        // sqlite3mc-src is listed under three texts: its wrapper's, the
+        // compiled SQLite3 Multiple Ciphers' (NESTED_NOTICES) and the SHA-2
+        // notice inside its C source (EMBEDDED_NOTICES).
+        expect(text.match(/^ {2}sqlite3mc-src /gm)?.length).toBe(3);
         // And the notices other crates keep below their top (NESTED_NOTICES).
         expect(text).toContain("UNICODE LICENSE");
         expect(text).toMatch(/Fiat|fiat-crypto/);
         expect(text.match(/^ {2}regex-syntax /gm)?.length).toBeGreaterThanOrEqual(2);
         expect(text.match(/^ {2}aws-lc-sys /gm)?.length).toBeGreaterThanOrEqual(2);
+        // The SHA-2 notice written inside SQLite3 Multiple Ciphers' C source.
+        expect(text).toContain("FIPS 180-2 SHA-224/256/384/512 implementation");
         expect(run("--verify", out, "--target", "aarch64-apple-darwin").status).toBe(0);
         const wrong = run("--verify", out, "--target", "x86_64-pc-windows-msvc");
         expect(wrong.status).toBe(1);

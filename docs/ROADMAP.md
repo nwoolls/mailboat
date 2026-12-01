@@ -9173,6 +9173,18 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
           choice for a JavaScript package has tests of its own. Left as a
           rule: two builds at once from one checkout can still swap files
           (`docs/DEVELOPMENT.md`).
+        - Review, round 3 (2026-11-30), fixed:
+          - SQLite3 Multiple Ciphers' C source carries a SHA-2
+            implementation whose notice is written inside the file;
+            `EMBEDDED_NOTICES` cuts that comment out at build time and
+            stops the build if it moves.
+          - The walk skips symbolic links and doesn't enter
+            `node_modules`, `target` or `.git`.
+          - Files named `THIRD_PARTY…` or `CopyrightNotice…` are read too.
+
+          The owner called this best effort (2026-11-30): no more
+          review rounds, and a fuller audit waits in "Later /
+          unscheduled".
       - [ ] A link to the notices in Settings (perhaps "Open-source
         licenses" in Settings → About): mockup first.
 
@@ -9367,6 +9379,16 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       Claude API key
 
 - Third-party notices in the app: *moved to 0.5.0 (owner, 2026-11-30)*
+
+- [ ] A fuller audit of the third-party notices *(from the reviews of
+      branch `third-party-notices`, 2026-11-30; best effort, low priority,
+      owner)*: the notices carry each shipped package's license and notice
+      files at any depth, plus notices written inside source files that
+      `EMBEDDED_NOTICES` names. A package can still keep a notice in a place the file scan and `EMBEDDED_NOTICES` both miss, such as another C amalgamation or a file with a different name. Ways to look further: a scan of compiled C sources for
+      "Copyright" comments, and verified copyright lines for the packages
+      that ship no license file and name no authors (13 on macOS, 2 on
+      each Windows target today). If a package's author asks, fix that
+      package's notice then.
 
 - [ ] Task-app integrations: "add to Todoist and archive" *(owner idea,
       2026-10-29; wanted soon after the first release, the owner would use

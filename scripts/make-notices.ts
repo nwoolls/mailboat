@@ -14,7 +14,7 @@
 // Run after `bun install --frozen-lockfile` (it reads installed packages'
 // license files) with Rust installed (`cargo tree` and `cargo metadata`).
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import brand from "../brand.json";
@@ -22,8 +22,10 @@ import pkg from "../package.json";
 import { cargoMetadata, cargoTree } from "./cargo";
 import {
   type NoticePackage,
-  isLicensePath,
+  EMBEDDED_NOTICES,
+  embeddedNotice,
   installedCopy,
+  licenseFilesIn,
   NESTED_NOTICES,
   NOTICES_FILE,
   noticesTarget,
@@ -44,14 +46,6 @@ function fail(message: string): never {
 }
 
 /** The license and notice files at the top of a package's folder. */
-function licenseFiles(folder: string): NoticePackage["files"] {
-  if (!existsSync(folder)) return [];
-  return readdirSync(folder, { recursive: true })
-    .map((name) => String(name).replaceAll("\\", "/"))
-    .filter((name) => isLicensePath(name) && statSync(join(folder, name)).isFile())
-    .map((name) => ({ name, text: readFileSync(join(folder, name), "utf8") }));
-}
-
 /** A package.json's repository or author, which may be a string or an object. */
 const text = (v: unknown): string | undefined =>
   typeof v === "string"
@@ -116,7 +110,7 @@ function javascriptPackages(): NoticePackage[] {
         license: license(key),
         repository: text(m.repository),
         authors: [person(m.author)].filter((a): a is string => a !== undefined),
-        files: licenseFiles(installPath(key)),
+        files: licenseFilesIn(installPath(key)),
       },
     ];
   });
@@ -134,11 +128,24 @@ function rustPackages(target: string): NoticePackage[] {
     const p = byKey.get(`${c.name} ${c.version}`);
     if (p === undefined) fail(`${c.name} ${c.version} isn't in cargo metadata for ${target}`);
     const folder = dirname(p.manifest_path);
-    const files = licenseFiles(folder);
+    const files = licenseFilesIn(folder);
     // A license file the manifest names elsewhere in the package.
     if (p.license_file && !files.some((f) => f.name === p.license_file)) {
       const path = join(folder, p.license_file);
       if (existsSync(path)) files.push({ name: p.license_file, text: readFileSync(path, "utf8") });
+    }
+    // Notices written inside a source file (EMBEDDED_NOTICES).
+    for (const e of EMBEDDED_NOTICES.filter((n) => n.crate === c.name)) {
+      const path = join(folder, e.file);
+      const notice = existsSync(path)
+        ? embeddedNotice(readFileSync(path, "utf8"), e.marker)
+        : undefined;
+      if (notice === undefined) {
+        fail(
+          `${c.name} ${c.version}: can't find the notice "${e.marker}" in ${e.file}: find it, then update EMBEDDED_NOTICES in scripts/notices.ts`,
+        );
+      }
+      files.push({ name: `${e.file} (${e.marker})`, text: notice });
     }
     // Notices the scan must have found (code compiled in under its own license).
     for (const nested of NESTED_NOTICES[c.name] ?? []) {
