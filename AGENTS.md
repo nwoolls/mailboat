@@ -101,9 +101,10 @@ How this is enforced:
   website and the policy apply to that pull request, and "in the same
   commit" below means that pull request for an unreleased feature. Two
   exceptions stay with the code, since a check ties them to it: a change to
-  `SCOPES` or to a default the policy states updates the policy in the
-  feature's own pull request, and the version notice and chip change in the
-  release's version pull request (that section says how).
+  `SCOPES`, to a default the policy states or to behavior it states
+  (`BEHAVIORS`) updates the policy in the feature's own pull request, and
+  the version notice and chip change in the release's version pull request
+  (that section says how).
 - `website/`: the public site. Its feature cards and `website/privacy.html`
   must match what the app does, because Google's verification reads the
   policy against the app. A change to what leaves the device, the Google
@@ -111,13 +112,19 @@ How this is enforced:
   in Settings updates the policy in the same commit, and a new or changed
   feature updates its card. Say only what the code does (check it); when the
   app is more private than the policy claims, fix the policy too.
-  `bun run check:website` backs this for two things (`scripts/policy.ts`): it
-  fails when a permission in `SCOPES` has no line in the policy's list (or the
-  list has one `SCOPES` doesn't ask for), and when a default the policy states
+  `bun run check:website` backs this for three things (`scripts/policy.ts`):
+  it fails when a permission in `SCOPES` has no line in the policy's list (or
+  the list has one `SCOPES` doesn't ask for), when a default the policy states
   no longer matches the code (`crates/core/src/settings.rs`, and the update
-  schedule in `src-tauri/src/updates.rs`). A new permission needs a line in
-  `SCOPE_LABELS`; a new stated default needs an entry in `CLAIMS`, which also
-  names the file (`POLICY_SOURCES`).
+  schedule in `src-tauri/src/updates.rs`), and when the code behind a
+  behavior the policy states changes (`BEHAVIORS`: Spam and Trash images,
+  tracking pixels, the keychain, AI apps, removing an account, update checks).
+  A new permission needs a line in `SCOPE_LABELS`; a new stated default needs
+  an entry in `CLAIMS`, and a new stated behavior one in `BEHAVIORS` (the
+  files they name are read through `POLICY_SOURCES`). When a pinned function
+  changes, reread its policy sentence: if it still holds, update its `exact`
+  text; if not, change the policy. The pins are best-effort guardrails
+  (owner, 2026-11-30), not proof.
 - Settings → Privacy (`src/features/settings/model/privacy.ts`, with its
   test): the page in the app that lists everything that leaves the computer
   and the setting behind each part, read from the real settings, and says what

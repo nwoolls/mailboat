@@ -808,11 +808,13 @@ Two changes don't wait for the release docs pull request. A check in CI
 compares them with the code on `main`, so they change in the same pull
 request as that code, and go live on the site when it merges, before the
 release:
-- A change to the Google permissions the app asks for (`SCOPES`) or to a
-  default the policy states (an entry in `CLAIMS`, `scripts/policy.ts`)
-  updates the policy in the feature's pull request: `bun run
-  check:website` compares `website/privacy.html` with the code and fails
-  CI when the two disagree.
+- A change to the Google permissions the app asks for (`SCOPES`), to a
+  default the policy states (an entry in `CLAIMS`, `scripts/policy.ts`) or
+  to behavior it states (an entry in `BEHAVIORS`) updates the policy in the
+  feature's pull request: `bun run check:website` compares
+  `website/privacy.html` with the code and fails CI when the two disagree.
+  `check:website` also fails when a function that `BEHAVIORS` pins changes, even if the policy is still true: reread the sentence and
+  update the pin in the same pull request.
 - The version notice in `README.md` and the version chip on the home page
   change in the release's own version pull request (Releasing → A stable
   release, step 3): `bun run check:readme` and `check:website` compare them

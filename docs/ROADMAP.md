@@ -9213,7 +9213,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       - [ ] A link to the notices in Settings (perhaps "Open-source
         licenses" in Settings → About): mockup first.
 
-- [ ] Pin more of the privacy policy's claims in `check:website`
+- [x] Pin more of the privacy policy's claims in `check:website`
       (`scripts/policy.ts`) *(from the review of the first check,
       2026-11-07)*: it covers the Google permissions and the stated
       defaults, but not the policy's behavior claims: Spam never loads
@@ -9228,6 +9228,27 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       2026-11-07 that this is a follow-up, after the Polish Spike's first
       check lands, and not part of the spike
       *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      *(built 2026-11-30, branch `policy-behavior-claims`)*: a second table,
+      `BEHAVIORS`, pins each behavior sentence of the policy to the
+      functions that do it, by their whole text (comments and layout
+      aside): the image rule for Spam and Trash, the function that tells a
+      tracking pixel, where tokens are kept, the Spam and Trash filter AI
+      apps read through, account removal and the update check. For AI
+      apps, no Rust file under `mcp/` may contain `send_message`,
+      `send_with_files` or `compose::send(`, and a Rust test checks the
+      tools the server offers. The updater's addresses in `tauri.conf.json`
+      may hold no placeholder the updater would fill with the version or
+      the kind of computer. Not covered: what a newer version of the
+      updater plugin sends; whoever upgrades the plugin has to check that.
+      - Reviews (2026-11-30): round 1 found a real bug, recorded under
+        0.5.0 → Bugs: a reply's or forward's quoted email loads its remote
+        images whatever the image rule says, Spam and Trash included, and a
+        reopened draft can show a known tracking pixel. A pin is to be added
+        here once it is fixed. Rounds 1 and 2 kept finding ways around the first
+        design's test pins (attributes, modules, strings, tool parsing).
+        The owner chose a smaller design and called the pins best-effort
+        guardrails (2026-11-30). The test pins and the tool-list parsing
+        went; the function pins stayed.
 
 - [ ] A template without fields, started from ⌘K, leaves the message
       unfocused *(found in the review of branch `fix-template-effect-lint`;
@@ -9270,6 +9291,25 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         removed), a FEATURES.md section with its pictures, and gallery
         screenshots that show the demo's saved searches in the app's
         sidebar.
+
+### Bugs
+
+- [ ] The quote in a reply or forward loads its remote images whatever
+      the image rule says: from Spam, from Trash, from a blocked sender,
+      and with Settings → Viewing set to block them *(found 2026-11-30 in
+      the review of branch `policy-behavior-claims`)*. The quote is shown
+      through `html_preview`, which always lets images load, and a
+      forward opens its quote at once. A saved reply opened again puts
+      its body, quote included, straight into the composer, which loads
+      remote images itself; so does any reopened draft, which can then show
+      a known tracking pixel the reader would remove. Until it is fixed, the privacy policy's
+      "Spam never loads them, and Trash doesn't unless you've allowed the
+      sender" isn't true of quotes. A first attempt is on branch
+      `fix-quote-images`, parked by the owner (2026-11-30) after its
+      reviews kept finding gaps in the same places. The direction to
+      decide: whether the quote in compose loads remote images at all,
+      and filtering a reopened draft's images in the editor (TipTap)
+      rather than in Rust.
 
 ## Later / unscheduled
 
