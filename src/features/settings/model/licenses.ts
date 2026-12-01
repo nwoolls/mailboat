@@ -7,22 +7,13 @@ import type { NoticePackage, Notices, PackageKind } from "../../../platform/taur
  * the other packages under the same text.
  */
 
-/** A sentence as a pattern that allows any line breaks and spacing between its words. */
-const sentence = (words: string) =>
-  new RegExp(
-    words
-      .split(" ")
-      .map((w) => w.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&"))
-      .join("\\s+"),
-    "i",
-  );
-
 /**
  * A license text's name, from how the license itself starts: its title at
  * the very top, or (for the short licenses, which open with a copyright
  * line) its first sentence near the top. Each pattern only looks at the
  * start, so a note that merely mentions a license ("licensed under the
- * Apache License or MIT") isn't named after it.
+ * Apache License or MIT") isn't named after it. Between words, `\s+`
+ * allows any line breaks and spacing.
  */
 const NAMES: { pattern: RegExp; within: number; name: string }[] = [
   { pattern: /^\s*Apache License\s+Version 2\.0/i, within: 200, name: "Apache License 2.0" },
@@ -32,9 +23,8 @@ const NAMES: { pattern: RegExp; within: number; name: string }[] = [
     name: "Mozilla Public License 2.0",
   },
   {
-    pattern: sentence(
-      "This Source Code Form is subject to the terms of the Mozilla Public License",
-    ),
+    pattern:
+      /This\s+Source\s+Code\s+Form\s+is\s+subject\s+to\s+the\s+terms\s+of\s+the\s+Mozilla\s+Public\s+License/i,
     within: 300,
     name: "Mozilla Public License 2.0",
   },
@@ -52,9 +42,8 @@ const NAMES: { pattern: RegExp; within: number; name: string }[] = [
   },
   { pattern: /^\s*(?:The )?MIT License/i, within: 100, name: "MIT License" },
   {
-    pattern: sentence(
-      "Permission is hereby granted, free of charge, to any person obtaining a copy",
-    ),
+    pattern:
+      /Permission\s+is\s+hereby\s+granted,\s+free\s+of\s+charge,\s+to\s+any\s+person\s+obtaining\s+a\s+copy/i,
     within: 1200,
     name: "MIT License",
   },
@@ -69,7 +58,7 @@ const NAMES: { pattern: RegExp; within: number; name: string }[] = [
     name: "ISC License",
   },
   {
-    pattern: sentence("Permission to use, copy, modify, and/or distribute this software"),
+    pattern: /Permission\s+to\s+use,\s+copy,\s+modify,\s+and\/or\s+distribute\s+this\s+software/i,
     within: 1200,
     name: "Zero-Clause BSD License",
   },
@@ -79,7 +68,7 @@ const NAMES: { pattern: RegExp; within: number; name: string }[] = [
     name: "zlib License",
   },
   {
-    pattern: sentence("Redistribution and use in source and binary forms"),
+    pattern: /Redistribution\s+and\s+use\s+in\s+source\s+and\s+binary\s+forms/i,
     within: 1200,
     name: "BSD License",
   },
