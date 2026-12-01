@@ -24,7 +24,10 @@
  *                                 `&link=fail` makes opening a link fail
  *   ?mode=toybox                  Settings → Toybox
  *   ?mode=settings&section=…&width=…  a Settings section in its page, the
- *                                 panel that wide (px)
+ *                                 panel that wide (px); in General,
+ *                                 `&notices=missing|fail` for a build
+ *                                 without the licenses, or one that can't
+ *                                 read them (`notices.ts`)
  *   ?mode=shortcuts               the `?` keyboard shortcuts sheet
  *   ?mode=menu                    a pop-up menu with a very long item
  *   ?mode=inline                  a conversation's inline reply, in a
@@ -119,6 +122,7 @@ import {
 } from "./demoMail";
 import trackers from "./fixtures/trackers.json";
 import imageSizes from "./fixtures/image-sizes.json";
+import { NOTICES } from "./notices";
 
 // Demo mode's made-up mail (`demo/mail.json`): Maya's "Lisbon in May?",
 // five emails, as conversation 7 with emails 10 to 14.
@@ -324,6 +328,13 @@ const answer = (cmd: string, args: unknown): unknown => {
           ? ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6"]
           : [],
       };
+    case "third_party_notices": {
+      // `&notices=missing`: a build without the file; `&notices=fail`: it can't be read.
+      const notices = new URLSearchParams(location.search).get("notices");
+      if (notices === "missing") return null;
+      if (notices === "fail") throw { kind: "other", message: "Permission denied (os error 13)" };
+      return NOTICES;
+    }
     case "update_check": {
       const found = new URLSearchParams(location.search).get("update");
       if (found === "error")

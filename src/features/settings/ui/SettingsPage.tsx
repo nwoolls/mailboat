@@ -59,6 +59,9 @@ export function SettingsPage({
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (e.target instanceof Element && e.target.closest("[role=menu], [role=dialog], dialog"))
         return;
+      // A modal dialog is open (its own Esc closes it), even if focus was
+      // left on the page body, as when a button that had it went away.
+      if (document.querySelector("dialog[open]")) return;
       // A message being written (compose card) minimises itself instead.
       if (e.target instanceof HTMLElement && e.target.isContentEditable) return;
       if (

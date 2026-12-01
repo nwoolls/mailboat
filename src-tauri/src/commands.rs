@@ -1586,6 +1586,25 @@ pub fn app_info() -> AppInfo {
     }
 }
 
+/// The licenses of the open-source packages built into the app, for
+/// Settings → General → About. `None` in a build that doesn't bundle them
+/// (`bun tauri dev`). Read from the app's resources when the sheet opens.
+#[tauri::command]
+#[specta::specta]
+pub async fn third_party_notices(app: AppHandle) -> CmdResult<Option<mail_core::notices::Notices>> {
+    use tauri::Manager;
+    // A folder that can't be found is an error, not a build without the file.
+    let dir = app
+        .path()
+        .resource_dir()
+        .map_err(|e| CoreError::Other(e.to_string()))?;
+    let read = tauri::async_runtime::spawn_blocking(move || mail_core::notices::read(&dir));
+    match read.await {
+        Ok(notices) => Ok(notices?),
+        Err(e) => Err(CoreError::Other(e.to_string()).into()),
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn settings_get(state: State<'_, AppState>) -> CmdResult<AppSettings> {

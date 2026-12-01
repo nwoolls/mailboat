@@ -274,17 +274,25 @@ function clean(text: string): string {
 }
 
 const RULE = "=".repeat(78);
+/** A manifest's field on one line: the file's layout gives each a line of its own. */
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 const THIN = "-".repeat(78);
 
 /** Two copies of a text count as the same when only their spacing differs. */
 const sameKey = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /**
- * The notices file, or the packages it can't cover. Each distinct license
+ * The notices file, or the packages it can't cover (`missing`) or can't
+ * print (`clashes`). Each distinct license
  * text is printed once, under the list of packages that come with it, so the
  * many crates sharing, say, the Apache License's text don't repeat it; a text
  * with its own copyright line stays with its own package. A package with
  * several files (one per license it offers) is listed under each.
+ *
+ * A line of exactly 78 `=` starts a group, and the app reads the file back
+ * by those lines (`mail_core::notices`, Settings → General → Open-source
+ * licenses). A license text holding one would be read as two, so it is
+ * refused (`clashes`) and the build stops, naming the package.
  */
 export function noticesText(o: {
   app: string;
@@ -292,9 +300,10 @@ export function noticesText(o: {
   target: string;
   packages: NoticePackage[];
   standard: Record<string, string>;
-}): { text: string; missing: string[]; unattributed: string[] } {
+}): { text: string; missing: string[]; clashes: string[]; unattributed: string[] } {
   const groups = new Map<string, { text: string; packages: string[] }>();
   const missing: string[] = [];
+  const clashes: string[] = [];
   const unattributed: string[] = [];
   const sorted = o.packages.toSorted(
     (a, b) =>
@@ -316,22 +325,31 @@ export function noticesText(o: {
         missing.push(`${p.kind} ${p.name} ${p.version} (${p.license ?? "no license declared"})`);
         continue;
       }
-      texts = ids.map((id) => clean(o.standard[id]!));
-      let by = `; authors: ${p.authors?.join(", ")}`;
+      texts = ids.map((id) => clean(o.standard[id]!)).filter((t) => t !== "");
+      let by = `; authors: ${p.authors?.map(oneLine).join(", ")}`;
       if (!p.authors?.length) {
         // Nothing in the package says who holds the copyright: say so,
         // and where its source (and so its holders) can be found.
-        by = `; the package names no authors: its copyright holders are those of ${p.repository ?? "its published source"}`;
+        by = `; the package names no authors: its copyright holders are those of ${p.repository ? oneLine(p.repository) : "its published source"}`;
         unattributed.push(`${p.kind} ${p.name} ${p.version}`);
       }
       note = `\n    No license file in the package: the standard text of ${ids.join(" and ")}${by}`;
     }
     if (texts.length === 0) {
-      missing.push(`${p.kind} ${p.name} ${p.version} (its license files are empty)`);
+      const empty =
+        p.files.length > 0 ? "its license files are empty" : "its standard text is empty";
+      missing.push(`${p.kind} ${p.name} ${p.version} (${empty})`);
       continue;
     }
-    const where = p.repository ? `\n    ${p.repository}` : "";
-    const line = `  ${p.name} ${p.version} (${p.kind}), license: ${p.license ?? "see below"}${where}${note}`;
+    if (texts.some((t) => t.split("\n").includes(RULE))) {
+      clashes.push(`${p.kind} ${p.name} ${p.version}`);
+      continue;
+    }
+    const repository = p.repository ? oneLine(p.repository) : "";
+    const where = repository ? `\n    ${repository}` : "";
+    // A blank declared license reads as none (the app's reader needs one).
+    const license = p.license?.trim() ? oneLine(p.license) : "see below";
+    const line = `  ${oneLine(p.name)} ${oneLine(p.version)} (${p.kind}), license: ${license}${where}${note}`;
     for (const text of texts) {
       const key = sameKey(text);
       const group = groups.get(key) ?? { text, packages: [] };
@@ -348,5 +366,5 @@ export function noticesText(o: {
     "licenses, or ships several license files, is listed under each of them.",
   ].join("\n");
   const body = [...groups.values()].map((g) => [RULE, ...g.packages, THIN, g.text].join("\n"));
-  return { text: `${[head, ...body].join("\n\n")}\n`, missing, unattributed };
+  return { text: `${[head, ...body].join("\n\n")}\n`, missing, clashes, unattributed };
 }

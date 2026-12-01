@@ -319,6 +319,21 @@ export const commands = {
 	syncNow: (accountIds: AccountId[] | null) => __TAURI_INVOKE<void>("sync_now", { accountIds }),
 	syncStatusList: () => typedError<AccountSyncState[], AppError>(__TAURI_INVOKE("sync_status_list")),
 	appInfo: () => __TAURI_INVOKE<AppInfo>("app_info"),
+	/**
+	 *  The licenses of the open-source packages built into the app, for
+	 *  Settings → General → About. `None` in a build that doesn't bundle them
+	 *  (`bun tauri dev`). Read from the app's resources when the sheet opens.
+	 */
+	thirdPartyNotices: () => typedError<{
+	/**  The file's first line (`Third-party notices for … (target)`). */
+	title: string,
+	/**  The paragraph under it, about the app's own license and the layout. */
+	intro: string,
+	/**  Every package, once, by name then version. */
+	packages: NoticePackage[],
+	/**  Each distinct license text, once; packages point into this list. */
+	texts: string[],
+} | null, AppError>(__TAURI_INVOKE("third_party_notices")),
 	settingsGet: () => typedError<AppSettings_Serialize, AppError>(__TAURI_INVOKE("settings_get")),
 	settingsSet: (settings: AppSettings_Deserialize) => typedError<null, AppError>(__TAURI_INVOKE("settings_set", { settings })),
 	imageCacheSize: () => typedError<ImageCacheSize, AppError>(__TAURI_INVOKE("image_cache_size")),
@@ -1436,6 +1451,34 @@ export type Moment =
  */
 { kind: "local"; time: string; zone: string | null };
 
+export type NoticePackage = {
+	name: string,
+	version: string,
+	kind: PackageKind,
+	/**  The license its manifest declares, as written (an SPDX expression, as a rule). */
+	license: string,
+	repository: string | null,
+	/**
+	 *  For a package with no license file of its own: whose standard text
+	 *  stands in, and who holds the copyright.
+	 */
+	note: string | null,
+	/**  Its license texts, as indexes into `Notices::texts`, in file order. */
+	texts: number[],
+};
+
+/**  The notices, ready to show. */
+export type Notices = {
+	/**  The file's first line (`Third-party notices for … (target)`). */
+	title: string,
+	/**  The paragraph under it, about the app's own license and the layout. */
+	intro: string,
+	/**  Every package, once, by name then version. */
+	packages: NoticePackage[],
+	/**  Each distinct license text, once; packages point into this list. */
+	texts: string[],
+};
+
 /**
  *  What a new-mail notification shows (DASA 1.10.2: sensitive data on
  *  screen). The default shows everything; the others keep the sender, or
@@ -1599,6 +1642,8 @@ export type OutsideRule = {
 	 */
 	known: string[],
 };
+
+export type PackageKind = "rust" | "javascript";
 
 /**  Optional Google permissions, by the feature that needs them. */
 export type Permission = 

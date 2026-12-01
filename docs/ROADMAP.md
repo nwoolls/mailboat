@@ -5935,6 +5935,25 @@ items it covers without moving them: they stay here with their full text,
 and new bugs still come here. The open bugs left after it moved to "Later /
 unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
 
+- [ ] The segmented controls in Settings don't move with the arrow keys
+      *(found 2026-12-01 in the review of branch `settings-licenses`)*:
+      `Segmented` (`src/features/settings/ui/controls.tsx`) marks its
+      buttons as a radio group, but the arrow keys don't move the choice,
+      and each choice is its own Tab stop. A radio group is expected to be one Tab
+      stop with the arrow keys moving the choice (WAI-ARIA's radio group
+      pattern). It is shared by many Settings rows and the Open-source
+      licenses sheet, so the fix belongs in that one control, with a
+      browser test.
+
+- [ ] Muted text in Settings may be too faint to read easily *(found
+      2026-12-01 in the review of branch `settings-licenses`)*: the
+      descriptions under Settings rows, and the small lines in the
+      Open-source licenses sheet, use the content color at 45% (`/45`).
+      By the theme's values, small text at that strength falls below
+      WCAG's 4.5:1 contrast for normal text, in the light and dark themes.
+      Changing it changes the look of every Settings page, so the owner
+      decides the new strength after seeing a mockup.
+
 - [x] Stray characters in emails that declare an older character set
       *(found 2026-11-29 by the owner, in order and shipping emails from
       online shops; fixed the same day on branch `latin1-utf8-bodies`)*.
@@ -9210,21 +9229,74 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
           The owner called this best effort (2026-11-30): no more
           review rounds, and a fuller audit waits in "Later /
           unscheduled".
-      - [ ] A link to the notices in Settings (perhaps "Open-source
-        licenses" in Settings → About): mockup first. Proposed
-        (2026-11-30, not yet chosen): a row at the end of Settings →
-        General → About, "Open-source licenses", with a short line saying
-        the app is built with open-source packages whose notices come with
-        it in THIRD-PARTY-NOTICES.txt, and a "Show licenses" button. The owner chooses what
-        the button does. Option (a), recommended: open the bundled file in
-        the default text app. This takes a small Rust command and the
-        `open` crate the app already uses, and needs no new permission for
-        the web side. Option (b): show the text inside the app, in a sheet
-        that scrolls, a new view for about 720 KB of text. The file is in
-        the app's Resources on the Mac and beside the program on Windows.
-        It is missing in `bun tauri dev` and in a build without
-        `src-tauri/tauri.notices.conf.json`, so the button needs a case for
-        a missing file.
+      - [x] A link to the notices in Settings *(built 2026-12-01, branch
+        `settings-licenses`)*: a row at the end of Settings → General →
+        About, "Open-source licenses", whose "Show licenses" button opens
+        a sheet in the app (option (b), owner's choice from a mockup,
+        2026-12-01). `mail_core::notices` finds the file in the app's
+        resource folder and reads it back into packages and their license
+        texts; the sheet lists the packages to search, shows each one's
+        license (a tab per text when it has several) and the other packages
+        that share its text. Each text is named by how it starts ("MIT
+        License", "Apache License 2.0"), or "Notice" for a summary or
+        copyright note; two texts of one package with the same name are
+        numbered. The mockup's second view, a list of the license texts,
+        was dropped (owner's choice, 2026-12-01): many of its entries had
+        the same name, since each copyright holder's copy of a license is
+        its own text. A build without the file
+        says the list isn't in this build. `scripts/notices.test.ts` keeps
+        the Rust tests' fixture equal to what `noticesText` writes, so a
+        change to the file's layout fails that test until the fixture is
+        remade, and the Rust tests then show whether the reader still
+        copes.
+        - Review, round 1 (2026-12-01, two reviewers), fixed:
+          - Opening a package from a license text, or from "Same text",
+            shows that text, not the package's first.
+          - A license text that holds a blank line and a line of 78 `=`
+            could split its group (replaced in round 2, below). A blank
+            declared license is written as "see below", which
+            `mail_core::notices` accepts.
+          - The Zero-Clause BSD License is no longer named ISC (they open
+            with the same grant), and an ISC text copied from source with
+            `//` before each line is named ISC.
+          - The search box has focus each time the sheet opens. Jumping
+            to a package puts focus on it in the list, and Esc closes only
+            the sheet even when focus was left on the page. The list is
+            one Tab stop that the arrow keys move through.
+          - Switching tabs opens the new tab scrolled to the top; the
+            intro says what to choose in each view; a resource folder that
+            can't be found is an error, not "not in this build".
+
+          Left for the Bug backlog: the arrow keys in Settings' segmented
+          controls, and the contrast of muted text in Settings.
+        - Review, round 2 (2026-12-01, one reviewer), fixed:
+          - A license text could still pass for the start of a group.
+            `noticesText` now lists any package whose license text holds
+            a line of exactly 78 `=` (in `clashes`), and `make-notices`
+            stops the build and CI's `--check`, naming the package
+            (owner's choice, 2026-12-01). The reader splits on that line
+            alone. The license texts in every download as of today pass
+            this check.
+          - Repeated tab names within one package are numbered; an arrow
+            key on the row already chosen only moves focus, instead of
+            choosing it again and resetting its tab; a file cut off right
+            after the line under a group's packages is reported as an
+            error instead of being read as an empty text.
+          - Tests for Esc with focus left on the page, a switched tab
+            starting at the top, and the Close button under the
+            missing-file message.
+          - `bun tauri dev` and `bun run demo` on a Mac show the list once
+            the notices are made (`scripts/dev-run.sh` copies them into
+            the dev app), for screenshots.
+        - Review, round 3 (2026-12-01, one reviewer), fixed: the
+          generator writes each package field on one line and treats an
+          empty standard text like an empty license file, so a file the
+          app would reject now stops the build; the dev runner copies only
+          notices made for that Mac; "Same text" shows the version when two
+          versions of one package share a text; the missing-file message
+          now says the list isn't in this build, instead of saying a dev
+          build leaves it out, since a dev build can now include it. The License texts view was
+          dropped and tabs kept (owner, 2026-12-01).
 
 - [x] Pin more of the privacy policy's claims in `check:website`
       (`scripts/policy.ts`) *(from the review of the first check,
@@ -9304,6 +9376,14 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         removed), a FEATURES.md section with its pictures, and gallery
         screenshots that show the demo's saved searches in the app's
         sidebar.
+      - [ ] Open-source licenses: a FEATURES.md line for the
+        "Open-source licenses" row in Settings → General → About and its
+        sheet. A picture of the sheet comes from demo mode after
+        `bun scripts/make-notices.ts --target aarch64-apple-darwin`
+        (`scripts/dev-run.sh` copies the file into the dev app).
+        The website's cards and the privacy policy need no change: the
+        sheet reads a file bundled with the app and makes no network
+        request.
 
 ### Bugs
 

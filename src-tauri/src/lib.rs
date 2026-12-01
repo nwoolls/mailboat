@@ -131,6 +131,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::sync_now,
             commands::sync_status_list,
             commands::app_info,
+            commands::third_party_notices,
             commands::settings_get,
             commands::settings_set,
             commands::image_cache_size,

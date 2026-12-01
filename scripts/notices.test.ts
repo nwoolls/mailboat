@@ -403,3 +403,168 @@ describe.skipIf(process.env.CI === "true" || process.platform !== "darwin")("mak
     },
   );
 });
+
+// The app reads the notices back (`crates/core/src/notices.rs`, for Settings
+// → General → Open-source licenses), from the layout `noticesText` writes.
+// Its tests read this fixture; this test keeps the fixture equal to what
+// `noticesText` writes today, so a change to the layout fails here until
+// the fixture is made again (`UPDATE_NOTICES_FIXTURE=1 bunx vitest run
+// scripts/notices.test.ts`) and the Rust tests show whether the reader still
+// copes.
+describe("the notices fixture the app's reader is tested on", () => {
+  const fixture = resolve(
+    import.meta.dirname,
+    "../crates/core/tests/fixtures/notices/THIRD-PARTY-NOTICES.txt",
+  );
+  const mit = (holder: string) =>
+    `MIT License\n\nCopyright (c) 2026 ${holder}\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this made-up software.\n`;
+  const packages: NoticePackage[] = [
+    {
+      kind: "Rust crate",
+      name: "alpha-crate",
+      version: "0.4.1",
+      license: "MIT OR Apache-2.0",
+      repository: "https://example.com/alpha",
+      files: [
+        {
+          name: "LICENSE-APACHE",
+          text: "                              Apache License\n                        Version 2.0, January 2004\n\nA made-up stand-in for the Apache License's text.\n",
+        },
+        { name: "LICENSE-MIT", text: mit("Example Authors") },
+      ],
+    },
+    {
+      kind: "Rust crate",
+      name: "beta-crate",
+      version: "2.0.0",
+      license: "MIT",
+      repository: "https://example.com/beta",
+      // A text with a line like the one under each list of packages.
+      files: [
+        { name: "LICENSE", text: `${mit("Beta Authors")}\n${"-".repeat(78)}\n\nA second part.\n` },
+      ],
+    },
+    {
+      kind: "JavaScript package",
+      name: "@example/icons",
+      version: "1.0.0",
+      license: "MIT",
+      repository: "https://example.com/icons",
+      files: [{ name: "LICENSE", text: mit("Example Authors") }],
+    },
+    {
+      kind: "Rust crate",
+      name: "gamma-crate",
+      version: "0.1.0",
+      // Declared blank; and a text holding a shorter line of `=`, which
+      // doesn't start a group.
+      license: " ",
+      repository: "https://example.com/gamma",
+      files: [
+        {
+          name: "LICENSE",
+          text: `${mit("Gamma Authors")}\n${"=".repeat(40)}\nThe rest of the text.\n`,
+        },
+      ],
+    },
+    {
+      kind: "JavaScript package",
+      name: "zeta-js",
+      version: "3.1.0",
+      license: "ISC",
+      authors: ["Jordan Park"],
+      files: [],
+    },
+  ];
+  const made = noticesText({
+    app: "App",
+    version: "1.2.3",
+    target: "aarch64-apple-darwin",
+    packages,
+    standard: STANDARD,
+  });
+
+  it("is what noticesText writes", () => {
+    expect(made.missing).toEqual([]);
+    expect(made.clashes).toEqual([]);
+    if (process.env.UPDATE_NOTICES_FIXTURE) {
+      mkdirSync(resolve(fixture, ".."), { recursive: true });
+      writeFileSync(fixture, made.text);
+    }
+    expect(readFileSync(fixture, "utf8")).toBe(made.text);
+  });
+});
+
+describe("a license text holding the line that starts a group", () => {
+  it("is refused, naming the package, since the app would read it as two", () => {
+    const made = noticesText({
+      app: "App",
+      version: "0.1.0",
+      target: "x-test",
+      standard: STANDARD,
+      packages: [
+        {
+          kind: "Rust crate",
+          name: "clash-crate",
+          version: "1.0.0",
+          license: "MIT",
+          files: [{ name: "LICENSE", text: `Some text.\n\n${"=".repeat(78)}\nMore text.\n` }],
+        },
+        {
+          kind: "Rust crate",
+          name: "fine-crate",
+          version: "1.0.0",
+          license: "MIT",
+          files: [{ name: "LICENSE", text: `Some text.\n${"=".repeat(79)}\n${"=".repeat(77)}\n` }],
+        },
+      ],
+    });
+    expect(made.clashes).toEqual(["Rust crate clash-crate 1.0.0"]);
+    expect(made.text).not.toContain("clash-crate");
+    expect(made.text).toContain("fine-crate");
+  });
+});
+
+describe("fields the file's layout gives a line of their own", () => {
+  it("are written on one line, so the app can read them back", () => {
+    const made = noticesText({
+      app: "App",
+      version: "0.1.0",
+      target: "x-test",
+      standard: STANDARD,
+      packages: [
+        {
+          kind: "Rust crate",
+          name: "multi-line",
+          version: "1.0.0",
+          license: "MIT\nOR Apache-2.0",
+          repository: "https://example.com/a\nb",
+          files: [{ name: "LICENSE", text: "Some text." }],
+        },
+        {
+          kind: "Rust crate",
+          name: "no-file",
+          version: "1.0.0",
+          license: "MIT",
+          authors: ["Maya\nChen"],
+          files: [],
+        },
+      ],
+    });
+    expect(made.text).toContain(
+      "  multi-line 1.0.0 (Rust crate), license: MIT OR Apache-2.0\n    https://example.com/a b\n",
+    );
+    expect(made.text).toContain("authors: Maya Chen\n");
+  });
+
+  it("an empty standard text stops the build like an empty license file", () => {
+    const made = noticesText({
+      app: "App",
+      version: "0.1.0",
+      target: "x-test",
+      standard: { ...STANDARD, MIT: "  \n " },
+      packages: [{ kind: "Rust crate", name: "bare", version: "1.0.0", license: "MIT", files: [] }],
+    });
+    expect(made.missing).toEqual(["Rust crate bare 1.0.0 (its standard text is empty)"]);
+  });
+});
