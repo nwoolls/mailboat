@@ -262,6 +262,43 @@ test("Esc in a reply's text outlines the reply; ↑ / ↓ move from it and Enter
 });
 
 /**
+ * Enter on the outlined reply goes into its text even when ↓'s scroll down
+ * to it hasn't arrived: in CI (#304) ↓ came while ↑'s smooth scroll up was
+ * still moving the reader, the reader moved away from ↓'s aim, the aim was
+ * dropped, and Enter took the reply, still below the view, for scrolled
+ * away and went to the email showing instead. Here the reader is put back
+ * up by hand just after ↓, as that last frame of ↑'s scroll did.
+ */
+test("Enter on the outlined reply goes into its text before the scroll to it arrives", async ({
+  page,
+}) => {
+  await preview(page);
+  await page.getByRole("button", { name: "Reply", exact: true }).click();
+  const reply = page.getByRole("region", { name: "Reply" });
+  const text = reply.getByRole("textbox", { name: "Message" });
+  const replyOutlined = page.locator(".reader-scroll[data-outline-reply]");
+  await expect(text).toBeFocused();
+  await page.keyboard.type("Sounds good");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ArrowUp");
+  await expect(outlined(page)).toHaveCount(1);
+  // The reader stands where ↑ left it: the reply is below the view.
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  await page.keyboard.press("ArrowDown");
+  await expect(replyOutlined).toHaveCount(1);
+  // Moved away from ↓'s aim before it gets there, as the tail of ↑'s scroll did.
+  await page.evaluate(() => {
+    const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
+    reader.scrollTo({ top: Math.max(0, reader.scrollTop - 400), behavior: "instant" });
+  });
+  await page.keyboard.press("Enter");
+  await expect(text).toBeFocused();
+  await expect(replyOutlined).toHaveCount(0);
+});
+
+/**
  * Esc from the conversation goes through the app's Esc rules: picked
  * conversations are dropped first, then back to the list, which takes
  * the keyboard (found in review: the conversation swallowed Esc).

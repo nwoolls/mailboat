@@ -305,6 +305,23 @@ export function useReaderKeyboard({
       e.target.closest("button, a")
     )
       return;
+    // → / Enter on the outlined reply go into its text even before the
+    // arrow's scroll down to it arrives: the outline shows it as the stop.
+    // Measured where the reader stands, it could look scrolled away and the
+    // key went to the email showing instead (found in CI: ↓ came while ↑'s
+    // scroll was still moving the reader away, and its aim was dropped).
+    const replyText =
+      key === "open" && outlined === REPLY_STOP
+        ? reader.querySelector<HTMLElement>(
+            '[data-inline-reply] [role="textbox"][aria-label="Message"]',
+          )
+        : null;
+    if (replyText) {
+      e.preventDefault();
+      e.stopPropagation();
+      replyText.focus();
+      return;
+    }
     const { ids, boxes, at, view, from, picked } = current(reader);
     e.preventDefault();
     e.stopPropagation();
