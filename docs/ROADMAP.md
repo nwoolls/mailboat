@@ -5855,6 +5855,50 @@ the way, and one bug in the app caused flaky failures; all three are in
         the test pages with the GPU. The test waits for no timer before
         the step that failed, so there was nothing in it to fix: left
         open, to fix if it fails again with the machine at rest.
+- [x] `crates/core/tests/demo.rs`: `sending_lands_in_sent_and_the_other_person_answers`.
+      - 2026-11-30, local `bun run check` on branch `third-party-notices`
+        (which changes no Rust): `assertion left == right failed: the sent
+        reply joins the conversation`, left 7, right 6. Run again alone it
+        failed 1 time in 8; the next full check passed it. The made-up
+        Google answers a sent message 50 ms after it arrives
+        (`Timing::reply_after` in the test), and the test expected the
+        sync right after sending to see the sent reply but not yet the
+        answer. When that sync took longer than 50 ms, the answer was
+        already there.
+      - Fixed 2026-11-30 (branch `fix-demo-reply-timing`), in the test: it
+        syncs until the answer is in, then checks that exactly one new
+        email arrived over those syncs, that the conversation has 7, and
+        that the sent reply is one of them, whichever sync found it. With
+        the answer sent at once (`reply_after` of zero), the old test
+        failed 4 runs of 5 and the new one passed 30 of 30; with the usual
+        50 ms, the new one passed 50 of 50.
+- [x] `src/features/screensaver/model/koi.test.ts`: "sends one koi at a
+      time to nibble the letters".
+      - 2026-11-30, local `bun run check` on branch
+        `fix-demo-reply-timing` (which changes only a Rust test and this
+        file), while other sessions ran browser tests on the same Mac:
+        `Test timed out in 5000ms` (it took 6.6 s); the other 1231 Vitest
+        tests passed. Alone it takes about 0.5 to 1 s: it plays ten
+        minutes of the pond frame by frame and waits on no clock, so only
+        Vitest's time limit failed.
+      - Fixed 2026-11-30 (same branch), in the test: a 30 s limit, as
+        `catalog.test.ts` gives its scenes.
+- [ ] Vitest's CPU-heavy tests time out on a loaded Mac.
+      - 2026-11-30, local `bun run check` on branch
+        `fix-demo-reply-timing` (a Rust test, `koi.test.ts`'s limit and
+        this file only), while other sessions built and ran browser tests
+        on the same Mac and Vitals showed it busy for the whole hour: six
+        tests ran past their limits, `Test timed out` in each, all of them
+        simulations or whole-repository scans that wait on no clock:
+        `security.test.ts` ("finds nothing in the repository as it is",
+        5 s), `catalog.test.ts` ("envelopes runs a minute…", 30 s),
+        `deepJellies.test.ts` ("never spin…"), `jellyfish.test.ts` ("swims
+        up, and comes back in from below"), `koi.test.ts` ("swims all over
+        the pond…") and `murmuration.test.ts` ("keeps within the area…"),
+        5 s each. The other 1226 passed. Run again later the same day,
+        with the Mac less busy: the full check passed, all six included.
+        Left open for the owner to decide between raising these limits and
+        running the checks when the Mac is less busy.
 
 ## Bug backlog
 
