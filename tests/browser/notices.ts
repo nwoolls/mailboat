@@ -8,10 +8,11 @@ import type { NoticePackage, Notices } from "../../src/platform/tauri/bindings";
  * and one with alpha-crate's two texts.
  * The license openings are the licenses' own public wording.
  */
+/** Made-up lines that make a text long enough to scroll, as real ones are. */
+const LONG = Array.from({ length: 120 }, (_, i) => `\nMade-up section ${i + 1}.`).join("");
 const MIT = (holder: string) =>
-  `MIT License\n\nCopyright (c) 2026 ${holder}\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this made-up software.`;
-const APACHE =
-  "                              Apache License\n                        Version 2.0, January 2004\n\nA made-up stand-in for the Apache License's text.";
+  `MIT License\n\nCopyright (c) 2026 ${holder}\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this made-up software.\n${LONG}`;
+const APACHE = `                              Apache License\n                        Version 2.0, January 2004\n\nA made-up stand-in for the Apache License's text.\n${LONG}`;
 
 const pkg = (name: string, texts: number[], extra: Partial<NoticePackage> = {}): NoticePackage => ({
   name,

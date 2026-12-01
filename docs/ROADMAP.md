@@ -9249,9 +9249,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
           - Opening a package from a license text, or from "Same text",
             shows that text, not the package's first.
           - A license text that holds a blank line and a line of 78 `=`
-            no longer splits its group: a group starts only where a
-            package line follows the line of `=`. A blank declared license
-            is written as "see below", which `mail_core::notices` accepts.
+            could split its group (replaced in round 2, below). A blank
+            declared license is written as "see below", which
+            `mail_core::notices` accepts.
           - The Zero-Clause BSD License is no longer named ISC (they open
             with the same grant), and an ISC text copied from source with
             `//` before each line is named ISC.
@@ -9265,6 +9265,25 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
 
           Left for the Bug backlog: the arrow keys in Settings' segmented
           controls, and the contrast of muted text in Settings.
+        - Review, round 2 (2026-12-01, one reviewer), fixed:
+          - A license text could still pass for the start of a group.
+            `noticesText` now lists any package whose license text holds
+            a line of exactly 78 `=` (in `clashes`), and `make-notices`
+            stops the build and CI's `--check`, naming the package
+            (owner's choice, 2026-12-01). The reader splits on that line
+            alone. The license texts in every download as of today pass
+            this check.
+          - Repeated tab names within one package are numbered; an arrow
+            key on the row already chosen only moves focus, instead of
+            choosing it again and resetting its tab; a file cut off right
+            after the line under a group's packages is reported as an
+            error instead of being read as an empty text.
+          - Tests for Esc with focus left on the page, a switched tab
+            starting at the top, and the Close button under the
+            missing-file message.
+          - `bun tauri dev` and `bun run demo` on a Mac show the list once
+            the notices are made (`scripts/dev-run.sh` copies them into
+            the dev app), for screenshots.
 
 - [x] Pin more of the privacy policy's claims in `check:website`
       (`scripts/policy.ts`) *(from the review of the first check,
@@ -9346,7 +9365,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         sidebar.
       - [ ] Open-source licenses: a FEATURES.md line for the
         "Open-source licenses" row in Settings → General → About and its
-        sheet.
+        sheet. A picture of the sheet comes from demo mode after
+        `bun scripts/make-notices.ts --target aarch64-apple-darwin`
+        (`scripts/dev-run.sh` copies the file into the dev app).
         The website's cards and the privacy policy need no change: the
         sheet reads a file bundled with the app and makes no network
         request.

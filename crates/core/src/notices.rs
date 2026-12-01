@@ -85,22 +85,10 @@ fn invalid(what: &str) -> CoreError {
 pub fn parse(file: &str) -> Result<Notices> {
     let file = file.replace("\r\n", "\n");
     let separator = format!("\n\n{RULE}\n");
-    let mut parts = file.split(separator.as_str());
-    let head = parts.next().unwrap_or_default();
-    // A license text may hold the same blank line and rule. A group starts
-    // only where a package line follows the rule; otherwise the rule is part
-    // of the text before it.
-    let mut sections: Vec<String> = Vec::new();
-    for part in parts {
-        let first = part.lines().next().unwrap_or_default();
-        match sections.last_mut() {
-            Some(last) if !starts_group(first) => {
-                last.push_str(&separator);
-                last.push_str(part);
-            }
-            _ => sections.push(part.to_string()),
-        }
-    }
+    // `noticesText` refuses a license text holding this line, so each one
+    // starts a group.
+    let mut sections = file.split(separator.as_str());
+    let head = sections.next().unwrap_or_default();
     let (title, intro) = head.split_once("\n\n").unwrap_or((head, ""));
     if !title.starts_with("Third-party notices for ") {
         return Err(invalid("no title line"));
@@ -108,12 +96,16 @@ pub fn parse(file: &str) -> Result<Notices> {
 
     let mut packages: Vec<NoticePackage> = Vec::new();
     let mut texts = Vec::new();
-    for section in &sections {
+    for section in sections {
         let (list, text) = section
             .split_once(&format!("\n{THIN}\n"))
             .ok_or_else(|| invalid("a group has no license text"))?;
         let index = u32::try_from(texts.len()).map_err(|_| invalid("too many texts"))?;
-        texts.push(text.trim_end().to_string());
+        let text = text.trim_end();
+        if text.trim().is_empty() {
+            return Err(invalid("a group's license text is empty"));
+        }
+        texts.push(text.to_string());
 
         let mut current: Option<usize> = None;
         for line in list.lines() {
@@ -164,12 +156,6 @@ pub fn parse(file: &str) -> Result<Notices> {
         packages,
         texts,
     })
-}
-
-/// Whether a line after a rule is a package line, which starts a group.
-fn starts_group(line: &str) -> bool {
-    line.strip_prefix("  ")
-        .is_some_and(|entry| !entry.starts_with(' ') && package_line(entry).is_some())
 }
 
 /// `name version (kind), license: expression`, as `noticesText` writes it.
@@ -265,12 +251,15 @@ mod tests {
     }
 
     #[test]
-    fn a_text_may_hold_a_blank_line_and_a_rule() {
+    fn a_text_may_hold_a_shorter_line_of_equals() {
         let n = parse(FIXTURE).unwrap();
         let gamma = n.packages.iter().find(|p| p.name == "gamma-crate").unwrap();
         assert_eq!(gamma.texts.len(), 1);
         let text = &n.texts[gamma.texts[0] as usize];
-        assert!(text.contains(&format!("\n\n{RULE}\n")), "{text}");
+        assert!(
+            text.contains(&format!("\n\n{}\n", "=".repeat(40))),
+            "{text}"
+        );
         assert!(text.ends_with("The rest of the text."), "{text}");
     }
 
@@ -300,6 +289,11 @@ mod tests {
         let no_packages =
             format!("Third-party notices for X 1 (t)\n\nIntro\n\n{RULE}\n{THIN}\nText\n");
         assert!(parse(&no_packages).is_err());
+        // Cut off right after the line under the packages.
+        let cut = format!(
+            "Third-party notices for X 1 (t)\n\nIntro\n\n{RULE}\n  a 1 (Rust crate), license: MIT\n{THIN}\n"
+        );
+        assert!(parse(&cut).is_err());
     }
 
     /// A real build's file: `NOTICES=<path> cargo test -p mail-core --lib

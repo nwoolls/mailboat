@@ -9,6 +9,7 @@ import {
   searchPackages,
   searchTexts,
   sharing,
+  tabLabels,
 } from "./licenses";
 
 // Made-up packages; the license openings are the licenses' own public wording.
@@ -143,6 +144,21 @@ describe("licenseTexts and searchTexts", () => {
   it("lists the other packages under the same text", () => {
     expect(sharing(texts, 0, 1)).toEqual([0]);
     expect(sharing(texts, 1, 1)).toEqual([]);
+  });
+});
+
+describe("tabLabels", () => {
+  it("numbers the names a package's texts share, and leaves the others", () => {
+    expect(tabLabels(["MIT License", "Apache License 2.0"])).toEqual([
+      "MIT License",
+      "Apache License 2.0",
+    ]);
+    expect(tabLabels(["MIT License", "Apache License 2.0", "MIT License"])).toEqual([
+      "MIT License 1",
+      "Apache License 2.0",
+      "MIT License 2",
+    ]);
+    expect(tabLabels(["Notice", "Notice", "Notice"])).toEqual(["Notice 1", "Notice 2", "Notice 3"]);
   });
 });
 

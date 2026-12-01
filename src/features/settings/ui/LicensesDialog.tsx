@@ -12,6 +12,7 @@ import {
   searchPackages,
   searchTexts,
   sharing,
+  tabLabels,
 } from "../model/licenses";
 import { Segmented } from "./controls";
 
@@ -150,7 +151,8 @@ function LicensesBrowser({ notices }: { notices: Notices }) {
     e.preventDefault();
     const row = rows[Math.max(0, Math.min(rows.length - 1, next))];
     row?.focus();
-    row?.click();
+    // Choosing the row that is already chosen would put it back on its first text.
+    if (row?.getAttribute("aria-pressed") !== "true") row?.click();
   };
   // The row that takes Tab: the chosen one when it is listed, else the first.
   const pressedShown =
@@ -429,7 +431,10 @@ function PackageDetail({
           <Segmented
             label="License text"
             value={String(current)}
-            options={p.texts.map((t) => ({ value: String(t), label: texts[t]!.name }))}
+            options={tabLabels(p.texts.map((t) => texts[t]!.name)).map((label, i) => ({
+              value: String(p.texts[i]),
+              label,
+            }))}
             onChange={(next) => onText(Number(next))}
           />
         </div>

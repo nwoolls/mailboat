@@ -731,14 +731,22 @@ notes for people:
    and adds it to the bundle; the release, the test builds and
    `scripts/windows.sh build` all pass it. A package with no license file
    gets its license's standard text from `scripts/licenses/`; one whose
-   license has none there stops the build. Just before bundling, `--verify`
+   license has none there stops the build. So does a license text holding
+   a line of exactly 78 `=`, the line that starts each group in the file,
+   since the app splits the file into groups at those lines. Just before bundling, `--verify`
    checks that the file was made for the target being built, and the
    release and test-build workflows check it again afterwards: in the
    finished app on the Mac, and on Windows in the copy beside the program
    (the installer reads the source file the first check covered). CI
    checks every download's notices on each pull request that changes the
    app (`bun scripts/make-notices.ts --check`). A local `bun tauri build`
-   without that config makes an app without the notices. Build one target
+   without that config makes an app without the notices. `bun tauri dev`
+   and `bun run demo` on a Mac show them in Settings → General →
+   Open-source licenses once the file has been made with
+   `bun scripts/make-notices.ts --target aarch64-apple-darwin`:
+   `scripts/dev-run.sh` copies it into the dev app (screenshots of the
+   sheet need this). Without it, the sheet says the list isn't in this
+   build. Build one target
    at a time from a checkout: every target writes the same notices file,
    and two builds at once can bundle each other's.
 4. Read the draft on GitHub (files, notes), then **Publish release**. Only a

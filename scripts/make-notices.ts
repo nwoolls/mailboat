@@ -177,6 +177,7 @@ function make(target: string): string {
   const {
     text: notices,
     missing,
+    clashes,
     unattributed,
   } = noticesText({
     app: brand.name,
@@ -188,6 +189,11 @@ function make(target: string): string {
   if (missing.length > 0) {
     fail(
       `no license text for ${target}:\n  ${missing.join("\n  ")}\nAdd the license's standard text to scripts/licenses/ (and STANDARD_TEXTS), or find the package's own.`,
+    );
+  }
+  if (clashes.length > 0) {
+    fail(
+      `a license text for ${target} holds a line of 78 "=", which starts a group in the notices file, so the app would misread it:\n  ${clashes.join("\n  ")}\nChange the group line in scripts/notices.ts (RULE) and the app's reader (crates/core/src/notices.rs) together.`,
     );
   }
   if (unattributed.length > 0) {

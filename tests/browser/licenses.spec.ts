@@ -165,8 +165,53 @@ test("a build without the file says so, and Close closes", async ({ page }) => {
   const sheet = await open(page, "&notices=missing");
   await expect(sheet).toContainText("The license list isn’t in this build");
   await expect(sheet.getByRole("searchbox")).toHaveCount(0);
-  await sheet.getByRole("button", { name: "Close", exact: true }).first().click();
+  // The button under the message, not the one in the header.
+  await sheet.getByText("Close", { exact: true }).click();
   await expect(sheet).toBeHidden();
+});
+
+test("Esc with focus left on the page closes only the sheet", async ({ page }) => {
+  const sheet = await open(page);
+  await expect(sheet.getByRole("searchbox")).toBeFocused();
+  // As when a focused button goes away: nothing in the sheet has focus.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  expect(await closes(page)).toEqual([]);
+});
+
+test("a switched tab starts at the top of its text", async ({ page }) => {
+  const sheet = await open(page);
+  await sheet.getByRole("searchbox").fill("alpha");
+  await sheet.getByRole("button", { name: /alpha-crate/ }).click();
+  const tabs = sheet.getByRole("radiogroup", { name: "License text" });
+  await tabs.getByRole("radio", { name: "Apache License 2.0" }).click();
+  const pane = sheet
+    .locator("pre")
+    .locator("xpath=ancestor::div[contains(@class,'overflow-y-auto')][1]");
+  await pane.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect.poll(() => pane.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  // A click without scrolling first, as a person's would be (the tabs are
+  // at the top: Playwright's click would scroll the pane up itself).
+  await tabs.getByRole("radio", { name: "MIT License" }).dispatchEvent("click");
+  await expect(tabs.getByRole("radio", { name: "MIT License" })).toBeChecked();
+  await expect.poll(() => pane.evaluate((el) => el.scrollTop)).toBe(0);
+});
+
+test("an arrow key on the only row keeps its text", async ({ page }) => {
+  const sheet = await open(page);
+  await sheet.getByRole("searchbox").fill("alpha");
+  const row = sheet
+    .getByRole("list", { name: "Packages" })
+    .getByRole("button", { name: /alpha-crate/ });
+  await row.click();
+  const tabs = sheet.getByRole("radiogroup", { name: "License text" });
+  await tabs.getByRole("radio", { name: "Apache License 2.0" }).click();
+  await row.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(row).toBeFocused();
+  await expect(tabs.getByRole("radio", { name: "Apache License 2.0" })).toBeChecked();
 });
 
 test("a file that can't be read says why", async ({ page }) => {

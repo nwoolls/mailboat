@@ -456,13 +456,14 @@ describe("the notices fixture the app's reader is tested on", () => {
       kind: "Rust crate",
       name: "gamma-crate",
       version: "0.1.0",
-      // Declared blank; and a text holding the line that starts a group.
+      // Declared blank; and a text holding a shorter line of `=`, which
+      // doesn't start a group.
       license: " ",
       repository: "https://example.com/gamma",
       files: [
         {
           name: "LICENSE",
-          text: `${mit("Gamma Authors")}\n${"=".repeat(78)}\nThe rest of the text.\n`,
+          text: `${mit("Gamma Authors")}\n${"=".repeat(40)}\nThe rest of the text.\n`,
         },
       ],
     },
@@ -485,10 +486,41 @@ describe("the notices fixture the app's reader is tested on", () => {
 
   it("is what noticesText writes", () => {
     expect(made.missing).toEqual([]);
+    expect(made.clashes).toEqual([]);
     if (process.env.UPDATE_NOTICES_FIXTURE) {
       mkdirSync(resolve(fixture, ".."), { recursive: true });
       writeFileSync(fixture, made.text);
     }
     expect(readFileSync(fixture, "utf8")).toBe(made.text);
+  });
+});
+
+describe("a license text holding the line that starts a group", () => {
+  it("is refused, naming the package, since the app would read it as two", () => {
+    const made = noticesText({
+      app: "App",
+      version: "0.1.0",
+      target: "x-test",
+      standard: STANDARD,
+      packages: [
+        {
+          kind: "Rust crate",
+          name: "clash-crate",
+          version: "1.0.0",
+          license: "MIT",
+          files: [{ name: "LICENSE", text: `Some text.\n\n${"=".repeat(78)}\nMore text.\n` }],
+        },
+        {
+          kind: "Rust crate",
+          name: "fine-crate",
+          version: "1.0.0",
+          license: "MIT",
+          files: [{ name: "LICENSE", text: `Some text.\n${"=".repeat(79)}\n${"=".repeat(77)}\n` }],
+        },
+      ],
+    });
+    expect(made.clashes).toEqual(["Rust crate clash-crate 1.0.0"]);
+    expect(made.text).not.toContain("clash-crate");
+    expect(made.text).toContain("fine-crate");
   });
 });

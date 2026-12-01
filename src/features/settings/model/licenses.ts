@@ -155,5 +155,20 @@ export function counts(notices: Notices): { rust: number; javascript: number; te
   return { rust, javascript: notices.packages.length - rust, texts: notices.texts.length };
 }
 
+/**
+ * The tab names for one package's texts: each text's name, numbered where
+ * two of its texts share one ("MIT License 1", "MIT License 2"), so the
+ * tabs can be told apart.
+ */
+export function tabLabels(names: string[]): string[] {
+  const seen = new Map<string, number>();
+  return names.map((name) => {
+    if (names.filter((n) => n === name).length === 1) return name;
+    const n = (seen.get(name) ?? 0) + 1;
+    seen.set(name, n);
+    return `${name} ${n}`;
+  });
+}
+
 /** "1 package", "12 packages". */
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
