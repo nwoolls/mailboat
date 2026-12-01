@@ -10,7 +10,6 @@ import {
   licenseTexts,
   plural,
   searchPackages,
-  searchTexts,
   sharing,
   tabLabels,
 } from "../model/licenses";
@@ -18,12 +17,6 @@ import { Segmented } from "./controls";
 
 const BUTTON =
   "h-7 rounded-md px-3 bg-selection hover:bg-selection-strong disabled:opacity-50 text-[12px]";
-
-type View = "packages" | "texts";
-const VIEWS = [
-  { value: "packages", label: "Packages" },
-  { value: "texts", label: "License texts" },
-] as const;
 
 /**
  * Settings → General → Open-source licenses: the license of every
@@ -101,31 +94,24 @@ export function LicensesDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-/**
- * What the right side shows: nothing chosen yet, a package (and which of its
- * texts, by index into `notices.texts`), or a text.
- */
-type Chosen = { view: "packages"; index: number; text: number } | { view: "texts"; index: number };
+/** The package on the right side, and which of its texts (an index into `notices.texts`). */
+type Chosen = { index: number; text: number };
 
 function LicensesBrowser({ notices }: { notices: Notices }) {
-  const [view, setView] = useState<View>("packages");
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const texts = useMemo(() => licenseTexts(notices), [notices]);
   const packages = useMemo(() => searchPackages(notices, query), [notices, query]);
-  const found = useMemo(() => searchTexts(notices, texts, query), [notices, texts, query]);
-  const shown = view === "packages" ? packages.length : found.length;
 
   const listRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   const firstText = (index: number) => notices.packages[index]?.texts[0] ?? 0;
 
-  /** Opens a package from the right side, on `text`: the text that was being read. */
+  /** Opens a package from "Same text", on `text`: the text that was being read. */
   const showPackage = (index: number, text: number) => {
     // Out of the current search: clear it, so the list shows what was chosen.
     if (!searchPackages(notices, query).includes(index)) setQuery("");
-    setView("packages");
-    setChosen({ view: "packages", index, text });
+    setChosen({ index, text });
     // The button that was pressed goes away with the right side: move focus
     // to the package in the list, which may be far down, once it shows.
     requestAnimationFrame(() => {
@@ -155,10 +141,7 @@ function LicensesBrowser({ notices }: { notices: Notices }) {
     if (row?.getAttribute("aria-pressed") !== "true") row?.click();
   };
   // The row that takes Tab: the chosen one when it is listed, else the first.
-  const pressedShown =
-    chosen !== null &&
-    chosen.view === view &&
-    (view === "packages" ? packages : found.map((t) => t.index)).includes(chosen.index);
+  const pressedShown = chosen !== null && packages.includes(chosen.index);
 
   return (
     <>
@@ -180,78 +163,48 @@ function LicensesBrowser({ notices }: { notices: Notices }) {
             className="h-7 w-full rounded-md border border-content/10 bg-background-base pr-2 pl-7 text-[12px] outline-none placeholder:text-content/40 focus:border-accent"
           />
         </label>
-        <Segmented
-          label="Show"
-          value={view}
-          options={VIEWS}
-          onChange={(next) => {
-            setView(next);
-            setChosen(null);
-          }}
-        />
         <span className="ml-auto text-[11.5px] text-content/45 tabular-nums" aria-live="polite">
-          {view === "packages"
-            ? plural(shown, "package", "packages")
-            : plural(shown, "license text", "license texts")}
+          {plural(packages.length, "package", "packages")}
         </span>
       </div>
       <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
         <div
           ref={listRef}
           role="list"
-          aria-label={view === "packages" ? "Packages" : "License texts"}
+          aria-label="Packages"
           onKeyDown={onListKey}
           className="max-h-[40%] shrink-0 overflow-y-auto border-b border-content/10 p-1.5 sm:max-h-none sm:w-68 sm:border-r sm:border-b-0"
         >
-          {shown === 0 && (
+          {packages.length === 0 && (
             <p className="px-3 py-6 text-center text-[12px] text-content/45">
               Nothing matches “{query.trim()}”.
             </p>
           )}
-          {view === "packages"
-            ? packages.map((i, at) => {
-                const p = notices.packages[i]!;
-                const pressed = chosen?.view === "packages" && chosen.index === i;
-                return (
-                  <ListItem
-                    key={i}
-                    pressed={pressed}
-                    tabbable={pressedShown ? pressed : at === 0}
-                    onClick={() => setChosen({ view: "packages", index: i, text: firstText(i) })}
-                    title={p.name}
-                    aside={p.version}
-                    line={`${kindShort(p.kind)} · ${p.license}`}
-                  />
-                );
-              })
-            : found.map((t, at) => (
-                <ListItem
-                  key={t.index}
-                  pressed={chosen?.view === "texts" && chosen.index === t.index}
-                  tabbable={
-                    pressedShown ? chosen?.view === "texts" && chosen.index === t.index : at === 0
-                  }
-                  onClick={() => setChosen({ view: "texts", index: t.index })}
-                  title={t.name}
-                  aside={String(t.packages.length)}
-                  line={
-                    t.packages
-                      .slice(0, 4)
-                      .map((i) => notices.packages[i]!.name)
-                      .join(", ") + (t.packages.length > 4 ? "…" : "")
-                  }
-                />
-              ))}
+          {packages.map((i, at) => {
+            const p = notices.packages[i]!;
+            const pressed = chosen?.index === i;
+            return (
+              <ListItem
+                key={i}
+                pressed={pressed}
+                tabbable={pressedShown ? pressed : at === 0}
+                onClick={() => setChosen({ index: i, text: firstText(i) })}
+                title={p.name}
+                aside={p.version}
+                line={`${kindShort(p.kind)} · ${p.license}`}
+              />
+            );
+          })}
         </div>
-        {/* Keyed, so each choice starts at the top. */}
+        {/* Keyed, so each package starts at the top. */}
         <div
-          key={chosen ? `${chosen.view}:${chosen.index}` : "intro"}
+          key={chosen ? chosen.index : "intro"}
           ref={detailRef}
           className="min-h-0 min-w-0 flex-1 overflow-y-auto px-6 pt-4 pb-6"
         >
           {chosen === null ? (
-            <Intro notices={notices} view={view} />
-          ) : chosen.view === "packages" ? (
+            <Intro notices={notices} />
+          ) : (
             <PackageDetail
               notices={notices}
               texts={texts}
@@ -262,13 +215,6 @@ function LicensesBrowser({ notices }: { notices: Notices }) {
                 // Each text starts at the top, like each package.
                 if (detailRef.current) detailRef.current.scrollTop = 0;
               }}
-              onPackage={showPackage}
-            />
-          ) : (
-            <TextDetail
-              notices={notices}
-              texts={texts}
-              index={chosen.index}
               onPackage={showPackage}
             />
           )}
@@ -314,7 +260,7 @@ function ListItem({
   );
 }
 
-function Intro({ notices, view }: { notices: Notices; view: View }) {
+function Intro({ notices }: { notices: Notices }) {
   const c = counts(notices);
   return (
     <div>
@@ -325,11 +271,7 @@ function Intro({ notices, view }: { notices: Notices; view: View }) {
         <Stat value={c.texts} label="distinct license texts" />
       </div>
       <p className="selectable mb-2.5 max-w-[60ch] text-content/75">{notices.intro}</p>
-      <p className="text-content/45">
-        {view === "packages"
-          ? "Choose a package to read its license."
-          : "Choose a license text to read it and see its packages."}
-      </p>
+      <p className="text-content/45">Choose a package to read its license.</p>
     </div>
   );
 }
@@ -356,14 +298,12 @@ function PackageButtons({
   indexes,
   onPackage,
   text,
-  versions = false,
 }: {
   notices: Notices;
   indexes: number[];
   onPackage: (index: number, text: number) => void;
   /** The text on screen, which the package opens on. */
   text: number;
-  versions?: boolean;
 }) {
   return (
     <div className="mt-1.5 flex flex-wrap gap-1">
@@ -376,7 +316,7 @@ function PackageButtons({
             onClick={() => onPackage(i, text)}
             className="rounded-[5px] border border-content/10 px-1.5 py-px text-[11.5px] text-content/75 hover:bg-selection hover:text-content"
           >
-            {versions ? `${p.name} ${p.version}` : p.name}
+            {p.name}
           </button>
         );
       })}
@@ -446,36 +386,6 @@ function PackageDetail({
           <PackageButtons notices={notices} indexes={others} onPackage={onPackage} text={current} />
         </div>
       )}
-    </div>
-  );
-}
-
-function TextDetail({
-  notices,
-  texts,
-  index,
-  onPackage,
-}: {
-  notices: Notices;
-  texts: ReturnType<typeof licenseTexts>;
-  index: number;
-  onPackage: (index: number, text: number) => void;
-}) {
-  const t = texts[index]!;
-  return (
-    <div>
-      <h3 className="text-[15px] font-semibold">{t.name}</h3>
-      <div className="mt-2 mb-3.5 text-[12px] text-content/45">
-        Comes with {plural(t.packages.length, "package", "packages")}
-        <PackageButtons
-          notices={notices}
-          indexes={t.packages}
-          onPackage={onPackage}
-          text={index}
-          versions
-        />
-      </div>
-      <LicenseText text={notices.texts[index]!} />
     </div>
   );
 }

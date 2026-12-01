@@ -7,7 +7,6 @@ import {
   OTHER_TEXT,
   plural,
   searchPackages,
-  searchTexts,
   sharing,
   tabLabels,
 } from "./licenses";
@@ -123,7 +122,7 @@ describe("searchPackages", () => {
   });
 });
 
-describe("licenseTexts and searchTexts", () => {
+describe("licenseTexts and sharing", () => {
   const texts = licenseTexts(notices);
 
   it("names each text and lists its packages", () => {
@@ -132,13 +131,6 @@ describe("licenseTexts and searchTexts", () => {
       { index: 1, name: "Apache License 2.0", packages: [1] },
       { index: 2, name: OTHER_TEXT, packages: [2] },
     ]);
-  });
-
-  it("finds a text by its name or a package under it", () => {
-    expect(searchTexts(notices, texts, "").map((t) => t.index)).toEqual([0, 1, 2]);
-    expect(searchTexts(notices, texts, "apache").map((t) => t.index)).toEqual([1]);
-    expect(searchTexts(notices, texts, "alpha").map((t) => t.index)).toEqual([0, 1]);
-    expect(searchTexts(notices, texts, "icons").map((t) => t.index)).toEqual([0]);
   });
 
   it("lists the other packages under the same text", () => {

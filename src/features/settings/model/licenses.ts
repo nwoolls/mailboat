@@ -3,8 +3,8 @@ import type { NoticePackage, Notices, PackageKind } from "../../../platform/taur
 /**
  * Settings → General → Open-source licenses: the sheet's logic. The notices
  * come from Rust (`mail_core::notices`) as packages and the license texts
- * they point to; this names the texts, searches, and lists the packages
- * under each text.
+ * they point to; this names the texts, searches the packages, and finds
+ * the other packages under the same text.
  */
 
 /** A sentence as a pattern that allows any line breaks and spacing between its words. */
@@ -131,17 +131,6 @@ export function licenseTexts(notices: Notices): LicenseText[] {
     for (const t of p.texts) texts[t]?.packages.push(i);
   });
   return texts;
-}
-
-/** The texts whose name, or one of whose packages' names, holds the search. */
-export function searchTexts(notices: Notices, texts: LicenseText[], query: string): LicenseText[] {
-  const q = fold(query);
-  if (q === "") return texts;
-  return texts.filter(
-    (t) =>
-      t.name.toLowerCase().includes(q) ||
-      t.packages.some((i) => notices.packages[i]?.name.toLowerCase().includes(q)),
-  );
 }
 
 /** The other packages that come with the same text as `pkg`. */

@@ -9237,9 +9237,13 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         resource folder and reads it back into packages and their license
         texts; the sheet lists the packages to search, shows each one's
         license (a tab per text when it has several) and the other packages
-        that share its text, and can list the texts instead. Each text is
-        named by how it starts ("MIT License", "Apache License 2.0"), or
-        "Notice" for a summary or copyright note. A build without the file
+        that share its text. Each text is named by how it starts ("MIT
+        License", "Apache License 2.0"), or "Notice" for a summary or
+        copyright note; two texts of one package with the same name are
+        numbered. The mockup's second view, a list of the license texts,
+        was dropped (owner's choice, 2026-12-01): many of its entries had
+        the same name, since each copyright holder's copy of a license is
+        its own text. A build without the file
         says the list isn't in this build. `scripts/notices.test.ts` keeps
         the Rust tests' fixture equal to what `noticesText` writes, so a
         change to the file's layout fails that test until the fixture is

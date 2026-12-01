@@ -4,7 +4,8 @@ import { expect, type Page, test } from "@playwright/test";
  * Settings → General → Open-source licenses: the row opens a sheet with
  * every package's license (`LicensesDialog`), from made-up notices
  * (`notices.ts`). Search, a package with two texts, "Same text" bringing a
- * package far down the list into view, the license texts view, and a build
+ * package far down the list into view and opening it on the text being
+ * read, keyboard and focus, and a build
  * without the file or one that can't read it.
  */
 const open = async (page: Page, query = "") => {
@@ -78,35 +79,24 @@ test("Same text shows a package far down the list, clearing a search that hides 
     .toBe(true);
 });
 
-test("License texts lists each text with its packages", async ({ page }) => {
+test("Same text opens a package on the text being read", async ({ page }) => {
   const sheet = await open(page);
-  await sheet.getByRole("radio", { name: "License texts" }).click();
-  const list = sheet.getByRole("list", { name: "License texts" });
-  await expect(list.getByRole("button")).toHaveCount(3);
-  await expect(sheet.getByText("3 license texts", { exact: true })).toBeVisible();
-
-  await list.getByRole("button", { name: /Apache License 2\.0/ }).click();
-  await expect(sheet).toContainText("Comes with 42 packages");
-  // A package there opens it in the packages view, on that text (its second).
-  await sheet.getByRole("button", { name: "alpha-crate 0.4.1" }).click();
-  await expect(sheet.getByRole("radio", { name: "Packages" })).toBeChecked();
-  await expect(sheet.getByRole("heading", { name: /alpha-crate/ })).toBeVisible();
+  await sheet.getByRole("searchbox").fill("alpha");
+  await sheet.getByRole("button", { name: /alpha-crate/ }).click();
   const tabs = sheet.getByRole("radiogroup", { name: "License text" });
-  await expect(tabs.getByRole("radio", { name: "Apache License 2.0" })).toBeChecked();
-  await expect(sheet.locator("pre")).toContainText("Version 2.0, January 2004");
-
-  // So does Same text: from alpha-crate's Apache text, omega-dual opens on Apache.
+  await tabs.getByRole("radio", { name: "Apache License 2.0" }).click();
+  // omega-dual has MIT first, then Apache: it opens on Apache, the text on screen.
   await sheet.getByRole("button", { name: "omega-dual", exact: true }).click();
   await expect(sheet.getByRole("heading", { name: /omega-dual/ })).toBeVisible();
   await expect(tabs.getByRole("radio", { name: "Apache License 2.0" })).toBeChecked();
   await expect(sheet.locator("pre")).toContainText("Version 2.0, January 2004");
 });
 
-test("the intro says what to choose in each view", async ({ page }) => {
+test("the sheet lists packages only, and the intro says to choose one", async ({ page }) => {
   const sheet = await open(page);
   await expect(sheet).toContainText("Choose a package to read its license.");
-  await sheet.getByRole("radio", { name: "License texts" }).click();
-  await expect(sheet).toContainText("Choose a license text to read it and see its packages.");
+  await expect(sheet.getByRole("radiogroup", { name: "Show" })).toHaveCount(0);
+  await expect(sheet.getByRole("list", { name: "Packages" }).getByRole("button")).toHaveCount(45);
 });
 
 test("opened again, the search box has focus", async ({ page }) => {
