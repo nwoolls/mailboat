@@ -5899,6 +5899,31 @@ the way, and one bug in the app caused flaky failures; all three are in
         with the Mac less busy: the full check passed, all six included.
         Left open for the owner to decide between raising these limits and
         running the checks when the Mac is less busy.
+- [x] `reader-keyboard.spec.ts`: "Esc in a reply's text outlines the
+      reply; ↑ / ↓ move from it and Enter goes back in".
+      - 2026-12-01, CI on #304 (branch `policy-behavior-claims`, which
+        changes no app code),
+        https://github.com/nwoolls/mailboat/actions/runs/46560208909,
+        WebKit: after Enter on the outlined reply, `toBeFocused` on the
+        reply's text timed out (`Received: inactive`); 357 others passed.
+        The trace's screenshots show the reply still below the view when
+        Enter was pressed, and the reader scrolling down to it only
+        afterwards. ↓ came 140 ms after ↑, while ↑'s smooth scroll was likely still
+        moving the reader up. That moved the reader away from ↓'s aim, so
+        the aim (`aimed`) was dropped. The reply, measured from where the
+        reader stood, looked scrolled away, so Enter went to the email
+        showing instead. Without the fix, the test passed 30 of 30 repeated
+        runs on 4 workers and 20 of 20 slowed runs on 8 workers.
+      - Fixed 2026-12-01 (branch `fix-reply-enter-flaky`), in the app:
+        pressing → or Enter with the reply outlined now goes into its text,
+        whether or not the scroll to it has arrived (`useReaderKeyboard`).
+        New tests, for Enter and for →, wait for ↑'s scroll to settle,
+        then move the reader up just after ↓ until the reply is wholly
+        below the view, as the tail of ↑'s scroll did. Without the fix they
+        failed 10 of 10. With it, these two and the original test passed
+        100 of 100 on 8 workers and 40 of 40 slowed on 8 workers (before
+        review), then 60 of 60 on 4 workers and 30 of 30 slowed on 4
+        workers (after it). The whole file passed 78 of 78 over three runs.
 
 ## Bug backlog
 
