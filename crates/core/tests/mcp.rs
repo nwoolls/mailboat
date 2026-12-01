@@ -241,7 +241,7 @@ fn host(uri: Option<String>) -> Arc<FakeHost> {
 
 /// The tools AI apps can call, as the server registers them: reading and
 /// saving drafts, and nothing that sends. The privacy policy says AI apps
-/// can never send (scripts/policy.ts pins this test).
+/// can never send.
 #[test]
 fn the_tools_are_reading_and_drafts_only() {
     let mut names: Vec<String> = MailServer::tools()

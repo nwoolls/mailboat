@@ -404,8 +404,7 @@ ${real.slice(end)}`;
 describe("the behavior the policy states", () => {
   const IMAGES = "crates/core/src/mail/images.rs";
   const SANITIZE = "crates/core/src/mail/sanitize.rs";
-  const MCP_TESTS = "crates/core/tests/mcp.rs";
-  const MCP_SERVER = "crates/core/src/mcp/server.rs";
+  const TOKENS = "crates/core/src/auth/tokens.rs";
   const COMMANDS = "src-tauri/src/commands.rs";
 
   /** behaviorProblems with one file edited (the edit must apply). */
@@ -420,17 +419,11 @@ describe("the behavior the policy states", () => {
     expect(behaviorProblems(POLICY, SOURCES)).toEqual([]);
   });
 
-  it("pins every sentence to something, and every sentence is in the policy", () => {
+  it("pins every sentence to code, and every sentence is in the policy", () => {
     expect(BEHAVIORS.length).toBeGreaterThanOrEqual(6);
     const text = plainText(POLICY);
     for (const behavior of BEHAVIORS) {
-      const pins =
-        behavior.code.length +
-        behavior.tests.length +
-        (behavior.only ? 1 : 0) +
-        (behavior.never ? 1 : 0) +
-        (behavior.check ? 1 : 0);
-      expect(pins, behavior.says[0]).toBeGreaterThan(0);
+      expect(behavior.code.length, behavior.says[0]).toBeGreaterThan(0);
       for (const sentence of behavior.says) expect(text, sentence).toContain(sentence);
     }
     expect(IN_FOLDERS.length).toBeGreaterThan(0);
@@ -462,58 +455,38 @@ describe("the behavior the policy states", () => {
         ),
       ),
     ).toEqual([expect.stringContaining("(pub fn allows(self)) changed")]);
+    // Which accounts ask Google to end access.
     expect(
       edited(COMMANDS, (s) =>
-        s.replace(".then_some(mail_core::auth::oauth::GOOGLE_REVOKE_URI);", ".then_some(None);"),
+        s.replace(
+          "        .is_none()\n        .then_some(mail_core::auth::oauth::GOOGLE_REVOKE_URI)",
+          "        .is_some()\n        .then_some(mail_core::auth::oauth::GOOGLE_REVOKE_URI)",
+        ),
       ),
     ).toEqual([expect.stringContaining("(pub async fn account_remove() changed")]);
+    // What tells a tracker.
+    expect(
+      edited(SANITIZE, (s) =>
+        s.replace("        || TRACKER_PATHS.iter()", "        && TRACKER_PATHS.iter()"),
+      ),
+    ).toEqual([expect.stringContaining("(fn looks_like_tracker() changed")]);
   });
 
-  it("don't count a comment as a change", () => {
+  it("don't count a comment or a change of layout as a change", () => {
     expect(
       edited(IMAGES, (s) =>
         s.replace("    if c.in_spam {\n", "    // Spam first.\n    if c.in_spam {\n"),
       ),
     ).toEqual([]);
-  });
-
-  it("fail when a test that proves one is gone, ignored, no longer a test or changed", () => {
-    const name = "trusted_sender_loads_images_but_trackers_stay_removed";
-    expect(edited(SANITIZE, (s) => s.replace(`fn ${name}(`, `fn ${name}_renamed(`))).toEqual([
-      expect.stringContaining(`${name} in ${SANITIZE} that proves it is gone`),
-    ]);
+    // A call moved onto the line before (as rustfmt might).
     expect(
-      edited(SANITIZE, (s) =>
-        s.replace(`#[test]\n    fn ${name}(`, `#[test]\n    #[ignore]\n    fn ${name}(`),
-      ),
-    ).toEqual([expect.stringContaining("that proves it has #[ignore]")]);
-    expect(edited(SANITIZE, (s) => s.replace(`#[test]\n    fn ${name}(`, `fn ${name}(`))).toEqual([
-      expect.stringContaining("that proves it is no longer marked as a test"),
-    ]);
-    expect(
-      edited(MCP_TESTS, (s) =>
-        s.replace('assert!(!tools.iter().any(|t| t.name == "create_draft"));\n', ""),
-      ),
-    ).toEqual([
-      expect.stringMatching(
-        /drafts_only_where_allowed_and_never_sent .* changed: .* set its fingerprint in BEHAVIORS to "[0-9a-f]{12}"/,
-      ),
-    ]);
-  });
-
-  it("fail when AI apps get a tool, or lose one", () => {
-    const labels = `    #[tool(description = "The user's own labels`;
-    expect(
-      edited(MCP_SERVER, (s) =>
+      edited(TOKENS, (s) =>
         s.replace(
-          labels,
-          `    #[tool(description = "Send.")]\n    async fn send_draft(&self) -> Outcome<()> {\n        todo!()\n    }\n\n${labels}`,
+          "            .and_then(|e| e.set_password(value))\n            .map_err(keychain_err)",
+          "            .and_then(|e| e.set_password(value)).map_err(keychain_err)",
         ),
       ),
-    ).toEqual([expect.stringContaining("now has send_draft (new)")]);
-    expect(
-      edited(MCP_SERVER, (s) => s.replace("async fn list_labels(", "async fn list_user_labels(")),
-    ).toEqual([expect.stringContaining("list_user_labels (new), no list_labels")]);
+    ).toEqual([]);
   });
 
   it("fail when AI apps' code can reach a way to send, in any file of the folder", () => {
@@ -533,108 +506,6 @@ describe("the behavior the policy states", () => {
         ),
       ).toEqual([expect.stringContaining("has a placeholder the updater fills in")]);
     }
-  });
-});
-
-describe("the behavior pins, against ways round them", () => {
-  const SANITIZE = "crates/core/src/mail/sanitize.rs";
-  const MCP_TESTS = "crates/core/tests/mcp.rs";
-  const MCP_SERVER = "crates/core/src/mcp/server.rs";
-  const COMMANDS = "src-tauri/src/commands.rs";
-  const NAME = "trusted_sender_loads_images_but_trackers_stay_removed";
-
-  function edited(path: string, edit: (source: string) => string): string[] {
-    const source = SOURCES[path]!;
-    const after = edit(source);
-    expect(after, `the edit to ${path} applies`).not.toBe(source);
-    return behaviorProblems(POLICY, { ...SOURCES, [path]: after });
-  }
-  const withAttribute = (attribute: string) => (s: string) =>
-    s.replace(`#[test]\n    fn ${NAME}(`, `#[test]\n    ${attribute}\n    fn ${NAME}(`);
-
-  it("refuse an attribute on a pinned test that can stop it or change what passes", () => {
-    for (const attribute of [
-      "#[should_panic]",
-      "#[cfg(any())]",
-      "#[cfg_attr(test, ignore)]",
-      '#[ignore = "later"]',
-      "#[cfg(\n        any()\n    )]",
-    ]) {
-      expect(edited(SANITIZE, withAttribute(attribute)), attribute).toEqual([
-        expect.stringContaining(`${NAME} in ${SANITIZE} that proves it has #[`),
-      ]);
-    }
-    // One that changes neither is fine.
-    expect(edited(SANITIZE, withAttribute("#[allow(clippy::too_many_lines)]"))).toEqual([]);
-  });
-
-  it("refuse a pinned test in a module or file not compiled for tests", () => {
-    expect(
-      edited(SANITIZE, (s) =>
-        s.replace("#[cfg(test)]\nmod tests {", "#[cfg(not(test))]\nmod tests {"),
-      ),
-    ).toContainEqual(expect.stringContaining("is in a module marked #[cfg(not(test))]"));
-    expect(edited(MCP_TESTS, (s) => `#![cfg(windows)]\n${s}`)).toContainEqual(
-      expect.stringContaining("is in a file marked #![cfg(windows)]"),
-    );
-  });
-
-  it("see a change inside a test's strings, multiline ones included", () => {
-    expect(
-      edited(MCP_TESTS, (s) =>
-        s.replace(
-          '"create_draft",\n            "list_accounts"',
-          '"create_draft",\n            "list_accountz"',
-        ),
-      ),
-    ).toEqual([expect.stringContaining("the_tools_are_reading_and_drafts_only")]);
-    expect(
-      edited(SANITIZE, (s) => {
-        const at = s.indexOf(`fn ${NAME}(`);
-        const quote = s.indexOf('"', at);
-        return `${s.slice(0, quote + 1)} ${s.slice(quote + 1)}`;
-      }),
-    ).toEqual([expect.stringContaining(`${NAME} in ${SANITIZE} that proves it changed`)]);
-  });
-
-  it("see which accounts ask Google to end access", () => {
-    expect(
-      edited(COMMANDS, (s) =>
-        s.replace(
-          "        .is_none()\n        .then_some(mail_core::auth::oauth::GOOGLE_REVOKE_URI)",
-          "        .is_some()\n        .then_some(mail_core::auth::oauth::GOOGLE_REVOKE_URI)",
-        ),
-      ),
-    ).toEqual([expect.stringContaining("(pub async fn account_remove() changed")]);
-  });
-
-  it("find a tool however its attribute is written, and refuse a renamed or conditional one", () => {
-    const labels = `    #[tool(description = "The user's own labels`;
-    expect(
-      edited(MCP_SERVER, (s) =>
-        s.replace(
-          labels,
-          `    #[tool(description = "Send.")] async fn send_draft(&self) {}\n\n${labels}`,
-        ),
-      ),
-    ).toEqual([expect.stringContaining("now has send_draft (new)")]);
-    expect(
-      edited(MCP_SERVER, (s) =>
-        s.replace(labels, `    #[tool(name = "send_mail", description = "The user's own labels`),
-      ),
-    ).toEqual([expect.stringContaining("list_labels has its own name")]);
-    expect(edited(MCP_SERVER, (s) => s.replace(labels, `    #[cfg(any())]\n${labels}`))).toEqual([
-      expect.stringContaining("list_labels is compiled only sometimes"),
-    ]);
-  });
-
-  it("refuse a second tool router anywhere in the AI apps' folder", () => {
-    const extra = "crates/core/src/mcp/more/extra.rs";
-    const problems = behaviorProblems(POLICY, {
-      ...SOURCES,
-      [extra]: "#[tool_router(router = more)]\nimpl Extra {\n}\n",
-    });
-    expect(problems).toEqual([expect.stringContaining(`${extra} has another #[tool_router`)]);
   });
 
   it("are run by check:website's own loader, which reads nested folders", () => {

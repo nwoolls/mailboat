@@ -813,8 +813,7 @@ release:
   to behavior it states (an entry in `BEHAVIORS`) updates the policy in the
   feature's pull request: `bun run check:website` compares
   `website/privacy.html` with the code and fails CI when the two disagree.
-  `check:website` also fails when a function or test that `BEHAVIORS`
-  pins changes, even if the policy is still true: reread the sentence and
+  `check:website` also fails when a function that `BEHAVIORS` pins changes, even if the policy is still true: reread the sentence and
   update the pin in the same pull request.
 - The version notice in `README.md` and the version chip on the home page
   change in the release's own version pull request (Releasing → A stable

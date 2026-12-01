@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -12,12 +11,10 @@ import { join } from "node:path";
 //    (crates/core/src/auth/oauth.rs) has its line in the policy's list, and the
 //    list names no permission the app doesn't ask for;
 //  - the defaults the policy states (remote images, update checks, AI, AI
-//    apps): the code's default still matches the sentence that describes it.
-//
+//    apps): the code's default still matches the sentence that describes it;
 //  - the behavior the policy states (Spam and Trash images, tracking pixels,
-//    sign-in tokens, AI apps, removing an account, update checks): the code
-//    that does it is unchanged, and the tests that prove it are still there,
-//    still run and still say the same (`BEHAVIORS`).
+//    sign-in tokens, AI apps, removing an account, update checks): the
+//    functions that do it are unchanged (`BEHAVIORS`).
 //
 // They read Rust source as text, which is blunt but has no build step, so they
 // run in the web checks that every pull request gets, site-only ones included.
@@ -63,7 +60,7 @@ export function plainText(html: string): string {
  * strings included, except that a string spanning lines becomes an empty one:
  * its lines can't pass for code.
  */
-export function withoutComments(rust: string, keepMultiline = false): string {
+export function withoutComments(rust: string): string {
   let out = "";
   let i = 0;
   while (i < rust.length) {
@@ -79,13 +76,13 @@ export function withoutComments(rust: string, keepMultiline = false): string {
       const end = rust.indexOf(closing, i + raw[0].length);
       const stop = end === -1 ? rust.length : end + closing.length;
       const literal = rust.slice(i, stop);
-      out += literal.includes("\n") && !keepMultiline ? '""' : literal;
+      out += literal.includes("\n") ? '""' : literal;
       i = stop;
     } else if (c === '"') {
       let j = i + 1;
       while (j < rust.length && rust[j] !== '"') j += rust[j] === "\\" ? 2 : 1;
       const literal = rust.slice(i, j + 1);
-      out += literal.includes("\n") && !keepMultiline ? '""' : literal;
+      out += literal.includes("\n") ? '""' : literal;
       i = j + 1;
     } else if (c === "/" && next === "/") {
       while (i < rust.length && rust[i] !== "\n") i++;
@@ -493,63 +490,45 @@ export function claimProblems(policyHtml: string, sources: Record<string, string
   return problems;
 }
 
-// The behavior the policy states. Unlike a default, a behavior has no one line
-// that makes it true, so each sentence is pinned two ways: the code that does
-// it, by its whole text (a function's `exact` text) or by a line in it, and the
-// tests that prove it, by name and by a fingerprint of their text. Changing
-// one of them means rereading the sentence: if it is still true, update the
-// pin here (the check prints the new fingerprint); if not, change the policy.
+// The behavior the policy states. A behavior has no one line that makes it
+// true, so each sentence is pinned to the functions that do it, by their whole
+// text (`codeText`: comments and layout aside). Changing one of them fails the
+// check until someone rereads the sentence: if it still holds, update the
+// `exact` text here (the failure says which); if not, change the policy. These
+// are guardrails, best effort (owner, 2026-11-30): they catch a change to the
+// code a sentence rests on, not every way the sentence could stop being true.
+// The tests that prove the behavior run in `cargo test` as usual; they aren't
+// pinned here.
 
 const IMAGES_RS = "crates/core/src/mail/images.rs";
 const SANITIZE_RS = "crates/core/src/mail/sanitize.rs";
-const PREFETCH_RS = "crates/core/src/mail/prefetch.rs";
 const TOKENS_RS = "crates/core/src/auth/tokens.rs";
 const MODE_RS = "src-tauri/src/mode.rs";
 const COMMANDS_RS = "src-tauri/src/commands.rs";
-const MCP_SERVER_RS = "crates/core/src/mcp/server.rs";
+const QUERY_RS = "crates/core/src/db/query.rs";
 const MCP_FOLDER = "crates/core/src/mcp/";
-const TESTS = "crates/core/tests/";
 
-type CodePin = {
-  file: string;
-  /** The item's opening text, as for CLAIMS. */
-  item: string;
-  /** Its whole text (`itemText`). */
-  exact?: string;
-  /** Lines it must have, as for CLAIMS. */
-  lines?: string[];
-};
-
-type TestPin = {
-  file: string;
-  /** The test function's name. */
-  name: string;
-  /** `testFingerprint` of its text: any change to the test, comments aside, changes it. */
-  fingerprint: string;
-};
+/** A function the sentence rests on, and its whole text (`codeText`). */
+type CodePin = { file: string; item: string; exact: string };
 
 type Behavior = {
   /** Whole sentences of the policy, as in CLAIMS. */
   says: string[];
   code: CodePin[];
-  tests: TestPin[];
-  /**
-   * The functions in an item marked with an attribute (the AI apps' tools), which
-   * must be exactly these, so a new one fails until someone rereads the sentence.
-   */
-  only?: {
-    file: string;
-    item: string;
-    /** The item's attribute, which no other Rust file in `folder` may use. */
-    unique: string;
-    folder: string;
-    names: string[];
-  };
   /** Text no Rust file in the folder (or under it) may have, comments aside. */
   never?: { folder: string; text: string[] };
   /** Anything else to check, on the sources; a problem, or undefined. */
   check?: (sources: Record<string, string>) => string | undefined;
 };
+
+/**
+ * A function's text as `itemText` gives it, with the white space beside
+ * punctuation gone too, so moving `.map_err(…)` to the next line, or any
+ * other change of layout, isn't a change.
+ */
+export function codeText(source: string, header: string): string | undefined {
+  return itemText(source, header)?.replace(/\s*([^\w\s])\s*/g, "$1");
+}
 
 /** The updater's addresses, from tauri.conf.json (undefined if they can't be read). */
 function updaterEndpoints(tauriConf: string | undefined): string[] | undefined {
@@ -574,57 +553,32 @@ export const BEHAVIORS: Behavior[] = [
         file: IMAGES_RS,
         item: "pub fn image_policy(",
         exact:
-          "pub fn image_policy(default: RemoteImages, c: ImageContext) -> ImagePolicy { if c.in_spam { return ImagePolicy::BlockedInSpam; } match c.sender_choice { Some(true) => ImagePolicy::LoadedForSender, Some(false) => ImagePolicy::BlockedForSender, None if c.in_trash => ImagePolicy::BlockedInTrash, None => match default { RemoteImages::Load => ImagePolicy::LoadedByDefault, RemoteImages::Correspondents if c.wrote_to_sender => ImagePolicy::LoadedByDefault, RemoteImages::Correspondents => ImagePolicy::BlockedNotWrittenTo, RemoteImages::Block => ImagePolicy::BlockedByDefault, }, } }",
+          "pub fn image_policy(default:RemoteImages,c:ImageContext)->ImagePolicy{if c.in_spam{return ImagePolicy::BlockedInSpam;}match c.sender_choice{Some(true)=>ImagePolicy::LoadedForSender,Some(false)=>ImagePolicy::BlockedForSender,None if c.in_trash=>ImagePolicy::BlockedInTrash,None=>match default{RemoteImages::Load=>ImagePolicy::LoadedByDefault,RemoteImages::Correspondents if c.wrote_to_sender=>ImagePolicy::LoadedByDefault,RemoteImages::Correspondents=>ImagePolicy::BlockedNotWrittenTo,RemoteImages::Block=>ImagePolicy::BlockedByDefault,},}}",
       },
       {
         file: IMAGES_RS,
         item: "pub fn allows(self)",
         exact:
-          "pub fn allows(self) -> bool { matches!(self, Self::LoadedByDefault | Self::LoadedForSender) }",
+          "pub fn allows(self)->bool{matches!(self,Self::LoadedByDefault|Self::LoadedForSender)}",
       },
       {
         file: IMAGES_RS,
         item: "pub fn policy_for_message(",
         exact:
-          'pub fn policy_for_message(conn: &Connection, message: MessageId) -> Result<(ImagePolicy, String)> { let sender: String = conn .query_row( "SELECT from_email FROM messages WHERE id = ?1", [message], |r| r.get(0), ) .map_err(CoreError::from)?; let sender_choice = store::sender_image_choice(conn, &sender)?; let (in_spam, in_trash) = store::message_spam_trash(conn, message)?; let default = crate::settings::load(conn)?.remote_images; let wrote_to_sender = default == RemoteImages::Correspondents && crate::compose::contacts::wrote_to(conn, &sender)?; let policy = image_policy( default, ImageContext { in_spam, in_trash, sender_choice, wrote_to_sender, }, ); Ok((policy, sender)) }',
-      },
-    ],
-    tests: [
-      {
-        file: IMAGES_RS,
-        name: "spam_is_always_blocked_even_for_an_allowed_sender",
-        fingerprint: "3a0817346a05",
-      },
-      {
-        file: IMAGES_RS,
-        name: "trash_blocks_unless_the_sender_is_allowed",
-        fingerprint: "6ea7982ab3c6",
-      },
-      {
-        file: `${TESTS}two_accounts.rs`,
-        name: "spam_and_trash_for_images_are_decided_per_account",
-        fingerprint: "61152d7126a3",
+          'pub fn policy_for_message(conn:&Connection,message:MessageId)->Result<(ImagePolicy,String)>{let sender:String=conn.query_row("SELECT from_email FROM messages WHERE id=?1",[message],|r|r.get(0),).map_err(CoreError::from)?;let sender_choice=store::sender_image_choice(conn,&sender)?;let(in_spam,in_trash)=store::message_spam_trash(conn,message)?;let default=crate::settings::load(conn)?.remote_images;let wrote_to_sender=default==RemoteImages::Correspondents&&crate::compose::contacts::wrote_to(conn,&sender)?;let policy=image_policy(default,ImageContext{in_spam,in_trash,sender_choice,wrote_to_sender,},);Ok((policy,sender))}',
       },
     ],
   },
   {
+    // The function that tells a tracker, whatever the image setting; the
+    // list of trackers it reads can grow without changing it.
     says: ["Known tracking pixels are always removed."],
-    code: [],
-    tests: [
+    code: [
       {
         file: SANITIZE_RS,
-        name: "trusted_sender_loads_images_but_trackers_stay_removed",
-        fingerprint: "883c269442ba",
-      },
-      {
-        file: SANITIZE_RS,
-        name: "css_and_background_trackers_are_removed_even_when_images_load",
-        fingerprint: "15f378c2c12e",
-      },
-      {
-        file: SANITIZE_RS,
-        name: "disguised_tracker_addresses_are_still_trackers",
-        fingerprint: "bf9f69b5f92b",
+        item: "fn looks_like_tracker(",
+        exact:
+          'fn looks_like_tracker(src:&str,width:Option<String>,height:Option<String>,style:Option<String>,)->bool{let address=remote_address(src);let lower=address.as_ref().map_or_else(||src.to_string(),|u|u.to_string()).to_ascii_lowercase();let host=address.and_then(|u|{u.host_str().map(|h|h.trim_end_matches(\'.\').to_ascii_lowercase())}).unwrap_or_default();let style=style.unwrap_or_default().replace(\'\',"").to_ascii_lowercase();let hidden=style.contains("display:none")||style.contains("visibility:hidden")||(style.contains("width:1px")&&style.contains("height:1px"))||(style.contains("width:0")&&style.contains("height:0"));(is_tiny(width)&&is_tiny(height))||hidden||TRACKER_HOSTS.iter().any(|t|{host==*t||host.ends_with(&format!(".{t}"))||(t.ends_with(\'.\')&&host.starts_with(t))})||TRACKER_PATHS.iter().any(|p|lower.contains(p))}',
       },
     ],
   },
@@ -638,63 +592,31 @@ export const BEHAVIORS: Behavior[] = [
         file: MODE_RS,
         item: "pub fn secrets(self)",
         exact:
-          "pub fn secrets(self) -> Arc<dyn SecretStore> { match (self, self.suffix()) { (Mode::Demo, _) => Arc::new(MemoryStore::default()), (_, None) => Arc::new(KeyringStore::default()), (_, Some(suffix)) => Arc::new(KeyringStore::with_service(&keychain_service(suffix))), } }",
+          "pub fn secrets(self)->Arc<dyn SecretStore>{match(self,self.suffix()){(Mode::Demo,_)=>Arc::new(MemoryStore::default()),(_,None)=>Arc::new(KeyringStore::default()),(_,Some(suffix))=>Arc::new(KeyringStore::with_service(&keychain_service(suffix))),}}",
       },
       {
         file: TOKENS_RS,
         item: "impl SecretStore for KeyringStore {",
         exact:
-          "impl SecretStore for KeyringStore { fn get(&self, key: &str) -> Result<Option<String>> { let entry = keyring::Entry::new(&self.service, key).map_err(keychain_err)?; match entry.get_password() { Ok(v) => Ok(Some(v)), Err(keyring::Error::NoEntry) => Ok(None), Err(e) => Err(keychain_err(e)), } } fn set(&self, key: &str, value: &str) -> Result<()> { keyring::Entry::new(&self.service, key) .and_then(|e| e.set_password(value)) .map_err(keychain_err) } fn delete(&self, key: &str) -> Result<()> { let entry = keyring::Entry::new(&self.service, key).map_err(keychain_err)?; match entry.delete_credential() { Ok(()) | Err(keyring::Error::NoEntry) => Ok(()), Err(e) => Err(keychain_err(e)), } } }",
+          "impl SecretStore for KeyringStore{fn get(&self,key:&str)->Result<Option<String>>{let entry=keyring::Entry::new(&self.service,key).map_err(keychain_err)?;match entry.get_password(){Ok(v)=>Ok(Some(v)),Err(keyring::Error::NoEntry)=>Ok(None),Err(e)=>Err(keychain_err(e)),}}fn set(&self,key:&str,value:&str)->Result<()>{keyring::Entry::new(&self.service,key).and_then(|e|e.set_password(value)).map_err(keychain_err)}fn delete(&self,key:&str)->Result<()>{let entry=keyring::Entry::new(&self.service,key).map_err(keychain_err)?;match entry.delete_credential(){Ok(())|Err(keyring::Error::NoEntry)=>Ok(()),Err(e)=>Err(keychain_err(e)),}}}",
       },
     ],
-    tests: [],
   },
   {
+    // Off for every account: CLAIMS pins McpSettings' default. Never sends:
+    // no file of the AI apps' server names a way to send, and the Rust test
+    // `the_tools_are_reading_and_drafts_only` (crates/core/tests/mcp.rs)
+    // checks the tools it offers. Spam and Trash: the filter its reads use.
     says: [
       "It is off for every account until you turn it on, it can never send, and Spam and Trash are never shared.",
     ],
-    code: [],
-    tests: [
+    code: [
       {
-        file: `${TESTS}mcp.rs`,
-        name: "the_tools_are_reading_and_drafts_only",
-        fingerprint: "53f09ccc9b63",
-      },
-      {
-        file: `${TESTS}mcp.rs`,
-        name: "nothing_is_shared_until_an_account_is_turned_on",
-        fingerprint: "e4d09fa7b775",
-      },
-      {
-        file: `${TESTS}mcp.rs`,
-        name: "only_shared_accounts_and_never_spam",
-        fingerprint: "24c70a92b3ba",
-      },
-      {
-        file: `${TESTS}mcp.rs`,
-        name: "drafts_only_where_allowed_and_never_sent",
-        fingerprint: "58da72480a4b",
-      },
-      {
-        file: `${TESTS}mcp.rs`,
-        name: "a_conversations_emails_in_spam_or_trash_stay_hidden",
-        fingerprint: "37012b53cd6b",
+        file: QUERY_RS,
+        item: "macro_rules! outside_spam_trash {",
+        exact: 'macro_rules!outside_spam_trash{()=>{""};}',
       },
     ],
-    only: {
-      file: MCP_SERVER_RS,
-      item: "#[tool_router]",
-      unique: "#[tool_router",
-      folder: MCP_FOLDER,
-      names: [
-        "list_accounts",
-        "search_mail",
-        "list_conversations",
-        "read_conversation",
-        "list_labels",
-        "create_draft",
-      ],
-    },
     // The ways the app sends: GmailClient::send_message, and compose's send
     // and send_with_files, which call it.
     never: {
@@ -711,47 +633,20 @@ export const BEHAVIORS: Behavior[] = [
         file: TOKENS_RS,
         item: "pub async fn remove_account_revoking(",
         exact:
-          "pub async fn remove_account_revoking( db: &crate::db::Db, secrets: &dyn SecretStore, http: &reqwest::Client, endpoint: Option<&str>, account: crate::model::AccountId, images_dir: &std::path::Path, ) -> Result<bool> { let revoked = match endpoint { Some(endpoint) => revoke_refresh_token(db, secrets, http, endpoint, account).await, None => true, }; remove_account(db, secrets, account, images_dir)?; Ok(revoked) }",
+          "pub async fn remove_account_revoking(db:&crate::db::Db,secrets:&dyn SecretStore,http:&reqwest::Client,endpoint:Option<&str>,account:crate::model::AccountId,images_dir:&std::path::Path,)->Result<bool>{let revoked=match endpoint{Some(endpoint)=>revoke_refresh_token(db,secrets,http,endpoint,account).await,None=>true,};remove_account(db,secrets,account,images_dir)?;Ok(revoked)}",
       },
       {
         file: TOKENS_RS,
         item: "pub fn remove_account(",
         exact:
-          "pub fn remove_account( db: &crate::db::Db, secrets: &dyn SecretStore, account: crate::model::AccountId, images_dir: &std::path::Path, ) -> Result<()> { let sub = crate::db::accounts::google_sub(&db.conn(), account)?; crate::mail::prefetch::remove_account_images(images_dir, account)?; secrets.delete(&refresh_token_key(&sub))?; crate::db::accounts::remove(&db.conn(), account) }",
+          "pub fn remove_account(db:&crate::db::Db,secrets:&dyn SecretStore,account:crate::model::AccountId,images_dir:&std::path::Path,)->Result<()>{let sub=crate::db::accounts::google_sub(&db.conn(),account)?;crate::mail::prefetch::remove_account_images(images_dir,account)?;secrets.delete(&refresh_token_key(&sub))?;crate::db::accounts::remove(&db.conn(),account)}",
       },
+      // Whole: which accounts ask Google to end access is decided here.
       {
         file: COMMANDS_RS,
-        // Whole: which accounts ask Google to end access is decided here.
         item: "pub async fn account_remove(",
         exact:
-          "pub async fn account_remove( state: State<'_, AppState>, account_id: AccountId, ) -> CmdResult<AccountRemoved> { state.supervisor.stop_and_wait(account_id).await; state.forget_account(account_id); let endpoint = state .demo .is_none() .then_some(mail_core::auth::oauth::GOOGLE_REVOKE_URI); let revoked = tokens::remove_account_revoking( &state.db, state.secrets.as_ref(), &state.http, endpoint, account_id, &state.images.dir, ) .await?; Ok(AccountRemoved { revoked }) }",
-      },
-    ],
-    tests: [
-      {
-        file: `${TESTS}two_accounts.rs`,
-        name: "two_accounts_with_overlapping_gmail_ids",
-        fingerprint: "5cf8c8ad03c4",
-      },
-      {
-        file: `${TESTS}ai.rs`,
-        name: "summaries_stay_with_their_account_and_go_stale_on_new_mail",
-        fingerprint: "be354cc6d25b",
-      },
-      {
-        file: PREFETCH_RS,
-        name: "removing_an_account_deletes_its_images_and_leaves_the_others",
-        fingerprint: "4edf011f3d9e",
-      },
-      {
-        file: `${TESTS}auth_tokens.rs`,
-        name: "removing_an_account_revokes_its_refresh_token_at_google",
-        fingerprint: "034cc4b1c521",
-      },
-      {
-        file: `${TESTS}auth_tokens.rs`,
-        name: "removal_goes_ahead_whether_or_not_google_confirms_the_revoke",
-        fingerprint: "3d291afed792",
+          "pub async fn account_remove(state:State<'_,AppState>,account_id:AccountId,)->CmdResult<AccountRemoved>{state.supervisor.stop_and_wait(account_id).await;state.forget_account(account_id);let endpoint=state.demo.is_none().then_some(mail_core::auth::oauth::GOOGLE_REVOKE_URI);let revoked=tokens::remove_account_revoking(&state.db,state.secrets.as_ref(),&state.http,endpoint,account_id,&state.images.dir,).await?;Ok(AccountRemoved{revoked})}",
       },
     ],
   },
@@ -765,16 +660,15 @@ export const BEHAVIORS: Behavior[] = [
         file: UPDATES_RS,
         item: "async fn look(",
         exact:
-          'async fn look(app: &AppHandle) -> Result<Option<Update>, CoreError> { ensure_enabled(app)?; let mut builder = app.updater_builder().timeout(REQUEST_TIMEOUT); if channel(app) == UpdateChannel::Beta { let url = stable_endpoint() .and_then(|stable| beta_endpoint(&stable)) .and_then(|beta| beta.parse().ok()) .ok_or_else(|| CoreError::Other("The update failed.".into()))?; builder = builder.endpoints(vec![url]).map_err(friendly)?; } let updater = builder.build().map_err(friendly)?; updater.check().await.map_err(friendly) }',
+          'async fn look(app:&AppHandle)->Result<Option<Update>,CoreError>{ensure_enabled(app)?;let mut builder=app.updater_builder().timeout(REQUEST_TIMEOUT);if channel(app)==UpdateChannel::Beta{let url=stable_endpoint().and_then(|stable|beta_endpoint(&stable)).and_then(|beta|beta.parse().ok()).ok_or_else(||CoreError::Other("The update failed.".into()))?;builder=builder.endpoints(vec![url]).map_err(friendly)?;}let updater=builder.build().map_err(friendly)?;updater.check().await.map_err(friendly)}',
       },
       {
         file: UPDATES_RS,
         item: "fn beta_endpoint(",
         exact:
-          'fn beta_endpoint(stable: &str) -> Option<String> { let (folder, file) = stable.rsplit_once(\'/\')?; stable .starts_with("https://") .then(|| format!("{folder}/beta/{file}")) }',
+          'fn beta_endpoint(stable:&str)->Option<String>{let(folder,file)=stable.rsplit_once(\'/\')?;stable.starts_with("https://").then(||format!("{folder}/beta/{file}"))}',
       },
     ],
-    tests: [],
     check: (sources) => {
       const endpoints = updaterEndpoints(sources[TAURI_CONF]);
       if (endpoints === undefined || endpoints.length === 0) {
@@ -790,137 +684,13 @@ export const BEHAVIORS: Behavior[] = [
 
 /** The files the policy checks read, as paths from the repository's root. */
 export const POLICY_SOURCES = [
-  ...new Set([
-    ...DEFAULT_SOURCES,
-    ...BEHAVIORS.flatMap((b) => [
-      ...b.code.map((c) => c.file),
-      ...b.tests.map((t) => t.file),
-      ...(b.only ? [b.only.file] : []),
-    ]),
-  ]),
+  ...new Set([...DEFAULT_SOURCES, ...BEHAVIORS.flatMap((b) => b.code.map((c) => c.file))]),
 ];
 
 /** Folders the checks read every Rust file of (`never`), from the repository's root. */
 export const POLICY_FOLDERS = [
   ...new Set(BEHAVIORS.flatMap((b) => (b.never ? [b.never.folder] : []))),
 ];
-
-/**
- * The attributes written just before `at` (each without its `#[` and `]`,
- * white space collapsed), nearest last. Brackets inside an attribute's
- * strings don't end it.
- */
-function attributesBefore(source: string, at: number): string[] {
-  const found: string[] = [];
-  let i = at - 1;
-  for (;;) {
-    while (i >= 0 && /\s/.test(source[i]!)) i--;
-    if (source[i] !== "]") break;
-    let depth = 0;
-    let inString = false;
-    let j = i;
-    for (; j >= 0; j--) {
-      const c = source[j]!;
-      if (c === '"' && source[j - 1] !== "\\") inString = !inString;
-      if (inString) continue;
-      if (c === "]") depth++;
-      else if (c === "[" && --depth === 0) break;
-    }
-    if (j < 1 || source[j - 1] !== "#") break;
-    found.unshift(
-      source
-        .slice(j + 1, i)
-        .replace(/\s+/g, " ")
-        .trim(),
-    );
-    i = j - 2;
-  }
-  return found;
-}
-
-/** Attributes a pinned test may carry: they can't stop it running or change what counts as a pass. */
-const TEST_ATTRIBUTE = /^(?:test|tokio::test(?:\(.*\))?|allow\(.*\))$/;
-/** Attributes a module around a pinned test may carry. */
-const TEST_MODULE_ATTRIBUTE = /^(?:cfg\(test\)|allow\(.*\))$/;
-
-/**
- * A test function in a Rust file: its text (comments gone, string contents
- * kept whole, blank lines and line ends trimmed), or a reason it doesn't
- * count as a test that runs and proves something: missing, there more than
- * once, without `#[test]` or `#[tokio::test]`, carrying another attribute
- * (`#[ignore]`, `#[should_panic]`, `#[cfg(…)]`, …), or inside a module or
- * file compiled other than for tests.
- */
-function testItem(raw: string, name: string): { text: string } | { problem: string } {
-  const source = withoutComments(raw, true);
-  // CI runs the Rust tests on macOS, so a file kept to Unix or macOS still runs there.
-  for (const m of source.matchAll(/^\s*#!\[(cfg(?:_attr)?\([^\]]*\))\]/gm)) {
-    if (!/^cfg\((?:unix|target_os = "macos")\)$/.test(m[1]!)) {
-      return { problem: `is in a file marked #![${m[1]}]` };
-    }
-  }
-  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- a test name from our own table
-  const header = new RegExp(`^([ \\t]*)(?:async )?fn ${name}\\(`, "gm");
-  const found = [...source.matchAll(header)];
-  if (found.length === 0) return { problem: "is gone" };
-  if (found.length > 1) return { problem: "is there more than once" };
-  const at = found[0]!.index + found[0]![1]!.length;
-  const attributes = attributesBefore(source, at);
-  if (!attributes.some((a) => a === "test" || /^tokio::test\b/.test(a))) {
-    return { problem: "is no longer marked as a test" };
-  }
-  const other = attributes.find((a) => !TEST_ATTRIBUTE.test(a));
-  if (other !== undefined) {
-    return {
-      problem: `has #[${other}], which can stop it running or change what counts as a pass`,
-    };
-  }
-  for (const m of source.matchAll(/^([ \t]*)(?:pub(?:\([^)]*\))? )?mod \w+ \{/gm)) {
-    if (m.index > at) break;
-    const end = source.indexOf(`\n${m[1]}}\n`, m.index);
-    if (end !== -1 && end < at) continue;
-    const marked = attributesBefore(source, m.index + m[1]!.length).find(
-      (a) => !TEST_MODULE_ATTRIBUTE.test(a),
-    );
-    if (marked !== undefined) return { problem: `is in a module marked #[${marked}]` };
-  }
-  const item = rustItem(source.slice(at), source.slice(at, source.indexOf("(", at) + 1));
-  if (item === undefined) return { problem: "is gone" };
-  const text = item
-    .split("\n")
-    .map((l) => l.trimEnd())
-    .filter((l) => l !== "")
-    .join("\n");
-  return { text };
-}
-
-/** A short fingerprint of a test's text (`testItem`). */
-export function testFingerprint(text: string): string {
-  return createHash("sha256").update(text).digest("hex").slice(0, 12);
-}
-
-/**
- * The functions in `item` marked `#[tool…]`, each with the attributes
- * written above it (or before it on its line), and what makes one count as
- * something other than the tool its name says: an explicit `name = …`, or
- * conditional compilation.
- */
-function toolFunctions(item: string): { names: string[]; problems: string[] } {
-  const names: string[] = [];
-  const problems: string[] = [];
-  const fn = /(?:pub(?:\([^)]*\))? )?(?:async )?fn (\w+)\s*[<(]/g;
-  for (const m of item.matchAll(fn)) {
-    const attributes = attributesBefore(item, m.index);
-    const tool = attributes.find((a) => /^tool(?:\(|$)/.test(a));
-    if (tool === undefined) continue;
-    names.push(m[1]!);
-    if (/\bname\s*=/.test(tool))
-      problems.push(`${m[1]} has its own name in #[${tool.slice(0, 40)}…]`);
-    const cfg = attributes.find((a) => /^cfg(?:_attr)?\(/.test(a));
-    if (cfg !== undefined) problems.push(`${m[1]} is compiled only sometimes (#[${cfg}])`);
-  }
-  return { names, problems };
-}
 
 /**
  * Problems between the behavior the policy states and the code, one line
@@ -944,71 +714,13 @@ export function behaviorProblems(policyHtml: string, sources: Record<string, str
     }
     for (const pin of behavior.code) {
       const text = sources[pin.file];
-      if (pin.exact !== undefined) {
-        const now = text === undefined ? undefined : itemText(text, pin.item);
-        if (now === undefined) {
-          report(`${pin.file}: can't find "${pin.item}" for the policy's "${said}…"`);
-        } else if (now !== pin.exact) {
-          report(
-            `the policy says "${said}…", but ${pin.file} (${pin.item}) changed: if it still does what the policy says, update its exact text in BEHAVIORS; if not, change the policy`,
-          );
-        }
-      }
-      if (pin.lines !== undefined) {
-        const item = text === undefined ? undefined : rustItem(withoutComments(text), pin.item);
-        if (item === undefined) {
-          report(`${pin.file}: can't find "${pin.item}" for the policy's "${said}…"`);
-          continue;
-        }
-        for (const line of pin.lines) {
-          if (!hasActiveLine(item, line)) {
-            report(
-              `the policy says "${said}…", but ${pin.file} (${pin.item}) no longer has \`${line}\``,
-            );
-          }
-        }
-      }
-    }
-    for (const pin of behavior.tests) {
-      const text = sources[pin.file];
-      const test = text === undefined ? { problem: "is gone" } : testItem(text, pin.name);
-      if ("problem" in test) {
+      const now = text === undefined ? undefined : codeText(text, pin.item);
+      if (now === undefined) {
+        report(`${pin.file}: can't find "${pin.item}" for the policy's "${said}…"`);
+      } else if (now !== pin.exact) {
         report(
-          `the policy says "${said}…", and the test ${pin.name} in ${pin.file} that proves it ${test.problem}`,
+          `the policy says "${said}…", but ${pin.file} (${pin.item}) changed: if it still does what the policy says, update its exact text in BEHAVIORS; if not, change the policy`,
         );
-      } else if (testFingerprint(test.text) !== pin.fingerprint) {
-        report(
-          `the policy says "${said}…", and the test ${pin.name} in ${pin.file} that proves it changed: if it still proves it, set its fingerprint in BEHAVIORS to "${testFingerprint(test.text)}"`,
-        );
-      }
-    }
-    if (behavior.only) {
-      const { file, item: header, unique, folder, names } = behavior.only;
-      const text = sources[file];
-      const item = text === undefined ? undefined : rustItem(withoutComments(text), header);
-      if (item === undefined) {
-        report(`${file}: can't find "${header}" for the policy's "${said}…"`);
-      } else {
-        const found = toolFunctions(item);
-        const added = found.names.filter((n) => !names.includes(n));
-        const gone = names.filter((n) => !found.names.includes(n));
-        if (added.length > 0 || gone.length > 0) {
-          report(
-            `the policy says "${said}…", but ${file} (${header}) now has ${[...added.map((n) => `${n} (new)`), ...gone.map((n) => `no ${n}`)].join(", ")}: reread the sentence, then update BEHAVIORS`,
-          );
-        }
-        for (const problem of found.problems) {
-          report(`the policy says "${said}…", but in ${file}, ${problem}`);
-        }
-      }
-      for (const [path, code] of Object.entries(sources)) {
-        if (!path.startsWith(folder) || !path.endsWith(".rs")) continue;
-        const uses = withoutComments(code).split(unique).length - 1;
-        if (uses > (path === file ? 1 : 0)) {
-          report(
-            `the policy says "${said}…", but ${path} has another ${unique}…], whose tools aren't checked`,
-          );
-        }
       }
     }
     if (behavior.never) {

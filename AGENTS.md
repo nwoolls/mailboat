@@ -116,14 +116,15 @@ How this is enforced:
   it fails when a permission in `SCOPES` has no line in the policy's list (or
   the list has one `SCOPES` doesn't ask for), when a default the policy states
   no longer matches the code (`crates/core/src/settings.rs`, and the update
-  schedule in `src-tauri/src/updates.rs`), and when the code or a test behind
-  a behavior the policy states changes (`BEHAVIORS`: Spam and Trash images,
+  schedule in `src-tauri/src/updates.rs`), and when the code behind a
+  behavior the policy states changes (`BEHAVIORS`: Spam and Trash images,
   tracking pixels, the keychain, AI apps, removing an account, update checks).
   A new permission needs a line in `SCOPE_LABELS`; a new stated default needs
   an entry in `CLAIMS`, and a new stated behavior one in `BEHAVIORS` (the
   files they name are read through `POLICY_SOURCES`). When a pinned function
-  or test changes, reread its policy sentence: if it still holds, update the
-  pin (the check prints a test's new fingerprint); if not, change the policy.
+  changes, reread its policy sentence: if it still holds, update its `exact`
+  text; if not, change the policy. The pins are best-effort guardrails
+  (owner, 2026-11-30), not proof.
 - Settings → Privacy (`src/features/settings/model/privacy.ts`, with its
   test): the page in the app that lists everything that leaves the computer
   and the setting behind each part, read from the real settings, and says what
