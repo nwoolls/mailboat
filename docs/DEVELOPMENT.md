@@ -726,20 +726,21 @@ notes for people:
    `bun scripts/make-sbom.ts --version <version> --out <folder>`.
    Each build also puts the license texts of the packages it ships inside
    the app, as `THIRD-PARTY-NOTICES.txt` (in the app's Resources on the Mac,
-   beside the program on Windows). `src-tauri/tauri.notices.conf.json` runs `scripts/make-notices.ts` to make the file for the target being built, and adds it to the bundle; the release, the test builds and `scripts/windows.sh
-   build` all pass it. A package with no license file gets its license's
-   standard text from `scripts/licenses/`; one whose license has none there
-   stops the build. Just before bundling, `--verify` checks that the
-   file was made for the target being built, and the release and
-   test-build workflows check it again afterwards: in the finished app on
-   the Mac, and on Windows in the copy beside the program (the installer
-   reads the source file the first check covered). CI checks every
-   download's notices on each pull request that changes the app (`bun
-   scripts/make-notices.ts --check`). A
-   local `bun tauri build` without that config makes an app without the
-   notices. Build one target at a time from a checkout: every target
-   writes the same notices file, and two builds at once can bundle each
-   other's.
+   beside the program on Windows). `src-tauri/tauri.notices.conf.json` runs
+   `scripts/make-notices.ts` to make the file for the target being built,
+   and adds it to the bundle; the release, the test builds and
+   `scripts/windows.sh build` all pass it. A package with no license file
+   gets its license's standard text from `scripts/licenses/`; one whose
+   license has none there stops the build. Just before bundling, `--verify`
+   checks that the file was made for the target being built, and the
+   release and test-build workflows check it again afterwards: in the
+   finished app on the Mac, and on Windows in the copy beside the program
+   (the installer reads the source file the first check covered). CI
+   checks every download's notices on each pull request that changes the
+   app (`bun scripts/make-notices.ts --check`). A local `bun tauri build`
+   without that config makes an app without the notices. Build one target
+   at a time from a checkout: every target writes the same notices file,
+   and two builds at once can bundle each other's.
 4. Read the draft on GitHub (files, notes), then **Publish release**. Only a
    published release is what the update addresses redirect to. Publishing
    also runs `update-channel.yml`, which points the Beta channel at it.
