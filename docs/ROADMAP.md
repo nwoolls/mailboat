@@ -9211,7 +9211,20 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
           review rounds, and a fuller audit waits in "Later /
           unscheduled".
       - [ ] A link to the notices in Settings (perhaps "Open-source
-        licenses" in Settings → About): mockup first.
+        licenses" in Settings → About): mockup first. Proposed
+        (2026-11-30, not yet chosen): a row at the end of Settings →
+        General → About, "Open-source licenses", with a short line saying
+        the app is built with open-source packages whose notices come with
+        it in THIRD-PARTY-NOTICES.txt, and a "Show licenses" button. The owner chooses what
+        the button does. Option (a), recommended: open the bundled file in
+        the default text app. This takes a small Rust command and the
+        `open` crate the app already uses, and needs no new permission for
+        the web side. Option (b): show the text inside the app, in a sheet
+        that scrolls, a new view for about 720 KB of text. The file is in
+        the app's Resources on the Mac and beside the program on Windows.
+        It is missing in `bun tauri dev` and in a build without
+        `src-tauri/tauri.notices.conf.json`, so the button needs a case for
+        a missing file.
 
 - [x] Pin more of the privacy policy's claims in `check:website`
       (`scripts/policy.ts`) *(from the review of the first check,
@@ -9310,6 +9323,25 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       decide: whether the quote in compose loads remote images at all,
       and filtering a reopened draft's images in the editor (TipTap)
       rather than in Rust.
+      - Picked up in a separate session (owner, 2026-12-01). The first
+        attempt is a local branch with a worktree beside the repository
+        (`fix-quote-images`, not pushed): `html_preview` given the quoted
+        message (`images::allowed_for`, `images::preview`), the quote's
+        preview cached under `["message", …]`, and `open_draft` stripping
+        remote images in Rust (`sanitize::without_remote_images`). Its second review found three gaps, which led to the pause.
+        (1) The Rust stripper misses some image sources: addresses the web
+        view decodes (character references), `srcset`, `<picture>`, CSS
+        images and SVG `<image>`. (2) A sync marks an open quote stale
+        without fetching it again (`refetchType: "none"`), and a slow first
+        preview can win a race. (3) A reopened draft keeps known tracking
+        pixels even when images are allowed. Proposed instead (not yet
+        chosen), two changes. First, the quote in compose never loads
+        remote images: they show as alt text, and the email sent still
+        carries them. This removes the rule lookup and the caching
+        questions. Second, for reopened drafts, TipTap's image handling
+        allows only embedded `cid:` and `data:` images when the replied-to
+        email blocks them, checking each address after the browser has
+        decoded it.
 
 ## Later / unscheduled
 
