@@ -9133,6 +9133,60 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
       *(2026-11-30)*: in 0.5.0, the notices ship in the macOS and Windows
       packages, and go into the Linux packages when those are added.
+      Owner's choices (2026-11-30): the file is made by each build, not
+      committed; a package with no license file gets its license's
+      standard text; the link in Settings gets a mockup first.
+      - [x] The notices file in the macOS and Windows builds *(built
+        2026-11-30, branch `third-party-notices`)*: `THIRD-PARTY-NOTICES.txt`,
+        made for the target being built by `scripts/make-notices.ts` from the
+        packages the bill of materials marks as shipped, with each one's
+        license files (`cargo metadata` gives a crate's folder, `bun.lock`
+        a JavaScript package's), and bundled by
+        `src-tauri/tauri.notices.conf.json`, which the release, the test
+        builds and `scripts/windows.sh build` pass. Each distinct license
+        text is printed once, under the packages that come with it. A
+        package without a license file gets the standard text from
+        `scripts/licenses/` (SPDX's list), with the authors its manifest
+        names; one whose license has no standard text there stops the
+        build. CI checks every download's notices on each pull request that
+        changes the app.
+        - Review, round 1 (2026-11-30), fixed:
+          - The notice of the C source compiled into the app (SQLite3
+            Multiple Ciphers, in `sqlite3mc-src`'s `sqlite3mc/LICENSE`)
+            was missing; `NESTED_NOTICES` now carries it.
+          - Two builds for different targets on one computer could bundle
+            each other's file; a check before bundling and on each finished
+            build in CI (`--verify`) now stops a file made for another
+            target.
+          - A fallback for a package that names no authors now says so and
+            points to its source, and `--check` lists those packages.
+          - An installed copy of a JavaScript package is found wherever it
+            sits, and an optional one that isn't installed is left out.
+          - The SPDX parser no longer takes a keyword for a license, reads
+            document references, and weighs whole combinations.
+        - Review, round 2 (2026-11-30), fixed: two more notices kept below
+          a crate's top were missing (the Unicode tables in `regex-syntax`,
+          the Fiat code in `aws-lc-sys`). Rather than add each to a list,
+          the scan now reads license files at any depth of a package, and
+          `NESTED_NOTICES` lists the ones it must find. The test build on
+          the Mac now checks the notices in the finished app. The key
+          choice for a JavaScript package has tests of its own. Left as a
+          rule: two builds at once from one checkout can still swap files
+          (`docs/DEVELOPMENT.md`).
+        - Review, round 3 (2026-11-30), fixed:
+          - SQLite3 Multiple Ciphers' C source carries a SHA-2
+            implementation whose notice is written inside the file;
+            `EMBEDDED_NOTICES` cuts that comment out at build time and
+            stops the build if it moves.
+          - The walk skips symbolic links and doesn't enter
+            `node_modules`, `target` or `.git`.
+          - Files named `THIRD_PARTY…` or `CopyrightNotice…` are read too.
+
+          The owner called this best effort (2026-11-30): no more
+          review rounds, and a fuller audit waits in "Later /
+          unscheduled".
+      - [ ] A link to the notices in Settings (perhaps "Open-source
+        licenses" in Settings → About): mockup first.
 
 - [ ] Pin more of the privacy policy's claims in `check:website`
       (`scripts/policy.ts`) *(from the review of the first check,
@@ -9325,6 +9379,16 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       Claude API key
 
 - Third-party notices in the app: *moved to 0.5.0 (owner, 2026-11-30)*
+
+- [ ] A fuller audit of the third-party notices *(from the reviews of
+      branch `third-party-notices`, 2026-11-30; best effort, low priority,
+      owner)*: the notices carry each shipped package's license and notice
+      files at any depth, plus notices written inside source files that
+      `EMBEDDED_NOTICES` names. A package can still keep a notice in a place the file scan and `EMBEDDED_NOTICES` both miss, such as another C amalgamation or a file with a different name. Ways to look further: a scan of compiled C sources for
+      "Copyright" comments, and verified copyright lines for the packages
+      that ship no license file and name no authors (13 on macOS, 2 on
+      each Windows target today). If a package's author asks, fix that
+      package's notice then.
 
 - [ ] Task-app integrations: "add to Todoist and archive" *(owner idea,
       2026-10-29; wanted soon after the first release, the owner would use

@@ -162,6 +162,11 @@ jobs:
       # placeholder).
       - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && runner.os != 'Windows'
         run: bun scripts/make-sbom.ts --version 0.0.0 --out "$RUNNER_TEMP/sbom"
+      # The third-party notices the builds bundle, for every download, made
+      # and thrown away: a dependency with no license text the notices can
+      # use fails here too (scripts/make-notices.ts).
+      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && runner.os != 'Windows'
+        run: bun scripts/make-notices.ts --check
       # On Windows the app crate's test program can't start
       # (STATUS_ENTRYPOINT_NOT_FOUND): Tauri's test executables need an
       # application manifest there. The core crate holds the logic.

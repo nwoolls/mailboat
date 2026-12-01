@@ -40,7 +40,9 @@ case "${1:-}" in
   build)
     # Signing is its own config file, added only when asked for, so a build
     # that doesn't sign never names a signing command (see sign-windows.sh).
-    extra_config=()
+    # The third-party notices, made for this target and bundled
+    # (scripts/make-notices.ts).
+    extra_config=(--config src-tauri/tauri.notices.conf.json)
     if [ "${WINDOWS_SIGN:-}" = "1" ]; then
       extra_config+=(--config src-tauri/tauri.sign-windows.conf.json)
     fi
