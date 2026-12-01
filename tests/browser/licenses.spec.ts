@@ -17,10 +17,10 @@ const open = async (page: Page, query = "") => {
 
 test("search finds a package, and its two license texts are tabs", async ({ page }) => {
   const sheet = await open(page);
-  await expect(sheet).toContainText("is built with 44 open-source packages");
+  await expect(sheet).toContainText("is built with 45 open-source packages");
   // Before a choice: what the list holds.
   await expect(sheet.getByRole("heading", { name: "About these licenses" })).toBeVisible();
-  await expect(sheet).toContainText("42Rust crates");
+  await expect(sheet).toContainText("43Rust crates");
   // The search box has focus, so typing searches.
   await page.keyboard.type("alpha");
   const list = sheet.getByRole("list", { name: "Packages" });
@@ -44,8 +44,16 @@ test("search finds a package, and its two license texts are tabs", async ({ page
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
   // Esc closed the sheet, not Settings.
-  await expect(page.getByRole("heading", { level: 1, name: "General" })).toBeVisible();
+  expect(await closes(page)).toEqual([]);
 });
+
+/** Settings' close requests, as the harness records them. */
+const closes = (page: Page) =>
+  page.evaluate(() =>
+    ((window as unknown as { __order?: string[] }).__order ?? []).filter(
+      (c) => c === "settings_close",
+    ),
+  );
 
 test("Same text shows a package far down the list, clearing a search that hides it", async ({
   page,
@@ -53,7 +61,7 @@ test("Same text shows a package far down the list, clearing a search that hides 
   const sheet = await open(page);
   await sheet.getByRole("searchbox").fill("alpha");
   await sheet.getByRole("button", { name: /alpha-crate/ }).click();
-  await expect(sheet).toContainText("Same text: 2 other packages");
+  await expect(sheet).toContainText("Same text: 3 other packages");
   await sheet.getByRole("button", { name: "zz-last-crate", exact: true }).click();
 
   await expect(sheet.getByRole("heading", { name: /zz-last-crate/ })).toBeVisible();
@@ -78,11 +86,70 @@ test("License texts lists each text with its packages", async ({ page }) => {
   await expect(sheet.getByText("3 license texts", { exact: true })).toBeVisible();
 
   await list.getByRole("button", { name: /Apache License 2\.0/ }).click();
-  await expect(sheet).toContainText("Comes with 41 packages");
-  // A package there opens it in the packages view.
+  await expect(sheet).toContainText("Comes with 42 packages");
+  // A package there opens it in the packages view, on that text (its second).
   await sheet.getByRole("button", { name: "alpha-crate 0.4.1" }).click();
   await expect(sheet.getByRole("radio", { name: "Packages" })).toBeChecked();
   await expect(sheet.getByRole("heading", { name: /alpha-crate/ })).toBeVisible();
+  const tabs = sheet.getByRole("radiogroup", { name: "License text" });
+  await expect(tabs.getByRole("radio", { name: "Apache License 2.0" })).toBeChecked();
+  await expect(sheet.locator("pre")).toContainText("Version 2.0, January 2004");
+
+  // So does Same text: from alpha-crate's Apache text, omega-dual opens on Apache.
+  await sheet.getByRole("button", { name: "omega-dual", exact: true }).click();
+  await expect(sheet.getByRole("heading", { name: /omega-dual/ })).toBeVisible();
+  await expect(tabs.getByRole("radio", { name: "Apache License 2.0" })).toBeChecked();
+  await expect(sheet.locator("pre")).toContainText("Version 2.0, January 2004");
+});
+
+test("the intro says what to choose in each view", async ({ page }) => {
+  const sheet = await open(page);
+  await expect(sheet).toContainText("Choose a package to read its license.");
+  await sheet.getByRole("radio", { name: "License texts" }).click();
+  await expect(sheet).toContainText("Choose a license text to read it and see its packages.");
+});
+
+test("opened again, the search box has focus", async ({ page }) => {
+  let sheet = await open(page);
+  await expect(sheet.getByRole("searchbox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  // The list is loaded now, so the search box is there from the first render.
+  await page.getByRole("button", { name: "Show licenses" }).click();
+  sheet = page.getByRole("dialog", { name: "Open-source licenses" });
+  await expect(sheet.getByRole("searchbox")).toBeFocused();
+  await page.keyboard.type("alpha");
+  await expect(sheet.getByRole("list", { name: "Packages" }).getByRole("button")).toHaveCount(1);
+});
+
+test("the list is one Tab stop that the arrow keys move through", async ({ page }) => {
+  const sheet = await open(page);
+  const list = sheet.getByRole("list", { name: "Packages" });
+  // Only one row takes Tab: the first, until one is chosen.
+  await expect(list.locator("button[tabindex='0']")).toHaveCount(1);
+  await list.getByRole("button", { name: /@example\/icons/ }).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(sheet.getByRole("heading", { name: /alpha-crate/ })).toBeVisible();
+  await expect(list.getByRole("button", { name: /alpha-crate/ })).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(sheet.getByRole("heading", { name: /zz-last-crate/ })).toBeVisible();
+  await expect(list.locator("button[tabindex='0']")).toContainText("zz-last-crate");
+});
+
+test("a jump by keyboard puts focus on the package, and Esc then closes only the sheet", async ({
+  page,
+}) => {
+  const sheet = await open(page);
+  await sheet.getByRole("searchbox").fill("alpha");
+  await sheet.getByRole("button", { name: /alpha-crate/ }).click();
+  await sheet.getByRole("button", { name: "zz-last-crate", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  const row = sheet.getByRole("list", { name: "Packages" }).getByRole("button", { pressed: true });
+  await expect(row).toContainText("zz-last-crate");
+  await expect(row).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  expect(await closes(page)).toEqual([]);
 });
 
 test("a package without a license file shows whose text stands in", async ({ page }) => {

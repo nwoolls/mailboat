@@ -43,6 +43,20 @@ of this made-up software.
 A second part.
 
 ==============================================================================
+  gamma-crate 0.1.0 (Rust crate), license: see below
+    https://example.com/gamma
+------------------------------------------------------------------------------
+MIT License
+
+Copyright (c) 2026 Gamma Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this made-up software.
+
+==============================================================================
+The rest of the text.
+
+==============================================================================
   zeta-js 3.1.0 (JavaScript package), license: ISC
     No license file in the package: the standard text of ISC; authors: Jordan Park
 ------------------------------------------------------------------------------

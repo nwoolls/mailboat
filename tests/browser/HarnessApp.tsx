@@ -146,7 +146,11 @@ export function Harness({
           syncStates={states}
           onAccountRemoved={() => {}}
           onSelect={() => {}}
-          onClose={() => {}}
+          // Recorded, so a test can tell Esc closed a sheet and not Settings.
+          onClose={() => {
+            const w = window as unknown as { __order?: string[] };
+            (w.__order ??= []).push("settings_close");
+          }}
         />
       </div>
     );

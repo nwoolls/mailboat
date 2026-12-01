@@ -331,7 +331,9 @@ export function noticesText(o: {
       continue;
     }
     const where = p.repository ? `\n    ${p.repository}` : "";
-    const line = `  ${p.name} ${p.version} (${p.kind}), license: ${p.license ?? "see below"}${where}${note}`;
+    // A blank declared license reads as none (the app's reader needs one).
+    const license = p.license?.trim() ? p.license : "see below";
+    const line = `  ${p.name} ${p.version} (${p.kind}), license: ${license}${where}${note}`;
     for (const text of texts) {
       const key = sameKey(text);
       const group = groups.get(key) ?? { text, packages: [] };

@@ -453,6 +453,20 @@ describe("the notices fixture the app's reader is tested on", () => {
       files: [{ name: "LICENSE", text: mit("Example Authors") }],
     },
     {
+      kind: "Rust crate",
+      name: "gamma-crate",
+      version: "0.1.0",
+      // Declared blank; and a text holding the line that starts a group.
+      license: " ",
+      repository: "https://example.com/gamma",
+      files: [
+        {
+          name: "LICENSE",
+          text: `${mit("Gamma Authors")}\n${"=".repeat(78)}\nThe rest of the text.\n`,
+        },
+      ],
+    },
+    {
       kind: "JavaScript package",
       name: "zeta-js",
       version: "3.1.0",

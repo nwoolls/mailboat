@@ -61,9 +61,21 @@ describe("licenseName", () => {
         "Copyright (c) 2026 Jordan Park\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software",
       ),
     ).toBe("MIT License");
+    const grant =
+      "Permission to use, copy, modify, and/or distribute this\nsoftware for any purpose with or without fee is hereby granted";
     expect(
       licenseName(
-        "Copyright (c) 2026 Maya Chen\n\nPermission to use, copy, modify, and/or distribute this\nsoftware for any purpose",
+        `Copyright (c) 2026 Maya Chen\n\n${grant}, provided that the above\ncopyright notice and this permission notice appear in all copies.`,
+      ),
+    ).toBe("ISC License");
+    // The Zero-Clause BSD License opens with the same grant, with no condition.
+    expect(
+      licenseName(`Copyright (c) 2026 Maya Chen\n\n${grant}.\n\nTHE SOFTWARE IS PROVIDED "AS IS"`),
+    ).toBe("Zero-Clause BSD License");
+    // Older ISC copies say "and distribute"; one copied from source keeps its `//`.
+    expect(
+      licenseName(
+        "// Copyright 2026 Example.\n//\n// Permission to use, copy, modify, and distribute this software for any\n// purpose with or without fee is hereby granted, provided that the above\n// copyright notice and this permission notice appear in all copies.",
       ),
     ).toBe("ISC License");
     expect(

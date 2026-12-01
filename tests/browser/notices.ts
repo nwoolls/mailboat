@@ -4,7 +4,8 @@ import type { NoticePackage, Notices } from "../../src/platform/tauri/bindings";
  * Made-up notices for Settings → General → Open-source licenses
  * (`third_party_notices`): enough packages that the list scrolls, one with
  * two license texts, one without a license file, and the last package
- * sharing a text with the first ones, so "Same text" has to scroll to it.
+ * sharing a text with the first ones, so "Same text" has to scroll to it;
+ * and one with alpha-crate's two texts.
  * The license openings are the licenses' own public wording.
  */
 const MIT = (holder: string) =>
@@ -43,6 +44,9 @@ export const NOTICES: Notices = {
       repository: null,
       note: "No license file in the package: the standard text of ISC; authors: Jordan Park",
     }),
+    // MIT then Apache, as alpha-crate: a jump from alpha-crate's Apache text
+    // must open it on Apache, its second.
+    pkg("omega-dual", [0, 1], { license: "MIT OR Apache-2.0" }),
     pkg("zz-last-crate", [0], { license: "MIT" }),
   ],
 };

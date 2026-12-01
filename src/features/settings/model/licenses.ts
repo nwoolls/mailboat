@@ -59,10 +59,19 @@ const NAMES: { pattern: RegExp; within: number; name: string }[] = [
     name: "MIT License",
   },
   { pattern: /^\s*ISC License/i, within: 100, name: "ISC License" },
+  // ISC grants on condition that the notice is kept; the Zero-Clause BSD
+  // License opens with the same grant and no condition.
+  {
+    // Older copies say "and distribute", without "/or".
+    pattern:
+      /Permission\s+to\s+use,\s+copy,\s+modify,\s+and(?:\/or)?\s+distribute\s+this\s+software\s+for\s+any\s+purpose\s+with\s+or\s+without\s+fee\s+is\s+hereby\s+granted,\s+provided\s+that\s+the\s+above\s+copyright\s+notice/i,
+    within: 1200,
+    name: "ISC License",
+  },
   {
     pattern: sentence("Permission to use, copy, modify, and/or distribute this software"),
     within: 1200,
-    name: "ISC License",
+    name: "Zero-Clause BSD License",
   },
   {
     pattern: /provided\s+['‘’]as-is['‘’],\s+without\s+any\s+express\s+or\s+implied\s+warranty/i,
@@ -84,8 +93,11 @@ export const OTHER_TEXT = "Notice";
  * "Notice". Only a label: the text below it is what counts.
  */
 export function licenseName(text: string): string {
+  // A license copied from a source file keeps its comment markers at the
+  // start of each line (`// `, `# `, ` * `); without them the sentences read whole.
+  const plain = text.replace(/^[ \t]*(?:\/\/+|#+|\*+)[ \t]?/gm, "");
   for (const { pattern, within, name } of NAMES) {
-    if (pattern.test(text.slice(0, within))) return name;
+    if (pattern.test(plain.slice(0, within))) return name;
   }
   return OTHER_TEXT;
 }

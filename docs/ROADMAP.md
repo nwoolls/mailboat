@@ -5935,6 +5935,25 @@ items it covers without moving them: they stay here with their full text,
 and new bugs still come here. The open bugs left after it moved to "Later /
 unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
 
+- [ ] The segmented controls in Settings don't move with the arrow keys
+      *(found 2026-12-01 in the review of branch `settings-licenses`)*:
+      `Segmented` (`src/features/settings/ui/controls.tsx`) marks its
+      buttons as a radio group, but only a click or Space chooses, and each
+      choice is its own Tab stop. A radio group is expected to be one Tab
+      stop with the arrow keys moving the choice (WAI-ARIA's radio group
+      pattern). It is shared by many Settings rows and the Open-source
+      licenses sheet, so the fix belongs in that one control, with a
+      browser test.
+
+- [ ] Muted text in Settings may be too faint to read easily *(found
+      2026-12-01 in the review of branch `settings-licenses`)*: the
+      descriptions under Settings rows, and the small lines in the
+      Open-source licenses sheet, use the content color at 45% (`/45`).
+      By the theme's values, small text at that strength falls below
+      WCAG's 4.5:1 contrast for normal text, in the light and dark themes.
+      Changing it changes the look of every Settings page, so the owner
+      decides the new strength after seeing a mockup.
+
 - [x] Stray characters in emails that declare an older character set
       *(found 2026-11-29 by the owner, in order and shipping emails from
       online shops; fixed the same day on branch `latin1-utf8-bodies`)*.
@@ -9226,6 +9245,26 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         change to the file's layout fails that test until the fixture is
         remade, and the Rust tests then show whether the reader still
         copes.
+        - Review, round 1 (2026-12-01, two reviewers), fixed:
+          - Opening a package from a license text, or from "Same text",
+            shows that text, not the package's first.
+          - A license text that holds a blank line and a line of 78 `=`
+            no longer splits its group: a group starts only where a
+            package line follows the line of `=`. A blank declared license
+            is written as "see below", which `mail_core::notices` accepts.
+          - The Zero-Clause BSD License is no longer named ISC (they open
+            with the same grant), and an ISC text copied from source with
+            `//` before each line is named ISC.
+          - The search box has focus each time the sheet opens. Jumping
+            to a package puts focus on it in the list, and Esc closes only
+            the sheet even when focus was left on the page. The list is
+            one Tab stop that the arrow keys move through.
+          - Switching tabs opens the new tab scrolled to the top; the
+            intro says what to choose in each view; a resource folder that
+            can't be found is an error, not "not in this build".
+
+          Left for the Bug backlog: the arrow keys in Settings' segmented
+          controls, and the contrast of muted text in Settings.
 
 - [x] Pin more of the privacy policy's claims in `check:website`
       (`scripts/policy.ts`) *(from the review of the first check,

@@ -1593,9 +1593,11 @@ pub fn app_info() -> AppInfo {
 #[specta::specta]
 pub async fn third_party_notices(app: AppHandle) -> CmdResult<Option<mail_core::notices::Notices>> {
     use tauri::Manager;
-    let Ok(dir) = app.path().resource_dir() else {
-        return Ok(None);
-    };
+    // A folder that can't be found is an error, not a build without the file.
+    let dir = app
+        .path()
+        .resource_dir()
+        .map_err(|e| CoreError::Other(e.to_string()))?;
     let read = tauri::async_runtime::spawn_blocking(move || mail_core::notices::read(&dir));
     match read.await {
         Ok(notices) => Ok(notices?),

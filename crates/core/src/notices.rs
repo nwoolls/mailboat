@@ -85,8 +85,22 @@ fn invalid(what: &str) -> CoreError {
 pub fn parse(file: &str) -> Result<Notices> {
     let file = file.replace("\r\n", "\n");
     let separator = format!("\n\n{RULE}\n");
-    let mut sections = file.split(separator.as_str());
-    let head = sections.next().unwrap_or_default();
+    let mut parts = file.split(separator.as_str());
+    let head = parts.next().unwrap_or_default();
+    // A license text may hold the same blank line and rule. A group starts
+    // only where a package line follows the rule; otherwise the rule is part
+    // of the text before it.
+    let mut sections: Vec<String> = Vec::new();
+    for part in parts {
+        let first = part.lines().next().unwrap_or_default();
+        match sections.last_mut() {
+            Some(last) if !starts_group(first) => {
+                last.push_str(&separator);
+                last.push_str(part);
+            }
+            _ => sections.push(part.to_string()),
+        }
+    }
     let (title, intro) = head.split_once("\n\n").unwrap_or((head, ""));
     if !title.starts_with("Third-party notices for ") {
         return Err(invalid("no title line"));
@@ -94,7 +108,7 @@ pub fn parse(file: &str) -> Result<Notices> {
 
     let mut packages: Vec<NoticePackage> = Vec::new();
     let mut texts = Vec::new();
-    for section in sections {
+    for section in &sections {
         let (list, text) = section
             .split_once(&format!("\n{THIN}\n"))
             .ok_or_else(|| invalid("a group has no license text"))?;
@@ -152,6 +166,12 @@ pub fn parse(file: &str) -> Result<Notices> {
     })
 }
 
+/// Whether a line after a rule is a package line, which starts a group.
+fn starts_group(line: &str) -> bool {
+    line.strip_prefix("  ")
+        .is_some_and(|entry| !entry.starts_with(' ') && package_line(entry).is_some())
+}
+
 /// `name version (kind), license: expression`, as `noticesText` writes it.
 fn package_line(line: &str) -> Option<NoticePackage> {
     let (left, license) = line.split_once("), license: ")?;
@@ -194,10 +214,16 @@ mod tests {
         let names: Vec<_> = n.packages.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(
             names,
-            ["@example/icons", "alpha-crate", "beta-crate", "zeta-js"]
+            [
+                "@example/icons",
+                "alpha-crate",
+                "beta-crate",
+                "gamma-crate",
+                "zeta-js"
+            ]
         );
         // One text per group, in file order; nothing lost around the edges.
-        assert_eq!(n.texts.len(), 4);
+        assert_eq!(n.texts.len(), 5);
         assert!(n.texts.iter().all(|t| t == t.trim()));
     }
 
@@ -236,6 +262,23 @@ mod tests {
         let beta = n.packages.iter().find(|p| p.name == "beta-crate").unwrap();
         let text = &n.texts[beta.texts[0] as usize];
         assert!(text.contains(&format!("\n{THIN}\n")), "{text}");
+    }
+
+    #[test]
+    fn a_text_may_hold_a_blank_line_and_a_rule() {
+        let n = parse(FIXTURE).unwrap();
+        let gamma = n.packages.iter().find(|p| p.name == "gamma-crate").unwrap();
+        assert_eq!(gamma.texts.len(), 1);
+        let text = &n.texts[gamma.texts[0] as usize];
+        assert!(text.contains(&format!("\n\n{RULE}\n")), "{text}");
+        assert!(text.ends_with("The rest of the text."), "{text}");
+    }
+
+    #[test]
+    fn a_package_without_a_declared_license_reads_see_below() {
+        let n = parse(FIXTURE).unwrap();
+        let gamma = n.packages.iter().find(|p| p.name == "gamma-crate").unwrap();
+        assert_eq!(gamma.license, "see below");
     }
 
     #[test]
