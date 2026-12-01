@@ -5914,13 +5914,16 @@ the way, and one bug in the app caused flaky failures; all three are in
         reader stood, looked scrolled away, so Enter went to the email
         showing instead. Without the fix, the test passed 30 of 30 repeated
         runs on 4 workers and 20 of 20 slowed runs on 8 workers.
-      - Fixed 2026-12-01 (branch `fix-reply-enter-flaky`), in the app: pressing → or Enter with the reply outlined
-        now goes into its text, whether or not the scroll to it has arrived
-        (`useReaderKeyboard`). A new test
-        moves the reader up by hand just after ↓, as the tail of ↑'s
-        scroll did; without the fix it failed 5 of 5. With the fix, the two tests passed 100 of 100 runs and 40 of 40
-        slowed runs, both on 8 workers. The whole file passed 78 of 78 over
-        three runs.
+      - Fixed 2026-12-01 (branch `fix-reply-enter-flaky`), in the app:
+        pressing → or Enter with the reply outlined now goes into its text,
+        whether or not the scroll to it has arrived (`useReaderKeyboard`).
+        New tests, for Enter and for →, wait for ↑'s scroll to settle,
+        then move the reader up just after ↓ until the reply is wholly
+        below the view, as the tail of ↑'s scroll did. Without the fix they
+        failed 10 of 10. With it, these two and the original test passed
+        100 of 100 on 8 workers and 40 of 40 slowed on 8 workers (before
+        review), then 60 of 60 on 4 workers and 30 of 30 slowed on 4
+        workers (after it). The whole file passed 78 of 78 over three runs.
 
 ## Bug backlog
 

@@ -319,6 +319,9 @@ export function useReaderKeyboard({
     if (replyText) {
       e.preventDefault();
       e.stopPropagation();
+      // As `current` would: forgets an aim the scroll has reached (or moved
+      // away from), which turns scroll anchoring back on.
+      aimed(reader);
       replyText.focus();
       return;
     }

@@ -269,34 +269,59 @@ test("Esc in a reply's text outlines the reply; ↑ / ↓ move from it and Enter
  * away and went to the email showing instead. Here the reader is put back
  * up by hand just after ↓, as that last frame of ↑'s scroll did.
  */
-test("Enter on the outlined reply goes into its text before the scroll to it arrives", async ({
-  page,
-}) => {
-  await preview(page);
-  await page.getByRole("button", { name: "Reply", exact: true }).click();
-  const reply = page.getByRole("region", { name: "Reply" });
-  const text = reply.getByRole("textbox", { name: "Message" });
-  const replyOutlined = page.locator(".reader-scroll[data-outline-reply]");
-  await expect(text).toBeFocused();
-  await page.keyboard.type("Sounds good");
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("ArrowUp");
-  await expect(outlined(page)).toHaveCount(1);
-  // The reader stands where ↑ left it: the reply is below the view.
-  await page.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-  );
-  await page.keyboard.press("ArrowDown");
-  await expect(replyOutlined).toHaveCount(1);
-  // Moved away from ↓'s aim before it gets there, as the tail of ↑'s scroll did.
-  await page.evaluate(() => {
-    const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
-    reader.scrollTo({ top: Math.max(0, reader.scrollTop - 400), behavior: "instant" });
+for (const key of ["Enter", "ArrowRight"]) {
+  test(`${key} on the outlined reply goes into its text before the scroll to it arrives`, async ({
+    page,
+  }) => {
+    await preview(page);
+    await page.getByRole("button", { name: "Reply", exact: true }).click();
+    const reply = page.getByRole("region", { name: "Reply" });
+    const text = reply.getByRole("textbox", { name: "Message" });
+    const replyOutlined = page.locator(".reader-scroll[data-outline-reply]");
+    await expect(text).toBeFocused();
+    await page.keyboard.type("Sounds good");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ArrowUp");
+    await expect(outlined(page)).toHaveCount(1);
+    // ↑'s scroll settles before ↓ (the reader stands still for 10 frames,
+    // within 600).
+    await page.evaluate(
+      () =>
+        new Promise<void>((done, fail) => {
+          const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
+          let last = reader.scrollTop;
+          let still = 0;
+          let frames = 0;
+          const tick = () => {
+            still = reader.scrollTop === last ? still + 1 : 0;
+            last = reader.scrollTop;
+            if (still >= 10) return done();
+            if (++frames > 600) return fail(new Error("the reader never stood still"));
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    await page.keyboard.press("ArrowDown");
+    await expect(replyOutlined).toHaveCount(1);
+    // Moved away from ↓'s aim before it gets there, as the tail of ↑'s
+    // scroll did in CI: far enough up that the reply is wholly below the view.
+    const below = await page.evaluate(() => {
+      const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
+      const replyCard = reader.querySelector<HTMLElement>("[data-inline-reply]")!;
+      const over = replyCard.getBoundingClientRect().top - reader.getBoundingClientRect().bottom;
+      reader.scrollTo({
+        top: Math.max(0, reader.scrollTop + Math.min(0, over) - 50),
+        behavior: "instant",
+      });
+      return replyCard.getBoundingClientRect().top - reader.getBoundingClientRect().bottom;
+    });
+    expect(below).toBeGreaterThan(0);
+    await page.keyboard.press(key);
+    await expect(text).toBeFocused();
+    await expect(replyOutlined).toHaveCount(0);
   });
-  await page.keyboard.press("Enter");
-  await expect(text).toBeFocused();
-  await expect(replyOutlined).toHaveCount(0);
-});
+}
 
 /**
  * Esc from the conversation goes through the app's Esc rules: picked
