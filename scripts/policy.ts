@@ -238,8 +238,8 @@ const UPDATES_RS = "src-tauri/src/updates.rs";
 const TAURI_CONF = "src-tauri/tauri.conf.json";
 // TypeScript: the Settings → AI rule a policy sentence depends on.
 const PROVIDERS_TS = "src/features/ai/model/providers.ts";
-const OAUTH_RS = "crates/core/src/auth/oauth.rs";
-const DEFAULT_SOURCES = [OAUTH_RS, SETTINGS_RS, UPDATES_RS, TAURI_CONF, PROVIDERS_TS];
+const SCOPES_RS = "crates/core/src/auth/oauth.rs";
+const DEFAULT_SOURCES = [SCOPES_RS, SETTINGS_RS, UPDATES_RS, TAURI_CONF, PROVIDERS_TS];
 
 type Claim = {
   /**
@@ -764,11 +764,12 @@ export function readPolicySources(root: string): Record<string, string> {
 
 /** Every problem between the policy and the code: permissions, defaults and behavior. */
 export function policyProblems(policyHtml: string, sources: Record<string, string>): string[] {
-  const oauth = sources[OAUTH_RS];
+  // The source file that lists the Google permissions asked for (`SCOPES`).
+  const scopesSource = sources[SCOPES_RS];
   return [
-    ...(oauth === undefined
-      ? [`${OAUTH_RS}: missing, so the permissions can't be checked`]
-      : scopeProblems(parseScopes(oauth), policyHtml)),
+    ...(scopesSource === undefined
+      ? [`${SCOPES_RS}: missing, so the permissions can't be checked`]
+      : scopeProblems(parseScopes(scopesSource), policyHtml)),
     ...claimProblems(policyHtml, sources),
     ...behaviorProblems(policyHtml, sources),
   ];
