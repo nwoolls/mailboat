@@ -403,3 +403,78 @@ describe.skipIf(process.env.CI === "true" || process.platform !== "darwin")("mak
     },
   );
 });
+
+// The app reads the notices back (`crates/core/src/notices.rs`, for Settings
+// → General → Open-source licenses), from the layout `noticesText` writes.
+// Its tests read this fixture; this test keeps the fixture equal to what
+// `noticesText` writes today, so a change to the layout fails here until
+// the fixture is made again (`UPDATE_NOTICES_FIXTURE=1 bunx vitest run
+// scripts/notices.test.ts`) and the Rust tests show whether the reader still
+// copes.
+describe("the notices fixture the app's reader is tested on", () => {
+  const fixture = resolve(
+    import.meta.dirname,
+    "../crates/core/tests/fixtures/notices/THIRD-PARTY-NOTICES.txt",
+  );
+  const mit = (holder: string) =>
+    `MIT License\n\nCopyright (c) 2026 ${holder}\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this made-up software.\n`;
+  const packages: NoticePackage[] = [
+    {
+      kind: "Rust crate",
+      name: "alpha-crate",
+      version: "0.4.1",
+      license: "MIT OR Apache-2.0",
+      repository: "https://example.com/alpha",
+      files: [
+        {
+          name: "LICENSE-APACHE",
+          text: "                              Apache License\n                        Version 2.0, January 2004\n\nA made-up stand-in for the Apache License's text.\n",
+        },
+        { name: "LICENSE-MIT", text: mit("Example Authors") },
+      ],
+    },
+    {
+      kind: "Rust crate",
+      name: "beta-crate",
+      version: "2.0.0",
+      license: "MIT",
+      repository: "https://example.com/beta",
+      // A text with a line like the one under each list of packages.
+      files: [
+        { name: "LICENSE", text: `${mit("Beta Authors")}\n${"-".repeat(78)}\n\nA second part.\n` },
+      ],
+    },
+    {
+      kind: "JavaScript package",
+      name: "@example/icons",
+      version: "1.0.0",
+      license: "MIT",
+      repository: "https://example.com/icons",
+      files: [{ name: "LICENSE", text: mit("Example Authors") }],
+    },
+    {
+      kind: "JavaScript package",
+      name: "zeta-js",
+      version: "3.1.0",
+      license: "ISC",
+      authors: ["Jordan Park"],
+      files: [],
+    },
+  ];
+  const made = noticesText({
+    app: "App",
+    version: "1.2.3",
+    target: "aarch64-apple-darwin",
+    packages,
+    standard: STANDARD,
+  });
+
+  it("is what noticesText writes", () => {
+    expect(made.missing).toEqual([]);
+    if (process.env.UPDATE_NOTICES_FIXTURE) {
+      mkdirSync(resolve(fixture, ".."), { recursive: true });
+      writeFileSync(fixture, made.text);
+    }
+    expect(readFileSync(fixture, "utf8")).toBe(made.text);
+  });
+});

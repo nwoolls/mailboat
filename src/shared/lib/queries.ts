@@ -57,6 +57,7 @@ export const keys = {
   // an action) refreshes these too.
   savedSearchCounts: ["unreadCounts", "savedSearches"] as const,
   appInfo: ["appInfo"] as const,
+  thirdPartyNotices: ["thirdPartyNotices"] as const,
   defaultMailApp: ["defaultMailApp"] as const,
   appSettings: ["appSettings"] as const,
   imageCache: ["imageCache"] as const,
@@ -301,6 +302,20 @@ export function useAppInfo() {
   return useQuery({
     queryKey: keys.appInfo,
     queryFn: () => commands.appInfo(),
+    enabled: IS_TAURI,
+    staleTime: Infinity,
+  });
+}
+
+/**
+ * The licenses of the open-source packages built into the app (Settings →
+ * General → Open-source licenses), or null in a build without them. Read
+ * when the sheet opens; the file doesn't change while the app runs.
+ */
+export function useThirdPartyNotices() {
+  return useQuery({
+    queryKey: keys.thirdPartyNotices,
+    queryFn: () => unwrap(commands.thirdPartyNotices()),
     enabled: IS_TAURI,
     staleTime: Infinity,
   });

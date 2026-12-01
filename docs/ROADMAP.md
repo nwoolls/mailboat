@@ -9210,21 +9210,22 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
           The owner called this best effort (2026-11-30): no more
           review rounds, and a fuller audit waits in "Later /
           unscheduled".
-      - [ ] A link to the notices in Settings (perhaps "Open-source
-        licenses" in Settings → About): mockup first. Proposed
-        (2026-11-30, not yet chosen): a row at the end of Settings →
-        General → About, "Open-source licenses", with a short line saying
-        the app is built with open-source packages whose notices come with
-        it in THIRD-PARTY-NOTICES.txt, and a "Show licenses" button. The owner chooses what
-        the button does. Option (a), recommended: open the bundled file in
-        the default text app. This takes a small Rust command and the
-        `open` crate the app already uses, and needs no new permission for
-        the web side. Option (b): show the text inside the app, in a sheet
-        that scrolls, a new view for about 720 KB of text. The file is in
-        the app's Resources on the Mac and beside the program on Windows.
-        It is missing in `bun tauri dev` and in a build without
-        `src-tauri/tauri.notices.conf.json`, so the button needs a case for
-        a missing file.
+      - [x] A link to the notices in Settings *(built 2026-12-01, branch
+        `settings-licenses`)*: a row at the end of Settings → General →
+        About, "Open-source licenses", whose "Show licenses" button opens
+        a sheet in the app (option (b), owner's choice from a mockup,
+        2026-12-01). `mail_core::notices` finds the file in the app's
+        resource folder and reads it back into packages and their license
+        texts; the sheet lists the packages to search, shows each one's
+        license (a tab per text when it has several) and the other packages
+        that share its text, and can list the texts instead. Each text is
+        named by how it starts ("MIT License", "Apache License 2.0"), or
+        "Notice" for a summary or copyright note. A build without the file
+        says the list isn't in this build. `scripts/notices.test.ts` keeps
+        the Rust tests' fixture equal to what `noticesText` writes, so a
+        change to the file's layout fails that test until the fixture is
+        remade, and the Rust tests then show whether the reader still
+        copes.
 
 - [x] Pin more of the privacy policy's claims in `check:website`
       (`scripts/policy.ts`) *(from the review of the first check,
@@ -9304,6 +9305,12 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         removed), a FEATURES.md section with its pictures, and gallery
         screenshots that show the demo's saved searches in the app's
         sidebar.
+      - [ ] Open-source licenses: a FEATURES.md line for the
+        "Open-source licenses" row in Settings → General → About and its
+        sheet.
+        The website's cards and the privacy policy need no change: the
+        sheet reads a file bundled with the app and makes no network
+        request.
 
 ### Bugs
 

@@ -87,6 +87,7 @@ import { minutesOf, timeValue } from "../model/quietHours";
 import { textSize } from "./textSize";
 import { setFeatureFlag, useFeatureFlags } from "../../../shared/lib/featureFlags";
 import { useAppearance } from "./useAppearance";
+import { LicensesDialog } from "./LicensesDialog";
 import { AppIconPicker } from "./AppIconPicker";
 import { IS_MAC, PLATFORM, revealLabel, systemName } from "../../../shared/lib/platform";
 import { iconSetting, shownIcon } from "../model/appIcon";
@@ -107,6 +108,7 @@ export function GeneralSection() {
   const settings = useAppSettings().data;
   const save = useSaveAppSettings();
   const update = useUpdateState();
+  const [showingLicenses, setShowingLicenses] = useState(false);
   return (
     <>
       <DefaultMailAppGroup />
@@ -168,7 +170,14 @@ export function GeneralSection() {
             }
           />
         </Row>
+        <Row
+          label="Open-source licenses"
+          description={`${APP_NAME} is built with open-source packages. These are their licenses.`}
+        >
+          <Button onClick={() => setShowingLicenses(true)}>Show licenses</Button>
+        </Row>
       </Group>
+      {showingLicenses && <LicensesDialog onClose={() => setShowingLicenses(false)} />}
     </>
   );
 }

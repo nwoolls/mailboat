@@ -1,0 +1,49 @@
+Third-party notices for App 1.2.3 (aarch64-apple-darwin)
+
+App is free software, under the GNU General Public License, version 3 only.
+It is built with the open-source packages listed below. Each list of packages
+is followed by a license text they come with; a package that offers several
+licenses, or ships several license files, is listed under each of them.
+
+==============================================================================
+  @example/icons 1.0.0 (JavaScript package), license: MIT
+    https://example.com/icons
+  alpha-crate 0.4.1 (Rust crate), license: MIT OR Apache-2.0
+    https://example.com/alpha
+------------------------------------------------------------------------------
+MIT License
+
+Copyright (c) 2026 Example Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this made-up software.
+
+==============================================================================
+  alpha-crate 0.4.1 (Rust crate), license: MIT OR Apache-2.0
+    https://example.com/alpha
+------------------------------------------------------------------------------
+Apache License
+                        Version 2.0, January 2004
+
+A made-up stand-in for the Apache License's text.
+
+==============================================================================
+  beta-crate 2.0.0 (Rust crate), license: MIT
+    https://example.com/beta
+------------------------------------------------------------------------------
+MIT License
+
+Copyright (c) 2026 Beta Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this made-up software.
+
+------------------------------------------------------------------------------
+
+A second part.
+
+==============================================================================
+  zeta-js 3.1.0 (JavaScript package), license: ISC
+    No license file in the package: the standard text of ISC; authors: Jordan Park
+------------------------------------------------------------------------------
+The ISC standard text.
