@@ -15,6 +15,7 @@ import { displayName, formatFullDate, formatListDate } from "../../mailbox/model
 import { useThreadAction } from "../../mailbox/ui/useThreadAction";
 import { MARK_READ_DELAY_MS, inOrder } from "../../mailbox/model/viewingPrefs";
 import { viewingPrefs } from "../../mailbox/ui/viewingPrefs";
+import { emailCardLabel } from "../model/readerKeys";
 import { wholePixelSlack } from "../model/pixelSnap";
 import { useTextZoom } from "../../settings/ui/textSize";
 import { EmailContextMenu } from "./EmailContextMenu";
@@ -251,7 +252,19 @@ function ThreadBody({
                 key={m.id}
                 data-message-id={m.id}
                 data-outlined={keyboard.outlined === m.id || undefined}
-                className={`rounded-[10px] ring-inset transition-colors duration-[120ms] ${
+                // Keyboard focus follows the outline onto the card, so a
+                // screen reader says whose email it is (useReaderKeyboard);
+                // the ring shows it, not the browser's focus outline.
+                tabIndex={-1}
+                role="article"
+                aria-label={emailCardLabel({
+                  name,
+                  date: formatFullDate(m.internalDate),
+                  unread: m.unread,
+                  draft: m.draft,
+                  open: isOpen,
+                })}
+                className={`rounded-[10px] outline-none ring-inset transition-colors duration-[120ms] ${
                   keyboard.outlined === m.id ? "ring-2 ring-accent/70" : "ring-1 ring-stroke"
                 } ${isOpen ? "message-card" : "message-card-collapsed"}`}
               >

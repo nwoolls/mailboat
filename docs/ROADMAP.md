@@ -5924,6 +5924,15 @@ the way, and one bug in the app caused flaky failures; all three are in
         100 of 100 on 8 workers and 40 of 40 slowed on 8 workers (before
         review), then 60 of 60 on 4 workers and 30 of 30 slowed on 4
         workers (after it). The whole file passed 78 of 78 over three runs.
+- [ ] `windows-select.spec.ts`: "a dropdown's group headings take the
+      same colors as its choices" (line 11).
+      - 2026-12-01, local `bun run check` on branch `reader-outline-focus`
+        (which changes the reader's focus, not dropdowns), Chromium:
+        `page.evaluate: Execution context was destroyed, most likely
+        because of a navigation`, at the test's first `page.evaluate`, right
+        after `goto`; 375 others passed. Run again on its own, it passed 5
+        of 5. The trace was lost when the test was run again, so what
+        navigated the page is not known yet.
 
 ## Bug backlog
 
@@ -9152,7 +9161,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       read to suggest addresses as you type, so showing a saved contact's
       name on the card waits until the policy covers that use.
 
-- [ ] The conversation's outline for screen readers *(owner, 2026-11-23,
+- [x] The conversation's outline for screen readers *(owner, 2026-11-23,
       from review of "The open conversation with the keyboard", under
       Reading in "Later / unscheduled")*: the outlined email (or reply) is
       drawn, not announced. Focus stays on the reader while ↑ / ↓ move
@@ -9162,6 +9171,42 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       date, and leave the outline to follow focus. To check with VoiceOver
       on macOS and Narrator on Windows.
       *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      *(built 2026-12-01, branch `reader-outline-focus`; the owner chose
+      moving focus over a spoken status line, which would have left
+      VoiceOver's cursor behind)*: keyboard focus now moves onto the
+      outlined email's card, without scrolling, so the reader's own smooth
+      scroll still decides where it goes. Each card is an article named by
+      its sender and date, then "unread", "draft" or "collapsed" when they
+      apply (`emailCardLabel`). The card takes focus, not its header,
+      because Enter on the header's button would press it and close an open
+      email. The reply being written takes focus as the last stop too; focus
+      on the reply's card counts as the conversation, and only focus inside
+      it counts as the reply. A click on an email puts focus on its card.
+      Browser tests cover the focus; checking with VoiceOver on macOS and
+      Narrator on Windows is left to the owner.
+      - Owner's trial with VoiceOver (2026-12-01): ↑ / ↓ read each email's
+        name, date and "article". The card's name stands in for its
+        contents, as in Apple Mail, so the email's text is read by going
+        in: VO-Shift-↓ into the card, VO-→ to "Message content, frame",
+        VO-Shift-↓ again into the frame, then VO-→ or VO-A. Left as it is:
+        when an email opens or closes, VoiceOver's own rectangle keeps the
+        card's old size until focus moves, while the app's outline follows
+        the card. Making VoiceOver redraw it would mean moving focus away
+        and back after the animation, and VoiceOver would then read the
+        card again on every open and close.
+      - Not read either: the conversation list. Its own item follows.
+
+- [ ] The conversation list for screen readers *(owner, 2026-12-01, from
+      trying the item above with VoiceOver)*: VoiceOver stays on the row it
+      started on while ↑ / ↓ move the selection. Focus stays on the list
+      (`ThreadList.tsx`, a listbox) and only `aria-selected` moves, which
+      VoiceOver doesn't follow. The likely way: the list points at the
+      selected row with `aria-activedescendant`, so focus and the list's
+      keys stay as they are; each row gets `aria-setsize` and
+      `aria-posinset`, since the list builds only the rows on screen; and
+      what each row reads out is checked. A browser test as for the reader,
+      and a check with VoiceOver and Narrator. It gets its own branch, after
+      `reader-outline-focus` is merged (owner, 2026-12-01).
 
 - [ ] Third-party notices in the app *(owner, 2026-11-27, from the
       review of branch `windows-jump-list`)*: the installers ship no
