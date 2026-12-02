@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.0-beta.1
+
+### New
+
+- Screen readers now name each email as you move through a conversation with the arrow keys (its sender, date, and whether it's unread, a draft, or collapsed), and the reply you're writing.
+
+### Sidebar
+
+- The Saved searches section folds away from its header, like an account, and the account and Gmail marks on saved searches line up from row to row.
+
+### Writing
+
+- Minimizing the floating card with a message you're writing now shrinks it into its tab at the bottom of the window, and opening the tab grows it back, so you can see where it went.
+
+### Toybox and screensavers
+
+- The fireflies screensaver spreads out over the screen again after its flies form the boat, instead of staying bunched in the middle, and on a big screen the boat now forms before they scatter.
+
 ## 0.5.0-beta.0
 
 ### New
