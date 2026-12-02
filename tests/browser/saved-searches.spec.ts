@@ -259,6 +259,15 @@ test("Saved searches folds away like an account, and a new one opens it", async 
   await header.click();
   await expect(header).toHaveAttribute("aria-expanded", "false");
   await expect.poll(() => folded("Travel")).toBe(true);
+  // And painted folded: the fold closes to no height at all.
+  await expect
+    .poll(() =>
+      page
+        .getByRole("button", { name: "Travel" })
+        .first()
+        .evaluate((el) => el.closest("[inert]")!.getBoundingClientRect().height),
+    )
+    .toBe(0);
 
   // Remembered between launches.
   await page.reload();
@@ -273,4 +282,22 @@ test("Saved searches folds away like an account, and a new one opens it", async 
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(header).toHaveAttribute("aria-expanded", "true");
   await expect.poll(() => folded("From Maya")).toBe(false);
+});
+
+test("a new saved search from the folded section's + opens it", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=1");
+  const header = page.getByRole("button", { name: "Saved searches" });
+  await header.click();
+  await expect(header).toHaveAttribute("aria-expanded", "false");
+
+  // The + sits in the header, outside the fold, so it works folded.
+  await page.getByRole("button", { name: "New saved search" }).click();
+  const dialog = page.getByRole("dialog", { name: "New saved search" });
+  await dialog.getByLabel("Search").fill("from:priya");
+  await dialog.getByLabel("Name").fill("From Priya");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(header).toHaveAttribute("aria-expanded", "true");
+  const row = page.getByRole("button", { name: "From Priya" }).first();
+  await expect(row).toHaveAttribute("aria-current", "page");
+  await expect.poll(() => row.evaluate((el) => el.closest("[inert]") !== null)).toBe(false);
 });
