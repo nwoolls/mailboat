@@ -5515,6 +5515,23 @@ the way, and one bug in the app caused flaky failures; all three are in
         reviews, the file and `reply-esc.spec.ts` passed 460 of 460 (20
         runs each), the file 100 of 100 on a slowed page (5 runs) and 160
         of 160 on 8 workers.
+      - 2026-12-02, CI on #315 (`list-screen-reader`, which doesn't touch
+        the reader),
+        https://github.com/nwoolls/mailboat/actions/runs/46969403442,
+        WebKit: after the scroll by hand, ↓ outlined the second email
+        instead of the first one showing (`toBe(showing)`, expected 0,
+        received 1); 390 others passed. The trace shows the reader at the
+        top (`scrollTop` 0) after the test's scroll and its 800 ms wait:
+        the test went on once the outline reached the first email, before
+        the ↑ keys' smooth scroll to the top had finished, and that scroll
+        then undid the scroll by hand. The app did the right thing for a
+        reader at the top. The test now waits for the reader to reach the
+        first email (`atFirstEmail`, as the 2026-11-30 fix did for the
+        tests beside it) and starts the ↑ scroll 400 ms late
+        (`lateSmoothScrolls`), so it fails without the wait: 5 of 5. With
+        it, the test passed 20 of 20, 5 of 5 on a slowed page, and the file
+        93 of 93 on 8 workers. Not run with every core busy (`gitleaks`
+        needs the owner's OK).
 - [ ] `labels.spec.ts`: "hidden labels sit in a closed Hidden fold, with
       their menu" *(seen 2026-11-28, local `bun run check` on the branch
       `inbox-categories`, with `BROWSER_TESTS_PORT=1447`)*. The log:
