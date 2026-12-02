@@ -53,7 +53,12 @@ import { Splitter } from "../features/layout/ui/Splitter";
 import { useElementWidth } from "../features/layout/ui/useElementWidth";
 import { useWindowWidth } from "../features/layout/ui/useWindowWidth";
 import { OVERFLOW_ORDER } from "../features/layout/model/titleSearch";
-import { panels, setSavedReaderOpen, setSidebarOpen } from "../features/layout/ui/panels";
+import {
+  forgetFold,
+  panels,
+  setSavedReaderOpen,
+  setSidebarOpen,
+} from "../features/layout/ui/panels";
 import { Onboarding } from "../features/onboarding/ui/Onboarding";
 import { onboarding, updateProgress } from "../features/onboarding/ui/progress";
 import {
@@ -198,6 +203,7 @@ import {
   savedTitle,
   defaultAccount,
   savedSearchFor,
+  SAVED_SEARCHES_FOLD,
   savedSelection,
   suggestedName,
 } from "../features/savedSearches/model/savedSearches";
@@ -2248,6 +2254,8 @@ export function Shell() {
             createSaved(input)
               .then((folder) => {
                 setSavedDialog(null);
+                // A new one shows where it's saved, even if the section was folded.
+                forgetFold(SAVED_SEARCHES_FOLD);
                 goTo(savedSelection(folder));
               })
               .catch((e: unknown) => setSavedError(e instanceof Error ? e.message : String(e)))

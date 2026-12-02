@@ -9071,6 +9071,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         failure paths in the same few places, so the owner was advised to
         stop reviewing here.
       - Demo mode starts with four (`demo/mail.json` → `savedSearches`).
+      - The section's header folds it away, as an account's does (owner,
+        2026-12-02): open by default, remembered between launches, and
+        opened again when a new saved search is made, so it shows.
       - Its website card, privacy policy line and FEATURES.md section
         are in the release docs item below.
       A smaller option, an "Inbox only" switch on a label's view, was

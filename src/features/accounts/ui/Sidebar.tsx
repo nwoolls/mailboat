@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { panels, toggleFold } from "../../layout/ui/panels";
+import { forgetFold, panels, toggleFold } from "../../layout/ui/panels";
 import type {
   Account,
   AccountFilter,
@@ -17,7 +17,11 @@ import {
   useSavedSearches,
   useUnreadCounts,
 } from "../../../shared/lib/queries";
-import { defaultAccount, savedSelection } from "../../savedSearches/model/savedSearches";
+import {
+  defaultAccount,
+  SAVED_SEARCHES_FOLD,
+  savedSelection,
+} from "../../savedSearches/model/savedSearches";
 import { SavedSearchDialog } from "../../savedSearches/ui/SavedSearchDialog";
 import {
   type SavedSearchMenuTarget,
@@ -130,6 +134,8 @@ export function Sidebar({
               selection={selection}
               onSelect={onSelect}
               onMenu={(folder, anchor) => setFolderMenu({ folder, anchor })}
+              isOpen={(key) => open.has(key)}
+              toggle={toggle}
               onNew={() => {
                 setNewError(null);
                 setNewFolder(true);
@@ -201,6 +207,8 @@ export function Sidebar({
             createSaved(input)
               .then((folder) => {
                 setNewFolder(false);
+                // A new one shows where it's saved, even if the section was folded.
+                forgetFold(SAVED_SEARCHES_FOLD);
                 onSelect(savedSelection(folder));
               })
               .catch((e: unknown) => setNewError(e instanceof Error ? e.message : String(e)))

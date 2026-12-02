@@ -13,6 +13,12 @@ function scope(account: AccountId | null): AccountFilter {
 }
 
 /** A saved search's list, by its ID, over its accounts. */
+/**
+ * The sidebar fold that closes Saved searches. Stored as "collapsed", like
+ * an account's, so the section starts open.
+ */
+export const SAVED_SEARCHES_FOLD = "savedSearches:collapsed";
+
 export function savedSelection(folder: Pick<SavedSearch, "id" | "account">): Selection {
   return { accounts: scope(folder.account), view: { kind: "savedSearch", id: folder.id } };
 }
