@@ -13,13 +13,20 @@ import {
  * Fireflies at dusk. They drift and blink, and nudge each other's timing
  * whenever one flashes, so the swarm slowly falls into step. They drift
  * towards the pointer. Every so often they gather into the app icon's boat above
- * the icon, glow there a few seconds (the icon nods), and scatter again.
+ * the icon, glow there a few seconds (the icon nods), and scatter again: each
+ * flies out to a new spot anywhere in the area and wanders around it.
  */
 
-/** A fly: where it is and goes, where it is in its flash cycle, and how far away (0 near, 1 far). */
+/**
+ * A fly: where it is and goes, the spot it roams around (`hx`, `hy`, as a
+ * share of the area's width and height, so a resize moves it along), where
+ * it is in its flash cycle, and how far away (0 near, 1 far).
+ */
 export type Fly = {
   x: number;
   y: number;
+  hx: number;
+  hy: number;
   vx: number;
   vy: number;
   phase: number;
@@ -32,12 +39,22 @@ const NUDGE = 0.07;
 const REACH = 45;
 const GATHER_EVERY = 45;
 const GATHER_SECONDS = 9;
+/** Seconds the farthest fly may take to reach the boat, at most. */
+const GATHER_TRIP = 4;
+/** Seconds the flies take to fly back out to their spots after the boat. */
+const SCATTER_SECONDS = 6;
+/** How strongly a wandering fly is pulled back to its spot. */
+const HOME_PULL = 0.05;
 
 export class FireflyScene implements Scene {
   readonly flies: Fly[] = [];
   private t = 0;
   private gatherAt = GATHER_EVERY * 0.6;
   private nodded = false;
+  /** When the flies stop flying out to their new spots after the boat. */
+  private scatterUntil = 0;
+  /** How fast the flies may fly to the boat: quicker when it's far. */
+  private gatherMax = 60;
   /** Scratch for the glows' light, one per cell. */
   private light = new Float32Array(0);
   /** Points of the boat, one per fly, while they gather. */
@@ -57,16 +74,21 @@ export class FireflyScene implements Scene {
   ) {
     this.count = Math.max(1, Math.round(count));
     const { cols, rows, rng } = s;
-    for (let i = 0; i < this.count; i++)
+    for (let i = 0; i < this.count; i++) {
+      const x = rng() * cols;
+      const y = rng() * rows;
       this.flies.push({
-        x: rng() * cols,
-        y: rng() * rows,
+        x,
+        y,
+        hx: x / cols,
+        hy: y / rows,
         vx: 0,
         vy: 0,
         phase: rng(),
         rate: 0.45 + rng() * 0.1,
         far: rng(),
       });
+    }
   }
 
   /** Seconds since it started. */
@@ -81,12 +103,26 @@ export class FireflyScene implements Scene {
 
   /**
    * Carries on in a resized area (`setup`): the flies stay where they are,
-   * in cells from the top left (kept inside it as they move), and a boat
-   * being formed re-forms above the icon where it is now.
+   * in cells from the top left (kept inside it as they move), the spots
+   * they roam around stretch with it, and a boat being formed re-forms
+   * above the icon where it is now.
    */
   resize(setup: SceneSetup) {
     this.s = setup;
-    if (this.targets) this.targets = logoPoints(setup, this.count);
+    if (this.targets) this.gatherTo(logoPoints(setup, this.count));
+  }
+
+  /**
+   * Sends the flies to the boat's points, fast enough that the farthest
+   * gets there in `GATHER_TRIP` seconds however big the area is.
+   */
+  private gatherTo(targets: { x: number; y: number }[]) {
+    this.targets = targets;
+    const far = this.flies.reduce(
+      (m, f, i) => Math.max(m, Math.hypot(targets[i]!.x - f.x, targets[i]!.y - f.y)),
+      0,
+    );
+    this.gatherMax = Math.max(60, far / GATHER_TRIP);
   }
 
   get gathering(): boolean {
@@ -99,16 +135,22 @@ export class FireflyScene implements Scene {
     this.t += dt;
     let nod = false;
     if (!this.targets && this.t >= this.gatherAt) {
-      this.targets = logoPoints(s, this.count);
+      this.gatherTo(logoPoints(s, this.count));
       this.nodded = false;
     } else if (this.targets && this.t >= this.gatherAt + GATHER_SECONDS) {
       this.targets = null;
       this.gatherAt = this.t + GATHER_EVERY;
+      this.scatterUntil = this.t + SCATTER_SECONDS;
+      // Each fly picks a new spot anywhere in the area and flies out to it,
+      // so the swarm spreads out again as it was before the boat.
       for (const f of this.flies) {
+        f.hx = rng();
+        f.hy = rng();
         f.vx = (rng() - 0.5) * 45;
         f.vy = (rng() - 0.5) * 45;
       }
     }
+    const scattering = !this.targets && this.t < this.scatterUntil;
     const flashed: Fly[] = [];
     this.flies.forEach((f, i) => {
       f.phase += f.rate * this.pace * dt;
@@ -119,10 +161,19 @@ export class FireflyScene implements Scene {
       let ax = (rng() - 0.5) * 27;
       let ay = (rng() - 0.5) * 27;
       const target = this.targets?.[i];
+      const hx = clamp(f.hx * cols, 2, cols - 3);
+      const hy = clamp(f.hy * rows, 2, rows - 3);
       if (target) {
         ax = (target.x - f.x) * 6 - f.vx * 3;
         ay = (target.y - f.y) * 6 - f.vy * 3;
-      } else if (pointer) {
+      } else if (scattering) {
+        ax += (hx - f.x) * 1.2 - f.vx * 1.5;
+        ay += (hy - f.y) * 1.2 - f.vy * 1.5;
+      } else {
+        ax += (hx - f.x) * HOME_PULL;
+        ay += (hy - f.y) * HOME_PULL;
+      }
+      if (!target && !scattering && pointer) {
         const dx = pointer.x - f.x;
         const dy = pointer.y - f.y;
         const d = Math.hypot(dx, dy);
@@ -133,7 +184,7 @@ export class FireflyScene implements Scene {
       }
       f.vx = (f.vx + ax * dt) * 0.98;
       f.vy = (f.vy + ay * dt) * 0.98;
-      const max = target ? 60 : 10;
+      const max = target ? this.gatherMax : scattering ? 45 : 10;
       const sp = Math.hypot(f.vx, f.vy);
       if (sp > max) {
         f.vx *= max / sp;
