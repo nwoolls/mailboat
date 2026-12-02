@@ -29,6 +29,29 @@ describe("fireflies in the Toybox's styles", () => {
     expect(scene.size).toEqual({ cols: 260, rows: 180 });
   });
 
+  it("spread out over the area again after gathering into the boat", () => {
+    const scene = new FireflyScene(testSetup(600, 400, seeded(6)), 26);
+    const spread = () => {
+      const n = scene.flies.length;
+      const mx = scene.flies.reduce((a, f) => a + f.x, 0) / n;
+      const my = scene.flies.reduce((a, f) => a + f.y, 0) / n;
+      return Math.sqrt(scene.flies.reduce((a, f) => a + (f.x - mx) ** 2 + (f.y - my) ** 2, 0) / n);
+    };
+    const before = spread();
+    const run = (s: number) => {
+      for (let i = 0; i < 60 * s; i++) scene.frame(1 / 60, null);
+    };
+    for (let s = 0; s < 120 && !scene.gathering; s++) run(1);
+    expect(scene.gathering).toBe(true);
+    for (let s = 0; s < 120 && scene.gathering; s++) run(1);
+    expect(scene.gathering).toBe(false);
+    const gathered = spread();
+    // Twenty seconds after the boat breaks up, they're spread out as before.
+    run(20);
+    expect(gathered).toBeLessThan(before * 0.4);
+    expect(spread()).toBeGreaterThan(before * 0.75);
+  });
+
   it("can be fewer, and flash less often", () => {
     const flashes = (pace: number) => {
       const scene = new FireflyScene(testSetup(200, 150, seeded(4)), 10);

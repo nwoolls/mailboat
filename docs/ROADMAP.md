@@ -5944,6 +5944,14 @@ items it covers without moving them: they stay here with their full text,
 and new bugs still come here. The open bugs left after it moved to "Later /
 unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
 
+- [x] The fireflies screensaver never spreads out again after forming the
+      boat *(found 2026-12-02 by the owner, in ASCII art; pixel art shares the
+      motion)*: when the boat broke up, each fly got one push that the usual
+      speed cap cut short at once, and after that it only wandered a few cells,
+      so the swarm stayed in a small cloud around the middle for good. Now
+      each fly picks a new spot anywhere in the area, flies out to it over a
+      few seconds and roams around it (`screensaver/model/fireflies.ts`; a
+      test checks the spread comes back after a gather).
 - [ ] The segmented controls in Settings don't move with the arrow keys
       *(found 2026-12-01 in the review of branch `settings-licenses`)*:
       `Segmented` (`src/features/settings/ui/controls.tsx`) marks its
