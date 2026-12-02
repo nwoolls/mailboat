@@ -86,11 +86,11 @@
  *                                 and "Attachments", which asks Gmail
  *                                 (with `&accounts=2`, a second account's
  *                                 only)
- *   &saved=marks                  (shell, with `&accounts=2`) four saved
+ *   &saved=marks                  (shell, with `&accounts=2`) five saved
  *                                 searches whose marks should line up: a
  *                                 ring with a three-digit count, a ring
  *                                 with a two-digit one, a ring and a
- *                                 cloud, and none
+ *                                 cloud, none, and a cloud alone
  *   &bcc=unknown                  (shell) Send again couldn't read Bcc
  *                                 (Send again needs `&conversation=all`,
  *                                 whose emails include yours)
@@ -236,6 +236,7 @@ let savedSearches: {
           ["Follow up", 1, true],
           ["Attachments", 2, false],
           ["Travel", null, true],
+          ["Shipping", null, false],
         ].map(([name, owner, local], i) => ({
           id: i + 1,
           name: name as string,

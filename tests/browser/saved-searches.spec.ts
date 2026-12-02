@@ -173,11 +173,12 @@ test("a saved search's marks line up from row to row, whatever the count", async
   const at = await right("Receipts", ring);
   expect(await right("Follow up", ring)).toBe(at);
   expect(await right("Attachments", ring)).toBe(at);
-  // A row with no marks keeps their places empty, and its count where
-  // the others' are.
+  // A row with no marks keeps its count where the others' are.
   await expect(row("Travel").locator(ring)).toHaveCount(0);
   expect(await right("Travel", "text=7")).toBe(await right("Follow up", "text=26"));
   expect(await right("Attachments", cloud)).toBeGreaterThan(at);
+  // A cloud sits in the same place with or without a ring before it.
+  expect(await right("Shipping", cloud)).toBe(await right("Attachments", cloud));
 });
 
 test("the heading names a saved search's one account, and Edit search can change it", async ({

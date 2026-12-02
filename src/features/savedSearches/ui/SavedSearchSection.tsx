@@ -31,11 +31,8 @@ export function SavedSearchSection({
   onNew: () => void;
 }) {
   if (folders.length === 0) return null;
-  // The marks keep a column each across the section, so a ring or a cloud
-  // sits at the same place on every row that has one.
-  const rings =
-    accounts.length > 1 &&
-    folders.some((f) => f.account !== null && accounts.some((a) => a.id === f.account));
+  // When any row has a cloud, a ring without one keeps the cloud's place,
+  // so every ring sits in the same column.
   const clouds = folders.some((f) => !f.local);
   return (
     <Section
@@ -75,13 +72,8 @@ export function SavedSearchSection({
               onOpen: (button) => onMenu(folder, anchorBelow(button)),
             }}
             badge={
-              (rings || clouds) && (
-                <FolderMarks
-                  account={account}
-                  gmail={!folder.local}
-                  rings={rings}
-                  clouds={clouds}
-                />
+              (account || !folder.local) && (
+                <FolderMarks account={account} gmail={!folder.local} clouds={clouds} />
               )
             }
           />
@@ -93,26 +85,24 @@ export function SavedSearchSection({
 
 /**
  * A saved search's marks: its one account's ring, then a cloud when only
- * Gmail can answer it. Every row of the section keeps the ring's slot when
- * any row has a ring, and the cloud's when any has a cloud (an empty slot
- * holds the place), so the marks line up.
+ * Gmail can answer it. They sit against the count's slot, which has a
+ * fixed width, so a cloud always lines up; a ring does too, as long as
+ * the cloud's place is kept on a row without one (an empty slot).
  */
 function FolderMarks({
   account,
   gmail,
-  rings,
   clouds,
 }: {
   account: Account | undefined;
   /** Only Gmail can answer it: the cloud. */
   gmail: boolean;
-  /** Whether the section keeps a slot for a ring, and one for a cloud. */
-  rings: boolean;
+  /** Whether any row of the section shows a cloud. */
   clouds: boolean;
 }) {
   return (
     <>
-      {account ? (
+      {account && (
         // A wrapper the size of the cloud, so the tooltip has more than the
         // ring's 8px to land on.
         <span
@@ -123,8 +113,6 @@ function FolderMarks({
           <AccountRing account={account} title={`Searches ${account.email} only`} />
           <span className="sr-only">{`, searches ${account.email} only`}</span>
         </span>
-      ) : (
-        rings && <span aria-hidden className="w-[13px]" />
       )}
       {gmail ? (
         <span title="Searches Gmail">
@@ -132,7 +120,7 @@ function FolderMarks({
           <span className="sr-only">, searches Gmail</span>
         </span>
       ) : (
-        clouds && <span aria-hidden className="w-[13px]" />
+        account && clouds && <span aria-hidden className="w-[13px]" />
       )}
     </>
   );
