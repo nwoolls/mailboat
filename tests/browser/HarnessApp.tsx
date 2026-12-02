@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Account, Identity, ThreadDetail } from "../../src/platform/tauri/bindings";
 import type { Spot } from "../../src/features/compose/model/snap";
 import { ComposeCard } from "../../src/features/compose/ui/ComposeCard";
+import { MinimizedTabs } from "../../src/features/compose/ui/MinimizedTabs";
 import { ReplyArea } from "../../src/features/compose/ui/ReplyArea";
 import { ThreadReader } from "../../src/features/reader/ui/ThreadReader";
 import { pageReader, stepEmail } from "../../src/features/reader/ui/readerKeys";
@@ -244,57 +245,67 @@ export function Harness({
       </Menu>
     );
   if (mode === "card")
-    return card ? (
+    return (
       <>
-        <ComposeCard
-          entry={card}
-          identities={
-            // `&alias=1`: a second address on the account, as demo mode's
-            // templates send from.
-            params.has("alias")
-              ? [
-                  identity,
-                  {
-                    ...identity,
-                    email: "alex@northwind.example",
-                    isPrimary: false,
-                    isDefault: false,
-                    signature: "<p>Alex Rivera, Northwind</p>",
-                  },
-                ]
-              : [identity]
-          }
+        {/* Minimized cards, to minimize and restore one. */}
+        <MinimizedTabs
+          entries={compose.cards.filter((c) => c.minimized)}
           accounts={[account]}
-          // Recorded, so a test can tell that nothing was sent.
-          onSend={() => {
-            const w = window as unknown as { __order?: string[]; __sentSubject?: string };
-            (w.__order ??= []).push("message_send");
-            w.__sentSubject = card.draft.subject;
-          }}
-          onSwitch={() => {}}
+          besideCard={false}
         />
-        {/* `&settings=composing`: Settings → Composing beside it, and toasts. */}
-        {params.get("settings") === "composing" && (
+        {card && (
           <>
-            <div style={{ width: 560, padding: 16 }}>
-              <ComposingSection />
-            </div>
-            <HarnessToast />
+            <ComposeCard
+              entry={card}
+              identities={
+                // `&alias=1`: a second address on the account, as demo mode's
+                // templates send from.
+                params.has("alias")
+                  ? [
+                      identity,
+                      {
+                        ...identity,
+                        email: "alex@northwind.example",
+                        isPrimary: false,
+                        isDefault: false,
+                        signature: "<p>Alex Rivera, Northwind</p>",
+                      },
+                    ]
+                  : [identity]
+              }
+              accounts={[account]}
+              // Recorded, so a test can tell that nothing was sent.
+              onSend={() => {
+                const w = window as unknown as { __order?: string[]; __sentSubject?: string };
+                (w.__order ??= []).push("message_send");
+                w.__sentSubject = card.draft.subject;
+              }}
+              onSwitch={() => {}}
+            />
+            {/* `&settings=composing`: Settings → Composing beside it, and toasts. */}
+            {params.get("settings") === "composing" && (
+              <>
+                <div style={{ width: 560, padding: 16 }}>
+                  <ComposingSection />
+                </div>
+                <HarnessToast />
+              </>
+            )}
+            {/* `&settings=accounts`: Settings → Accounts beside it. */}
+            {params.get("settings") === "accounts" && (
+              <div style={{ width: 560, padding: 16 }}>
+                <AccountsSection
+                  accounts={[account]}
+                  syncStates={[]}
+                  onAccountRemoved={() => {}}
+                  header={() => null}
+                />
+              </div>
+            )}
           </>
         )}
-        {/* `&settings=accounts`: Settings → Accounts beside it. */}
-        {params.get("settings") === "accounts" && (
-          <div style={{ width: 560, padding: 16 }}>
-            <AccountsSection
-              accounts={[account]}
-              syncStates={[]}
-              onAccountRemoved={() => {}}
-              header={() => null}
-            />
-          </div>
-        )}
       </>
-    ) : null;
+    );
   // The real reader: the conversation, then the reply at its foot.
   return (
     <div style={{ height: 640, width: 760, display: "flex", flexDirection: "column" }}>

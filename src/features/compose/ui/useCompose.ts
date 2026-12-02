@@ -33,6 +33,7 @@ import {
 import { selectedInMessage } from "../../reader/ui/MessageFrame";
 import { draftFromMailto } from "../model/mailto";
 import { composingPrefs } from "./composingPrefs";
+import { shrinkToTab } from "./cardMotion";
 
 /**
  * Drafts on screen, shared app-wide (the toolbar, keys and the reader all
@@ -266,6 +267,7 @@ export function popOutReply(id: number) {
 }
 
 export function minimizeCard(id: number) {
+  if (typeof document !== "undefined") shrinkToTab(id);
   set(S.minimize(state, id));
 }
 

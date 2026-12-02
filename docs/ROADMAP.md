@@ -9459,6 +9459,20 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         collapsed) and the reply as ↑ / ↓ move through them. No picture,
         website card or policy change.
 
+- [x] The compose card shrinks into its tab when minimized, and grows back
+      out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch
+      `compose-minimize-scale`)*. It used to vanish at once, and from the
+      top left it was hard to tell where it went. The card is mapped
+      straight onto the tab's box, with an even ease in and out. Its time
+      grows with the square root of how far its farthest corner travels
+      (6 ms per root pixel, never under 140 ms): a fixed time made a card
+      near its tab crawl and one across the window race, and a fixed speed
+      made a short trip abrupt. Keeping its proportions made it arrive tall
+      and collapse at the end, and the app's ease-out looked like a pause
+      before landing (owner, 2026-12-01). Since the card itself goes at once, a still copy of it
+      plays the shrink. Nothing moves when the system asks for reduced
+      motion.
+
 ### Bugs
 
 - [ ] The quote in a reply or forward loads its remote images whatever
