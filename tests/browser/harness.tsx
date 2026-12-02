@@ -247,8 +247,19 @@ let savedSearches: {
           local: local as boolean,
         }))
       : [];
-/** `&saved=marks`: counts of different widths, by saved search. */
-const savedCounts: Record<number, number> = { 1: 248, 2: 26, 4: 7 };
+/**
+ * Saved searches' counts: 2 each, but for `&saved=marks`, whose first
+ * ones have counts of different widths (one saved later gets 2 too).
+ */
+const savedCounts = new Map<number, number>(
+  new URLSearchParams(location.search).get("saved") === "marks"
+    ? [
+        [1, 248],
+        [2, 26],
+        [4, 7],
+      ]
+    : [],
+);
 let templates = structuredClone(demoTemplates);
 /** `?mode=shell`: stars and read states changed by the app, by conversation. */
 const shellChanges = new Map<number, { starred?: boolean; unread?: boolean; inInbox?: boolean }>();
@@ -443,11 +454,7 @@ const answer = (cmd: string, args: unknown): unknown => {
     case "saved_search_counts":
       return savedSearches
         .filter((f) => f.local)
-        .map((f) => ({
-          id: f.id,
-          count:
-            new URLSearchParams(location.search).get("saved") === "marks" ? savedCounts[f.id] : 2,
-        }));
+        .map((f) => ({ id: f.id, count: savedCounts.get(f.id) ?? 2 }));
     case "search_is_local":
       return !(args as { query: string }).query.includes("has:");
     case "saved_search_rename":
@@ -778,7 +785,13 @@ const answer = (cmd: string, args: unknown): unknown => {
         });
       return new Promise((done) => setTimeout(() => done(ideas), 800));
     }
-    case "thread_get":
+    case "thread_get": {
+      // `window.__droppedMessages = [id, …]`: those emails are gone, as
+      // after a sync deleted them elsewhere (then `window.__invalidateAll()`).
+      const dropped = (window as unknown as { __droppedMessages?: number[] }).__droppedMessages;
+      const shown = dropped
+        ? { ...detail, messages: detail.messages.filter((m) => !dropped.includes(m.id)) }
+        : detail;
       // `&threads=distinct`: answered as the conversation asked for, so
       // moving to another one (j/k) shows a different conversation, as in
       // the app. Not by default: the fake reply belongs to conversation 7.
@@ -788,9 +801,10 @@ const answer = (cmd: string, args: unknown): unknown => {
         const id = (args as { threadId: number }).threadId;
         const row = inbox().find((t) => t.id === id);
         const unread = shellChanges.get(id)?.unread ?? row?.unread ?? detail.thread.unread;
-        return { ...detail, thread: { ...detail.thread, id, unread } };
+        return { ...shown, thread: { ...detail.thread, id, unread } };
       }
-      return detail;
+      return shown;
+    }
     case "send_again_source": {
       // Send again on one of your emails in the conversation: as sent,
       // with its signature and one file. `&bcc=unknown`: Gmail couldn't be asked for Bcc.
