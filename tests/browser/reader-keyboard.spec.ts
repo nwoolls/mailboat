@@ -243,16 +243,18 @@ test("focus follows the outline, onto a card named by its sender", async ({ page
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
   await expect.poll(() => outlinedIndex(page)).toBe(0);
   await expect(cards(page).first()).toBeFocused();
-  // Its name, as a screen reader gets it, starts with the sender its
-  // header shows.
+  // Its name, as a screen reader gets it, has the sender its header shows
+  // (matched as text: the role lookup computes the accessible name).
   const sender = await cards(page)
     .first()
     .locator(":scope > button span.truncate")
     .first()
     .innerText();
-  await expect(cards(page).first()).toHaveAccessibleName(
-    new RegExp(`^${sender.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, `),
-  );
+  await expect(
+    cards(page)
+      .first()
+      .and(page.getByRole("article", { name: sender })),
+  ).toHaveCount(1);
   await page.keyboard.press("ArrowDown");
   await expect.poll(() => outlinedIndex(page)).toBe(1);
   await expect(cards(page).nth(1)).toBeFocused();

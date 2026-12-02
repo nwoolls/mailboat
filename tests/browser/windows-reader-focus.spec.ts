@@ -18,7 +18,7 @@ async function open(page: Page) {
   await expect(page.getByRole("status", { name: "Loading message" })).toHaveCount(0);
 }
 
-/** Two frames: the click's focus step runs on the next one. */
+/** Two frames, so whatever the click set off (focus, the email opening) has settled. */
 const frames = (page: Page) =>
   page.evaluate(
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
