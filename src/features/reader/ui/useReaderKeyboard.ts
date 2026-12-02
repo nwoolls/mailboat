@@ -58,6 +58,19 @@ function isReply(card: HTMLElement): boolean {
   return card.hasAttribute("data-inline-reply");
 }
 
+// A press on an email's header focuses its card, not the header's
+// button: Chromium (WebView2) focuses a pressed button, and focus left
+// there had Enter press it and a screen reader read the button. Done in
+// the press itself, so nothing is left to run later.
+function onMouseDown(e: React.MouseEvent<HTMLElement>) {
+  if (e.button !== 0 || !(e.target instanceof Element)) return;
+  const card = e.target.closest<HTMLElement>("section[data-message-id]");
+  const header = card?.querySelector(":scope > button");
+  if (!card || !header?.contains(e.target)) return;
+  e.preventDefault();
+  card.focus({ preventScroll: true });
+}
+
 /** Where the last key's smooth scroll is heading (see `useReaderKeyboard`). */
 type Aim = {
   top: number;
@@ -300,7 +313,9 @@ export function useReaderKeyboard({
     const land = landed === null ? -1 : ids.indexOf(landed);
     const at = shows(kept) ? kept : kept < 0 && shows(land) ? land : firstOutlined(boxes, view, -1);
     if (ids[at] !== outlined) setOutlined(ids[at] ?? null);
-    if (itself) focusStop(reader, ids[at]);
+    // None shows (the summary fills the reader): focus stays on the reader,
+    // rather than on an email out of view; the arrows pick one as they go.
+    if (itself && shows(at)) focusStop(reader, ids[at]);
   };
 
   const onBlur = (e: React.FocusEvent<HTMLElement>) => {
@@ -310,9 +325,7 @@ export function useReaderKeyboard({
     );
   };
 
-  // A click on an email outlines it; a click anywhere else in the
-  // conversation (not the reply) gives it the keyboard too, as a click on
-  // a header button doesn't focus anything in WebKit.
+  // A click on an email outlines it (`onPointerDown`).
   // Any other scrolling takes over from where the last key's scroll was
   // heading.
   const forgetHeading = () => {
@@ -329,29 +342,12 @@ export function useReaderKeyboard({
     if (inReply(e.target) || isEditable(e.target)) return;
     const card = e.target instanceof Element ? e.target.closest("section[data-message-id]") : null;
     if (card instanceof HTMLElement) setOutlined(Number(card.dataset.messageId) as MessageId);
-    const reader = e.currentTarget;
-    const before = document.activeElement;
-    // Focus onto the email clicked, unless the click put it on a control in
-    // that email (a link, Details, its menu, its text's frame). Not its
-    // header: Chromium (WebView2) focuses a clicked button, and focus left
-    // there had Enter press it and a screen reader read the button. A click
-    // elsewhere in the conversation focuses the reader, which passes it on
-    // to a stop (`onFocus`).
-    requestAnimationFrame(() => {
-      const active = document.activeElement;
-      // Focus moved on meanwhile (Esc back to the list), or the reader is
-      // gone: that's newer than the click.
-      if (!reader.isConnected || (active !== before && !reader.contains(active))) return;
-      if (card instanceof HTMLElement) {
-        // Removed by a sync since: the reader, unless focus is in it already.
-        if (!reader.contains(card)) {
-          if (!reader.contains(active)) reader.focus({ preventScroll: true });
-          return;
-        }
-        const header = card.querySelector(":scope > button");
-        if (!card.contains(active) || active === header) card.focus({ preventScroll: true });
-      } else if (!reader.contains(active)) reader.focus({ preventScroll: true });
-    });
+    // Focus itself is the browser's: a press in an email focuses its card
+    // (the nearest thing that takes focus) or the control pressed (a link,
+    // Details, its menu), and a press elsewhere in the conversation focuses
+    // the reader, which passes it on to a stop (`onFocus`). A step a frame
+    // later used to do this, from before the cards took focus, and kept
+    // overriding newer focus (found in review).
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
@@ -462,6 +458,7 @@ export function useReaderKeyboard({
       onFocus,
       onBlur,
       onPointerDown,
+      onMouseDown,
       onKeyDown,
       onWheel,
       onTouchStart: forgetHeading,

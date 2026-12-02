@@ -277,26 +277,6 @@ test("a click on an email's header puts focus on that email", async ({ page }) =
 });
 
 /**
- * A press on an email puts focus on it a frame later; if focus moved on
- * meanwhile (Esc back to the list), that newer move stands (review).
- */
-test("focus moved on before a click's frame stays where it went", async ({ page }) => {
-  await preview(page);
-  const where = await page.evaluate(async () => {
-    const header = document.querySelector<HTMLElement>(
-      ".reader-scroll section[data-message-id] > button",
-    )!;
-    header.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-    document
-      .querySelector<HTMLElement>('[role="listbox"][aria-label="Conversations"]')!
-      .focus({ preventScroll: true });
-    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    return document.activeElement?.getAttribute("aria-label");
-  });
-  expect(where).toBe("Conversations");
-});
-
-/**
  * Back from the list after Space scrolled the outlined email away: focus
  * goes to an email that shows, as ↑ / ↓ would pick, not to the one out of
  * view (review). The reader stays where Space put it.

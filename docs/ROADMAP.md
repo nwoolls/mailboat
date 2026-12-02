@@ -9208,6 +9208,17 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         conversation. A click's focus step, a frame later, no longer takes
         focus back after it moved on (Esc to the list) or after the email
         clicked was removed. The decision is recorded in `ARCHITECTURE.md`.
+      - Review, round 2 (2026-12-01, one reviewer): it found two more
+        timing gaps in the click's focus step a frame later, the place
+        round 1 had patched, so the owner chose to remove that step
+        instead. Email cards take focus now, so the browser's own focus on
+        a press does the job; a press on an email's header hands focus to
+        its card in the press itself (`mousedown`). Also fixed: when no
+        email shows (the summary fills the reader), focus coming back from
+        the list stays on the reader instead of going to an email out of
+        view. The owner asked to keep this item best effort from here on:
+        no regressions first, and feedback from people using a screen
+        reader will guide anything more.
 
 - [ ] The conversation list for screen readers *(owner, 2026-12-01, from
       trying the item above with VoiceOver)*: VoiceOver stays on the row it
@@ -9442,6 +9453,11 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         The website's cards and the privacy policy need no change: the
         sheet reads a file bundled with the app and makes no network
         request.
+      - [ ] The conversation's outline for screen readers: a FEATURES.md
+        line, where it covers the keyboard in an open conversation, that
+        screen readers name each email (sender, date, unread, draft,
+        collapsed) and the reply as ↑ / ↓ move through them. No picture,
+        website card or policy change.
 
 ### Bugs
 
