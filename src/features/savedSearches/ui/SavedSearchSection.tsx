@@ -31,6 +31,12 @@ export function SavedSearchSection({
   onNew: () => void;
 }) {
   if (folders.length === 0) return null;
+  // The marks keep a column each across the section, so a ring or a cloud
+  // sits at the same place on every row that has one.
+  const rings =
+    accounts.length > 1 &&
+    folders.some((f) => f.account !== null && accounts.some((a) => a.id === f.account));
+  const clouds = folders.some((f) => !f.local);
   return (
     <Section
       title="Saved searches"
@@ -69,32 +75,65 @@ export function SavedSearchSection({
               onOpen: (button) => onMenu(folder, anchorBelow(button)),
             }}
             badge={
-              (account || !folder.local) && (
-                <>
-                  {account && (
-                    // A wrapper the size of the cloud, so the tooltip has
-                    // more than the ring's 8px to land on.
-                    <span
-                      data-account-mark
-                      title={`Searches ${account.email} only`}
-                      className="flex h-[13px] w-[13px] items-center justify-center"
-                    >
-                      <AccountRing account={account} title={`Searches ${account.email} only`} />
-                      <span className="sr-only">{`, searches ${account.email} only`}</span>
-                    </span>
-                  )}
-                  {!folder.local && (
-                    <span title="Searches Gmail">
-                      <CloudIcon size={13} />
-                      <span className="sr-only">, searches Gmail</span>
-                    </span>
-                  )}
-                </>
+              (rings || clouds) && (
+                <FolderMarks
+                  account={account}
+                  gmail={!folder.local}
+                  rings={rings}
+                  clouds={clouds}
+                />
               )
             }
           />
         );
       })}
     </Section>
+  );
+}
+
+/**
+ * A saved search's marks: its one account's ring, then a cloud when only
+ * Gmail can answer it. Every row of the section keeps the ring's slot when
+ * any row has a ring, and the cloud's when any has a cloud (an empty slot
+ * holds the place), so the marks line up.
+ */
+function FolderMarks({
+  account,
+  gmail,
+  rings,
+  clouds,
+}: {
+  account: Account | undefined;
+  /** Only Gmail can answer it: the cloud. */
+  gmail: boolean;
+  /** Whether the section keeps a slot for a ring, and one for a cloud. */
+  rings: boolean;
+  clouds: boolean;
+}) {
+  return (
+    <>
+      {account ? (
+        // A wrapper the size of the cloud, so the tooltip has more than the
+        // ring's 8px to land on.
+        <span
+          data-account-mark
+          title={`Searches ${account.email} only`}
+          className="flex h-[13px] w-[13px] items-center justify-center"
+        >
+          <AccountRing account={account} title={`Searches ${account.email} only`} />
+          <span className="sr-only">{`, searches ${account.email} only`}</span>
+        </span>
+      ) : (
+        rings && <span aria-hidden className="w-[13px]" />
+      )}
+      {gmail ? (
+        <span title="Searches Gmail">
+          <CloudIcon size={13} />
+          <span className="sr-only">, searches Gmail</span>
+        </span>
+      ) : (
+        clouds && <span aria-hidden className="w-[13px]" />
+      )}
+    </>
   );
 }

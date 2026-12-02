@@ -150,10 +150,34 @@ test("a saved search for one account shows its ring beside the cloud, close to t
     "Searches alex@northwind.example only",
   );
   await expect(row.locator('[title="Searches Gmail"]')).toBeVisible();
-  // Close to the row's right edge: only the ⋮'s room after the marks.
+  // Close to the row's right edge: only a three-digit count's room after
+  // the marks (which also clears the ⋮).
   const r = (await row.boundingBox())!;
   const m = (await row.locator("[data-row-badge]").boundingBox())!;
-  expect(r.x + r.width - (m.x + m.width)).toBeLessThanOrEqual(28);
+  expect(r.x + r.width - (m.x + m.width)).toBeLessThanOrEqual(44);
+});
+
+test("a saved search's marks line up from row to row, whatever the count", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=marks&accounts=2");
+  await page.mouse.move(900, 500);
+  const row = (name: string) => page.getByRole("button", { name }).first();
+  const right = async (name: string, mark: string) => {
+    const b = (await row(name).locator(mark).boundingBox())!;
+    return Math.round(b.x + b.width);
+  };
+  await expect(row("Receipts").getByText("248", { exact: true })).toBeVisible();
+  const ring = "[data-account-mark]";
+  const cloud = '[title="Searches Gmail"]';
+  // A three-digit count, a two-digit one, and none (a cloud beside the
+  // ring instead) leave each ring in the same place.
+  const at = await right("Receipts", ring);
+  expect(await right("Follow up", ring)).toBe(at);
+  expect(await right("Attachments", ring)).toBe(at);
+  // A row with no marks keeps their places empty, and its count where
+  // the others' are.
+  await expect(row("Travel").locator(ring)).toHaveCount(0);
+  expect(await right("Travel", "text=7")).toBe(await right("Follow up", "text=26"));
+  expect(await right("Attachments", cloud)).toBeGreaterThan(at);
 });
 
 test("the heading names a saved search's one account, and Edit search can change it", async ({
