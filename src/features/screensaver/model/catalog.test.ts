@@ -32,12 +32,11 @@ describe("pickScene", () => {
 });
 
 /**
- * A minute of every scene is real work: about a second each alone, more
- * on a busy machine, where Vitest's 5 s limit cut some short (with many
- * tests running side by side, or coverage measuring). Their own limit,
- * 30 s, fits the work (docs/ROADMAP.md → Flaky tests).
+ * A minute of every scene is real work, more on a busy machine, where a
+ * 5 s limit cut some short (docs/ROADMAP.md → Flaky tests);
+ * `vitest.config.ts` gives every test 30 s.
  */
-describe("every scene", { timeout: 30_000 }, () => {
+describe("every scene", () => {
   for (const { id } of SCREENSAVERS)
     it(`${id} runs a minute, with and without the pointer, drawing only palette values`, () => {
       const setup = testSetup(90, 80, seeded());
@@ -50,7 +49,8 @@ describe("every scene", { timeout: 30_000 }, () => {
         if (i % 120 === 0) {
           scene.draw(out, new Uint8Array(out.length).fill(255));
           drew ||= out.some((v) => v > 0);
-          for (const v of out) expect(v).toBeLessThan(INK_COUNT);
+          // One check per draw: an `expect` per cell cost more than the scene.
+          expect(Math.max(...out)).toBeLessThan(INK_COUNT);
         }
       }
       expect(drew).toBe(true);

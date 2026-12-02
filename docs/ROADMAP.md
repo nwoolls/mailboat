@@ -5899,6 +5899,12 @@ the way, and one bug in the app caused flaky failures; all three are in
         with the Mac less busy: the full check passed, all six included.
         Left open for the owner to decide between raising these limits and
         running the checks when the Mac is less busy.
+      - 2026-12-02 (branch `vitest-busy-timeouts`, 0.5.0's "Vitest tests
+        time out while the computer is busy"): every Vitest test now gets
+        30 s (`vitest.config.ts`), and the scene catalog and koi's nibble
+        test check once per draw or once at the end instead of calling
+        `expect` on every cell or frame, which took most of their time.
+        Left open for a Flaky Test Spike to close.
 - [x] `reader-keyboard.spec.ts`: "Esc in a reply's text outlines the
       reply; ↑ / ↓ move from it and Enter goes back in".
       - 2026-12-01, CI on #304 (branch `policy-behavior-claims`, which
@@ -9440,7 +9446,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       the test needs a way to hold back the template list's answer, as
       `window.__listDelay` does for the mail list.
 
-- [ ] Vitest tests time out while the computer is busy *(found in the
+- [x] Vitest tests time out while the computer is busy *(found in the
       review of branch `fix-template-effect-lint`; added to 0.5.0 by the
       owner, 2026-11-30)*: while a Rust build (`cargo clippy`) ran on the
       same computer, `bun run test` had a few tests time out, in different
@@ -9450,6 +9456,25 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       else running. Find the tests that run close to the default timeout
       and make them faster or give them a longer one, so `bun run check`
       doesn't fail on a busy computer.
+      *(built 2026-12-02, branch `vitest-busy-timeouts`)*: all of the slow
+      tests are simulations or scans of the repository that wait on no
+      clock, so a busy computer only makes them take longer. Every Vitest
+      test now gets 30 s instead of 5 (`vitest.config.ts`), in one place,
+      replacing the 30 s limits given one test at a time after each failed
+      (the scene catalog, koi's nibble test, `ci-app-changed.sh`) and the
+      one `bun run coverage` passed. The notices test keeps its 120 s. Two
+      tests got faster too: the scene catalog called `expect` on each of a
+      draw's cells, and koi's nibble test once per frame; each now checks
+      once per draw, or once at the end, and the catalog file runs in about
+      a third of the time. On an idle Mac, every test that had no limit of
+      its own passed with a 1 s limit. The slowest now are the notices test
+      (about 9 s of its 120 s) and `ci-app-changed.sh` (about 2.4 s of 30),
+      so every test gets at least twelve times its time alone. Not tried
+      under load, since stress runs on the owner's Mac are kept to four
+      workers and other sessions were running browser tests on it. The
+      flaky entry for
+      these tests ("Vitest's CPU-heavy tests time out on a loaded Mac")
+      has a dated line and stays open for a Flaky Test Spike.
 
 - [ ] Release docs for 0.5.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
