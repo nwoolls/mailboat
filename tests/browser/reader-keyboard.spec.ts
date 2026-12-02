@@ -243,13 +243,14 @@ test("focus follows the outline, onto a card named by its sender", async ({ page
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
   await expect.poll(() => outlinedIndex(page)).toBe(0);
   await expect(cards(page).first()).toBeFocused();
-  // Its name starts with the sender its header shows.
+  // Its name, as a screen reader gets it, starts with the sender its
+  // header shows.
   const sender = await cards(page)
     .first()
     .locator(":scope > button span.truncate")
     .first()
     .innerText();
-  expect(await cards(page).first().getAttribute("aria-label")).toMatch(
+  await expect(cards(page).first()).toHaveAccessibleName(
     new RegExp(`^${sender.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, `),
   );
   await page.keyboard.press("ArrowDown");
@@ -273,6 +274,93 @@ test("a click on an email's header puts focus on that email", async ({ page }) =
   await cards(page).first().locator(":scope > button").click();
   await expect(cards(page).first()).toBeFocused();
   await expect.poll(() => outlinedIndex(page)).toBe(0);
+});
+
+/**
+ * A press on an email puts focus on it a frame later; if focus moved on
+ * meanwhile (Esc back to the list), that newer move stands (review).
+ */
+test("focus moved on before a click's frame stays where it went", async ({ page }) => {
+  await preview(page);
+  const where = await page.evaluate(async () => {
+    const header = document.querySelector<HTMLElement>(
+      ".reader-scroll section[data-message-id] > button",
+    )!;
+    header.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    document
+      .querySelector<HTMLElement>('[role="listbox"][aria-label="Conversations"]')!
+      .focus({ preventScroll: true });
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    return document.activeElement?.getAttribute("aria-label");
+  });
+  expect(where).toBe("Conversations");
+});
+
+/**
+ * Back from the list after Space scrolled the outlined email away: focus
+ * goes to an email that shows, as ↑ / ↓ would pick, not to the one out of
+ * view (review). The reader stays where Space put it.
+ */
+test("back from the list, focus goes to an email that shows", async ({ page }) => {
+  await preview(page);
+  await page.keyboard.press("ArrowRight");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await expect.poll(() => outlinedIndex(page)).toBe(0);
+  await atFirstEmail(page);
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[role="listbox"][aria-label="Conversations"]')).toBeFocused();
+  // Scrolled from the list, well past the first email (as Space does).
+  await page.evaluate(() => {
+    const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
+    const first = reader.querySelector<HTMLElement>("section[data-message-id]")!;
+    reader.scrollTop +=
+      first.getBoundingClientRect().bottom - reader.getBoundingClientRect().top + 40;
+  });
+  const scrolled = await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop);
+  await page.keyboard.press("ArrowRight");
+  const focusedShows = () =>
+    page.evaluate(() => {
+      const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
+      const card = document.activeElement;
+      if (!(card instanceof HTMLElement) || !card.matches("section[data-message-id]")) return false;
+      const box = card.getBoundingClientRect();
+      const view = reader.getBoundingClientRect();
+      return box.bottom > view.top && box.top < view.bottom;
+    });
+  await expect.poll(focusedShows).toBe(true);
+  expect(await outlinedIndex(page)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop)).toBe(
+    scrolled,
+  );
+});
+
+/**
+ * A sync removes the email that has focus (deleted elsewhere) while the
+ * conversation stays open: focus goes back to the conversation, onto an
+ * email that's left, rather than falling to the page (review).
+ */
+test("the focused email removed by a sync hands focus to one that's left", async ({ page }) => {
+  await preview(page);
+  await page.keyboard.press("ArrowRight");
+  const focused = outlined(page);
+  await expect(focused).toBeFocused();
+  const id = Number(await focused.getAttribute("data-message-id"));
+  const count = await cards(page).count();
+  await page.evaluate(async (gone) => {
+    const w = window as unknown as {
+      __droppedMessages: number[];
+      __invalidateAll: () => Promise<void>;
+    };
+    w.__droppedMessages = [gone];
+    await w.__invalidateAll();
+  }, id);
+  await expect(cards(page)).toHaveCount(count - 1);
+  await expect(page.locator(`section[data-message-id="${id}"]`)).toHaveCount(0);
+  await expect(outlined(page)).toBeFocused();
+  // The keys still work there.
+  const at = await outlinedIndex(page);
+  await page.keyboard.press(at > 0 ? "ArrowUp" : "ArrowDown");
+  await expect.poll(() => outlinedIndex(page)).not.toBe(at);
 });
 
 test("Esc in a reply's text outlines the reply; ↑ / ↓ move from it and Enter goes back in", async ({
@@ -502,6 +590,8 @@ test("an arrow after the outline scrolled away outlines the first email showing"
   const scrolled = await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop);
   await page.keyboard.press("ArrowDown");
   await expect.poll(() => outlinedIndex(page)).toBe(showing);
+  // Focus goes with it, so a screen reader names the email picked.
+  await expect(cards(page).nth(showing)).toBeFocused();
   // It's showing already, so the reader stays where it was scrolled to.
   await page.waitForTimeout(400);
   expect(await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop)).toBe(

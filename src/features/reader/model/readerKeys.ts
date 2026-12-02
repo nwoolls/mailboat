@@ -114,8 +114,9 @@ export function firstOutlined(cards: CardBox[], viewHeight: number, landed: numb
 /**
  * What a screen reader says when the keyboard reaches an email: keyboard
  * focus moves onto each email as it's outlined, so its card carries this
- * as its name. The sender and date, as its header shows them, then
- * whether it's unread, a draft, or closed (→ or Enter opens it).
+ * as its name. The sender, as its header shows it, and the full date (the
+ * header's tooltip; the header shows a short one), then whether it's
+ * unread, a draft, or closed (→ or Enter opens it).
  */
 export function emailCardLabel(email: {
   name: string;

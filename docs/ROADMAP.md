@@ -9181,9 +9181,11 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       because Enter on the header's button would press it and close an open
       email. The reply being written takes focus as the last stop too; focus
       on the reply's card counts as the conversation, and only focus inside
-      it counts as the reply. A click on an email puts focus on its card.
-      Browser tests cover the focus; checking with VoiceOver on macOS and
-      Narrator on Windows is left to the owner.
+      it counts as the reply. A click on an email puts focus on its card,
+      unless the click put it on a control in that email (a link, Details,
+      its menu, its text's frame); a click on the header counts as a click
+      on the card. Browser tests cover the focus (in WebKit, and in Chromium
+      for the clicks). Narrator on Windows is still to be tried.
       - Owner's trial with VoiceOver (2026-12-01): ↑ / ↓ read each email's
         name, date and "article". The card's name stands in for its
         contents, as in Apple Mail, so the email's text is read by going
@@ -9195,6 +9197,17 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         and back after the animation, and VoiceOver would then read the
         card again on every open and close.
       - Not read either: the conversation list. Its own item follows.
+      - Reviews, round 1 (2026-12-01, two reviewers), fixed: on Windows, a
+        click on an email's header left focus on its button (Chromium
+        focuses a clicked button), so Enter pressed it; focus now goes to
+        the card. Coming back from the list, focus went to the outlined
+        email even when Space had scrolled it out of view, and on the first
+        entry to the email the reader landed on without checking it showed;
+        both now pick an email that shows, as ↑ / ↓ do. A sync that removed
+        the focused email left focus nowhere; it now goes back to the
+        conversation. A click's focus step, a frame later, no longer takes
+        focus back after it moved on (Esc to the list) or after the email
+        clicked was removed. The decision is recorded in `ARCHITECTURE.md`.
 
 - [ ] The conversation list for screen readers *(owner, 2026-12-01, from
       trying the item above with VoiceOver)*: VoiceOver stays on the row it
