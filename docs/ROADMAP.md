@@ -9462,6 +9462,20 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         collapsed) and the reply as ↑ / ↓ move through them. No picture,
         website card or policy change.
 
+- [x] The compose card shrinks into its tab when minimized, and grows back
+      out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch
+      `compose-minimize-scale`)*. It used to vanish at once, and from the
+      top left it was hard to tell where it went. The card is mapped
+      straight onto the tab's box, with an even ease in and out. Its time
+      grows with the square root of how far its farthest corner travels
+      (6 ms per root pixel, never under 140 ms): a fixed time made a card
+      near its tab crawl and one across the window race, and a fixed speed
+      made a short trip abrupt. Keeping its proportions made it arrive tall
+      and collapse at the end, and the app's ease-out looked like a pause
+      before landing (owner, 2026-12-01). Since the card itself goes at once, a still copy of it
+      plays the shrink. Nothing moves when the system asks for reduced
+      motion.
+
 ### Bugs
 
 - [ ] The quote in a reply or forward loads its remote images whatever
@@ -9750,6 +9764,16 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       2026-11-07: only if it becomes a problem)*
       *(moved from Milestone 12 when it closed, owner, 2026-11-14)*
       *(moved into 0.3.0 and fixed, owner, 2026-11-18: see its item there)*
+
+- [ ] `check:privacy` misses files git doesn't track yet *(found
+      2026-12-02 on branch `compose-minimize-scale`, PR #312)*.
+      `scripts/check-privacy.ts` scans the files `git ls-files` lists and
+      the commits since `@{upstream}`, so a new file is first checked once
+      it is committed. A full `bun run check` passed with a flagged
+      sentence in a new, untracked file; the check caught it only after the
+      commit, and the commit was amended before it was pushed. A possible fix:
+      also list untracked files that aren't ignored
+      (`git ls-files --others --exclude-standard`).
 
 ### Open bugs (moved from the Bug backlog, owner, 2026-11-14)
 
