@@ -42,15 +42,48 @@ test("each row says its place in the list and reads as words", async ({ page }) 
   await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
   const first = page.getByRole("option").first();
   await expect(first).toBeVisible();
-  const count = await page.getByRole("option").count();
-  const setsize = Number(await first.getAttribute("aria-setsize"));
-  // Every row when they all fit on one page, or -1 (unknown) while more load.
-  expect(setsize === -1 || setsize >= count).toBe(true);
-  // The name holds the subject shown on the row, and its date.
+  await expect(first).toHaveAttribute("aria-posinset", "1");
+  // The demo's Inbox is one page: the last row's place is the list's size.
+  await list(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
+  const last = page.getByRole("option").last();
+  const size = await last.getAttribute("aria-setsize");
+  expect(Number(size)).toBeGreaterThan(1);
+  await expect(last).toHaveAttribute("aria-posinset", size!);
+  await list(page).evaluate((el) => (el.scrollTop = 0));
+  // The name holds the subject and the date shown on the row.
   const subject = (await first.locator(".truncate").nth(1).textContent())!.trim();
+  const date = (await first.locator(".ml-auto.shrink-0").textContent())!.trim();
   const name = (await first.getAttribute("aria-label"))!;
   expect(name).toContain(subject);
+  expect(name).toContain(date);
   // Unread rows say so: the dot alone is drawn, not read.
   const unread = page.locator("[role=option]:has(span[aria-label='Unread'])").first();
   await expect(unread).toHaveAttribute("aria-label", /^unread, /);
+});
+
+test("after a ⇧ range, a plain arrow points the list at the new selection", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  await page.getByRole("option").first().click();
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Shift+ArrowDown");
+  await expect.poll(() => pointedAt(page)).toEqual({ posinset: "3", selected: "true" });
+  await expect(list(page)).toHaveAttribute("aria-multiselectable", "true");
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => pointedAt(page)).toEqual({ posinset: "2", selected: "true" });
+});
+
+test("the list is multiselectable only while rows are picked", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  await page.getByRole("option").first().click();
+  await expect(list(page)).not.toHaveAttribute("aria-multiselectable", /.*/);
+  await page
+    .getByRole("option")
+    .nth(2)
+    .click({ modifiers: ["Meta"] });
+  await expect(list(page)).toHaveAttribute("aria-multiselectable", "true");
+  // A plain click drops the picks.
+  await page.getByRole("option").nth(1).click();
+  await expect(list(page)).not.toHaveAttribute("aria-multiselectable", /.*/);
 });

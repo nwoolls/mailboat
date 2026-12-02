@@ -173,9 +173,10 @@ export function ThreadList({
   // Screen readers: the list keeps focus while the keyboard moves the
   // selection, so it points at the keyboard's row for them to read. Only a
   // row that is drawn (the list draws the rows on screen); the one moved to
-  // is scrolled into view, and the next render points at it.
+  // is scrolled into view, and the next render points at it. Not while the
+  // previous view's rows stand in for this one's.
   const activeRow =
-    keepInView !== null && items.some((i) => threads[i.index]?.id === keepInView)
+    !placeholder && keepInView !== null && items.some((i) => threads[i.index]?.id === keepInView)
       ? rowDomId(keepInView)
       : undefined;
   // How many rows there are, for "3 of 50"; unknown while more pages remain.
@@ -239,7 +240,8 @@ export function ThreadList({
           const back = swiped?.mode === "back";
           const chips = rowLabels(t.labelIds, labelsById, viewingLabel);
           const senders = senderParts(t.senders, selfEmails);
-          const summary = summarize ? lines.get(t.id) : undefined;
+          // An empty summary shows the email's first words instead.
+          const summary = (summarize && lines.get(t.id)) || undefined;
           return (
             <Fragment key={t.id}>
               {swiped && pose && !bare && !back && (

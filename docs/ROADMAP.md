@@ -9262,6 +9262,16 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       on a plain `span` doesn't reliably reach a screen reader. A browser test covers
       the pointer and the names. Still to try: VoiceOver on macOS and
       Narrator on Windows.
+      - Review, round 1 (2026-12-02, one reviewer), fixed: after a ⇧ range,
+        a plain arrow left the list pointing at the range's end (and
+        scrolling to it) instead of the new selection; the range's end now
+        ends with a plain move or a change of folder, and the picks stay. The
+        list points at no row while the previous view's rows stand in. An
+        empty AI summary was left out of a row's name while the row showed
+        the email's first words; the name now has them too. The tests
+        check the list's exact size, the date, the range case and
+        `aria-multiselectable`, and the changeset says what the list tells
+        screen readers rather than how they behave.
 
 - [ ] Third-party notices in the app *(owner, 2026-11-27, from the
       review of branch `windows-jump-list`)*: the installers ship no
