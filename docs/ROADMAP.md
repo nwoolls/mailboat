@@ -5515,6 +5515,23 @@ the way, and one bug in the app caused flaky failures; all three are in
         reviews, the file and `reply-esc.spec.ts` passed 460 of 460 (20
         runs each), the file 100 of 100 on a slowed page (5 runs) and 160
         of 160 on 8 workers.
+      - 2026-12-02, CI on #315 (`list-screen-reader`, which doesn't touch
+        the reader),
+        https://github.com/nwoolls/mailboat/actions/runs/46969403442,
+        WebKit: after the scroll by hand, ↓ outlined the second email
+        instead of the first one showing (`toBe(showing)`, expected 0,
+        received 1); 390 others passed. The trace shows the reader at the
+        top (`scrollTop` 0) after the test's scroll and its 800 ms wait:
+        the test went on once the outline reached the first email, before
+        the ↑ keys' smooth scroll to the top had finished, and that scroll
+        then undid the scroll by hand. The app did the right thing for a
+        reader at the top. The test now waits for the reader to reach the
+        first email (`atFirstEmail`, as the 2026-11-30 fix did for the
+        tests beside it) and starts the ↑ scroll 400 ms late
+        (`lateSmoothScrolls`), so it fails without the wait: 5 of 5. With
+        it, the test passed 20 of 20, 5 of 5 on a slowed page, and the file
+        93 of 93 on 8 workers. Not run with every core busy (`gitleaks`
+        needs the owner's OK).
 - [ ] `labels.spec.ts`: "hidden labels sit in a closed Hidden fold, with
       their menu" *(seen 2026-11-28, local `bun run check` on the branch
       `inbox-categories`, with `BROWSER_TESTS_PORT=1447`)*. The log:
@@ -9236,7 +9253,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         no regressions first, and feedback from people using a screen
         reader will guide anything more.
 
-- [ ] The conversation list for screen readers *(owner, 2026-12-01, from
+- [x] The conversation list for screen readers *(owner, 2026-12-01, from
       trying the item above with VoiceOver)*: VoiceOver stays on the row it
       started on while ↑ / ↓ move the selection. Focus stays on the list
       (`ThreadList.tsx`, a listbox) and only `aria-selected` moves, which
@@ -9247,6 +9264,31 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       what each row reads out is checked. A browser test as for the reader,
       and a check with VoiceOver and Narrator. It gets its own branch, after
       `reader-outline-focus` is merged (owner, 2026-12-01).
+      *(built 2026-12-02, branch `list-screen-reader`)*: the list points at
+      the keyboard's row (the selection, or the end of a ⇧ range) with
+      `aria-activedescendant`, once that row is drawn; the row moved to is
+      scrolled into view, so the next render points at it. Each row has an
+      ID, `aria-posinset`, and `aria-setsize` (-1 while more pages remain,
+      since the full count isn't known then), and the list is
+      `aria-multiselectable` while rows are picked with ⌘-click or `x`.
+      Each row is named in words (`rowName`): unread and starred first,
+      then the senders, subject and date, then the message count,
+      attachments, labels, sign-in code, the account (in views that mix
+      accounts) and the preview line when it shows. The unread dot, star,
+      paperclip and account ring are drawn, and the `aria-label` each had
+      on a plain `span` doesn't reliably reach a screen reader. A browser test covers
+      the pointer and the names. Still to try: VoiceOver on macOS and
+      Narrator on Windows.
+      - Review, round 1 (2026-12-02, one reviewer), fixed: after a ⇧ range,
+        a plain arrow left the list pointing at the range's end (and
+        scrolling to it) instead of the new selection; the range's end now
+        ends with a plain move or a change of folder, and the picks stay. The
+        list points at no row while the previous view's rows stand in. An
+        empty AI summary was left out of a row's name while the row showed
+        the email's first words; the name now has them too. The tests
+        check the list's exact size, the date, the range case and
+        `aria-multiselectable`, and the changeset says what the list tells
+        screen readers rather than how they behave.
 
 - [ ] Third-party notices in the app *(owner, 2026-11-27, from the
       review of branch `windows-jump-list`)*: the installers ship no

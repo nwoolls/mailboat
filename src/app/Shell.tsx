@@ -684,6 +684,8 @@ export function Shell() {
       setEditingSearch(null);
       setSelectedId(null);
       setCursorId(null);
+      // A ⇧ range ends with its folder (the list's keyboard row follows it).
+      setRangeEnd(null);
     },
     [shownKey, setSearch, setEditingSearch, categoryPick],
   );
@@ -1559,6 +1561,9 @@ export function Shell() {
       );
       setSelectedId(moved.previewed);
       setCursorId(moved.selected);
+      // The keyboard has left the ⇧ range's end (its picks stay picked), so
+      // the list follows the selection again, for the eye and screen readers.
+      setRangeEnd(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

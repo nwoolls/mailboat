@@ -549,10 +549,18 @@ test("a stall while ↑ is held doesn't send the outline back down", async ({ pa
 test("an arrow after the outline scrolled away outlines the first email showing", async ({
   page,
 }) => {
+  await lateSmoothScrolls(page);
   await preview(page);
   await page.keyboard.press("ArrowRight");
+  // The scroll up to the first email starts late, as it can on a busy CI
+  // runner (docs/ROADMAP.md → Flaky tests, 2026-12-02): unless the test
+  // waits for the reader to get there, it lands after the scroll by hand
+  // below and undoes it, and the first email is the one showing.
+  await setScrollDelay(page, 400);
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await setScrollDelay(page, 0);
   await expect.poll(() => outlinedIndex(page)).toBe(0);
+  await atFirstEmail(page);
   // Scrolled down by hand (a wheel), well past the outlined email.
   const showing = await page.evaluate(async () => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
