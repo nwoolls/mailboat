@@ -240,7 +240,7 @@ let savedSearches: {
         ].map(([name, owner, local], i) => ({
           id: i + 1,
           name: name as string,
-          query: `label:${i + 1}`,
+          query: local ? `label:${i + 1}` : `has:attachment label:${i + 1}`,
           account: owner as number | null,
           count: "unread" as const,
           position: i + 1,
