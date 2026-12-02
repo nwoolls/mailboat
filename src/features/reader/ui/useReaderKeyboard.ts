@@ -28,13 +28,47 @@ const HEADING_MS = 600;
  */
 const STILL_FRAMES = 30;
 
-/** Inside the reply being written, which handles its own keys. */
+/**
+ * Inside the reply being written, which handles its own keys. Not its card
+ * itself, which takes focus as the conversation's last stop.
+ */
 function inReply(el: EventTarget | null): boolean {
-  return el instanceof Element && el.closest("[data-inline-reply]") !== null;
+  return (
+    el instanceof Element &&
+    !el.hasAttribute("data-inline-reply") &&
+    el.closest("[data-inline-reply]") !== null
+  );
+}
+
+/**
+ * Focus onto a stop's card (an email, or the reply being written), where
+ * the outline is, so a screen reader reads it out (its name: the sender
+ * and date). Without scrolling: the arrows' own smooth scroll decides
+ * where the reader goes.
+ */
+function focusStop(reader: HTMLElement, id: MessageId | undefined) {
+  if (id === undefined) return;
+  const card = reader.querySelector<HTMLElement>(
+    id === REPLY_STOP ? "section[data-inline-reply]" : `section[data-message-id="${id}"]`,
+  );
+  if (card && document.activeElement !== card) card.focus({ preventScroll: true });
 }
 
 function isReply(card: HTMLElement): boolean {
   return card.hasAttribute("data-inline-reply");
+}
+
+// A press on an email's header focuses its card, not the header's
+// button: Chromium (WebView2) focuses a pressed button, and focus left
+// there had Enter press it and a screen reader read the button. Done in
+// the press itself, so nothing is left to run later.
+function onMouseDown(e: React.MouseEvent<HTMLElement>) {
+  if (e.button !== 0 || !(e.target instanceof Element)) return;
+  const card = e.target.closest<HTMLElement>("section[data-message-id]");
+  const header = card?.querySelector(":scope > button");
+  if (!card || !header?.contains(e.target)) return;
+  e.preventDefault();
+  card.focus({ preventScroll: true });
 }
 
 /** Where the last key's smooth scroll is heading (see `useReaderKeyboard`). */
@@ -111,6 +145,25 @@ export function useReaderKeyboard({
 }) {
   const [outlined, setOutlined] = useState<MessageId | null>(null);
   const [focused, setFocused] = useState(false);
+  // The reader that last took focus, and the email card that last had it,
+  // to hand focus back to (below).
+  const readerRef = useRef<HTMLElement | null>(null);
+  const cardRef = useRef<HTMLElement | null>(null);
+  // A sync removed the card that had focus (the email deleted elsewhere):
+  // focus fell to the page, and the conversation lost the keyboard. Back
+  // to the reader, which passes it on to a stop that shows (`onFocus`).
+  // Only when that card is gone: focus on the page for any other reason (a
+  // click on a button that doesn't take focus) isn't this, and taking it to
+  // an email then let go of the reply stuck to the bottom (found in the
+  // tests).
+  useEffect(() => {
+    const reader = readerRef.current;
+    const card = cardRef.current;
+    if (!focused || !reader?.isConnected || !card || card.isConnected) return;
+    cardRef.current = null;
+    const active = document.activeElement;
+    if (active === null || active === document.body) reader.focus({ preventScroll: true });
+  });
   // Where the last key's smooth scroll is heading. Measured from there, a
   // key pressed before it arrives (or held down) goes on from where the
   // last one went, not from part way: mid-scroll, the email just outlined
@@ -212,31 +265,57 @@ export function useReaderKeyboard({
     const keys = !isEditable(e.target) && !inReply(e.target);
     setFocused(keys);
     const reader = e.currentTarget;
+    readerRef.current = reader;
     // Back from outside (the list): the reader may have been scrolled from
     // there, so the last key's aim no longer says where it is.
     if (!(e.relatedTarget instanceof Node && reader.contains(e.relatedTarget))) forget();
     // Focus inside an email (its header, or back from a click in its body,
     // which hands focus to the email's holder): that email.
     const card = e.target instanceof Element ? e.target.closest("section[data-message-id]") : null;
+    // The card itself has focus: remembered, in case a sync removes it.
+    cardRef.current = keys && card instanceof HTMLElement && e.target === card ? card : null;
     if (keys && card instanceof HTMLElement) {
       delete reader.dataset.focusAt;
       setOutlined(Number(card.dataset.messageId) as MessageId);
       return;
     }
-    if (keys && reader.dataset.focusAt === "reply") {
+    // The reply's card (focus following the outline there).
+    if (keys && e.target instanceof Element && e.target.hasAttribute("data-inline-reply")) {
       delete reader.dataset.focusAt;
       setOutlined(REPLY_STOP);
       return;
     }
-    if (keys && outlined === null) {
-      const { ids, boxes } = measure(e.currentTarget);
-      const at = firstOutlined(
-        boxes,
-        e.currentTarget.clientHeight,
-        landed === null ? -1 : ids.indexOf(landed),
-      );
-      setOutlined(ids[at] ?? null);
+    if (!keys) return;
+    // The reader itself took the keyboard (→ or Enter from the list, Esc in
+    // the reply's text, a click): focus goes on to the outlined card. A
+    // control elsewhere in it (the summary, after Tab) keeps the focus.
+    const itself = e.target === reader;
+    if (itself && reader.dataset.focusAt === "reply") {
+      delete reader.dataset.focusAt;
+      setOutlined(REPLY_STOP);
+      focusStop(reader, REPLY_STOP);
+      return;
     }
+    // The outlined stop, else the email the reader landed on, while it
+    // shows; else the first one showing (Space or n / p from the list may
+    // have scrolled it away), as ↑ / ↓ pick (`current`). Focus on a stop
+    // out of view had a screen reader name an email that wasn't showing.
+    const { ids, boxes } = measure(reader);
+    const view = reader.clientHeight;
+    const shows = (i: number) => {
+      const box = boxes[i];
+      return box !== undefined && box.bottom > 0 && box.top < view;
+    };
+    const kept = outlined === null ? -1 : ids.indexOf(outlined);
+    // Another control in the conversation (after Tab) keeps an outline it
+    // already has, as before.
+    if (!itself && kept >= 0) return;
+    const land = landed === null ? -1 : ids.indexOf(landed);
+    const at = shows(kept) ? kept : kept < 0 && shows(land) ? land : firstOutlined(boxes, view, -1);
+    if (ids[at] !== outlined) setOutlined(ids[at] ?? null);
+    // None shows (the summary fills the reader): focus stays on the reader,
+    // rather than on an email out of view; the arrows pick one as they go.
+    if (itself && shows(at)) focusStop(reader, ids[at]);
   };
 
   const onBlur = (e: React.FocusEvent<HTMLElement>) => {
@@ -246,9 +325,7 @@ export function useReaderKeyboard({
     );
   };
 
-  // A click on an email outlines it; a click anywhere else in the
-  // conversation (not the reply) gives it the keyboard too, as a click on
-  // a header button doesn't focus anything in WebKit.
+  // A click on an email outlines it (`onPointerDown`).
   // Any other scrolling takes over from where the last key's scroll was
   // heading.
   const forgetHeading = () => {
@@ -265,10 +342,12 @@ export function useReaderKeyboard({
     if (inReply(e.target) || isEditable(e.target)) return;
     const card = e.target instanceof Element ? e.target.closest("section[data-message-id]") : null;
     if (card instanceof HTMLElement) setOutlined(Number(card.dataset.messageId) as MessageId);
-    const reader = e.currentTarget;
-    requestAnimationFrame(() => {
-      if (!reader.contains(document.activeElement)) reader.focus({ preventScroll: true });
-    });
+    // Focus itself is the browser's: a press in an email focuses its card
+    // (the nearest thing that takes focus) or the control pressed (a link,
+    // Details, its menu), and a press elsewhere in the conversation focuses
+    // the reader, which passes it on to a stop (`onFocus`). A step a frame
+    // later used to do this, from before the cards took focus, and kept
+    // overriding newer focus (found in review).
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
@@ -328,7 +407,10 @@ export function useReaderKeyboard({
     const { ids, boxes, at, view, from, picked } = current(reader);
     e.preventDefault();
     e.stopPropagation();
-    if (ids[at] !== outlined) setOutlined(ids[at] ?? null);
+    if (ids[at] !== outlined) {
+      setOutlined(ids[at] ?? null);
+      focusStop(reader, ids[at]);
+    }
     // Picked afresh (the outline had scrolled away): ↑ / ↓ stop on the one
     // picked, rather than moving on past it at once. It's showing already
     // (that's how it was picked), so the reader stays where the person
@@ -344,10 +426,10 @@ export function useReaderKeyboard({
         return;
       case "move":
         setOutlined(ids[step.to] ?? null);
-        // Focus on a control in the email left behind (its header, after
-        // Tab or a click) would take Enter there, not to the outlined one.
-        if (document.activeElement !== reader && reader.contains(document.activeElement))
-          reader.focus({ preventScroll: true });
+        // Focus follows, so a screen reader reads the email out; and focus
+        // on a control in the email left behind (its header, after Tab or
+        // a click) would take Enter there, not to the outlined one.
+        focusStop(reader, ids[step.to]);
         if (step.by !== 0) scrollTo(reader, from, step.by);
         return;
       case "open":
@@ -376,6 +458,7 @@ export function useReaderKeyboard({
       onFocus,
       onBlur,
       onPointerDown,
+      onMouseDown,
       onKeyDown,
       onWheel,
       onTouchStart: forgetHeading,

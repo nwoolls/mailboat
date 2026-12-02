@@ -42,13 +42,15 @@ export function focusReader(at?: "reply"): boolean {
 
 /**
  * Whether a key's target is the conversation holding the keyboard: inside
- * the reader, not a field and not the reply being written (useReaderKeyboard).
+ * the reader, not a field and not inside the reply being written
+ * (useReaderKeyboard). The reply's card itself counts: focus is on it while
+ * it's outlined.
  */
 export function inConversation(target: EventTarget | null): boolean {
   return (
     target instanceof Element &&
     target.closest(".reader-scroll") !== null &&
-    target.closest("[data-inline-reply]") === null &&
+    (target.hasAttribute("data-inline-reply") || target.closest("[data-inline-reply]") === null) &&
     !isEditable(target)
   );
 }

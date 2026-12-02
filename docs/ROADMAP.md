@@ -5924,6 +5924,15 @@ the way, and one bug in the app caused flaky failures; all three are in
         100 of 100 on 8 workers and 40 of 40 slowed on 8 workers (before
         review), then 60 of 60 on 4 workers and 30 of 30 slowed on 4
         workers (after it). The whole file passed 78 of 78 over three runs.
+- [ ] `windows-select.spec.ts`: "a dropdown's group headings take the
+      same colors as its choices" (line 11).
+      - 2026-12-01, local `bun run check` on branch `reader-outline-focus`
+        (which changes the reader's focus, not dropdowns), Chromium:
+        `page.evaluate: Execution context was destroyed, most likely
+        because of a navigation`, at the test's first `page.evaluate`, right
+        after `goto`; 375 others passed. Run again on its own, it passed 5
+        of 5. The trace was lost when the test was run again, so what
+        navigated the page is not known yet.
 
 ## Bug backlog
 
@@ -9152,7 +9161,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       read to suggest addresses as you type, so showing a saved contact's
       name on the card waits until the policy covers that use.
 
-- [ ] The conversation's outline for screen readers *(owner, 2026-11-23,
+- [x] The conversation's outline for screen readers *(owner, 2026-11-23,
       from review of "The open conversation with the keyboard", under
       Reading in "Later / unscheduled")*: the outlined email (or reply) is
       drawn, not announced. Focus stays on the reader while ↑ / ↓ move
@@ -9162,6 +9171,66 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       date, and leave the outline to follow focus. To check with VoiceOver
       on macOS and Narrator on Windows.
       *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      *(built 2026-12-01, branch `reader-outline-focus`; the owner chose
+      moving focus over a spoken status line, which would have left
+      VoiceOver's cursor behind)*: keyboard focus now moves onto the
+      outlined email's card, without scrolling, so the reader's own smooth
+      scroll still decides where it goes. Each card is an article named by
+      its sender and date, then "unread", "draft" or "collapsed" when they
+      apply (`emailCardLabel`). The card takes focus, not its header,
+      because Enter on the header's button would press it and close an open
+      email. The reply being written takes focus as the last stop too; focus
+      on the reply's card counts as the conversation, and only focus inside
+      it counts as the reply. A click on an email puts focus on its card,
+      unless the click put it on a control in that email (a link, Details,
+      its menu, its text's frame); a click on the header counts as a click
+      on the card. Browser tests cover the focus (in WebKit, and in Chromium
+      for the clicks). Narrator on Windows is still to be tried.
+      - Owner's trial with VoiceOver (2026-12-01): ↑ / ↓ read each email's
+        name, date and "article". The card's name stands in for its
+        contents, as in Apple Mail, so the email's text is read by going
+        in: VO-Shift-↓ into the card, VO-→ to "Message content, frame",
+        VO-Shift-↓ again into the frame, then VO-→ or VO-A. Left as it is:
+        when an email opens or closes, VoiceOver's own rectangle keeps the
+        card's old size until focus moves, while the app's outline follows
+        the card. Making VoiceOver redraw it would mean moving focus away
+        and back after the animation, and VoiceOver would then read the
+        card again on every open and close.
+      - Not read either: the conversation list. Its own item follows.
+      - Reviews, round 1 (2026-12-01, two reviewers), fixed: on Windows, a
+        click on an email's header left focus on its button (Chromium
+        focuses a clicked button), so Enter pressed it; focus now goes to
+        the card. Coming back from the list, focus went to the outlined
+        email even when Space had scrolled it out of view, and on the first
+        entry to the email the reader landed on without checking it showed;
+        both now pick an email that shows, as ↑ / ↓ do. A sync that removed
+        the focused email left focus nowhere; it now goes back to the
+        conversation. A click's focus step, a frame later, no longer takes
+        focus back after it moved on (Esc to the list) or after the email
+        clicked was removed. The decision is recorded in `ARCHITECTURE.md`.
+      - Review, round 2 (2026-12-01, one reviewer): it found two more
+        timing gaps in the click's focus step a frame later, the place
+        round 1 had patched, so the owner chose to remove that step
+        instead. Email cards take focus now, so the browser's own focus on
+        a press does the job; a press on an email's header hands focus to
+        its card in the press itself (`mousedown`). Also fixed: when no
+        email shows (the summary fills the reader), focus coming back from
+        the list stays on the reader instead of going to an email out of
+        view. The owner asked to keep this item best effort from here on:
+        no regressions first, and feedback from people using a screen
+        reader will guide anything more.
+
+- [ ] The conversation list for screen readers *(owner, 2026-12-01, from
+      trying the item above with VoiceOver)*: VoiceOver stays on the row it
+      started on while ↑ / ↓ move the selection. Focus stays on the list
+      (`ThreadList.tsx`, a listbox) and only `aria-selected` moves, which
+      VoiceOver doesn't follow. The likely way: the list points at the
+      selected row with `aria-activedescendant`, so focus and the list's
+      keys stay as they are; each row gets `aria-setsize` and
+      `aria-posinset`, since the list builds only the rows on screen; and
+      what each row reads out is checked. A browser test as for the reader,
+      and a check with VoiceOver and Narrator. It gets its own branch, after
+      `reader-outline-focus` is merged (owner, 2026-12-01).
 
 - [ ] Third-party notices in the app *(owner, 2026-11-27, from the
       review of branch `windows-jump-list`)*: the installers ship no
@@ -9384,6 +9453,11 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         The website's cards and the privacy policy need no change: the
         sheet reads a file bundled with the app and makes no network
         request.
+      - [ ] The conversation's outline for screen readers: a FEATURES.md
+        line, where it covers the keyboard in an open conversation, that
+        screen readers name each email (sender, date, unread, draft,
+        collapsed) and the reply as ↑ / ↓ move through them. No picture,
+        website card or policy change.
 
 ### Bugs
 

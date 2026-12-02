@@ -749,7 +749,13 @@ const answer = (cmd: string, args: unknown): unknown => {
         });
       return new Promise((done) => setTimeout(() => done(ideas), 800));
     }
-    case "thread_get":
+    case "thread_get": {
+      // `window.__droppedMessages = [id, …]`: those emails are gone, as
+      // after a sync deleted them elsewhere (then `window.__invalidateAll()`).
+      const dropped = (window as unknown as { __droppedMessages?: number[] }).__droppedMessages;
+      const shown = dropped
+        ? { ...detail, messages: detail.messages.filter((m) => !dropped.includes(m.id)) }
+        : detail;
       // `&threads=distinct`: answered as the conversation asked for, so
       // moving to another one (j/k) shows a different conversation, as in
       // the app. Not by default: the fake reply belongs to conversation 7.
@@ -759,9 +765,10 @@ const answer = (cmd: string, args: unknown): unknown => {
         const id = (args as { threadId: number }).threadId;
         const row = inbox().find((t) => t.id === id);
         const unread = shellChanges.get(id)?.unread ?? row?.unread ?? detail.thread.unread;
-        return { ...detail, thread: { ...detail.thread, id, unread } };
+        return { ...shown, thread: { ...detail.thread, id, unread } };
       }
-      return detail;
+      return shown;
+    }
     case "send_again_source": {
       // Send again on one of your emails in the conversation: as sent,
       // with its signature and one file. `&bcc=unknown`: Gmail couldn't be asked for Bcc.
