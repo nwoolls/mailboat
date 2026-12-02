@@ -181,8 +181,10 @@ export function Row({
           </span>
         )}
         {badge && menu ? (
+          // Three digits wide, so the marks before it line up from row to
+          // row whatever the count (only "999+" pushes them over).
           <span
-            className={`ml-1.5 min-w-2.5 shrink-0 text-right text-xs tabular-nums ${hideUnderMenu} ${
+            className={`ml-1.5 min-w-[3ch] shrink-0 text-right text-xs tabular-nums ${hideUnderMenu} ${
               selected ? "text-content/70" : "text-content/45"
             }`}
           >

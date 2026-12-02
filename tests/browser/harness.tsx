@@ -86,6 +86,11 @@
  *                                 and "Attachments", which asks Gmail
  *                                 (with `&accounts=2`, a second account's
  *                                 only)
+ *   &saved=marks                  (shell, with `&accounts=2`) five saved
+ *                                 searches whose marks should line up: a
+ *                                 ring with a three-digit count, a ring
+ *                                 with a two-digit one, a ring and a
+ *                                 cloud, none, and a cloud alone
  *   &bcc=unknown                  (shell) Send again couldn't read Bcc
  *                                 (Send again needs `&conversation=all`,
  *                                 whose emails include yours)
@@ -225,7 +230,36 @@ let savedSearches: {
           local: false,
         },
       ]
-    : [];
+    : new URLSearchParams(location.search).get("saved") === "marks"
+      ? [
+          ["Receipts", 2, true],
+          ["Follow up", 1, true],
+          ["Attachments", 2, false],
+          ["Travel", null, true],
+          ["Shipping", null, false],
+        ].map(([name, owner, local], i) => ({
+          id: i + 1,
+          name: name as string,
+          query: local ? `label:${i + 1}` : `has:attachment label:${i + 1}`,
+          account: owner as number | null,
+          count: "unread" as const,
+          position: i + 1,
+          local: local as boolean,
+        }))
+      : [];
+/**
+ * Saved searches' counts: 2 each, but for `&saved=marks`, whose first
+ * ones have counts of different widths (one saved later gets 2 too).
+ */
+const savedCounts = new Map<number, number>(
+  new URLSearchParams(location.search).get("saved") === "marks"
+    ? [
+        [1, 248],
+        [2, 26],
+        [4, 7],
+      ]
+    : [],
+);
 let templates = structuredClone(demoTemplates);
 /** `?mode=shell`: stars and read states changed by the app, by conversation. */
 const shellChanges = new Map<number, { starred?: boolean; unread?: boolean; inInbox?: boolean }>();
@@ -418,7 +452,9 @@ const answer = (cmd: string, args: unknown): unknown => {
     case "saved_searches_list":
       return savedSearches.toSorted((a, b) => a.position - b.position);
     case "saved_search_counts":
-      return savedSearches.filter((f) => f.local).map((f) => ({ id: f.id, count: 2 }));
+      return savedSearches
+        .filter((f) => f.local)
+        .map((f) => ({ id: f.id, count: savedCounts.get(f.id) ?? 2 }));
     case "search_is_local":
       return !(args as { query: string }).query.includes("has:");
     case "saved_search_rename":
