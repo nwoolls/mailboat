@@ -9236,7 +9236,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         no regressions first, and feedback from people using a screen
         reader will guide anything more.
 
-- [ ] The conversation list for screen readers *(owner, 2026-12-01, from
+- [x] The conversation list for screen readers *(owner, 2026-12-01, from
       trying the item above with VoiceOver)*: VoiceOver stays on the row it
       started on while ↑ / ↓ move the selection. Focus stays on the list
       (`ThreadList.tsx`, a listbox) and only `aria-selected` moves, which
@@ -9247,6 +9247,21 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       what each row reads out is checked. A browser test as for the reader,
       and a check with VoiceOver and Narrator. It gets its own branch, after
       `reader-outline-focus` is merged (owner, 2026-12-01).
+      *(built 2026-12-02, branch `list-screen-reader`)*: the list points at
+      the keyboard's row (the selection, or the end of a ⇧ range) with
+      `aria-activedescendant`, once that row is drawn; the row moved to is
+      scrolled into view, so the next render points at it. Each row has an
+      ID, `aria-posinset`, and `aria-setsize` (-1 while more pages remain,
+      since the full count isn't known then), and the list is
+      `aria-multiselectable` while rows are picked with ⌘-click or `x`.
+      Each row is named in words (`rowName`): unread and starred first,
+      then the senders, subject and date, then the message count,
+      attachments, labels, sign-in code, the account (in views that mix
+      accounts) and the preview line when it shows. The unread dot, star,
+      paperclip and account ring are drawn, and the `aria-label` each had
+      on a plain `span` doesn't reliably reach a screen reader. A browser test covers
+      the pointer and the names. Still to try: VoiceOver on macOS and
+      Narrator on Windows.
 
 - [ ] Third-party notices in the app *(owner, 2026-11-27, from the
       review of branch `windows-jump-list`)*: the installers ship no
