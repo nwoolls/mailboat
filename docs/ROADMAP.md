@@ -9762,6 +9762,16 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       *(moved from Milestone 12 when it closed, owner, 2026-11-14)*
       *(moved into 0.3.0 and fixed, owner, 2026-11-18: see its item there)*
 
+- [ ] `check:privacy` misses files git doesn't track yet *(found
+      2026-12-02 on branch `compose-minimize-scale`, PR #312)*.
+      `scripts/check-privacy.ts` scans the files `git ls-files` lists and
+      the commits since `@{upstream}`, so a new file is first checked once
+      it is committed. A full `bun run check` passed with a flagged
+      sentence in a new, untracked file; the check caught it only after the
+      commit, and the commit was amended before it was pushed. A possible fix:
+      also list untracked files that aren't ignored
+      (`git ls-files --others --exclude-standard`).
+
 ### Open bugs (moved from the Bug backlog, owner, 2026-11-14)
 
 - [x] Esc doesn't put away a floating sidebar that came in under a resting
