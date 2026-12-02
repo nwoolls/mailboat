@@ -52,6 +52,31 @@ describe("fireflies in the Toybox's styles", () => {
     expect(spread()).toBeGreaterThan(before * 0.75);
   });
 
+  it("form the boat on a big screen too, every time, and the icon nods", () => {
+    const scene = new FireflyScene(testSetup(1400, 900, seeded(6)), 26);
+    let gathers = 0;
+    let nods = 0;
+    let was = false;
+    for (let i = 0; i < 60 * 100 && gathers < 2; i++) {
+      if (scene.frame(1 / 60, null).nod) nods++;
+      if (was && !scene.gathering) gathers++;
+      was = scene.gathering;
+    }
+    expect(gathers).toBe(2);
+    expect(nods).toBe(2);
+  });
+
+  it("spread over all of the area again after it shrinks and grows back", () => {
+    const scene = new FireflyScene(testSetup(600, 400, seeded(7)), 26);
+    for (let i = 0; i < 60 * 50; i++) scene.frame(1 / 60, null);
+    scene.resize(testSetup(200, 150, seeded(8)));
+    for (let i = 0; i < 60; i++) scene.frame(1 / 60, null);
+    scene.resize(testSetup(600, 400, seeded(9)));
+    for (let i = 0; i < 60 * 20; i++) scene.frame(1 / 60, null);
+    const outside = scene.flies.filter((f) => f.x > 220 || f.y > 170).length;
+    expect(outside).toBeGreaterThan(scene.flies.length / 2);
+  });
+
   it("can be fewer, and flash less often", () => {
     const flashes = (pace: number) => {
       const scene = new FireflyScene(testSetup(200, 150, seeded(4)), 10);
