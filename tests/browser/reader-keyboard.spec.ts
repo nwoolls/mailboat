@@ -230,6 +230,121 @@ test("a click in the conversation gives it the keyboard", async ({ page }) => {
   await expect(page.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
 });
 
+/**
+ * A screen reader reads what has keyboard focus, so focus follows the
+ * outline onto each email's card (owner, 2026-12-01), named by its sender
+ * and date; the outline alone was drawn, never announced.
+ */
+test("focus follows the outline, onto a card named by its sender", async ({ page }) => {
+  await preview(page);
+  await page.keyboard.press("ArrowRight");
+  await expect(outlined(page)).toBeFocused();
+  await expect(outlined(page)).toHaveRole("article");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await expect.poll(() => outlinedIndex(page)).toBe(0);
+  await expect(cards(page).first()).toBeFocused();
+  // Its name, as a screen reader gets it, has the sender its header shows
+  // (matched as text: the role lookup computes the accessible name).
+  const sender = await cards(page)
+    .first()
+    .locator(":scope > button span.truncate")
+    .first()
+    .innerText();
+  await expect(
+    cards(page)
+      .first()
+      .and(page.getByRole("article", { name: sender })),
+  ).toHaveCount(1);
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => outlinedIndex(page)).toBe(1);
+  await expect(cards(page).nth(1)).toBeFocused();
+  // Enter on an open email leaves it open: focus is on the card, not on
+  // its header's button, which Enter would press and close.
+  const header = cards(page).nth(1).locator(":scope > button");
+  await page.keyboard.press("ArrowRight");
+  await expect(header).toHaveAttribute("aria-expanded", "true");
+  await expect(cards(page).nth(1)).not.toHaveAttribute("aria-label", /collapsed$/);
+  await page.keyboard.press("Enter");
+  await expect(header).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("ArrowLeft");
+  await expect(cards(page).nth(1)).toHaveAttribute("aria-label", /, collapsed$/);
+  await expect(cards(page).nth(1)).toBeFocused();
+});
+
+test("a click on an email's header puts focus on that email", async ({ page }) => {
+  await preview(page);
+  await cards(page).first().locator(":scope > button").click();
+  await expect(cards(page).first()).toBeFocused();
+  await expect.poll(() => outlinedIndex(page)).toBe(0);
+});
+
+/**
+ * Back from the list after Space scrolled the outlined email away: focus
+ * goes to an email that shows, as ↑ / ↓ would pick, not to the one out of
+ * view (review). The reader stays where Space put it.
+ */
+test("back from the list, focus goes to an email that shows", async ({ page }) => {
+  await preview(page);
+  await page.keyboard.press("ArrowRight");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await expect.poll(() => outlinedIndex(page)).toBe(0);
+  await atFirstEmail(page);
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[role="listbox"][aria-label="Conversations"]')).toBeFocused();
+  // Scrolled from the list, well past the first email (as Space does).
+  await page.evaluate(() => {
+    const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
+    const first = reader.querySelector<HTMLElement>("section[data-message-id]")!;
+    reader.scrollTop +=
+      first.getBoundingClientRect().bottom - reader.getBoundingClientRect().top + 40;
+  });
+  const scrolled = await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop);
+  await page.keyboard.press("ArrowRight");
+  const focusedShows = () =>
+    page.evaluate(() => {
+      const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
+      const card = document.activeElement;
+      if (!(card instanceof HTMLElement) || !card.matches("section[data-message-id]")) return false;
+      const box = card.getBoundingClientRect();
+      const view = reader.getBoundingClientRect();
+      return box.bottom > view.top && box.top < view.bottom;
+    });
+  await expect.poll(focusedShows).toBe(true);
+  expect(await outlinedIndex(page)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop)).toBe(
+    scrolled,
+  );
+});
+
+/**
+ * A sync removes the email that has focus (deleted elsewhere) while the
+ * conversation stays open: focus goes back to the conversation, onto an
+ * email that's left, rather than falling to the page (review).
+ */
+test("the focused email removed by a sync hands focus to one that's left", async ({ page }) => {
+  await preview(page);
+  await page.keyboard.press("ArrowRight");
+  const focused = outlined(page);
+  await expect(focused).toBeFocused();
+  const id = Number(await focused.getAttribute("data-message-id"));
+  const count = await cards(page).count();
+  await page.evaluate(async (gone) => {
+    const w = window as unknown as {
+      __droppedMessages: number[];
+      __invalidateAll: () => Promise<void>;
+    };
+    w.__droppedMessages = [gone];
+    await w.__invalidateAll();
+  }, id);
+  await expect(cards(page)).toHaveCount(count - 1);
+  await expect(page.locator(`section[data-message-id="${id}"]`)).toHaveCount(0);
+  await expect(outlined(page)).toBeFocused();
+  // The keys still work there.
+  const at = await outlinedIndex(page);
+  await page.keyboard.press(at > 0 ? "ArrowUp" : "ArrowDown");
+  await expect.poll(() => outlinedIndex(page)).not.toBe(at);
+});
+
 test("Esc in a reply's text outlines the reply; ↑ / ↓ move from it and Enter goes back in", async ({
   page,
 }) => {
@@ -241,18 +356,21 @@ test("Esc in a reply's text outlines the reply; ↑ / ↓ move from it and Enter
   await expect(text).toBeFocused();
   await page.keyboard.type("Sounds good");
   await page.keyboard.press("Escape");
-  // The reply itself is outlined, not an email.
+  // The reply itself is outlined, not an email, and has the focus.
   await expect(replyOutlined).toHaveCount(1);
   await expect(outlined(page)).toHaveCount(0);
+  await expect(reply).toBeFocused();
   expect(await readerOpen(page)).toBe("true");
   await expect(reply).toContainText("Sounds good");
   // ↑ goes to the last email, ↓ back to the reply.
   await page.keyboard.press("ArrowUp");
   await expect(outlined(page)).toHaveCount(1);
+  await expect(outlined(page)).toBeFocused();
   await expect(replyOutlined).toHaveCount(0);
   expect(await outlinedIndex(page)).toBe((await cards(page).count()) - 1);
   await page.keyboard.press("ArrowDown");
   await expect(replyOutlined).toHaveCount(1);
+  await expect(reply).toBeFocused();
   // Enter puts the cursor back in the text, where the keys type again.
   await page.keyboard.press("Enter");
   await expect(text).toBeFocused();
@@ -454,6 +572,8 @@ test("an arrow after the outline scrolled away outlines the first email showing"
   const scrolled = await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop);
   await page.keyboard.press("ArrowDown");
   await expect.poll(() => outlinedIndex(page)).toBe(showing);
+  // Focus goes with it, so a screen reader names the email picked.
+  await expect(cards(page).nth(showing)).toBeFocused();
   // It's showing already, so the reader stays where it was scrolled to.
   await page.waitForTimeout(400);
   expect(await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop)).toBe(

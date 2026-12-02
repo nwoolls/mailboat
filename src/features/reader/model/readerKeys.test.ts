@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { EDGE_PX, firstOutlined, readerKeyFor, readerStep, revealBy } from "./readerKeys";
+import {
+  EDGE_PX,
+  emailCardLabel,
+  firstOutlined,
+  readerKeyFor,
+  readerStep,
+  revealBy,
+} from "./readerKeys";
 
 const key = (k: string, mods: Partial<KeyboardEvent> = {}) => ({
   key: k,
@@ -115,5 +122,25 @@ describe("firstOutlined", () => {
   });
   it("else the first one showing", () => {
     expect(firstOutlined(cards, 400, -1)).toBe(1);
+  });
+});
+
+describe("emailCardLabel", () => {
+  const email = {
+    name: "Maya Chen",
+    date: "Tue, Nov 3, 2026, 9:41 AM",
+    unread: false,
+    draft: false,
+    open: true,
+  };
+
+  it("names the sender and date of an open email", () => {
+    expect(emailCardLabel(email)).toBe("Maya Chen, Tue, Nov 3, 2026, 9:41 AM");
+  });
+
+  it("says when it's unread, a draft, or collapsed", () => {
+    expect(emailCardLabel({ ...email, unread: true, draft: true, open: false })).toBe(
+      "Maya Chen, Tue, Nov 3, 2026, 9:41 AM, unread, draft, collapsed",
+    );
   });
 });

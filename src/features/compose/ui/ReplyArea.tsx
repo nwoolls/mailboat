@@ -99,9 +99,12 @@ export function ReplyArea({
     return (
       <section
         aria-label="Reply"
-        // Esc in its text outlines the reply for the keyboard (`Shell.tsx`).
+        // Esc in its text outlines the reply for the keyboard (`Shell.tsx`),
+        // and focus follows the outline onto it (useReaderKeyboard), so a
+        // screen reader names it. The outline is drawn in index.css.
         data-inline-reply
-        className="message-card mt-2 rounded-[10px] ring-1 ring-stroke ring-inset"
+        tabIndex={-1}
+        className="message-card mt-2 outline-none rounded-[10px] ring-1 ring-stroke ring-inset"
         style={{ boxShadow: `inset 3px 0 0 ${account?.color ?? "transparent"}` }}
       >
         <div className="flex items-center gap-2 pt-2 pr-2 pl-3 text-xs text-content/50">
