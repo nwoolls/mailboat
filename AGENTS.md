@@ -588,8 +588,11 @@ stops:
     running ones (one that holds its end state stays in `getAnimations()`)
     and takes start events as motion.
   - An answer from the faked Rust side that a check races is held until
-    the test releases it (`&ideas=held`, `&openDelay`, `__listDelay`),
-    rather than hoping the check comes first.
+    the test releases it (`&ideas=held` and `__releaseIdeas()`), rather
+    than hoping the check comes first. The harness's delays
+    (`&openDelay`, `__listDelay`) are timers: they play a slow answer, but
+    a check that must come before the answer needs a release like
+    `&ideas=held`.
   - Something short-lived (a fading copy, a first frame) is read from a
     record the page or test keeps as it happens, not looked for on screen
     later.

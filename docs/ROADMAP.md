@@ -5980,6 +5980,17 @@ the way, and one bug in the app caused flaky failures; all three are in
         fails 5 of 5 without the fix (received -156) and passes 5 of 5
         with it. The reader's browser tests passed 204 of 204 (3 runs, 4
         workers) and `reader-keyboard.spec.ts` passed on the slowed page.
+      - Review, round 1 (2026-12-02, one reviewer), fixed: the second
+        scroll could pull the reader back after Esc to the list, where
+        Space scrolls it (or tries to, at its end); it's now asked for
+        only while focus is still in the reader, and a new test covers
+        that (fails 3 of 3 without the check). It could also come before
+        a late start the tests play on purpose (1 s late) and replace it;
+        a scroll that hasn't moved the reader now gets 1.5 s from when it
+        was asked for (`LOST_MS`), and the tests that play a late start
+        check that the late scroll ran (`lateScrollsRan`; they fail
+        without the wait). `AGENTS.md` now says the harness's delays are
+        timers, and a check that must come first needs a release.
 
 ## Bug backlog
 
@@ -9569,8 +9580,8 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       page stalled right after ↑, WebKit lost the smooth scroll the app
       asked for, and the reader stayed where it was until the next key.
       Fixed 2026-12-02 (branch `back-from-list-flaky`): if the reader
-      hasn't moved at all once the scroll's time is up, the app scrolls
-      there again, at once.
+      hasn't moved at all 1.5 s after ↑ and the keyboard is still in the
+      reader, the app scrolls there again, at once.
 
 - [ ] The quote in a reply or forward loads its remote images whatever
       the image rule says: from Spam, from Trash, from a blocked sender,

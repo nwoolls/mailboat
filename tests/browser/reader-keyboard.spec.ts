@@ -75,6 +75,8 @@ async function lateSmoothScrolls(page: Page) {
           this,
           window.setTimeout(() => {
             waiting.delete(this);
+            const ran = window as unknown as { __lateScrollsRan?: number };
+            ran.__lateScrollsRan = (ran.__lateScrollsRan ?? 0) + 1;
             original.apply(this, args as never);
           }, delay),
         );
@@ -95,6 +97,14 @@ const setDropSmoothScrolls = (page: Page, on: boolean) =>
   page.evaluate((drop) => {
     (window as unknown as { __dropSmoothScrolls: boolean }).__dropSmoothScrolls = drop;
   }, on);
+
+/**
+ * How many late smooth scrolls have run (with `lateSmoothScrolls`): a test
+ * that plays a late start checks that one ran, rather than being replaced
+ * by something else that got the reader there (review, 2026-12-02).
+ */
+const lateScrollsRan = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __lateScrollsRan?: number }).__lateScrollsRan ?? 0);
 
 const setScrollDelay = (page: Page, ms: number) =>
   page.evaluate((delay) => {
@@ -218,6 +228,7 @@ test("↓ reads down a long email before outlining the next", async ({ page }) =
   await setScrollDelay(page, 0);
   await expect.poll(() => outlinedIndex(page)).toBe(0);
   await atFirstEmail(page);
+  expect(await lateScrollsRan(page)).toBeGreaterThan(0);
   await page.keyboard.press("ArrowRight");
   // Made long, as a newsletter would be.
   await cards(page)
@@ -344,6 +355,40 @@ test("a smooth scroll that never starts is asked for again", async ({ page }) =>
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
   await expect.poll(() => outlinedIndex(page)).toBe(0);
   await atFirstEmail(page);
+  await setDropSmoothScrolls(page, false);
+});
+
+/**
+ * Not once the keyboard has left the reader: Esc to the list, where Space
+ * scrolls the reader (or tries to, at its end), so a lost ↑ scroll asked
+ * for again would pull it back (review).
+ */
+test("a lost smooth scroll isn't asked for again once the keyboard is on the list", async ({
+  page,
+}) => {
+  await lateSmoothScrolls(page);
+  await preview(page);
+  await page.keyboard.press("ArrowRight");
+  await setDropSmoothScrolls(page, true);
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await expect.poll(() => outlinedIndex(page)).toBe(0);
+  const before = await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop);
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[role="listbox"][aria-label="Conversations"]')).toBeFocused();
+  // Until the aim is let go (scroll anchoring back on), past the time a
+  // lost scroll is given (LOST_MS): a scroll asked for again comes before.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () => document.querySelector<HTMLElement>(".reader-scroll")!.style.overflowAnchor,
+        ),
+      { timeout: 15_000 },
+    )
+    .toBe("");
+  expect(await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop)).toBe(
+    before,
+  );
   await setDropSmoothScrolls(page, false);
 });
 
@@ -592,6 +637,7 @@ test("an arrow after the outline scrolled away outlines the first email showing"
   await setScrollDelay(page, 0);
   await expect.poll(() => outlinedIndex(page)).toBe(0);
   await atFirstEmail(page);
+  expect(await lateScrollsRan(page)).toBeGreaterThan(0);
   // Scrolled down by hand (a wheel), well past the outlined email.
   const showing = await page.evaluate(async () => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
@@ -935,6 +981,7 @@ async function longEmailsFromTheTop(page: Page) {
   await setScrollDelay(page, 0);
   await expect.poll(() => outlinedIndex(page)).toBe(0);
   await atFirstEmail(page);
+  expect(await lateScrollsRan(page)).toBeGreaterThan(0);
   // Every email long, so the reader has room to scroll down from any.
   await page.evaluate(() => {
     for (const card of document.querySelectorAll(".reader-scroll section[data-message-id]")) {
