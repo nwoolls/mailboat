@@ -9357,6 +9357,12 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         compose code for a moment that usually lasts well under a second.
         The rounds kept finding problems in the code that waits for an
         image, so the owner chose to stop reviewing here.
+      - Owner's try in demo mode (2026-12-03), fixed: the selected image's
+        outline was cut off at the message's sides (on both sides at Best
+        fit), and the size bar could sit over the fields above the message
+        or the buttons below it as the message scrolled. The outline is
+        now drawn inside the image's edge, and the bar stays in the part
+        that scrolls, hidden while the image is out of sight.
 
 - [ ] A card on hover for each person in an email's Details *(owner idea,
       2026-11-08, from the Details button; maybe for the Polish Spike, not

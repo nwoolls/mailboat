@@ -703,7 +703,10 @@ function LinkBubble({
             label="Open"
             onClick={() =>
               void unwrap(commands.linkOpen(href)).catch((e: Error) =>
-                showToast({ tone: "error", message: `Couldn’t open the link: ${e.message}` }),
+                showToast({
+                  tone: "error",
+                  message: `Couldn’t open the link: ${e.message}`,
+                }),
               )
             }
           />
@@ -722,6 +725,15 @@ function LinkBubble({
  * and Remove. Tab from the image moves into it. Esc on the image puts the
  * cursor after it; Esc in the bar goes back to the image.
  */
+/** The nearest box around `el` that scrolls, if any. */
+function scrollingBox(el: HTMLElement): HTMLElement | null {
+  for (let at = el.parentElement; at; at = at.parentElement) {
+    const { overflowY } = getComputedStyle(at);
+    if (overflowY === "auto" || overflowY === "scroll") return at;
+  }
+  return null;
+}
+
 function ImageBubble({
   editor,
   pos,
@@ -750,18 +762,33 @@ function ImageBubble({
     const img = node ? editor.view.nodeDOM(pos) : null;
     if (!el || !(img instanceof HTMLElement)) return;
     el.showPopover();
-    // Under the image, kept inside the window, following it as the
-    // message scrolls or the image changes size.
-    // Above the image when there's no room below it.
+    // Kept inside the part of the message that scrolls, so it never
+    // covers the fields above it or the buttons below: under the image,
+    // or above it when there's no room below, or over the bottom of the
+    // image's visible part when there's room for neither. Hidden while
+    // the image is scrolled out of sight.
+    const box = scrollingBox(editor.view.dom);
     const place = () => {
       const rect = img.getBoundingClientRect();
-      const left = Math.min(rect.left, window.innerWidth - el.offsetWidth - 8);
+      const area = box?.getBoundingClientRect();
+      const top0 = Math.max(0, area?.top ?? 0);
+      const bottom0 = Math.min(window.innerHeight, area?.bottom ?? window.innerHeight);
+      const left0 = Math.max(0, area?.left ?? 0);
+      const right0 = Math.min(window.innerWidth, area?.right ?? window.innerWidth);
+      const h = el.offsetHeight;
+      const seen = rect.bottom > top0 && rect.top < bottom0;
+      el.style.visibility = seen ? "" : "hidden";
+      if (!seen) return;
       const below = rect.bottom + 8;
+      const above = rect.top - 8 - h;
       const top =
-        below + el.offsetHeight <= window.innerHeight - 8
+        below + h <= bottom0 - 8
           ? below
-          : Math.max(8, rect.top - 8 - el.offsetHeight);
-      el.style.left = `${Math.max(8, left)}px`;
+          : above >= top0 + 8
+            ? above
+            : Math.max(top0 + 8, Math.min(rect.bottom, bottom0) - 8 - h);
+      const left = Math.min(rect.left, right0 - el.offsetWidth - 8);
+      el.style.left = `${Math.max(left0 + 8, left)}px`;
       el.style.top = `${top}px`;
     };
     place();
