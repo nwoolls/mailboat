@@ -5951,6 +5951,17 @@ the way, and one bug in the app caused flaky failures; all three are in
         of 5. The trace was lost when the test was run again, so what
         navigated the page is not known yet.
 
+- [ ] `templates.spec.ts`: "the picker works from the keyboard, and Esc
+      goes back to the text" (line 61), on the slowed page only.
+      - 2026-12-02, local `bun run test:browser:slow` on
+        `templates.spec.ts`, branch `template-focus` (which changes only
+        how a template from ⌘K goes in, not the picker): two ↑ from the
+        first template should wrap to the picker's "More" actions, but the
+        selected row stayed on a template for all 15 s; 19 others passed.
+        It fails the same way on `origin/main` (4 runs of 4 on the slowed
+        page), and passes in the regular suite. Not fixed yet, and why it
+        happens isn't known yet.
+
 - [x] `reader-keyboard.spec.ts`: "back from the list, focus goes to an
       email that shows".
       - 2026-12-02, CI on #311 (branch `saved-search-marks-align`, which
@@ -9507,13 +9518,13 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       unfocused *(found in the review of branch `fix-template-effect-lint`;
       added to 0.5.0 by the owner, 2026-11-30; fixed 2026-12-02, branch
       `template-focus`)*: a new message started
-      from such a template in ⌘K gets the template's text, but the message
-      box doesn't have focus afterwards, so typing goes nowhere until it's
+      from such a template in ⌘K got the template's text, but the message
+      box didn't have focus afterwards, so typing went nowhere until it was
       clicked. A template with fields goes through Fill in, and Insert
       there does focus the message. Main did the same before that branch.
       The browser test "⌘K puts in a template without fields at once"
-      (`tests/browser/templates.spec.ts`) covers the insert; add the focus
-      check to it once fixed.
+      (`tests/browser/templates.spec.ts`) covers the insert and, since the
+      fix, the focus.
       - Cause: it happened only in development builds. React's StrictMode
         mounts the card a second time right after its first effects, and
         the template went in during the first. TipTap takes the editor off
