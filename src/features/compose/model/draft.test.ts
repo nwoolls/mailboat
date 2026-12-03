@@ -91,6 +91,16 @@ describe("formatting in sent mail", () => {
         '<ol start="3" style="margin:0;padding-left:1.5em"><li><p style="margin:0">Two</p></li></ol>',
     );
   });
+  it("keeps a placed image's size without overflowing a narrow screen", () => {
+    expect(emailHtml('<p><img src="cid:ii_1" width="150" data-size="small"></p>')).toBe(
+      '<p style="margin:0"><img src="cid:ii_1" width="150" data-size="small" ' +
+        'style="max-width:100%;height:auto"></p>',
+    );
+    // A signature's hosted image is left as it was.
+    expect(emailHtml('<img src="https://img.x.example/a.png">')).toBe(
+      '<img src="https://img.x.example/a.png">',
+    );
+  });
   it("gives tables thin lines and drops the editor's sizing", () => {
     const editor =
       '<table style="min-width: 50px"><colgroup><col style="min-width: 25px"><col style="min-width: 25px"></colgroup>' +

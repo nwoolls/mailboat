@@ -897,6 +897,13 @@ html[data-platform="windows"] [class*="overflow-x-auto"] {
 .compose-editor img {
   display: inline-block;
   max-width: 100%;
+  height: auto;
+}
+/* An image selected in the message, with its size bar under it. */
+.compose-editor img.ProseMirror-selectednode {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 2px;
 }
 
 /* A template's field (templates/ui/fieldNode.ts). In a message it's one

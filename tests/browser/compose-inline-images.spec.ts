@@ -1,0 +1,119 @@
+import { expect, type Locator, type Page, test } from "@playwright/test";
+
+/**
+ * Images dropped or pasted into a message go in its text, where they land
+ * (owner request, 2026-10-22); other files still attach. A selected image
+ * has a bar under it with Gmail's three sizes and Remove.
+ */
+
+/** Makes a PNG of the given width in the page, and the transfer that carries it (and a PDF if asked). */
+async function transfer(page: Page, width: number, withPdf = false) {
+  return page.evaluateHandle(
+    async ({ w, pdf }) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = 40;
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = "#4a86e8";
+      ctx.fillRect(0, 0, w, 40);
+      const blob = await new Promise<Blob>((resolve) => canvas.toBlob((b) => resolve(b!)));
+      const dt = new DataTransfer();
+      dt.items.add(new File([blob], "map.png", { type: "image/png" }));
+      if (pdf) dt.items.add(new File(["%PDF-1.4"], "plan.pdf", { type: "application/pdf" }));
+      return dt;
+    },
+    { w: width, pdf: withPdf },
+  );
+}
+
+async function dropOn(target: Locator, page: Page, width: number, withPdf = false) {
+  const dt = await transfer(page, width, withPdf);
+  const box = (await target.boundingBox())!;
+  const at = { clientX: box.x + 10, clientY: box.y + 10 };
+  await target.dispatchEvent("dragover", { dataTransfer: dt, ...at });
+  await target.dispatchEvent("drop", { dataTransfer: dt, ...at });
+}
+
+test("a dropped image goes in the text at best fit, and a PDF with it attaches", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/harness.html?mode=card");
+  const form = page.getByRole("form", { name: "New message" });
+  const editor = form.getByRole("textbox", { name: "Message" });
+  await expect(editor).toBeVisible();
+
+  // The overlay says what the drop will do.
+  const dt = await transfer(page, 1200, true);
+  await editor.dispatchEvent("dragover", { dataTransfer: dt });
+  await expect(form.getByText("Drop to add")).toBeVisible();
+  await editor.dispatchEvent("dragleave", { dataTransfer: dt });
+
+  await dropOn(editor, page, 1200, true);
+  const img = editor.locator("img[src^='data:']");
+  await expect(img).toHaveAttribute("data-size", "fit");
+  await expect(img).toHaveAttribute("src", /^data:image\/png;base64,/);
+  // Best fit: as wide as the message, not the image's own 1200 pixels.
+  const messageWidth = await editor.evaluate((el) => el.clientWidth);
+  await expect(img).toHaveAttribute("width", String(messageWidth));
+  const chips = form.getByRole("list", { name: "Attachments" });
+  await expect(chips.getByRole("listitem")).toHaveCount(1);
+  await expect(chips).toContainText("plan.pdf");
+});
+
+test("an image's size bar resizes and removes it", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=card");
+  const form = page.getByRole("form", { name: "New message" });
+  const editor = form.getByRole("textbox", { name: "Message" });
+  await expect(editor).toBeVisible();
+  await dropOn(editor, page, 1200);
+  const img = editor.locator("img[src^='data:']");
+  await expect(img).toHaveAttribute("data-size", "fit");
+
+  await img.click();
+  const bar = page.getByRole("toolbar", { name: "Image size" });
+  await expect(bar).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Best fit" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await bar.getByRole("button", { name: "Small" }).click();
+  const messageWidth = await editor.evaluate((el) => el.clientWidth);
+  await expect(img).toHaveAttribute("width", String(Math.round(messageWidth / 4)));
+  await expect(bar.getByRole("button", { name: "Small" })).toHaveAttribute("aria-pressed", "true");
+  await bar.getByRole("button", { name: "Original size" }).click();
+  await expect(img).toHaveAttribute("width", "1200");
+  // Shown no wider than the message, whatever size it's sent at.
+  expect((await img.boundingBox())!.width).toBeLessThanOrEqual(messageWidth + 1);
+
+  // Esc leaves the image, not the message.
+  await editor.press("Escape");
+  await expect(bar).toBeHidden();
+  await expect(form).toBeVisible();
+
+  // Tab from the selected image moves into its bar.
+  await img.click();
+  await expect(bar).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(bar.getByRole("button", { name: "Small" })).toBeFocused();
+  await bar.getByRole("button", { name: "Remove" }).click();
+  await expect(editor.locator("img[src^='data:']")).toHaveCount(0);
+});
+
+test("a pasted image goes in the text", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=card");
+  const editor = page.getByRole("textbox", { name: "Message" });
+  await expect(editor).toBeVisible();
+  await editor.click();
+  await page.keyboard.insertText("See ");
+  const dt = await transfer(page, 80);
+  await editor.evaluate((el, data) => {
+    el.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  }, dt);
+  const img = editor.locator("img[src^='data:']");
+  await expect(img).toHaveAttribute("alt", "map.png");
+  // Smaller than the message: its own width.
+  await expect(img).toHaveAttribute("width", "80");
+  await expect(editor).toContainText("See");
+});

@@ -17,6 +17,7 @@ import type {
 } from "../../../platform/tauri/bindings";
 import { PLAIN_STYLE, styleCss, type TextStyle } from "./fonts";
 import { formatAddress, isValidEmail, sameEmail, uniqueAddresses } from "./addresses";
+import { embeddedImageBytes } from "./inlineImages";
 import { splitSignature } from "./signature";
 import { withoutFieldMarks } from "../../templates/model/fields";
 
@@ -605,7 +606,8 @@ export function attachmentSize(a: Pick<OutgoingAttachment, "data">): number {
 export function sendProblem(draft: Draft): string | null {
   const total =
     draft.attachments.reduce((sum, a) => sum + attachmentSize(a), 0) +
-    draft.forwarded.reduce((sum, a) => sum + a.size, 0);
+    draft.forwarded.reduce((sum, a) => sum + a.size, 0) +
+    embeddedImageBytes(draft.html);
   if (total > MAX_ATTACHMENT_BYTES) return "Attachments are over Gmail’s 25 MB limit.";
   const everyone = [...draft.to, ...draft.cc, ...draft.bcc];
   if (everyone.length === 0) return "Add at least one recipient.";
@@ -647,6 +649,7 @@ export function hasChanges(draft: Draft): boolean {
 
 const LIST_STYLE = "margin:0;padding-left:1.5em";
 const TABLE_STYLE = "border-collapse:collapse";
+const IMAGE_STYLE = "max-width:100%;height:auto";
 const CELL_STYLE = "border:1px solid #d0d0d0;padding:2px 8px;text-align:left;vertical-align:top";
 
 /**
@@ -668,7 +671,10 @@ export function emailHtml(html: string, style: TextStyle = PLAIN_STYLE): string 
     // (the editor's own sizing hints mean nothing in an email).
     .replace(/<colgroup>.*?<\/colgroup>/g, "")
     .replace(/<table[^>]*>/g, `<table style="${TABLE_STYLE}">`)
-    .replace(/<(th|td)[^>]*>/g, (_m, tag: string) => `<${tag} style="${CELL_STYLE}">`);
+    .replace(/<(th|td)[^>]*>/g, (_m, tag: string) => `<${tag} style="${CELL_STYLE}">`)
+    // An image placed in the message keeps its size, but never overflows
+    // a narrow screen.
+    .replace(/<img ([^>]*\bdata-size="[^"]*"[^>]*)>/g, `<img $1 style="${IMAGE_STYLE}">`);
   // The starting font (Settings → Composing) around what was written, so
   // it reaches the reader; text formatted in the editor keeps its own.
   const css = styleCss(style);

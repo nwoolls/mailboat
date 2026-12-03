@@ -9285,8 +9285,8 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       - Tests use made-up stores, items and numbers only.
       *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
 
-- [ ] Images inline in the email being written, as Gmail does *(owner
-      request, 2026-10-22)*: dropping (or pasting) an image into the
+- [x] Images inline in the email being written, as Gmail does *(owner
+      request, 2026-10-22; built 2026-12-03, branch `inline-images`)*: dropping (or pasting) an image into the
       composer puts it in the body where it lands, while other files
       (documents, PDFs…) still become attachments. Today every dropped
       file is an attachment. Sent as inline parts with Content-IDs
@@ -9295,6 +9295,28 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       small / best fit / original), and a large image's share of
       Gmail's 25 MB limit
       *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      Built as decided with the owner (2026-12-03, size bar mockup agreed):
+      - An image dropped on the text goes where it lands; dropped elsewhere
+        on the message, or pasted, it goes at the cursor. Copied web
+        content (HTML) pastes as before. The Attach button still attaches
+        images as files.
+      - PNG, JPEG, GIF and WebP go inline; other files, other image types
+        (HEIC, SVG) included, attach.
+      - The drop overlay says what the drop will do: "Drop to insert"
+        (images only), "Drop to attach", or "Drop to add" for a mix.
+      - Gmail's three sizes, from a bar under a selected image (click it,
+        or Tab into the bar from it): Small (a quarter of the message's
+        width), Best fit (the default: the message's width) and Original
+        size, none wider than the image itself, plus Remove. The size is
+        sent as the image's width with `max-width:100%`; the file itself
+        is never scaled. Dragging the corners was left out.
+      - Images count toward Gmail's 25 MB limit with the attachments; an
+        image placed twice is sent once.
+      - A reopened draft gets its images back in its text (before, its
+        inline parts were dropped, the quote's included).
+      - How it works: `compose::embedded` (ARCHITECTURE decisions,
+        2026-12-03). Only the message editor takes them; signatures,
+        vacation replies and templates are unchanged.
 
 - [ ] A card on hover for each person in an email's Details *(owner idea,
       2026-11-08, from the Details button; maybe for the Polish Spike, not
@@ -9675,6 +9697,12 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         screen readers name each email (sender, date, unread, draft,
         collapsed) and the reply as ↑ / ↓ move through them. No picture,
         website card or policy change.
+      - [ ] Images in the message being written: a FEATURES.md line where
+        it covers writing (drop or paste an image into the text; Small,
+        Best fit and Original size), and perhaps a picture from demo mode
+        of an image with its size bar. The website's compose card may say
+        it. No policy change: the images go to the recipients with the
+        email, as attachments do, and nothing else leaves the computer.
 
 - [x] The compose card shrinks into its tab when minimized, and grows back
       out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch

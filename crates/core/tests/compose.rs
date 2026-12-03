@@ -1026,6 +1026,85 @@ async fn a_quote_carries_the_originals_embedded_images() {
     let _ = std::fs::remove_dir_all(&cache.dir);
 }
 
+#[tokio::test]
+async fn an_image_placed_in_the_body_goes_as_an_inline_part() {
+    let server = MockServer::start().await;
+    mount_send(&server, "t1").await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    load_t1(&db, a);
+    let mut msg = outgoing(a, "a@x.example", None);
+    // PNG's signature, as a data: address the editor holds.
+    msg.html =
+        Some(r#"<p>Look: <img src="data:image/png;base64,iVBORw==" alt="map.png"></p>"#.into());
+    let (gmail, _) = client(&server.uri());
+    compose::send(&db, &gmail, &msg).await.unwrap();
+
+    let requests = server.received_requests().await.unwrap();
+    let send = requests
+        .iter()
+        .find(|r| r.url.path().ends_with("/messages/send"))
+        .unwrap();
+    let (raw, _) = sent_raw(send);
+    let cid = raw
+        .split("Content-ID: <")
+        .nth(1)
+        .and_then(|rest| rest.split('>').next())
+        .expect("an inline part");
+    assert!(raw.contains(&format!("cid:{cid}")), "{raw}");
+    assert!(!raw.contains("data:image"), "{raw}");
+}
+
+#[tokio::test]
+async fn reopening_a_draft_puts_its_images_back_in_the_body() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/drafts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "drafts": [{ "id": "dWeb", "message": { "id": "m2", "threadId": "t1" } }]
+        })))
+        .mount(&server)
+        .await;
+    let html = r#"<p>Look: <img src="cid:ii_1" alt="map.png"></p>"#;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages/m2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "m2", "threadId": "t1",
+            "payload": {
+                "mimeType": "multipart/related",
+                "headers": [
+                    { "name": "From", "value": "a@x.example" },
+                    { "name": "Subject", "value": "Plan" }
+                ],
+                "parts": [
+                    { "partId": "0", "mimeType": "text/html", "filename": "",
+                      "body": { "size": html.len(), "data": parse::encode_base64url(html.as_bytes()) } },
+                    { "partId": "1", "mimeType": "image/png", "filename": "",
+                      "headers": [{ "name": "Content-ID", "value": "<ii_1>" }],
+                      "body": { "size": 4, "data": parse::encode_base64url(&[137, 80, 78, 71]) } }
+                ]
+            }
+        })))
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    load_t1(&db, a);
+    let m2 = message_id(&db, a, "m2");
+    let (gmail, _) = client(&server.uri());
+
+    let opened = compose::open_draft(&db, &gmail, m2).await.unwrap();
+    assert!(
+        opened
+            .html
+            .contains(r#"src="data:image/png;base64,iVBORw==""#),
+        "{}",
+        opened.html
+    );
+    // The image is in the body, not listed again as a file.
+    assert!(opened.files.is_empty());
+}
+
 /// Saving a draft brings its whole conversation into the cache, so it can
 /// also bring in mail that changed in Gmail since the last sync: an older
 /// email gone, a new one arrived. The save says so, so the window asks for
