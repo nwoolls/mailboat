@@ -421,10 +421,17 @@ function useLandOn(messageId: MessageId | null) {
     });
     // The wheel over an email's text goes to its frame, which runs no
     // scripts, so it shows here only as the reader scrolling: moved from
-    // where the landing left it with nothing resized, it's a hand.
+    // where the landing left it, with the pointer over an email and
+    // nothing resized, it's a hand (as in ComposeForm). Any other move
+    // lands again: an email briefly smaller (its frame put in) can pull
+    // the reader to the top and be back to its height before this is
+    // told, so the sizes alone can't tell a hand (found in CI).
     const onScroll = () => {
+      if (Math.abs(scroller.scrollTop - at.top) <= 1) return;
       const resized = scroller.scrollHeight !== at.height || scroller.clientHeight !== at.view;
-      if (!resized && Math.abs(scroller.scrollTop - at.top) > 1) stop();
+      const overEmail = scroller.querySelector("iframe:hover") !== null;
+      if (overEmail && !resized) stop();
+      else land();
     };
     const byHand = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
     // Everything let go at once, whichever way the landing ends.

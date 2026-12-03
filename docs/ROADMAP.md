@@ -6044,6 +6044,28 @@ the way, and one bug in the app caused flaky failures; all three are in
         so its frame is measured before the landing stops. The late-text
         test now checks the first unread email itself (13) and waits to
         see its text loading first.
+      - 2026-12-03, CI on #319 (this branch),
+        https://github.com/nwoolls/mailboat/actions/runs/47029304717,
+        WebKit: "End" and "PageDown straight after n" got
+        `lateScrollsRan` 0 again, and "another conversation opened
+        mid-scroll lets go of the arrow's aim" got no aim; 392 others
+        passed. The trace shows the text arriving quickly and the reader
+        never landing. A log of what stopped the landing caught it
+        locally on the slowed page (1 of 8): the reader was moved to the
+        top with the sizes the same as when it landed, which the round-1
+        check took for a hand. An email briefly smaller can pull the
+        reader to the top and be back to its height before the scroll is
+        told.
+      - Fixed 2026-12-03, same branch: a scroll the landing didn't make
+        counts as a hand only with the pointer over an email and nothing
+        resized (as `ComposeForm` tells the wheel over an email); any
+        other move lands the reader again. "a scroll over an email ends
+        the landing" replaces the round-1 test and fails 5 of 5 on
+        `main`'s code; "a scroll to the top with the pointer elsewhere
+        lands again" fails 5 of 5 with the round-1 check. The reader's
+        browser tests passed 225 of 225 (3 runs, 4 workers), and
+        `reader-keyboard.spec.ts` and `land-on-unread.spec.ts` passed 74
+        of 74 on the slowed page (2 runs).
 
 ## Bug backlog
 
