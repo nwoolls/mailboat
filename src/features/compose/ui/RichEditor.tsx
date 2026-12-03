@@ -10,13 +10,23 @@ import {
   useEditor,
   useEditorState,
 } from "@tiptap/react";
-import { TextSelection } from "@tiptap/pm/state";
+import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { StarterKit } from "@tiptap/starter-kit";
 import { useEffect, useRef, useState } from "react";
 import { commands } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { showToast } from "../../../shared/lib/toast";
+import {
+  IMAGE_SIZES,
+  type ImageSize,
+  imageWidth,
+  isImageSize,
+  isInlineDataImage,
+  isInlineImage,
+  readAsDataUrl,
+} from "../model/inlineImages";
+import { holdPlace, PendingImages, releasePlace } from "./pendingImages";
 import { linkHref } from "../model/links";
 import {
   AlignCenterIcon,
@@ -115,23 +125,147 @@ export function clickCaretGuard() {
   };
 }
 
+/**
+ * An image in the message. In the message editor (`images`) it may be a
+ * `data:` image dropped or pasted in, which Rust sends as an inline part
+ * (`compose::embedded`), with the size picked for it (`data-size`, kept
+ * so a reopened draft still shows it). Elsewhere (signatures, vacation
+ * replies, templates) only images hosted on the web, as Gmail's are.
+ */
+const MessageImage = Image.extend({
+  // An embedded image only of a type that goes inline (what Rust sends);
+  // another one (a pasted SVG, say) is left out here rather than shown
+  // and then dropped on sending. Images on the web are kept as before.
+  parseHTML() {
+    return [
+      {
+        tag: this.options.allowBase64 ? "img[src]" : 'img[src]:not([src^="data:"])',
+        getAttrs: (el) => {
+          const src = el.getAttribute("src")?.trim() ?? "";
+          return /^data:/i.test(src) && !isInlineDataImage(src) ? false : null;
+        },
+      },
+    ];
+  },
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      size: {
+        default: null,
+        parseHTML: (el) => {
+          const size = el.getAttribute("data-size");
+          return isImageSize(size) ? size : null;
+        },
+        renderHTML: (attrs) => (isImageSize(attrs.size) ? { "data-size": attrs.size } : {}),
+      },
+    };
+  },
+});
+
 /** What the message editor knows: Gmail's formatting, and the app's own pieces. */
-const RICH_EXTENSIONS = [
-  StarterKit.configure({
-    link: { openOnClick: false, autolink: true, defaultProtocol: "https" },
-  }),
-  TextStyleKit,
-  // Signature images (hosted on the web, as Gmail's are). Without
-  // this the editor dropped them and left their empty lines.
-  Image.configure({ inline: true, allowBase64: false }),
-  TextAlign.configure({ types: ["heading", "paragraph"] }),
-  // Tables the writing assistant writes (or pasted ones). Plain: no
-  // column resizing, styled for sending by `emailHtml`.
-  TableKit.configure({ table: { resizable: false } }),
-  // A template's fields: where a template's values go, or a field
-  // left to fill in in a message.
-  TemplateFieldNode,
-];
+function richExtensions(images: boolean) {
+  return [
+    StarterKit.configure({
+      link: { openOnClick: false, autolink: true, defaultProtocol: "https" },
+    }),
+    TextStyleKit,
+    // Signature images (hosted on the web, as Gmail's are). Without
+    // this the editor dropped them and left their empty lines.
+    MessageImage.configure({ inline: true, allowBase64: images }),
+    TextAlign.configure({ types: ["heading", "paragraph"] }),
+    // Tables the writing assistant writes (or pasted ones). Plain: no
+    // column resizing, styled for sending by `emailHtml`.
+    TableKit.configure({ table: { resizable: false } }),
+    // A template's fields: where a template's values go, or a field
+    // left to fill in in a message.
+    TemplateFieldNode,
+  ];
+}
+
+const RICH_EXTENSIONS = richExtensions(false);
+const MESSAGE_EXTENSIONS = [...richExtensions(true), PendingImages];
+
+/** Whether this editor takes images dropped or pasted in (the message editor). */
+function takesImages(editor: Editor): boolean {
+  const image = editor.extensionManager.extensions.find((e) => e.name === "image");
+  return (image?.options as { allowBase64?: boolean } | undefined)?.allowBase64 === true;
+}
+
+/** An image's own width in pixels, read from its data. */
+function naturalWidth(src: string): Promise<number> {
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    img.addEventListener("load", () => resolve(img.naturalWidth));
+    img.addEventListener("error", () => resolve(0));
+    img.src = src;
+  });
+}
+
+/**
+ * Puts images in the message where `pos` is (the cursor when absent), in
+ * the order given. The place is kept from the moment of the drop or paste,
+ * so editing while the images are read doesn't move them. Files that
+ * aren't images that go inline are ignored; the caller attaches them.
+ */
+export async function insertImages(view: EditorView, files: File[], pos?: number): Promise<void> {
+  const images = files.filter((f) => isInlineImage(f.type));
+  if (images.length === 0) return;
+  const ticket = holdPlace(
+    view,
+    Math.min(pos ?? view.state.selection.from, view.state.doc.content.size),
+  );
+  // Best fit, as Gmail starts them: no wider than the message.
+  const messageWidth = view.dom.clientWidth;
+  let read: { src: string; alt: string; width: number | null; size: ImageSize }[] | null = null;
+  try {
+    read = await Promise.all(
+      images.map(async (f) => {
+        const src = await readAsDataUrl(f);
+        const natural = await naturalWidth(src);
+        return {
+          src,
+          alt: f.name,
+          width: natural > 0 && messageWidth > 0 ? imageWidth("fit", natural, messageWidth) : null,
+          size: "fit" as const,
+        };
+      }),
+    );
+  } catch {
+    showToast({ tone: "error", message: "An image couldn’t be read." });
+  }
+  // The message was minimized, popped out or closed while the image was
+  // read: its editor (and the place held there) is gone.
+  if (view.isDestroyed) {
+    if (read)
+      showToast({
+        tone: "error",
+        message: "An image wasn’t added because the message was closed. Drop it again.",
+      });
+    return;
+  }
+  const { at, tr } = releasePlace(view, ticket);
+  const image = view.state.schema.nodes.image;
+  if (read && image && at !== null) {
+    tr.insert(
+      Math.min(at, tr.doc.content.size),
+      read.map((attrs) => image.create(attrs)),
+    ).scrollIntoView();
+  }
+  view.dispatch(tr);
+  // Back to the text, unless the keyboard has moved on meanwhile (to the
+  // subject, say).
+  const active = view.dom.ownerDocument.activeElement;
+  if (!active || active === view.dom.ownerDocument.body || view.dom.contains(active)) view.focus();
+}
+
+function selectClickedImage(view: EditorView, event: MouseEvent): boolean {
+  const img = event.target;
+  if (!(img instanceof HTMLImageElement) || !view.dom.contains(img)) return false;
+  const pos = view.posAtDOM(img, 0);
+  if (view.state.doc.nodeAt(pos)?.type.name !== "image") return false;
+  view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)));
+  return true;
+}
 
 /**
  * HTML as the message editor would write it, without showing it: what an
@@ -153,6 +287,8 @@ export function useRichEditor(
   /** Pixels at the bottom of the scroll area the caret should stay out of. */
   options?: {
     keepClearBelow?: number;
+    /** Images can be dropped or pasted in (the message editor only). */
+    images?: boolean;
     /**
      * A key the editor's user handles (true: handled). Read once, when the
      * editor is made, so it should reach what it needs through refs.
@@ -167,12 +303,13 @@ export function useRichEditor(
       text: editor.getText({ blockSeparator: "\n\n" }),
       edited,
     });
+  const withImages = options?.images ?? false;
   return useEditor({
-    extensions: RICH_EXTENSIONS,
+    extensions: withImages ? MESSAGE_EXTENSIONS : RICH_EXTENSIONS,
     content: initialHtml,
     editorProps: {
       attributes: {
-        class: "compose-editor selectable py-3 leading-relaxed outline-none",
+        class: `compose-editor selectable py-3 leading-relaxed outline-none${withImages ? " message-images" : ""}`,
         "aria-label": "Message",
         role: "textbox",
         "aria-multiline": "true",
@@ -183,7 +320,25 @@ export function useRichEditor(
       // line break, which is what it would otherwise do.
       handleKeyDown: (view, event) =>
         (event.key === "Enter" && primaryKey(event)) || (options?.onKey?.(view, event) ?? false),
-      handleDOMEvents: clickCaretGuard(),
+      handleDOMEvents: {
+        ...clickCaretGuard(),
+        // A click on an image selects it, for its size bar. ProseMirror's
+        // own handling didn't, in WebKit, once the editor had focus.
+        ...(withImages && { click: selectClickedImage }),
+      },
+      // A pasted image (a screenshot, an image copied on its own) goes in
+      // the body. Copied web content (HTML) pastes as it is.
+      handlePaste: (view, event) => {
+        // Only when the clipboard holds nothing but such images: text that
+        // comes with them (and any other file) pastes as it always did.
+        const data = event.clipboardData;
+        if (!withImages || !data) return false;
+        if (data.types.some((t) => t.startsWith("text/"))) return false;
+        const images = [...data.files];
+        if (images.length === 0 || !images.every((f) => isInlineImage(f.type))) return false;
+        void insertImages(view, images, view.state.selection.from);
+        return true;
+      },
       ...(clear > 0 && {
         scrollThreshold: { top: 0, left: 0, right: 0, bottom: clear },
         scrollMargin: { top: 5, left: 5, right: 5, bottom: clear },
@@ -219,6 +374,8 @@ export function FormatBar({
   children?: React.ReactNode;
 }) {
   const [linking, setLinking] = useState<string | null>(null);
+  // The keyboard is in an image's size bar, which keeps it open.
+  const [imageBarFocused, setImageBarFocused] = useState(false);
   const state = useEditorState({
     editor,
     selector: ({ editor: e }) =>
@@ -238,6 +395,13 @@ export function FormatBar({
             font: (e.getAttributes("textStyle").fontFamily as string | undefined) ?? "",
             size: (e.getAttributes("textStyle").fontSize as string | undefined) ?? "",
             color: (e.getAttributes("textStyle").color as string | undefined) ?? "",
+            // The image selected in the message (its position), for the size bar.
+            image:
+              e.state.selection instanceof NodeSelection &&
+              e.state.selection.node.type.name === "image" &&
+              takesImages(e)
+                ? e.state.selection.from
+                : null,
           }
         : null,
   });
@@ -384,6 +548,9 @@ export function FormatBar({
         inLink={state.link && state.focused}
         onEdit={setLinking}
       />
+      {state.image !== null && (state.focused || imageBarFocused) && (
+        <ImageBubble editor={editor} pos={state.image} onFocusIn={setImageBarFocused} />
+      )}
     </div>
   );
 }
@@ -536,7 +703,10 @@ function LinkBubble({
             label="Open"
             onClick={() =>
               void unwrap(commands.linkOpen(href)).catch((e: Error) =>
-                showToast({ tone: "error", message: `Couldn’t open the link: ${e.message}` }),
+                showToast({
+                  tone: "error",
+                  message: `Couldn’t open the link: ${e.message}`,
+                }),
               )
             }
           />
@@ -550,12 +720,191 @@ function LinkBubble({
   );
 }
 
-function BubbleButton({ label, onClick }: { label: string; onClick: () => void }) {
+/**
+ * The bar under an image selected in the message: Gmail's three sizes,
+ * and Remove. Tab from the image moves into it. Esc on the image puts the
+ * cursor after it; Esc in the bar goes back to the image.
+ */
+/** The nearest box around `el` that scrolls, if any. */
+function scrollingBox(el: HTMLElement): HTMLElement | null {
+  for (let at = el.parentElement; at; at = at.parentElement) {
+    const { overflowY } = getComputedStyle(at);
+    if (overflowY === "auto" || overflowY === "scroll") return at;
+  }
+  return null;
+}
+
+function ImageBubble({
+  editor,
+  pos,
+  onFocusIn,
+}: {
+  editor: Editor;
+  pos: number;
+  /** Whether the keyboard is in the bar (it stays open while it is). */
+  onFocusIn: (inside: boolean) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const node = editor.state.doc.nodeAt(pos);
+  const size: unknown = node?.attrs.size;
+
+  const afterImage = () => {
+    const { state } = editor;
+    const at = Math.min(pos + 1, state.doc.content.size);
+    editor.view.dispatch(state.tr.setSelection(TextSelection.near(state.doc.resolve(at))));
+    editor.view.focus();
+  };
+
+  // Measured again when the image changes (a new size gives it a new
+  // element), so the bar follows the one on screen.
+  useEffect(() => {
+    const el = ref.current;
+    const img = node ? editor.view.nodeDOM(pos) : null;
+    if (!el || !(img instanceof HTMLElement)) return;
+    el.showPopover();
+    // Kept inside the part of the message that scrolls, so it never
+    // covers the fields above it or the buttons below: under the image,
+    // or above it when there's no room below, or over the bottom of the
+    // image's visible part when there's room for neither. Hidden while
+    // the image is scrolled out of sight.
+    const box = scrollingBox(editor.view.dom);
+    const place = () => {
+      const rect = img.getBoundingClientRect();
+      const area = box?.getBoundingClientRect();
+      const top0 = Math.max(0, area?.top ?? 0);
+      const bottom0 = Math.min(window.innerHeight, area?.bottom ?? window.innerHeight);
+      const left0 = Math.max(0, area?.left ?? 0);
+      const right0 = Math.min(window.innerWidth, area?.right ?? window.innerWidth);
+      const h = el.offsetHeight;
+      const seen = rect.bottom > top0 && rect.top < bottom0;
+      el.style.visibility = seen ? "" : "hidden";
+      if (!seen) return;
+      const below = rect.bottom + 8;
+      const above = rect.top - 8 - h;
+      const top =
+        below + h <= bottom0 - 8
+          ? below
+          : above >= top0 + 8
+            ? above
+            : Math.max(top0 + 8, Math.min(rect.bottom, bottom0) - 8 - h);
+      const left = Math.min(rect.left, right0 - el.offsetWidth - 8);
+      el.style.left = `${Math.max(left0 + 8, left)}px`;
+      el.style.top = `${top}px`;
+    };
+    place();
+    const resized = new ResizeObserver(place);
+    resized.observe(img);
+    document.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      resized.disconnect();
+      document.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+      if (el.matches(":popover-open")) el.hidePopover();
+    };
+  }, [editor, pos, node]);
+
+  // Tab moves into the bar; Esc leaves the image (not the message).
+  useEffect(() => {
+    const dom = editor.view.dom;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Tab" && !e.shiftKey) {
+        const first = ref.current?.querySelector("button");
+        if (!first) return;
+        e.preventDefault();
+        e.stopPropagation();
+        first.focus();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        afterImage();
+      }
+    };
+    dom.addEventListener("keydown", onKey, true);
+    return () => dom.removeEventListener("keydown", onKey, true);
+  });
+
+  const resize = async (to: ImageSize) => {
+    const img = editor.view.nodeDOM(pos);
+    const src: unknown = node?.attrs.src;
+    if (!node || typeof src !== "string") return;
+    const natural =
+      img instanceof HTMLImageElement && img.naturalWidth > 0
+        ? img.naturalWidth
+        : await naturalWidth(src);
+    if (natural <= 0 || editor.isDestroyed) return;
+    const current = editor.state.doc.nodeAt(pos);
+    if (current?.type.name !== "image" || current.attrs.src !== src) return;
+    const next = imageWidth(to, natural, editor.view.dom.clientWidth);
+    const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
+      ...current.attrs,
+      width: next,
+      size: to,
+    });
+    editor.view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)));
+    editor.view.focus();
+  };
+
+  return (
+    <div
+      ref={ref}
+      popover="manual"
+      role="toolbar"
+      aria-label="Image size"
+      className="menu fixed m-0 flex items-center gap-1 rounded-lg p-1 text-[13px] text-content"
+      // Keep the image selected when clicking the buttons.
+      onMouseDown={(e) => e.preventDefault()}
+      onFocus={() => onFocusIn(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onFocusIn(false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          editor.view.focus();
+        }
+      }}
+    >
+      {IMAGE_SIZES.map((s) => (
+        <BubbleButton
+          key={s.size}
+          label={s.label}
+          active={size === s.size}
+          onClick={() => void resize(s.size)}
+        />
+      ))}
+      <span aria-hidden className="mx-1 h-4 w-px bg-stroke" />
+      <BubbleButton
+        label="Remove"
+        onClick={() => {
+          editor
+            .chain()
+            .focus()
+            .deleteRange({ from: pos, to: pos + 1 })
+            .run();
+        }}
+      />
+    </div>
+  );
+}
+
+function BubbleButton({
+  label,
+  onClick,
+  active,
+}: {
+  label: string;
+  onClick: () => void;
+  /** A choice that's on (an image's size). */
+  active?: boolean;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="h-7 shrink-0 rounded-md px-2 text-content/75 hover:bg-selection hover:text-content"
+      aria-pressed={active}
+      className="h-7 shrink-0 rounded-md px-2 text-content/75 hover:bg-selection hover:text-content aria-pressed:bg-accent/15 aria-pressed:text-accent"
     >
       {label}
     </button>

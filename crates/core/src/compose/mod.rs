@@ -7,6 +7,7 @@
 
 pub mod again;
 pub mod contacts;
+pub mod embedded;
 pub mod identities;
 pub mod mime;
 pub mod outside;
@@ -325,7 +326,16 @@ fn prepare(
 ) -> Result<(Vec<u8>, Option<String>)> {
     let mut files = decode_attachments(&msg.attachments)?;
     files.extend(carried.forwarded.iter().cloned());
-    let total: usize = files.iter().chain(&carried.inline).map(|f| f.2.len()).sum();
+    // Images placed in the body go as inline parts, beside the quote's.
+    let (html, mut inline) = match msg.html.as_deref() {
+        Some(html) => {
+            let (html, parts) = embedded::to_parts(html)?;
+            (Some(html), parts)
+        }
+        None => (None, Vec::new()),
+    };
+    inline.extend(carried.inline.iter().cloned());
+    let total: usize = files.iter().chain(&inline).map(|f| f.2.len()).sum();
     if total > MAX_ATTACHMENTS_BYTES {
         return Err(CoreError::Invalid(
             "Attachments are over Gmail's 25 MB limit.".into(),
@@ -359,9 +369,9 @@ fn prepare(
         bcc: bcc.to_vec(),
         subject: msg.subject.clone(),
         text: msg.text.clone(),
-        html: msg.html.clone(),
+        html,
         attachments: files,
-        inline: carried.inline.clone(),
+        inline,
         in_reply_to,
         references,
     })?;
@@ -841,11 +851,18 @@ pub async fn open_draft(db: &Db, gmail: &GmailClient, message: MessageId) -> Res
     let body = parse::extract_body(&payload);
     // Its files come along as plain attachments: the draft's message (and
     // with it these parts) is replaced the first time it's saved again.
+    // Images its body shows (`cid:`), of a type the editor shows, go back
+    // into the body; every other part comes along as a file, so saving
+    // the draft again keeps it.
+    let html = body.html.clone().unwrap_or_default();
+    let shown = embedded::referenced_ids(&html);
     let mut files = Vec::new();
-    for part in parse::extract_attachments(&payload, body.html.as_deref())
-        .into_iter()
-        .filter(|p| !p.inline)
-    {
+    let mut inline: Files = Vec::new();
+    for part in parse::extract_attachments(&payload, body.html.as_deref()) {
+        let to_body = part.content_id.as_deref().filter(|cid| {
+            embedded::goes_inline(&part.mime_type)
+                && shown.iter().any(|id| embedded::same_content_id(id, cid))
+        });
         let bytes = match parse::part_data(&payload, &part.part_id) {
             Some(bytes) => bytes,
             None => match &part.gmail_attachment_id {
@@ -853,6 +870,10 @@ pub async fn open_draft(db: &Db, gmail: &GmailClient, message: MessageId) -> Res
                 None => continue,
             },
         };
+        if let Some(cid) = to_body {
+            inline.push((cid.to_string(), part.mime_type, bytes));
+            continue;
+        }
         use base64::Engine;
         files.push(OutgoingAttachment {
             filename: part.filename,
@@ -881,7 +902,7 @@ pub async fn open_draft(db: &Db, gmail: &GmailClient, message: MessageId) -> Res
         cc: list("Cc"),
         bcc: list("Bcc"),
         subject: h("Subject"),
-        html: body.html.clone().unwrap_or_default(),
+        html: embedded::from_parts(&html, &inline),
         text: body.text.unwrap_or_default(),
         replying_to,
         files,

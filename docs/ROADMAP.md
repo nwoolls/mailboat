@@ -5968,6 +5968,15 @@ the way, and one bug in the app caused flaky failures; all three are in
         100 of 100 on 8 workers and 40 of 40 slowed on 8 workers (before
         review), then 60 of 60 on 4 workers and 30 of 30 slowed on 4
         workers (after it). The whole file passed 78 of 78 over three runs.
+- [ ] `crates/core/src/db/cache.rs`: `the_files_key_follows_the_cache_key`.
+      - 2026-12-03, local `bun run check` on branch `inline-images` (which
+        changes compose, not the cache), `cargo test --workspace`:
+        `called Result::unwrap() on an Err value: InUse` at line 1015, the
+        third `open_cache`, after the key is deleted; 473 others passed.
+        Run again on its own, it passed 5 of 5. The earlier opens' caches
+        are dropped before it, so something still held the cache's lock
+        for a moment; not looked into yet.
+
 - [ ] `windows-select.spec.ts`: "a dropdown's group headings take the
       same colors as its choices" (line 11).
       - 2026-12-01, local `bun run check` on branch `reader-outline-focus`
@@ -9306,16 +9315,75 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       - Tests use made-up stores, items and numbers only.
       *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
 
-- [ ] Images inline in the email being written, as Gmail does *(owner
-      request, 2026-10-22)*: dropping (or pasting) an image into the
-      composer puts it in the body where it lands, while other files
-      (documents, PDFs…) still become attachments. Today every dropped
-      file is an attachment. Sent as inline parts with Content-IDs
-      (`cid:`), the same way forwards already carry the original's
-      embedded images; to decide: resizing in the editor (Gmail offers
-      small / best fit / original), and a large image's share of
-      Gmail's 25 MB limit
+- [x] Images inline in the email being written, as Gmail does *(owner
+      request, 2026-10-22; built 2026-12-03, branch `inline-images`)*:
+      dropping (or pasting) an image into the composer puts it in the
+      body, while other files (documents, PDFs…) still become
+      attachments. Until then every dropped file was an attachment. Sent
+      as inline parts with Content-IDs (`cid:`), the same way forwards
+      already carry the original's embedded images. Resizing and the
+      25 MB limit were decided as below.
       *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      Built as decided with the owner (2026-12-03, size bar mockup agreed):
+      - An image dropped on the text goes where it lands; dropped elsewhere
+        on the message, or pasted, it goes at the cursor. Copied web
+        content (HTML) pastes as before. The Attach button still attaches
+        images as files.
+      - PNG, JPEG, GIF and WebP go inline; other files, other image types
+        (HEIC, SVG) included, attach.
+      - The drop overlay says what the drop will do: "Drop to insert"
+        (images only), "Drop to attach", or "Drop to add" for a mix.
+      - Gmail's three sizes, from a bar under a selected image (click it,
+        or Tab into the bar from it): Small (a quarter of the message's
+        width), Best fit (the default: the message's width) and Original
+        size, none wider than the image itself, plus Remove. The size is
+        sent as the image's width with `max-width:100%`; the file itself
+        is never scaled. Dragging the corners was left out.
+      - Images count toward Gmail's 25 MB limit with the attachments; an
+        image placed twice is sent once.
+      - A reopened draft gets its images back in its text (before, its
+        inline parts were dropped, the quote's included).
+      - How it works: `compose::embedded` (ARCHITECTURE decisions,
+        2026-12-03). Only the message editor takes them; signatures,
+        vacation replies and templates are unchanged.
+      - Reviews, round 1 (2026-12-03, two reviewers), fixed: Send could go
+        before an image being read was in the message (it now waits);
+        typing while an image was read could move where it went (its
+        place now follows the edits); a reopened draft dropped an image
+        part it couldn't show, such as a TIFF (it now comes back as a
+        file) and missed parts named with a percent-escape; an embedded
+        image of another type pasted as web content showed in the editor
+        and was then dropped on sending, or sent as a `data:` address, and
+        `DATA:` in capitals or character references in an address
+        weren't read (the editor now keeps such images out, and Rust reads
+        addresses as a browser does); the size check in the window and
+        Rust's counted different bytes; a paste of an image with text
+        dropped the text (such a paste is now left as it was); the size
+        bar could sit below the window (it now goes above the image); a
+        drag whose file type wasn't known yet said "Drop to attach"; and
+        the selection ring and `height: auto` reached the signature,
+        vacation and template editors. Left as it was: pasting an image
+        together with a file of another type pastes as before this
+        change, so neither goes in.
+      - Reviews, round 2 (2026-12-03, one reviewer), fixed: the size bar
+        kept following the image's old element after a new size; a scheme
+        written as a character reference (`data&#58;`, `cid&#58;`) was
+        missed; the window's size check read character references
+        differently from Rust; an image read after the keyboard had moved
+        to another field took the keyboard back; and two images dropped at
+        one place could go in out of order. A message minimized, popped
+        out or closed while its image is still being read now says the
+        image wasn't added, to drop it again; keeping the image through
+        those was left out, since it would add more state to the
+        compose code for a moment that usually lasts well under a second.
+        The rounds kept finding problems in the code that waits for an
+        image, so the owner chose to stop reviewing here.
+      - Owner's try in demo mode (2026-12-03), fixed: the selected image's
+        outline was cut off at the message's sides (on both sides at Best
+        fit), and the size bar could sit over the fields above the message
+        or the buttons below it as the message scrolled. The outline is
+        now drawn inside the image's edge, and the bar stays in the part
+        that scrolls, hidden while the image is out of sight.
 
 - [ ] A card on hover for each person in an email's Details *(owner idea,
       2026-11-08, from the Details button; maybe for the Polish Spike, not
@@ -9696,6 +9764,12 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         screen readers name each email (sender, date, unread, draft,
         collapsed) and the reply as ↑ / ↓ move through them. No picture,
         website card or policy change.
+      - [ ] Images in the message being written: a FEATURES.md line where
+        it covers writing (drop or paste an image into the text; Small,
+        Best fit and Original size), and perhaps a picture from demo mode
+        of an image with its size bar. The website's compose card may say
+        it. No policy change: the images go to the recipients with the
+        email, as attachments do, and nothing else leaves the computer.
 
 - [x] The compose card shrinks into its tab when minimized, and grows back
       out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch

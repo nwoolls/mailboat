@@ -2,6 +2,7 @@
 
 pub mod codes;
 pub mod colors;
+pub mod entities;
 pub mod images;
 pub mod invite;
 pub mod links;

@@ -34,7 +34,9 @@ import { RewriteButton } from "../../ai/ui/RewriteButton";
 import { InlineReveal } from "../../ai/ui/InlineReveal";
 import { AddressField } from "./AddressField";
 import { HtmlPreview } from "./HtmlPreview";
-import { EditorBody, FormatBar, useRichEditor } from "./RichEditor";
+import { EditorBody, FormatBar, insertImages, useRichEditor } from "./RichEditor";
+import { dropLabel, splitFiles } from "../model/inlineImages";
+import { imagesPending } from "./pendingImages";
 import { composingPrefs } from "./composingPrefs";
 import { useStuck } from "../../../shared/ui/useStuck";
 import { stuckAfterScroll } from "../model/stickToEnd";
@@ -135,7 +137,8 @@ export function ComposeForm({
   // subject line's fields).
   const [waiting, setWaiting] = useState<{ names: string[]; key: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [dropping, setDropping] = useState(false);
+  // What the drop overlay says while files are dragged over the message.
+  const [dropping, setDropping] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   // New messages' subject line, which can hold a template's field left
   // empty. Return in it sends, as it did when it was a plain text box.
@@ -168,7 +171,8 @@ export function ComposeForm({
     ({ html, text, edited }) => onChange((d) => ({ ...d, html, text, edited: d.edited || edited })),
     // Inline, the pinned Send bar covers the reader's bottom edge: keep
     // the line being typed above it.
-    inline ? { keepClearBelow: footHeight + ABOVE_FOOT_GAP } : undefined,
+    // Images dropped or pasted in go in the message itself.
+    { images: true, ...(inline && { keepClearBelow: footHeight + ABOVE_FOOT_GAP }) },
   );
 
   // Replies start in the text, above the quote (new messages and
@@ -392,7 +396,12 @@ export function ComposeForm({
   // shown for. Any change to the text or subject since (another template
   // in, a field filled or added) asks again.
   const trySend = (anyway = false) => {
-    const why = sendProblem(draft);
+    // An image still being read isn't in the message yet: sending now
+    // would leave it out.
+    const why =
+      editor && imagesPending(editor.state)
+        ? "An image is still being added. Try again in a moment."
+        : sendProblem(draft);
     setProblem(why);
     if (why || sending) return;
     const names = waitingFields(draft);
@@ -440,27 +449,37 @@ export function ComposeForm({
   const form = (
     <form
       ref={formRef}
-      // Files dropped anywhere on the message attach to it (checked before
-      // the editor sees the drop, which would otherwise ignore them).
+      // Files dropped anywhere on the message: images go in the body (where
+      // they land on it, or at the cursor), other files attach. Checked
+      // before the editor sees the drop, which would otherwise ignore them.
       onDragOverCapture={(e) => {
         if (!hasFiles(e) || !inThisForm(e)) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = "copy";
-        if (!dropping) setDropping(true);
+        const label = dropLabel(draggedTypes(e));
+        if (dropping !== label) setDropping(label);
       }}
       onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(null);
       }}
       onDropCapture={(e) => {
         if (!hasFiles(e) || !inThisForm(e)) return;
         e.preventDefault();
         e.stopPropagation();
-        setDropping(false);
+        setDropping(null);
         if (sending) return;
-        const files = [...e.dataTransfer.files];
-        void Promise.all(files.map(readFile)).then((read) =>
-          onChange((d) => ({ ...d, attachments: [...d.attachments, ...read] })),
-        );
+        const { images, others } = splitFiles([...e.dataTransfer.files]);
+        if (images.length > 0 && editor) {
+          const onBody = editor.view.dom.contains(e.target as Node);
+          const at = onBody
+            ? editor.view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos
+            : undefined;
+          void insertImages(editor.view, images, at);
+        }
+        if (others.length > 0)
+          void Promise.all(others.map(readFile)).then((read) =>
+            onChange((d) => ({ ...d, attachments: [...d.attachments, ...read] })),
+          );
       }}
       aria-label={draft.kind === "new" ? "New message" : "Reply"}
       className={`relative flex min-h-0 flex-col text-[13px] ${inline ? "" : "flex-1"}`}
@@ -719,7 +738,7 @@ export function ComposeForm({
       {inline && <div ref={footMarker} aria-hidden className="h-px" />}
       {dropping && (
         <div className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-accent bg-accent/10 text-[13px] font-medium text-accent">
-          Drop to attach
+          {dropping}
         </div>
       )}
       {confirming && (
@@ -1050,4 +1069,9 @@ function AttachmentChips({ files }: { files: Chip[] }) {
 
 function hasFiles(e: React.DragEvent): boolean {
   return [...e.dataTransfer.types].includes("Files");
+}
+
+/** The types of the files being dragged, when the web view tells them. */
+function draggedTypes(e: React.DragEvent): string[] {
+  return [...e.dataTransfer.items].filter((i) => i.kind === "file").map((i) => i.type);
 }

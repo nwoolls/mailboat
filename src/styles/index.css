@@ -898,6 +898,18 @@ html[data-platform="windows"] [class*="overflow-x-auto"] {
   display: inline-block;
   max-width: 100%;
 }
+/* An image placed in a message keeps its proportions at any size; one
+   selected there has its size bar under it. */
+.message-images img[data-size] {
+  height: auto;
+}
+.message-images img.ProseMirror-selectednode {
+  /* Inside the image's edge: the message clips anything past its sides,
+     so an image as wide as the message would lose its outline. */
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+  border-radius: 2px;
+}
 
 /* A template's field (templates/ui/fieldNode.ts). In a message it's one
    still to fill in, so it's in the warning color; in a template's editor
