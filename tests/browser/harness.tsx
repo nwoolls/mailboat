@@ -1019,6 +1019,23 @@ mockIPC(
       g.__releaseSource ??= (i = 0) => g.__sources!.splice(i, 1)[0]?.();
       return new Promise((done) => g.__sources!.push(() => done(answer(cmd, args))));
     }
+    // `window.__holdIdentities()`: from then on, every list of From
+    // addresses waits until the test calls `window.__releaseIdentities()`,
+    // which answers them all and ends the hold, so a test can act while a
+    // new message waits for it (⌘K's template, say). Every request waits,
+    // not just the next, so another one asked for meanwhile can't use the
+    // hold up. `window.__identitiesWaiting` counts the requests waiting.
+    if (cmd === "identities_list") {
+      const g = window as unknown as {
+        __identitiesHeld?: (() => void)[];
+        __identitiesWaiting?: number;
+      };
+      if (g.__identitiesHeld) {
+        const held = g.__identitiesHeld;
+        g.__identitiesWaiting = held.length + 1;
+        return new Promise((done) => held.push(() => done(answer(cmd, args))));
+      }
+    }
     // `&openDelay=ms`: each email's text answers late.
     const openDelay = Number(new URLSearchParams(location.search).get("openDelay") ?? 0);
     if (cmd === "message_open" && openDelay > 0)
@@ -1156,6 +1173,29 @@ const client = new QueryClient({
 ).__setTemplates = (f) => {
   templates = f(templates);
 };
+// Starts and ends the hold on `identities_list` above.
+{
+  const g = window as unknown as {
+    __identitiesHeld?: (() => void)[];
+    __identitiesWaiting?: number;
+    __holdIdentities: () => void;
+    __releaseIdentities: () => void;
+  };
+  g.__holdIdentities = () => {
+    g.__identitiesHeld = [];
+    g.__identitiesWaiting = 0;
+  };
+  g.__releaseIdentities = () => {
+    const held = g.__identitiesHeld ?? [];
+    g.__identitiesHeld = undefined;
+    g.__identitiesWaiting = 0;
+    for (const done of held) done();
+  };
+}
+// Asks for the templates again (after `__setTemplates`), and nothing else,
+// so an answer the test is holding isn't asked for again meanwhile.
+(window as unknown as { __invalidateTemplates: () => Promise<void> }).__invalidateTemplates = () =>
+  client.invalidateQueries({ queryKey: ["templates"] });
 // Folds the open message into its tab, as opening Settings does. Loaded
 // when called (the app's own copy by then): importing it up here changes
 // the order the app's modules load in, and the harness stops working.

@@ -9598,7 +9598,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         under StrictMode only the run after the second mount puts it in.
         The test now checks focus, and typing after the text.
 
-- [ ] A test for a template deleted between ⌘K and the message opening
+- [x] A test for a template deleted between ⌘K and the message opening
       *(found in the review of branch `fix-template-effect-lint`; added to
       0.5.0 by the owner, 2026-11-30)*: the composer then shows "That
       template no longer exists." and leaves the message blank, but no test
@@ -9606,6 +9606,21 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       deletion between picking the template and the message opening, so
       the test needs a way to hold back the template list's answer, as
       `window.__listDelay` does for the mail list.
+      *(built 2026-12-03, branch `template-deleted-test`)*: after the
+      template is picked, the new message waits for its From addresses
+      before it opens, so the harness holds that answer rather than the
+      template list's. While `window.__holdIdentities()` is on, every
+      request for the From addresses waits until
+      `window.__releaseIdentities()`, so another request can't use the
+      hold up, and `window.__identitiesWaiting` counts the ones waiting.
+      The test waits until the message is waiting, deletes the template,
+      reads the template list again (`window.__invalidateTemplates()`,
+      which leaves the held answer alone), then lets the message open.
+      The message is blank, and "That template no longer exists." is read
+      from a record of the toasts shown, since a toast closes by itself.
+      The test fails if the notice is removed, and fails if the template
+      isn't deleted. It passed 40 runs on 4 workers, 5 on the slowed page,
+      20 without StrictMode, and 3 runs of the whole file on 4 workers.
 
 - [x] Vitest tests time out while the computer is busy *(found in the
       review of branch `fix-template-effect-lint`; added to 0.5.0 by the
