@@ -5671,6 +5671,27 @@ the way, and one bug in the app caused flaky failures; all three are in
         under half, as in the failure) and needs no busy machine. With the
         fix it passed 40 of 40 (WebKit and Chromium, 8 workers) and the
         whole file 60 of 60 slowed.
+      - 2026-12-03, CI on `main` after #320 (tests only, nothing on the
+        website), https://github.com/nwoolls/mailboat/actions/runs/47053079712,
+        WebKit: the same error, one frame (line 190); the 396 other browser
+        tests passed. Its trace's samples: the crossfade runs normally up to
+        0.999, then for one frame the most visible picture is at 0.256, the
+        value of the fade's first frame, then the step is done at 1.
+      - Fixed again 2026-12-03 (branch `website-zoom-end-flaky`), in the
+        test. Reproduced by stalling each sampled frame for up to 60 ms
+        before the sample: 22 of 40 failed. Every bad frame was the one in
+        which the leaving fade reached its end value (0, or 0.01 when the
+        fade was made to end there), a few milliseconds before its end
+        time; on that frame WebKit's computed style gave the incoming
+        picture the opacity of the fade's first frame, while the
+        animation's own clock put it at 98% or more. The page's two fades
+        share one start time, so this is a wrong reading, not a new bug in
+        `site.js`. The test now reads a running fade's opacity from the
+        animation (its keyframes at `getComputedTiming().progress`), and
+        computed style otherwise. With the same stalls it passed 40 of 40.
+        It still catches the old bug: with the fades started apart again
+        in `site.js`, 4 of 8 runs failed (WebKit and Chromium; the old
+        reading failed 3 of 8).
 - [x] `reader-keyboard.spec.ts`: "an arrow after the layout moved the
       reader goes on from where it is" (line 434).
       - 2026-11-28, CI on #265 (branch `website-templates`, which changes
