@@ -6034,6 +6034,16 @@ the way, and one bug in the app caused flaky failures; all three are in
         passed 129 of 129 (3 runs, 4 workers), and
         `reader-keyboard.spec.ts` and `land-on-unread.spec.ts` passed on
         the slowed page.
+      - Review, round 1 (2026-12-02, one reviewer), fixed: the wheel over
+        an email's text goes to its frame, so the app never saw it as a
+        hand, and the longer hold made it likelier that the emails
+        growing pulled the reader back. Now a scroll the landing didn't
+        make, with nothing resized, ends it; a new test, "a scroll the app
+        didn't make ends the landing", fails 5 of 5 without that. Once
+        the last email has loaded, the landing waits a full 1.5 s more,
+        so its frame is measured before the landing stops. The late-text
+        test now checks the first unread email itself (13) and waits to
+        see its text loading first.
 
 ## Bug backlog
 
