@@ -202,10 +202,11 @@ tests:
 2. Work in a separate worktree (`git worktree add`), branched from `main`
    when the test and the code it covers are on `main`.
 3. Try to make it fail: `--repeat-each=20`, then the slowed page
-   (`bun run test:browser:slow`), then `--workers=8`, then with every core
-   busy. For the last, run `gitleaks git` on the repository in a loop, one
-   per core, beside the tests; ask the owner before starting it, since it
-   takes the whole machine.
+   (`bun run test:browser:slow`), then `--workers=4`, then with the
+   machine busy. For the last, run `gitleaks git` on the repository in a
+   loop beside the tests, with no more than 4 workers and loops in total;
+   ask the owner before starting it. Runs with more, one per core, crashed
+   the owner's Mac (2026-12-02).
 4. If it still passes, force the timing instead of waiting for luck. A
    throwaway spec that sweeps the suspect delay (when a stall starts and
    how long it lasts, a pause before a check) and prints the result of
@@ -222,7 +223,7 @@ tests:
    it fails with its own message instead of the test's timeout.
 6. Make the test fail without the fix (a longer stall, a held answer), so
    it no longer needs a slow runner to catch the problem. Then run it with
-   the fix: repeated, slowed, on 8 workers and under load, and record the
+   the fix: repeated, slowed, on 4 workers and under load, and record the
    counts in the roadmap entry.
 7. Pick the changeset by what the fix changed. A fix only to tests, the
    test harness or docs takes an empty one (`bun run changeset --empty`).

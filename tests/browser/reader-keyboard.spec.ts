@@ -63,15 +63,20 @@ async function lateSmoothScrolls(page: Page) {
     Element.prototype.scrollTo = function (this: Element, ...args: unknown[]) {
       clearTimeout(waiting.get(this));
       waiting.delete(this);
-      const delay = (window as unknown as { __scrollDelay?: number }).__scrollDelay ?? 0;
+      const w = window as unknown as { __scrollDelay?: number; __dropSmoothScrolls?: boolean };
+      const delay = w.__scrollDelay ?? 0;
       const options = args[0];
       const smooth =
         typeof options === "object" && (options as ScrollToOptions | null)?.behavior === "smooth";
+      // Lost, as WebKit can lose one asked for just before the page stalls.
+      if (w.__dropSmoothScrolls && smooth && this.classList.contains("reader-scroll")) return;
       if (delay > 0 && smooth && this.classList.contains("reader-scroll")) {
         waiting.set(
           this,
           window.setTimeout(() => {
             waiting.delete(this);
+            const ran = window as unknown as { __lateScrollsRan?: number };
+            ran.__lateScrollsRan = (ran.__lateScrollsRan ?? 0) + 1;
             original.apply(this, args as never);
           }, delay),
         );
@@ -81,6 +86,25 @@ async function lateSmoothScrolls(page: Page) {
     } as typeof Element.prototype.scrollTo;
   });
 }
+
+/**
+ * While on, the reader's smooth scrolls are lost (with `lateSmoothScrolls`
+ * called before `goto`): WebKit lost one asked for just before the page
+ * stalled, and the reader never moved (docs/ROADMAP.md → Flaky tests,
+ * 2026-12-02).
+ */
+const setDropSmoothScrolls = (page: Page, on: boolean) =>
+  page.evaluate((drop) => {
+    (window as unknown as { __dropSmoothScrolls: boolean }).__dropSmoothScrolls = drop;
+  }, on);
+
+/**
+ * How many late smooth scrolls have run (with `lateSmoothScrolls`): a test
+ * that plays a late start checks that one ran, rather than being replaced
+ * by something else that got the reader there (review, 2026-12-02).
+ */
+const lateScrollsRan = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __lateScrollsRan?: number }).__lateScrollsRan ?? 0);
 
 const setScrollDelay = (page: Page, ms: number) =>
   page.evaluate((delay) => {
@@ -204,6 +228,7 @@ test("↓ reads down a long email before outlining the next", async ({ page }) =
   await setScrollDelay(page, 0);
   await expect.poll(() => outlinedIndex(page)).toBe(0);
   await atFirstEmail(page);
+  expect(await lateScrollsRan(page)).toBeGreaterThan(0);
   await page.keyboard.press("ArrowRight");
   // Made long, as a newsletter would be.
   await cards(page)
@@ -314,6 +339,57 @@ test("back from the list, focus goes to an email that shows", async ({ page }) =
   expect(await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop)).toBe(
     scrolled,
   );
+});
+
+/**
+ * WebKit lost the smooth scroll ↑ asked for when the page stalled right
+ * after it: the first email was outlined, but the reader never moved to it
+ * (found in CI). The reader asks again, at once, when its scroll never
+ * started.
+ */
+test("a smooth scroll that never starts is asked for again", async ({ page }) => {
+  await lateSmoothScrolls(page);
+  await preview(page);
+  await page.keyboard.press("ArrowRight");
+  await setDropSmoothScrolls(page, true);
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await expect.poll(() => outlinedIndex(page)).toBe(0);
+  await atFirstEmail(page);
+  await setDropSmoothScrolls(page, false);
+});
+
+/**
+ * Not once the keyboard has left the reader: Esc to the list, where Space
+ * scrolls the reader (or tries to, at its end), so a lost ↑ scroll asked
+ * for again would pull it back (review).
+ */
+test("a lost smooth scroll isn't asked for again once the keyboard is on the list", async ({
+  page,
+}) => {
+  await lateSmoothScrolls(page);
+  await preview(page);
+  await page.keyboard.press("ArrowRight");
+  await setDropSmoothScrolls(page, true);
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await expect.poll(() => outlinedIndex(page)).toBe(0);
+  const before = await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop);
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[role="listbox"][aria-label="Conversations"]')).toBeFocused();
+  // Until the aim is let go (scroll anchoring back on), past the time a
+  // lost scroll is given (LOST_MS): a scroll asked for again comes before.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () => document.querySelector<HTMLElement>(".reader-scroll")!.style.overflowAnchor,
+        ),
+      { timeout: 15_000 },
+    )
+    .toBe("");
+  expect(await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop)).toBe(
+    before,
+  );
+  await setDropSmoothScrolls(page, false);
 });
 
 /**
@@ -549,10 +625,19 @@ test("a stall while ↑ is held doesn't send the outline back down", async ({ pa
 test("an arrow after the outline scrolled away outlines the first email showing", async ({
   page,
 }) => {
+  await lateSmoothScrolls(page);
   await preview(page);
   await page.keyboard.press("ArrowRight");
+  // The scroll up to the first email starts late, as it can on a busy CI
+  // runner (docs/ROADMAP.md → Flaky tests, 2026-12-02): unless the test
+  // waits for the reader to get there, it lands after the scroll by hand
+  // below and undoes it, and the first email is the one showing.
+  await setScrollDelay(page, 400);
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await setScrollDelay(page, 0);
   await expect.poll(() => outlinedIndex(page)).toBe(0);
+  await atFirstEmail(page);
+  expect(await lateScrollsRan(page)).toBeGreaterThan(0);
   // Scrolled down by hand (a wheel), well past the outlined email.
   const showing = await page.evaluate(async () => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
@@ -896,6 +981,7 @@ async function longEmailsFromTheTop(page: Page) {
   await setScrollDelay(page, 0);
   await expect.poll(() => outlinedIndex(page)).toBe(0);
   await atFirstEmail(page);
+  expect(await lateScrollsRan(page)).toBeGreaterThan(0);
   // Every email long, so the reader has room to scroll down from any.
   await page.evaluate(() => {
     for (const card of document.querySelectorAll(".reader-scroll section[data-message-id]")) {
