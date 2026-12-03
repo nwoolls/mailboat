@@ -12,6 +12,12 @@ import { useTextZoom } from "../../settings/ui/textSize";
 import { TranslationCard } from "../../ai/ui/TranslationCard";
 
 /**
+ * On an email's placeholder while its text loads: the reader keeps landing
+ * on the first unread email until none is left (`useLandOn`).
+ */
+export const EMAIL_LOADING_ATTR = "data-email-loading";
+
+/**
  * Shows one message's sanitized HTML.
  *
  * Security: the document was sanitized in Rust and carries its own CSP. The
@@ -158,6 +164,7 @@ export function MessageFrame({ messageId }: { messageId: MessageId }) {
       <div
         role="status"
         aria-label="Loading message"
+        {...{ [EMAIL_LOADING_ATTR]: "" }}
         className="h-32 animate-pulse rounded-lg bg-selection-subtle motion-reduce:animate-none"
       />
     );

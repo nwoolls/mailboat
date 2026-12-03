@@ -6008,6 +6008,32 @@ the way, and one bug in the app caused flaky failures; all three are in
         check that the late scroll ran (`lateScrollsRan`; they fail
         without the wait). `AGENTS.md` now says the harness's delays are
         timers, and a check that must come first needs a release.
+- [x] `reader-keyboard.spec.ts`: "Space straight after n scrolls the
+      reader".
+      - 2026-12-02, CI on `main` after #317,
+        https://github.com/nwoolls/mailboat/actions/runs/47011277052,
+        WebKit: `lateScrollsRan` was 0 (expected more than 0) in
+        `longEmailsFromTheTop`; 392 others passed. The trace shows the
+        emails' text arriving over a second after the cards, and the
+        reader still at the top after the five ↑, with the first email
+        57 px down: there was nothing to scroll, so no late scroll was
+        asked for. The check came with #317; before it, this passed
+        either way.
+      - Fixed 2026-12-02 (branch `late-scroll-flaky`), in the app. Opening
+        a conversation lands on its first unread email, and the landing
+        kept it at the top for 1.5 s from opening (`useLandOn`,
+        `LANDING_SETTLE_MS`). Before the text arrives the whole
+        conversation fits, so text later than that left the reader at the
+        top. With the text 2 s late (`&openDelay=2000`), the "straight
+        after n" tests failed 5 of 5 with the same 0, and passed 5 of 5
+        with the fix. Now the landing waits while any email's text is
+        still loading (`EMAIL_LOADING_ATTR`), and counts its 1.5 s from
+        the last time the emails grew. A new test, "a conversation whose
+        text arrives late still lands on its first unread", fails 5 of 5
+        without the fix and passes with it. The reader's browser tests
+        passed 129 of 129 (3 runs, 4 workers), and
+        `reader-keyboard.spec.ts` and `land-on-unread.spec.ts` passed on
+        the slowed page.
 
 ## Bug backlog
 

@@ -20,7 +20,7 @@ import { wholePixelSlack } from "../model/pixelSnap";
 import { useTextZoom } from "../../settings/ui/textSize";
 import { EmailContextMenu } from "./EmailContextMenu";
 import { ThreadSummaryCard } from "../../ai/ui/ThreadSummaryCard";
-import { MessageFrame } from "./MessageFrame";
+import { EMAIL_LOADING_ATTR, MessageFrame } from "./MessageFrame";
 import { REPLY_STOP, useReaderKeyboard } from "./useReaderKeyboard";
 import { REPLY_FOLLOW_EVENT, REPLY_HOLDS_ATTR } from "../../../shared/lib/replyFollow";
 import { detailLines } from "../model/recipients";
@@ -66,7 +66,10 @@ export function landingMessage(
   return index > 0 ? shown[index]!.id : null;
 }
 
-/** How long the landing email is kept at the top while the emails above settle. */
+/**
+ * How long the landing email is kept at the top after the emails last
+ * grew, while they settle.
+ */
 const LANDING_SETTLE_MS = 1500;
 
 /** A way back to the list, when the reader takes the whole window. */
@@ -392,10 +395,29 @@ function useLandOn(messageId: MessageId | null) {
       scroller.scrollTop += card.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
     };
     land();
-    const growing = new ResizeObserver(land);
+    // Kept until no email's text is still loading, and counted from the
+    // last time the emails grew, not from opening: text that arrived later
+    // than that (a slow machine, a slow fetch) left the reader at the top
+    // (found in CI).
+    let settled = 0;
+    const later = () => {
+      window.clearTimeout(settled);
+      settled = window.setTimeout(done, LANDING_SETTLE_MS);
+    };
+    const done = () => {
+      if (scroller.querySelector(`[${EMAIL_LOADING_ATTR}]`)) later();
+      else stop();
+    };
+    const growing = new ResizeObserver(() => {
+      land();
+      later();
+    });
+    const stop = () => {
+      growing.disconnect();
+      window.clearTimeout(settled);
+    };
+    later();
     if (scroller.firstElementChild) growing.observe(scroller.firstElementChild);
-    const stop = () => growing.disconnect();
-    const settled = window.setTimeout(stop, LANDING_SETTLE_MS);
     const byHand = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
     for (const type of byHand) window.addEventListener(type, stop, { capture: true, once: true });
     // A reply opening (a resumed draft, with no hand input) keeps itself in
@@ -403,7 +425,6 @@ function useLandOn(messageId: MessageId | null) {
     scroller.addEventListener(REPLY_FOLLOW_EVENT, stop, { once: true });
     return () => {
       stop();
-      window.clearTimeout(settled);
       for (const type of byHand) window.removeEventListener(type, stop, { capture: true });
       scroller.removeEventListener(REPLY_FOLLOW_EVENT, stop);
     };
