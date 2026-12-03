@@ -13,16 +13,11 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { type FileSummary, groupCoverage, percent } from "./coverageAreas";
 
-// Measuring slows the code down (a screensaver test that takes a second
-// went past Vitest's 5-second limit with the whole suite running), so the
-// limit is raised for this run only.
-const vitest = Bun.spawnSync(
-  ["bunx", "vitest", "run", "--coverage.enabled", "--testTimeout=30000"],
-  {
-    stdout: "inherit",
-    stderr: "inherit",
-  },
-);
+// Measuring slows the code down; `vitest.config.ts`'s 30 s limit covers it.
+const vitest = Bun.spawnSync(["bunx", "vitest", "run", "--coverage.enabled"], {
+  stdout: "inherit",
+  stderr: "inherit",
+});
 if (vitest.exitCode !== 0) {
   console.error("coverage: the Vitest run failed");
   process.exit(vitest.exitCode ?? 1);
