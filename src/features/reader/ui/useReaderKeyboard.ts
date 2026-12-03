@@ -29,6 +29,14 @@ const HEADING_MS = 600;
 const STILL_FRAMES = 30;
 
 /**
+ * How long a smooth scroll that hasn't moved the reader at all is given to
+ * start before it's taken as lost and asked for again. Longer than WebKit's
+ * late starts on a busy machine (about a second, which the browser tests
+ * play with `lateSmoothScrolls`), so a late scroll still runs as asked.
+ */
+const LOST_MS = 1500;
+
+/**
  * Inside the reply being written, which handles its own keys. Not its card
  * itself, which takes focus as the conversation's last stop.
  */
@@ -211,15 +219,41 @@ export function useReaderKeyboard({
     forget();
     // The arrow takes the reader over from a hold `n` / `p` left on it.
     endHold();
-    let last = reader.scrollTop;
+    const start = reader.scrollTop;
+    const asked = performance.now();
+    let last = start;
     let still = 0;
+    let moved = false;
+    let retried = false;
     // Anchoring back on once the scroll has had its time and stopped.
     const watch = () => {
       if (heading.current !== aim) return;
       still = reader.scrollTop === last ? still + 1 : 0;
       last = reader.scrollTop;
-      if (performance.now() > aim.until && still >= STILL_FRAMES) forget();
-      else aim.frame = requestAnimationFrame(watch);
+      moved ||= reader.scrollTop !== start;
+      const now = performance.now();
+      if (now > aim.until && still >= STILL_FRAMES) {
+        // WebKit can lose a smooth scroll asked for just before the page
+        // stalls: the reader never moved, and the outlined email stayed out
+        // of view (found in CI). Given time to start late, then asked once
+        // more, at once (a second smooth one was lost too), and let go. Not
+        // once the keyboard has left the reader: Space on the list may
+        // have scrolled it since, or tried to.
+        const lost = !moved && !retried && Math.abs(reader.scrollTop - to) > 1;
+        if (lost && now < asked + LOST_MS) {
+          aim.frame = requestAnimationFrame(watch);
+          return;
+        }
+        if (lost && reader.contains(document.activeElement)) {
+          retried = true;
+          still = 0;
+          aim.until = now + HEADING_MS;
+          reader.scrollTo({ top: to, behavior: "instant" });
+          aim.frame = requestAnimationFrame(watch);
+          return;
+        }
+        forget();
+      } else aim.frame = requestAnimationFrame(watch);
     };
     const takenOver = () => {
       if (heading.current === aim) forget();

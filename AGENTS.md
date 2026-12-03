@@ -569,8 +569,55 @@ stops:
   entries, on the owner's word. To fix one, follow `docs/DEVELOPMENT.md` →
   "A browser test that fails now and then" (CI's trace, a separate
   worktree, reproduce, force the timing, fail without the fix). Loading
-  every core with `gitleaks` is one of its steps: ask the owner each time
-  before running it.
+  the machine with `gitleaks` is one of its steps: ask the owner each time
+  before running it. On the owner's Mac, never use more than 4 workers or
+  load processes in total to slow it down (owner, 2026-12-02: stress runs
+  with more crashed the machine).
+- Web tests are written robust from the start (owner, 2026-12-02). Most
+  flaky failures so far came from patterns the suite has since replaced,
+  so a new or changed Vitest or browser test must not bring them back.
+  Before writing one, read the tests beside it and reuse their helpers,
+  read `docs/DEVELOPMENT.md` → Check and "A browser test that fails now
+  and then", and skim the "Fixed" lines in `docs/ROADMAP.md` → Flaky
+  tests for the area you're touching. What the suite has adopted:
+  - Wait on the page's state, a frame or an event, never a set time
+    (`waitForTimeout`) before a check. A wait counted in frames has a cap,
+    so it fails with its own message rather than the test's timeout.
+  - Motion and animation run on the test's clock (`tests/browser/time.ts`:
+    `driveTime`, `advance`, `holdTime`). A wait for animations counts only
+    running ones (one that holds its end state stays in `getAnimations()`)
+    and takes start events as motion.
+  - An answer from the faked Rust side that a check races is held until
+    the test releases it (`&ideas=held` and `__releaseIdeas()`), rather
+    than hoping the check comes first. The harness's delays
+    (`&openDelay`, `__listDelay`) are timers: they play a slow answer, but
+    a check that must come before the answer needs a release like
+    `&ideas=held`.
+  - Something short-lived (a fading copy, a first frame) is read from a
+    record the page or test keeps as it happens, not looked for on screen
+    later.
+  - Focus that arrives a frame late (TipTap's editor) is waited for before
+    typing; text goes in as one step (`keyboard.insertText`) when undo or
+    timing depends on it; the pointer is moved away before a check that
+    hover could change.
+  - In the reader, a key pressed during a smooth scroll goes on from where
+    that scroll is heading, so a test waits for the reader to stand still
+    (`scrollSettled`, `atFirstEmail` in `reader-keyboard.spec.ts`) before
+    reading a position or pressing the next key, and forces late or lost
+    scrolls (`lateSmoothScrolls`, `setScrollDelay`,
+    `setDropSmoothScrolls`) when the case depends on them.
+  - A test that depends on a race makes the race happen every run (a held
+    answer, a late scroll, a stall in the test), so it fails without the
+    fix instead of needing a slow runner.
+  - Vitest: a loop over thousands of frames or cells checks once per
+    draw or at the end, not with an `expect` per item.
+
+  The regular suite isn't made slower for this: slowed pages and stalls
+  stay out of `bun run check` unless a test needs one to force its own
+  race. A new or changed browser test that checks timing, motion, scrolling
+  or focus is tried before it's committed: on its own with
+  `--repeat-each` (at most 4 workers), and once on the slowed page
+  (`bun run test:browser:slow` on that file only).
 - Windows-only behavior: `tests/browser/windows-*.spec.ts` run in Chromium
   (WebView2's engine) with `data-platform="windows"` set; the rest stay in
   WebKit. One-time setup: `bunx playwright install chromium`.

@@ -5951,6 +5951,47 @@ the way, and one bug in the app caused flaky failures; all three are in
         of 5. The trace was lost when the test was run again, so what
         navigated the page is not known yet.
 
+- [x] `reader-keyboard.spec.ts`: "back from the list, focus goes to an
+      email that shows".
+      - 2026-12-02, CI on #311 (branch `saved-search-marks-align`, which
+        doesn't touch the reader), WebKit: `atFirstEmail` timed out with
+        the first email's top 108 px above the reader (expected at least
+        -1). Passed when run again, and 20 of 20 locally. Not recorded at
+        the time.
+      - 2026-12-02, CI on #316 (branch `vitest-busy-timeouts`, Vitest's
+        config and tests only),
+        https://github.com/nwoolls/mailboat/actions/runs/46984798688,
+        WebKit: the same wait, received -96 for all 15 s; 386 others
+        passed. The trace shows the fifth ↑ taking 163 ms (a stall) and
+        the reader never moving again after the first email was outlined.
+      - Fixed 2026-12-02 (branch `back-from-list-flaky`), in the app. A log
+        of each `scrollTo` and of the reader's position every frame showed
+        the app asking for the right smooth scroll (to the top) each time,
+        and WebKit losing it when the page stalled right after: the reader
+        stayed where it was, and a second smooth scroll asked for later
+        was lost too. A throwaway spec that stalled the page 400 ms after
+        the fifth ↑ failed 3 of 8, then 7 of 30. Now, when the aim's time
+        is up and the reader hasn't moved at all since the scroll was
+        asked for, the app scrolls there once more, at once
+        (`useReaderKeyboard`, `scrollTo`). With the fix, 35 of 35 passed,
+        and in 12 of them the second scroll was needed. A new test, "a
+        smooth scroll that never starts is asked for again", loses the
+        reader's smooth scrolls on purpose (`setDropSmoothScrolls`): it
+        fails 5 of 5 without the fix (received -156) and passes 5 of 5
+        with it. The reader's browser tests passed 204 of 204 (3 runs, 4
+        workers) and `reader-keyboard.spec.ts` passed on the slowed page.
+      - Review, round 1 (2026-12-02, one reviewer), fixed: the second
+        scroll could pull the reader back after Esc to the list, where
+        Space scrolls it (or tries to, at its end); it's now asked for
+        only while focus is still in the reader, and a new test covers
+        that (fails 3 of 3 without the check). It could also come before
+        a late start the tests play on purpose (1 s late) and replace it;
+        a scroll that hasn't moved the reader now gets 1.5 s from when it
+        was asked for (`LOST_MS`), and the tests that play a late start
+        check that the late scroll ran (`lateScrollsRan`; they fail
+        without the wait). `AGENTS.md` now says the harness's delays are
+        timers, and a check that must come first needs a release.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
@@ -9532,6 +9573,15 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       motion.
 
 ### Bugs
+
+- [x] ↑ could outline the first email without scrolling to it *(found
+      2026-12-02 from a flaky browser test, see Flaky tests →
+      "back from the list, focus goes to an email that shows")*: when the
+      page stalled right after ↑, WebKit lost the smooth scroll the app
+      asked for, and the reader stayed where it was until the next key.
+      Fixed 2026-12-02 (branch `back-from-list-flaky`): if the reader
+      hasn't moved at all 1.5 s after ↑ and the keyboard is still in the
+      reader, the app scrolls there again, at once.
 
 - [ ] The quote in a reply or forward loads its remote images whatever
       the image rule says: from Spam, from Trash, from a blocked sender,
