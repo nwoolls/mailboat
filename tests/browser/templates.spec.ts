@@ -271,6 +271,59 @@ test("⌘K puts in a template without fields at once", async ({ page }) => {
   await expect(message(page)).toHaveText("Thanks, got it. More soon.");
 });
 
+test("a template deleted between ⌘K and the message opening leaves it blank, with a notice", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  await expect(page.getByRole("option").first()).toBeVisible();
+  // The new message waits for its From addresses; the template is deleted
+  // (elsewhere) while it does, and the list is read again before it opens.
+  await page.evaluate(() =>
+    (window as unknown as { __holdIdentities: () => void }).__holdIdentities(),
+  );
+  await fromPalette(page, "Change control");
+  await expect(page.getByRole("dialog", { name: "Command palette" })).toHaveCount(0);
+  // The message is waiting for the held answer (not opened yet, and not
+  // opened from an answer that came before the hold).
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () => (window as unknown as { __identitiesWaiting?: number }).__identitiesWaiting ?? 0,
+        ),
+      { message: "the new message never asked for its From addresses" },
+    )
+    .toBeGreaterThan(0);
+  await expect(card(page)).toHaveCount(0);
+  await page.evaluate(() => {
+    const w = window as unknown as TemplatesWindow & {
+      __invalidateTemplates: () => Promise<void>;
+    };
+    w.__setTemplates((ts) => ts.filter((t) => t.name !== "Change control"));
+    return w.__invalidateTemplates();
+  });
+  // Every toast shown from here on, read from this record: a toast closes
+  // by itself, so it may be gone before a check on the screen comes round.
+  await page.evaluate(() => {
+    const toasts: string[] = [];
+    (window as unknown as { toasts: string[] }).toasts = toasts;
+    new MutationObserver(() => {
+      for (const t of document.querySelectorAll(".toast")) toasts.push(t.textContent ?? "");
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  await page.evaluate(() =>
+    (window as unknown as { __releaseIdentities: () => void }).__releaseIdentities(),
+  );
+
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { toasts: string[] }).toasts))
+    .toContainEqual(expect.stringContaining("That template no longer exists."));
+  await expect(message(page)).toBeVisible();
+  await expect(message(page)).toHaveText("");
+  await expect(card(page).getByRole("textbox", { name: "Subject" })).toHaveText("");
+  await expect(page.getByRole("dialog", { name: "Change control" })).toHaveCount(0);
+});
+
 const sent = (page: Page) =>
   page.evaluate(() =>
     ((window as unknown as { __order?: string[] }).__order ?? []).includes("message_send"),
