@@ -9503,9 +9503,10 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         guardrails (2026-11-30). The test pins and the tool-list parsing
         went; the function pins stayed.
 
-- [ ] A template without fields, started from ⌘K, leaves the message
+- [x] A template without fields, started from ⌘K, leaves the message
       unfocused *(found in the review of branch `fix-template-effect-lint`;
-      added to 0.5.0 by the owner, 2026-11-30)*: a new message started
+      added to 0.5.0 by the owner, 2026-11-30; fixed 2026-12-02, branch
+      `template-focus`)*: a new message started
       from such a template in ⌘K gets the template's text, but the message
       box doesn't have focus afterwards, so typing goes nowhere until it's
       clicked. A template with fields goes through Fill in, and Insert
@@ -9513,6 +9514,14 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       The browser test "⌘K puts in a template without fields at once"
       (`tests/browser/templates.spec.ts`) covers the insert; add the focus
       check to it once fixed.
+      - Cause: it happened only in development builds. React's StrictMode
+        mounts the card a second time right after its first effects, and
+        the template went in during the first. TipTap takes the editor off
+        the page while the card is unmounted, so the message lost focus to
+        the page. A release build mounts once and kept focus. The template
+        now goes in from a microtask that the effect's cleanup cancels, so
+        under StrictMode only the run after the second mount puts it in.
+        The test now checks focus, and typing after the text.
 
 - [ ] A test for a template deleted between ⌘K and the message opening
       *(found in the review of branch `fix-template-effect-lint`; added to
