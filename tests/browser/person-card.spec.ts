@@ -1,0 +1,153 @@
+import { expect, type Page, test } from "@playwright/test";
+
+/**
+ * A card for each person on an email (0.5.0): resting the pointer on a
+ * name in Details, or on the sender's name, opens it; a click or Enter
+ * opens it too, since a touchpad's tap and the keyboard have no hover. It
+ * offers a new message, copying, and a search, and shows only what the
+ * email says.
+ */
+
+/**
+ * Puts focus on the reader, as when reading with the keyboard, and marks
+ * where it lands (the reader passes it on to an email), to check later
+ * that it's still there.
+ */
+async function focusReader(page: Page) {
+  await page.locator("article.reader-scroll").focus();
+  await page.evaluate(() => document.activeElement?.setAttribute("data-was-focused", ""));
+  return page.locator("[data-was-focused]");
+}
+
+const order = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __order?: string[] }).__order ?? []);
+
+/** The first email, with its Details open. */
+async function openDetails(page: Page) {
+  await page.goto("/tests/browser/harness.html?recipients=many");
+  const card = page.locator("section[data-message-id]").first();
+  await card.getByRole("button", { name: "Details" }).click();
+  const person = card.getByRole("button", { name: "To Person 1 <to1@x.example>" });
+  await expect(person).toBeInViewport();
+  return { card, person };
+}
+
+test("a click on a name opens its card, with focus in it", async ({ page }) => {
+  const { person } = await openDetails(page);
+  await expect(person).toHaveAttribute("aria-haspopup", "menu");
+  await expect(person).toHaveAttribute("aria-expanded", "false");
+  await person.click();
+  const menu = page.getByRole("menu", { name: "To Person 1" });
+  await expect(menu).toBeVisible();
+  await expect(person).toHaveAttribute("aria-expanded", "true");
+  await expect(menu).toBeFocused();
+  // Who, as the email says, and what can be done.
+  await expect(menu.getByText("to1@x.example", { exact: true })).toBeVisible();
+  await expect(menu.getByRole("menuitem")).toHaveText([
+    "New message",
+    "Copy address",
+    "Copy name and address",
+    "Search their emails",
+  ]);
+  // Just below the name.
+  const [p, m] = await Promise.all([person.boundingBox(), menu.boundingBox()]);
+  expect(m!.y).toBeGreaterThanOrEqual(p!.y + p!.height);
+  expect(m!.y).toBeLessThanOrEqual(p!.y + p!.height + 8);
+
+  await menu.getByRole("menuitem", { name: "Copy name and address" }).click();
+  await expect(menu).toBeHidden();
+  expect(await order(page)).toContain("text_copy:To Person 1 <to1@x.example>");
+  // Focus goes back to the name it opened from.
+  await expect(person).toBeFocused();
+});
+
+test("the keyboard opens a card and picks from it", async ({ page }) => {
+  const { person } = await openDetails(page);
+  await person.focus();
+  await page.keyboard.press("Enter");
+  const menu = page.getByRole("menu", { name: "To Person 1" });
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "New message" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeHidden();
+  expect(await order(page)).toContain("write:to1@x.example");
+  await expect(person).toBeFocused();
+
+  // Escape closes it, and leaves focus on the name.
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(person).toBeFocused();
+});
+
+test("Search their emails searches for the address", async ({ page }) => {
+  const { card } = await openDetails(page);
+  await card.getByRole("button", { name: "Cc Person 2 <cc2@x.example>" }).click();
+  const menu = page.getByRole("menu", { name: "Cc Person 2" });
+  await menu.getByRole("menuitem", { name: "Search their emails" }).click();
+  await expect(menu).toBeHidden();
+  expect(await order(page)).toContain("search:cc2@x.example");
+});
+
+test("resting on the sender's name opens their card, which goes with the pointer", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/harness.html?recipients=many");
+  const card = page.locator("section[data-message-id]").first();
+  const name = card.locator("button[aria-expanded] .h-7 > span.truncate").first();
+  const sender = (await name.textContent())!.trim();
+  const reader = await focusReader(page);
+  await name.hover();
+  const menu = page.getByRole("menu", { name: sender });
+  await expect(menu).toBeVisible();
+  // Hovering leaves focus where it was.
+  await expect(reader).toBeFocused();
+  // Into the card: it stays.
+  await menu.getByRole("menuitem", { name: "Copy address" }).hover();
+  await expect(menu).toBeVisible();
+  // Away from both: it goes, and focus is back on the reader.
+  await page.mouse.move(5, 600);
+  await expect(menu).toBeHidden();
+  await expect(reader).toBeFocused();
+  // The email didn't open or close from the hover.
+  await expect(card.locator("button[aria-expanded]").first()).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+});
+
+test("Escape closes a card opened by hovering without leaving the conversation", async ({
+  page,
+}) => {
+  const { person } = await openDetails(page);
+  const reader = await focusReader(page);
+  await person.hover();
+  const menu = page.getByRole("menu", { name: "To Person 1" });
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(reader).toBeFocused();
+});
+
+/**
+ * Scrolling the reader leaves the card behind, so it closes; but a scroll
+ * that leaves the name where it was keeps it (focus on a name scrolls it
+ * into view, and that scroll is reported after Enter has opened the card:
+ * it closed the card under load, found while writing these tests).
+ */
+test("the card closes when the reader scrolls the name away, not before", async ({ page }) => {
+  const { person } = await openDetails(page);
+  await person.click();
+  const menu = page.getByRole("menu", { name: "To Person 1" });
+  await expect(menu).toBeVisible();
+  const reader = page.locator("article.reader-scroll");
+  // A scroll reported with nothing moved, as the late one is.
+  await reader.evaluate((el) => el.dispatchEvent(new Event("scroll")));
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
+  await expect(menu).toBeVisible();
+  // A real scroll moves the name: the card goes.
+  await reader.evaluate((el) => (el.scrollTop += 40));
+  await expect(menu).toBeHidden();
+});

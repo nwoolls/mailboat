@@ -9385,7 +9385,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         now drawn inside the image's edge, and the bar stays in the part
         that scrolls, hidden while the image is out of sight.
 
-- [ ] A card on hover for each person in an email's Details *(owner idea,
+- [x] A card on hover for each person in an email's Details *(owner idea,
       2026-11-08, from the Details button; maybe for the Polish Spike, not
       likely)*: hovering over a name or address floats a small card with
       their name and address, which can be clicked (to start a new message
@@ -9398,6 +9398,29 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       shows only what the email says. The privacy policy says Contacts are
       read to suggest addresses as you type, so showing a saved contact's
       name on the card waits until the policy covers that use.
+      *(built 2026-12-03, branch `person-card`; choices made with the
+      owner, 2026-12-03)*:
+      - Where: each person in an open email's Details (From, To, Cc), and
+        the sender's name on the email's header.
+      - Opening: resting the pointer on a name for half a second opens the
+        card without taking focus, and it closes once the pointer leaves
+        both the name and the card. A click, or Enter or Space on a name in
+        Details, opens it with focus in it (a touchpad's tap and the
+        keyboard have no hover); Escape closes it and focus goes back to
+        the name. On the header, a click still opens or closes the email,
+        since the header is the email's button, so the sender's card opens
+        there only on hover; the From line in Details is the way in with
+        the keyboard. The reader scrolling the name away closes the card.
+      - The card: the person's initial, name and address as the email
+        gives them, then New message (from the conversation's account, as
+        a `mailto:` link in an email does), Copy address, Copy name and
+        address (only when the email gives a name), and Search their emails
+        (the address in the search box, over the accounts shown).
+      - Built on the app's menu (`Menu`, which can now open without taking
+        focus); `PersonCard.tsx`, with the choices in `model/personCard.ts`.
+        Browser tests in `tests/browser/person-card.spec.ts`.
+      - Nothing new leaves the computer: the card shows only the email's
+        own headers, and a search goes where a typed one goes.
 
 - [x] The conversation's outline for screen readers *(owner, 2026-11-23,
       from review of "The open conversation with the keyboard", under
@@ -9770,6 +9793,11 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         of an image with its size bar. The website's compose card may say
         it. No policy change: the images go to the recipients with the
         email, as attachments do, and nothing else leaves the computer.
+      - [ ] A card for each person on an email: a FEATURES.md line where
+        it covers reading (rest the pointer on a name, or click it in
+        Details, for New message, the two copies and Search their emails),
+        and perhaps a picture from demo mode of the card open. No website
+        card or policy change: the card shows only what the email says.
 
 - [x] The compose card shrinks into its tab when minimized, and grows back
       out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch

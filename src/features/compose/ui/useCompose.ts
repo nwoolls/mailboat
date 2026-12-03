@@ -5,6 +5,7 @@ import { commands } from "../../../platform/tauri/bindings";
 import type {
   Account,
   AccountId,
+  Address,
   DraftId,
   Mailto,
   MessageId,
@@ -340,9 +341,11 @@ export function useComposeActions(accounts: Account[]) {
     [identities, emailOf],
   );
 
+  /** A new message, to `to` if given (a person's card in the reader). */
   const startNew = useCallback(
-    async (accountId: AccountId) => {
-      set(S.openCard(state, await blankDraft(accountId)));
+    async (accountId: AccountId, to: Address[] = []) => {
+      const draft = await blankDraft(accountId);
+      set(S.openCard(state, to.length > 0 ? { ...draft, to } : draft));
     },
     [blankDraft],
   );

@@ -1,0 +1,263 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { AccountId, Address } from "../../../platform/tauri/bindings";
+import { commands } from "../../../platform/tauri/bindings";
+import { unwrap } from "../../../platform/tauri/ipc";
+import { showToast } from "../../../shared/lib/toast";
+import { ComposeIcon, CopyIcon, SearchIcon } from "../../../shared/ui/icons";
+import { Menu, type MenuAnchor, MenuItem, MenuSeparator } from "../../../shared/ui/Menu";
+import { personCardItems, personCopyText, personName, personSearch } from "../model/personCard";
+
+/** What a person's card can do outside the reader. */
+export type PersonActions = {
+  /** A new message to them, from the conversation's account. */
+  write: (accountId: AccountId, to: Address) => void;
+  /** Their emails, in the search box. */
+  search: (text: string) => void;
+};
+
+/** The open card in the page. */
+const CARD = '[data-menu="person"]';
+
+/** How long the pointer rests on a name before its card opens. */
+export const CARD_OPEN_MS = 500;
+/** How long a card opened by hovering stays after the pointer leaves. */
+export const CARD_CLOSE_MS = 250;
+
+type OpenCard = {
+  person: Address;
+  /** The name it opened from (`trigger`'s key), so resting there again keeps it. */
+  from: string;
+  /** The name's element, and the point below it the card was placed at. */
+  at: Element;
+  anchor: MenuAnchor;
+  /**
+   * Opened by hovering: it goes when the pointer leaves, and leaves focus
+   * where it was. A click or Enter opens it to stay, with focus in it.
+   */
+  hovered: boolean;
+};
+
+/** Just below a name, lined up with its left edge. */
+function anchorBy(el: Element): MenuAnchor {
+  const r = el.getBoundingClientRect();
+  return { x: r.left, y: r.bottom + 4 };
+}
+
+/** A person's initial in a circle, as on an email's header. */
+export function PersonInitial({ name }: { name: string }) {
+  return (
+    <span
+      aria-hidden
+      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-selection-strong text-xs font-semibold text-content/80"
+    >
+      {name.trim().charAt(0).toUpperCase() || "?"}
+    </span>
+  );
+}
+
+/**
+ * The card for one person on an email (owner, 2026-12-03): opened by
+ * resting the pointer on their name, or by clicking it or pressing Enter
+ * on it, since a touchpad's tap and the keyboard have no hover. One card
+ * at a time, in the reader.
+ */
+export function usePersonCard() {
+  const [open, setOpen] = useState<OpenCard | null>(null);
+  const timer = useRef(0);
+  // Where focus was when the card opened, to go back to as it closes.
+  const returnTo = useRef<Element | null>(null);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const later = (ms: number, run: () => void) => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(run, ms);
+  };
+
+  const close = useCallback(() => {
+    window.clearTimeout(timer.current);
+    // Focus the card took (by the keyboard or the pointer over its items)
+    // goes back where it was; focus that moved on elsewhere stays there.
+    const at = document.activeElement;
+    if (!at || at === document.body || at.closest(CARD)) {
+      if (returnTo.current instanceof HTMLElement && returnTo.current.isConnected)
+        returnTo.current.focus({ preventScroll: true });
+    }
+    returnTo.current = null;
+    setOpen(null);
+  }, []);
+
+  /** The pointer came to rest on a name. */
+  const hoverStart = (person: Address, el: Element, from: string) => {
+    if (open?.from === from) return window.clearTimeout(timer.current);
+    // A card opened to stay isn't replaced by passing over another name.
+    if (open && !open.hovered) return;
+    later(CARD_OPEN_MS, () => {
+      returnTo.current = document.activeElement;
+      setOpen({ person, from, at: el, anchor: anchorBy(el), hovered: true });
+    });
+  };
+  /** The pointer left a name, or the card: a hovered card goes soon. */
+  const hoverEnd = () => {
+    if (open?.hovered) later(CARD_CLOSE_MS, close);
+    else if (!open) window.clearTimeout(timer.current);
+  };
+  /** The pointer came into the card. */
+  const cardEnter = () => window.clearTimeout(timer.current);
+  /** A click on a name, or Enter or Space on it. */
+  const openNow = (person: Address, el: Element, from: string) => {
+    window.clearTimeout(timer.current);
+    if (!open) returnTo.current = el;
+    setOpen({ person, from, at: el, anchor: anchorBy(el), hovered: false });
+  };
+
+  // While open: the reader scrolling leaves the card behind, so it goes.
+  // Only once the name has moved: a scroll that ends where it was (focus
+  // on the name scrolling it into view, reported a frame after Enter
+  // opened the card) leaves it.
+  // A hovered card has no focus to take Escape, so Escape closes it here,
+  // before the reader takes the key back to the list.
+  useEffect(() => {
+    if (!open) return;
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Element && e.target.closest(CARD)) return;
+      const now = anchorBy(open.at);
+      if (Math.abs(now.x - open.anchor.x) > 1 || Math.abs(now.y - open.anchor.y) > 1) close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !open.hovered) return;
+      const inCard = e.target instanceof Element && e.target.closest(CARD);
+      if (inCard) return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    };
+    window.addEventListener("scroll", onScroll, true);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("scroll", onScroll, true);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [open, close]);
+
+  /**
+   * What a name needs to open the card on hover; `from` tells this name
+   * from any other place the same person is shown.
+   */
+  const trigger = (person: Address, from: string) => ({
+    onPointerEnter: (e: React.PointerEvent) => {
+      if (e.pointerType === "mouse") hoverStart(person, e.currentTarget, from);
+    },
+    onPointerLeave: (e: React.PointerEvent) => {
+      if (e.pointerType === "mouse") hoverEnd();
+    },
+  });
+
+  /** Whether the card is open from this name. */
+  const isOpen = (from: string) => open?.from === from;
+
+  return { open, close, openNow, hoverEnd, cardEnter, trigger, isOpen };
+}
+
+/** The open card, if any: who, then what can be done. */
+export function PersonCard({
+  card,
+  accountId,
+  actions,
+}: {
+  card: ReturnType<typeof usePersonCard>;
+  accountId: AccountId;
+  actions: PersonActions | undefined;
+}) {
+  const open = card.open;
+  if (!open) return null;
+  const { person } = open;
+  const name = personName(person);
+  const run = (then: () => void) => {
+    card.close();
+    then();
+  };
+  const copy = (item: "copyAddress" | "copyFull") =>
+    run(
+      () =>
+        void unwrap(commands.textCopy(personCopyText(person, item))).then(
+          () =>
+            showToast({
+              message: item === "copyFull" ? "Name and address copied" : "Address copied",
+            }),
+          (e: Error) =>
+            showToast({
+              tone: "error",
+              message: `Couldn’t copy: ${e.message}`,
+            }),
+        ),
+    );
+
+  return (
+    <Menu
+      // A new name, or the same one clicked after hovering, places it again.
+      key={`${open.from}-${open.hovered}`}
+      anchor={open.anchor}
+      onClose={card.close}
+      label={name}
+      kind="person"
+      takeFocus={!open.hovered}
+      onPointerEnter={card.cardEnter}
+      onPointerLeave={card.hoverEnd}
+    >
+      <div className="flex items-center gap-2.5 px-2 pt-1.5 pb-2">
+        <PersonInitial name={name} />
+        <div className="min-w-0">
+          {person.name?.trim() && (
+            <div className="truncate font-medium" title={person.name}>
+              {person.name}
+            </div>
+          )}
+          <div className="truncate text-xs text-content/55" title={person.email}>
+            {person.email}
+          </div>
+        </div>
+      </div>
+      <MenuSeparator />
+      {personCardItems(person).map((item) => {
+        switch (item) {
+          case "write":
+            return (
+              actions && (
+                <MenuItem
+                  key={item}
+                  icon={ComposeIcon}
+                  onSelect={() => run(() => actions.write(accountId, person))}
+                >
+                  New message
+                </MenuItem>
+              )
+            );
+          case "copyAddress":
+            return (
+              <MenuItem key={item} icon={CopyIcon} onSelect={() => copy(item)}>
+                Copy address
+              </MenuItem>
+            );
+          case "copyFull":
+            return (
+              <MenuItem key={item} icon={CopyIcon} onSelect={() => copy(item)}>
+                Copy name and address
+              </MenuItem>
+            );
+          case "search":
+            return (
+              actions && (
+                <MenuItem
+                  key={item}
+                  icon={SearchIcon}
+                  onSelect={() => run(() => actions.search(personSearch(person)))}
+                >
+                  Search their emails
+                </MenuItem>
+              )
+            );
+        }
+      })}
+    </Menu>
+  );
+}
