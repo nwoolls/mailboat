@@ -20,7 +20,7 @@ import { wholePixelSlack } from "../model/pixelSnap";
 import { useTextZoom } from "../../settings/ui/textSize";
 import { EmailContextMenu } from "./EmailContextMenu";
 import { ThreadSummaryCard } from "../../ai/ui/ThreadSummaryCard";
-import { MessageFrame } from "./MessageFrame";
+import { EMAIL_LOADING_ATTR, MessageFrame } from "./MessageFrame";
 import { REPLY_STOP, useReaderKeyboard } from "./useReaderKeyboard";
 import { REPLY_FOLLOW_EVENT, REPLY_HOLDS_ATTR } from "../../../shared/lib/replyFollow";
 import { detailLines } from "../model/recipients";
@@ -66,7 +66,10 @@ export function landingMessage(
   return index > 0 ? shown[index]!.id : null;
 }
 
-/** How long the landing email is kept at the top while the emails above settle. */
+/**
+ * How long the landing email is kept at the top after the emails last
+ * grew, while they settle.
+ */
 const LANDING_SETTLE_MS = 1500;
 
 /** A way back to the list, when the reader takes the whole window. */
@@ -388,25 +391,65 @@ function useLandOn(messageId: MessageId | null) {
     // A reply already holding it (back to a conversation being answered)
     // keeps the reader at its end (REPLY_HOLDS_ATTR).
     if (scroller.querySelector(`[${REPLY_HOLDS_ATTR}]`)) return;
+    // Where the landing last left the reader, and the sizes then.
+    let at = { top: 0, height: 0, view: 0 };
     const land = () => {
       scroller.scrollTop += card.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      at = { top: scroller.scrollTop, height: scroller.scrollHeight, view: scroller.clientHeight };
     };
     land();
-    const growing = new ResizeObserver(land);
-    if (scroller.firstElementChild) growing.observe(scroller.firstElementChild);
-    const stop = () => growing.disconnect();
-    const settled = window.setTimeout(stop, LANDING_SETTLE_MS);
-    const byHand = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
-    for (const type of byHand) window.addEventListener(type, stop, { capture: true, once: true });
-    // A reply opening (a resumed draft, with no hand input) keeps itself in
-    // view from then on.
-    scroller.addEventListener(REPLY_FOLLOW_EVENT, stop, { once: true });
-    return () => {
-      stop();
+    // Kept until no email's text is still loading, and counted from the
+    // last time the emails grew, not from opening: text that arrived later
+    // than that (a slow machine, a slow fetch) left the reader at the top
+    // (found in CI). Once the last one has loaded, a full wait more, so the
+    // frame it put in has time to be measured.
+    let settled = 0;
+    let loading = false;
+    const later = () => {
       window.clearTimeout(settled);
+      settled = window.setTimeout(done, LANDING_SETTLE_MS);
+    };
+    const done = () => {
+      const wasLoading = loading;
+      loading = scroller.querySelector(`[${EMAIL_LOADING_ATTR}]`) !== null;
+      if (loading || wasLoading) later();
+      else stop();
+    };
+    const growing = new ResizeObserver(() => {
+      land();
+      later();
+    });
+    // The wheel over an email's text goes to its frame, which runs no
+    // scripts, so it shows here only as the reader scrolling: moved from
+    // where the landing left it, with the pointer over an email and
+    // nothing resized, it's a hand (as in ComposeForm). Any other move
+    // lands again: an email briefly smaller (its frame put in) can pull
+    // the reader to the top and be back to its height before this is
+    // told, so the sizes alone can't tell a hand (found in CI).
+    const onScroll = () => {
+      if (Math.abs(scroller.scrollTop - at.top) <= 1) return;
+      const resized = scroller.scrollHeight !== at.height || scroller.clientHeight !== at.view;
+      const overEmail = scroller.querySelector("iframe:hover") !== null;
+      if (overEmail && !resized) stop();
+      else land();
+    };
+    const byHand = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
+    // Everything let go at once, whichever way the landing ends.
+    const stop = () => {
+      growing.disconnect();
+      window.clearTimeout(settled);
+      scroller.removeEventListener("scroll", onScroll);
       for (const type of byHand) window.removeEventListener(type, stop, { capture: true });
       scroller.removeEventListener(REPLY_FOLLOW_EVENT, stop);
     };
+    later();
+    if (scroller.firstElementChild) growing.observe(scroller.firstElementChild);
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    for (const type of byHand) window.addEventListener(type, stop, { capture: true });
+    // A reply opening (a resumed draft, with no hand input) keeps itself in
+    // view from then on.
+    scroller.addEventListener(REPLY_FOLLOW_EVENT, stop);
+    return stop;
   }, [messageId]);
   return ref;
 }
