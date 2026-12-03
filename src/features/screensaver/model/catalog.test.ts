@@ -50,7 +50,9 @@ describe("every scene", () => {
           scene.draw(out, new Uint8Array(out.length).fill(255));
           drew ||= out.some((v) => v > 0);
           // One check per draw: an `expect` per cell cost more than the scene.
-          expect(Math.max(...out)).toBeLessThan(INK_COUNT);
+          let top = 0;
+          for (const v of out) if (v > top) top = v;
+          expect(top).toBeLessThan(INK_COUNT);
         }
       }
       expect(drew).toBe(true);
