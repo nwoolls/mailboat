@@ -10321,6 +10321,46 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
 niche or extra", so Windows and the Release Spike come first)
 
 - Images inline in the email being written: *moved to 0.5.0 (owner, 2026-11-30)*
+- [ ] Open a message being written, or a conversation, in a window of its
+      own *(owner, 2026-12-03)*. The app's layout stays as it is; a new
+      button moves the composer or the conversation into a separate
+      window, and several of each can be open at once. Estimated at a few
+      days plus a round of polish. Notes from a first look at the code:
+      - Already in place: Rust can build more windows (`open_window` in
+        `src-tauri/src/lib.rs`), and every window gets the mail events
+        (`MailChangedEvent` and the rest) that refresh its queries
+        (`queries.ts`), so a conversation window stays current with no new
+        sync code. Drafts already save to Gmail's Drafts, so a popped-out
+        message can be handed to its window by its draft ID.
+      - The messages being written live in one window's memory
+        (`useCompose.ts`). Popping one out hands it over: save it, open the
+        window with its ID, take it off the main window's cards, and never
+        let two windows edit the same draft.
+      - The web side needs a second, smaller entry point, because
+        `main.tsx` always renders the whole app. A pop-out needs the query
+        client, the event listeners, the theme and keyboard shortcuts, then
+        only `ComposeForm` or `ThreadReader`. Those may depend on
+        `Shell.tsx` for landing on an email, the card's position and
+        animation, and focus.
+      - Rust assumes one window named `main`: menu bar commands
+        (`MenuCommandEvent`) go to every window, so ⌘N would act in all of
+        them; they should go only to the focused one. The image and link
+        menu (`email_menu.rs`) is attached to the main window only, and the
+        capability file (`capabilities/default.json`) lists only `main`.
+        Notifications, `mailto:`, the Dock badge and the jump list can keep
+        using the main window.
+      - The app asks before closing a window that holds a message being
+        written. Pop-outs aren't reopened after a restart (at first). Each
+        system needs a window frame chosen for pop-outs; the main window
+        uses an overlay title bar and transparency.
+      - Order: the conversation window first (read-only, no handoff), then
+        the message window with menu commands sent to the focused window.
+        The message window's handoff and closing rules start with a design
+        talk and mockups, led by the owner.
+      - The work adds no plugin or Google permission and doesn't change
+        what leaves the computer, so the policy stays as it is. The
+        capability file gains the new window labels, with the reason in the
+        commit.
 - [x] A new reply that needs no follow (first proposed as one that opens
       at its final size) *(moved from Open bugs, owner, 2026-11-22)*: until
       2026-11-23 the reader scrolled to a new reply and followed it for up to 10 s while it grew (the signature, the
