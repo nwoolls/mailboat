@@ -426,24 +426,23 @@ function useLandOn(messageId: MessageId | null) {
       const resized = scroller.scrollHeight !== at.height || scroller.clientHeight !== at.view;
       if (!resized && Math.abs(scroller.scrollTop - at.top) > 1) stop();
     };
+    const byHand = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
+    // Everything let go at once, whichever way the landing ends.
     const stop = () => {
       growing.disconnect();
       window.clearTimeout(settled);
       scroller.removeEventListener("scroll", onScroll);
+      for (const type of byHand) window.removeEventListener(type, stop, { capture: true });
+      scroller.removeEventListener(REPLY_FOLLOW_EVENT, stop);
     };
     later();
     if (scroller.firstElementChild) growing.observe(scroller.firstElementChild);
     scroller.addEventListener("scroll", onScroll, { passive: true });
-    const byHand = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
-    for (const type of byHand) window.addEventListener(type, stop, { capture: true, once: true });
+    for (const type of byHand) window.addEventListener(type, stop, { capture: true });
     // A reply opening (a resumed draft, with no hand input) keeps itself in
     // view from then on.
-    scroller.addEventListener(REPLY_FOLLOW_EVENT, stop, { once: true });
-    return () => {
-      stop();
-      for (const type of byHand) window.removeEventListener(type, stop, { capture: true });
-      scroller.removeEventListener(REPLY_FOLLOW_EVENT, stop);
-    };
+    scroller.addEventListener(REPLY_FOLLOW_EVENT, stop);
+    return stop;
   }, [messageId]);
   return ref;
 }
