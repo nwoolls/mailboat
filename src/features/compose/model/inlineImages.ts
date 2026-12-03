@@ -24,26 +24,30 @@ export function splitFiles<F extends { type: string }>(files: F[]): { images: F[
  * (`dataTransfer.items`). When the types aren't known yet, a neutral word.
  */
 export function dropLabel(types: string[]): string {
-  if (types.length === 0) return "Drop to add";
+  // An item can show no type until it's dropped: unknown, not "attach".
+  if (types.length === 0 || types.some((t) => t === "")) return "Drop to add";
   const images = types.filter(isInlineImage).length;
   if (images === types.length) return "Drop to insert";
   if (images === 0) return "Drop to attach";
   return "Drop to add";
 }
 
-const DATA_IMAGE = /src="data:image\/[a-z0-9.+-]+;base64,([A-Za-z0-9+/]*)(=*)"/gi;
+const IMG_SRC = /<img\b[^>]*?\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
 
-/** Bytes of the images held in the body, for Gmail's 25 MB limit. */
+/**
+ * Bytes of the images held in the body, for Gmail's 25 MB limit: the
+ * same ones Rust sends (`compose::embedded`), each distinct address once.
+ */
 export function embeddedImageBytes(html: string): number {
   const seen = new Set<string>();
   let total = 0;
-  for (const m of html.matchAll(DATA_IMAGE)) {
-    const [, body = "", padding = ""] = m;
-    const data = body + padding;
-    // The same image twice goes once (Rust sends one part).
-    if (seen.has(data)) continue;
-    seen.add(data);
-    total += Math.floor((data.length * 3) / 4) - padding.length;
+  for (const m of html.matchAll(IMG_SRC)) {
+    const src = (m[1] ?? m[2] ?? "").trim();
+    if (!isInlineDataImage(src) || seen.has(src)) continue;
+    seen.add(src);
+    const data = src.slice(src.indexOf(",") + 1).replace(/\s/g, "");
+    const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+    total += Math.max(0, Math.floor((data.length * 3) / 4) - padding);
   }
   return total;
 }
@@ -82,4 +86,12 @@ export function isImageSize(value: unknown): value is ImageSize {
 export function imageWidth(size: ImageSize, natural: number, messageWidth: number): number {
   const cap = size === "small" ? messageWidth / 4 : size === "fit" ? messageWidth : natural;
   return Math.max(1, Math.round(Math.min(natural, cap)));
+}
+
+const INLINE_DATA_IMAGE = /^data:(image\/[a-z0-9.+-]+);base64,/i;
+
+/** Whether a `data:` address is an image of a type that goes inline (as Rust reads it). */
+export function isInlineDataImage(src: string): boolean {
+  const m = INLINE_DATA_IMAGE.exec(src.trim());
+  return m !== null && isInlineImage(m[1] ?? "");
 }

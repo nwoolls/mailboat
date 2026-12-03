@@ -3,6 +3,7 @@ import {
   dropLabel,
   embeddedImageBytes,
   imageWidth,
+  isInlineDataImage,
   isInlineImage,
   splitFiles,
 } from "./inlineImages";
@@ -24,6 +25,8 @@ describe("inline images", () => {
     expect(dropLabel(["application/pdf"])).toBe("Drop to attach");
     expect(dropLabel(["image/png", "application/pdf"])).toBe("Drop to add");
     expect(dropLabel([])).toBe("Drop to add");
+    // A type not known until the drop is unknown, not "attach".
+    expect(dropLabel([""])).toBe("Drop to add");
   });
 
   it("counts each embedded image once", () => {
@@ -31,6 +34,22 @@ describe("inline images", () => {
     const two = `<img src="data:image/jpeg;base64,AQ==">`; // 1 byte
     expect(embeddedImageBytes(`<p>${one}${two}${one}</p>`)).toBe(4);
     expect(embeddedImageBytes(`<img src="https://img.x.example/a.png">`)).toBe(0);
+  });
+
+  it("counts the same images Rust sends", () => {
+    // Any case, single quotes, base64 over lines.
+    expect(embeddedImageBytes(`<img src='DATA:image/PNG;BASE64,AQ\n ID'>`)).toBe(3);
+    // A type Rust leaves out, or a data: image not in base64, counts nothing.
+    expect(embeddedImageBytes(`<img src="data:image/svg+xml;base64,AQID">`)).toBe(0);
+    expect(embeddedImageBytes(`<img src="data:image/png,abc">`)).toBe(0);
+    // The same bytes under two types are two parts, as in Rust.
+    expect(
+      embeddedImageBytes(
+        `<img src="data:image/png;base64,AQID"><img src="data:image/gif;base64,AQID">`,
+      ),
+    ).toBe(6);
+    expect(isInlineDataImage(" data:image/webp;base64,AA")).toBe(true);
+    expect(isInlineDataImage("data:image/svg+xml;base64,AA")).toBe(false);
   });
 });
 

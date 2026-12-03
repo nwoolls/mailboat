@@ -9286,14 +9286,13 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
 
 - [x] Images inline in the email being written, as Gmail does *(owner
-      request, 2026-10-22; built 2026-12-03, branch `inline-images`)*: dropping (or pasting) an image into the
-      composer puts it in the body where it lands, while other files
-      (documents, PDFs…) still become attachments. Today every dropped
-      file is an attachment. Sent as inline parts with Content-IDs
-      (`cid:`), the same way forwards already carry the original's
-      embedded images; to decide: resizing in the editor (Gmail offers
-      small / best fit / original), and a large image's share of
-      Gmail's 25 MB limit
+      request, 2026-10-22; built 2026-12-03, branch `inline-images`)*:
+      dropping (or pasting) an image into the composer puts it in the
+      body, while other files (documents, PDFs…) still become
+      attachments. Until then every dropped file was an attachment. Sent
+      as inline parts with Content-IDs (`cid:`), the same way forwards
+      already carry the original's embedded images. Resizing and the
+      25 MB limit were decided as below.
       *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
       Built as decided with the owner (2026-12-03, size bar mockup agreed):
       - An image dropped on the text goes where it lands; dropped elsewhere
@@ -9317,6 +9316,25 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       - How it works: `compose::embedded` (ARCHITECTURE decisions,
         2026-12-03). Only the message editor takes them; signatures,
         vacation replies and templates are unchanged.
+      - Reviews, round 1 (2026-12-03, two reviewers), fixed: Send could go
+        before an image being read was in the message (it now waits);
+        typing while an image was read could move where it went (its
+        place now follows the edits); a reopened draft dropped an image
+        part it couldn't show, such as a TIFF (it now comes back as a
+        file) and missed parts named with a percent-escape; an embedded
+        image of another type pasted as web content showed in the editor
+        and was then dropped on sending, or sent as a `data:` address, and
+        `DATA:` in capitals or character references in an address
+        weren't read (the editor now keeps such images out, and Rust reads
+        addresses as a browser does); the size check in the window and
+        Rust's counted different bytes; a paste of an image with text
+        dropped the text (such a paste is now left as it was); the size
+        bar could sit below the window (it now goes above the image); a
+        drag whose file type wasn't known yet said "Drop to attach"; and
+        the selection ring and `height: auto` reached the signature,
+        vacation and template editors. Left as it was: pasting an image
+        together with a file of another type pastes as before this
+        change, so neither goes in.
 
 - [ ] A card on hover for each person in an email's Details *(owner idea,
       2026-11-08, from the Details button; maybe for the Polish Spike, not

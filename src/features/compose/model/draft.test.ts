@@ -96,6 +96,10 @@ describe("formatting in sent mail", () => {
       '<p style="margin:0"><img src="cid:ii_1" width="150" data-size="small" ' +
         'style="max-width:100%;height:auto"></p>',
     );
+    // As written by hand, closed with a slash.
+    expect(emailHtml('<img src="cid:ii_1" data-size="fit" />')).toBe(
+      '<img src="cid:ii_1" data-size="fit" style="max-width:100%;height:auto">',
+    );
     // A signature's hosted image is left as it was.
     expect(emailHtml('<img src="https://img.x.example/a.png">')).toBe(
       '<img src="https://img.x.example/a.png">',
@@ -443,6 +447,17 @@ it("attachments count as changes, report their size, and respect Gmail's limit",
   expect(toOutgoing({ ...d, attachments: [file] }).attachments).toEqual([file]);
   const huge = { ...file, data: "A".repeat(Math.ceil((MAX_ATTACHMENT_BYTES * 4) / 3) + 8) };
   expect(sendProblem({ ...d, attachments: [huge] })).toBe(
+    "Attachments are over Gmail’s 25 MB limit.",
+  );
+});
+
+it("images in the message count toward Gmail's limit with the attachments", () => {
+  const d = { ...newDraft(identities, ME, "me@x.example"), to: [a("b@z.example")] };
+  const half = "A".repeat(Math.ceil((MAX_ATTACHMENT_BYTES * 2) / 3) + 8);
+  const file = { filename: "a.bin", mimeType: "application/octet-stream", data: half };
+  const html = `<p><img src="data:image/png;base64,${half}"></p>`;
+  expect(sendProblem({ ...d, attachments: [file] })).toBeNull();
+  expect(sendProblem({ ...d, html, attachments: [file] })).toBe(
     "Attachments are over Gmail’s 25 MB limit.",
   );
 });

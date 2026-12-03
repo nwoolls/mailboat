@@ -9,6 +9,7 @@ use lol_html::{element, rewrite_str, RewriteStrSettings};
 
 use super::Files;
 use crate::error::{CoreError, Result};
+use crate::mail::entities::decode_entities;
 
 /// The image types that go inline: those every mail app shows. Another
 /// image is left out of the body (the editor's paste of an odd type);
@@ -17,9 +18,11 @@ const INLINE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/
 
 /// The body with each embedded image moved into its own part: the HTML,
 /// and the parts as (Content-ID, MIME type, bytes). The same image placed
-/// twice goes once.
+/// twice goes once. Any other `data:` image (a type that doesn't go
+/// inline, or not in base64) is left out, never sent as a `data:` address;
+/// the editor doesn't take those in the first place.
 pub fn to_parts(html: &str) -> Result<(String, Files)> {
-    if !html.contains("data:") {
+    if !html.to_ascii_lowercase().contains("data:") {
         return Ok((html.to_string(), Vec::new()));
     }
     let mut parts: Files = Vec::new();
@@ -28,19 +31,22 @@ pub fn to_parts(html: &str) -> Result<(String, Files)> {
     let out = rewrite_str(
         html,
         RewriteStrSettings::new().append_element_content_handler(element!("img[src]", |el| {
-            let Some(src) = el.get_attribute("src") else {
+            let Some(src) = el.get_attribute("src").map(|s| decode_entities(&s)) else {
                 return Ok(());
             };
-            let Some((mime_type, data)) = data_image(&src) else {
-                return Ok(());
-            };
-            if !INLINE_TYPES.contains(&mime_type.as_str()) {
-                el.remove();
+            if !is_data(&src) {
                 return Ok(());
             }
+            let Some((mime_type, data)) =
+                data_image(&src).filter(|(m, _)| INLINE_TYPES.contains(&m.as_str()))
+            else {
+                el.remove();
+                return Ok(());
+            };
             let cid = match seen.iter().position(|s| *s == src) {
                 Some(i) => parts[i].0.clone(),
                 None => {
+                    let data: String = data.chars().filter(|c| !c.is_ascii_whitespace()).collect();
                     let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data) else {
                         bad = true;
                         return Ok(());
@@ -64,6 +70,31 @@ pub fn to_parts(html: &str) -> Result<(String, Files)> {
     Ok((out, parts))
 }
 
+/// Whether an image part goes back into the body when a draft is reopened
+/// (a type the editor shows); any other part stays a file.
+pub fn goes_inline(mime_type: &str) -> bool {
+    INLINE_TYPES.contains(&mime_type.trim().to_ascii_lowercase().as_str())
+}
+
+/// The Content-IDs the body's images name (`cid:`), as [`content_id`]
+/// reads them.
+pub fn referenced_ids(html: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    if !html.to_ascii_lowercase().contains("cid:") {
+        return ids;
+    }
+    let _ = rewrite_str(
+        html,
+        RewriteStrSettings::new().append_element_content_handler(element!("img[src]", |el| {
+            if let Some(id) = el.get_attribute("src").and_then(|s| content_id(&s)) {
+                ids.push(id);
+            }
+            Ok(())
+        })),
+    );
+    ids
+}
+
 /// The body with the images of its own parts back as `data:` addresses,
 /// for the editor. `parts` are (Content-ID, MIME type, bytes); a `cid:`
 /// with no part, or of a type that doesn't go inline, stays as it is.
@@ -74,25 +105,20 @@ pub fn from_parts(html: &str, parts: &Files) -> String {
     let rewritten = rewrite_str(
         html,
         RewriteStrSettings::new().append_element_content_handler(element!("img[src]", |el| {
-            let Some(src) = el.get_attribute("src") else {
+            let Some(cid) = el.get_attribute("src").and_then(|s| content_id(&s)) else {
                 return Ok(());
             };
-            let Some(cid) = src
-                .get(..4)
-                .filter(|s| s.eq_ignore_ascii_case("cid:"))
-                .map(|_| src[4..].trim())
-            else {
-                return Ok(());
-            };
-            let found = parts.iter().find(|(id, mime_type, _)| {
-                id.eq_ignore_ascii_case(cid)
-                    && INLINE_TYPES.contains(&mime_type.to_ascii_lowercase().as_str())
-            });
+            let found = parts
+                .iter()
+                .find(|(id, mime_type, _)| same_content_id(id, &cid) && goes_inline(mime_type));
             if let Some((_, mime_type, bytes)) = found {
                 let data = base64::engine::general_purpose::STANDARD.encode(bytes);
                 el.set_attribute(
                     "src",
-                    &format!("data:{};base64,{data}", mime_type.to_ascii_lowercase()),
+                    &format!(
+                        "data:{};base64,{data}",
+                        mime_type.trim().to_ascii_lowercase()
+                    ),
                 )?;
             }
             Ok(())
@@ -101,11 +127,50 @@ pub fn from_parts(html: &str, parts: &Files) -> String {
     rewritten.unwrap_or_else(|_| html.to_string())
 }
 
-/// (MIME type, base64 data) of a `data:image/…;base64,…` address.
+/// The Content-ID a `cid:` address names, as a part's header gives it:
+/// references and percent-escapes decoded, without angle brackets.
+pub fn content_id(src: &str) -> Option<String> {
+    let src = decode_entities(src);
+    let src = src.trim();
+    let rest = src.get(..4).filter(|s| s.eq_ignore_ascii_case("cid:"))?;
+    let id = &src[rest.len()..];
+    let id = percent_encoding::percent_decode_str(id.trim()).decode_utf8_lossy();
+    let id = id
+        .trim()
+        .trim_start_matches('<')
+        .trim_end_matches('>')
+        .trim();
+    (!id.is_empty()).then(|| id.to_string())
+}
+
+/// Two Content-IDs are the same, ignoring case and angle brackets.
+pub fn same_content_id(a: &str, b: &str) -> bool {
+    let bare = |s: &str| {
+        s.trim()
+            .trim_start_matches('<')
+            .trim_end_matches('>')
+            .trim()
+            .to_string()
+    };
+    bare(a).eq_ignore_ascii_case(&bare(b))
+}
+
+fn is_data(src: &str) -> bool {
+    src.trim()
+        .get(..5)
+        .is_some_and(|s| s.eq_ignore_ascii_case("data:"))
+}
+
+/// (MIME type, base64 data) of a `data:image/…;base64,…` address, read
+/// without regard to case.
 fn data_image(src: &str) -> Option<(String, &str)> {
-    let rest = src.trim().strip_prefix("data:")?;
-    let (head, data) = rest.split_once(',')?;
-    let mime_type = head.strip_suffix(";base64")?.trim().to_ascii_lowercase();
+    let src = src.trim();
+    if !is_data(src) {
+        return None;
+    }
+    let (head, data) = src[5..].split_once(',')?;
+    let head = head.trim().to_ascii_lowercase();
+    let mime_type = head.strip_suffix(";base64")?.trim().to_string();
     mime_type
         .starts_with("image/")
         .then(|| (mime_type, data.trim()))
@@ -164,6 +229,49 @@ mod tests {
         let (out, parts) = to_parts(&format!(r#"<p>a<img src="{svg}">b</p>"#)).unwrap();
         assert!(parts.is_empty());
         assert_eq!(out, "<p>ab</p>");
+    }
+
+    #[test]
+    fn data_addresses_are_read_as_a_browser_reads_them() {
+        // Any case, entity-encoded padding, base64 wrapped over lines.
+        let html = concat!(
+            r#"<img src="DATA:IMAGE/PNG;BASE64,AQID">"#,
+            r#"<img src="data:image/gif;base64,AQ&#61;&#61;">"#,
+            "<img src=\"data:image/jpeg;base64,AQ\n ID\">",
+        );
+        let (out, parts) = to_parts(html).unwrap();
+        assert_eq!(parts.len(), 3, "{out}");
+        assert_eq!(parts[0].1, "image/png");
+        assert_eq!(parts[1].2, vec![1]);
+        assert_eq!(parts[2].2, vec![1, 2, 3]);
+        assert!(!out.to_ascii_lowercase().contains("data:"), "{out}");
+    }
+
+    #[test]
+    fn a_data_image_that_is_not_base64_is_never_sent_as_it_is() {
+        let html = r#"<p>a<img src="data:image/svg+xml,%3Csvg%2F%3E">b</p>"#;
+        let (out, parts) = to_parts(html).unwrap();
+        assert!(parts.is_empty());
+        assert_eq!(out, "<p>ab</p>");
+    }
+
+    #[test]
+    fn content_ids_are_read_as_their_header_gives_them() {
+        assert_eq!(
+            content_id("cid:logo%40x.example").as_deref(),
+            Some("logo@x.example")
+        );
+        assert_eq!(content_id(" CID:<ii_1> ").as_deref(), Some("ii_1"));
+        assert_eq!(content_id("https://img.x.example/a.png"), None);
+        assert!(same_content_id("<ii_1>", "II_1"));
+        let html = r#"<img src="cid:logo%40x.example"><img src="https://img.x.example/a.png">"#;
+        assert_eq!(referenced_ids(html), vec!["logo@x.example".to_string()]);
+        let parts = vec![(
+            "logo@x.example".to_string(),
+            "image/png".to_string(),
+            vec![1],
+        )];
+        assert!(from_parts(html, &parts).contains("data:image/png;base64,AQ=="));
     }
 
     #[test]

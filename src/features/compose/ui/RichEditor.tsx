@@ -22,9 +22,11 @@ import {
   type ImageSize,
   imageWidth,
   isImageSize,
+  isInlineDataImage,
   isInlineImage,
   readAsDataUrl,
 } from "../model/inlineImages";
+import { holdPlace, PendingImages, releasePlace } from "./pendingImages";
 import { linkHref } from "../model/links";
 import {
   AlignCenterIcon,
@@ -131,6 +133,20 @@ export function clickCaretGuard() {
  * replies, templates) only images hosted on the web, as Gmail's are.
  */
 const MessageImage = Image.extend({
+  // An embedded image only of a type that goes inline (what Rust sends);
+  // another one (a pasted SVG, say) is left out here rather than shown
+  // and then dropped on sending. Images on the web are kept as before.
+  parseHTML() {
+    return [
+      {
+        tag: this.options.allowBase64 ? "img[src]" : 'img[src]:not([src^="data:"])',
+        getAttrs: (el) => {
+          const src = el.getAttribute("src")?.trim() ?? "";
+          return /^data:/i.test(src) && !isInlineDataImage(src) ? false : null;
+        },
+      },
+    ];
+  },
   addAttributes() {
     return {
       ...this.parent?.(),
@@ -167,7 +183,7 @@ function richExtensions(images: boolean) {
 }
 
 const RICH_EXTENSIONS = richExtensions(false);
-const MESSAGE_EXTENSIONS = richExtensions(true);
+const MESSAGE_EXTENSIONS = [...richExtensions(true), PendingImages];
 
 /** Whether this editor takes images dropped or pasted in (the message editor). */
 function takesImages(editor: Editor): boolean {
@@ -186,16 +202,21 @@ function naturalWidth(src: string): Promise<number> {
 }
 
 /**
- * Puts images in the message where `pos` is (the selection when
- * absent), in the order given. Files that aren't images that go inline
- * are ignored; the caller attaches them.
+ * Puts images in the message where `pos` is (the cursor when absent), in
+ * the order given. The place is kept from the moment of the drop or paste,
+ * so editing while the images are read doesn't move them. Files that
+ * aren't images that go inline are ignored; the caller attaches them.
  */
 export async function insertImages(view: EditorView, files: File[], pos?: number): Promise<void> {
   const images = files.filter((f) => isInlineImage(f.type));
   if (images.length === 0) return;
+  const ticket = holdPlace(
+    view,
+    Math.min(pos ?? view.state.selection.from, view.state.doc.content.size),
+  );
   // Best fit, as Gmail starts them: no wider than the message.
   const messageWidth = view.dom.clientWidth;
-  let read: { src: string; alt: string; width: number | null; size: ImageSize }[];
+  let read: { src: string; alt: string; width: number | null; size: ImageSize }[] | null = null;
   try {
     read = await Promise.all(
       images.map(async (f) => {
@@ -211,18 +232,17 @@ export async function insertImages(view: EditorView, files: File[], pos?: number
     );
   } catch {
     showToast({ tone: "error", message: "An image couldn’t be read." });
-    return;
   }
   if (view.isDestroyed) return;
-  const { state } = view;
-  const image = state.schema.nodes.image;
-  if (!image) return;
-  const at = Math.min(pos ?? state.selection.from, state.doc.content.size);
-  const tr = state.tr.insert(
-    at,
-    read.map((attrs) => image.create(attrs)),
-  );
-  view.dispatch(tr.scrollIntoView());
+  const { at, tr } = releasePlace(view, ticket);
+  const image = view.state.schema.nodes.image;
+  if (read && image && at !== null) {
+    tr.insert(
+      Math.min(at, tr.doc.content.size),
+      read.map((attrs) => image.create(attrs)),
+    ).scrollIntoView();
+  }
+  view.dispatch(tr);
   view.focus();
 }
 
@@ -277,7 +297,7 @@ export function useRichEditor(
     content: initialHtml,
     editorProps: {
       attributes: {
-        class: "compose-editor selectable py-3 leading-relaxed outline-none",
+        class: `compose-editor selectable py-3 leading-relaxed outline-none${withImages ? " message-images" : ""}`,
         "aria-label": "Message",
         role: "textbox",
         "aria-multiline": "true",
@@ -297,10 +317,13 @@ export function useRichEditor(
       // A pasted image (a screenshot, an image copied on its own) goes in
       // the body. Copied web content (HTML) pastes as it is.
       handlePaste: (view, event) => {
+        // Only when the clipboard holds nothing but such images: text that
+        // comes with them (and any other file) pastes as it always did.
         const data = event.clipboardData;
-        if (!withImages || !data || data.types.includes("text/html")) return false;
-        const images = [...data.files].filter((f) => isInlineImage(f.type));
-        if (images.length === 0) return false;
+        if (!withImages || !data) return false;
+        if (data.types.some((t) => t.startsWith("text/"))) return false;
+        const images = [...data.files];
+        if (images.length === 0 || !images.every((f) => isInlineImage(f.type))) return false;
         void insertImages(view, images, view.state.selection.from);
         return true;
       },
@@ -684,8 +707,8 @@ function LinkBubble({
 
 /**
  * The bar under an image selected in the message: Gmail's three sizes,
- * and Remove. Tab from the image moves into it; Esc leaves it, and the
- * image, putting the cursor after the image.
+ * and Remove. Tab from the image moves into it. Esc on the image puts the
+ * cursor after it; Esc in the bar goes back to the image.
  */
 function ImageBubble({
   editor,
@@ -715,19 +738,27 @@ function ImageBubble({
     el.showPopover();
     // Under the image, kept inside the window, following it as the
     // message scrolls or the image changes size.
+    // Above the image when there's no room below it.
     const place = () => {
       const rect = img.getBoundingClientRect();
       const left = Math.min(rect.left, window.innerWidth - el.offsetWidth - 8);
+      const below = rect.bottom + 8;
+      const top =
+        below + el.offsetHeight <= window.innerHeight - 8
+          ? below
+          : Math.max(8, rect.top - 8 - el.offsetHeight);
       el.style.left = `${Math.max(8, left)}px`;
-      el.style.top = `${rect.bottom + 8}px`;
+      el.style.top = `${top}px`;
     };
     place();
     const resized = new ResizeObserver(place);
     resized.observe(img);
     document.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
     return () => {
       resized.disconnect();
       document.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
       if (el.matches(":popover-open")) el.hidePopover();
     };
   }, [editor, pos]);

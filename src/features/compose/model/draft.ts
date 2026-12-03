@@ -674,7 +674,7 @@ export function emailHtml(html: string, style: TextStyle = PLAIN_STYLE): string 
     .replace(/<(th|td)[^>]*>/g, (_m, tag: string) => `<${tag} style="${CELL_STYLE}">`)
     // An image placed in the message keeps its size, but never overflows
     // a narrow screen.
-    .replace(/<img ([^>]*\bdata-size="[^"]*"[^>]*)>/g, `<img $1 style="${IMAGE_STYLE}">`);
+    .replace(/<img ([^>]*?\bdata-size="[^"]*"[^>]*?)\s*\/?>/g, `<img $1 style="${IMAGE_STYLE}">`);
   // The starting font (Settings → Composing) around what was written, so
   // it reaches the reader; text formatted in the editor keeps its own.
   const css = styleCss(style);

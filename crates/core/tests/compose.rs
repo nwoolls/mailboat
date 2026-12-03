@@ -1026,6 +1026,20 @@ async fn a_quote_carries_the_originals_embedded_images() {
     let _ = std::fs::remove_dir_all(&cache.dir);
 }
 
+/// The inline parts of a sent message: (Content-ID, bytes).
+fn inline_parts(raw: &str) -> Vec<(String, Vec<u8>)> {
+    let parsed = mail_parser::MessageParser::default()
+        .parse(raw.as_bytes())
+        .expect("a message");
+    parsed
+        .parts()
+        .filter_map(|p| {
+            let id = p.content_id()?.trim_matches(|c| c == '<' || c == '>');
+            Some((id.to_string(), p.decoded().to_vec()))
+        })
+        .collect()
+}
+
 #[tokio::test]
 async fn an_image_placed_in_the_body_goes_as_an_inline_part() {
     let server = MockServer::start().await;
@@ -1034,11 +1048,20 @@ async fn an_image_placed_in_the_body_goes_as_an_inline_part() {
     let a = add_account(&db, "a");
     load_t1(&db, a);
     let mut msg = outgoing(a, "a@x.example", None);
-    // PNG's signature, as a data: address the editor holds.
-    msg.html =
-        Some(r#"<p>Look: <img src="data:image/png;base64,iVBORw==" alt="map.png"></p>"#.into());
+    // PNG's signature, as a data: address the editor holds, beside a
+    // quote's embedded image (carried from the original).
+    msg.html = Some(
+        r#"<p>Look: <img src="data:image/png;base64,iVBORw==" alt="map.png"></p><blockquote><img src="cid:logo@x"></blockquote>"#
+            .into(),
+    );
+    let carried = compose::Carried {
+        forwarded: vec![],
+        inline: vec![("logo@x".into(), "image/png".into(), vec![1, 2])],
+    };
     let (gmail, _) = client(&server.uri());
-    compose::send(&db, &gmail, &msg).await.unwrap();
+    compose::send_with_files(&db, &gmail, &msg, &carried)
+        .await
+        .unwrap();
 
     let requests = server.received_requests().await.unwrap();
     let send = requests
@@ -1046,13 +1069,35 @@ async fn an_image_placed_in_the_body_goes_as_an_inline_part() {
         .find(|r| r.url.path().ends_with("/messages/send"))
         .unwrap();
     let (raw, _) = sent_raw(send);
-    let cid = raw
-        .split("Content-ID: <")
-        .nth(1)
-        .and_then(|rest| rest.split('>').next())
-        .expect("an inline part");
-    assert!(raw.contains(&format!("cid:{cid}")), "{raw}");
     assert!(!raw.contains("data:image"), "{raw}");
+    let parts = inline_parts(&raw);
+    assert_eq!(parts.len(), 2, "{raw}");
+    let (cid, bytes) = parts.iter().find(|(id, _)| id != "logo@x").unwrap();
+    assert_eq!(bytes, &vec![137, 80, 78, 71]);
+    assert!(raw.contains(&format!("cid:{cid}")), "{raw}");
+    assert!(parts
+        .iter()
+        .any(|(id, b)| id == "logo@x" && b == &vec![1, 2]));
+}
+
+#[tokio::test]
+async fn images_in_the_body_count_toward_gmails_limit() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    load_t1(&db, a);
+    let mut msg = outgoing(a, "a@x.example", None);
+    use base64::Engine;
+    let big =
+        base64::engine::general_purpose::STANDARD
+            .encode(vec![0u8; compose::MAX_ATTACHMENTS_BYTES + 1]);
+    msg.html = Some(format!(r#"<img src="data:image/png;base64,{big}">"#));
+    // Refused before Gmail is asked.
+    let (gmail, _) = client("http://127.0.0.1:9");
+    let err = compose::send(&db, &gmail, &msg).await.unwrap_err();
+    assert!(
+        matches!(err, CoreError::Invalid(ref m) if m.contains("25 MB")),
+        "{err:?}"
+    );
 }
 
 #[tokio::test]
@@ -1103,6 +1148,69 @@ async fn reopening_a_draft_puts_its_images_back_in_the_body() {
     );
     // The image is in the body, not listed again as a file.
     assert!(opened.files.is_empty());
+}
+
+#[tokio::test]
+async fn reopening_a_draft_fetches_its_images_and_keeps_other_parts_as_files() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/drafts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "drafts": [{ "id": "dWeb", "message": { "id": "m2", "threadId": "t1" } }]
+        })))
+        .mount(&server)
+        .await;
+    // A PNG stored apart (Gmail's attachment endpoint), named with a
+    // percent-escape in the HTML, and a TIFF the editor can't show.
+    let html = r#"<p><img src="cid:map%40x.example"><img src="cid:scan@x.example"></p>"#;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages/m2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "m2", "threadId": "t1",
+            "payload": {
+                "mimeType": "multipart/related",
+                "headers": [
+                    { "name": "From", "value": "a@x.example" },
+                    { "name": "Subject", "value": "Plan" }
+                ],
+                "parts": [
+                    { "partId": "0", "mimeType": "text/html", "filename": "",
+                      "body": { "size": html.len(), "data": parse::encode_base64url(html.as_bytes()) } },
+                    { "partId": "1", "mimeType": "image/png", "filename": "map.png",
+                      "headers": [{ "name": "Content-ID", "value": "<map@x.example>" }],
+                      "body": { "size": 4, "attachmentId": "A1" } },
+                    { "partId": "2", "mimeType": "image/tiff", "filename": "scan.tif",
+                      "headers": [{ "name": "Content-ID", "value": "<scan@x.example>" }],
+                      "body": { "size": 2, "data": parse::encode_base64url(&[7, 7]) } }
+                ]
+            }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages/m2/attachments/A1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "size": 4, "data": parse::encode_base64url(&[137, 80, 78, 71])
+        })))
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    load_t1(&db, a);
+    let m2 = message_id(&db, a, "m2");
+    let (gmail, _) = client(&server.uri());
+
+    let opened = compose::open_draft(&db, &gmail, m2).await.unwrap();
+    assert!(
+        opened
+            .html
+            .contains(r#"src="data:image/png;base64,iVBORw==""#),
+        "{}",
+        opened.html
+    );
+    // The TIFF stays a file, so saving the draft again keeps it.
+    assert_eq!(opened.files.len(), 1);
+    assert_eq!(opened.files[0].filename, "scan.tif");
 }
 
 /// Saving a draft brings its whole conversation into the cache, so it can

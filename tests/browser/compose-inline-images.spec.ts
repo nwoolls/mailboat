@@ -115,5 +115,79 @@ test("a pasted image goes in the text", async ({ page }) => {
   await expect(img).toHaveAttribute("alt", "map.png");
   // Smaller than the message: its own width.
   await expect(img).toHaveAttribute("width", "80");
-  await expect(editor).toContainText("See");
+  // After the text typed, where the cursor was.
+  const order = await editor.evaluate((el) =>
+    [...el.querySelector("p")!.childNodes]
+      .filter((n) => !(n instanceof HTMLElement && n.matches(".ProseMirror-separator, br")))
+      .map((n) => (n instanceof HTMLImageElement ? "img" : (n.textContent ?? "").trim())),
+  );
+  expect(order).toEqual(["See", "img"]);
+});
+
+test("pasted web content keeps out an embedded image of a type that isn't sent", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/harness.html?mode=card");
+  const editor = page.getByRole("textbox", { name: "Message" });
+  await expect(editor).toBeVisible();
+  await editor.click();
+  await editor.evaluate((el) => {
+    const data = new DataTransfer();
+    data.setData("text/html", '<p>Logo<img src="data:image/svg+xml;base64,PHN2Zy8+"></p>');
+    data.setData("text/plain", "Logo");
+    el.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  });
+  await expect(editor).toContainText("Logo");
+  await expect(editor.locator("img[src^='data:']")).toHaveCount(0);
+});
+
+/**
+ * An image is read before it goes in. Typing meanwhile mustn't move it
+ * (a large photo takes a moment), and Send waits for it. The read is held
+ * until the test lets it go, so the typing always comes first.
+ */
+test("an image keeps its place while it's read, and Send waits for it", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=card");
+  const form = page.getByRole("form", { name: "New message" });
+  const editor = form.getByRole("textbox", { name: "Message" });
+  await expect(editor).toBeVisible();
+  await editor.click();
+  await page.keyboard.insertText("first");
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText("second");
+  await page.evaluate(() => {
+    const read = FileReader.prototype.readAsDataURL;
+    const w = window as unknown as { __releaseRead?: () => void };
+    FileReader.prototype.readAsDataURL = function (this: FileReader, blob: Blob) {
+      new Promise<void>((resolve) => (w.__releaseRead = resolve)).then(
+        () => read.call(this, blob),
+        () => {},
+      );
+    };
+  });
+
+  // Dropped at the end of the second line.
+  const second = editor.locator("p").nth(1);
+  const box = (await second.boundingBox())!;
+  const dt = await transfer(page, 60);
+  const at = { clientX: box.x + box.width - 4, clientY: box.y + box.height / 2 };
+  await editor.dispatchEvent("dragover", { dataTransfer: dt, ...at });
+  await editor.dispatchEvent("drop", { dataTransfer: dt, ...at });
+  await page.waitForFunction(() => "__releaseRead" in window);
+
+  // Typing at the start of the first line meanwhile (enough to carry the
+  // old place into the first line if it weren't kept).
+  const first = editor.locator("p").first();
+  const firstBox = (await first.boundingBox())!;
+  await page.mouse.click(firstBox.x + 1, firstBox.y + firstBox.height / 2);
+  await page.keyboard.insertText("0123456789");
+  await form.getByRole("button", { name: "Send" }).click();
+  await expect(form.getByText("An image is still being added.", { exact: false })).toBeVisible();
+
+  await page.evaluate(() => (window as unknown as { __releaseRead: () => void }).__releaseRead());
+  await expect(second.locator("img[src^='data:']")).toHaveCount(1);
+  await expect(first.locator("img")).toHaveCount(0);
+  await expect(first).toHaveText("0123456789first");
 });

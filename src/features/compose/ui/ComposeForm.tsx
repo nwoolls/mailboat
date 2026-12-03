@@ -36,6 +36,7 @@ import { AddressField } from "./AddressField";
 import { HtmlPreview } from "./HtmlPreview";
 import { EditorBody, FormatBar, insertImages, useRichEditor } from "./RichEditor";
 import { dropLabel, splitFiles } from "../model/inlineImages";
+import { imagesPending } from "./pendingImages";
 import { composingPrefs } from "./composingPrefs";
 import { useStuck } from "../../../shared/ui/useStuck";
 import { stuckAfterScroll } from "../model/stickToEnd";
@@ -395,7 +396,12 @@ export function ComposeForm({
   // shown for. Any change to the text or subject since (another template
   // in, a field filled or added) asks again.
   const trySend = (anyway = false) => {
-    const why = sendProblem(draft);
+    // An image still being read isn't in the message yet: sending now
+    // would leave it out.
+    const why =
+      editor && imagesPending(editor.state)
+        ? "An image is still being added. Try again in a moment."
+        : sendProblem(draft);
     setProblem(why);
     if (why || sending) return;
     const names = waitingFields(draft);

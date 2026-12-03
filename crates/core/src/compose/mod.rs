@@ -851,11 +851,18 @@ pub async fn open_draft(db: &Db, gmail: &GmailClient, message: MessageId) -> Res
     let body = parse::extract_body(&payload);
     // Its files come along as plain attachments: the draft's message (and
     // with it these parts) is replaced the first time it's saved again.
-    // Images its body shows (`cid:`) go back into the body, as the editor
-    // holds them.
+    // Images its body shows (`cid:`), of a type the editor shows, go back
+    // into the body; every other part comes along as a file, so saving
+    // the draft again keeps it.
+    let html = body.html.clone().unwrap_or_default();
+    let shown = embedded::referenced_ids(&html);
     let mut files = Vec::new();
     let mut inline: Files = Vec::new();
     for part in parse::extract_attachments(&payload, body.html.as_deref()) {
+        let to_body = part.content_id.as_deref().filter(|cid| {
+            embedded::goes_inline(&part.mime_type)
+                && shown.iter().any(|id| embedded::same_content_id(id, cid))
+        });
         let bytes = match parse::part_data(&payload, &part.part_id) {
             Some(bytes) => bytes,
             None => match &part.gmail_attachment_id {
@@ -863,10 +870,8 @@ pub async fn open_draft(db: &Db, gmail: &GmailClient, message: MessageId) -> Res
                 None => continue,
             },
         };
-        if part.inline {
-            if let Some(cid) = part.content_id {
-                inline.push((cid, part.mime_type, bytes));
-            }
+        if let Some(cid) = to_body {
+            inline.push((cid.to_string(), part.mime_type, bytes));
             continue;
         }
         use base64::Engine;
@@ -897,7 +902,7 @@ pub async fn open_draft(db: &Db, gmail: &GmailClient, message: MessageId) -> Res
         cc: list("Cc"),
         bcc: list("Bcc"),
         subject: h("Subject"),
-        html: embedded::from_parts(&body.html.clone().unwrap_or_default(), &inline),
+        html: embedded::from_parts(&html, &inline),
         text: body.text.unwrap_or_default(),
         replying_to,
         files,
