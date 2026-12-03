@@ -233,7 +233,16 @@ export async function insertImages(view: EditorView, files: File[], pos?: number
   } catch {
     showToast({ tone: "error", message: "An image couldn’t be read." });
   }
-  if (view.isDestroyed) return;
+  // The message was minimized, popped out or closed while the image was
+  // read: its editor (and the place held there) is gone.
+  if (view.isDestroyed) {
+    if (read)
+      showToast({
+        tone: "error",
+        message: "An image wasn’t added because the message was closed. Drop it again.",
+      });
+    return;
+  }
   const { at, tr } = releasePlace(view, ticket);
   const image = view.state.schema.nodes.image;
   if (read && image && at !== null) {
@@ -243,7 +252,10 @@ export async function insertImages(view: EditorView, files: File[], pos?: number
     ).scrollIntoView();
   }
   view.dispatch(tr);
-  view.focus();
+  // Back to the text, unless the keyboard has moved on meanwhile (to the
+  // subject, say).
+  const active = view.dom.ownerDocument.activeElement;
+  if (!active || active === view.dom.ownerDocument.body || view.dom.contains(active)) view.focus();
 }
 
 function selectClickedImage(view: EditorView, event: MouseEvent): boolean {
@@ -731,9 +743,11 @@ function ImageBubble({
     editor.view.focus();
   };
 
+  // Measured again when the image changes (a new size gives it a new
+  // element), so the bar follows the one on screen.
   useEffect(() => {
     const el = ref.current;
-    const img = editor.view.nodeDOM(pos);
+    const img = node ? editor.view.nodeDOM(pos) : null;
     if (!el || !(img instanceof HTMLElement)) return;
     el.showPopover();
     // Under the image, kept inside the window, following it as the
@@ -761,7 +775,7 @@ function ImageBubble({
       window.removeEventListener("resize", place);
       if (el.matches(":popover-open")) el.hidePopover();
     };
-  }, [editor, pos]);
+  }, [editor, pos, node]);
 
   // Tab moves into the bar; Esc leaves the image (not the message).
   useEffect(() => {

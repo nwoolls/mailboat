@@ -5947,6 +5947,15 @@ the way, and one bug in the app caused flaky failures; all three are in
         100 of 100 on 8 workers and 40 of 40 slowed on 8 workers (before
         review), then 60 of 60 on 4 workers and 30 of 30 slowed on 4
         workers (after it). The whole file passed 78 of 78 over three runs.
+- [ ] `crates/core/src/db/cache.rs`: `the_files_key_follows_the_cache_key`.
+      - 2026-12-03, local `bun run check` on branch `inline-images` (which
+        changes compose, not the cache), `cargo test --workspace`:
+        `called Result::unwrap() on an Err value: InUse` at line 1015, the
+        third `open_cache`, after the key is deleted; 473 others passed.
+        Run again on its own, it passed 5 of 5. The earlier opens' caches
+        are dropped before it, so something still held the cache's lock
+        for a moment; not looked into yet.
+
 - [ ] `windows-select.spec.ts`: "a dropdown's group headings take the
       same colors as its choices" (line 11).
       - 2026-12-01, local `bun run check` on branch `reader-outline-focus`
@@ -9335,6 +9344,19 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         vacation and template editors. Left as it was: pasting an image
         together with a file of another type pastes as before this
         change, so neither goes in.
+      - Reviews, round 2 (2026-12-03, one reviewer), fixed: the size bar
+        kept following the image's old element after a new size; a scheme
+        written as a character reference (`data&#58;`, `cid&#58;`) was
+        missed; the window's size check read character references
+        differently from Rust; an image read after the keyboard had moved
+        to another field took the keyboard back; and two images dropped at
+        one place could go in out of order. A message minimized, popped
+        out or closed while its image is still being read now says the
+        image wasn't added, to drop it again; keeping the image through
+        those was left out, since it would add more state to the
+        compose code for a moment that usually lasts well under a second.
+        The rounds kept finding problems in the code that waits for an
+        image, so the owner chose to stop reviewing here.
 
 - [ ] A card on hover for each person in an email's Details *(owner idea,
       2026-11-08, from the Details button; maybe for the Polish Spike, not

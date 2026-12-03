@@ -22,7 +22,8 @@ const INLINE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/
 /// inline, or not in base64) is left out, never sent as a `data:` address;
 /// the editor doesn't take those in the first place.
 pub fn to_parts(html: &str) -> Result<(String, Files)> {
-    if !html.to_ascii_lowercase().contains("data:") {
+    // "data" rather than "data:": the colon may be written as a reference.
+    if !html.to_ascii_lowercase().contains("data") {
         return Ok((html.to_string(), Vec::new()));
     }
     let mut parts: Files = Vec::new();
@@ -80,7 +81,7 @@ pub fn goes_inline(mime_type: &str) -> bool {
 /// reads them.
 pub fn referenced_ids(html: &str) -> Vec<String> {
     let mut ids = Vec::new();
-    if !html.to_ascii_lowercase().contains("cid:") {
+    if !html.to_ascii_lowercase().contains("cid") {
         return ids;
     }
     let _ = rewrite_str(
@@ -99,7 +100,7 @@ pub fn referenced_ids(html: &str) -> Vec<String> {
 /// for the editor. `parts` are (Content-ID, MIME type, bytes); a `cid:`
 /// with no part, or of a type that doesn't go inline, stays as it is.
 pub fn from_parts(html: &str, parts: &Files) -> String {
-    if parts.is_empty() || !html.to_ascii_lowercase().contains("cid:") {
+    if parts.is_empty() || !html.to_ascii_lowercase().contains("cid") {
         return html.to_string();
     }
     let rewritten = rewrite_str(
@@ -245,6 +246,21 @@ mod tests {
         assert_eq!(parts[1].2, vec![1]);
         assert_eq!(parts[2].2, vec![1, 2, 3]);
         assert!(!out.to_ascii_lowercase().contains("data:"), "{out}");
+    }
+
+    #[test]
+    fn a_scheme_written_as_a_reference_is_still_read() {
+        let (out, parts) = to_parts(r#"<img src="data&#58;image/png;base64,AQ==">"#).unwrap();
+        assert_eq!(parts.len(), 1, "{out}");
+        assert!(!out.contains("data"), "{out}");
+        let html = r#"<img src="cid&#58;map@x.example">"#;
+        assert_eq!(referenced_ids(html), vec!["map@x.example".to_string()]);
+        let parts = vec![(
+            "map@x.example".to_string(),
+            "image/png".to_string(),
+            vec![1],
+        )];
+        assert!(from_parts(html, &parts).contains("data:image/png;base64,AQ=="));
     }
 
     #[test]

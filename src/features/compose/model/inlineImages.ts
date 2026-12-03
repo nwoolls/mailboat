@@ -42,7 +42,7 @@ export function embeddedImageBytes(html: string): number {
   const seen = new Set<string>();
   let total = 0;
   for (const m of html.matchAll(IMG_SRC)) {
-    const src = (m[1] ?? m[2] ?? "").trim();
+    const src = decodeReferences(m[1] ?? m[2] ?? "").trim();
     if (!isInlineDataImage(src) || seen.has(src)) continue;
     seen.add(src);
     const data = src.slice(src.indexOf(",") + 1).replace(/\s/g, "");
@@ -50,6 +50,32 @@ export function embeddedImageBytes(html: string): number {
     total += Math.max(0, Math.floor((data.length * 3) / 4) - padding);
   }
   return total;
+}
+
+const NAMED: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: "\u00a0",
+  colon: ":",
+  tab: "\t",
+  newline: "\n",
+};
+
+/** An attribute's character references decoded, as Rust reads it (`mail::entities`). */
+function decodeReferences(value: string): string {
+  return value.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);?/gi, (whole, ref: string) => {
+    const lower = ref.toLowerCase();
+    const code = lower.startsWith("#x")
+      ? Number.parseInt(lower.slice(2), 16)
+      : lower.startsWith("#")
+        ? Number.parseInt(lower.slice(1), 10)
+        : NaN;
+    if (!Number.isNaN(code)) return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+    return NAMED[lower] ?? whole;
+  });
 }
 
 /** A file as a `data:` address, for the editor. */

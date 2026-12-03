@@ -80,6 +80,13 @@ test("an image's size bar resizes and removes it", async ({ page }) => {
   const messageWidth = await editor.evaluate((el) => el.clientWidth);
   await expect(img).toHaveAttribute("width", String(Math.round(messageWidth / 4)));
   await expect(bar.getByRole("button", { name: "Small" })).toHaveAttribute("aria-pressed", "true");
+  // The bar follows the image at its new size (a new element on screen).
+  await expect
+    .poll(async () => {
+      const [i, b] = [(await img.boundingBox())!, (await bar.boundingBox())!];
+      return Math.round(b.y - (i.y + i.height));
+    })
+    .toBe(8);
   await bar.getByRole("button", { name: "Original size" }).click();
   await expect(img).toHaveAttribute("width", "1200");
   // Shown no wider than the message, whatever size it's sent at.
@@ -143,6 +150,24 @@ test("pasted web content keeps out an embedded image of a type that isn't sent",
   await expect(editor.locator("img[src^='data:']")).toHaveCount(0);
 });
 
+/** Holds every image read until `__releaseRead()` is called in the page. */
+async function holdReads(page: Page) {
+  await page.evaluate(() => {
+    const read = FileReader.prototype.readAsDataURL;
+    const w = window as unknown as { __releaseRead?: () => void };
+    FileReader.prototype.readAsDataURL = function (this: FileReader, blob: Blob) {
+      new Promise<void>((resolve) => (w.__releaseRead = resolve)).then(
+        () => read.call(this, blob),
+        () => {},
+      );
+    };
+  });
+}
+
+async function releaseRead(page: Page) {
+  await page.evaluate(() => (window as unknown as { __releaseRead: () => void }).__releaseRead());
+}
+
 /**
  * An image is read before it goes in. Typing meanwhile mustn't move it
  * (a large photo takes a moment), and Send waits for it. The read is held
@@ -157,16 +182,7 @@ test("an image keeps its place while it's read, and Send waits for it", async ({
   await page.keyboard.insertText("first");
   await page.keyboard.press("Enter");
   await page.keyboard.insertText("second");
-  await page.evaluate(() => {
-    const read = FileReader.prototype.readAsDataURL;
-    const w = window as unknown as { __releaseRead?: () => void };
-    FileReader.prototype.readAsDataURL = function (this: FileReader, blob: Blob) {
-      new Promise<void>((resolve) => (w.__releaseRead = resolve)).then(
-        () => read.call(this, blob),
-        () => {},
-      );
-    };
-  });
+  await holdReads(page);
 
   // Dropped at the end of the second line.
   const second = editor.locator("p").nth(1);
@@ -186,8 +202,47 @@ test("an image keeps its place while it's read, and Send waits for it", async ({
   await form.getByRole("button", { name: "Send" }).click();
   await expect(form.getByText("An image is still being added.", { exact: false })).toBeVisible();
 
-  await page.evaluate(() => (window as unknown as { __releaseRead: () => void }).__releaseRead());
+  await releaseRead(page);
   await expect(second.locator("img[src^='data:']")).toHaveCount(1);
   await expect(first.locator("img")).toHaveCount(0);
   await expect(first).toHaveText("0123456789first");
+});
+
+test("an image read while the keyboard moved on leaves the keyboard where it is", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/harness.html?mode=card");
+  const form = page.getByRole("form", { name: "New message" });
+  const editor = form.getByRole("textbox", { name: "Message" });
+  await expect(editor).toBeVisible();
+  await holdReads(page);
+  await dropOn(editor, page, 60);
+  await page.waitForFunction(() => "__releaseRead" in window);
+  const subject = form.getByRole("textbox", { name: "Subject" });
+  await subject.click();
+  await releaseRead(page);
+  await expect(editor.locator("img[src^='data:']")).toHaveCount(1);
+  await expect(subject).toBeFocused();
+});
+
+test("a message minimized while its image is read opens again without it, ready to send", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/harness.html?mode=card");
+  const form = page.getByRole("form", { name: "New message" });
+  const editor = form.getByRole("textbox", { name: "Message" });
+  await expect(editor).toBeVisible();
+  await holdReads(page);
+  await dropOn(editor, page, 60);
+  await page.waitForFunction(() => "__releaseRead" in window);
+  await page.locator('section.compose-card button[aria-label="Minimize"]').click();
+  await expect(page.locator("section.compose-card")).toHaveCount(0);
+  await releaseRead(page);
+  await page.locator("[data-compose-tab] button").first().click();
+  const restored = page.getByRole("form", { name: "New message" });
+  await expect(restored.getByRole("textbox", { name: "Message" })).toBeVisible();
+  await expect(restored.locator("img[src^='data:']")).toHaveCount(0);
+  // Nothing left waiting: Send goes on to the next check.
+  await restored.getByRole("button", { name: "Send" }).click();
+  await expect(restored.getByText("Add at least one recipient.")).toBeVisible();
 });

@@ -24,7 +24,10 @@ export const PendingImages = Extension.create({
           apply(tr, places) {
             let next = places;
             if (tr.docChanged && places.size > 0)
-              next = new Map([...places].map(([id, at]) => [id, tr.mapping.map(at)]));
+              // Kept before anything inserted right at the place (text typed
+              // after the drop, or an image dropped there later and read
+              // first), so images go in the order they were dropped.
+              next = new Map([...places].map(([id, at]) => [id, tr.mapping.map(at, -1)]));
             const meta = tr.getMeta(key) as Meta | undefined;
             if (meta && "hold" in meta) next = new Map(next).set(meta.hold, meta.at);
             if (meta && "release" in meta) {

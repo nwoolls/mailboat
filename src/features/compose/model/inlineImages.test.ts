@@ -42,6 +42,8 @@ describe("inline images", () => {
     // A type Rust leaves out, or a data: image not in base64, counts nothing.
     expect(embeddedImageBytes(`<img src="data:image/svg+xml;base64,AQID">`)).toBe(0);
     expect(embeddedImageBytes(`<img src="data:image/png,abc">`)).toBe(0);
+    // Character references read as Rust reads them.
+    expect(embeddedImageBytes(`<img src="data&#58;image/png;base64,AQ&#61;&#61;">`)).toBe(1);
     // The same bytes under two types are two parts, as in Rust.
     expect(
       embeddedImageBytes(
