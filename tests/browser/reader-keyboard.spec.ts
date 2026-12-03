@@ -63,10 +63,13 @@ async function lateSmoothScrolls(page: Page) {
     Element.prototype.scrollTo = function (this: Element, ...args: unknown[]) {
       clearTimeout(waiting.get(this));
       waiting.delete(this);
-      const delay = (window as unknown as { __scrollDelay?: number }).__scrollDelay ?? 0;
+      const w = window as unknown as { __scrollDelay?: number; __dropSmoothScrolls?: boolean };
+      const delay = w.__scrollDelay ?? 0;
       const options = args[0];
       const smooth =
         typeof options === "object" && (options as ScrollToOptions | null)?.behavior === "smooth";
+      // Lost, as WebKit can lose one asked for just before the page stalls.
+      if (w.__dropSmoothScrolls && smooth && this.classList.contains("reader-scroll")) return;
       if (delay > 0 && smooth && this.classList.contains("reader-scroll")) {
         waiting.set(
           this,
@@ -81,6 +84,17 @@ async function lateSmoothScrolls(page: Page) {
     } as typeof Element.prototype.scrollTo;
   });
 }
+
+/**
+ * While on, the reader's smooth scrolls are lost (with `lateSmoothScrolls`
+ * called before `goto`): WebKit lost one asked for just before the page
+ * stalled, and the reader never moved (docs/ROADMAP.md → Flaky tests,
+ * 2026-12-02).
+ */
+const setDropSmoothScrolls = (page: Page, on: boolean) =>
+  page.evaluate((drop) => {
+    (window as unknown as { __dropSmoothScrolls: boolean }).__dropSmoothScrolls = drop;
+  }, on);
 
 const setScrollDelay = (page: Page, ms: number) =>
   page.evaluate((delay) => {
@@ -314,6 +328,23 @@ test("back from the list, focus goes to an email that shows", async ({ page }) =
   expect(await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop)).toBe(
     scrolled,
   );
+});
+
+/**
+ * WebKit lost the smooth scroll ↑ asked for when the page stalled right
+ * after it: the first email was outlined, but the reader never moved to it
+ * (found in CI). The reader asks again, at once, when its scroll never
+ * started.
+ */
+test("a smooth scroll that never starts is asked for again", async ({ page }) => {
+  await lateSmoothScrolls(page);
+  await preview(page);
+  await page.keyboard.press("ArrowRight");
+  await setDropSmoothScrolls(page, true);
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await expect.poll(() => outlinedIndex(page)).toBe(0);
+  await atFirstEmail(page);
+  await setDropSmoothScrolls(page, false);
 });
 
 /**

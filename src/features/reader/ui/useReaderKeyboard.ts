@@ -211,15 +211,31 @@ export function useReaderKeyboard({
     forget();
     // The arrow takes the reader over from a hold `n` / `p` left on it.
     endHold();
-    let last = reader.scrollTop;
+    const start = reader.scrollTop;
+    let last = start;
     let still = 0;
+    let moved = false;
+    let retried = false;
     // Anchoring back on once the scroll has had its time and stopped.
     const watch = () => {
       if (heading.current !== aim) return;
       still = reader.scrollTop === last ? still + 1 : 0;
       last = reader.scrollTop;
-      if (performance.now() > aim.until && still >= STILL_FRAMES) forget();
-      else aim.frame = requestAnimationFrame(watch);
+      moved ||= reader.scrollTop !== start;
+      if (performance.now() > aim.until && still >= STILL_FRAMES) {
+        // WebKit can drop a smooth scroll asked for just before the page
+        // stalls: the reader never moved, and the outlined email stayed out
+        // of view (found in CI). Asked once more, then let go.
+        if (!moved && !retried && Math.abs(reader.scrollTop - to) > 1) {
+          retried = true;
+          still = 0;
+          aim.until = performance.now() + HEADING_MS;
+          reader.scrollTo({ top: to, behavior: "instant" });
+          aim.frame = requestAnimationFrame(watch);
+          return;
+        }
+        forget();
+      } else aim.frame = requestAnimationFrame(watch);
     };
     const takenOver = () => {
       if (heading.current === aim) forget();
