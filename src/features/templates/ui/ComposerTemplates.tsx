@@ -117,6 +117,13 @@ export function ComposerTemplates({
   // straight away: that's the editor, so it's an effect. One with fields
   // has opened Fill in by now (above, in the same render). `putIn` reads
   // the draft as it is now, which is what's wanted.
+  //
+  // It waits for a microtask, which the cleanup cancels. React's StrictMode
+  // (development builds) unmounts and mounts the card once more straight
+  // after its first effects, and TipTap takes the editor off the page while
+  // it does, so focus put in the text before that ended up on the page's
+  // body. Only the run after that second mount goes ahead; a release
+  // build has no second mount, and the microtask runs right away.
   const takePending = useEffectEvent((t: Template | undefined) => {
     onChange((d) => ({ ...d, pendingTemplate: undefined }));
     if (pendingOpened) return;
@@ -126,8 +133,15 @@ export function ComposerTemplates({
   const started = useRef(false);
   useEffect(() => {
     if (pending === undefined || !editor || !templates || started.current) return;
-    started.current = true;
-    takePending(templates.find((x) => x.id === pending));
+    let live = true;
+    queueMicrotask(() => {
+      if (!live || started.current) return;
+      started.current = true;
+      takePending(templates.find((x) => x.id === pending));
+    });
+    return () => {
+      live = false;
+    };
   }, [pending, editor, templates]);
 
   const written = draft.text.trim() !== "" || draft.subject.trim() !== "";

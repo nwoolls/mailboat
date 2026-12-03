@@ -265,6 +265,10 @@ test("⌘K puts in a template without fields at once", async ({ page }) => {
   // Once: a later render doesn't put it in again.
   await page.waitForTimeout(300);
   await expect(message(page)).toHaveText("Thanks, got it.");
+  // The message has focus, after the text, so typing carries on from it.
+  await expect(message(page)).toBeFocused();
+  await page.keyboard.type(" More soon.");
+  await expect(message(page)).toHaveText("Thanks, got it. More soon.");
 });
 
 const sent = (page: Page) =>
