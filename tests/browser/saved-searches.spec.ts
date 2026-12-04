@@ -326,3 +326,38 @@ test("a new saved search from the folded section's + opens it", async ({ page })
   await expect(row).toHaveAttribute("aria-current", "page");
   await expect.poll(() => row.evaluate((el) => el.closest("[inert]") !== null)).toBe(false);
 });
+
+test("a saved search for unread mail keeps what's read until it's left, as Unread does", async ({
+  page,
+}) => {
+  // `threads=distinct`: opening a conversation marks it read, as the app does.
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&threads=distinct");
+  await searchBox(page).fill("is:unread");
+  await page.getByRole("button", { name: "Save search" }).click();
+  await page
+    .getByRole("dialog", { name: "New saved search" })
+    .getByRole("button", { name: "Save" })
+    .click();
+  const saved = page.getByRole("button", { name: "is:unread" }).first();
+  await expect(saved).toHaveAttribute("aria-current", "page");
+  const rows = page.getByRole("option");
+  const before = await rows.count();
+  // Opened, so read; the list is read again (as after any change) and the
+  // conversation, no longer unread, is still there.
+  const first = rows.first();
+  const id = await first.getAttribute("data-thread-id");
+  await first.click();
+  await expect(page.locator(".reader-scroll")).toBeVisible();
+  const refresh = () =>
+    page.evaluate(() =>
+      (window as unknown as { __invalidateLists: () => Promise<void> }).__invalidateLists(),
+    );
+  await refresh();
+  await expect(page.locator(`[data-thread-id="${id}"]`)).toBeVisible();
+  expect(await rows.count()).toBe(before);
+  // Left and opened again: only what's still unread.
+  await page.getByRole("button", { name: "Inbox", exact: true }).first().click();
+  await saved.click();
+  await refresh();
+  await expect(page.locator(`[data-thread-id="${id}"]`)).toHaveCount(0);
+});

@@ -33,8 +33,17 @@ function before(a: ThreadSummary, b: ThreadSummary): boolean {
  * one left out kept, marked read, in its place. A local update is taken as
  * it is. Unchanged rows keep their identity (`replaceEqualDeep`), as the
  * query's default does.
+ *
+ * `onlyRead`: keep only rows already read in the previous data (read during
+ * the visit), as a saved search that asks for unread mail does: one it
+ * leaves out while still unread left for another reason (archived, say),
+ * and goes, as the point of a saved search is (owner, 2026-12-04).
  */
-export function keepReadRows(prev: ListData | undefined, next: ListData): ListData {
+export function keepReadRows(
+  prev: ListData | undefined,
+  next: ListData,
+  onlyRead = false,
+): ListData {
   if (next.local) {
     const { local: _local, ...data } = next;
     return replaceEqualDeep(prev, data);
@@ -52,7 +61,7 @@ export function keepReadRows(prev: ListData | undefined, next: ListData): ListDa
   const covered = (t: ThreadSummary) => !lastPage?.nextCursor || !lastRow || !before(lastRow, t);
   const missing = prev.pages
     .flatMap((p) => p.threads)
-    .filter((t) => !present.has(t.id) && (!t.unread || covered(t)))
+    .filter((t) => !present.has(t.id) && (!t.unread || (!onlyRead && covered(t))))
     // Read, as the app marks one read (its senders too).
     .map((t) => (t.unread ? updateSummary({ kind: "read", read: true }, t) : t))
     .toSorted((a, b) => (before(a, b) ? -1 : 1));

@@ -3,6 +3,8 @@ import type { Label, SavedSearch } from "../../../platform/tauri/bindings";
 import { selectionKey } from "../../mailbox/model/views";
 import {
   savedTitle,
+  keepsReadRows,
+  keepsReadRowsOf,
   countOf,
   defaultAccount,
   savedSearchFor,
@@ -94,5 +96,21 @@ describe("savedTitle", () => {
     expect(savedTitle(folder({ account: 2 }), accounts)).toBe("Waiting · work@x.example");
     expect(savedTitle(folder(), accounts)).toBe("Waiting");
     expect(savedTitle(folder({ account: 1 }), accounts.slice(0, 1))).toBe("Waiting");
+  });
+});
+
+describe("keepsReadRows", () => {
+  it("is a search for unread mail", () => {
+    for (const q of ["is:unread", "in:inbox IS:UNREAD", 'label:"unread"', "from:maya -is:read"])
+      expect(keepsReadRows(q), q).toBe(true);
+    for (const q of ["in:inbox", "-is:unread", "is:read", "from:unread@x.example"])
+      expect(keepsReadRows(q), q).toBe(false);
+  });
+  it("finds a saved search's text by its ID, and a draft's as typed", () => {
+    const unread = folder({ id: 4, query: "in:inbox is:unread" });
+    expect(keepsReadRowsOf({ kind: "savedSearch", id: 4 }, [unread])).toBe(true);
+    expect(keepsReadRowsOf({ kind: "savedSearch", id: 5 }, [unread])).toBe(false);
+    expect(keepsReadRowsOf({ kind: "savedSearchDraft", query: "is:unread" }, [])).toBe(true);
+    expect(keepsReadRowsOf({ kind: "allMail" }, [unread])).toBe(false);
   });
 });

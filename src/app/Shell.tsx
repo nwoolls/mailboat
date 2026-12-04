@@ -201,6 +201,7 @@ import {
 import type { SavedSearch } from "../platform/tauri/bindings";
 import {
   draftSelection,
+  keepsReadRowsOf,
   savedTitle,
   defaultAccount,
   savedSearchFor,
@@ -486,7 +487,10 @@ export function Shell() {
 
   const inboxShown =
     !search.trim() && baseSelection.view.kind === "system" && baseSelection.view.label === "inbox";
-  const threadsQuery = useThreads(selection, settingsKnown || !inboxShown);
+  // A saved search for unread mail keeps what's read during a visit, as
+  // Unread does (the text being edited too).
+  const keepsRead = keepsReadRowsOf(selection.view, savedSearches);
+  const threadsQuery = useThreads(selection, settingsKnown || !inboxShown, keepsRead);
   const threads = useMemo(
     () => threadsQuery.data?.pages.flatMap((p) => p.threads) ?? [],
     [threadsQuery.data],
@@ -545,21 +549,24 @@ export function Shell() {
     goToTab && emptyState !== baseEmpty
       ? { label: `Show ${CATEGORY_TITLES[goToTab]}`, run: () => showCategory(goToTab) }
       : undefined;
-  // In Unread, conversations read during a visit stay, shown as read, until
-  // the view changes (unreadList.ts keeps them in the list's data). Leaving
-  // the view forgets its list, so the next visit lists only what is unread.
+  // In Unread, and in a saved search for unread mail, conversations read
+  // during a visit stay, shown as read, until the view changes
+  // (unreadList.ts keeps them in the list's data). Leaving the view forgets
+  // its list, so the next visit lists only what is unread.
   const inUnread = selection.view.kind === "system" && selection.view.label === "unread";
+  const keptKey = inUnread || keepsRead ? selectionKey(selection) : null;
   const queryClient = useQueryClient();
   useEffect(() => {
-    if (inUnread) return;
     queryClient.removeQueries({
       queryKey: ["threads"],
       predicate: ({ queryKey }) => {
+        if (queryKey[1] === keptKey) return false;
         const view = queryKey[2] as MailView | undefined;
-        return view?.kind === "system" && view.label === "unread";
+        if (view?.kind === "system") return view.label === "unread";
+        return view !== undefined && keepsReadRowsOf(view, savedSearchList ?? []);
       },
     });
-  }, [inUnread, queryClient]);
+  }, [keptKey, queryClient, savedSearchList]);
   const [selectedId, setSelectedId] = useState<ThreadId | null>(null);
   // The row selected without being previewed: closed with Esc, or moved
   // to with j/k while no preview shows. It stays highlighted, the buttons

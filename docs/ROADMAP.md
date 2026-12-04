@@ -9303,6 +9303,12 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         shown closes its open conversation. The rounds had narrowed to
         failure paths in the same few places, so the owner was advised to
         stop reviewing here.
+      - A saved search for unread mail (`is:unread`, `label:unread` or
+        `-is:read`) keeps a conversation you read in the list until you
+        leave the list, as Unread does, so it doesn't vanish under the
+        pointer; one that stops matching while still unread (archived, for
+        example) is dropped when the list is read again (owner, 2026-12-04,
+        branch `saved-search-keep-read`).
       - Demo mode starts with four (`demo/mail.json` → `savedSearches`).
       - The section's header folds it away, as an account's does (owner,
         2026-12-02): open by default, remembered between launches, and

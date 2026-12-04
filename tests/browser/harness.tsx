@@ -556,6 +556,14 @@ const answer = (cmd: string, args: unknown): unknown => {
         if (v.kind === "savedSearch") record(`threads_list savedSearch:${v.id} ${scope}`);
         if (v.kind === "savedSearchDraft")
           record(`threads_list savedSearchDraft:${v.query} ${scope}`);
+        // `is:unread`: only the rows still unread, as the app marks them.
+        if (text?.includes("is:unread") && harnessMode === "shell")
+          return {
+            threads: inbox()
+              .map((t) => ({ ...t, ...shellChanges.get(t.id) }))
+              .filter((t) => t.unread),
+            nextCursor: null,
+          };
         if (text?.includes("from:maya") && harnessMode === "shell")
           return {
             threads: inbox().filter((t) =>

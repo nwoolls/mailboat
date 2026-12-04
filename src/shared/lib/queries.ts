@@ -149,8 +149,12 @@ export function useCategoryCounts(enabled: boolean) {
   });
 }
 
-/** `ready`: false holds the list back (the Inbox, until the settings say whether it's split). */
-export function useThreads(selection: Selection, ready = true) {
+/**
+ * `ready`: false holds the list back (the Inbox, until the settings say
+ * whether it's split). `keepRead`: a saved search that asks for unread mail
+ * keeps the rows read during the visit, as Unread does (`keepReadRows`).
+ */
+export function useThreads(selection: Selection, ready = true, keepRead = false) {
   return useInfiniteQuery({
     queryKey: keys.threads(selection),
     queryFn: ({ pageParam }) => unwrap(commands.threadsList(toListQuery(selection, pageParam))),
@@ -170,12 +174,16 @@ export function useThreads(selection: Selection, ready = true) {
       selection.view.kind === "search" || selection.view.kind === "savedSearchDraft"
         ? undefined
         : Infinity,
-    // Unread keeps what was read during a visit (unreadList.ts).
+    // Unread keeps what was read during a visit (unreadList.ts), and so
+    // does a saved search for unread mail, only rows read meanwhile.
     structuralSharing:
       selection.view.kind === "system" && selection.view.label === "unread"
         ? (prev: unknown, next: unknown) =>
             keepReadRows(prev as ListData | undefined, next as ListData)
-        : true,
+        : keepRead
+          ? (prev: unknown, next: unknown) =>
+              keepReadRows(prev as ListData | undefined, next as ListData, true)
+          : true,
   });
 }
 

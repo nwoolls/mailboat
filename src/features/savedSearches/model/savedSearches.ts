@@ -1,5 +1,6 @@
 import type {
   Account,
+  MailView,
   AccountFilter,
   AccountId,
   Label,
@@ -100,4 +101,25 @@ export function suggestedName(query: string, labels: Label[]): string {
 /** The number a folder's row shows (zero shows none). */
 export function countOf(counts: SavedSearchCount[], folder: SavedSearch): number {
   return counts.find((c) => c.id === folder.id)?.count ?? 0;
+}
+
+/**
+ * Whether a saved search's text asks for unread mail (`is:unread`,
+ * `label:unread`, `-is:read`): then reading a conversation in it doesn't
+ * take it off the list until the list is left, as in Unread.
+ */
+export function keepsReadRows(query: string): boolean {
+  return query
+    .toLowerCase()
+    .replaceAll('"', "")
+    .split(/\s+/)
+    .some((w) => w === "is:unread" || w === "label:unread" || w === "-is:read");
+}
+
+/** Whether a list view is a saved search (or its draft) for unread mail. */
+export function keepsReadRowsOf(view: MailView, folders: SavedSearch[]): boolean {
+  if (view.kind === "savedSearchDraft") return keepsReadRows(view.query);
+  if (view.kind !== "savedSearch") return false;
+  const saved = folders.find((f) => f.id === view.id);
+  return saved !== undefined && keepsReadRows(saved.query);
 }

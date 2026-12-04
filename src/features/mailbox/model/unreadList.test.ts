@@ -160,3 +160,15 @@ describe("the Unread list across pages and senders", () => {
     expect(shown(kept)[1]!.senders.map((s) => s.unread)).toEqual([false]);
   });
 });
+
+describe("a saved search for unread mail keeps only what was read", () => {
+  it("keeps a row read during the visit and lets an unread one that left go", () => {
+    // Row 2 was read here; row 3, still unread, left for another reason
+    // (archived from an `in:inbox is:unread` search).
+    const prev = list([row(1, 30), row(2, 20, false), row(3, 10)]);
+    const next = list([row(1, 30)]);
+    expect(ids(keepReadRows(prev, next, true))).toEqual([1, 2]);
+    // Unread itself keeps both, as before.
+    expect(ids(keepReadRows(prev, next))).toEqual([1, 2, 3]);
+  });
+});
