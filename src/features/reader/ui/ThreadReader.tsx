@@ -23,7 +23,14 @@ import { ThreadSummaryCard } from "../../ai/ui/ThreadSummaryCard";
 import { EMAIL_LOADING_ATTR, MessageFrame } from "./MessageFrame";
 import { REPLY_STOP, useReaderKeyboard } from "./useReaderKeyboard";
 import { REPLY_FOLLOW_EVENT, REPLY_HOLDS_ATTR } from "../../../shared/lib/replyFollow";
-import { detailLines } from "../model/recipients";
+import { detailLines, fullAddress } from "../model/recipients";
+import {
+  PERSON_NAME_ATTR,
+  PersonCard,
+  type PersonActions,
+  PersonInitial,
+  usePersonCard,
+} from "./PersonCard";
 
 /**
  * Messages expanded when a thread opens: unread ones plus the newest.
@@ -80,9 +87,12 @@ export function ThreadReader({
   accounts,
   renderFooter,
   back,
+  people,
 }: {
   threadId: ThreadId;
   accounts: AccountIndex;
+  /** What a person's card can do beyond copying (a new message, a search). */
+  people?: PersonActions;
   /** Under the last message: the reply buttons, or a reply being written. */
   renderFooter?: (detail: ThreadDetail) => React.ReactNode;
   /** Shown above the subject while the list and reader take turns. */
@@ -109,6 +119,7 @@ export function ThreadReader({
       leaving={thread.isPlaceholderData}
       renderFooter={renderFooter}
       back={back}
+      people={people}
     />
   );
 }
@@ -119,12 +130,14 @@ function ThreadBody({
   leaving,
   renderFooter,
   back,
+  people,
 }: {
   detail: ThreadDetail;
   accounts: AccountIndex;
   leaving: boolean;
   renderFooter?: (detail: ThreadDetail) => React.ReactNode;
   back?: ReaderBack;
+  people?: PersonActions;
 }) {
   const contentRef = useWholePixelHeight();
   // Settings → Appearance → Text size. Zoomed piece by piece, never around
@@ -175,6 +188,7 @@ function ThreadBody({
   // Which account it's in matters only when there's more than one.
   const showAccount = accounts.size > 1;
   const [landed] = useState(() => landingMessage(shown));
+  const personCard = usePersonCard();
   const articleRef = useLandOn(landed);
   const keyboard = useReaderKeyboard({
     landed,
@@ -227,7 +241,11 @@ function ThreadBody({
                 <span
                   key={l.id}
                   className="rounded px-1.5 py-0.5"
-                  style={labelChipColors(l) ?? { background: "var(--color-selection)" }}
+                  style={
+                    labelChipColors(l) ?? {
+                      background: "var(--color-selection)",
+                    }
+                  }
                 >
                   {l.name}
                 </span>
@@ -288,9 +306,13 @@ function ThreadBody({
                   style={{ zoom }}
                 >
                   <div className="flex h-7 items-center gap-3">
-                    <SenderInitial name={name} />
+                    <PersonInitial name={name} />
+                    {/* Resting the pointer here opens the sender's card;
+                      a click still opens or closes the email, as the
+                      header is its button. Details has them as buttons. */}
                     <span
                       className={`max-w-[60%] min-w-0 shrink-0 truncate ${m.unread ? "font-semibold" : "font-medium"}`}
+                      {...personCard.trigger(m.from, `${m.id}-sender`)}
                     >
                       {name}
                     </span>
@@ -349,7 +371,27 @@ function ThreadBody({
                           <div key={line.label} className="flex gap-2">
                             <dt className="w-7 shrink-0 text-content/45">{line.label}</dt>
                             <dd className="min-w-0 break-words text-content/75">
-                              {line.people.join(", ")}
+                              {line.people.map((p, i) => {
+                                const at = `${m.id}-${line.label}-${i}`;
+                                return (
+                                  <span key={at}>
+                                    {i > 0 && ", "}
+                                    <button
+                                      type="button"
+                                      // Inline, so a long list wraps as text
+                                      // does; its text can still be selected.
+                                      className="inline cursor-default rounded-sm text-left break-words select-text hover:text-content hover:underline"
+                                      aria-haspopup="menu"
+                                      {...{ [PERSON_NAME_ATTR]: "" }}
+                                      aria-expanded={personCard.isOpen(at)}
+                                      {...personCard.trigger(p, at)}
+                                      onClick={(e) => personCard.openNow(p, e.currentTarget, at)}
+                                    >
+                                      {fullAddress(p)}
+                                    </button>
+                                  </span>
+                                );
+                              })}
                             </dd>
                           </div>
                         ))}
@@ -372,6 +414,7 @@ function ThreadBody({
         {renderFooter?.(data)}
       </div>
       <EmailContextMenu />
+      <PersonCard card={personCard} accountId={data.thread.accountId} actions={people} />
     </article>
   );
 }
@@ -395,7 +438,11 @@ function useLandOn(messageId: MessageId | null) {
     let at = { top: 0, height: 0, view: 0 };
     const land = () => {
       scroller.scrollTop += card.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-      at = { top: scroller.scrollTop, height: scroller.scrollHeight, view: scroller.clientHeight };
+      at = {
+        top: scroller.scrollTop,
+        height: scroller.scrollHeight,
+        view: scroller.clientHeight,
+      };
     };
     land();
     // Kept until no email's text is still loading, and counted from the
@@ -475,18 +522,6 @@ function useWholePixelHeight() {
     return () => observer.disconnect();
   }, []);
   return ref;
-}
-
-/** A sender's initial in a soft circle, as in Gmail's message headers. */
-function SenderInitial({ name }: { name: string }) {
-  return (
-    <span
-      aria-hidden
-      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-selection-strong text-xs font-semibold text-content/80"
-    >
-      {name.trim().charAt(0).toUpperCase() || "?"}
-    </span>
-  );
 }
 
 /** Animates its content's height open and closed. */

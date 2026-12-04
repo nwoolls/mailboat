@@ -6120,6 +6120,8 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
       (`screensaver/model/fireflies.ts`; tests check the spread comes back
       after a gather and after a resize, and that the boat forms each time
       on a big screen).
+- Copying text fails on Windows: *moved to 0.5.0 (owner, 2026-12-03)*
+
 - [ ] The segmented controls in Settings don't move with the arrow keys
       *(found 2026-12-01 in the review of branch `settings-licenses`)*:
       `Segmented` (`src/features/settings/ui/controls.tsx`) marks its
@@ -9385,7 +9387,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         now drawn inside the image's edge, and the bar stays in the part
         that scrolls, hidden while the image is out of sight.
 
-- [ ] A card on hover for each person in an email's Details *(owner idea,
+- [x] A card on hover for each person in an email's Details *(owner idea,
       2026-11-08, from the Details button; maybe for the Polish Spike, not
       likely)*: hovering over a name or address floats a small card with
       their name and address, which can be clicked (to start a new message
@@ -9398,6 +9400,62 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       shows only what the email says. The privacy policy says Contacts are
       read to suggest addresses as you type, so showing a saved contact's
       name on the card waits until the policy covers that use.
+      *(built 2026-12-03, branch `person-card`; choices made with the
+      owner, 2026-12-03)*:
+      - Where: each person in an open email's Details (From, To, Cc), and
+        the sender's name on the email's header.
+      - Opening: resting the pointer on a name for half a second opens the
+        card without taking focus, and it closes once the pointer leaves
+        both the name and the card. A click, or Enter or Space on a name in
+        Details, opens it with focus in it (a touchpad's tap and the
+        keyboard have no hover); Escape closes it and focus goes back to
+        the name. On the header, a click still opens or closes the email,
+        since the header is the email's button, so the sender's card opens
+        there only on hover; the From line in Details is the way in with
+        the keyboard. The reader scrolling the name away closes the card.
+      - The card, laid out as Gmail's (owner's try, 2026-12-03): the
+        person's initial, name and address as the email gives them, with a
+        copy button beside the address that shows while the pointer is on
+        it (or the keyboard is on the button). Below, a wide New message
+        button (from the default From set in Settings → Composing, or else
+        the conversation's account, as a `mailto:` link in an email does)
+        and a small search button with no caption (Search their
+        emails: the address in the search box, over the accounts shown).
+        Copying leaves the card open. A Copy name and address item was
+        tried and dropped on the owner's try.
+      - Built on the app's menu (`Menu`, which can now open without taking
+        focus); `PersonCard.tsx`, with the choices in `model/personCard.ts`.
+        Browser tests in `tests/browser/person-card.spec.ts`.
+      - Nothing new leaves the computer: the card shows only the email's
+        own headers, and a search goes where a typed one goes.
+      - Reviews, round 1 (2026-12-03, two reviewers), fixed: a card stayed
+        open when its name was folded away (Details closed, the email
+        collapsed) or removed by a sync; it now closes, and focus goes to
+        the reader if the name is gone. Pinning a hovered card with Enter
+        sent focus back to the email, not the name. A pinned card stayed
+        open after focus left it. Moving from one name to the next kept
+        the first card until the next one opened; each now keeps its own
+        timing. ← / → on a name in Details collapsed or opened the email;
+        they now do nothing there. Tests in the app itself cover the search
+        box, the narrow window going back to the list, and Escape on a
+        hovered card leaving the conversation open. Left out: a test with
+        two accounts (the card passes the conversation's own account) and
+        touch or pen hovers, which the browser tests can't make faithfully.
+      - Review, round 2 (2026-12-03, one reviewer), fixed: a hovered card
+        closing gave focus back, and that ended the next name's pending
+        open, so moving from a button in one card to the next name opened
+        nothing; the page, not only the reader, is now watched, so hiding
+        the reader closes the card even if nothing inside it changes; and
+        two tests now check what they claim (a card stays while the
+        pointer is in it, and folding gives focus to the reader). Copy
+        address fails on Windows, as every copy through `text_copy` does
+        there; that's an item of its own in 0.5.0.
+      - CI (2026-12-03), fixed: Enter on a name while Details was still
+        opening closed the card a moment later. The fold's clipping box
+        scrolled itself to show the focused name and back as it grew, and
+        that counted as the reader scrolling the name away. Only the
+        reader's own scrolling counts now; a test scrolls such a box every
+        run.
 
 - [x] The conversation's outline for screen readers *(owner, 2026-11-23,
       from review of "The open conversation with the keyboard", under
@@ -9741,6 +9799,19 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       these tests ("Vitest's CPU-heavy tests time out on a loaded Mac")
       has a dated line and stays open for a Flaky Test Spike.
 
+- [ ] Copying text fails on Windows *(found 2026-12-03 in the review of
+      branch `person-card`)*: `email_menu::copy_text`, behind the
+      `text_copy` command, has a macOS version only, and elsewhere returns
+      "copying isn't available on this system yet". Every Copy that goes
+      through it shows an error toast on Windows: a sign-in code (the pill
+      and the notice), a tracking number, Show original, the AI apps setup
+      line, and the person card's Copy address. A fix gives `copy_text` a
+      Windows (and later Linux) version, through a maintained clipboard
+      crate or the web view's own clipboard, recorded in ARCHITECTURE's
+      decisions, with a check in WebView2. Copying an image or a link from
+      an email's menu is macOS-only too, since that menu is.
+      *(moved from the Bug backlog into 0.5.0, owner, 2026-12-03)*
+
 - [x] Intel Macs *(requested in
       [#324](https://github.com/nwoolls/mailboat/issues/324), for Intel Macs
       on macOS Sequoia; added to 0.5.0 by the owner, 2026-12-03)*: release
@@ -9824,6 +9895,12 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         of an image with its size bar. The website's compose card may say
         it. No policy change: the images go to the recipients with the
         email, as attachments do, and nothing else leaves the computer.
+      - [ ] A card for each person on an email: a FEATURES.md line where
+        it covers reading (rest the pointer on a name, or click it in
+        Details, to copy the address, start a new message or search their
+        emails),
+        and perhaps a picture from demo mode of the card open. No website
+        card or policy change: the card shows only what the email says.
       - [ ] Intel Macs: the website's download and system requirements say
         the Mac app runs on Intel and Apple silicon, and that Intel support
         ends when Apple stops security updates for Intel Macs. FEATURES.md

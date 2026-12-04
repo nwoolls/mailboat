@@ -21,14 +21,14 @@ describe("detailLines", () => {
     const lines = detailLines({ from, to, cc: [person(null, "cc@x.example")] });
     expect(lines.map((l) => l.label)).toEqual(["From", "To", "Cc"]);
     expect(lines[1]!.people).toHaveLength(6);
-    expect(lines[1]!.people[5]).toBe("Person 5 <p5@x.example>");
-    expect(lines[2]!.people).toEqual(["cc@x.example"]);
+    expect(fullAddress(lines[1]!.people[5]!)).toBe("Person 5 <p5@x.example>");
+    expect(lines[2]!.people).toEqual([person(null, "cc@x.example")]);
   });
 
   it("leaves out a line with nobody on it", () => {
     expect(detailLines({ from, to: [person(null, "a@x.example")], cc: [] })).toEqual([
-      { label: "From", people: ["Maya Chen <maya@x.example>"] },
-      { label: "To", people: ["a@x.example"] },
+      { label: "From", people: [from] },
+      { label: "To", people: [person(null, "a@x.example")] },
     ]);
   });
 });

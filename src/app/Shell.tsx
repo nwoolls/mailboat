@@ -130,6 +130,7 @@ import { EmptySpamButton } from "../features/mailbox/ui/EmptySpamButton";
 import { SCREENSAVER_EVENT, SCREENSAVERS } from "../features/screensaver/model/catalog";
 import { viewingPrefs } from "../features/mailbox/ui/viewingPrefs";
 import { ThreadList } from "../features/mailbox/ui/ThreadList";
+import type { PersonActions } from "../features/reader/ui/PersonCard";
 import { ThreadReader } from "../features/reader/ui/ThreadReader";
 import { destinations } from "../features/palette/model/destinations";
 import { CommandPalette } from "../features/palette/ui/CommandPalette";
@@ -993,6 +994,18 @@ export function Shell() {
     },
     [openFromTemplate, baseSelection.accounts, accountList],
   );
+  // A person's card in the reader: a new message to them from the
+  // conversation's account, or their emails in the search box (ending an
+  // edit of a saved search, and back to the list when the reader fills the
+  // window, so the results show).
+  const people: PersonActions = {
+    write: (account, to) => void openNew(account, [to]),
+    search: (text) => {
+      if (editingSearch) setEditingSearch(null);
+      setSearch(text);
+      if (single) setReaderOpen(false);
+    },
+  };
   // `mailto:` links (another app's, with the app the default email reader,
   // or one clicked in an email) open a new message, from the open
   // conversation's account if there is one. Links wait in Rust until the
@@ -2050,6 +2063,7 @@ export function Shell() {
                             }
                           : undefined
                       }
+                      people={people}
                       renderFooter={(detail) => (
                         <ReplyArea
                           detail={detail}

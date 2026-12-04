@@ -626,6 +626,9 @@ const answer = (cmd: string, args: unknown): unknown => {
         return { added: 0, exhausted: false, failed: 1 };
       return { added: 0, exhausted: true, failed: 0 };
     }
+    case "text_copy":
+      record(`text_copy:${(args as { text: string }).text}`);
+      return null;
     case "mailto_take":
       return [];
     case "labels_list":
