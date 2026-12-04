@@ -334,9 +334,22 @@ export function npmComponents(
 // --------------------------------------------------------------- The BOM
 
 /**
+ * The Rust targets a build for `target` compiles: a universal Mac build
+ * (`universal-apple-darwin`) is two, one per architecture, joined into
+ * one app; every other target is itself. The architectures' crates differ
+ * a little, so a universal download's lists cover both.
+ */
+export function slices(target: string): string[] {
+  return target === "universal-apple-darwin"
+    ? ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+    : [target];
+}
+
+/**
  * One download's bill of materials: the Rust crates `cargo tree` gives for
  * its `target` alone (linked as shipped, the rest of the build as
- * build-only), and the JavaScript components, which every download shares.
+ * build-only; both architectures for a universal Mac build, `slices`), and
+ * the JavaScript components, which every download shares.
  * `tree` runs `cargo tree` for a target and edge kinds (`make-sbom.ts`).
  */
 export function downloadBom(o: {
@@ -350,8 +363,8 @@ export function downloadBom(o: {
   serial: string;
 }) {
   const rust = cargoComponents(
-    [o.tree(o.target, "normal,no-proc-macro")],
-    [o.tree(o.target, "normal,build")],
+    slices(o.target).map((t) => o.tree(t, "normal,no-proc-macro")),
+    slices(o.target).map((t) => o.tree(t, "normal,build")),
     o.checksums,
   );
   const document = bom({

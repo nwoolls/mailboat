@@ -9741,7 +9741,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       these tests ("Vitest's CPU-heavy tests time out on a loaded Mac")
       has a dated line and stays open for a Flaky Test Spike.
 
-- [ ] Intel Macs *(requested in
+- [x] Intel Macs *(requested in
       [#324](https://github.com/nwoolls/mailboat/issues/324), for Intel Macs
       on macOS Sequoia; added to 0.5.0 by the owner, 2026-12-03)*: release
       the Mac app as a universal build, one download that runs on Intel and
@@ -9774,6 +9774,26 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       keeps patching the two previous versions, Tahoe gets them until
       about fall 2028. The app drops Intel support when Apple stops those
       updates, and the website says so.
+      *(built 2026-12-03, branch `intel-mac`: as planned above, plus three
+      things found on the way. The disk image is now `<App>_universal.dmg`,
+      and the release also publishes it as `<App>_aarch64.dmg`, so the
+      website's current download link keeps working until the release docs
+      change it. `scripts/check-binaries.ts` refused universal binaries, since
+      `codesign -d` reads one slice; it now checks each architecture on its
+      own and wants exactly `arm64` and `x86_64`. The two architectures link
+      slightly different crates (Intel one more), so the notices and the
+      Mac's bill of materials, `<App>_<version>_universal.cdx.json`, list
+      both. The CI check is the pull request test build: on the Mac it is
+      universal too, and checks every binary holds both architectures.
+      Tried locally: a universal `bun tauri build` with the notices
+      config makes a universal app and helper and a `_universal.dmg` of
+      about twice the old size; `check-binaries.ts` passes on an ad-hoc
+      signed copy and fails an `arm64`-only one; the Intel half starts under
+      Rosetta (`arch -x86_64`, a clean start), and the owner added an OAuth
+      client and signed in with Google in it. Not tried: a
+      signed and notarized universal release, which only the release
+      workflow makes, an update from 0.4.0 on Intel (there is none to update
+      from), and real Intel hardware)*
 
 - [ ] Release docs for 0.5.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
@@ -9807,8 +9827,10 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       - [ ] Intel Macs: the website's download and system requirements say
         the Mac app runs on Intel and Apple silicon, and that Intel support
         ends when Apple stops security updates for Intel Macs. FEATURES.md
-        and README.md say the same wherever they name Apple silicon. No
-        policy change.
+        and README.md say the same wherever they name Apple silicon. The
+        website's two download buttons link to `Mailboat_universal.dmg`
+        (the release also keeps `Mailboat_aarch64.dmg`, the same file, so
+        today's links work until then). No policy change.
 
 - [x] The compose card shrinks into its tab when minimized, and grows back
       out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch

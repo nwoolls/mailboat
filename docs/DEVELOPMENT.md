@@ -505,8 +505,9 @@ and signs the disk image; a separate step notarizes and staples the disk image
 with `notarytool` (Tauri doesn't, and Gatekeeper calls an unnotarized image
 "Unnotarized Developer ID"); the job then checks the signature, the ticket and
 Gatekeeper's verdict on the app and on the disk image, and that every binary
-in the app is Apple silicon only. It always deletes the keychain and the key
-file at the end, and uses no build cache.
+in the app is universal (Apple silicon and Intel, each architecture checked on
+its own by `scripts/check-binaries.ts`). It always deletes the keychain and
+the key file at the end, and uses no build cache.
 
 The Windows jobs cross-build the installers on a Mac runner, as
 `scripts/windows.sh` does on your machine, and sign them with
@@ -712,8 +713,9 @@ notes for people:
    app and for this version (and makes nothing if one is wrong), writes
    `latest.json` and `SHA256SUMS`, attests where the files came from, and makes
    the draft release. The release also carries a software bill of materials
-   for each download, named after it: `<App>_<version>_aarch64.cdx.json` for
-   the Mac app, `…_x64.cdx.json` and `…_arm64.cdx.json` for the Windows
+   for each download, named after it: `<App>_<version>_universal.cdx.json`
+   for the Mac app (both architectures' crates), `…_x64.cdx.json` and
+   `…_arm64.cdx.json` for the Windows
    installers (CycloneDX: every Rust crate that platform's build ships or
    uses, and every JavaScript package, each with its hash; every shipped or
    optional one with its license, while a build-only package not installed

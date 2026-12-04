@@ -4,31 +4,41 @@
 // reads, the checksums file, and the release notes from CHANGELOG.md.
 
 /** The platforms the updater has a payload for, as its manifest names them. */
-export type Platform = "darwin-aarch64" | "windows-x86_64" | "windows-aarch64";
+export type Platform = "darwin-aarch64" | "darwin-x86_64" | "windows-x86_64" | "windows-aarch64";
 
 export const PLATFORMS: readonly Platform[] = [
   "darwin-aarch64",
+  "darwin-x86_64",
   "windows-x86_64",
   "windows-aarch64",
 ];
 
-/** How each payload's name ends, as Tauri names them, and its platform. */
-const PAYLOADS: readonly (readonly [ending: string, platform: Platform])[] = [
-  [".app.tar.gz", "darwin-aarch64"],
-  ["_x64-setup.exe", "windows-x86_64"],
-  ["_arm64-setup.exe", "windows-aarch64"],
+/**
+ * How each payload's name ends, as Tauri names them, and the platforms it
+ * updates. The Mac app is one universal build, so its tarball updates both
+ * kinds of Mac.
+ */
+const PAYLOADS: readonly (readonly [ending: string, platforms: readonly Platform[]])[] = [
+  [".app.tar.gz", ["darwin-aarch64", "darwin-x86_64"]],
+  ["_x64-setup.exe", ["windows-x86_64"]],
+  ["_arm64-setup.exe", ["windows-aarch64"]],
 ];
 
 /**
- * Which platform's update payload a build output is, or null if it isn't one:
+ * Which platforms' update payload a build output is, or none if it isn't one:
  * the Mac app's tarball, and each Windows installer (the updater runs the
  * installer itself).
  * It reads the build's own versioned names; the version-free copies of the
- * installers (see `stableName`) are made afterwards, in another folder, and
+ * installers (see `stableNames`) are made afterwards, in another folder, and
  * are never passed through here.
  */
-export function platformOf(file: string): Platform | null {
-  return PAYLOADS.find(([ending]) => file.endsWith(ending))?.[1] ?? null;
+export function platformsOf(file: string): readonly Platform[] {
+  return PAYLOADS.find(([ending]) => file.endsWith(ending))?.[1] ?? [];
+}
+
+/** Whether a build output is an update payload for any platform. */
+export function isPayload(file: string): boolean {
+  return platformsOf(file).length > 0;
 }
 
 /**
@@ -40,21 +50,33 @@ export function platformOf(file: string): Platform | null {
 export function publishable(file: string): boolean {
   if (file.endsWith(".dmg") || isSbom(file)) return true;
   const payload = file.endsWith(".sig") ? file.slice(0, -".sig".length) : file;
-  return platformOf(payload) !== null;
+  return isPayload(payload);
 }
 
 /**
- * The name a person's download link can rely on: the installer's file name
+ * The names a person's download link can rely on: the installer's file name
  * with the version taken out (`App_0.1.0_x64-setup.exe` is `App_x64-setup.exe`),
  * so `releases/latest/download/<this name>` is always the newest one. Only the
- * disk image and the two Windows installers have one. The update files keep
+ * disk image and the two Windows installers have them. The update files keep
  * their versioned names, because the manifest points at them.
+ *
+ * The universal disk image (`App_0.5.0_universal.dmg`) also goes out under
+ * the name the Apple-silicon-only one had (`App_aarch64.dmg`), so links made
+ * before the universal build, the website's among them until it changes,
+ * still download the newest app.
  */
-export function stableName(file: string, version: string): string | null {
+export function stableNames(file: string, version: string): string[] | null {
   const marker = `_${version}_`;
   if (!isInstaller(file) || !file.includes(marker)) return null;
-  return file.replace(marker, "_");
+  const stable = file.replace(marker, "_");
+  const old = OLD_NAMES.find(([now]) => stable.endsWith(now));
+  return old ? [stable, stable.slice(0, -old[0].length) + old[1]] : [stable];
 }
+
+/** A download's name ending today, and the one its links used before. */
+const OLD_NAMES: readonly (readonly [now: string, before: string])[] = [
+  ["_universal.dmg", "_aarch64.dmg"],
+];
 
 /** A software bill of materials (`make-sbom.ts`). */
 export function isSbom(file: string): boolean {
@@ -64,18 +86,19 @@ export function isSbom(file: string): boolean {
 /**
  * The downloads that each get a software bill of materials: the update
  * platforms it covers, its Rust target, the word its files end with
- * (`App_0.1.0_aarch64.dmg`, `App_0.1.0_x64-setup.exe`), so each bill of
+ * (`App_0.1.0_universal.dmg`, `App_0.1.0_x64-setup.exe`), so each bill of
  * materials sits beside the download it describes, and the system that
  * makes it (`host`, as `process.platform` names it): the crates a build
  * script uses follow the computer that builds, so each is made where its
  * download is built (the Mac's and Windows' on a Mac, Windows cross-built
- * there).
+ * there). The Mac's download is universal, so its bill covers the crates
+ * of both architectures (`slices` in `sbom.ts`).
  */
 export const SBOM_DOWNLOADS = [
   {
-    platforms: ["darwin-aarch64"],
-    target: "aarch64-apple-darwin",
-    suffix: "aarch64",
+    platforms: ["darwin-aarch64", "darwin-x86_64"],
+    target: "universal-apple-darwin",
+    suffix: "universal",
     host: "darwin",
   },
   {
@@ -106,7 +129,7 @@ export function sbomDownloadsBuiltOn(platform: string, arch: string) {
   return SBOM_DOWNLOADS.filter((d) => d.host === platform && (!("arch" in d) || d.arch === arch));
 }
 
-/** A download's bill of materials: `App_0.1.0_aarch64.cdx.json`. */
+/** A download's bill of materials: `App_0.1.0_universal.cdx.json`. */
 export function sbomName(app: string, version: string, download: { suffix: string }): string {
   return `${app}_${version}_${download.suffix}.cdx.json`;
 }
@@ -122,13 +145,17 @@ export function sbomProblem(files: string[], app: string, version: string): stri
   return `expected a software bill of materials for each download of ${version} (${want.join(", ")}), found: ${sboms.join(", ") || "none"}`;
 }
 
-/** The disk image and the two Windows installers: what a person downloads. */
+/** The universal disk image and the two Windows installers: what a person downloads. */
 export function isInstaller(file: string): boolean {
   return INSTALLER_ENDINGS.some((ending) => file.endsWith(ending));
 }
 
-/** How the three installers' names end; a release must have one of each. */
-export const INSTALLER_ENDINGS = [".dmg", "_x64-setup.exe", "_arm64-setup.exe"] as const;
+/**
+ * How the three installers' names end; a release must have one of each. The
+ * Mac's must be the universal build: a disk image for one architecture
+ * isn't an installer here, so a release that built one stops.
+ */
+export const INSTALLER_ENDINGS = ["_universal.dmg", "_x64-setup.exe", "_arm64-setup.exe"] as const;
 
 const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -210,12 +237,14 @@ export function buildManifest(input: {
   if (!REPO.test(input.repo)) throw new Error(`"${input.repo}" isn't a repository like owner/name`);
   const found = new Map<Platform, { signature: string; url: string }>();
   for (const { file, signature } of input.files) {
-    const platform = platformOf(file);
-    if (platform === null) continue;
-    if (found.has(platform)) throw new Error(`Two files are the update for ${platform}`);
+    const platforms = platformsOf(file);
+    if (platforms.length === 0) continue;
     const clean = signature.replace(/\s+/g, "");
     if (!SIGNATURE.test(clean)) throw new Error(`The signature for ${file} isn't base64 text`);
-    found.set(platform, { signature: clean, url: assetUrl(input.repo, input.version, file) });
+    for (const platform of platforms) {
+      if (found.has(platform)) throw new Error(`Two files are the update for ${platform}`);
+      found.set(platform, { signature: clean, url: assetUrl(input.repo, input.version, file) });
+    }
   }
   const missing = PLATFORMS.filter((p) => !found.has(p));
   if (missing.length > 0) throw new Error(`No update file for ${missing.join(", ")}`);
