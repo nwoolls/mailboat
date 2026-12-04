@@ -10078,6 +10078,56 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       computer that builds their download (`host` in `SBOM_DOWNLOADS`).
       No Linux download is added to the release.)*
 
+- [ ] Send from your own address through its own mail server (SMTP)
+      *(proposed in [#322](https://github.com/nwoolls/mailboat/issues/322);
+      added by the owner, 2026-12-03)*. Gmail stops sending as an address
+      from another provider in January 2027
+      ([Google's notice](https://support.google.com/mail/answer/17101213)).
+      People who forward a mailbox on their own domain to a personal Gmail
+      account lose the way to reply from that address. Gmail-to-Gmail
+      aliases and Google Workspace aliases are not affected.
+      - Waits for Google's verification and the CASA assessment, as Linux
+        does *(owner, 2026-12-03)*. Sent mail would go to a server the
+        person names, and the app would keep a password in the keychain.
+        Both change what leaves the computer and what is stored, so
+        Settings → Privacy and the privacy policy change with it. The
+        work is built on branch `smtp-identities`, in a draft pull request
+        that stays a draft until both are done.
+      - The address belongs to a Gmail account; it is not an account of
+        its own. Gmail keeps the Sent copy, the conversation and the
+        drafts, so the multi-account rules don't change. Each Gmail account
+        can have several of these addresses, each with its own server
+        settings (a shared server profile could come later). One can be the
+        account's default From in the app, instead of Gmail's default.
+      - Settings for each address: From name and address, an optional
+        Reply-To, the server, port and encryption (TLS from the start or
+        STARTTLS), and a user name and password. The password goes in the
+        keychain. Sign-in to the server is by password only (no OAuth).
+      - Sending: when From is one of these addresses, the message goes
+        through its server. The same message is then put in the Gmail
+        account's Sent with `messages.insert` (label `SENT`, and the
+        conversation's `threadId` for a reply), which `gmail.modify`
+        already allows, so no new Google permission is needed. Every
+        other From still sends with `messages.send`.
+      - These rules from the proposal stay: the copy sent to the server leaves
+        out the Bcc header, but the Bcc recipients stay in the server's
+        list of recipients (the Sent copy keeps the header). If the Sent
+        copy fails, the send still succeeded: the app keeps the message
+        and retries only the copy. A send that times out is never retried
+        on its own, since the server may already have taken it. TLS is
+        required, and certificates are always checked.
+      - Still to settle while building: the crate (`lettre` with rustls is
+        the likely choice; a row in the ARCHITECTURE decisions); how undo
+        send fits; the compose check that the account owns its From, which
+        must accept these addresses once Gmail no longer lists them; a
+        stand-in mail server for the tests; demo mode; Windows. What
+        Google's API does with such a From after January 2027 is unknown.
+      - The app's version is built from the proposal's design, not from
+        its fork's code: the fork is GPL-3.0 like this repository, but
+        outside code isn't taken in (`CONTRIBUTING.md`).
+      Competitors: Apple Mail, Outlook and Thunderbird send through any
+      server. Effort: medium
+
 - [ ] Keep translations after Mailboat quits *(known limitation, owner,
       2026-10-26: "for later")*: a translation in an email lives only in
       memory, so it's gone after a restart, while summaries are saved.
