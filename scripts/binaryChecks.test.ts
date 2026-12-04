@@ -3,6 +3,7 @@ import {
   elfProblems,
   entitlementKeys,
   machHeaders,
+  macArchProblems,
   macProblems,
   peProblems,
   rpaths,
@@ -76,6 +77,16 @@ describe("a macOS binary", () => {
     expect(macProblems({ ...good, header: "not a Mach-O file" })).toEqual([
       "DASA 3.1.1: no Mach-O header found",
     ]);
+  });
+
+  it("wants both architectures of the universal build, from lipo -archs", () => {
+    expect(macArchProblems("x86_64 arm64\n")).toEqual([]);
+    expect(macArchProblems("arm64 x86_64")).toEqual([]);
+    expect(macArchProblems("arm64\n")).toEqual(["architectures arm64, expected arm64 x86_64"]);
+    expect(macArchProblems("x86_64 arm64 arm64e")).toEqual([
+      "architectures arm64 arm64e x86_64, expected arm64 x86_64",
+    ]);
+    expect(macArchProblems("")).toEqual(["architectures (none), expected arm64 x86_64"]);
   });
 
   it("fails without PIE, and with an RPATH", () => {

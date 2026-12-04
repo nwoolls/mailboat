@@ -128,6 +128,42 @@ first, or start the built dev copy next to it:
 copy takes the same flag: `open -n -a Mailboat --args --clean-start` on the
 Mac, `mailboat.exe --clean-start` on Windows.
 
+## A universal Mac build (Intel and Apple silicon)
+
+The released Mac app is universal: one app with an Apple silicon half and an
+Intel half. `bun tauri dev` builds only this Mac's half. To build the
+release's kind, once:
+
+```sh
+rustup target add x86_64-apple-darwin
+```
+
+Then:
+
+```sh
+bun tauri build --target universal-apple-darwin --bundles app,dmg --config src-tauri/tauri.notices.conf.json
+```
+
+The app and disk image land in `target/universal-apple-darwin/release/bundle/`.
+To try the Intel half on an Apple silicon Mac, run it under Rosetta:
+`arch -x86_64 <path to the app>/Contents/MacOS/mailboat --clean-start`.
+Rosetta runs it, but it isn't an Intel Mac: Apple Intelligence still works
+there, as the hardware is Apple silicon.
+
+Two things the dev copy and this build share:
+
+- The notices file. A universal build writes it for
+  `universal-apple-darwin`, and the dev app takes only one made for this
+  Mac's own target, so run
+  `bun scripts/make-notices.ts --target aarch64-apple-darwin` again before
+  looking at the licenses in `bun tauri dev`.
+- The Apple Intelligence helper in `src-tauri/binaries/`. Debug and
+  release builds write the same files, and a debug build leaves the
+  helper's symbols in. Before a local release build that follows dev
+  builds, `touch src-tauri/macos/ai-helper.swift`, so the release build
+  makes the helper again and strips it. The release workflow starts from
+  a clean checkout, so this only matters for a local build.
+
 ## Windows (built on the Mac)
 
 Mailboat for Windows is built on the Mac and tried in a Windows VM. One-time
@@ -505,8 +541,9 @@ and signs the disk image; a separate step notarizes and staples the disk image
 with `notarytool` (Tauri doesn't, and Gatekeeper calls an unnotarized image
 "Unnotarized Developer ID"); the job then checks the signature, the ticket and
 Gatekeeper's verdict on the app and on the disk image, and that every binary
-in the app is Apple silicon only. It always deletes the keychain and the key
-file at the end, and uses no build cache.
+in the app is universal (Apple silicon and Intel, each architecture checked on
+its own by `scripts/check-binaries.ts`). It always deletes the keychain and
+the key file at the end, and uses no build cache.
 
 The Windows jobs cross-build the installers on a Mac runner, as
 `scripts/windows.sh` does on your machine, and sign them with
@@ -712,8 +749,9 @@ notes for people:
    app and for this version (and makes nothing if one is wrong), writes
    `latest.json` and `SHA256SUMS`, attests where the files came from, and makes
    the draft release. The release also carries a software bill of materials
-   for each download, named after it: `<App>_<version>_aarch64.cdx.json` for
-   the Mac app, `…_x64.cdx.json` and `…_arm64.cdx.json` for the Windows
+   for each download, named after it: `<App>_<version>_universal.cdx.json`
+   for the Mac app (both architectures' crates), `…_x64.cdx.json` and
+   `…_arm64.cdx.json` for the Windows
    installers (CycloneDX: every Rust crate that platform's build ships or
    uses, and every JavaScript package, each with its hash; every shipped or
    optional one with its license, while a build-only package not installed

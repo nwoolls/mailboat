@@ -11,27 +11,27 @@ import {
   isSbom,
   isVersion,
   PLATFORMS,
-  platformOf,
+  platformsOf,
   publishable,
   SBOM_DOWNLOADS,
   sbomDownloadsBuiltOn,
   sbomName,
-  stableName,
+  stableNames,
   tagFor,
   tagProblem,
 } from "./releaseFiles";
 import { releaseNotesUrl } from "../src/features/updates/model/update";
 
 describe("which build outputs are update payloads", () => {
-  it("knows each platform's by its name", () => {
-    expect(platformOf("App.app.tar.gz")).toBe("darwin-aarch64");
-    expect(platformOf("App_0.1.0_x64-setup.exe")).toBe("windows-x86_64");
-    expect(platformOf("App_0.1.0_arm64-setup.exe")).toBe("windows-aarch64");
+  it("knows each platform's by its name; the universal Mac app is both Macs'", () => {
+    expect(platformsOf("App.app.tar.gz")).toEqual(["darwin-aarch64", "darwin-x86_64"]);
+    expect(platformsOf("App_0.1.0_x64-setup.exe")).toEqual(["windows-x86_64"]);
+    expect(platformsOf("App_0.1.0_arm64-setup.exe")).toEqual(["windows-aarch64"]);
   });
 
-  it("is null for anything else, signatures and disk images included", () => {
-    for (const file of ["App.app.zip", "App_0.1.0_aarch64.dmg", "App.app.tar.gz.sig", "x.exe"]) {
-      expect(platformOf(file)).toBeNull();
+  it("is none for anything else, signatures and disk images included", () => {
+    for (const file of ["App.app.zip", "App_0.1.0_universal.dmg", "App.app.tar.gz.sig", "x.exe"]) {
+      expect(platformsOf(file)).toEqual([]);
     }
   });
 });
@@ -39,14 +39,14 @@ describe("which build outputs are update payloads", () => {
 describe("what goes on the release", () => {
   it("is the disk image, each payload and its signature", () => {
     for (const file of [
-      "App_0.1.0_aarch64.dmg",
+      "App_0.1.0_universal.dmg",
       "App.app.tar.gz",
       "App.app.tar.gz.sig",
       "App_0.1.0_x64-setup.exe",
       "App_0.1.0_x64-setup.exe.sig",
       "App_0.1.0_arm64-setup.exe",
       "App_0.1.0_arm64-setup.exe.sig",
-      "App_0.1.0_aarch64.cdx.json",
+      "App_0.1.0_universal.cdx.json",
       "App_0.1.0_x64.cdx.json",
       "App_0.1.0_arm64.cdx.json",
     ]) {
@@ -56,7 +56,7 @@ describe("what goes on the release", () => {
 
   it("is not the checking zip, or a signature of something else", () => {
     expect(publishable("App.app.zip")).toBe(false);
-    expect(publishable("App_0.1.0_aarch64.dmg.sig")).toBe(false);
+    expect(publishable("App_0.1.0_universal.dmg.sig")).toBe(false);
     expect(publishable("notes.txt")).toBe(false);
   });
 });
@@ -64,7 +64,7 @@ describe("what goes on the release", () => {
 describe("a bill of materials per download", () => {
   it("names each after the download it describes, beside it, for every platform", () => {
     const downloads = [
-      "App_0.1.0_aarch64.dmg",
+      "App_0.1.0_universal.dmg",
       "App_0.1.0_x64-setup.exe",
       "App_0.1.0_arm64-setup.exe",
     ];
@@ -74,8 +74,8 @@ describe("a bill of materials per download", () => {
       expect(downloads.some((f) => f.startsWith(name.replace(".cdx.json", "")))).toBe(true);
       expect(isSbom(name) && publishable(name)).toBe(true);
       // Never mistaken for an update file or an installer.
-      expect(platformOf(name)).toBeNull();
-      expect(stableName(name, "0.1.0")).toBeNull();
+      expect(platformsOf(name)).toEqual([]);
+      expect(stableNames(name, "0.1.0")).toBeNull();
     }
     expect(SBOM_DOWNLOADS.flatMap((d) => d.platforms).toSorted()).toEqual(
       [...PLATFORMS].toSorted(),
@@ -88,17 +88,25 @@ describe("a bill of materials per download", () => {
 
 describe("names a download link can rely on", () => {
   it("takes the version out of the disk image and the two Windows installers", () => {
-    expect(stableName("App_0.1.0_aarch64.dmg", "0.1.0")).toBe("App_aarch64.dmg");
-    expect(stableName("App_0.1.0_x64-setup.exe", "0.1.0")).toBe("App_x64-setup.exe");
-    expect(stableName("App_0.1.0_arm64-setup.exe", "0.1.0")).toBe("App_arm64-setup.exe");
-    expect(stableName("App_0.2.0-beta.1_x64-setup.exe", "0.2.0-beta.1")).toBe("App_x64-setup.exe");
+    // The disk image keeps the Apple-silicon-only name too, for older links.
+    expect(stableNames("App_0.1.0_universal.dmg", "0.1.0")).toEqual([
+      "App_universal.dmg",
+      "App_aarch64.dmg",
+    ]);
+    expect(stableNames("App_0.1.0_x64-setup.exe", "0.1.0")).toEqual(["App_x64-setup.exe"]);
+    expect(stableNames("App_0.1.0_arm64-setup.exe", "0.1.0")).toEqual(["App_arm64-setup.exe"]);
+    expect(stableNames("App_0.2.0-beta.1_x64-setup.exe", "0.2.0-beta.1")).toEqual([
+      "App_x64-setup.exe",
+    ]);
   });
 
   it("knows which files are the installers a person downloads", () => {
-    expect(isInstaller("App_0.1.0_aarch64.dmg")).toBe(true);
+    expect(isInstaller("App_0.1.0_universal.dmg")).toBe(true);
     expect(isInstaller("App_0.1.0_x64-setup.exe")).toBe(true);
     expect(isInstaller("App_0.1.0_arm64-setup.exe")).toBe(true);
     for (const file of [
+      // A disk image for one architecture: the release builds a universal one.
+      "App_0.1.0_aarch64.dmg",
       "App.app.tar.gz",
       "App_0.1.0_x64-setup.exe.sig",
       "App.app.zip",
@@ -109,12 +117,12 @@ describe("names a download link can rely on", () => {
   });
 
   it("gives nothing to the update files, the signatures, or a file for another version", () => {
-    expect(stableName("App.app.tar.gz", "0.1.0")).toBeNull();
-    expect(stableName("App.app.tar.gz.sig", "0.1.0")).toBeNull();
-    expect(stableName("App_0.1.0_x64-setup.exe.sig", "0.1.0")).toBeNull();
-    expect(stableName("App_0.1.0_aarch64.dmg", "0.2.0")).toBeNull();
-    expect(stableName("App_aarch64.dmg", "0.1.0")).toBeNull();
-    expect(stableName("notes.txt", "0.1.0")).toBeNull();
+    expect(stableNames("App.app.tar.gz", "0.1.0")).toBeNull();
+    expect(stableNames("App.app.tar.gz.sig", "0.1.0")).toBeNull();
+    expect(stableNames("App_0.1.0_x64-setup.exe.sig", "0.1.0")).toBeNull();
+    expect(stableNames("App_0.1.0_universal.dmg", "0.2.0")).toBeNull();
+    expect(stableNames("App_universal.dmg", "0.1.0")).toBeNull();
+    expect(stableNames("notes.txt", "0.1.0")).toBeNull();
   });
 });
 
@@ -136,7 +144,7 @@ const files = [
   { file: "App.app.tar.gz", signature: "AAAA\nBBBB==\n" },
   { file: "App_0.1.0_x64-setup.exe", signature: "CCCC" },
   { file: "App_0.1.0_arm64-setup.exe", signature: "DDDD" },
-  { file: "App_0.1.0_aarch64.dmg", signature: "ignored" },
+  { file: "App_0.1.0_universal.dmg", signature: "ignored" },
 ];
 const input = {
   version: "0.1.0",
@@ -152,13 +160,17 @@ describe("the update manifest", () => {
     expect(m.pub_date).toBe("2026-11-05T12:00:00.000Z");
     expect(Object.keys(m.platforms)).toEqual([
       "darwin-aarch64",
+      "darwin-x86_64",
       "windows-x86_64",
       "windows-aarch64",
     ]);
-    expect(m.platforms["darwin-aarch64"]).toEqual({
-      signature: "AAAABBBB==",
-      url: "https://github.com/owner/name/releases/download/v0.1.0/App.app.tar.gz",
-    });
+    // The universal Mac app is the update for both kinds of Mac.
+    for (const mac of ["darwin-aarch64", "darwin-x86_64"] as const) {
+      expect(m.platforms[mac]).toEqual({
+        signature: "AAAABBBB==",
+        url: "https://github.com/owner/name/releases/download/v0.1.0/App.app.tar.gz",
+      });
+    }
     expect(m.platforms["windows-x86_64"].url).toBe(
       "https://github.com/owner/name/releases/download/v0.1.0/App_0.1.0_x64-setup.exe",
     );
