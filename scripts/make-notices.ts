@@ -33,7 +33,14 @@ import {
   STANDARD_TEXTS,
 } from "./notices";
 import { sbomDownloadsBuiltOn } from "./releaseFiles";
-import { type BunLock, cargoChecksums, cargoComponents, installPath, npmComponents } from "./sbom";
+import {
+  type BunLock,
+  cargoChecksums,
+  cargoComponents,
+  installPath,
+  npmComponents,
+  slices,
+} from "./sbom";
 
 function option(name: string): string | undefined {
   const at = process.argv.indexOf(`--${name}`);
@@ -115,14 +122,21 @@ function javascriptPackages(): NoticePackage[] {
   });
 }
 
-/** The Rust crates linked into the app for `target`, as the bill of materials picks them. */
+/**
+ * The Rust crates linked into the app for `target`, as the bill of materials
+ * picks them (both architectures' for a universal Mac build).
+ */
 function rustPackages(target: string): NoticePackage[] {
   const shipped = cargoComponents(
-    [cargoTree(target, "normal,no-proc-macro")],
-    [cargoTree(target, "normal,build")],
+    slices(target).map((t) => cargoTree(t, "normal,no-proc-macro")),
+    slices(target).map((t) => cargoTree(t, "normal,build")),
     cargoChecksums(readFileSync("Cargo.lock", "utf8")),
   ).filter((c) => c.scope === "required");
-  const byKey = new Map(cargoMetadata(target).map((p) => [`${p.name} ${p.version}`, p]));
+  const byKey = new Map(
+    slices(target)
+      .flatMap(cargoMetadata)
+      .map((p) => [`${p.name} ${p.version}`, p]),
+  );
   return shipped.map((c) => {
     const p = byKey.get(`${c.name} ${c.version}`);
     if (p === undefined) fail(`${c.name} ${c.version} isn't in cargo metadata for ${target}`);
