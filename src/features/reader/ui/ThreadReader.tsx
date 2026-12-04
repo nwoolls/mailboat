@@ -24,7 +24,13 @@ import { EMAIL_LOADING_ATTR, MessageFrame } from "./MessageFrame";
 import { REPLY_STOP, useReaderKeyboard } from "./useReaderKeyboard";
 import { REPLY_FOLLOW_EVENT, REPLY_HOLDS_ATTR } from "../../../shared/lib/replyFollow";
 import { detailLines, fullAddress } from "../model/recipients";
-import { PersonCard, type PersonActions, PersonInitial, usePersonCard } from "./PersonCard";
+import {
+  PERSON_NAME_ATTR,
+  PersonCard,
+  type PersonActions,
+  PersonInitial,
+  usePersonCard,
+} from "./PersonCard";
 
 /**
  * Messages expanded when a thread opens: unread ones plus the newest.
@@ -376,6 +382,7 @@ function ThreadBody({
                                       // does; its text can still be selected.
                                       className="inline cursor-default rounded-sm text-left break-words select-text hover:text-content hover:underline"
                                       aria-haspopup="menu"
+                                      {...{ [PERSON_NAME_ATTR]: "" }}
                                       aria-expanded={personCard.isOpen(at)}
                                       {...personCard.trigger(p, at)}
                                       onClick={(e) => personCard.openNow(p, e.currentTarget, at)}
@@ -517,7 +524,6 @@ function useWholePixelHeight() {
   return ref;
 }
 
-/** A sender's initial in a soft circle, as in Gmail's message headers. */
 /** Animates its content's height open and closed. */
 function Fold({ open, children }: { open: boolean; children: React.ReactNode }) {
   return (

@@ -9415,8 +9415,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         person's initial, name and address as the email gives them, with a
         copy button beside the address that shows while the pointer is on
         it (or the keyboard is on the button). Below, a wide New message
-        button (from the conversation's account, as a `mailto:` link in an
-        email does) and a small search button with no caption (Search their
+        button (from the default From set in Settings → Composing, or else
+        the conversation's account, as a `mailto:` link in an email does)
+        and a small search button with no caption (Search their
         emails: the address in the search box, over the accounts shown).
         Copying leaves the card open. A Copy name and address item was
         tried and dropped on the owner's try.
@@ -9425,6 +9426,19 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         Browser tests in `tests/browser/person-card.spec.ts`.
       - Nothing new leaves the computer: the card shows only the email's
         own headers, and a search goes where a typed one goes.
+      - Reviews, round 1 (2026-12-03, two reviewers), fixed: a card stayed
+        open when its name was folded away (Details closed, the email
+        collapsed) or removed by a sync; it now closes, and focus goes to
+        the reader if the name is gone. Pinning a hovered card with Enter
+        sent focus back to the email, not the name. A pinned card stayed
+        open after focus left it. Moving from one name to the next kept
+        the first card until the next one opened; each now keeps its own
+        timing. ← / → on a name in Details collapsed or opened the email;
+        they now do nothing there. Tests in the app itself cover the search
+        box, the narrow window going back to the list, and Escape on a
+        hovered card leaving the conversation open. Left out: a test with
+        two accounts (the card passes the conversation's own account) and
+        touch or pen hovers, which the browser tests can't make faithfully.
 
 - [x] The conversation's outline for screen readers *(owner, 2026-11-23,
       from review of "The open conversation with the keyboard", under

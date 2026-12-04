@@ -15,6 +15,9 @@ export type PersonActions = {
   search: (text: string) => void;
 };
 
+/** Marks a person's name in Details, a button that opens their card. */
+export const PERSON_NAME_ATTR = "data-person-name";
+
 /** The open card in the page. */
 const CARD = '[data-menu="person"]';
 
@@ -65,52 +68,96 @@ export function PersonInitial({ name, large }: { name: string; large?: boolean }
  */
 export function usePersonCard() {
   const [open, setOpen] = useState<OpenCard | null>(null);
-  const timer = useRef(0);
-  // Where focus was when the card opened, to go back to as it closes.
+  // Two clocks: one for the name the pointer rests on (its card opening),
+  // one for the open card going. Moving from one name to the next lets the
+  // first card go on time while the next one waits to open.
+  const opening = useRef(0);
+  const closing = useRef(0);
+  // Where focus was when the card opened, to go back to as it closes; and
+  // the reader, for when that place is gone (its email removed).
   const returnTo = useRef<Element | null>(null);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const reader = useRef<HTMLElement | null>(null);
+  useEffect(
+    () => () => {
+      window.clearTimeout(opening.current);
+      window.clearTimeout(closing.current);
+    },
+    [],
+  );
 
-  const later = (ms: number, run: () => void) => {
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(run, ms);
-  };
-
-  const close = useCallback(() => {
-    window.clearTimeout(timer.current);
-    // Focus the card took (by the keyboard or the pointer over its items)
-    // goes back where it was; focus that moved on elsewhere stays there.
+  /**
+   * Closes the card. Focus the card took (by the keyboard or the pointer
+   * over its buttons) goes back where it was, or to the reader if that's
+   * gone; focus that moved on elsewhere stays there. A card going because
+   * the pointer left keeps a pending open of another name.
+   */
+  const close = useCallback((keepPending = false) => {
+    window.clearTimeout(closing.current);
+    if (!keepPending) window.clearTimeout(opening.current);
     const at = document.activeElement;
     if (!at || at === document.body || at.closest(CARD)) {
-      if (returnTo.current instanceof HTMLElement && returnTo.current.isConnected)
-        returnTo.current.focus({ preventScroll: true });
+      const back = returnTo.current;
+      const usable = back instanceof HTMLElement && back.isConnected && !back.closest("[inert]");
+      (usable ? back : reader.current)?.focus({ preventScroll: true });
     }
     returnTo.current = null;
     setOpen(null);
   }, []);
 
+  const place = (person: Address, el: Element, from: string, hovered: boolean) => {
+    window.clearTimeout(closing.current);
+    reader.current = el.closest<HTMLElement>("article");
+    setOpen({ person, from, at: el, anchor: anchorBy(el), hovered });
+  };
+
   /** The pointer came to rest on a name. */
   const hoverStart = (person: Address, el: Element, from: string) => {
-    if (open?.from === from) return window.clearTimeout(timer.current);
+    window.clearTimeout(opening.current);
+    // Back on the name whose card is open: it stays.
+    if (open?.from === from) return window.clearTimeout(closing.current);
     // A card opened to stay isn't replaced by passing over another name.
     if (open && !open.hovered) return;
-    later(CARD_OPEN_MS, () => {
+    opening.current = window.setTimeout(() => {
+      // The name may have gone meanwhile (Details folded, a sync).
+      if (!el.isConnected || el.closest("[inert]")) return;
       returnTo.current = document.activeElement;
-      setOpen({ person, from, at: el, anchor: anchorBy(el), hovered: true });
-    });
+      place(person, el, from, true);
+    }, CARD_OPEN_MS);
   };
   /** The pointer left a name, or the card: a hovered card goes soon. */
   const hoverEnd = () => {
-    if (open?.hovered) later(CARD_CLOSE_MS, close);
-    else if (!open) window.clearTimeout(timer.current);
+    window.clearTimeout(opening.current);
+    if (!open?.hovered) return;
+    window.clearTimeout(closing.current);
+    closing.current = window.setTimeout(() => close(true), CARD_CLOSE_MS);
   };
   /** The pointer came into the card. */
-  const cardEnter = () => window.clearTimeout(timer.current);
-  /** A click on a name, or Enter or Space on it. */
+  const cardEnter = () => window.clearTimeout(closing.current);
+  /** A click on a name, or Enter or Space on it: focus comes back to it. */
   const openNow = (person: Address, el: Element, from: string) => {
-    window.clearTimeout(timer.current);
-    if (!open) returnTo.current = el;
-    setOpen({ person, from, at: el, anchor: anchorBy(el), hovered: false });
+    window.clearTimeout(opening.current);
+    returnTo.current = el;
+    place(person, el, from, false);
   };
+
+  // The name gone, or folded away (Details closed, the email collapsed, a
+  // sync removing the email): its card goes with it. The reader's page is
+  // watched for those changes (`inert` set on a fold, elements removed).
+  useEffect(() => {
+    const at = open?.at;
+    const within = reader.current;
+    if (!at || !within) return;
+    const observer = new MutationObserver(() => {
+      if (!at.isConnected || at.closest("[inert]")) close();
+    });
+    observer.observe(within, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["inert"],
+    });
+    return () => observer.disconnect();
+  }, [open, close]);
 
   // While open: the reader scrolling leaves the card behind, so it goes.
   // Only once the name has moved: a scroll that ends where it was (focus
@@ -118,6 +165,8 @@ export function usePersonCard() {
   // opened the card) leaves it.
   // A hovered card has no focus to take Escape, so Escape closes it here,
   // before the reader takes the key back to the list.
+  // Focus leaving the card for somewhere else on the page (Tab past its
+  // last button) closes it, and focus stays where it went.
   useEffect(() => {
     if (!open) return;
     const onScroll = (e: Event) => {
@@ -133,11 +182,23 @@ export function usePersonCard() {
       e.stopPropagation();
       close();
     };
+    const onFocusOut = (e: FocusEvent) => {
+      const from = e.target instanceof Element && e.target.closest(CARD);
+      const to = e.relatedTarget instanceof Element ? e.relatedTarget : null;
+      if (!from || !to || to.closest(CARD)) return;
+      // Focus is on its way to `to` (the page reports the body until it
+      // lands), so nothing is given focus back.
+      returnTo.current = null;
+      reader.current = null;
+      close();
+    };
     window.addEventListener("scroll", onScroll, true);
     document.addEventListener("keydown", onKey, true);
+    document.addEventListener("focusout", onFocusOut, true);
     return () => {
       window.removeEventListener("scroll", onScroll, true);
       document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("focusout", onFocusOut, true);
     };
   }, [open, close]);
 
@@ -200,7 +261,7 @@ export function PersonCard({
       // A new name, or the same one clicked after hovering, places it again.
       key={`${open.from}-${open.hovered}`}
       anchor={open.anchor}
-      onClose={card.close}
+      onClose={() => card.close()}
       label={name}
       kind="person"
       takeFocus={!open.hovered}

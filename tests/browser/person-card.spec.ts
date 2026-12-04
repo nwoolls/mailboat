@@ -174,3 +174,139 @@ test("the card closes when the reader scrolls the name away, not before", async 
   await reader.evaluate((el) => (el.scrollTop += 40));
   await expect(menu).toBeHidden();
 });
+
+test("Space opens a card, and ← / → on a name leave the email as it is", async ({ page }) => {
+  const { card, person } = await openDetails(page);
+  const header = card.locator("button[aria-expanded]").first();
+  await person.focus();
+  // ← would close the email from the reader; on a name it does nothing.
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowRight");
+  await expect(header).toHaveAttribute("aria-expanded", "true");
+  await expect(person).toBeFocused();
+  await page.keyboard.press(" ");
+  await expect(page.getByRole("menu", { name: "To Person 1" })).toBeFocused();
+});
+
+test("a hovered card pinned with Enter gives focus back to its name", async ({ page }) => {
+  const { person } = await openDetails(page);
+  await focusReader(page);
+  await person.hover();
+  const menu = page.getByRole("menu", { name: "To Person 1" });
+  await expect(menu).toBeVisible();
+  await person.focus();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(person).toBeFocused();
+});
+
+test("focus leaving a card closes it, and stays where it went", async ({ page }) => {
+  const { card, person } = await openDetails(page);
+  await person.click();
+  const menu = page.getByRole("menu", { name: "To Person 1" });
+  await expect(menu).toBeFocused();
+  // Tab past the card's last button lands on the next stop on the page.
+  // Here focus moves without scrolling, so only the leaving can close it.
+  const details = card.getByRole("button", { name: "Details" });
+  await details.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
+  await expect(menu).toBeHidden();
+  await expect(details).toBeFocused();
+});
+
+test("the card closes when its name is folded away", async ({ page }) => {
+  const { card, person } = await openDetails(page);
+  await person.click();
+  const menu = page.getByRole("menu", { name: "To Person 1" });
+  await expect(menu).toBeVisible();
+  // Details closed while the card stays open: from the keyboard's click,
+  // since a press outside the card would close it first, as any menu.
+  const details = card.getByRole("button", { name: "Details" });
+  await details.evaluate((el) => (el as HTMLButtonElement).click());
+  await expect(details).toHaveAttribute("aria-expanded", "false");
+  await expect(menu).toBeHidden();
+  // Focus goes to the reader, not into the folded list.
+  const inFold = await page.evaluate(() => document.activeElement?.closest("[inert]") != null);
+  expect(inFold).toBe(false);
+});
+
+test("moving from one name to the next closes the first card before the next opens", async ({
+  page,
+}) => {
+  const { card, person } = await openDetails(page);
+  // Which cards are open, at each change.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __cards: string[] }).__cards = seen;
+    new MutationObserver(() => {
+      const open = [...document.querySelectorAll('[data-menu="person"]')]
+        .map((m) => m.getAttribute("aria-label"))
+        .join(",");
+      if (seen.at(-1) !== open) seen.push(open);
+    }).observe(document.body, { subtree: true, childList: true });
+  });
+  await person.hover();
+  await expect(page.getByRole("menu", { name: "To Person 1" })).toBeVisible();
+  await card.getByRole("button", { name: "To Person 2 <to2@x.example>" }).hover();
+  await expect(page.getByRole("menu", { name: "To Person 2" })).toBeVisible();
+  const seen = await page.evaluate(() => (window as unknown as { __cards: string[] }).__cards);
+  expect(seen).toEqual(["To Person 1", "", "To Person 2"]);
+});
+
+/** The app itself: the search box, and the reader staying on Escape. */
+test.describe("in the app", () => {
+  async function openConversation(page: Page, width: number) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+    await page.getByRole("option").first().click();
+    const reader = page.locator(".reader-scroll");
+    await expect(reader).toBeVisible();
+    const card = reader.locator("section[data-message-id]").last();
+    await card.getByRole("button", { name: "Details" }).click();
+    const person = card.locator("[data-person-name]").first();
+    await expect(person).toBeInViewport();
+    const text = (await person.textContent())!;
+    const address = /<([^>]+)>/.exec(text)?.[1] ?? text;
+    return { reader, person, address };
+  }
+
+  test("Search their emails puts the address in the search box", async ({ page }) => {
+    const { person, address } = await openConversation(page, 1200);
+    await person.click();
+    await page.getByRole("menuitem", { name: "Search their emails" }).click();
+    await expect(page.locator("#title-search")).toHaveValue(address);
+  });
+
+  test("in a narrow window, the search goes back to the list to show it", async ({ page }) => {
+    const { person, address } = await openConversation(page, 480);
+    // The reader fills the window: the list is folded away behind it.
+    const list = page.locator("section.panel").first();
+    expect(await list.evaluate((el) => el.hasAttribute("inert"))).toBe(true);
+    await person.click();
+    await page.getByRole("menuitem", { name: "Search their emails" }).click();
+    await expect(page.locator("#title-search")).toHaveValue(address);
+    // The list is back, where it was folded away behind the reader.
+    await expect
+      .poll(() =>
+        list.evaluate((el) => el.hasAttribute("inert") || el.getBoundingClientRect().width < 1),
+      )
+      .toBe(false);
+  });
+
+  test("Escape closes a hovered card and the conversation stays open", async ({ page }) => {
+    const { reader, person } = await openConversation(page, 1200);
+    await reader.focus();
+    await person.hover();
+    const menu = page.locator('[data-menu="person"]');
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(reader).toBeVisible();
+    // A second Escape is the app's again: back to the list.
+    await page.keyboard.press("Escape");
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.closest("[role=listbox]") != null))
+      .toBe(true);
+  });
+});
