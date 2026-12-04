@@ -177,7 +177,7 @@ import {
 } from "../features/compose/ui/useCompose";
 import { useFeatureFlags } from "../shared/lib/featureFlags";
 import { accelMatches, IS_MAC, primaryKey } from "../shared/lib/platform";
-import { SEARCH_INPUT_ID } from "./TitleSearch";
+import { focusSearch, SEARCH_INPUT_ID } from "./TitleSearch";
 import { rememberSearch } from "../features/search/ui/history";
 import { LABEL_BUTTON_ID, MORE_BUTTON_ID, Toolbar, type ToolbarActions } from "./Toolbar";
 
@@ -239,11 +239,12 @@ function labelPickerButton(): HTMLElement | null {
  * going back from a conversation that filled the window). A focused button
  * or link keeps Return for itself.
  */
+/** The conversation list, which takes the keyboard. */
+const CONVERSATION_LIST = '[role="listbox"][aria-label="Conversations"]';
+
 function enterOpens(target: EventTarget | null): boolean {
   return (
-    target === document.body ||
-    (target instanceof HTMLElement &&
-      target.matches('[role="listbox"][aria-label="Conversations"]'))
+    target === document.body || (target instanceof HTMLElement && target.matches(CONVERSATION_LIST))
   );
 }
 
@@ -583,6 +584,31 @@ export function Shell() {
   const cursorId = threads.some((t) => t.id === cursorState) ? cursorState : null;
   // The conversation the buttons and keys act on: previewed or not.
   const chosenId = selectedId ?? cursorId;
+
+  // Return in the search box: once the results for that text are in, the
+  // first is selected (unless one is open) and the list takes the keyboard,
+  // as Enter does in Mail's and Outlook's search. No results: the focus
+  // stays in the box. Typing on meanwhile, or leaving the box, calls it off.
+  const [toResults, setToResults] = useState<string | null>(null);
+  const [focusList, setFocusList] = useState(0);
+  if (toResults !== null && toResults !== search.trim()) setToResults(null);
+  else if (
+    toResults !== null &&
+    !threadsQuery.isPending &&
+    !threadsQuery.isPlaceholderData &&
+    !threadsQuery.isFetching
+  ) {
+    setToResults(null);
+    const first = threads[0];
+    if (first) {
+      if (selectedId === null) setCursorId(first.id);
+      setFocusList((n) => n + 1);
+    }
+  }
+  useEffect(() => {
+    if (focusList === 0 || document.activeElement?.id !== SEARCH_INPUT_ID) return;
+    document.querySelector<HTMLElement>(CONVERSATION_LIST)?.focus();
+  }, [focusList]);
 
   // The open conversation as of the last render, for actions to remember
   // what was open when they ran (Undo goes back to it).
@@ -1240,7 +1266,7 @@ export function Shell() {
         startNew();
         return;
       case "search":
-        document.getElementById(SEARCH_INPUT_ID)?.focus();
+        focusSearch();
         return;
       case "sync":
         void commands.syncNow(null);
@@ -1336,7 +1362,7 @@ export function Shell() {
       }
       if (e.key === "/" && !isEditable(e.target)) {
         e.preventDefault();
-        document.getElementById(SEARCH_INPUT_ID)?.focus();
+        focusSearch();
         return;
       }
       // Ctrl+Tab / Ctrl+Shift+Tab: the next or previous Inbox category, as
@@ -1357,6 +1383,10 @@ export function Shell() {
       if (e.key === "Escape" && isEditable(e.target)) {
         const reply = inReplyText(e.target);
         (e.target as HTMLElement).blur();
+        // Out of the (empty) search box: back to the list, which takes the
+        // keyboard (without one on screen, nothing does, as before).
+        if ((e.target as HTMLElement).id === SEARCH_INPUT_ID)
+          document.querySelector<HTMLElement>(CONVERSATION_LIST)?.focus();
         // Not during an input method's conversion, which Esc cancels (229:
         // the key code some engines give a key the input method used).
         if (e.isComposing || e.keyCode === 229) return;
@@ -1696,6 +1726,7 @@ export function Shell() {
         <Toolbar
           search={search}
           onSearch={setSearch}
+          onSearchDone={setToResults}
           actions={toolbarActions}
           sidebarOpen={sidebarDocked}
           syncAttention={syncAttention(syncStates)}

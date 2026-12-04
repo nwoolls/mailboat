@@ -1,0 +1,131 @@
+import { expect, type Page, test } from "@playwright/test";
+
+/**
+ * The search box's keys (owner, 2026-12-04), as search fields on macOS and
+ * Windows have them: Return (or ↓) is done typing and takes the keyboard to
+ * the results, with the first highlighted; Esc goes back a step at a time (the
+ * recent searches put away, the text cleared, then back to the list); `/`
+ * comes back with the text selected, so typing replaces it.
+ */
+const box = (page: Page) => page.getByRole("searchbox", { name: "Search mail" });
+const list = (page: Page) => page.getByRole("listbox", { name: "Conversations" });
+const recent = (page: Page) => page.getByRole("listbox", { name: "Recent searches" });
+
+/**
+ * The row the list points at (the keyboard's row, highlighted but not open,
+ * so not `aria-selected`): its place and its name.
+ */
+const pointedAt = (page: Page) =>
+  page.evaluate(() => {
+    const id = document
+      .querySelector('[role="listbox"][aria-label="Conversations"]')
+      ?.getAttribute("aria-activedescendant");
+    const row = id ? document.getElementById(id) : null;
+    return row
+      ? {
+          posinset: row.getAttribute("aria-posinset"),
+          name: row.getAttribute("aria-label") ?? "",
+        }
+      : null;
+  });
+
+const open = async (page: Page) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  await expect(list(page).getByRole("option").first()).toBeVisible();
+};
+
+test("Return takes the keyboard to the results, the first highlighted", async ({ page }) => {
+  await open(page);
+  // Any other search lists the demo's whole Inbox here.
+  await box(page).fill("lisbon");
+  await page.keyboard.press("Enter");
+  await expect(list(page)).toBeFocused();
+  await expect.poll(() => pointedAt(page)).toMatchObject({ posinset: "1" });
+  // The list has the keyboard: ↓ moves on.
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => pointedAt(page)).toMatchObject({ posinset: "2" });
+});
+
+test("Return waits for the results of what was typed", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => (window as unknown as { __holdLists: () => void }).__holdLists());
+  await box(page).fill("from:maya");
+  await page.keyboard.press("Enter");
+  // The results are on their way: the box keeps the focus meanwhile, and
+  // the previous list's first row isn't highlighted.
+  await expect(box(page)).toBeFocused();
+  expect(await pointedAt(page)).toBeNull();
+  await page.evaluate(() => (window as unknown as { __releaseLists: () => void }).__releaseLists());
+  await expect(list(page)).toBeFocused();
+  await expect
+    .poll(() => pointedAt(page))
+    .toMatchObject({ posinset: "1", name: expect.stringMatching(/Maya/) });
+});
+
+test("typing on while the results load keeps the focus in the box", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => (window as unknown as { __holdLists: () => void }).__holdLists());
+  await box(page).fill("from:maya");
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText(" x");
+  await page.evaluate(() => (window as unknown as { __releaseLists: () => void }).__releaseLists());
+  await expect(box(page)).toHaveValue("from:maya x");
+  // Answered, and still in the box.
+  await expect(list(page).getByRole("option").first()).toBeVisible();
+  await expect(box(page)).toBeFocused();
+});
+
+test("↓ with the recent searches put away goes to the results too", async ({ page }) => {
+  await open(page);
+  await box(page).fill("from:maya");
+  await expect(list(page).getByRole("option").first()).toHaveAttribute("aria-label", /Maya/);
+  await page.keyboard.press("ArrowDown");
+  await expect(list(page)).toBeFocused();
+  await expect.poll(() => pointedAt(page)).toMatchObject({ posinset: "1" });
+});
+
+test("with no results, Return stays in the box", async ({ page }) => {
+  await open(page);
+  await box(page).fill("no-results");
+  await expect(list(page).getByRole("option")).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  // A frame for the focus to move, were it going to.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
+  await expect(box(page)).toBeFocused();
+});
+
+test("Esc puts the recent searches away, then clears, then leaves", async ({ page }) => {
+  await open(page);
+  // A recent search that matches what's typed, so the list is offered.
+  await box(page).fill("from:maya");
+  await page.keyboard.press("Enter");
+  await expect(list(page)).toBeFocused();
+  await page.keyboard.press("/");
+  await box(page).fill("from");
+  await expect(recent(page)).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(recent(page)).toBeHidden();
+  await expect(box(page)).toHaveValue("from");
+  await expect(box(page)).toBeFocused();
+
+  await page.keyboard.press("Escape");
+  await expect(box(page)).toHaveValue("");
+  await expect(box(page)).toBeFocused();
+  await expect(recent(page)).toBeHidden();
+
+  await page.keyboard.press("Escape");
+  await expect(list(page)).toBeFocused();
+});
+
+test("/ selects the search, so typing replaces it", async ({ page }) => {
+  await open(page);
+  await box(page).fill("from:maya");
+  await page.keyboard.press("Enter");
+  await expect(list(page)).toBeFocused();
+  await page.keyboard.press("/");
+  await expect(box(page)).toBeFocused();
+  await page.keyboard.insertText("budget");
+  await expect(box(page)).toHaveValue("budget");
+});

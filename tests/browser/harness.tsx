@@ -545,7 +545,23 @@ const answer = (cmd: string, args: unknown): unknown => {
       {
         const q = (args as { query: ListArgs & { accounts: { kind: string; ids?: number[] } } })
           .query;
-        const v = q.view as unknown as { kind: string; query?: string; id?: number };
+        const v = q.view as unknown as {
+          kind: string;
+          query?: string;
+          id?: number;
+          text?: string;
+        };
+        // A search for exactly `no-results` finds nothing, and one for
+        // exactly `from:maya` only Maya's conversations (search-keys.spec).
+        if (v.kind === "search" && harnessMode === "shell" && v.text === "no-results")
+          return { threads: [], nextCursor: null };
+        if (v.kind === "search" && harnessMode === "shell" && v.text === "from:maya")
+          return {
+            threads: inbox().filter((t) =>
+              t.senders.some((s: { name?: string | null }) => s.name?.startsWith("Maya")),
+            ),
+            nextCursor: null,
+          };
         const scope = q.accounts.ids?.join(",") ?? "all";
         const text =
           v.kind === "savedSearch"
@@ -1052,6 +1068,16 @@ mockIPC(
     const openDelay = Number(new URLSearchParams(location.search).get("openDelay") ?? 0);
     if (cmd === "message_open" && openDelay > 0)
       return new Promise((done) => setTimeout(() => done(answer(cmd, args)), openDelay));
+    // `window.__holdLists()`: from then on, every list waits until the
+    // test calls `window.__releaseLists()`, which answers them all and ends
+    // the hold, so a test can act while a list is on its way.
+    if (cmd === "threads_list") {
+      const g = window as unknown as { __listsHeld?: (() => void)[] };
+      if (g.__listsHeld) {
+        const held = g.__listsHeld;
+        return new Promise((done) => held.push(() => done(answer(cmd, args))));
+      }
+    }
     if (cmd === "threads_list" && w.__listDelay) {
       const delay = w.__listDelay;
       w.__listDelay = 0;
@@ -1201,6 +1227,22 @@ const client = new QueryClient({
     const held = g.__identitiesHeld ?? [];
     g.__identitiesHeld = undefined;
     g.__identitiesWaiting = 0;
+    for (const done of held) done();
+  };
+}
+// Starts and ends the hold on `threads_list` above.
+{
+  const g = window as unknown as {
+    __listsHeld?: (() => void)[];
+    __holdLists: () => void;
+    __releaseLists: () => void;
+  };
+  g.__holdLists = () => {
+    g.__listsHeld ??= [];
+  };
+  g.__releaseLists = () => {
+    const held = g.__listsHeld ?? [];
+    g.__listsHeld = undefined;
     for (const done of held) done();
   };
 }

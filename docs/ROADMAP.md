@@ -10014,6 +10014,19 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       `undo` gets the key. Before, z and ⌘Z ran whatever button the toast
       had, so after saving an attachment they opened its folder; now they
       run only an Undo.
+- [x] Keys in the search box *(owner, 2026-12-04; built 2026-12-04,
+      branch `search-keys`)*. Return only saved the search, and Esc only
+      closed the recent searches, so no key cleared the search or went to
+      the results. Now they work as search fields on macOS and Windows do.
+      Return, or ↓ when the recent searches aren't shown, moves the
+      keyboard to the results once they're in, with the first one
+      highlighted (not opened, and only if no conversation is open). With
+      no results, the focus stays in the box, and typing on while the
+      results load keeps it there. Esc goes back one step per press: it
+      closes the recent searches, then clears the text, then returns to
+      the list. `/` and Search mail select the text in the box, so typing
+      replaces the last search. Tab still moves to the next control, and
+      ⌘F stays free for a later "find in this email", as in Mail.
 
 ### Bugs
 
