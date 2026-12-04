@@ -868,6 +868,31 @@ const answer = (cmd: string, args: unknown): unknown => {
         adaptive: true,
         recolorable: false,
       };
+    // Addresses with their own mail server, kept for the page's life, so
+    // Settings shows what it saved (`settings-smtp.spec.ts`).
+    case "smtp_identities_list":
+      return smtpSaved();
+    case "smtp_identity_save": {
+      const { input } = args as {
+        input: { id: number | null; isDefault: boolean } & Record<string, unknown>;
+      };
+      const list = smtpSaved();
+      const id = input.id ?? list.reduce((n, a) => Math.max(n, a.id), 0) + 1;
+      const saved = { ...input, id };
+      delete (saved as { password?: unknown }).password;
+      const others = list
+        .filter((a) => a.id !== id)
+        .map((a) => (input.isDefault ? { ...a, isDefault: false } : a));
+      (window as unknown as { __smtp: unknown[] }).__smtp = [...others, saved];
+      return saved;
+    }
+    case "smtp_identity_remove": {
+      const { id } = args as { id: number };
+      (window as unknown as { __smtp: unknown[] }).__smtp = smtpSaved().filter((a) => a.id !== id);
+      return null;
+    }
+    case "smtp_identity_test":
+      return null;
     case "message_send":
       record("message_send");
       return null;
@@ -1000,6 +1025,11 @@ const answer = (cmd: string, args: unknown): unknown => {
       return null;
   }
 };
+
+function smtpSaved(): { id: number; isDefault: boolean }[] {
+  const w = window as unknown as { __smtp?: { id: number; isDefault: boolean }[] };
+  return (w.__smtp ??= []);
+}
 
 mockIPC(
   (cmd, args) => {

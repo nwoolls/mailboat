@@ -26,4 +26,26 @@ test("an address with its own mail server is tested, then saved", async ({ page 
   await expect(dialog.getByRole("status")).toHaveText("Connected and signed in. Nothing was sent.");
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toHaveCount(0);
+
+  // Listed with its server.
+  const row = page.getByRole("listitem").filter({ hasText: "maya@studio.example" });
+  await expect(row).toContainText("smtp.studio.example · 587 · STARTTLS");
+  await expect(row).toHaveCount(1);
+
+  // An edit opens with the password left as it is.
+  await row.getByRole("button", { name: "Edit maya@studio.example" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit address" });
+  await expect(edit.getByLabel("Server")).toHaveValue("smtp.studio.example");
+  await expect(edit.getByLabel("Password")).toHaveValue("");
+  await edit.getByLabel("Port").fill("2525");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(row).toContainText("smtp.studio.example · 2525 · STARTTLS");
+
+  await row.getByRole("button", { name: "Remove maya@studio.example" }).click();
+  await page
+    .getByRole("dialog", { name: "Remove maya@studio.example?" })
+    .getByRole("button", { name: "Remove" })
+    .click();
+  await expect(row).toHaveCount(0);
 });

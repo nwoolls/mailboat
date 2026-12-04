@@ -10116,12 +10116,12 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         and retries only the copy. A send that times out is never retried
         on its own, since the server may already have taken it. TLS is
         required, and certificates are always checked.
-      - Still to settle while building: the crate (`lettre` with rustls is
-        the likely choice; a row in the ARCHITECTURE decisions); how undo
-        send fits; the compose check that the account owns its From, which
-        must accept these addresses once Gmail no longer lists them; a
-        stand-in mail server for the tests; demo mode; Windows. What
-        Google's API does with such a From after January 2027 is unknown.
+      - Settled while building: `lettre` with rustls (ARCHITECTURE
+        decisions, 2026-12-03); undo send needs no change; the compose
+        check that the account owns its From accepts these addresses; the
+        tests use a stand-in mail server with real TLS. Still open: demo
+        mode and Windows. What Google's API does with such a From after
+        January 2027 is unknown.
       - The app's version is built from the proposal's design, not from
         its fork's code: the fork is GPL-3.0 like this repository, but
         outside code isn't taken in (`CONTRIBUTING.md`).
@@ -10139,6 +10139,17 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       reads "Send anyway" (option 1). Settings → Privacy lists the mail
       servers you add, and the keychain line names their passwords. Still
       to do: demo mode, Windows, and the policy in the release docs.)*
+      *(2026-12-04, review round 1 (two reviewers), fixed: each step with
+      the server has a time limit, and "may have gone" now starts only
+      once the email is written; the server's reply text stays out of
+      messages; a saved password is used only for its own account and only
+      with the same server and user name; a failed save no longer changes
+      the password or the default; the Sent copy is kept before Gmail is
+      asked, a refused copy no longer holds up the others, and a
+      conversation Gmail lost falls back as intended; the address is looked
+      up once per send; an address that replaces a Gmail alias keeps
+      Gmail's default; these addresses are left out of "Send mail as" and
+      Signatures; the form is locked while it saves or tests.)*
       Competitors: Apple Mail, Outlook and Thunderbird send through any
       server. Effort: medium
 

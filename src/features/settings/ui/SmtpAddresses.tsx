@@ -157,7 +157,10 @@ function SmtpAddressDialog({
     return () => el?.close();
   }, []);
   const busy = save.isPending || test.isPending;
+  // The fields are locked while a save or test runs (below), so what it
+  // answers is about what's on screen.
   const change = (next: SmtpForm) => {
+    if (busy) return;
     setForm(next);
     setProblem(null);
     test.reset();
@@ -185,6 +188,7 @@ function SmtpAddressDialog({
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          if (busy) return;
           const input = checked();
           if (!input) return;
           save.mutate(input, {
@@ -204,107 +208,109 @@ function SmtpAddressDialog({
             For {account.email}. Your provider’s help pages list these settings.
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Email address">
+        <fieldset disabled={busy} className="contents">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Email address">
+              <input
+                ref={first}
+                type="email"
+                value={form.email}
+                spellCheck={false}
+                onChange={(e) => change(withEmail(form, e.target.value))}
+                className={FIELD}
+              />
+            </Field>
+            <Field label="Name">
+              <input
+                value={form.name}
+                onChange={(e) => change({ ...form, name: e.target.value })}
+                className={FIELD}
+              />
+            </Field>
+          </div>
+          <Field
+            label={
+              <>
+                Reply-To <span className="text-content/40">(optional)</span>
+              </>
+            }
+          >
             <input
-              ref={first}
               type="email"
-              value={form.email}
+              value={form.replyTo}
               spellCheck={false}
-              onChange={(e) => change(withEmail(form, e.target.value))}
+              placeholder="Replies go to the address above"
+              onChange={(e) => change({ ...form, replyTo: e.target.value })}
               className={FIELD}
             />
           </Field>
-          <Field label="Name">
-            <input
-              value={form.name}
-              onChange={(e) => change({ ...form, name: e.target.value })}
-              className={FIELD}
+          <div className="grid grid-cols-[3fr_1fr] gap-3">
+            <Field label="Server">
+              <input
+                value={form.host}
+                spellCheck={false}
+                placeholder="smtp.example.com"
+                onChange={(e) => change({ ...form, host: e.target.value })}
+                className={FIELD}
+              />
+            </Field>
+            <Field label="Port">
+              <input
+                inputMode="numeric"
+                value={form.port}
+                onChange={(e) => change({ ...form, port: e.target.value })}
+                className={FIELD}
+              />
+            </Field>
+          </div>
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-content/55">Encryption</span>
+            <Segmented
+              label="Encryption"
+              value={form.security}
+              options={(["tls", "starttls"] as const).map((value) => ({
+                value,
+                label: SECURITY_LABEL[value],
+              }))}
+              onChange={(security) => change(withSecurity(form, security))}
             />
-          </Field>
-        </div>
-        <Field
-          label={
-            <>
-              Reply-To <span className="text-content/40">(optional)</span>
-            </>
-          }
-        >
-          <input
-            type="email"
-            value={form.replyTo}
-            spellCheck={false}
-            placeholder="Replies go to the address above"
-            onChange={(e) => change({ ...form, replyTo: e.target.value })}
-            className={FIELD}
-          />
-        </Field>
-        <div className="grid grid-cols-[3fr_1fr] gap-3">
-          <Field label="Server">
-            <input
-              value={form.host}
-              spellCheck={false}
-              placeholder="smtp.example.com"
-              onChange={(e) => change({ ...form, host: e.target.value })}
-              className={FIELD}
-            />
-          </Field>
-          <Field label="Port">
-            <input
-              inputMode="numeric"
-              value={form.port}
-              onChange={(e) => change({ ...form, port: e.target.value })}
-              className={FIELD}
-            />
-          </Field>
-        </div>
-        <div className="flex flex-col gap-1">
-          <span className="text-xs text-content/55">Encryption</span>
-          <Segmented
-            label="Encryption"
-            value={form.security}
-            options={(["tls", "starttls"] as const).map((value) => ({
-              value,
-              label: SECURITY_LABEL[value],
-            }))}
-            onChange={(security) => change(withSecurity(form, security))}
-          />
-          <span className="text-xs text-content/45">
-            TLS usually uses port 465, STARTTLS 587. Mail is never sent unencrypted.
+            <span className="text-xs text-content/45">
+              TLS usually uses port 465, STARTTLS 587. Mail is never sent unencrypted.
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="User name">
+              <input
+                value={form.username}
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(e) => change({ ...form, username: e.target.value })}
+                className={FIELD}
+              />
+            </Field>
+            <Field label="Password">
+              <input
+                type="password"
+                value={form.password}
+                autoComplete="off"
+                placeholder={saved ? "Unchanged" : ""}
+                onChange={(e) => change({ ...form, password: e.target.value })}
+                className={FIELD}
+              />
+            </Field>
+          </div>
+          <span className="-mt-1 text-xs text-content/45">
+            Kept in the system keychain. Use an app password if your provider has them.
           </span>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="User name">
+          <label className="flex items-center gap-2 text-xs">
             <input
-              value={form.username}
-              spellCheck={false}
-              autoComplete="off"
-              onChange={(e) => change({ ...form, username: e.target.value })}
-              className={FIELD}
+              type="checkbox"
+              checked={form.isDefault}
+              onChange={(e) => change({ ...form, isDefault: e.target.checked })}
             />
-          </Field>
-          <Field label="Password">
-            <input
-              type="password"
-              value={form.password}
-              autoComplete="off"
-              placeholder={saved ? "Unchanged" : ""}
-              onChange={(e) => change({ ...form, password: e.target.value })}
-              className={FIELD}
-            />
-          </Field>
-        </div>
-        <span className="-mt-1 text-xs text-content/45">
-          Kept in the system keychain. Use an app password if your provider has them.
-        </span>
-        <label className="flex items-center gap-2 text-xs">
-          <input
-            type="checkbox"
-            checked={form.isDefault}
-            onChange={(e) => change({ ...form, isDefault: e.target.checked })}
-          />
-          Use as this account’s default From
-        </label>
+            Use as this account’s default From
+          </label>
+        </fieldset>
         {test.isSuccess && (
           <p role="status" className="text-xs text-content/70">
             Connected and signed in. Nothing was sent.

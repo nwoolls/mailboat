@@ -308,8 +308,18 @@ pub async fn send_with_files(
     carried: &Carried,
 ) -> Result<Option<ThreadId>> {
     validate(db, msg)?;
-    let (raw, thread) = prepare(db, msg, &msg.to, &msg.cc, &msg.bcc, carried)?;
+    // Looked up once: the Reply-To written and the way the email goes come
+    // from the same settings, even if they change meanwhile.
     let own_server = smtp::find(&db.conn(), msg.account_id, &msg.from.email)?;
+    let (raw, thread) = prepare(
+        db,
+        msg,
+        &msg.to,
+        &msg.cc,
+        &msg.bcc,
+        carried,
+        own_server.as_ref(),
+    )?;
     let sent = match own_server {
         Some(server) => {
             send_through(&server, secrets, msg, &raw).await?;
@@ -371,6 +381,7 @@ fn prepare(
     cc: &[Address],
     bcc: &[Address],
     carried: &Carried,
+    own_server: Option<&smtp::SmtpIdentity>,
 ) -> Result<(Vec<u8>, Option<String>)> {
     let mut files = decode_attachments(&msg.attachments)?;
     files.extend(carried.forwarded.iter().cloned());
@@ -412,8 +423,8 @@ fn prepare(
         .map(|o| o.gmail_thread_id.clone());
     // An address with its own server sets its Reply-To itself (Gmail adds
     // its aliases' own when it sends).
-    let reply_to = smtp::find(&db.conn(), msg.account_id, &msg.from.email)?
-        .and_then(|s| s.reply_to)
+    let reply_to = own_server
+        .and_then(|s| s.reply_to.clone())
         .map(|email| Address { name: None, email });
     let raw = mime::build(&mime::MimeMessage {
         from: msg.from.clone(),
@@ -469,6 +480,8 @@ pub async fn save_draft_with_files(
             .cloned()
             .collect()
     };
+    // Bound first: the lock mustn't be held into `prepare`, which takes it.
+    let own_server = smtp::find(&db.conn(), msg.account_id, &msg.from.email)?;
     let (raw, thread) = prepare(
         db,
         msg,
@@ -476,6 +489,7 @@ pub async fn save_draft_with_files(
         &keep(&msg.cc),
         &keep(&msg.bcc),
         carried,
+        own_server.as_ref(),
     )?;
     let saved = match existing {
         Some(id) => draft_row(db, id)?.map(|row| (id, row)),

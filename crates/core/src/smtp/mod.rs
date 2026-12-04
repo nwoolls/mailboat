@@ -245,47 +245,111 @@ fn validate_input(conn: &Connection, input: &SmtpIdentityInput) -> Result<Checke
     })
 }
 
+/// The saved address `id`, if it belongs to `account`: an id from another
+/// account is as good as unknown, so its password is never used or
+/// changed for this one.
+fn owned(conn: &Connection, account: AccountId, id: i64) -> Result<SmtpIdentity> {
+    get(conn, id)?
+        .filter(|e| e.account_id == account)
+        .ok_or_else(|| CoreError::NotFound(format!("mail server address {id}")))
+}
+
+/// The password to use: the one typed, or, for a saved address whose
+/// server and user name are unchanged, the saved one. A password only ever
+/// goes to the server it was saved for.
+fn password_for(db: &Db, input: &SmtpIdentityInput, checked: &Checked) -> Result<Option<String>> {
+    if let Some(p) = &checked.password {
+        return Ok(Some(p.clone()));
+    }
+    let Some(id) = input.id else {
+        return invalid("Enter the password for the mail server.");
+    };
+    let saved = owned(&db.conn(), input.account_id, id)?;
+    if !saved.host.eq_ignore_ascii_case(&checked.host) || saved.username != checked.username {
+        return invalid("Enter the password again: the server or user name changed.");
+    }
+    Ok(None)
+}
+
 /// Adds or changes an address. A new one needs its password, which goes in
 /// the keychain; the database isn't held while the keychain works (it can
 /// ask the owner). Making it the default takes that from the account's
-/// other addresses.
+/// other addresses, once the address is ready to send.
 pub fn save(db: &Db, secrets: &dyn SecretStore, input: &SmtpIdentityInput) -> Result<SmtpIdentity> {
     let checked = validate_input(&db.conn(), input)?;
+    let password = password_for(db, input, &checked)?;
     let id = match input.id {
         None => {
-            let Some(password) = checked.password.as_deref() else {
+            let Some(password) = password.as_deref() else {
                 return invalid("Enter the password for the mail server.");
             };
-            let id = write(db, None, input, &checked)?;
+            // Not the default until its password is in: a failure leaves
+            // the account's default as it was.
+            let id = write(db, None, input, &checked, false)?;
             if let Err(e) = secrets.set(&password_key(id), password) {
                 // No address without its password.
-                db.conn()
-                    .execute("DELETE FROM smtp_identities WHERE id = ?1", [id])?;
+                let _ = db
+                    .conn()
+                    .execute("DELETE FROM smtp_identities WHERE id = ?1", [id]);
                 return Err(e);
+            }
+            if input.is_default {
+                make_default(db, input.account_id, id)?;
             }
             id
         }
         Some(id) => {
-            let existing = get(&db.conn(), id)?;
-            if existing.is_none_or(|e| e.account_id != input.account_id) {
-                return Err(CoreError::NotFound(format!("mail server address {id}")));
+            // The row first: one that can't be saved (an address already
+            // set up, say) leaves the saved password alone.
+            write(db, Some(id), input, &checked, input.is_default)?;
+            if let Some(password) = password.as_deref() {
+                secrets.set(&password_key(id), password).map_err(|e| {
+                    CoreError::Other(format!(
+                        "The other settings were saved, but the password couldn't be: {e}"
+                    ))
+                })?;
             }
-            if let Some(password) = checked.password.as_deref() {
-                secrets.set(&password_key(id), password)?;
-            }
-            write(db, Some(id), input, &checked)?
+            id
         }
     };
     let saved = get(&db.conn(), id)?;
     saved.ok_or_else(|| CoreError::NotFound(format!("mail server address {id}")))
 }
 
+/// Makes `id` the account's one default.
+fn make_default(db: &Db, account: AccountId, id: i64) -> Result<()> {
+    db.conn().execute(
+        "UPDATE smtp_identities SET is_default = (id = ?2) WHERE account_id = ?1",
+        params![account, id],
+    )?;
+    Ok(())
+}
+
 /// Inserts (`id` empty) or updates the row, in one transaction with
 /// clearing the account's other default.
-fn write(db: &Db, id: Option<i64>, input: &SmtpIdentityInput, c: &Checked) -> Result<i64> {
+fn write(
+    db: &Db,
+    id: Option<i64>,
+    input: &SmtpIdentityInput,
+    c: &Checked,
+    is_default: bool,
+) -> Result<i64> {
     let mut conn = db.conn();
     let tx = conn.transaction()?;
-    if input.is_default {
+    if let Some(id) = id {
+        // Only the account's own address can be changed.
+        let owner: Option<AccountId> = tx
+            .query_row(
+                "SELECT account_id FROM smtp_identities WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if owner != Some(input.account_id) {
+            return Err(CoreError::NotFound(format!("mail server address {id}")));
+        }
+    }
+    if is_default {
         tx.execute(
             "UPDATE smtp_identities SET is_default = 0 WHERE account_id = ?1",
             [input.account_id],
@@ -310,7 +374,7 @@ fn write(db: &Db, id: Option<i64>, input: &SmtpIdentityInput, c: &Checked) -> Re
         input.port,
         input.security.as_str(),
         c.username,
-        input.is_default,
+        is_default,
     ];
     let id = match id {
         None => {
@@ -351,7 +415,8 @@ fn write(db: &Db, id: Option<i64>, input: &SmtpIdentityInput, c: &Checked) -> Re
 /// Removes an address: its password first, then the row, so a removal
 /// that fails halfway can be tried again with nothing left behind. A
 /// password already gone counts as removed.
-pub fn remove(db: &Db, secrets: &dyn SecretStore, id: i64) -> Result<()> {
+pub fn remove(db: &Db, secrets: &dyn SecretStore, account: AccountId, id: i64) -> Result<()> {
+    owned(&db.conn(), account, id)?;
     secrets.delete(&password_key(id))?;
     db.conn()
         .execute("DELETE FROM smtp_identities WHERE id = ?1", [id])?;
@@ -390,15 +455,17 @@ pub fn password(secrets: &dyn SecretStore, id: i64) -> Result<String> {
 
 /// Tries an address's settings before they're saved (or after): connects,
 /// encrypts and signs in, sending nothing. An address being changed with
-/// its password left empty uses the saved one.
+/// its password left empty uses the saved one, if the server and user
+/// name are the same.
 pub async fn test_connection(
     db: &Db,
     secrets: &dyn SecretStore,
     input: &SmtpIdentityInput,
 ) -> Result<()> {
     let checked = validate_input(&db.conn(), input)?;
-    let password = match (checked.password, input.id) {
+    let password = match (password_for(db, input, &checked)?, input.id) {
         (Some(p), _) => p,
+        // Unchanged, and checked to be this account's.
         (None, Some(id)) => password(secrets, id)?,
         (None, None) => return invalid("Enter the password for the mail server."),
     };
@@ -557,12 +624,133 @@ mod tests {
         other.email = "hello@studio.example".into();
         let two = save(&db, &secrets, &other).unwrap();
 
-        remove(&db, &secrets, one.id).unwrap();
+        remove(&db, &secrets, account, one.id).unwrap();
         assert_eq!(secrets.get(&password_key(one.id)).unwrap(), None);
         assert_eq!(list(&db.conn()).unwrap().len(), 1);
 
-        remove_account_passwords(&db, &secrets, account).unwrap();
+        // Through removing the account itself, as Settings does.
+        let images = std::env::temp_dir().join(format!("smtp-remove-{}", std::process::id()));
+        crate::auth::tokens::remove_account(&db, &secrets, account, &images).unwrap();
         assert_eq!(secrets.get(&password_key(two.id)).unwrap(), None);
+        assert!(list(&db.conn()).unwrap().is_empty());
+    }
+
+    fn second_account(db: &Db) -> AccountId {
+        accounts::upsert(
+            &db.conn(),
+            &NewAccount {
+                google_sub: "sub-priya",
+                email: "priya@x.example",
+                display_name: Some("Priya Raman"),
+                avatar_url: None,
+                oauth_client: "own",
+            },
+        )
+        .unwrap()
+        .id
+    }
+
+    #[tokio::test]
+    async fn another_accounts_address_is_never_used_changed_or_removed() {
+        let (db, account) = db_with_account();
+        let other = second_account(&db);
+        let secrets = MemoryStore::default();
+        let saved = save(&db, &secrets, &input(account)).unwrap();
+
+        // Its id, given with the other account, is unknown there.
+        let mut theirs = input(other);
+        theirs.id = Some(saved.id);
+        theirs.password = None;
+        theirs.host = "smtp.elsewhere.example".into();
+        assert!(matches!(
+            test_connection(&db, &secrets, &theirs).await,
+            Err(CoreError::NotFound(_))
+        ));
+        theirs.password = Some("new".into());
+        assert!(matches!(
+            save(&db, &secrets, &theirs),
+            Err(CoreError::NotFound(_))
+        ));
+        assert!(matches!(
+            remove(&db, &secrets, other, saved.id),
+            Err(CoreError::NotFound(_))
+        ));
+        assert_eq!(password(&secrets, saved.id).unwrap(), "pa55word");
+        assert_eq!(list(&db.conn()).unwrap()[0].account_id, account);
+    }
+
+    #[tokio::test]
+    async fn a_saved_password_only_goes_to_its_own_server() {
+        let (db, account) = db_with_account();
+        let secrets = MemoryStore::default();
+        let saved = save(&db, &secrets, &input(account)).unwrap();
+        for change in [
+            |i: &mut SmtpIdentityInput| i.host = "smtp.elsewhere.example".into(),
+            |i: &mut SmtpIdentityInput| i.username = "someone".into(),
+        ] {
+            let mut edit = input(account);
+            edit.id = Some(saved.id);
+            edit.password = None;
+            change(&mut edit);
+            let e = save(&db, &secrets, &edit).unwrap_err();
+            assert!(e.to_string().contains("password again"), "{e}");
+            let e = test_connection(&db, &secrets, &edit).await.unwrap_err();
+            assert!(e.to_string().contains("password again"), "{e}");
+        }
+        assert_eq!(
+            get(&db.conn(), saved.id).unwrap().unwrap().host,
+            "smtp.studio.example"
+        );
+    }
+
+    #[test]
+    fn an_edit_that_cant_be_saved_keeps_the_saved_password() {
+        let (db, account) = db_with_account();
+        let secrets = MemoryStore::default();
+        save(&db, &secrets, &input(account)).unwrap();
+        let mut other = input(account);
+        other.email = "hello@studio.example".into();
+        let other = save(&db, &secrets, &other).unwrap();
+        // Changed to an address already set up, with a new password.
+        let mut edit = input(account);
+        edit.id = Some(other.id);
+        edit.password = Some("changed".into());
+        assert!(matches!(
+            save(&db, &secrets, &edit),
+            Err(CoreError::Invalid(_))
+        ));
+        assert_eq!(password(&secrets, other.id).unwrap(), "pa55word");
+    }
+
+    /// A keychain that refuses every write.
+    struct LockedKeychain;
+    impl SecretStore for LockedKeychain {
+        fn get(&self, _: &str) -> Result<Option<String>> {
+            Ok(None)
+        }
+        fn set(&self, _: &str, _: &str) -> Result<()> {
+            Err(CoreError::Other("keychain locked".into()))
+        }
+        fn delete(&self, _: &str) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_new_default_whose_password_cant_be_kept_changes_nothing() {
+        let (db, account) = db_with_account();
+        let mut first = input(account);
+        first.is_default = true;
+        let first = save(&db, &MemoryStore::default(), &first).unwrap();
+        let mut second = input(account);
+        second.email = "hello@studio.example".into();
+        second.is_default = true;
+        assert!(save(&db, &LockedKeychain, &second).is_err());
+        let all = list(&db.conn()).unwrap();
+        assert_eq!(
+            all.iter().map(|i| (i.id, i.is_default)).collect::<Vec<_>>(),
+            vec![(first.id, true)]
+        );
     }
 
     #[test]
@@ -570,7 +758,7 @@ mod tests {
         let (db, account) = db_with_account();
         let secrets = MemoryStore::default();
         let one = save(&db, &secrets, &input(account)).unwrap();
-        remove(&db, &secrets, one.id).unwrap();
+        remove(&db, &secrets, account, one.id).unwrap();
         let again = save(&db, &secrets, &input(account)).unwrap();
         assert!(again.id > one.id);
     }

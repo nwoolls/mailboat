@@ -361,7 +361,10 @@ function AccountGroup({
 }) {
   const colors = useAppInfo().data?.accountColors ?? [];
   const setColor = useSetAccountColor();
-  const addresses = (useIdentities().data ?? []).filter((i) => i.accountId === account.id);
+  // Gmail's own; those with their own mail server have a row of their own.
+  const addresses = (useIdentities().data ?? []).filter(
+    (i) => i.accountId === account.id && !i.smtp,
+  );
   const name = account.displayName?.trim();
   const reason = signInAgainReason(account.missingPermissions);
   // Only Workspace accounts are warned about, as in Gmail.

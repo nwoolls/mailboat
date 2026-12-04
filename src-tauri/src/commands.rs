@@ -1218,7 +1218,7 @@ pub fn smtp_identity_remove(
     account_id: AccountId,
     id: i64,
 ) -> CmdResult<()> {
-    smtp::remove(&state.db, state.secrets.as_ref(), id)?;
+    smtp::remove(&state.db, state.secrets.as_ref(), account_id, id)?;
     let _ = IdentitiesChangedEvent { account_id }.emit(&app);
     Ok(())
 }

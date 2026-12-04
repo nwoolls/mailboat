@@ -46,6 +46,24 @@ pub enum Behavior {
     BusyAtData,
     /// Takes the whole message, then closes without answering.
     DropAfterData,
+    /// Closes without answering the first recipient: no email was written.
+    DropAtRcpt,
+    /// Stops answering at the first recipient (still reading).
+    StallAtRcpt,
+    /// Takes the whole message, then stops answering (still reading).
+    StallAfterData,
+    /// Takes the message, then never answers the goodbye.
+    StallAtQuit,
+}
+
+/// Reads on until the client hangs up, answering nothing: a server that
+/// stopped answering.
+async fn silent<S: AsyncRead + AsyncWrite + Unpin>(io: &mut BufReader<S>) -> Option<S> {
+    let mut line = Vec::new();
+    while io.read_until(b'\n', &mut line).await.ok()? > 0 {
+        line.clear();
+    }
+    None
 }
 
 /// What the client did.
@@ -196,6 +214,10 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
             }
         } else if upper.starts_with("MAIL FROM") {
             b"250 ok\r\n"
+        } else if upper.starts_with("RCPT TO") && behavior == Behavior::DropAtRcpt {
+            return None;
+        } else if upper.starts_with("RCPT TO") && behavior == Behavior::StallAtRcpt {
+            return silent(&mut io).await;
         } else if upper.starts_with("RCPT TO") {
             let to = command
                 .split_once('<')
@@ -229,10 +251,15 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
                 if behavior == Behavior::DropAfterData {
                     return None;
                 }
+                if behavior == Behavior::StallAfterData {
+                    return silent(&mut io).await;
+                }
                 b"250 queued\r\n"
             }
         } else if upper == "RSET" || upper == "NOOP" {
             b"250 ok\r\n"
+        } else if upper == "QUIT" && behavior == Behavior::StallAtQuit {
+            return silent(&mut io).await;
         } else if upper == "QUIT" {
             let _ = io.write_all(b"221 bye\r\n").await;
             return None;

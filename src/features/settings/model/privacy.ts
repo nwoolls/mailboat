@@ -102,7 +102,7 @@ export function leavesRows(
     {
       id: "mailServers",
       where: "Mail servers you add",
-      gets: "Each email you send from an address set up with its own mail server, and the user name and password that address signs in with. The copy in Sent goes to Google.",
+      gets: "Each email you send from an address set up with its own mail server, and the user name and password that address signs in with. The copy in Sent goes to Google; one Google can't take at once waits in the mail cache and is tried again after each sync.",
       when: mailServers
         ? "When you send from one of those addresses, and when you press Test connection."
         : "Only when you press Test connection while adding an address.",
@@ -192,7 +192,7 @@ export function staysOnThisComputer(
 /** What never leaves the computer, whatever the settings. */
 export const STAYS_ON_THIS_COMPUTER: readonly string[] = [
   "Your mail cache, with the attachments and images it keeps, encrypted with a key kept in the system keychain. An attachment you open in another app gets an unencrypted copy, deleted when the app quits or starts again once no other app has it open.",
-  "Sign-in tokens, and the passwords of mail servers you add, kept in the system keychain and never in a file.",
+  "Sign-in tokens, and the passwords of mail servers you add, kept in the system keychain and never in a file. A password is sent only to its own mail server.",
   "Searching the mail stored here, and finding the sign-in codes and package tracking numbers in it. A package's number or order goes to its carrier or store only when you click Track package or View order, which open their page in your browser.",
   "Summaries and writing help from Apple Intelligence.",
   "Saved summaries stay until they are written again, cleared, or removed with their conversation or by an update, or until you quit if you turn off Keep saved summaries.",

@@ -141,7 +141,8 @@ function identityAddress(i: Identity): Address {
 
 /**
  * The From a draft starts with. For a reply, the account's address the
- * mail was sent to (an alias, say); otherwise the account's Gmail default.
+ * mail was sent to (an alias, say); otherwise the account's default: Gmail's,
+ * or an address with its own mail server chosen as default in Settings.
  */
 export function defaultIdentity(
   identities: Identity[],
