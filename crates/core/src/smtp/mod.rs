@@ -184,7 +184,7 @@ fn has_line_break(s: &str) -> bool {
     s.contains(['\r', '\n'])
 }
 
-fn check(conn: &Connection, input: &SmtpIdentityInput) -> Result<Checked> {
+fn validate_input(conn: &Connection, input: &SmtpIdentityInput) -> Result<Checked> {
     let email = input.email.trim().to_string();
     if !valid_email(&email) {
         return invalid("Enter the email address to send from.");
@@ -250,7 +250,7 @@ fn check(conn: &Connection, input: &SmtpIdentityInput) -> Result<Checked> {
 /// ask the owner). Making it the default takes that from the account's
 /// other addresses.
 pub fn save(db: &Db, secrets: &dyn SecretStore, input: &SmtpIdentityInput) -> Result<SmtpIdentity> {
-    let checked = check(&db.conn(), input)?;
+    let checked = validate_input(&db.conn(), input)?;
     let id = match input.id {
         None => {
             let Some(password) = checked.password.as_deref() else {
@@ -386,6 +386,30 @@ pub fn password(secrets: &dyn SecretStore, id: i64) -> Result<String> {
             "The mail server's password is missing. Enter it again in Settings → Accounts.".into(),
         )
     })
+}
+
+/// Tries an address's settings before they're saved (or after): connects,
+/// encrypts and signs in, sending nothing. An address being changed with
+/// its password left empty uses the saved one.
+pub async fn test_connection(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    input: &SmtpIdentityInput,
+) -> Result<()> {
+    let checked = validate_input(&db.conn(), input)?;
+    let password = match (checked.password, input.id) {
+        (Some(p), _) => p,
+        (None, Some(id)) => password(secrets, id)?,
+        (None, None) => return invalid("Enter the password for the mail server."),
+    };
+    transport::check(&Server {
+        host: &checked.host,
+        port: input.port,
+        security: input.security,
+        username: &checked.username,
+        password: &password,
+    })
+    .await
 }
 
 #[cfg(test)]

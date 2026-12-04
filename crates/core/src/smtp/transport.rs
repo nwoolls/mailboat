@@ -96,6 +96,23 @@ pub async fn send(server: &Server<'_>, envelope: &Envelope, message: &[u8]) -> R
     deliver(server, tls, envelope, message).await
 }
 
+/// Connects, encrypts and signs in, then says goodbye without sending
+/// anything: the check behind "Test connection".
+pub async fn check(server: &Server<'_>) -> Result<()> {
+    #[cfg(test)]
+    if let Some(tls) = super::test_server::trusted_on_this_thread() {
+        return check_with(server, tls).await;
+    }
+    let tls = TlsParameters::new(server.host.to_string()).map_err(|e| connect_error(&e))?;
+    check_with(server, tls).await
+}
+
+async fn check_with(server: &Server<'_>, tls: TlsParameters) -> Result<()> {
+    let mut conn = connect(server, tls).await?;
+    let _ = conn.quit().await;
+    Ok(())
+}
+
 /// [`send`] with the TLS settings given (tests trust their own
 /// certificate authority this way; certificates are checked all the same).
 pub(super) async fn deliver(
@@ -340,6 +357,21 @@ Bcc: in the body stays\r\n";
             assert!(e.to_string().contains("certificate"), "{security:?}: {e}");
             assert_eq!(test.received().await.auth, None);
         }
+    }
+
+    #[tokio::test]
+    async fn the_connection_test_signs_in_and_sends_nothing() {
+        let test = TestServer::start(Security::Starttls, Behavior::Accept).await;
+        super::super::test_server::trust_on_this_thread(&test);
+        check(&server(&test, Security::Starttls)).await.unwrap();
+        let got = test.received().await;
+        assert_eq!(got.auth, Some(("maya".into(), "pa55word".into())));
+        assert!(got.recipients.is_empty() && got.data.is_empty());
+
+        let test = TestServer::start(Security::Tls, Behavior::RejectPassword).await;
+        super::super::test_server::trust_on_this_thread(&test);
+        let e = check(&server(&test, Security::Tls)).await.unwrap_err();
+        assert!(e.to_string().contains("user name or password"), "{e}");
     }
 
     #[tokio::test]

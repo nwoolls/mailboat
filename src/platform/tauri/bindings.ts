@@ -212,6 +212,23 @@ export const commands = {
 	 */
 	identitiesList: () => typedError<Identity[], AppError>(__TAURI_INVOKE("identities_list")),
 	/**
+	 *  Every account's addresses sent through their own mail server
+	 *  (`mail_core::smtp`). Their passwords stay in the keychain.
+	 */
+	smtpIdentitiesList: () => typedError<SmtpIdentity[], AppError>(__TAURI_INVOKE("smtp_identities_list")),
+	/**
+	 *  Adds or changes an address with its own mail server; the password goes
+	 *  to the keychain. Compose picks it up straight away.
+	 */
+	smtpIdentitySave: (input: SmtpIdentityInput) => typedError<SmtpIdentity, AppError>(__TAURI_INVOKE("smtp_identity_save", { input })),
+	/**  Removes an address with its own mail server, and its password. */
+	smtpIdentityRemove: (accountId: AccountId, id: number) => typedError<null, AppError>(__TAURI_INVOKE("smtp_identity_remove", { accountId, id })),
+	/**
+	 *  Connects to the address's mail server, encrypts and signs in, sending
+	 *  nothing ("Test connection").
+	 */
+	smtpIdentityTest: (input: SmtpIdentityInput) => typedError<null, AppError>(__TAURI_INVOKE("smtp_identity_test", { input })),
+	/**
 	 *  Everyone compose can suggest in To/Cc/Bcc, best first, from cached
 	 *  mail of every account. The UI filters it as you type.
 	 */
@@ -1888,6 +1905,21 @@ export type SavedSearchInput = {
 	account: AccountId | null,
 };
 
+/**
+ *  How the connection to the server is encrypted. There is no choice
+ *  without encryption: the password and the mail never cross the network
+ *  in the clear.
+ */
+export type Security = 
+/**  TLS from the first byte (usually port 465). */
+"tls" | 
+/**
+ *  A plain connection that must switch to TLS (`STARTTLS`) before
+ *  anything else is said (usually port 587). A server that doesn't
+ *  offer it is refused.
+ */
+"starttls";
+
 /**  What a new message needs from the email it copies. */
 export type SendAgainSource = {
 	accountId: AccountId,
@@ -1962,6 +1994,43 @@ export type SizeComparison = "larger" | "smaller";
 export type SizeLimit = {
 	comparison: SizeComparison,
 	bytes: number,
+};
+
+/**
+ *  An address sent through its own server, as the app shows it. The
+ *  password is never part of it.
+ */
+export type SmtpIdentity = {
+	id: number,
+	accountId: AccountId,
+	email: string,
+	name: string | null,
+	replyTo: string | null,
+	host: string,
+	port: number,
+	security: Security,
+	username: string,
+	/**  The account's From for new mail in the app, over Gmail's default. */
+	isDefault: boolean,
+};
+
+/**  An address being added (`id` empty) or changed. */
+export type SmtpIdentityInput = {
+	id: number | null,
+	accountId: AccountId,
+	email: string,
+	name: string | null,
+	replyTo: string | null,
+	host: string,
+	port: number,
+	security: Security,
+	username: string,
+	/**
+	 *  Required for a new address; empty keeps the saved one when
+	 *  changing an address.
+	 */
+	password: string | null,
+	isDefault: boolean,
 };
 
 /**  Why the mail cache couldn't be opened. */
