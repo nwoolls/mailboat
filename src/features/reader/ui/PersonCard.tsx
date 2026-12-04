@@ -173,8 +173,13 @@ export function usePersonCard() {
   // last button) closes it, and focus stays where it went.
   useEffect(() => {
     if (!open) return;
+    // Only the reader's own scrolling counts. A box inside it that clips
+    // (a fold opening) scrolls itself to show a focused name and back as it
+    // grows, which moves the name a little; that left the card behind and
+    // closed it when Enter came during Details' opening (found in CI).
+    const scroller = reader.current;
     const onScroll = (e: Event) => {
-      if (e.target instanceof Element && e.target.closest(CARD)) return;
+      if (e.target !== scroller) return;
       const now = anchorBy(open.at);
       if (Math.abs(now.x - open.anchor.x) > 1 || Math.abs(now.y - open.anchor.y) > 1) close();
     };

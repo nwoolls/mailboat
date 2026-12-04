@@ -9450,6 +9450,12 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         pointer is in it, and folding gives focus to the reader). Copy
         address fails on Windows, as every copy through `text_copy` does
         there; that's an item of its own in 0.5.0.
+      - CI (2026-12-03), fixed: Enter on a name while Details was still
+        opening closed the card a moment later. The fold's clipping box
+        scrolled itself to show the focused name and back as it grew, and
+        that counted as the reader scrolling the name away. Only the
+        reader's own scrolling counts now; a test scrolls such a box every
+        run.
 
 - [x] The conversation's outline for screen readers *(owner, 2026-11-23,
       from review of "The open conversation with the keyboard", under

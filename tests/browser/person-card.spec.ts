@@ -191,6 +191,28 @@ test("the card closes when the reader scrolls the name away, not before", async 
   await expect(menu).toBeHidden();
 });
 
+test("a box inside the reader scrolling its name doesn't close the card", async ({ page }) => {
+  // Found in CI: Enter on a name while Details was still opening. The
+  // fold's clipping box had scrolled itself to show the focused name, and
+  // scrolled back as it grew, moving the name; the card closed. Here the
+  // box is made to scroll every run: cut short, then scrolled.
+  const { person } = await openDetails(page);
+  await person.click();
+  const menu = page.getByRole("menu", { name: "To Person 1" });
+  await expect(menu).toBeFocused();
+  const moved = await person.evaluate((el) => {
+    const box = el.closest<HTMLElement>(".overflow-hidden")!;
+    const before = el.getBoundingClientRect().top;
+    box.style.maxHeight = "12px";
+    box.scrollTop = 20;
+    return before - el.getBoundingClientRect().top;
+  });
+  expect(moved).toBeGreaterThan(1);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
+  await expect(menu).toBeVisible();
+  await expect(menu).toBeFocused();
+});
+
 test("Space opens a card, and ← / → on a name leave the email as it is", async ({ page }) => {
   const { card, person } = await openDetails(page);
   const header = card.locator("button[aria-expanded]").first();
