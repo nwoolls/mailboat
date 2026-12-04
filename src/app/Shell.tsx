@@ -201,6 +201,8 @@ import {
 import type { SavedSearch } from "../platform/tauri/bindings";
 import {
   draftSelection,
+  keepsRead,
+  keepsReadRowsOf,
   savedTitle,
   defaultAccount,
   savedSearchFor,
@@ -486,7 +488,10 @@ export function Shell() {
 
   const inboxShown =
     !search.trim() && baseSelection.view.kind === "system" && baseSelection.view.label === "inbox";
-  const threadsQuery = useThreads(selection, settingsKnown || !inboxShown);
+  // A saved search for unread mail keeps what's read during a visit, as
+  // Unread does (the text being edited too).
+  const keepsReadHere = keepsReadRowsOf(selection.view, savedSearches);
+  const threadsQuery = useThreads(selection, settingsKnown || !inboxShown, keepsReadHere);
   const threads = useMemo(
     () => threadsQuery.data?.pages.flatMap((p) => p.threads) ?? [],
     [threadsQuery.data],
@@ -545,21 +550,23 @@ export function Shell() {
     goToTab && emptyState !== baseEmpty
       ? { label: `Show ${CATEGORY_TITLES[goToTab]}`, run: () => showCategory(goToTab) }
       : undefined;
-  // In Unread, conversations read during a visit stay, shown as read, until
-  // the view changes (unreadList.ts keeps them in the list's data). Leaving
-  // the view forgets its list, so the next visit lists only what is unread.
+  // In Unread, and in a saved search for unread mail, conversations read
+  // during a visit stay, shown as read, until the view changes
+  // (unreadList.ts keeps them in the list's data). Leaving the view forgets
+  // its list, so the next visit lists only what is unread.
   const inUnread = selection.view.kind === "system" && selection.view.label === "unread";
+  const keptKey = inUnread || keepsReadHere ? selectionKey(selection) : null;
   const queryClient = useQueryClient();
   useEffect(() => {
-    if (inUnread) return;
     queryClient.removeQueries({
       queryKey: ["threads"],
       predicate: ({ queryKey }) => {
+        if (queryKey[1] === keptKey) return false;
         const view = queryKey[2] as MailView | undefined;
-        return view?.kind === "system" && view.label === "unread";
+        return view !== undefined && keepsRead(view, savedSearchList ?? []);
       },
     });
-  }, [inUnread, queryClient]);
+  }, [keptKey, queryClient, savedSearchList]);
   const [selectedId, setSelectedId] = useState<ThreadId | null>(null);
   // The row selected without being previewed: closed with Esc, or moved
   // to with j/k while no preview shows. It stays highlighted, the buttons
@@ -1624,6 +1631,15 @@ export function Shell() {
   // Settings shows its sections in the sidebar, so the sidebar shows too.
   const sidebarShown = sidebarDocked || settings !== null;
   const onAccountRemoved = (id: AccountId) => {
+    // Lists that keep rows read during a visit (Unread, a saved search for
+    // unread mail) are forgotten, so none keeps the removed account's mail.
+    queryClient.removeQueries({
+      queryKey: ["threads"],
+      predicate: ({ queryKey }) => {
+        const view = queryKey[2] as MailView | undefined;
+        return view !== undefined && keepsRead(view, savedSearchList ?? []);
+      },
+    });
     // Leave views that only showed that account's mail, and close its
     // conversation if one was open.
     if (chosen && selectionNeedsAccount(chosen, id, labels)) {

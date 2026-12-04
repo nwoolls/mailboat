@@ -326,3 +326,91 @@ test("a new saved search from the folded section's + opens it", async ({ page })
   await expect(row).toHaveAttribute("aria-current", "page");
   await expect.poll(() => row.evaluate((el) => el.closest("[inert]") !== null)).toBe(false);
 });
+
+test("a saved search for unread mail keeps what's read until it's left, as Unread does", async ({
+  page,
+}) => {
+  // `threads=distinct`: opening a conversation marks it read, as the app does.
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&threads=distinct");
+  await searchBox(page).fill("is:unread");
+  await page.getByRole("button", { name: "Save search" }).click();
+  await page
+    .getByRole("dialog", { name: "New saved search" })
+    .getByRole("button", { name: "Save" })
+    .click();
+  const saved = page.getByRole("button", { name: "is:unread" }).first();
+  await expect(saved).toHaveAttribute("aria-current", "page");
+  const rows = page.getByRole("option");
+  const before = await rows.count();
+  // Opened, so read; the list is read again (as after any change) and the
+  // conversation, no longer unread, is still there.
+  const first = rows.first();
+  const id = await first.getAttribute("data-thread-id");
+  await first.click();
+  await expect(page.locator(".reader-scroll")).toBeVisible();
+  const refresh = () =>
+    page.evaluate(() =>
+      (window as unknown as { __invalidateLists: () => Promise<void> }).__invalidateLists(),
+    );
+  await refresh();
+  await expect(page.locator(`[data-thread-id="${id}"]`)).toBeVisible();
+  // Kept, shown as read.
+  await expect(page.locator(`[data-thread-id="${id}"] [aria-label="Unread"]`)).toHaveCount(0);
+  expect(await rows.count()).toBe(before);
+  // Left and opened again: only what's still unread.
+  await page.getByRole("button", { name: "Inbox", exact: true }).first().click();
+  await saved.click();
+  await refresh();
+  await expect(page.locator(`[data-thread-id="${id}"]`)).toHaveCount(0);
+});
+
+/** Saves the search typed as a saved search and opens it. */
+async function saveTyped(page: Page, text: string) {
+  await searchBox(page).fill(text);
+  await page.getByRole("button", { name: "Save search" }).click();
+  await page
+    .getByRole("dialog", { name: "New saved search" })
+    .getByRole("button", { name: "Save" })
+    .click();
+  const saved = page.getByRole("button", { name: text }).first();
+  await expect(saved).toHaveAttribute("aria-current", "page");
+  return saved;
+}
+
+const refreshLists = (page: Page) =>
+  page.evaluate(() =>
+    (window as unknown as { __invalidateLists: () => Promise<void> }).__invalidateLists(),
+  );
+
+test("in a saved search for unread mail, one archived while unread still goes", async ({
+  page,
+}) => {
+  // Without `threads=distinct`, opening a conversation leaves it unread.
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  await saveTyped(page, "in:inbox is:unread");
+  const first = page.getByRole("option").first();
+  const id = await first.getAttribute("data-thread-id");
+  await first.click();
+  await page.keyboard.press("e");
+  await refreshLists(page);
+  await expect(page.locator(`[data-thread-id="${id}"]`)).toHaveCount(0);
+});
+
+test("a deleted saved search for unread mail comes back from Undo with a fresh list", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&threads=distinct");
+  const saved = await saveTyped(page, "is:unread");
+  const first = page.getByRole("option").first();
+  const id = await first.getAttribute("data-thread-id");
+  await first.click();
+  await refreshLists(page);
+  await expect(page.locator(`[data-thread-id="${id}"]`)).toBeVisible();
+  await saved.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "is:unread" }).first().click();
+  await refreshLists(page);
+  await expect(page.getByRole("option").first()).toBeVisible();
+  await expect(page.locator(`[data-thread-id="${id}"]`)).toHaveCount(0);
+});

@@ -208,7 +208,13 @@ search (local matches plus Gmail's hits, with Spam and Trash when the text
 names them: `local_search::spam_trash_for`), and its row shows no count.
 Unlike the Inbox and labels, which remove a row as soon as an action
 runs, a saved search keeps its rows until its list is read again, right
-after the action.
+after the action. A saved search whose query asks for unread mail
+(`keepsReadRows`) then keeps rows that were read during the visit, as
+Unread does (`keepReadRows` with `onlyRead`), and forgets them when the
+list is left; a row that stops matching while still unread is dropped.
+Such kept lists are also forgotten when an account is removed (Unread's
+too), and a saved search's when it's deleted or its search or accounts
+change, so nothing kept outlives what it was kept for.
 Either way, reaching the end of the list asks Gmail with the text for
 older mail, with Spam and Trash when the text takes them in. `label:` is
 matched by name (Gmail's form: case ignored, a space or `/` written as

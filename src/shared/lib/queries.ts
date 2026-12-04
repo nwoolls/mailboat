@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  type QueryClient,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -149,8 +150,12 @@ export function useCategoryCounts(enabled: boolean) {
   });
 }
 
-/** `ready`: false holds the list back (the Inbox, until the settings say whether it's split). */
-export function useThreads(selection: Selection, ready = true) {
+/**
+ * `ready`: false holds the list back (the Inbox, until the settings say
+ * whether it's split). `keepRead`: a saved search that asks for unread mail
+ * keeps the rows read during the visit, as Unread does (`keepReadRows`).
+ */
+export function useThreads(selection: Selection, ready = true, keepRead = false) {
   return useInfiniteQuery({
     queryKey: keys.threads(selection),
     queryFn: ({ pageParam }) => unwrap(commands.threadsList(toListQuery(selection, pageParam))),
@@ -170,12 +175,16 @@ export function useThreads(selection: Selection, ready = true) {
       selection.view.kind === "search" || selection.view.kind === "savedSearchDraft"
         ? undefined
         : Infinity,
-    // Unread keeps what was read during a visit (unreadList.ts).
+    // Unread keeps what was read during a visit (unreadList.ts), and so
+    // does a saved search for unread mail, only rows read meanwhile.
     structuralSharing:
       selection.view.kind === "system" && selection.view.label === "unread"
         ? (prev: unknown, next: unknown) =>
             keepReadRows(prev as ListData | undefined, next as ListData)
-        : true,
+        : keepRead
+          ? (prev: unknown, next: unknown) =>
+              keepReadRows(prev as ListData | undefined, next as ListData, true)
+          : true,
   });
 }
 
@@ -801,12 +810,33 @@ export function useUpdateSavedSearch() {
   return (work: Promise<SavedSearch>) =>
     change(
       work.then((saved) => {
+        const before = qc
+          .getQueryData<SavedSearch[]>(keys.savedSearches)
+          ?.find((s) => s.id === saved.id);
+        // A new search or accounts: its list starts again, so rows kept from
+        // the old one (a search for unread mail keeps those read) don't stay.
+        if (before?.query !== saved.query || before?.account !== saved.account)
+          forgetSavedSearchList(qc, saved.id);
         qc.setQueryData<SavedSearch[]>(keys.savedSearches, (list) =>
           list?.map((s) => (s.id === saved.id ? saved : s)),
         );
         return saved;
       }),
     );
+}
+
+/**
+ * Drops a saved search's list from the cache: its next read starts fresh,
+ * with nothing kept from before (deleted, or its search changed).
+ */
+export function forgetSavedSearchList(qc: QueryClient, id: SavedSearch["id"]) {
+  qc.removeQueries({
+    queryKey: ["threads"],
+    predicate: ({ queryKey }) => {
+      const view = queryKey[2] as MailView | undefined;
+      return view?.kind === "savedSearch" && view.id === id;
+    },
+  });
 }
 
 /** Saves a template: a new one without `id`. The list is read again after. */
