@@ -538,6 +538,7 @@ export function useComposeActions(accounts: Account[]) {
       ms: holdMs,
       action: {
         label: "Undo",
+        undo: true,
         run: () => {
           // Past the wait it's on its way; say so rather than
           // reopening a message that was sent.

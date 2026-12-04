@@ -180,7 +180,11 @@ export function AddressField({
         onSuccess: () =>
           showToast({
             message: `${email} won't be suggested`,
-            action: { label: "Undo", run: () => hideContact.mutate({ email, hidden: false }) },
+            action: {
+              label: "Undo",
+              undo: true,
+              run: () => hideContact.mutate({ email, hidden: false }),
+            },
           }),
       },
     );

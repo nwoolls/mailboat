@@ -113,6 +113,7 @@ export function RewriteButton({ editor, threadId }: { editor: Editor; threadId: 
         message: `${done} with ${answer.by ?? provider}`,
         action: {
           label: "Undo",
+          undo: true,
           run: () => {
             // Only while nothing else has changed; after that it's ⌘Z's job.
             if (!editor.isDestroyed && editor.state.doc === after)

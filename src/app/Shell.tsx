@@ -111,7 +111,7 @@ import { useThreadAction } from "../features/mailbox/ui/useThreadAction";
 import { anchorBelow, Menu, type MenuAnchor, MenuItem, MenuSeparator } from "../shared/ui/Menu";
 import { MoreIcon } from "../shared/ui/icons";
 import { commandIcon } from "./commandIcons";
-import { dismissToast, showToast, useToast } from "../shared/lib/toast";
+import { dismissToast, showToast, toastUndo, useToast } from "../shared/lib/toast";
 import { Toast } from "../shared/ui/Toast";
 import {
   ALL_INBOXES,
@@ -958,6 +958,7 @@ export function Shell() {
           action: !fromUndo
             ? {
                 label: "Undo",
+                undo: true,
                 run: () => {
                   for (const undo of undoActions(action, ids, wasInTrash))
                     run(undo.action, undo.ids, true);
@@ -982,7 +983,7 @@ export function Shell() {
     },
     [mutateThreads, selection.view, threads, selectedId, cursorId, readerOpen],
   );
-  const lastUndo = toast?.action;
+  const lastUndo = toastUndo(toast);
   const { startNew: openNew, startFromTemplate: openFromTemplate } = compose;
   const startNew = useCallback(() => {
     const account = accountForNew(
