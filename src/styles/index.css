@@ -609,7 +609,8 @@ html[data-platform="windows"] [class*="overflow-x-auto"] {
   animation: toast-in 180ms var(--motion-ease-out) both;
 }
 /* The undo key beside a toast's Undo button (⌘Z, Ctrl+Z): a small key
-   cap, quieter than the button's text. */
+   cap, quieter than the button's text. Its text at 70% keeps 5:1 or
+   more on the cap, hovered or not, in both themes (60% fell under 4.5:1). */
 .toast .keycap {
   min-width: 18px;
   padding: 0 5px;
@@ -618,7 +619,7 @@ html[data-platform="windows"] [class*="overflow-x-auto"] {
   font-family: inherit;
   font-size: 11px;
   line-height: 16px;
-  color: color-mix(in srgb, var(--color-content) 60%, transparent);
+  color: color-mix(in srgb, var(--color-content) 70%, transparent);
   background: color-mix(in srgb, var(--color-content) 7%, transparent);
   box-shadow:
     inset 0 0 0 1px var(--color-stroke),

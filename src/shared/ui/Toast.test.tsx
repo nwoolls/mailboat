@@ -1,5 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { IS_MAC } from "../lib/platform";
 import { Toast } from "./Toast";
 
 afterEach(cleanup);
@@ -20,9 +21,11 @@ describe("Toast", () => {
     );
     const button = screen.getByRole("button", { name: "Undo" });
     const key = button.querySelector("kbd");
-    expect(key?.textContent).toMatch(/^(⌘Z|Ctrl\+Z)$/);
     expect(key?.getAttribute("aria-hidden")).toBe("true");
-    expect(button.getAttribute("aria-keyshortcuts")).toMatch(/^(Meta|Control)\+Z$/);
+    // The key shown and the one announced are the same, on either system.
+    expect([key?.textContent, button.getAttribute("aria-keyshortcuts")]).toEqual(
+      IS_MAC ? ["⌘Z", "Meta+Z"] : ["Ctrl+Z", "Control+Z"],
+    );
   });
 
   it("shows no key for a button that isn't an Undo", () => {

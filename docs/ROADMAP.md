@@ -9975,6 +9975,10 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         website's two download buttons link to `Mailboat_universal.dmg`
         (the release also keeps `Mailboat_aarch64.dmg`, the same file, so
         today's links work until then). No policy change.
+      - [ ] The undo key on the Undo toast: a FEATURES.md line where it
+        covers Undo after an action (the swipe-to-archive passage), that
+        the toast's Undo button shows ⌘Z (Ctrl+Z on Windows), and that z
+        works as well. No picture, website card or policy change.
 
 - [x] The compose card shrinks into its tab when minimized, and grows back
       out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch

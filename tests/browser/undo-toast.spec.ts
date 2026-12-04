@@ -20,8 +20,11 @@ test("the Undo button shows the undo key, and z undoes the archive", async ({ pa
 
   // Screen readers still hear "Undo"; the key cap is for the eye.
   const undo = page.getByRole("status").getByRole("button", { name: "Undo", exact: true });
-  await expect(undo.locator("kbd.keycap")).toHaveText(/^(⌘Z|Ctrl\+Z)$/);
-  await expect(undo).toHaveAttribute("aria-keyshortcuts", /^(Meta|Control)\+Z$/);
+  // The key shown and the one announced match the system the test runs on
+  // (CI runs these on the Mac and on Windows).
+  const mac = await page.evaluate(() => /Mac/.test(navigator.userAgent));
+  await expect(undo.locator("kbd.keycap")).toHaveText(mac ? "⌘Z" : "Ctrl+Z");
+  await expect(undo).toHaveAttribute("aria-keyshortcuts", mac ? "Meta+Z" : "Control+Z");
 
   await page.keyboard.press("z");
   await expect(archive).toHaveAttribute("aria-label", /^Archive/);

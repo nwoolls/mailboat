@@ -17,6 +17,12 @@ export function showToast(toast: Omit<ToastData, "id">): void {
   emit();
 }
 
+/** The toast's action that z and the system's undo key run: only an Undo,
+ *  never another button such as Show in Finder. */
+export function toastUndo(toast: ToastData | null): ToastData["action"] {
+  return toast?.action?.undo ? toast.action : undefined;
+}
+
 export function dismissToast(): void {
   if (current === null) return;
   current = null;
