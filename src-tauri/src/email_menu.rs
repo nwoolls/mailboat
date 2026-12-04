@@ -321,7 +321,16 @@ pub fn copy_image(bytes: &[u8]) -> Result<(), String> {
 pub fn copy_text(text: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     return mac::copy_text(text);
-    #[cfg(not(target_os = "macos"))]
+    // Windows' clipboard keeps the text after `arboard::Clipboard` is
+    // dropped. On Linux it wouldn't (the text lasts only while it's
+    // served), which is why Linux isn't here yet.
+    // Another app holding the clipboard open makes `set_text` fail; arboard
+    // retries for a moment before giving up.
+    #[cfg(windows)]
+    return arboard::Clipboard::new()
+        .and_then(|mut board| board.set_text(text))
+        .map_err(|_| "couldn't put the text on the clipboard".to_string());
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = text;
         Err("copying isn't available on this system yet".into())

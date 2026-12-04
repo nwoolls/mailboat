@@ -9866,8 +9866,8 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       these tests ("Vitest's CPU-heavy tests time out on a loaded Mac")
       has a dated line and stays open for a Flaky Test Spike.
 
-- [ ] Copying text fails on Windows *(found 2026-12-03 in the review of
-      branch `person-card`)*: `email_menu::copy_text`, behind the
+- [x] Copying text fails on Windows *(found 2026-12-03 in the review of
+      branch `person-card`; fixed 2026-12-04, branch `windows-copy`)*: `email_menu::copy_text`, behind the
       `text_copy` command, has a macOS version only, and elsewhere returns
       "copying isn't available on this system yet". Every Copy that goes
       through it shows an error toast on Windows: a sign-in code (the pill
@@ -9878,6 +9878,14 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       decisions, with a check in WebView2. Copying an image or a link from
       an email's menu is macOS-only too, since that menu is.
       *(moved from the Bug backlog into 0.5.0, owner, 2026-12-03)*
+      Fixed with 1Password's `arboard` crate on Windows (text only, no
+      image support), as `ARCHITECTURE.md`'s decisions say. The Mac keeps
+      `NSPasteboard`. Linux joins when its build lands: there the
+      text stays on the clipboard only while whoever put it there keeps
+      serving it (unless a clipboard manager takes it over), so it needs
+      arboard's wait mode or a helper, which is decided there. The check is a Windows build tried by hand (Copy on each of
+      the places above), since the app crate's tests can't run on
+      Windows in CI; CI's Windows clippy compiles it.
 
 - [x] Intel Macs *(requested in
       [#324](https://github.com/nwoolls/mailboat/issues/324), for Intel Macs

@@ -124,6 +124,7 @@ export const STANDARD_TEXTS = [
   "BSD-3-Clause",
   "Apache-2.0",
   "MPL-2.0",
+  "BSL-1.0",
 ] as const;
 
 /** Whether a file name at the top of a package is a license or notice file. */
