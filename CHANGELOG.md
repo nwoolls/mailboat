@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.5.0-beta.2
+
+### New
+
+- **Intel Macs.** The Mac app now runs on Intel Macs as well as Apple silicon, in one download.
+- **A card for each person.** Rest the pointer on a name on an email, or click one in Details, to copy their address, start a new message to them, or search their emails.
+- **Images in the text.** A PNG, JPEG, GIF or WebP image dropped or pasted into a message now goes into its text instead of being attached: where it's dropped on the text, or at the cursor otherwise. A bar under a selected image offers Small, Best fit and Original size, as in Gmail, and a reopened draft keeps the images in its text.
+- The conversation list now tells screen readers which conversation the arrow keys are on and where it sits in the list, and names each one in words: whether it's unread or starred, who wrote, the subject and the date.
+- The subject and the summary above a conversation can be selected with the mouse, to copy them.
+
+### Search
+
+- In a saved search for unread mail, a conversation you read stays in the list until you leave it, as it does in Unread. After you remove an account, Unread no longer keeps showing that account's mail you had read there.
+- Clearing the search box with its X no longer opens the list of recent searches.
+
+### AI
+
+- ChatGPT works again with Codex 0.173.0, which had paused it with a new switch (daemon_updates) that has now been reviewed.
+
+### Fixes
+
+- A draft reply opens, or is offered, in its conversation after Gmail has saved it again; a conversation says when it holds a draft that didn't open; and deleting a reopened draft no longer shows a false error.
+- When emails took a while to load, a conversation could open at the top; it now opens scrolled to its first unread email.
+- When the computer was busy, ↑ in an open conversation could outline the first email without scrolling to it; the reader now scrolls there.
+- The Undo button after an action shows its keyboard shortcut, and the shortcut no longer presses a toast's other buttons.
+
 ## 0.5.0-beta.1
 
 ### New
