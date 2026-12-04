@@ -8374,6 +8374,17 @@ rest. The work done for 0.3.0 is in 0.3.0 → Security assessment (CASA).*
       installer's 32-bit NSIS programs, wiping tokens from memory); then,
       with the letter of validation, reply to Google's verification email
       (`docs/GOOGLE-VERIFICATION.md`).
+      *(2026-12-04: the analyst asked for a Postman collection and API
+      URLs; the answer was that there is no backend or API, and the analyst
+      accepted the website as the target, with a public scan, and the app
+      downloaded from it. The client file went to the analyst through a
+      private, expiring link. The website now served 0.4.0, so every answer
+      was rechecked against 0.4.0, linked to its tag and resubmitted with
+      0.4.0's dependency scans. The lab's review is under way)*
+
+- [ ] The yearly assessment after this one, due at least 12 months after
+      the lab's letter: follow `docs/CASA.md`, written from this first round
+      *(2026-12-04)*.
 
 - [x] Attachments saved on Windows get the Mark of the Web *(found
       2026-11-25 while answering CASA 5.2.1, uploads and untrusted files)*.

@@ -395,7 +395,8 @@ Updated as each piece is done.
   required (2026-11-15). An ADA CASA assessment at level AL1 (formerly Tier 2)
   by 2027-02-12, from an ADA-authorized lab, then every year. The work is in
   `docs/ROADMAP.md` → 0.3.0 → Security assessment (CASA), and the work after
-  it → CASA assessment, after 0.3.0.
+  it → CASA assessment, after 0.3.0. How to go through it each year:
+  `docs/CASA.md`.
 - [ ] The security assessment's letter of validation. The self-assessment
   went to the lab on 2026-11-25; the lab's review is under way
   (`docs/ROADMAP.md` → CASA assessment, after 0.3.0). The lab also sends the
