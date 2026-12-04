@@ -1,11 +1,14 @@
 import { useEffect } from "react";
+import { accelLabel, IS_MAC } from "../lib/platform";
 
 export type ToastData = {
   /** New for every toast, so the timer and entrance restart. */
   id: number;
   message: string;
   tone?: "error";
-  action?: { label: string; run: () => void };
+  /** The button. `undo` marks an Undo, which z and the system's undo key
+   *  also run, and which shows that key. */
+  action?: { label: string; run: () => void; undo?: boolean };
   /** How long it stays up, if not the usual few seconds. */
   ms?: number;
   /** Let a long message wrap instead of being cut off with an ellipsis. */
@@ -46,13 +49,19 @@ export function Toast({ toast, onDismiss }: { toast: ToastData | null; onDismiss
           {toast.action && (
             <button
               type="button"
-              className="shrink-0 rounded-md px-2 py-0.5 font-medium text-accent hover:bg-selection"
+              className="flex shrink-0 items-center gap-1.5 rounded-md px-2 py-0.5 font-medium text-accent hover:bg-selection"
+              aria-keyshortcuts={toast.action.undo ? (IS_MAC ? "Meta+Z" : "Control+Z") : undefined}
               onClick={() => {
                 toast.action!.run();
                 onDismiss();
               }}
             >
               {toast.action.label}
+              {toast.action.undo && (
+                <kbd aria-hidden className="keycap">
+                  {accelLabel("Cmd+Z")}
+                </kbd>
+              )}
             </button>
           )}
           <button

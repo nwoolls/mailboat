@@ -140,6 +140,7 @@ export function SavedSearchMenu({
                     message: `Deleted “${deleted.name}”`,
                     action: {
                       label: "Undo",
+                      undo: true,
                       run: () =>
                         void change(unwrap(commands.savedSearchRestore(deleted))).catch(failed),
                     },

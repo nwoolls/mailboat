@@ -9989,6 +9989,17 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       before landing (owner, 2026-12-01). Since the card itself goes at once, a still copy of it
       plays the shrink. Nothing moves when the system asks for reduced
       motion.
+- [x] The undo key on the Undo toast *(owner, 2026-12-04, mockup agreed
+      2026-12-04; built 2026-12-04, branch `undo-key`)*. After an archive,
+      a move to Trash, a label change or any other toast with Undo, the
+      Undo button shows the system's undo key (⌘Z on the Mac, Ctrl+Z on
+      Windows) in a small shaded key cap to its right, inside the button,
+      so hovering shades both. z still works as well, but only ⌘Z or
+      Ctrl+Z is shown. Screen readers hear "Undo", with the key given as
+      the button's shortcut (`aria-keyshortcuts`). A toast action marked
+      `undo` gets the key. Before, z and ⌘Z ran whatever button the toast
+      had, so after saving an attachment they opened its folder; now they
+      run only an Undo.
 
 ### Bugs
 

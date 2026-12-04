@@ -951,6 +951,7 @@ export function Shell() {
           action: !fromUndo
             ? {
                 label: "Undo",
+                undo: true,
                 run: () => {
                   for (const undo of undoActions(action, ids, wasInTrash))
                     run(undo.action, undo.ids, true);
@@ -975,7 +976,8 @@ export function Shell() {
     },
     [mutateThreads, selection.view, threads, selectedId, cursorId, readerOpen],
   );
-  const lastUndo = toast?.action;
+  // Only an Undo: z and ⌘Z never press another toast's button (Show in Finder).
+  const lastUndo = toast?.action?.undo ? toast.action : undefined;
   const { startNew: openNew, startFromTemplate: openFromTemplate } = compose;
   const startNew = useCallback(() => {
     const account = accountForNew(
