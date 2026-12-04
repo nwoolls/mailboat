@@ -1505,9 +1505,16 @@ pub async fn draft_open(
     let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
     let gmail = state.gmail_for(account)?.interactive();
     let opened = compose::open_draft(&state.db, &gmail, message_id).await;
-    // A copy Gmail had replaced left the cache: the conversation is shown
-    // again, with the current copy if the draft still exists.
-    if let Err(CoreError::NotFound(_)) = &opened {
+    // Recovering a copy Gmail had replaced reads the conversation again,
+    // whatever the answer: the current copy opened in its place, or the
+    // copy left, or a later step failed after it did. The reader is told,
+    // so it never offers a copy that's gone. A plain failure that changed
+    // nothing costs one refresh of local lists.
+    let recovered = match &opened {
+        Ok(o) => o.message != message_id,
+        Err(_) => true,
+    };
+    if recovered {
         let _ = MailChangedEvent::mail(account).emit(&app);
     }
     Ok(opened?)

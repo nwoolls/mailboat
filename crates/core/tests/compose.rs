@@ -898,6 +898,7 @@ async fn opening_a_draft_gmail_replaced_opens_the_current_copy() {
         .await;
     Mock::given(method("GET"))
         .and(path("/gmail/v1/users/me/drafts/d1"))
+        .and(query_param("format", "minimal"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "id": "d1", "message": { "id": "dm2", "threadId": "dt1" }
         })))

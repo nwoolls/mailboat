@@ -6148,6 +6148,18 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
         message the first had already removed (`draft_discard` in
         `src-tauri/src/commands.rs`).
 
+- [ ] The Gmail quota costs the pacer charges are older than Google's
+      current table *(found 2026-12-04 in the review of branch
+      `draft-reopen`)*: `cost` in `crates/core/src/gmail/pacer.rs` has
+      `threads.get` at 10 and `messages.get` at 5, where Google's quota page
+      now lists 40 and 20 (more for `format=full`), and other rows may
+      differ too. If the project is charged by the new table, sync spends
+      quota faster than the pacer thinks, and Google refuses calls sooner.
+      Check every row against the page, decide with the owner what the
+      defaults (60 units/s, 60-unit bursts) become, and update the limits
+      in `AGENTS.md` if they change. Only `drafts.get` (new on that branch)
+      uses the current figure so far.
+
 - [ ] The segmented controls in Settings don't move with the arrow keys
       *(found 2026-12-01 in the review of branch `settings-licenses`)*:
       `Segmented` (`src/features/settings/ui/controls.tsx`) marks its

@@ -92,8 +92,8 @@ export function ReplyArea({
   useEffect(() => {
     if (resumeId === null || asked.current === resumeId) return;
     asked.current = resumeId;
-    void resumeDraft(resumeId).then((ok) => {
-      if (!ok) setFailed(resumeId);
+    void resumeDraft(resumeId).then((outcome) => {
+      if (outcome !== "opened") setFailed(resumeId);
     });
   }, [resumeId]);
   if (reply) {

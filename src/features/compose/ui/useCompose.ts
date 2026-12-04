@@ -219,8 +219,15 @@ export function closeKeepingDraft(id: number) {
   });
 }
 
+/**
+ * How reopening a draft went: opened, gone (Gmail no longer had that copy
+ * and the conversation was read again; nothing to tell the person), or
+ * failed (an error was shown).
+ */
+export type ResumeOutcome = "opened" | "gone" | "failed";
+
 /** Opens a saved draft (from its conversation) for editing. */
-export async function resumeDraft(messageId: MessageId): Promise<boolean> {
+export async function resumeDraft(messageId: MessageId): Promise<ResumeOutcome> {
   try {
     const opened = await unwrap(commands.draftOpen(messageId));
     const already = [...state.cards, ...state.replies].find(
@@ -232,13 +239,13 @@ export async function resumeDraft(messageId: MessageId): Promise<boolean> {
           ? S.expand(state, already.draft.id)
           : S.focus(state, already.draft.id),
       );
-      return true;
+      return "opened";
     }
     // The message that opened: the current copy when Gmail had replaced
     // the one asked for.
     const draft = resumedDraft(opened, opened.message);
     set(draft.kind === "new" ? S.openCard(state, draft) : S.openReply(state, draft));
-    return true;
+    return "opened";
   } catch (e) {
     // Not offered again this session (it may be gone from Gmail).
     finishedDrafts.add(messageId);
@@ -246,33 +253,36 @@ export async function resumeDraft(messageId: MessageId): Promise<boolean> {
     // replaced it (or the draft was deleted): the copy left the cache and
     // the conversation refreshes, offering the current copy if there is
     // one. Nothing failed that the person needs to hear about.
-    if (e instanceof IpcError && e.kind === "not_found") return false;
+    if (e instanceof IpcError && e.kind === "not_found") return "gone";
     showToast({
       tone: "error",
       message: `Couldn’t open the draft: ${e instanceof Error ? e.message : String(e)}`,
     });
-    return false;
+    return "failed";
   }
 }
 
 /** Opens a conversation that's only a draft straight into the composer. */
 export async function resumeThreadDraft(threadId: ThreadId) {
+  const newest = async () =>
+    (await unwrap(commands.threadGet(threadId))).messages.findLast((m) => m.draft);
+  let draft;
   try {
-    const newest = async () =>
-      (await unwrap(commands.threadGet(threadId))).messages.findLast((m) => m.draft);
-    const draft = await newest();
-    if (!draft || (await resumeDraft(draft.id))) return;
-    // A copy Gmail had replaced left the cache: once more with what the
-    // conversation holds now, if that's a different message (no reader is
-    // shown to offer it).
-    const next = await newest();
-    if (next && next.id !== draft.id) await resumeDraft(next.id);
+    draft = await newest();
   } catch (e) {
     showToast({
       tone: "error",
       message: `Couldn’t open the draft: ${e instanceof Error ? e.message : String(e)}`,
     });
+    return;
   }
+  // Only a copy Gmail had replaced is tried again (a failure was already
+  // shown), once, with what the conversation holds now if that's a
+  // different message: no reader is shown to offer it. The conversation
+  // may be gone with the draft, which is no error.
+  if (!draft || (await resumeDraft(draft.id)) !== "gone") return;
+  const next = await newest().catch(() => undefined);
+  if (next && next.id !== draft.id) await resumeDraft(next.id);
 }
 
 /** Moves an inline reply into the floating card. */
