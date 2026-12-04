@@ -157,11 +157,12 @@ export function useReaderKeyboard({
   // to hand focus back to (below).
   const readerRef = useRef<HTMLElement | null>(null);
   const cardRef = useRef<HTMLElement | null>(null);
-  // A press on text to copy outside the emails (the subject) is under way:
+  // A press on text to copy outside the emails (the subject, the summary)
+  // is under way:
   // focus stays on the reader, since moving it on to a card mid-press ends
   // the mouse's selection before it starts (`onFocus`).
   const pressingText = useRef(false);
-  // The press is over (or the reader lost focus during it): focus goes on
+  // The press is over (or the conversation lost focus during it): focus goes on
   // to a card again the next time the reader takes it.
   const endPress = () => {
     pressingText.current = false;
@@ -362,8 +363,10 @@ export function useReaderKeyboard({
   };
 
   const onBlur = (e: React.FocusEvent<HTMLElement>) => {
-    endPress();
     const to = e.relatedTarget;
+    // Only focus leaving the conversation ends the press: a card that had
+    // focus blurs as the press hands it to the reader (review).
+    if (!(to instanceof Node && e.currentTarget.contains(to))) endPress();
     setFocused(
       to instanceof Node && e.currentTarget.contains(to) && !isEditable(to) && !inReply(to),
     );
@@ -453,10 +456,10 @@ export function useReaderKeyboard({
     const { ids, boxes, at, view, from, picked } = current(reader);
     e.preventDefault();
     e.stopPropagation();
-    if (ids[at] !== outlined) {
-      setOutlined(ids[at] ?? null);
-      focusStop(reader, ids[at]);
-    }
+    if (ids[at] !== outlined) setOutlined(ids[at] ?? null);
+    // Focus on the reader itself (after a press on the subject) goes on to
+    // the outlined email too, even when the key only scrolls it.
+    if (ids[at] !== outlined || document.activeElement === reader) focusStop(reader, ids[at]);
     // Picked afresh (the outline had scrolled away): ↑ / ↓ stop on the one
     // picked, rather than moving on past it at once. It's showing already
     // (that's how it was picked), so the reader stays where the person

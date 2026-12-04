@@ -2,4 +2,4 @@
 "desktop": patch
 ---
 
-The subject above a conversation can be selected with the mouse, to copy it.
+The subject and the summary above a conversation can be selected with the mouse, to copy them.
