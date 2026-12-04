@@ -201,6 +201,7 @@ import {
 import type { SavedSearch } from "../platform/tauri/bindings";
 import {
   draftSelection,
+  keepsRead,
   keepsReadRowsOf,
   savedTitle,
   defaultAccount,
@@ -489,8 +490,8 @@ export function Shell() {
     !search.trim() && baseSelection.view.kind === "system" && baseSelection.view.label === "inbox";
   // A saved search for unread mail keeps what's read during a visit, as
   // Unread does (the text being edited too).
-  const keepsRead = keepsReadRowsOf(selection.view, savedSearches);
-  const threadsQuery = useThreads(selection, settingsKnown || !inboxShown, keepsRead);
+  const keepsReadHere = keepsReadRowsOf(selection.view, savedSearches);
+  const threadsQuery = useThreads(selection, settingsKnown || !inboxShown, keepsReadHere);
   const threads = useMemo(
     () => threadsQuery.data?.pages.flatMap((p) => p.threads) ?? [],
     [threadsQuery.data],
@@ -554,7 +555,7 @@ export function Shell() {
   // (unreadList.ts keeps them in the list's data). Leaving the view forgets
   // its list, so the next visit lists only what is unread.
   const inUnread = selection.view.kind === "system" && selection.view.label === "unread";
-  const keptKey = inUnread || keepsRead ? selectionKey(selection) : null;
+  const keptKey = inUnread || keepsReadHere ? selectionKey(selection) : null;
   const queryClient = useQueryClient();
   useEffect(() => {
     queryClient.removeQueries({
@@ -562,8 +563,7 @@ export function Shell() {
       predicate: ({ queryKey }) => {
         if (queryKey[1] === keptKey) return false;
         const view = queryKey[2] as MailView | undefined;
-        if (view?.kind === "system") return view.label === "unread";
-        return view !== undefined && keepsReadRowsOf(view, savedSearchList ?? []);
+        return view !== undefined && keepsRead(view, savedSearchList ?? []);
       },
     });
   }, [keptKey, queryClient, savedSearchList]);
@@ -1631,6 +1631,15 @@ export function Shell() {
   // Settings shows its sections in the sidebar, so the sidebar shows too.
   const sidebarShown = sidebarDocked || settings !== null;
   const onAccountRemoved = (id: AccountId) => {
+    // Lists that keep rows read during a visit (Unread, a saved search for
+    // unread mail) are forgotten, so none keeps the removed account's mail.
+    queryClient.removeQueries({
+      queryKey: ["threads"],
+      predicate: ({ queryKey }) => {
+        const view = queryKey[2] as MailView | undefined;
+        return view !== undefined && keepsRead(view, savedSearchList ?? []);
+      },
+    });
     // Leave views that only showed that account's mail, and close its
     // conversation if one was open.
     if (chosen && selectionNeedsAccount(chosen, id, labels)) {

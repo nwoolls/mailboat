@@ -123,3 +123,13 @@ export function keepsReadRowsOf(view: MailView, folders: SavedSearch[]): boolean
   const saved = folders.find((f) => f.id === view.id);
   return saved !== undefined && keepsReadRows(saved.query);
 }
+
+/**
+ * Whether a list keeps rows read during a visit: Unread, or a saved search
+ * (or its draft) for unread mail. Such a list is forgotten when it's left,
+ * and when an account is removed.
+ */
+export function keepsRead(view: MailView, folders: SavedSearch[]): boolean {
+  if (view.kind === "system") return view.label === "unread";
+  return keepsReadRowsOf(view, folders);
+}
