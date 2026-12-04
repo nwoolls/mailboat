@@ -9866,18 +9866,26 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       these tests ("Vitest's CPU-heavy tests time out on a loaded Mac")
       has a dated line and stays open for a Flaky Test Spike.
 
-- [ ] Copying text fails on Windows *(found 2026-12-03 in the review of
-      branch `person-card`)*: `email_menu::copy_text`, behind the
-      `text_copy` command, has a macOS version only, and elsewhere returns
-      "copying isn't available on this system yet". Every Copy that goes
-      through it shows an error toast on Windows: a sign-in code (the pill
-      and the notice), a tracking number, Show original, the AI apps setup
-      line, and the person card's Copy address. A fix gives `copy_text` a
-      Windows (and later Linux) version, through a maintained clipboard
-      crate or the web view's own clipboard, recorded in ARCHITECTURE's
-      decisions, with a check in WebView2. Copying an image or a link from
-      an email's menu is macOS-only too, since that menu is.
+- [x] Copying text failed on Windows *(found 2026-12-03 in the review of
+      branch `person-card`; fixed 2026-12-04, branch `windows-copy`)*:
+      `email_menu::copy_text`, behind the `text_copy` command, had a macOS
+      version only, and elsewhere returned "copying isn't available on
+      this system yet". Every Copy that went through it showed an error
+      toast on Windows: a sign-in code (the pill and the notice), a
+      tracking number, Show original, the AI apps setup line, and the
+      person card's Copy address. Copying an image or a link from an
+      email's menu stays macOS-only, since that menu is.
       *(moved from the Bug backlog into 0.5.0, owner, 2026-12-03)*
+      Fixed with 1Password's `arboard` crate on Windows (text only, no
+      image support), as `ARCHITECTURE.md`'s decisions say, rather than
+      the web view's clipboard, so the check planned in WebView2 doesn't
+      apply. The Mac keeps `NSPasteboard`. Linux joins when its build
+      lands: there the text stays on the clipboard only while whoever put
+      it there keeps serving it (unless a clipboard manager takes it
+      over), so it needs arboard's wait mode or a helper, which is decided
+      there. The app crate's tests can't run on Windows in CI, so CI's
+      Windows clippy only compiles it; the owner tried Copy on a Windows
+      build, and it worked (2026-12-04).
 
 - [x] Intel Macs *(requested in
       [#324](https://github.com/nwoolls/mailboat/issues/324), for Intel Macs
@@ -10063,6 +10071,18 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         decoded it.
 
 ## Later / unscheduled
+
+- [ ] Sign-in codes kept out of clipboard history and sync *(from the
+      review of branch `windows-copy`, 2026-12-04)*: Copy puts text on the
+      clipboard as any app does, so with Windows' clipboard history or
+      cloud sync turned on, or with Universal Clipboard or a clipboard
+      manager on the Mac, a copied sign-in code is kept there or reaches
+      another device. The owner kept normal copy for 0.5.0 (2026-12-04).
+      To decide: whether a sign-in code (and perhaps nothing else) skips
+      them, as password managers' copies do: on Windows arboard's
+      `exclude_from_history` and `exclude_from_cloud`, on the Mac the
+      pasteboard's concealed and transient types. It needs a flag on the
+      copy command and a line in Settings → Privacy.
 
 - [ ] What's new in an available update *(owner idea, 2026-11-08; maybe for
       the Polish Spike, not likely)*: when the update notice says a version
