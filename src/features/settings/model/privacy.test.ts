@@ -36,9 +36,10 @@ const row = (s: AppSettings, id: string, accounts = 2) =>
   leavesRows(s, ids(accounts)).find((r) => r.id === id)!;
 
 describe("what leaves the computer", () => {
-  it("lists the five places, in order", () => {
+  it("lists the six places, in order", () => {
     expect(leavesRows(settings(), ids(2)).map((r) => r.id)).toEqual([
       "google",
+      "mailServers",
       "images",
       "updates",
       "cloudAi",
@@ -153,10 +154,22 @@ describe("what leaves the computer", () => {
     expect(row(on, "aiApps", 3).now).toBe("Can read 2 of 3 accounts, and save drafts for 1.");
   });
 
+  it("counts the addresses sent through their own mail server", () => {
+    const none = leavesRows(settings(), ids(1)).find((r) => r.id === "mailServers")!;
+    expect(none.when).toBe("Only when you press Test connection while adding an address.");
+    expect(none.now).toBe("No address sends through its own mail server.");
+    const at = (n: number) =>
+      leavesRows(settings(), ids(1), n).find((r) => r.id === "mailServers")!;
+    expect(at(1).now).toBe("1 address sends through its own mail server.");
+    expect(at(2).now).toBe("2 addresses send through their own mail servers.");
+    expect(at(2).when).toContain("When you send from one of those addresses");
+  });
+
   it("points each row at the section where it is changed", () => {
     const where = Object.fromEntries(leavesRows(settings(), ids(1)).map((r) => [r.id, r.section]));
     expect(where).toEqual({
       google: "accounts",
+      mailServers: "accounts",
       images: "viewing",
       updates: "general",
       cloudAi: "ai",

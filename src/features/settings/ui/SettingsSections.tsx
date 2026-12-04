@@ -27,6 +27,7 @@ import {
   useMakeDefaultMailApp,
   useSaveAppSettings,
   useSetAccountColor,
+  useSmtpIdentities,
 } from "../../../shared/lib/queries";
 import { syncHint } from "../../accounts/model/accounts";
 import { signInAgainReason } from "../../accounts/model/permissions";
@@ -54,6 +55,7 @@ import {
 } from "../model/appearance";
 import { Button, ChoiceGrid, Group, Row, Segmented, Slider, Swatches, Toggle } from "./controls";
 import { InboxCategoriesGroup } from "./InboxCategoriesGroup";
+import { SmtpAddressesRow } from "./SmtpAddresses";
 import { SCREENSAVERS } from "../../screensaver/model/catalog";
 import {
   PALETTES,
@@ -195,6 +197,7 @@ export function PrivacySection({
   onSelect: (section: SettingsSectionId) => void;
 }) {
   const settings = useAppSettings().data;
+  const mailServers = useSmtpIdentities().data?.length ?? 0;
   if (!settings) return null;
   return (
     <>
@@ -202,6 +205,7 @@ export function PrivacySection({
         {leavesRows(
           settings,
           accounts.map((a) => a.id),
+          mailServers,
         ).map((r) => (
           <Row
             key={r.id}
@@ -454,6 +458,7 @@ function AccountGroup({
           Open in Gmail
         </Button>
       </Row>
+      <SmtpAddressesRow account={account} />
       {outsideRule?.workspace && (
         <Row
           label="Warn about outside recipients"

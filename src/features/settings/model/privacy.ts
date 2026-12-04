@@ -8,7 +8,7 @@ import type { SettingsSectionId } from "./sections";
  * the choice is made.
  */
 export type PrivacyRow = {
-  id: "google" | "images" | "updates" | "cloudAi" | "aiApps";
+  id: "google" | "mailServers" | "images" | "updates" | "cloudAi" | "aiApps";
   where: string;
   /** What it receives. */
   gets: string;
@@ -59,10 +59,12 @@ export function cloudUses(ai: AiSettings): string[] {
 /**
  * `accountIds` are the accounts that exist now: AI apps count only those,
  * and drafts only for accounts they can also read, as the server does.
+ * `mailServers` is how many addresses send through their own mail server.
  */
 export function leavesRows(
   settings: AppSettings_Serialize,
   accountIds: readonly number[],
+  mailServers = 0,
 ): PrivacyRow[] {
   const prefetch = settings.imagePrefetch;
   const block = settings.remoteImages === "block";
@@ -94,6 +96,21 @@ export function leavesRows(
       gets: "Your mail, drafts, contacts and meeting invitations, and your search words, typed or saved, when a search goes past the mail stored here.",
       when: "Whenever it syncs, when you act on mail, and when a list or search reaches older mail.",
       now: "Always. It is your mail.",
+      section: "accounts",
+      sectionLabel: "Accounts",
+    },
+    {
+      id: "mailServers",
+      where: "Mail servers you add",
+      gets: "Each email you send from an address set up with its own mail server, and the user name and password that address signs in with. The copy in Sent goes to Google.",
+      when: mailServers
+        ? "When you send from one of those addresses, and when you press Test connection."
+        : "Only when you press Test connection while adding an address.",
+      now: mailServers
+        ? mailServers === 1
+          ? "1 address sends through its own mail server."
+          : `${mailServers} addresses send through their own mail servers.`
+        : "No address sends through its own mail server.",
       section: "accounts",
       sectionLabel: "Accounts",
     },
@@ -175,7 +192,7 @@ export function staysOnThisComputer(
 /** What never leaves the computer, whatever the settings. */
 export const STAYS_ON_THIS_COMPUTER: readonly string[] = [
   "Your mail cache, with the attachments and images it keeps, encrypted with a key kept in the system keychain. An attachment you open in another app gets an unencrypted copy, deleted when the app quits or starts again once no other app has it open.",
-  "Sign-in tokens, kept in the system keychain and never in a file.",
+  "Sign-in tokens, and the passwords of mail servers you add, kept in the system keychain and never in a file.",
   "Searching the mail stored here, and finding the sign-in codes and package tracking numbers in it. A package's number or order goes to its carrier or store only when you click Track package or View order, which open their page in your browser.",
   "Summaries and writing help from Apple Intelligence.",
   "Saved summaries stay until they are written again, cleared, or removed with their conversation or by an update, or until you quit if you turn off Keep saved summaries.",

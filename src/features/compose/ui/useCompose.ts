@@ -501,9 +501,9 @@ export function useComposeActions(accounts: Account[]) {
         })
         .then(() => showToast({ message: "Message sent" }))
         .catch((e: unknown) => {
-          const message = e instanceof Error ? e.message : String(e);
-          set(S.reopen(state, entry, message));
-          showToast({ tone: "error", message: `Couldn’t send: ${message}` });
+          const failed = S.sendFailure(e);
+          set(S.reopen(state, entry, failed.error, failed.maybeSent));
+          showToast({ tone: "error", message: failed.toast });
         });
     }, holdMs);
     showToast({

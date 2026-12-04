@@ -10130,9 +10130,15 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       in Sent and its retry after each sync, the From list and its
       default, and the `maybe_sent` error for a send that broke off after
       the message went. Undo send needs no change, since the app waits
-      out the undo before it sends. Still to do: Settings → Accounts, the
-      `maybe_sent` message in compose, Settings → Privacy, demo mode,
-      Windows, and the policy in the release docs.)*
+      out the undo before it sends.)*
+      *(2026-12-04: the app side is built. Settings → Accounts has a row
+      "Send through your own mail server" under "Send mail as" (picked
+      from mockups, option B), with a form to add, edit, test and remove
+      an address; Test connection signs in and sends nothing. A send that
+      may have gone reopens the message with a note above it, and Send
+      reads "Send anyway" (option 1). Settings → Privacy lists the mail
+      servers you add, and the keychain line names their passwords. Still
+      to do: demo mode, Windows, and the policy in the release docs.)*
       Competitors: Apple Mail, Outlook and Thunderbird send through any
       server. Effort: medium
 
