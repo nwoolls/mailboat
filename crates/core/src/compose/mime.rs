@@ -12,6 +12,9 @@ use crate::model::Address;
 #[derive(Debug, Clone, Default)]
 pub struct MimeMessage {
     pub from: Address,
+    /// Where replies go instead of From. Gmail adds it for its own
+    /// aliases; an address sent through its own server sets it here.
+    pub reply_to: Option<Address>,
     pub to: Vec<Address>,
     pub cc: Vec<Address>,
     pub bcc: Vec<Address>,
@@ -78,6 +81,9 @@ pub fn build(msg: &MimeMessage) -> Result<Vec<u8>> {
     }
     for (name, mime_type, bytes) in &msg.attachments {
         builder = builder.attachment(mime_type.clone(), one_line(name), bytes.clone());
+    }
+    if let Some(reply_to) = &msg.reply_to {
+        builder = builder.reply_to(mime_address(reply_to));
     }
     if !msg.to.is_empty() {
         builder = builder.to(mime_list(&msg.to));

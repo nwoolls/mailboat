@@ -1141,6 +1141,8 @@ export type Identity = {
 	isDefault: boolean,
 	/**  HTML signature from Gmail's settings, if any. */
 	signature: string | null,
+	/**  Sent through its own mail server (`crate::smtp`), not by Gmail. */
+	smtp: boolean,
 };
 
 /**  How much the downloaded-images cache holds (Settings → Viewing). */

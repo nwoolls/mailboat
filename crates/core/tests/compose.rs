@@ -4,6 +4,7 @@
 mod common;
 
 use common::*;
+use mail_core::auth::tokens::MemoryStore;
 use mail_core::compose::{self, identities, OutgoingMessage};
 use mail_core::db::{accounts, query, store, Db};
 use mail_core::gmail::parse;
@@ -112,9 +113,14 @@ async fn a_reply_joins_the_thread_with_threading_headers() {
     let m2 = message_id(&db, a, "m2");
 
     let (gmail, _) = client(&server.uri());
-    let thread = compose::send(&db, &gmail, &outgoing(a, "a@x.example", Some(m2)))
-        .await
-        .unwrap();
+    let thread = compose::send(
+        &db,
+        &gmail,
+        &MemoryStore::default(),
+        &outgoing(a, "a@x.example", Some(m2)),
+    )
+    .await
+    .unwrap();
     assert_eq!(thread, Some(t1));
 
     let requests = server.received_requests().await.unwrap();
@@ -149,10 +155,15 @@ async fn a_reply_from_another_account_starts_its_own_thread() {
     let m2 = message_id(&db, a, "m2");
 
     let (gmail_b, _) = client(&server_b.uri());
-    let thread = compose::send(&db, &gmail_b, &outgoing(b, "b@x.example", Some(m2)))
-        .await
-        .unwrap()
-        .unwrap();
+    let thread = compose::send(
+        &db,
+        &gmail_b,
+        &MemoryStore::default(),
+        &outgoing(b, "b@x.example", Some(m2)),
+    )
+    .await
+    .unwrap()
+    .unwrap();
 
     let requests = server_b.received_requests().await.unwrap();
     let (raw, thread_id) = sent_raw(&requests[0]);
@@ -185,7 +196,13 @@ async fn a_sent_message_is_sent_even_if_caching_it_fails() {
         .unwrap();
 
     let (gmail, _) = client(&server.uri());
-    let thread = compose::send(&db, &gmail, &outgoing(a, "a@x.example", None)).await;
+    let thread = compose::send(
+        &db,
+        &gmail,
+        &MemoryStore::default(),
+        &outgoing(a, "a@x.example", None),
+    )
+    .await;
     assert_eq!(thread.unwrap(), None, "sent; sync brings it in later");
 }
 
@@ -202,9 +219,14 @@ async fn a_server_error_while_sending_is_not_retried() {
     let db = Db::open_in_memory().unwrap();
     let a = add_account(&db, "a");
     let (gmail, _) = client(&server.uri());
-    let err = compose::send(&db, &gmail, &outgoing(a, "a@x.example", None))
-        .await
-        .unwrap_err();
+    let err = compose::send(
+        &db,
+        &gmail,
+        &MemoryStore::default(),
+        &outgoing(a, "a@x.example", None),
+    )
+    .await
+    .unwrap_err();
     assert!(matches!(err, CoreError::Api { status: 503, .. }), "{err:?}");
 }
 
@@ -222,9 +244,14 @@ async fn a_rate_limit_while_sending_is_retried() {
     let db = Db::open_in_memory().unwrap();
     let a = add_account(&db, "a");
     let (gmail, _) = client(&server.uri());
-    compose::send(&db, &gmail, &outgoing(a, "a@x.example", None))
-        .await
-        .unwrap();
+    compose::send(
+        &db,
+        &gmail,
+        &MemoryStore::default(),
+        &outgoing(a, "a@x.example", None),
+    )
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
@@ -240,22 +267,31 @@ async fn from_must_be_one_of_the_accounts_addresses() {
     add_account(&db, "b");
     let (gmail, _) = client(&server.uri());
     // B's address can't be used with A's account.
-    let err = compose::send(&db, &gmail, &outgoing(a, "b@x.example", None))
-        .await
-        .unwrap_err();
+    let err = compose::send(
+        &db,
+        &gmail,
+        &MemoryStore::default(),
+        &outgoing(a, "b@x.example", None),
+    )
+    .await
+    .unwrap_err();
     assert!(matches!(err, CoreError::Invalid(_)), "{err:?}");
 
     let mut none = outgoing(a, "a@x.example", None);
     none.to.clear();
     assert!(matches!(
-        compose::send(&db, &gmail, &none).await.unwrap_err(),
+        compose::send(&db, &gmail, &MemoryStore::default(), &none)
+            .await
+            .unwrap_err(),
         CoreError::Invalid(_)
     ));
 
     let mut bad = outgoing(a, "a@x.example", None);
     bad.to = vec![addr("bob@example.com>\r\nBcc: x@evil.example")];
     assert!(matches!(
-        compose::send(&db, &gmail, &bad).await.unwrap_err(),
+        compose::send(&db, &gmail, &MemoryStore::default(), &bad)
+            .await
+            .unwrap_err(),
         CoreError::Invalid(_)
     ));
 }
@@ -915,7 +951,7 @@ async fn a_forward_carries_the_originals_attachments() {
     let files = compose::carried_parts(&db, |_| Ok(client(&server.uri()).0), &msg, &cache)
         .await
         .unwrap();
-    compose::send_with_files(&db, &gmail, &msg, &files)
+    compose::send_with_files(&db, &gmail, &MemoryStore::default(), &msg, &files)
         .await
         .unwrap();
 
@@ -1011,7 +1047,7 @@ async fn a_quote_carries_the_originals_embedded_images() {
         .await
         .unwrap();
     let (gmail, _) = client(&server.uri());
-    compose::send_with_files(&db, &gmail, &msg, &carried)
+    compose::send_with_files(&db, &gmail, &MemoryStore::default(), &msg, &carried)
         .await
         .unwrap();
 
@@ -1059,7 +1095,7 @@ async fn an_image_placed_in_the_body_goes_as_an_inline_part() {
         inline: vec![("logo@x".into(), "image/png".into(), vec![1, 2])],
     };
     let (gmail, _) = client(&server.uri());
-    compose::send_with_files(&db, &gmail, &msg, &carried)
+    compose::send_with_files(&db, &gmail, &MemoryStore::default(), &msg, &carried)
         .await
         .unwrap();
 
@@ -1093,7 +1129,9 @@ async fn images_in_the_body_count_toward_gmails_limit() {
     msg.html = Some(format!(r#"<img src="data:image/png;base64,{big}">"#));
     // Refused before Gmail is asked.
     let (gmail, _) = client("http://127.0.0.1:9");
-    let err = compose::send(&db, &gmail, &msg).await.unwrap_err();
+    let err = compose::send(&db, &gmail, &MemoryStore::default(), &msg)
+        .await
+        .unwrap_err();
     assert!(
         matches!(err, CoreError::Invalid(ref m) if m.contains("25 MB")),
         "{err:?}"

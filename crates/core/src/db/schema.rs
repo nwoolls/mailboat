@@ -598,3 +598,38 @@ CREATE TABLE IF NOT EXISTS saved_searches (
   created_at INTEGER NOT NULL
 );
 "#;
+
+/// Addresses sent through the person's own mail server (`crate::smtp`).
+/// Each belongs to a Gmail account and goes with it; the password is in
+/// the keychain under the row's ID (`smtp::password_key`), so
+/// AUTOINCREMENT keeps a removed address's ID, and with it a password
+/// left behind, from ever being given to another. `is_default` makes it
+/// the account's From for new mail in the app, over Gmail's default.
+///
+/// `smtp_sent_copies` holds a message the server took but Gmail's Sent
+/// hasn't been given yet (`messages.insert` failed): the whole message,
+/// as sent, with its Bcc, kept until the copy is made.
+pub const MIGRATION_V30: &str = r#"
+CREATE TABLE IF NOT EXISTS smtp_identities (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  email TEXT NOT NULL COLLATE NOCASE,
+  display_name TEXT,
+  reply_to TEXT,
+  host TEXT NOT NULL,
+  port INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535),
+  security TEXT NOT NULL CHECK (security IN ('tls', 'starttls')),
+  username TEXT NOT NULL,
+  is_default INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  UNIQUE (account_id, email)
+);
+CREATE TABLE IF NOT EXISTS smtp_sent_copies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  raw BLOB NOT NULL,
+  gmail_thread_id TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+"#;

@@ -1419,7 +1419,8 @@ pub async fn message_send(
         &state.attachments,
     )
     .await?;
-    let thread = compose::send_with_files(&state.db, &gmail, &message, &files).await?;
+    let thread =
+        compose::send_with_files(&state.db, &gmail, &*state.secrets, &message, &files).await?;
     // Sent: its saved draft goes. If that fails the mail is still sent;
     // the leftover draft is logged and shows in Drafts to delete by hand.
     if let Some(draft) = message.draft {

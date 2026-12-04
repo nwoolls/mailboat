@@ -45,6 +45,7 @@ const identities: Identity[] = [
     isPrimary: true,
     isDefault: true,
     signature: null,
+    smtp: false,
   },
   {
     accountId: ME,
@@ -53,6 +54,7 @@ const identities: Identity[] = [
     isPrimary: false,
     isDefault: false,
     signature: null,
+    smtp: false,
   },
   {
     accountId: OTHER,
@@ -61,6 +63,7 @@ const identities: Identity[] = [
     isPrimary: true,
     isDefault: true,
     signature: null,
+    smtp: false,
   },
 ];
 const date = () => "Thu, Oct 9";

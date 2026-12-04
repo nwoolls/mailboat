@@ -10125,6 +10125,14 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       - The app's version is built from the proposal's design, not from
         its fork's code: the fork is GPL-3.0 like this repository, but
         outside code isn't taken in (`CONTRIBUTING.md`).
+      *(2026-12-03: the Rust side is built on the branch: the addresses
+      and their passwords (`smtp`), sending through the server, the copy
+      in Sent and its retry after each sync, the From list and its
+      default, and the `maybe_sent` error for a send that broke off after
+      the message went. Undo send needs no change, since the app waits
+      out the undo before it sends. Still to do: Settings → Accounts, the
+      `maybe_sent` message in compose, Settings → Privacy, demo mode,
+      Windows, and the policy in the release docs.)*
       Competitors: Apple Mail, Outlook and Thunderbird send through any
       server. Effort: medium
 

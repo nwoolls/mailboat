@@ -1,5 +1,7 @@
 //! The addresses mail can be sent from: each account's own address plus
-//! the aliases set up in Gmail under "Send mail as" (`settings.sendAs`).
+//! the aliases set up in Gmail under "Send mail as" (`settings.sendAs`),
+//! and the addresses set up in the app with their own mail server
+//! (`crate::smtp`).
 
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -24,6 +26,8 @@ pub struct Identity {
     pub is_default: bool,
     /// HTML signature from Gmail's settings, if any.
     pub signature: Option<String>,
+    /// Sent through its own mail server (`crate::smtp`), not by Gmail.
+    pub smtp: bool,
 }
 
 /// Every account's identities, accounts in sidebar order, each account's
@@ -43,6 +47,7 @@ pub fn list(conn: &Connection) -> Result<Vec<Identity>> {
                 is_primary: r.get(3)?,
                 is_default: r.get(4)?,
                 signature: r.get(5)?,
+                smtp: false,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -69,12 +74,60 @@ pub fn list(conn: &Connection) -> Result<Vec<Identity>> {
                 is_primary: true,
                 is_default: true,
                 signature: None,
+                smtp: false,
             });
         } else {
             out.extend(mine);
         }
     }
-    Ok(out)
+    Ok(with_smtp(out, crate::smtp::list(conn)?))
+}
+
+/// Adds the addresses sent through their own server to each account's
+/// list. One Gmail also lists (an alias set up before Gmail stopped
+/// sending as other providers' addresses) takes its place, keeping Gmail's
+/// signature; one made the default in the app goes first and takes the
+/// default from Gmail's.
+fn with_smtp(gmail: Vec<Identity>, smtp: Vec<crate::smtp::SmtpIdentity>) -> Vec<Identity> {
+    let mut out: Vec<Identity> = Vec::with_capacity(gmail.len() + smtp.len());
+    let mut accounts: Vec<AccountId> = Vec::new();
+    for i in &gmail {
+        if !accounts.contains(&i.account_id) {
+            accounts.push(i.account_id);
+        }
+    }
+    for account in accounts {
+        let mut mine: Vec<Identity> = gmail
+            .iter()
+            .filter(|i| i.account_id == account)
+            .cloned()
+            .collect();
+        for s in smtp.iter().filter(|s| s.account_id == account) {
+            let signature = mine
+                .iter()
+                .find(|i| i.email.eq_ignore_ascii_case(&s.email))
+                .and_then(|i| i.signature.clone());
+            mine.retain(|i| !i.email.eq_ignore_ascii_case(&s.email));
+            mine.push(Identity {
+                account_id: account,
+                email: s.email.clone(),
+                name: s.name.clone(),
+                is_primary: false,
+                is_default: s.is_default,
+                signature,
+                smtp: true,
+            });
+        }
+        if let Some(pos) = mine.iter().position(|i| i.smtp && i.is_default) {
+            for i in mine.iter_mut().filter(|i| !i.smtp) {
+                i.is_default = false;
+            }
+            let default = mine.remove(pos);
+            mine.insert(0, default);
+        }
+        out.extend(mine);
+    }
+    out
 }
 
 /// Replaces an account's identities with what Gmail reported. Aliases
