@@ -127,9 +127,25 @@ test("resting on the sender's name opens their card, which goes with the pointer
   await expect(menu).toBeVisible();
   // Hovering leaves focus where it was.
   await expect(reader).toBeFocused();
-  // Into the card: it stays.
+  // Into the card: it stays, past the time it would take to close (the
+  // page records whether it went meanwhile, and when the pointer came in).
   await menu.getByRole("menuitem", { name: "Copy address" }).hover();
-  await expect(menu).toBeVisible();
+  await page.evaluate(() => {
+    const w = window as unknown as { __cardIn: number; __cardWent: boolean };
+    w.__cardIn = performance.now();
+    w.__cardWent = false;
+    new MutationObserver(() => {
+      if (!document.querySelector('[data-menu="person"]')) w.__cardWent = true;
+    }).observe(document.body, { subtree: true, childList: true });
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() => performance.now() - (window as unknown as { __cardIn: number }).__cardIn),
+    )
+    .toBeGreaterThan(500);
+  expect(await page.evaluate(() => (window as unknown as { __cardWent: boolean }).__cardWent)).toBe(
+    false,
+  );
   // Away from both: it goes, and focus is back on the reader.
   await page.mouse.move(5, 600);
   await expect(menu).toBeHidden();
@@ -226,9 +242,16 @@ test("the card closes when its name is folded away", async ({ page }) => {
   await details.evaluate((el) => (el as HTMLButtonElement).click());
   await expect(details).toHaveAttribute("aria-expanded", "false");
   await expect(menu).toBeHidden();
-  // Focus goes to the reader, not into the folded list.
-  const inFold = await page.evaluate(() => document.activeElement?.closest("[inert]") != null);
-  expect(inFold).toBe(false);
+  // Focus goes to the reader (which passes it to an email), not into the
+  // folded list or nowhere.
+  const where = await page.evaluate(() => {
+    const at = document.activeElement;
+    return {
+      inReader: at?.closest("article.reader-scroll") != null,
+      inFold: at?.closest("[inert]") != null,
+    };
+  });
+  expect(where).toEqual({ inReader: true, inFold: false });
 });
 
 test("moving from one name to the next closes the first card before the next opens", async ({
@@ -252,6 +275,25 @@ test("moving from one name to the next closes the first card before the next ope
   await expect(page.getByRole("menu", { name: "To Person 2" })).toBeVisible();
   const seen = await page.evaluate(() => (window as unknown as { __cards: string[] }).__cards);
   expect(seen).toEqual(["To Person 1", "", "To Person 2"]);
+});
+
+test("from a button in one card to the next name, the next card still opens", async ({ page }) => {
+  const { card, person } = await openDetails(page);
+  await focusReader(page);
+  await person.hover();
+  const first = page.getByRole("menu", { name: "To Person 1" });
+  await expect(first).toBeVisible();
+  // The pointer over a button gives it focus, which closing hands back.
+  const copy = first.getByRole("menuitem", { name: "Copy address" });
+  await copy.hover();
+  await expect(copy).toBeFocused();
+  // The next name, already in view, so getting there scrolls nothing (a
+  // scroll would close the first card early, and hide the case).
+  const next = card.getByRole("button", { name: "To Person 2 <to2@x.example>" });
+  await expect(next).toBeInViewport({ ratio: 1 });
+  await next.hover();
+  await expect(first).toBeHidden();
+  await expect(page.getByRole("menu", { name: "To Person 2" })).toBeVisible();
 });
 
 /** The app itself: the search box, and the reader staying on Escape. */
@@ -292,6 +334,31 @@ test.describe("in the app", () => {
         list.evaluate((el) => el.hasAttribute("inert") || el.getBoundingClientRect().width < 1),
       )
       .toBe(false);
+  });
+
+  test("hiding the reader closes its card", async ({ page }) => {
+    const { person } = await openConversation(page, 1200);
+    await person.hover();
+    const menu = page.locator('[data-menu="person"]');
+    await expect(menu).toBeVisible();
+    // The pointer rests on the card's own header: the card stays put as the
+    // reader slides away, so the pointer leaving can't be what closes it,
+    // and the header isn't a button, so focus stays outside the card.
+    const box = (await menu.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + 12, { steps: 3 });
+    await expect(menu).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.activeElement?.closest('[data-menu="person"]') == null),
+      )
+      .toBe(true);
+    await page.keyboard.press("Control+Meta+r");
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.querySelector(".reader-scroll")?.closest("[inert]") != null),
+      )
+      .toBe(true);
+    await expect(menu).toBeHidden();
   });
 
   test("Escape closes a hovered card and the conversation stays open", async ({ page }) => {

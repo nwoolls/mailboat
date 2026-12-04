@@ -40,6 +40,11 @@ type OpenCard = {
   hovered: boolean;
 };
 
+/** Somewhere focus can go back to: still on the page, and not folded away. */
+function usable(el: Element | null): el is HTMLElement {
+  return el instanceof HTMLElement && el.isConnected && !el.closest("[inert]");
+}
+
 /** Just below a name, lined up with its left edge. */
 function anchorBy(el: Element): MenuAnchor {
   const r = el.getBoundingClientRect();
@@ -96,9 +101,8 @@ export function usePersonCard() {
     if (!keepPending) window.clearTimeout(opening.current);
     const at = document.activeElement;
     if (!at || at === document.body || at.closest(CARD)) {
-      const back = returnTo.current;
-      const usable = back instanceof HTMLElement && back.isConnected && !back.closest("[inert]");
-      (usable ? back : reader.current)?.focus({ preventScroll: true });
+      const back = usable(returnTo.current) ? returnTo.current : reader.current;
+      if (usable(back)) back.focus({ preventScroll: true });
     }
     returnTo.current = null;
     setOpen(null);
@@ -141,16 +145,16 @@ export function usePersonCard() {
   };
 
   // The name gone, or folded away (Details closed, the email collapsed, a
-  // sync removing the email): its card goes with it. The reader's page is
-  // watched for those changes (`inert` set on a fold, elements removed).
+  // sync removing the email, the reader itself hidden): its card goes with
+  // it. The page is watched for those changes while a card is open
+  // (`inert` set on a fold or a panel, elements removed).
   useEffect(() => {
     const at = open?.at;
-    const within = reader.current;
-    if (!at || !within) return;
+    if (!at) return;
     const observer = new MutationObserver(() => {
       if (!at.isConnected || at.closest("[inert]")) close();
     });
-    observer.observe(within, {
+    observer.observe(document.body, {
       subtree: true,
       childList: true,
       attributes: true,
@@ -187,10 +191,12 @@ export function usePersonCard() {
       const to = e.relatedTarget instanceof Element ? e.relatedTarget : null;
       if (!from || !to || to.closest(CARD)) return;
       // Focus is on its way to `to` (the page reports the body until it
-      // lands), so nothing is given focus back.
+      // lands), so nothing is given focus back. A name the pointer rests on
+      // still opens: this is also how the card's own closing, giving focus
+      // back, ends.
       returnTo.current = null;
       reader.current = null;
-      close();
+      close(true);
     };
     window.addEventListener("scroll", onScroll, true);
     document.addEventListener("keydown", onKey, true);

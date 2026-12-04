@@ -6120,6 +6120,8 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
       (`screensaver/model/fireflies.ts`; tests check the spread comes back
       after a gather and after a resize, and that the boat forms each time
       on a big screen).
+- Copying text fails on Windows: *moved to 0.5.0 (owner, 2026-12-03)*
+
 - [ ] The segmented controls in Settings don't move with the arrow keys
       *(found 2026-12-01 in the review of branch `settings-licenses`)*:
       `Segmented` (`src/features/settings/ui/controls.tsx`) marks its
@@ -9439,6 +9441,15 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         hovered card leaving the conversation open. Left out: a test with
         two accounts (the card passes the conversation's own account) and
         touch or pen hovers, which the browser tests can't make faithfully.
+      - Review, round 2 (2026-12-03, one reviewer), fixed: a hovered card
+        closing gave focus back, and that ended the next name's pending
+        open, so moving from a button in one card to the next name opened
+        nothing; the page, not only the reader, is now watched, so hiding
+        the reader closes the card even if nothing inside it changes; and
+        two tests now check what they claim (a card stays while the
+        pointer is in it, and folding gives focus to the reader). Copy
+        address fails on Windows, as every copy through `text_copy` does
+        there; that's an item of its own in 0.5.0.
 
 - [x] The conversation's outline for screen readers *(owner, 2026-11-23,
       from review of "The open conversation with the keyboard", under
@@ -9781,6 +9792,19 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       flaky entry for
       these tests ("Vitest's CPU-heavy tests time out on a loaded Mac")
       has a dated line and stays open for a Flaky Test Spike.
+
+- [ ] Copying text fails on Windows *(found 2026-12-03 in the review of
+      branch `person-card`)*: `email_menu::copy_text`, behind the
+      `text_copy` command, has a macOS version only, and elsewhere returns
+      "copying isn't available on this system yet". Every Copy that goes
+      through it shows an error toast on Windows: a sign-in code (the pill
+      and the notice), a tracking number, Show original, the AI apps setup
+      line, and the person card's Copy address. A fix gives `copy_text` a
+      Windows (and later Linux) version, through a maintained clipboard
+      crate or the web view's own clipboard, recorded in ARCHITECTURE's
+      decisions, with a check in WebView2. Copying an image or a link from
+      an email's menu is macOS-only too, since that menu is.
+      *(moved from the Bug backlog into 0.5.0, owner, 2026-12-03)*
 
 - [ ] Release docs for 0.5.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
