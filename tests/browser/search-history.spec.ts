@@ -41,6 +41,21 @@ test("recent searches are offered, picked, saved and removed", async ({ page }) 
   await expect(list).toBeHidden();
   await expect(box).toBeFocused();
 
+  // The clear button empties the box without offering the list, focused or
+  // not; typing brings it back.
+  for (const focusedFirst of [true, false]) {
+    await box.fill("invo");
+    await expect(list).toBeVisible();
+    if (!focusedFirst) await box.blur();
+    await page.getByRole("button", { name: "Clear search" }).click();
+    await expect(box).toHaveValue("");
+    await expect(box).toBeFocused();
+    await expect(list).toBeHidden();
+  }
+  await page.keyboard.type("b");
+  await expect(list.getByRole("option").first()).toHaveText("budget");
+  await box.fill("");
+
   // Remove one, then clear the rest.
   await box.blur();
   await box.focus();

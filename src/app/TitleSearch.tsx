@@ -15,8 +15,9 @@ export const SEARCH_INPUT_ID = "title-search";
  * it is hidden, so it never shows over them.
  *
  * Focused, it offers recent searches below (those containing what's typed):
- * ↑/↓ and Return, or a click, pick one; Esc puts the list away; each can be
- * removed, or all cleared. Return saves the search typed.
+ * ↑/↓ and Return, or a click, pick one; Esc or the clear button puts the
+ * list away; each can be removed, or all cleared. Return saves the search
+ * typed.
  */
 export function TitleSearch({
   value,
@@ -119,9 +120,14 @@ export function TitleSearch({
           type="button"
           aria-label="Clear search"
           title="Clear search"
+          // Keeps the focus in the box, so it doesn't blur and refocus.
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
-            change("");
+            // Focus first: focusing an unfocused box offers the list again,
+            // and clearing puts it away (typing brings it back, as after Esc).
             document.getElementById(SEARCH_INPUT_ID)?.focus();
+            change("");
+            setDismissed(true);
           }}
           className="-mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-content/50 hover:bg-selection hover:text-content"
         >
