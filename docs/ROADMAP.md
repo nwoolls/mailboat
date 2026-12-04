@@ -9884,8 +9884,8 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       it there keeps serving it (unless a clipboard manager takes it
       over), so it needs arboard's wait mode or a helper, which is decided
       there. The app crate's tests can't run on Windows in CI, so CI's
-      Windows clippy only compiles it; trying a Windows build by hand
-      (Copy in each of the places above) is still to do.
+      Windows clippy only compiles it; the owner tried Copy on a Windows
+      build, and it worked (2026-12-04).
 
 - [x] Intel Macs *(requested in
       [#324](https://github.com/nwoolls/mailboat/issues/324), for Intel Macs
