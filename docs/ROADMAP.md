@@ -10150,6 +10150,12 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       up once per send; an address that replaces a Gmail alias keeps
       Gmail's default; these addresses are left out of "Send mail as" and
       Signatures; the form is locked while it saves or tests.)*
+      *(2026-12-04, left as they are, on the owner's word ("take your best
+      guess"): a blank Reply-To on an address that replaces a Gmail alias
+      doesn't take the alias's Reply-To, so replies go to From, since the
+      address's own settings are the whole of it; and the note that an
+      email may have gone shows once, when the message reopens, and isn't
+      kept with the draft if it's closed and opened again from Drafts.)*
       Competitors: Apple Mail, Outlook and Thunderbird send through any
       server. Effort: medium
 
