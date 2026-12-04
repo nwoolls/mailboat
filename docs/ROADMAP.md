@@ -9806,6 +9806,40 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       an email's menu is macOS-only too, since that menu is.
       *(moved from the Bug backlog into 0.5.0, owner, 2026-12-03)*
 
+- [ ] Intel Macs *(requested in
+      [#324](https://github.com/nwoolls/mailboat/issues/324), for Intel Macs
+      on macOS Sequoia; added to 0.5.0 by the owner, 2026-12-03)*: release
+      the Mac app as a universal build, one download that runs on Intel and
+      Apple silicon. This reverses the 2026-11-04 decision to build for
+      Apple silicon only (`docs/ARCHITECTURE.md`), which said to revisit if
+      people asked. The work:
+      - `src-tauri/build.rs` already builds the Apple Intelligence helper
+        for `x86_64`. For `universal-apple-darwin` it builds the helper for
+        both architectures and joins them with `lipo` into `ai-helper-universal-apple-darwin`. On
+        an Intel Mac the helper doesn't start, and the app already hides
+        Apple Intelligence there (the `unsupported` state), so the AI code
+        needs no changes.
+      - `.github/workflows/release.yml` adds the `x86_64-apple-darwin`
+        target and builds with `--target universal-apple-darwin`; the
+        bundle paths move to that target's folder.
+      - The updater's manifest (`scripts/releaseFiles.ts` and its tests)
+        lists the same `.app.tar.gz` under `darwin-x86_64` as well as
+        `darwin-aarch64`.
+      - Third-party notices (`scripts/make-notices.ts`): check that both
+        architectures pull in the same crates, or merge the two lists.
+      - A CI build check for the universal target, a `minor` changeset and
+        a row in the decisions table.
+      Costs: the Mac download grows to close to double its size, since the
+      Rust binary is most of it, and release builds take longer. No Intel Mac is
+      at hand, so the Intel half is tried under Rosetta on Apple silicon
+      (`arch -x86_64`), which checks that the app runs but can't stand in for
+      Intel hardware.
+      End of support: Apple made macOS 26 Tahoe the last macOS for Intel
+      Macs. Apple publishes no end date for their security updates; if it
+      keeps patching the two previous versions, Tahoe gets them until
+      about fall 2028. The app drops Intel support when Apple stops those
+      updates, and the website says so.
+
 - [ ] Release docs for 0.5.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
       feature's pull request adds what it needs here:
@@ -9841,6 +9875,11 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         emails),
         and perhaps a picture from demo mode of the card open. No website
         card or policy change: the card shows only what the email says.
+      - [ ] Intel Macs: the website's download and system requirements say
+        the Mac app runs on Intel and Apple silicon, and that Intel support
+        ends when Apple stops security updates for Intel Macs. FEATURES.md
+        and README.md say the same wherever they name Apple silicon. No
+        policy change.
 
 - [x] The compose card shrinks into its tab when minimized, and grows back
       out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch
