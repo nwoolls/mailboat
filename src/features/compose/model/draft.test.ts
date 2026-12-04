@@ -332,6 +332,7 @@ describe("drafts", () => {
     const d = resumedDraft(
       {
         draft: 9,
+        message: 77,
         accountId: ME,
         from: { name: null, email: "me@x.example" },
         to: [],
@@ -356,6 +357,7 @@ describe("drafts", () => {
     const d = resumedDraft(
       {
         draft: 9,
+        message: 77,
         accountId: ME,
         from: { name: null, email: "me@x.example" },
         to: [{ name: "Jordan", email: "jordan@x.example" }],
@@ -465,6 +467,7 @@ it("images in the message count toward Gmail's limit with the attachments", () =
 it("a resumed draft goes inline when it's a reply, in the card otherwise", () => {
   const opened = {
     draft: 9,
+    message: 77,
     accountId: ME,
     threadId: 5,
     from: a("me@x.example"),

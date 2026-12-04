@@ -1536,6 +1536,11 @@ export type OpenSettingsEvent = null;
 /**  A saved draft opened for editing: what compose needs to resume it. */
 export type OpenedDraft = {
 	draft: DraftId,
+	/**
+	 *  The draft message opened: the one asked for, or the same draft's
+	 *  current copy when Gmail had replaced that one ([`open_draft`]).
+	 */
+	message: MessageId,
 	accountId: AccountId,
 	threadId: ThreadId,
 	from: Address,

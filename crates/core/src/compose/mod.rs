@@ -758,6 +758,9 @@ mod tests {
 #[serde(rename_all = "camelCase")]
 pub struct OpenedDraft {
     pub draft: DraftId,
+    /// The draft message opened: the one asked for, or the same draft's
+    /// current copy when Gmail had replaced that one ([`open_draft`]).
+    pub message: MessageId,
     pub account_id: AccountId,
     pub thread_id: ThreadId,
     pub from: Address,
@@ -830,7 +833,99 @@ pub async fn draft_for_message(
 
 /// Opens a draft message for editing: its people, subject and body from
 /// Gmail, and the message it replies to (by In-Reply-To) if that's cached.
+///
+/// Gmail replaces a draft's message on every save (Gmail on the web saves
+/// as soon as the draft is opened there), so the cached copy can be one
+/// Gmail no longer has until the next sync. Then its conversation is read
+/// again, which takes that copy out of the cache and brings the current
+/// one, and the same draft's current copy opens instead (`message` in the
+/// answer says which). When that draft isn't known here (or is gone), the
+/// answer is NotFound and the window shows the refreshed conversation.
 pub async fn open_draft(db: &Db, gmail: &GmailClient, message: MessageId) -> Result<OpenedDraft> {
+    let missing = match open_cached_draft(db, gmail, message).await {
+        Err(CoreError::NotFound(e)) => e,
+        opened => return opened,
+    };
+    // The Gmail draft this copy belongs to, read before the copy leaves
+    // (its link goes with it).
+    let known: Option<(DraftId, AccountId, String)> = db
+        .conn()
+        .query_row(
+            "SELECT id, account_id, gmail_draft_id FROM drafts WHERE message_id = ?1",
+            [message],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    if !forget_gone_draft(db, gmail, message).await? {
+        // Gmail still has the message, so something else was missing (an
+        // attached file): not a replaced copy, and nothing is dropped.
+        return Err(CoreError::Other(format!("not found: {missing}")));
+    }
+    if let Some((id, account, gmail_draft)) = known {
+        if let Some(now) = gmail.draft(&gmail_draft).await? {
+            let current: Option<MessageId> = db
+                .conn()
+                .query_row(
+                    "SELECT id FROM messages WHERE account_id = ?1 AND gmail_message_id = ?2",
+                    params![account, now.message.id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(current) = current {
+                db.conn().execute(
+                    "UPDATE drafts SET message_id = ?2 WHERE id = ?1",
+                    params![id, current],
+                )?;
+                // Once only: a second miss is an error, never another round.
+                return match open_cached_draft(db, gmail, current).await {
+                    Err(CoreError::NotFound(e)) => Err(CoreError::Other(format!("not found: {e}"))),
+                    opened => opened,
+                };
+            }
+        }
+    }
+    Err(CoreError::NotFound(missing))
+}
+
+/// Reads a draft message's conversation again when opening the message
+/// failed. If Gmail no longer has the message, the cached conversation
+/// becomes Gmail's (the copy leaves it; the whole conversation goes if
+/// Gmail has none) and the answer is true. If Gmail still has it, nothing
+/// changes and the answer is false. Like `cache_draft`, a sync finishing
+/// during the request can be overwritten by this older answer until the
+/// conversation next changes.
+async fn forget_gone_draft(db: &Db, gmail: &GmailClient, message: MessageId) -> Result<bool> {
+    let found: Option<(AccountId, String, String)> = db
+        .conn()
+        .query_row(
+            "SELECT m.account_id, m.gmail_message_id, t.gmail_thread_id
+             FROM messages m JOIN threads t ON t.id = m.thread_id WHERE m.id = ?1",
+            [message],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    // Already gone from the cache (a sync got there first).
+    let Some((account, gmail_message_id, gmail_thread)) = found else {
+        return Ok(true);
+    };
+    // Asked before the lock is taken (never held across an await).
+    let thread = gmail.thread_metadata(&gmail_thread).await?;
+    let mut conn = db.conn();
+    match thread {
+        Some(t) if t.messages.iter().any(|m| m.id == gmail_message_id) => return Ok(false),
+        Some(t) => {
+            store::upsert_thread(&mut conn, account, &parse::thread_to_incoming(&t))?;
+        }
+        None => store::delete_thread(&conn, account, &gmail_thread)?,
+    }
+    Ok(true)
+}
+
+async fn open_cached_draft(
+    db: &Db,
+    gmail: &GmailClient,
+    message: MessageId,
+) -> Result<OpenedDraft> {
     let draft = draft_for_message(db, gmail, message).await?;
     let (account, gmail_message_id) = store::message_gmail_ref(&db.conn(), message)?;
     let thread: ThreadId = db.conn().query_row(
@@ -895,6 +990,7 @@ pub async fn open_draft(db: &Db, gmail: &GmailClient, message: MessageId) -> Res
     };
     Ok(OpenedDraft {
         draft,
+        message,
         account_id: account,
         thread_id: thread,
         from: list("From").into_iter().next().unwrap_or_default(),

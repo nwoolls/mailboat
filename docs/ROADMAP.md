@@ -6123,6 +6123,44 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
       after a gather and after a resize, and that the boat forms each time
       on a big screen).
 - Copying text fails on Windows: *moved to 0.5.0 (owner, 2026-12-03)*
+- [x] A draft reply saved by an AI app sometimes didn't open in its
+      conversation *(found 2026-12-03 by the owner)*. Three causes; the
+      first and last were reproduced with drafts saved through the AI apps
+      server, the second found in the code:
+      - A conversation opened only its newest draft, and after a reply
+        closed it opened nothing else on that visit, so a second draft
+        (saved while another was open) stayed hidden. A note above Reply
+        now says a draft is saved in the conversation, with Open
+        (`waitingDrafts` in `compose/model/composeState.ts`, the owner's
+        pick of three mockups).
+      - Gmail replaces a draft's message on every save, and Gmail on the
+        web saves as soon as the draft is opened there, so until the next
+        sync the cache could hold a copy Gmail no longer had. Opening it
+        failed with an error and the draft wasn't offered again until a
+        restart. Now, when Gmail's conversation no longer has that copy,
+        the conversation is read again (taking the copy out of the cache),
+        and the same draft's current copy opens in its place with no error
+        when the draft is known here (saved or opened in the app before).
+        Otherwise the refreshed conversation offers the current copy. When
+        Gmail still has the message (a missing attached file), nothing is
+        dropped and the error shows (`open_draft` in `compose/mod.rs`, with
+        tests for each case).
+      - Deleting a reopened draft showed "Couldn't delete the draft from
+        Gmail" though it was deleted: its second step looked up the
+        message the first had already removed (`draft_discard` in
+        `src-tauri/src/commands.rs`).
+
+- [ ] The Gmail quota costs the pacer charges are older than Google's
+      current table *(found 2026-12-04 in the review of branch
+      `draft-reopen`)*: `cost` in `crates/core/src/gmail/pacer.rs` has
+      `threads.get` at 10 and `messages.get` at 5, where Google's quota page
+      now lists 40 and 20 (more for `format=full`), and other rows may
+      differ too. If the project is charged by the new table, sync spends
+      quota faster than the pacer thinks, and Google refuses calls sooner.
+      Check every row against the page, decide with the owner what the
+      defaults (60 units/s, 60-unit bursts) become, and update the limits
+      in `AGENTS.md` if they change. Only `drafts.get` (new on that branch)
+      uses the current figure so far.
 
 - [ ] The segmented controls in Settings don't move with the arrow keys
       *(found 2026-12-01 in the review of branch `settings-licenses`)*:
