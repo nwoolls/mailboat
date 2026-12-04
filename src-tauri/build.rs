@@ -22,6 +22,9 @@ fn main() {
 /// such an app one architecture at a time, and this script can't tell it
 /// apart from a plain build, so it always makes all three; the second
 /// architecture costs a few seconds, and only when the helper changes.
+/// The universal helper is joined from this run's own slices, and all
+/// three are moved into place only once they're made, so a debug build
+/// running beside a release build can't mix its slice into the release's.
 fn build_ai_helper() {
     let target = std::env::var("TARGET").unwrap_or_default();
     if !target.ends_with("apple-darwin") {
@@ -35,6 +38,7 @@ fn build_ai_helper() {
         ("aarch64-apple-darwin", "arm64"),
         ("x86_64-apple-darwin", "x86_64"),
     ];
+    let mut made = Vec::new();
     for (triple, arch) in slices {
         let out = out_dir.join(format!("ai-helper-{triple}"));
         let temp = temp_path(&out);
@@ -42,8 +46,8 @@ fn build_ai_helper() {
             .args(["swiftc", "-parse-as-library", "-O", "-target"])
             // Foundation Models arrived in macOS 26; on older systems the
             // helper won't start and the app shows Apple Intelligence as
-            // unavailable. On an Intel Mac it never runs, for the same
-            // reason (Apple Intelligence needs Apple silicon).
+            // unavailable. On an Intel Mac with macOS 26 it starts and
+            // reports the Mac as not eligible, and the app hides it.
             .arg(format!("{arch}-apple-macos26.0"))
             .arg("macos/ai-helper.swift")
             .arg("-o")
@@ -68,14 +72,14 @@ fn build_ai_helper() {
                 "stripping the Apple Intelligence helper failed"
             );
         }
-        std::fs::rename(&temp, &out).expect("move the Apple Intelligence helper into place");
+        made.push((temp, out));
     }
     let universal = out_dir.join("ai-helper-universal-apple-darwin");
     let temp = temp_path(&universal);
     let status = std::process::Command::new("xcrun")
         .arg("lipo")
         .arg("-create")
-        .args(slices.map(|(triple, _)| out_dir.join(format!("ai-helper-{triple}"))))
+        .args(made.iter().map(|(slice, _)| slice))
         .arg("-output")
         .arg(&temp)
         .status()
@@ -84,12 +88,14 @@ fn build_ai_helper() {
         status.success(),
         "joining the Apple Intelligence helper's architectures failed"
     );
-    std::fs::rename(&temp, &universal).expect("move the universal helper into place");
+    made.push((temp, universal));
+    for (temp, out) in made {
+        std::fs::rename(&temp, &out).expect("move the Apple Intelligence helper into place");
+    }
 }
 
-/// A file beside `path` to write first and rename over it, so the
-/// architectures of a universal build, if Cargo runs this script for both
-/// at once, never read or bundle a half-written helper.
+/// A file beside `path` to write first and rename over it, so no build
+/// running at the same time reads or bundles a half-written helper.
 fn temp_path(path: &std::path::Path) -> std::path::PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".{}.tmp", std::process::id()));

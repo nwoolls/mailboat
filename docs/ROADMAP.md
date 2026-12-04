@@ -3582,7 +3582,9 @@ published the same day through the same workflow (`docs/DEVELOPMENT.md`,
       macOS's ordinary "downloaded from the internet" question, which a
       notarized app gets. SmartScreen can still warn another person's PC
       while the publisher is new)*
-- [x] Release platforms *(owner, 2026-11-04)*: Windows x64 and ARM64, and
+- [x] Release platforms *(owner, 2026-11-04; the Mac part replaced by a
+      universal build for Intel and Apple silicon on 2026-12-03, see
+      "Intel Macs" in 0.5.0)*: Windows x64 and ARM64, and
       macOS on Apple silicon only. ARM64 alone is too niche for a public
       Windows release. An x64 installer builds and the script already takes
       `WINDOWS_TARGET`. Tried 2026-11-05 in the Windows ARM VM (x64 under
@@ -7784,6 +7786,9 @@ Privacy and the policy.*
       the file's path; a universal binary fails, since `codesign -d` shows
       one slice; and every `LC_RPATH` counts, an empty one too. Each was
       reproduced with a real binary first)*
+      *(2026-12-03: the Mac app is universal now, so the check wants
+      exactly `arm64` and `x86_64` in each binary and checks each
+      architecture on its own; see "Intel Macs" in 0.5.0)*
 - [x] A software bill of materials (CycloneDX) for the Rust and the
       JavaScript dependencies, made by the release workflow and attached to
       each release (DASA 1.5.1).
@@ -7822,6 +7827,9 @@ Privacy and the policy.*
       script's own crates follow the computer that builds, every release
       build runs on a Mac, and the Linux job had left out two that Tauri's
       build uses there, `swift-rs` and `base64`; they're listed now)*
+      *(2026-12-03: the Mac's file is `<App>_<version>_universal.cdx.json`,
+      listing both architectures' crates, since the Mac app is universal;
+      see "Intel Macs" in 0.5.0)*
 - [x] A setting for what new-mail notifications show (DASA 1.10.2: no
       sensitive data in notifications). Today the title is the sender and
       the body is the subject, plus the account's address when there is
@@ -9819,12 +9827,15 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       Apple silicon. This reverses the 2026-11-04 decision to build for
       Apple silicon only (`docs/ARCHITECTURE.md`), which said to revisit if
       people asked. The work:
-      - `src-tauri/build.rs` already builds the Apple Intelligence helper
-        for `x86_64`. For `universal-apple-darwin` it builds the helper for
-        both architectures and joins them with `lipo` into `ai-helper-universal-apple-darwin`. On
-        an Intel Mac the helper doesn't start, and the app already hides
-        Apple Intelligence there (the `unsupported` state), so the AI code
-        needs no changes.
+      - `src-tauri/build.rs` builds the Apple Intelligence helper for both
+        architectures on every Mac build and joins them with `lipo` into
+        `ai-helper-universal-apple-darwin`. The AI code needs no changes.
+        On an Intel Mac with macOS 15 Sequoia the helper can't start (it
+        needs macOS 26), so the app shows Apple Intelligence as unavailable,
+        as it does on any Mac before macOS 26. With macOS 26 the helper
+        starts, and should report the Mac as not eligible, which the app
+        hides (the `unsupported` state); untried, since no Intel Mac is at
+        hand.
       - `.github/workflows/release.yml` adds the `x86_64-apple-darwin`
         target and builds with `--target universal-apple-darwin`; the
         bundle paths move to that target's folder.
@@ -9865,6 +9876,13 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       signed and notarized universal release, which only the release
       workflow makes, an update from 0.4.0 on Intel (there is none to update
       from), and real Intel hardware)*
+      *(after review: the test build's architecture check compares
+      `lipo -archs` to exactly `arm64` and `x86_64`, since
+      `lipo -verify_arch` takes one architecture at a time; `build.rs`
+      joins the universal helper from its own run's slices and moves all
+      three into place together; the plan's lines on Apple Intelligence on
+      an Intel Mac now say what the code does; DEVELOPMENT.md has a
+      section on building universal locally)*
 
 - [ ] Release docs for 0.5.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each

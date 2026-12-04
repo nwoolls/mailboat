@@ -78,9 +78,16 @@ jobs:
         shell: bash
         run: |
           apps=(target/universal-apple-darwin/release/bundle/macos/*.app)
+          # Exactly these two, as scripts/check-binaries.ts wants of the
+          # release (`lipo -verify_arch` takes one architecture at a time and
+          # would allow an extra one).
           for binary in "${apps[0]}"/Contents/MacOS/*; do
-            echo "$(basename "$binary"): $(lipo -archs "$binary")"
-            lipo "$binary" -verify_arch arm64 x86_64
+            archs="$(lipo -archs "$binary" | tr ' ' '\n' | sort | xargs)"
+            echo "$(basename "$binary"): $archs"
+            if [ "$archs" != "arm64 x86_64" ]; then
+              echo "$(basename "$binary") is $archs, expected arm64 x86_64" >&2
+              exit 1
+            fi
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
