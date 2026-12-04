@@ -41,23 +41,40 @@ test("a click on a name opens its card, with focus in it", async ({ page }) => {
   await expect(menu).toBeVisible();
   await expect(person).toHaveAttribute("aria-expanded", "true");
   await expect(menu).toBeFocused();
-  // Who, as the email says, and what can be done.
+  // Who, as the email says, and what can be done: the address's copy
+  // button, then a wide New message and a small search button (as Gmail).
   await expect(menu.getByText("to1@x.example", { exact: true })).toBeVisible();
-  await expect(menu.getByRole("menuitem")).toHaveText([
-    "New message",
-    "Copy address",
-    "Copy name and address",
-    "Search their emails",
+  const items = menu.getByRole("menuitem");
+  await expect(items).toHaveCount(3);
+  await expect(items.nth(0)).toHaveAccessibleName("Copy address");
+  await expect(items.nth(1)).toHaveAccessibleName("New message");
+  await expect(items.nth(2)).toHaveAccessibleName("Search their emails");
+  await expect(items.nth(2)).toHaveText("");
+  const [send, search] = await Promise.all([
+    items.nth(1).boundingBox(),
+    items.nth(2).boundingBox(),
   ]);
+  expect(send!.width).toBeGreaterThan(search!.width * 2);
+  expect(search!.x).toBeGreaterThan(send!.x);
   // Just below the name.
   const [p, m] = await Promise.all([person.boundingBox(), menu.boundingBox()]);
   expect(m!.y).toBeGreaterThanOrEqual(p!.y + p!.height);
   expect(m!.y).toBeLessThanOrEqual(p!.y + p!.height + 8);
 
-  await menu.getByRole("menuitem", { name: "Copy name and address" }).click();
+  // The copy button shows only with the pointer on the address. Copying
+  // leaves the card open.
+  const copy = menu.getByRole("menuitem", { name: "Copy address" });
+  await page.mouse.move(5, 600);
+  await expect(copy).toHaveCSS("opacity", "0");
+  await menu.getByText("to1@x.example", { exact: true }).hover();
+  await expect(copy).toHaveCSS("opacity", "1");
+  await copy.click();
+  expect(await order(page)).toContain("text_copy:to1@x.example");
+  await expect(menu).toBeVisible();
+
+  // Escape closes it, and focus goes back to the name it opened from.
+  await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
-  expect(await order(page)).toContain("text_copy:To Person 1 <to1@x.example>");
-  // Focus goes back to the name it opened from.
   await expect(person).toBeFocused();
 });
 
@@ -67,6 +84,12 @@ test("the keyboard opens a card and picks from it", async ({ page }) => {
   await page.keyboard.press("Enter");
   const menu = page.getByRole("menu", { name: "To Person 1" });
   await expect(menu).toBeFocused();
+  // The copy button first, shown while the keyboard is on it; then New
+  // message.
+  await page.keyboard.press("ArrowDown");
+  const copy = menu.getByRole("menuitem", { name: "Copy address" });
+  await expect(copy).toBeFocused();
+  await expect(copy).toHaveCSS("opacity", "1");
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "New message" })).toBeFocused();
   await page.keyboard.press("Enter");

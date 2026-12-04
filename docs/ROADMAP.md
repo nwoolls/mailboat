@@ -9411,11 +9411,15 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         since the header is the email's button, so the sender's card opens
         there only on hover; the From line in Details is the way in with
         the keyboard. The reader scrolling the name away closes the card.
-      - The card: the person's initial, name and address as the email
-        gives them, then New message (from the conversation's account, as
-        a `mailto:` link in an email does), Copy address, Copy name and
-        address (only when the email gives a name), and Search their emails
-        (the address in the search box, over the accounts shown).
+      - The card, laid out as Gmail's (owner's try, 2026-12-03): the
+        person's initial, name and address as the email gives them, with a
+        copy button beside the address that shows while the pointer is on
+        it (or the keyboard is on the button). Below, a wide New message
+        button (from the conversation's account, as a `mailto:` link in an
+        email does) and a small search button with no caption (Search their
+        emails: the address in the search box, over the accounts shown).
+        Copying leaves the card open. A Copy name and address item was
+        tried and dropped on the owner's try.
       - Built on the app's menu (`Menu`, which can now open without taking
         focus); `PersonCard.tsx`, with the choices in `model/personCard.ts`.
         Browser tests in `tests/browser/person-card.spec.ts`.
@@ -9795,7 +9799,8 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         email, as attachments do, and nothing else leaves the computer.
       - [ ] A card for each person on an email: a FEATURES.md line where
         it covers reading (rest the pointer on a name, or click it in
-        Details, for New message, the two copies and Search their emails),
+        Details, to copy the address, start a new message or search their
+        emails),
         and perhaps a picture from demo mode of the card open. No website
         card or policy change: the card shows only what the email says.
 

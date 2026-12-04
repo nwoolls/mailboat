@@ -4,8 +4,8 @@ import { commands } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { showToast } from "../../../shared/lib/toast";
 import { ComposeIcon, CopyIcon, SearchIcon } from "../../../shared/ui/icons";
-import { Menu, type MenuAnchor, MenuItem, MenuSeparator } from "../../../shared/ui/Menu";
-import { personCardItems, personCopyText, personName, personSearch } from "../model/personCard";
+import { Menu, type MenuAnchor } from "../../../shared/ui/Menu";
+import { personName, personSearch } from "../model/personCard";
 
 /** What a person's card can do outside the reader. */
 export type PersonActions = {
@@ -44,11 +44,13 @@ function anchorBy(el: Element): MenuAnchor {
 }
 
 /** A person's initial in a circle, as on an email's header. */
-export function PersonInitial({ name }: { name: string }) {
+export function PersonInitial({ name, large }: { name: string; large?: boolean }) {
   return (
     <span
       aria-hidden
-      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-selection-strong text-xs font-semibold text-content/80"
+      className={`flex shrink-0 items-center justify-center rounded-full bg-selection-strong font-semibold text-content/80 ${
+        large ? "h-11 w-11 text-lg" : "h-7 w-7 text-xs"
+      }`}
     >
       {name.trim().charAt(0).toUpperCase() || "?"}
     </span>
@@ -158,7 +160,16 @@ export function usePersonCard() {
   return { open, close, openNow, hoverEnd, cardEnter, trigger, isOpen };
 }
 
-/** The open card, if any: who, then what can be done. */
+/** A round, icon-only button on the card; its name shows as a tooltip. */
+const ICON_BUTTON =
+  "flex shrink-0 items-center justify-center rounded-full text-content/60 outline-none hover:bg-selection hover:text-content focus:bg-selection-strong focus:text-content";
+
+/**
+ * The open card, if any, laid out as Gmail's (owner, 2026-12-03): who, with
+ * the address's copy button showing on hover, then a wide New message
+ * button and a small search button beside it. Its buttons are the menu's
+ * items, so ↑ / ↓ and the pointer move between them as in any menu.
+ */
 export function PersonCard({
   card,
   accountId,
@@ -172,24 +183,16 @@ export function PersonCard({
   if (!open) return null;
   const { person } = open;
   const name = personName(person);
+  const named = person.name?.trim();
   const run = (then: () => void) => {
     card.close();
     then();
   };
-  const copy = (item: "copyAddress" | "copyFull") =>
-    run(
-      () =>
-        void unwrap(commands.textCopy(personCopyText(person, item))).then(
-          () =>
-            showToast({
-              message: item === "copyFull" ? "Name and address copied" : "Address copied",
-            }),
-          (e: Error) =>
-            showToast({
-              tone: "error",
-              message: `Couldn’t copy: ${e.message}`,
-            }),
-        ),
+  // Copying leaves the card open, as in Gmail; the toast says it worked.
+  const copy = () =>
+    void unwrap(commands.textCopy(person.email)).then(
+      () => showToast({ message: "Address copied" }),
+      (e: Error) => showToast({ tone: "error", message: `Couldn’t copy: ${e.message}` }),
     );
 
   return (
@@ -204,60 +207,59 @@ export function PersonCard({
       onPointerEnter={card.cardEnter}
       onPointerLeave={card.hoverEnd}
     >
-      <div className="flex items-center gap-2.5 px-2 pt-1.5 pb-2">
-        <PersonInitial name={name} />
-        <div className="min-w-0">
-          {person.name?.trim() && (
-            <div className="truncate font-medium" title={person.name}>
-              {person.name}
+      <div className="flex items-center gap-3 px-2 pt-2 pb-3">
+        <PersonInitial name={name} large />
+        <div className="min-w-0 flex-1">
+          {named && (
+            <div className="truncate font-medium" title={named}>
+              {named}
             </div>
           )}
-          <div className="truncate text-xs text-content/55" title={person.email}>
-            {person.email}
+          <div className="group flex min-w-0 items-center gap-1">
+            <span
+              className={`selectable truncate ${named ? "text-xs text-content/55" : "font-medium"}`}
+              title={person.email}
+            >
+              {person.email}
+            </span>
+            <button
+              type="button"
+              role="menuitem"
+              aria-label="Copy address"
+              title="Copy address"
+              onClick={copy}
+              // Shows while the pointer is on the address, or the keyboard
+              // is on the button.
+              className={`${ICON_BUTTON} h-6 w-6 opacity-0 group-hover:opacity-100 focus:opacity-100`}
+            >
+              <CopyIcon size={14} />
+            </button>
           </div>
         </div>
       </div>
-      <MenuSeparator />
-      {personCardItems(person).map((item) => {
-        switch (item) {
-          case "write":
-            return (
-              actions && (
-                <MenuItem
-                  key={item}
-                  icon={ComposeIcon}
-                  onSelect={() => run(() => actions.write(accountId, person))}
-                >
-                  New message
-                </MenuItem>
-              )
-            );
-          case "copyAddress":
-            return (
-              <MenuItem key={item} icon={CopyIcon} onSelect={() => copy(item)}>
-                Copy address
-              </MenuItem>
-            );
-          case "copyFull":
-            return (
-              <MenuItem key={item} icon={CopyIcon} onSelect={() => copy(item)}>
-                Copy name and address
-              </MenuItem>
-            );
-          case "search":
-            return (
-              actions && (
-                <MenuItem
-                  key={item}
-                  icon={SearchIcon}
-                  onSelect={() => run(() => actions.search(personSearch(person)))}
-                >
-                  Search their emails
-                </MenuItem>
-              )
-            );
-        }
-      })}
+      {actions && (
+        <div className="flex items-center gap-2 px-2 pb-2">
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => run(() => actions.write(accountId, person))}
+            className="flex h-8 flex-1 items-center justify-center gap-2 rounded-full bg-selection px-4 outline-none hover:bg-selection-strong focus:bg-selection-strong"
+          >
+            <ComposeIcon size={15} className="text-content/70" />
+            New message
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            aria-label="Search their emails"
+            title="Search their emails"
+            onClick={() => run(() => actions.search(personSearch(person)))}
+            className={`${ICON_BUTTON} h-8 w-8 border border-stroke`}
+          >
+            <SearchIcon size={15} />
+          </button>
+        </div>
+      )}
     </Menu>
   );
 }
