@@ -11,8 +11,8 @@ work behind each round is in `docs/ROADMAP.md`.
 - Mailboat asks for restricted Gmail permissions (`gmail.modify`,
   `gmail.settings.basic`), so Google requires an App Defense Alliance (ADA)
   CASA assessment at level AL1 (formerly Tier 2) from an ADA-authorized lab,
-  and again at least every 12 months after the lab's letter. Google's
-  verification email gives the due date and the Google Cloud project number.
+  then again every year. Google's email gives each round's due date, which
+  is the deadline to plan from, and the Google Cloud project number.
 - Having no server didn't make Mailboat exempt: the submission asked for an
   exemption, and Google required the assessment anyway (2026-11-15).
 - AL1 is a self-assessment the lab reviews: written answers and evidence for
@@ -81,17 +81,23 @@ The lab's portal and the CASA test cases are built for web apps. The first
 time, the analyst asked for a Postman collection and the target API URLs.
 
 - Say up front, in the portal and in writing: Mailboat has no backend
-  server, API or web app of its own, and calls only Google's APIs from the
-  user's computer with the user's own token, so there is no Postman
-  collection, login URL or API to scan.
+  server, API or web app of its own. For its Google features it calls
+  Google's APIs directly from the user's computer with the user's own
+  token, so there is no Postman collection, login URL or API to scan. Its
+  other traffic (the update check on getmailboat.app, remote images in
+  mail, the AI providers a user chooses) is listed in the privacy policy;
+  check it against the version under review before writing this.
 - The only web target is https://getmailboat.app, a static site. The
   analyst accepted it as the target, the scan was set to a public
   (unauthenticated) one, and the analyst said the reviewers would download
   the app from it.
-- The portal has a free-text field for test conditions: put the explanation
-  above there, with where to download the app and the source link.
-- The test cases a web scan covers are left to the lab's scan; the developer
-  answers the rest.
+- The first time, the portal had a free-text field for test conditions, and
+  the explanation above went there, with where to download the app and the
+  source link. Use whatever place the lab's portal offers, and the written
+  reply too.
+- The first time, the test cases a web scan covers were left to the lab's
+  scan and the developer answered the rest. Ask the lab which cases it
+  covers.
 
 ## Letting the reviewer sign in
 
@@ -99,12 +105,15 @@ time, the analyst asked for a Postman collection and the target API URLs.
   private link restricted to the reviewer's address that expires (the first
   time, a 1Password share link). Never put the file or its values in an
   email.
-- The verified project's client is in production, so the reviewer needs no
-  test-user entry. A Google account can sign in past the "unverified app"
-  screen unless it has Advanced Protection on (Google blocks unverified apps
-  for it) or its Workspace administrator blocks third-party apps, and until
-  Google approves the app, at most 100 accounts can ever grant it these
-  permissions over the project's lifetime. Say so in the email.
+- The client of the project under Google's verification is in production,
+  so the reviewer needs no test-user entry. The first time, Google hadn't
+  approved the app yet, so these held, and the email said so: the reviewer
+  signs in past the "unverified app" screen; an account with Advanced
+  Protection on can't (Google blocks unverified apps for it), nor can one
+  whose Workspace administrator blocks third-party apps; and at most 100
+  accounts can ever grant the permissions over the project's lifetime.
+  Check which still apply once Google has decided
+  (`docs/GOOGLE-VERIFICATION.md`).
 - Loading the file in the app: on the first setup step press "Change",
   choose "I already have my OAuth credentials", then "Choose file…".
 

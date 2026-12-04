@@ -8382,9 +8382,9 @@ rest. The work done for 0.3.0 is in 0.3.0 → Security assessment (CASA).*
       was rechecked against 0.4.0, linked to its tag and resubmitted with
       0.4.0's dependency scans. The lab's review is under way)*
 
-- [ ] The yearly assessment after this one, due at least 12 months after
-      the lab's letter: follow `docs/CASA.md`, written from this first round
-      *(2026-12-04)*.
+- [ ] Next year's assessment (the assessment is yearly; the deadline is the
+      due date in Google's email): follow `docs/CASA.md`, written from this
+      first round *(2026-12-04)*.
 
 - [x] Attachments saved on Windows get the Mark of the Web *(found
       2026-11-25 while answering CASA 5.2.1, uploads and untrusted files)*.
