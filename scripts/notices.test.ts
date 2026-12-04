@@ -332,7 +332,7 @@ describe("the builds", () => {
     );
     // And the finished builds are checked: the file made for their target.
     expect(read(".github/workflows/release.yml")).toContain(
-      'bun scripts/make-notices.ts --verify "${apps[0]}/Contents/Resources/THIRD-PARTY-NOTICES.txt" --target aarch64-apple-darwin',
+      'bun scripts/make-notices.ts --verify "${apps[0]}/Contents/Resources/THIRD-PARTY-NOTICES.txt" --target universal-apple-darwin',
     );
     expect(read(".github/workflows/release.yml")).toContain(
       'bun scripts/make-notices.ts --verify "target/$WINDOWS_TARGET/release/THIRD-PARTY-NOTICES.txt" --target "$WINDOWS_TARGET"',

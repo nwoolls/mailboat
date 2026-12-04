@@ -4,6 +4,7 @@ import type { MessageId } from "../../../platform/tauri/bindings";
 import { isEditable } from "../../../shared/lib/editable";
 import { REPLY_FOLLOW_EVENT } from "../../../shared/lib/replyFollow";
 import { type CardBox, firstOutlined, readerKeyFor, readerStep } from "../model/readerKeys";
+import { PERSON_NAME_ATTR } from "./PersonCard";
 import { endHold, leaveReader } from "./readerKeys";
 
 /**
@@ -425,6 +426,14 @@ export function useReaderKeyboard({
     }
     const key = readerKeyFor(e, isEditable(e.target));
     if (!key) return;
+    // On a person's name in Details: ← / → don't open or close the email
+    // (the name is a stop of its own), and Enter presses it (its card).
+    if (
+      (key === "open" || key === "close") &&
+      e.target instanceof Element &&
+      e.target.closest(`[${PERSON_NAME_ATTR}]`)
+    )
+      return;
     // Enter on a focused button presses it.
     if (
       key === "open" &&

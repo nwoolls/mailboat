@@ -2,7 +2,8 @@
 // (`binaryChecks.ts` has the rules). Run by the release workflow after the
 // builds are signed:
 //
-//   bun scripts/check-binaries.ts macos <App>.app       every binary in Contents/MacOS
+//   bun scripts/check-binaries.ts macos <App>.app       every binary in Contents/MacOS,
+//                                                        each architecture of it
 //   bun scripts/check-binaries.ts windows <target>       the app's program for that target
 //                                                        (needs llvm-readobj: Homebrew's llvm)
 //   bun scripts/check-binaries.ts linux <program>        the app's program, as a package installs it
@@ -12,7 +13,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { elfProblems, macProblems, peProblems } from "./binaryChecks";
+import { elfProblems, macArchProblems, macProblems, peProblems } from "./binaryChecks";
 
 /** A tool's output; stdout and stderr together (`codesign -d` writes to stderr). */
 function run(command: string, args: string[]): string {
@@ -46,17 +47,32 @@ if (platform === "macos") {
   const folder = join(target, "Contents", "MacOS");
   for (const name of readdirSync(folder).toSorted()) {
     const binary = join(folder, name);
-    const found = macProblems({
-      codesign: run("codesign", ["-d", "--verbose=4", binary]),
-      // Entitlements exit 0 with nothing printed when there are none.
-      entitlements: run("codesign", ["-d", "--entitlements", "-", "--xml", binary]),
-      header: run("otool", ["-hv", binary]),
-      loadCommands: run("otool", ["-l", binary]),
-    });
-    console.log(
-      `${name}: ${found.length ? "problems" : "hardened runtime, no entitlements, PIE, no RPATH"}`,
-    );
-    problems.push(...found.map((p) => `${name}: ${p}`));
+    const archs = run("lipo", ["-archs", binary]);
+    const archProblems = macArchProblems(archs);
+    console.log(`${name}: ${archProblems.length ? "problems" : `universal (${archs.trim()})`}`);
+    problems.push(...archProblems.map((p) => `${name}: ${p}`));
+    // Each architecture on its own: `codesign -d` and `otool` read one slice.
+    for (const arch of archs.trim().split(/\s+/).filter(Boolean)) {
+      const found = macProblems({
+        codesign: run("codesign", ["-d", "--arch", arch, "--verbose=4", binary]),
+        // Entitlements exit 0 with nothing printed when there are none.
+        entitlements: run("codesign", [
+          "-d",
+          "--arch",
+          arch,
+          "--entitlements",
+          "-",
+          "--xml",
+          binary,
+        ]),
+        header: run("otool", ["-arch", arch, "-hv", binary]),
+        loadCommands: run("otool", ["-arch", arch, "-l", binary]),
+      });
+      console.log(
+        `${name} (${arch}): ${found.length ? "problems" : "hardened runtime, no entitlements, PIE, no RPATH"}`,
+      );
+      problems.push(...found.map((p) => `${name} (${arch}): ${p}`));
+    }
   }
 } else if (platform === "linux") {
   const found = elfProblems(run("readelf", ["-h", "-l", "-d", "-W", target]));
