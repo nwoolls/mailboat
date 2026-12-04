@@ -602,6 +602,23 @@ impl GmailClient {
             .await
     }
 
+    /// `drafts.get` with `format=minimal`: the message a draft holds now.
+    /// `Ok(None)` if the draft is gone.
+    pub async fn draft(&self, id: &str) -> Result<Option<DraftRef>> {
+        match self
+            .get_json(
+                &self.url(&format!("drafts/{id}")),
+                &[("format", "minimal")],
+                cost::DRAFTS_GET,
+            )
+            .await
+        {
+            Ok(d) => Ok(Some(d)),
+            Err(CoreError::NotFound(_)) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     /// `drafts.delete`. A draft that's already gone counts as deleted.
     pub async fn delete_draft(&self, id: &str) -> Result<()> {
         self.spend(cost::DRAFTS_DELETE).await;

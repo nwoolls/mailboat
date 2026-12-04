@@ -74,6 +74,9 @@ export function ReplyArea({
       : null;
   const asked = useRef<MessageId | null>(null);
   const [failed, setFailed] = useState<MessageId | null>(null);
+  // A draft the note's Open is fetching: one request at a time, and the
+  // note is drawn again when it ends (a failed one is then finished).
+  const [opening, setOpening] = useState<MessageId | null>(null);
   const settings = useAppSettings().data;
   const aiStatus = useAiStatus().data;
   // Offered while the writing provider (Settings → AI) is ready.
@@ -171,8 +174,10 @@ export function ReplyArea({
           conversation.
           <button
             type="button"
+            disabled={opening !== null}
             onClick={() => {
-              void resumeDraft(next.id);
+              setOpening(next.id);
+              void resumeDraft(next.id).finally(() => setOpening(null));
             }}
             className="rounded px-1.5 py-0.5 text-content/70 ring-1 ring-stroke ring-inset hover:bg-selection hover:text-content"
           >

@@ -234,16 +234,18 @@ export async function resumeDraft(messageId: MessageId): Promise<boolean> {
       );
       return true;
     }
-    const draft = resumedDraft(opened, messageId);
+    // The message that opened: the current copy when Gmail had replaced
+    // the one asked for.
+    const draft = resumedDraft(opened, opened.message);
     set(draft.kind === "new" ? S.openCard(state, draft) : S.openReply(state, draft));
     return true;
   } catch (e) {
     // Not offered again this session (it may be gone from Gmail).
     finishedDrafts.add(messageId);
-    // Gmail had replaced this copy (a save elsewhere) or the draft was
-    // deleted: Rust took it out of the cache and the conversation
-    // refreshes, opening the current copy if there is one. Nothing failed
-    // that the person needs to hear about.
+    // Gmail no longer had this copy and Rust couldn't tell which draft
+    // replaced it (or the draft was deleted): the copy left the cache and
+    // the conversation refreshes, offering the current copy if there is
+    // one. Nothing failed that the person needs to hear about.
     if (e instanceof IpcError && e.kind === "not_found") return false;
     showToast({
       tone: "error",
@@ -256,9 +258,15 @@ export async function resumeDraft(messageId: MessageId): Promise<boolean> {
 /** Opens a conversation that's only a draft straight into the composer. */
 export async function resumeThreadDraft(threadId: ThreadId) {
   try {
-    const detail = await unwrap(commands.threadGet(threadId));
-    const draft = detail.messages.findLast((m) => m.draft);
-    if (draft) await resumeDraft(draft.id);
+    const newest = async () =>
+      (await unwrap(commands.threadGet(threadId))).messages.findLast((m) => m.draft);
+    const draft = await newest();
+    if (!draft || (await resumeDraft(draft.id))) return;
+    // A copy Gmail had replaced left the cache: once more with what the
+    // conversation holds now, if that's a different message (no reader is
+    // shown to offer it).
+    const next = await newest();
+    if (next && next.id !== draft.id) await resumeDraft(next.id);
   } catch (e) {
     showToast({
       tone: "error",

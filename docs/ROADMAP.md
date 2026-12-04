@@ -6135,9 +6135,14 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
         web saves as soon as the draft is opened there, so until the next
         sync the cache could hold a copy Gmail no longer had. Opening it
         failed with an error and the draft wasn't offered again until a
-        restart. Now that copy leaves the cache, the conversation is read
-        again, and the current copy opens with no error (`open_draft` in
-        `compose/mod.rs`, with a test).
+        restart. Now, when Gmail's conversation no longer has that copy,
+        the conversation is read again (taking the copy out of the cache),
+        and the same draft's current copy opens in its place with no error
+        when the draft is known here (saved or opened in the app before).
+        Otherwise the refreshed conversation offers the current copy. When
+        Gmail still has the message (a missing attached file), nothing is
+        dropped and the error shows (`open_draft` in `compose/mod.rs`, with
+        tests for each case).
       - Deleting a reopened draft showed "Couldn't delete the draft from
         Gmail" though it was deleted: its second step looked up the
         message the first had already removed (`draft_discard` in
