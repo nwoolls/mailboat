@@ -12,7 +12,7 @@ import type {
   Template,
   ThreadId,
 } from "../../../platform/tauri/bindings";
-import { unwrap } from "../../../platform/tauri/ipc";
+import { IpcError, unwrap } from "../../../platform/tauri/ipc";
 import { keys } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
 import * as S from "../model/composeState";
@@ -240,6 +240,11 @@ export async function resumeDraft(messageId: MessageId): Promise<boolean> {
   } catch (e) {
     // Not offered again this session (it may be gone from Gmail).
     finishedDrafts.add(messageId);
+    // Gmail had replaced this copy (a save elsewhere) or the draft was
+    // deleted: Rust took it out of the cache and the conversation
+    // refreshes, opening the current copy if there is one. Nothing failed
+    // that the person needs to hear about.
+    if (e instanceof IpcError && e.kind === "not_found") return false;
     showToast({
       tone: "error",
       message: `Couldn’t open the draft: ${e instanceof Error ? e.message : String(e)}`,

@@ -7,7 +7,7 @@ import {
   ReplyAllIcon,
   ReplyIcon,
 } from "../../../shared/ui/icons";
-import { type ComposeEntry, poppedReplyIn, replyIn } from "../model/composeState";
+import { type ComposeEntry, poppedReplyIn, replyIn, waitingDrafts } from "../model/composeState";
 import { canSwitchKind, editorKey } from "../model/draft";
 import { ComposeForm, KIND_LABELS, type ReplyKind } from "./ComposeForm";
 import { usePresence } from "../../../shared/ui/usePresence";
@@ -157,38 +157,61 @@ export function ReplyArea({
   // Reply all only when there's someone else to include.
   const last = detail.messages.findLast((m) => !m.draft);
   const several = last ? last.to.length + last.cc.length > 1 : false;
+  // Drafts that didn't open by themselves: a second one saved while
+  // another was open (an AI app can save several), or one left after a
+  // reply closed on this visit. Offered here rather than lost until the
+  // conversation is opened again.
+  const waiting = waitingDrafts(compose, detail.messages, draftFinished);
+  const next = waiting.at(-1);
   return (
-    <PinnedFoot className="flex gap-2 px-1 py-2.5">
-      <ReplyButton icon={ReplyIcon} label="Reply" shortcut="r" onClick={() => onStart("reply")} />
-      {several && (
-        <ReplyButton
-          icon={ReplyAllIcon}
-          label="Reply all"
-          shortcut="a"
-          onClick={() => onStart("replyAll")}
-        />
+    <>
+      {next && (
+        <div className="flex items-center gap-2 px-2 pt-3 text-xs text-content/50">
+          {waiting.length === 1 ? "A draft is" : `${waiting.length} drafts are`} saved in this
+          conversation.
+          <button
+            type="button"
+            onClick={() => {
+              void resumeDraft(next.id);
+            }}
+            className="rounded px-1.5 py-0.5 text-content/70 ring-1 ring-stroke ring-inset hover:bg-selection hover:text-content"
+          >
+            Open
+          </button>
+        </div>
       )}
-      <ReplyButton
-        icon={ForwardIcon}
-        label="Forward"
-        shortcut="f"
-        onClick={() => onStart("forward")}
-      />
-      {aiReady && (
-        // A plain Reply with the writing assistant open (its kind menu
-        // turns it into Reply all), so nobody extra is emailed by default.
+      <PinnedFoot className="flex gap-2 px-1 py-2.5">
+        <ReplyButton icon={ReplyIcon} label="Reply" shortcut="r" onClick={() => onStart("reply")} />
+        {several && (
+          <ReplyButton
+            icon={ReplyAllIcon}
+            label="Reply all"
+            shortcut="a"
+            onClick={() => onStart("replyAll")}
+          />
+        )}
         <ReplyButton
-          icon={AiIcon}
-          label="Reply with AI"
-          onClick={() => {
-            openAssistantForNextReply(detail.thread.id);
-            // The chips start being written now, while the reply loads.
-            prefetchIdeas(detail.thread.id, writing);
-            onStart("reply");
-          }}
+          icon={ForwardIcon}
+          label="Forward"
+          shortcut="f"
+          onClick={() => onStart("forward")}
         />
-      )}
-    </PinnedFoot>
+        {aiReady && (
+          // A plain Reply with the writing assistant open (its kind menu
+          // turns it into Reply all), so nobody extra is emailed by default.
+          <ReplyButton
+            icon={AiIcon}
+            label="Reply with AI"
+            onClick={() => {
+              openAssistantForNextReply(detail.thread.id);
+              // The chips start being written now, while the reply loads.
+              prefetchIdeas(detail.thread.id, writing);
+              onStart("reply");
+            }}
+          />
+        )}
+      </PinnedFoot>
+    </>
   );
 }
 

@@ -1498,12 +1498,19 @@ pub async fn draft_delete(
 #[tauri::command]
 #[specta::specta]
 pub async fn draft_open(
+    app: AppHandle,
     state: State<'_, AppState>,
     message_id: MessageId,
 ) -> CmdResult<OpenedDraft> {
     let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
     let gmail = state.gmail_for(account)?.interactive();
-    Ok(compose::open_draft(&state.db, &gmail, message_id).await?)
+    let opened = compose::open_draft(&state.db, &gmail, message_id).await;
+    // A copy Gmail had replaced left the cache: the conversation is shown
+    // again, with the current copy if the draft still exists.
+    if let Err(CoreError::NotFound(_)) = &opened {
+        let _ = MailChangedEvent::mail(account).emit(&app);
+    }
+    Ok(opened?)
 }
 
 /// Discards a draft shown in a conversation: deleted from Gmail and the
@@ -1515,7 +1522,14 @@ pub async fn draft_discard(
     state: State<'_, AppState>,
     message_id: MessageId,
 ) -> CmdResult<()> {
-    let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
+    // Already gone from the cache: a reopened draft is deleted by its
+    // draft ID first, which takes its message too, so there's nothing
+    // left to discard (answering NotFound showed a false error).
+    let account = match store::message_gmail_ref(&state.db.conn(), message_id) {
+        Ok((account, _)) => account,
+        Err(CoreError::NotFound(_)) => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
     let gmail = state.gmail_for(account)?.interactive();
     compose::discard_draft_message(&state.db, &gmail, message_id).await?;
     let _ = MailChangedEvent::drafts(account).emit(&app);

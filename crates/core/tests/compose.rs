@@ -825,6 +825,59 @@ async fn saving_a_draft_again_leaves_one_copy() {
     assert_eq!(left, ["dm2"]);
 }
 
+/// Gmail replaces a draft's message on every save, and Gmail on the web
+/// saves as soon as the draft is opened there: until the next sync, the
+/// cache can hold a copy Gmail no longer has. Opening it takes it out of
+/// the cache and brings the current copy in, so the conversation can
+/// open that instead of failing for the rest of the session.
+#[tokio::test]
+async fn opening_a_draft_gmail_replaced_brings_the_current_copy() {
+    let server = MockServer::start().await;
+    let thread = |message: &str| {
+        serde_json::json!({
+            "id": "dt1",
+            "messages": [{ "id": message, "threadId": "dt1", "labelIds": ["DRAFT"],
+                           "internalDate": "5", "payload": { "headers": [] } }]
+        })
+    };
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages/dm1"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/threads/dt1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(thread("dm2")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let t: Thread = serde_json::from_value(thread("dm1")).unwrap();
+    store::upsert_thread(&mut db.conn(), a, &parse::thread_to_incoming(&t)).unwrap();
+    let stale = message_id(&db, a, "dm1");
+    db.conn()
+        .execute(
+            "INSERT INTO drafts (account_id, gmail_draft_id, message_id, updated_at)
+             VALUES (?1, 'd1', ?2, 0)",
+            rusqlite::params![a, stale],
+        )
+        .unwrap();
+    let (gmail, _) = client(&server.uri());
+
+    let opened = compose::open_draft(&db, &gmail, stale).await;
+    assert!(matches!(opened, Err(CoreError::NotFound(_))), "{opened:?}");
+    let left: Vec<String> = db
+        .conn()
+        .prepare("SELECT gmail_message_id FROM messages")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(left, ["dm2"], "the replaced copy left, the current came in");
+}
+
 #[tokio::test]
 async fn google_contacts_are_fetched_from_both_lists() {
     use mail_core::compose::contacts;

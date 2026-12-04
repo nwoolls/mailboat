@@ -830,7 +830,48 @@ pub async fn draft_for_message(
 
 /// Opens a draft message for editing: its people, subject and body from
 /// Gmail, and the message it replies to (by In-Reply-To) if that's cached.
+///
+/// Gmail replaces a draft's message on every save (Gmail on the web saves
+/// as soon as the draft is opened there), so the cached copy can be one
+/// Gmail no longer has until the next sync. Then that copy leaves the
+/// cache, its conversation is read again (bringing the current copy, if
+/// the draft still exists), and the answer is NotFound: the window
+/// refreshes and opens the current copy instead.
 pub async fn open_draft(db: &Db, gmail: &GmailClient, message: MessageId) -> Result<OpenedDraft> {
+    match open_cached_draft(db, gmail, message).await {
+        Err(CoreError::NotFound(e)) => {
+            forget_gone_draft(db, gmail, message).await?;
+            Err(CoreError::NotFound(e))
+        }
+        opened => opened,
+    }
+}
+
+/// Takes a draft message Gmail no longer has out of the cache, and reads
+/// its conversation again.
+async fn forget_gone_draft(db: &Db, gmail: &GmailClient, message: MessageId) -> Result<()> {
+    let (account, gmail_message_id) = store::message_gmail_ref(&db.conn(), message)?;
+    let gmail_thread: String = db.conn().query_row(
+        "SELECT t.gmail_thread_id FROM messages m JOIN threads t ON t.id = m.thread_id
+         WHERE m.id = ?1",
+        [message],
+        |r| r.get(0),
+    )?;
+    // Asked before the lock is taken (never held across an await).
+    let thread = gmail.thread_metadata(&gmail_thread).await?;
+    let mut conn = db.conn();
+    store::delete_messages(&mut conn, account, &[gmail_message_id])?;
+    if let Some(thread) = thread {
+        store::upsert_thread(&mut conn, account, &parse::thread_to_incoming(&thread))?;
+    }
+    Ok(())
+}
+
+async fn open_cached_draft(
+    db: &Db,
+    gmail: &GmailClient,
+    message: MessageId,
+) -> Result<OpenedDraft> {
     let draft = draft_for_message(db, gmail, message).await?;
     let (account, gmail_message_id) = store::message_gmail_ref(&db.conn(), message)?;
     let thread: ThreadId = db.conn().query_row(
