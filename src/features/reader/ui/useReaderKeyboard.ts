@@ -157,6 +157,15 @@ export function useReaderKeyboard({
   // to hand focus back to (below).
   const readerRef = useRef<HTMLElement | null>(null);
   const cardRef = useRef<HTMLElement | null>(null);
+  // A press on text to copy outside the emails (the subject) is under way:
+  // focus stays on the reader, since moving it on to a card mid-press ends
+  // the mouse's selection before it starts (`onFocus`).
+  const pressingText = useRef(false);
+  // The press is over (or the reader lost focus during it): focus goes on
+  // to a card again the next time the reader takes it.
+  const endPress = () => {
+    pressingText.current = false;
+  };
   // A sync removed the card that had focus (the email deleted elsewhere):
   // focus fell to the page, and the conversation lost the keyboard. Back
   // to the reader, which passes it on to a stop that shows (`onFocus`).
@@ -349,10 +358,11 @@ export function useReaderKeyboard({
     if (ids[at] !== outlined) setOutlined(ids[at] ?? null);
     // None shows (the summary fills the reader): focus stays on the reader,
     // rather than on an email out of view; the arrows pick one as they go.
-    if (itself && shows(at)) focusStop(reader, ids[at]);
+    if (itself && shows(at) && !pressingText.current) focusStop(reader, ids[at]);
   };
 
   const onBlur = (e: React.FocusEvent<HTMLElement>) => {
+    endPress();
     const to = e.relatedTarget;
     setFocused(
       to instanceof Node && e.currentTarget.contains(to) && !isEditable(to) && !inReply(to),
@@ -373,8 +383,10 @@ export function useReaderKeyboard({
 
   const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     forgetHeading();
-    if (inReply(e.target) || isEditable(e.target)) return;
     const card = e.target instanceof Element ? e.target.closest("section[data-message-id]") : null;
+    pressingText.current =
+      e.button === 0 && !card && e.target instanceof Element && !!e.target.closest(".selectable");
+    if (inReply(e.target) || isEditable(e.target)) return;
     if (card instanceof HTMLElement) setOutlined(Number(card.dataset.messageId) as MessageId);
     // Focus itself is the browser's: a press in an email focuses its card
     // (the nearest thing that takes focus) or the control pressed (a link,
@@ -492,6 +504,8 @@ export function useReaderKeyboard({
       onFocus,
       onBlur,
       onPointerDown,
+      onPointerUp: endPress,
+      onPointerCancel: endPress,
       onMouseDown,
       onKeyDown,
       onWheel,

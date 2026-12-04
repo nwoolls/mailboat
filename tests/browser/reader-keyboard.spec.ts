@@ -256,6 +256,39 @@ test("a click in the conversation gives it the keyboard", async ({ page }) => {
 });
 
 /**
+ * The subject can be selected with the mouse to copy it (owner,
+ * 2026-12-03): the press gave the reader focus, which went straight on to
+ * an email's card and ended the selection before the drag began. A right
+ * click still selected a word, since it doesn't drag.
+ */
+test("a drag across the subject selects it, and the keys still work", async ({ page }) => {
+  await preview(page);
+  // Up to the subject: the reader landed on the first unread email.
+  await page.evaluate(() =>
+    document.querySelector(".reader-scroll")!.scrollTo({ top: 0, behavior: "instant" }),
+  );
+  await scrollSettled(page);
+  const subject = page.locator(".reader-scroll h1");
+  // The text's own box: the heading is as wide as the reader.
+  const box = await subject.evaluate((h) => {
+    const range = document.createRange();
+    range.selectNodeContents(h);
+    const { x, y, width, height } = range.getBoundingClientRect();
+    return { x, y, width, height };
+  });
+  const middle = box.y + box.height / 2;
+  await page.mouse.move(box.x + 1, middle);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 1, middle, { steps: 5 });
+  await page.mouse.up();
+  const text = await subject.innerText();
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe(text);
+  // The conversation has the keyboard all the same.
+  await page.keyboard.press("ArrowDown");
+  await expect(outlined(page)).toHaveCount(1);
+});
+
+/**
  * A screen reader reads what has keyboard focus, so focus follows the
  * outline onto each email's card (owner, 2026-12-01), named by its sender
  * and date; the outline alone was drawn, never announced.
