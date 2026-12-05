@@ -1,6 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { commands, type MessageId, type SafeMessage } from "../../../platform/tauri/bindings";
+import {
+  type AccountId,
+  commands,
+  type MessageId,
+  type SafeMessage,
+} from "../../../platform/tauri/bindings";
 import { IS_TAURI, unwrap } from "../../../platform/tauri/ipc";
 import { imageNotice } from "../../reader/model/imageNotice";
 import { ImageNoticeBar, useSenderImages } from "../../reader/ui/ImageNoticeBar";
@@ -53,22 +58,61 @@ export function HtmlPreview({ title, html }: { title: string; html: string }) {
 export function QuotePreview({
   html,
   fromMessage,
-  title = "Quoted message",
 }: {
   html: string;
   fromMessage: MessageId | null;
-  title?: string;
+}) {
+  return (
+    <RuledPreview
+      title="Quoted message"
+      // Under "message", so whatever refreshes open emails when the image
+      // rule changes (Settings, a sender's choice, a move to Spam or
+      // Trash, mail changing) refreshes the quote too.
+      queryKey={["message", "quotePreview", html, fromMessage]}
+      read={() => commands.quotePreview(html, fromMessage)}
+    />
+  );
+}
+
+/**
+ * A reopened draft's signature that isn't the From address's own (a
+ * forwarded email's, say), under the draft's image rule (`draft_preview`).
+ */
+export function DraftSignaturePreview({
+  html,
+  accountId,
+  inReplyTo,
+}: {
+  html: string;
+  accountId: AccountId;
+  inReplyTo: string | null;
+}) {
+  return (
+    <RuledPreview
+      title="Signature"
+      queryKey={["message", "quotePreview", "draft", html, accountId, inReplyTo]}
+      read={() => commands.draftPreview(html, accountId, inReplyTo)}
+    />
+  );
+}
+
+/** Mail HTML under an image rule, with the reader's notice above it. */
+function RuledPreview({
+  title,
+  queryKey,
+  read,
+}: {
+  title: string;
+  queryKey: readonly unknown[];
+  read: () => ReturnType<typeof commands.quotePreview>;
 }) {
   const preview = useQuery({
-    // Under "message", so whatever refreshes open emails when the image
-    // rule changes (Settings, a sender's choice, a move to Spam or Trash,
-    // mail changing) refreshes the quote too. Dropped once closed, so a
-    // quote opened again never shows HTML made under an earlier rule
-    // while it checks.
-    queryKey: ["message", "quotePreview", html, fromMessage],
-    queryFn: () => unwrap(commands.quotePreview(html, fromMessage)),
+    queryKey,
+    queryFn: () => unwrap(read()),
     enabled: IS_TAURI,
     staleTime: Infinity,
+    // Dropped once closed, so one opened again never shows HTML made under
+    // an earlier rule while it checks.
     gcTime: 0,
   });
   const senderImages = useSenderImages();

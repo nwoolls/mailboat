@@ -104,11 +104,10 @@ export type Draft = {
    */
   signatureInBody?: boolean;
   /**
-   * A reopened draft: the email whose image rule its images follow (the
-   * one it answers or forwards, in whichever account blocks most), or null
-   * when it isn't here and the default in Settings decides.
+   * A reopened draft's `In-Reply-To`: the email whose image rule its
+   * images follow (looked for in every account), null when it has none.
    */
-  imageSource?: MessageId | null;
+  inReplyTo?: string | null;
 };
 
 /**
@@ -552,7 +551,7 @@ export function resumedDraft(opened: OpenedDraft, from: MessageId): Draft {
     signatureInBody: signature === "",
     savedId: opened.draft,
     resumedFrom: from,
-    imageSource: opened.imageSource,
+    inReplyTo: opened.inReplyTo,
     opened: fieldsKey({ ...opened, attachments: opened.files }),
     // Its saved files, as plain attachments (sent and saved again as is).
     attachments: opened.files,

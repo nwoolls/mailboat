@@ -1655,15 +1655,36 @@ pub fn quote_preview(
     Ok(QuotePreview { rule, content })
 }
 
-/// The image rule for a reopened draft: that of the email it answers or
-/// forwards, or the default in Settings when there's none here.
+/// The image rule for a reopened draft (`images::draft_rule`): that of the
+/// email its `In-Reply-To` names, in whichever account blocks most, or held
+/// until Show here when it isn't here.
 #[tauri::command]
 #[specta::specta]
-pub fn image_rule(
+pub fn draft_image_rule(
     state: State<'_, AppState>,
-    message_id: Option<MessageId>,
+    account_id: AccountId,
+    in_reply_to: Option<String>,
 ) -> CmdResult<mail::images::ImageRule> {
-    Ok(mail::images::rule_for(&state.db.conn(), message_id)?)
+    Ok(mail::images::draft_rule(
+        &state.db.conn(),
+        account_id,
+        in_reply_to.as_deref(),
+    )?)
+}
+
+/// HTML from a reopened draft shown apart from its text (a signature that
+/// isn't the From address's own), under the draft's image rule.
+#[tauri::command]
+#[specta::specta]
+pub fn draft_preview(
+    state: State<'_, AppState>,
+    html: String,
+    account_id: AccountId,
+    in_reply_to: Option<String>,
+) -> CmdResult<QuotePreview> {
+    let (rule, content) =
+        mail::images::draft_preview(&state.db, &html, account_id, in_reply_to.as_deref())?;
+    Ok(QuotePreview { rule, content })
 }
 
 /// An image in the editor, as the editor read it.

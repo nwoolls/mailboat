@@ -10395,40 +10395,44 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       - Built 2026-12-05, branch `quote-images-rule`, after a redesign with
         the owner (mockups agreed the same day; the owner asked for it done
         properly, not by blocking every image). The quote follows the image
-        rule of the email it quotes (`quote_preview`, `images::rule_for`)
-        and shows the reader's notice above it; a change to mail reads the
-        quote on screen again. A reopened draft is no longer changed in
-        Rust: the editor's image node view shows a remote image only after
-        Rust has sorted its address as the web view decoded it
-        (`editor_images`: embedded, remote, tracker, local) and the rule of
-        the email the draft answers or forwards allows it (`image_rule`;
-        when that email isn't on this computer, the default in Settings →
-        Viewing). That email is looked for in every account, and the copy
-        that blocks most decides (`images::image_source`): a draft can be
-        saved from another account than the email's. A hidden image is a dashed box with its alt text and is
+        rule of the email it quotes (`quote_preview`, `images::rule_for`) and
+        shows the reader's notice above it. A reopened draft is no longer
+        changed in Rust: the editor's image node view shows a remote image
+        only after Rust has sorted its address as the web view decoded it
+        (`editor_images`: embedded, remote, tracker, local) and the rule
+        allows it. A hidden image is a dashed box with its alt text and is
         still saved and sent with the draft; a tracker shows nothing. The
-        notice above the draft says why, with Load images (remembered for
-        the sender, as in the reader) or, with no sender, Show here. Two
-        more ways the editor fetched a draft's images were closed: TipTap's
-        `getHTML` built them in the page's own document on every change,
-        and when the editor leaves the page TipTap takes its node views
-        away, so ProseMirror drew the images again with their addresses.
-        Outside the node view a reopened draft's image now keeps its
-        address as `data-image-src`, and the HTML that's saved is built in
-        a document of its own (`htmlOf`), as is what's copied or dragged
-        out of the draft. A signature that ends a reopened draft shows its
-        images as the person's own only when it is the From address's
-        signature; otherwise (a forwarded email's, say) it follows the
-        draft's rule. A rule read still on its way when the rule changes is
-        canceled and read again (`refreshImageRules`), so an answer made
-        under the old rule can't stand. Local and unknown addresses never
-        load, so the notice leaves them out of its count. The reader's
-        notice now says why too ("2 images hidden: this email is in
-        Trash"), and the quote and the draft use the same words. Left as it is: in a reopened draft,
-        a tracker is known by its address or its size only, since the
-        editor keeps no style on images; and a draft whose email has no
-        Message-ID can't be matched to it, so it follows the default in
-        Settings.
+        notice above the draft says why, with Load images (remembered for the
+        sender, as in the reader) or, with no sender, Show here.
+
+        A reopened draft's rule is that of the email its `In-Reply-To` names,
+        read afresh each time in every account (`images::draft_rule`): a draft
+        can be saved from another account than the email's, and the same email
+        can be in several accounts. The strictest copy wins, Spam first. When
+        no copy is here, or the draft has no `In-Reply-To` (started elsewhere,
+        or a save from another account dropped it), its images wait for Show
+        here whatever Settings says (the owner chose to fail closed,
+        2026-12-05, after the second review round found two ways the earlier
+        fallback to Settings could load them).
+
+        Other ways a draft's images could load were closed: TipTap's `getHTML`
+        built them in the page's own document on every change, and when the
+        editor leaves the page TipTap takes its node views away, so
+        ProseMirror drew the images again with their addresses. Outside the
+        node view a reopened draft's image keeps its address as
+        `data-image-src`, and the HTML that's saved, sent, copied or dragged
+        out is built in a document of its own (`htmlOf`, the clipboard
+        serializer). A signature that ends a reopened draft shows its images
+        as the person's own only when it is the From address's signature;
+        otherwise (a forwarded email's, say) it follows the draft's rule.
+        While the rule is read again, the draft shows no newly sorted image
+        under the old one, and a read still on its way when the rule changes
+        is canceled and read again (`refreshImageRules`). Local and unknown
+        addresses never load, so the notice leaves them out of its count. The
+        reader's notice now says why too ("2 images hidden: this email is in
+        Trash"), and the quote and the draft use the same words. Left as it
+        is: in a reopened draft, a tracker is known by its address or its size
+        only, since the editor keeps no style on images.
 
 ## Later / unscheduled
 

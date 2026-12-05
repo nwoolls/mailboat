@@ -344,7 +344,7 @@ describe("drafts", () => {
         text: "Hey\n\nJordan",
         files: [],
         replyingTo: null,
-        imageSource: null,
+        inReplyTo: null,
         threadId: 3,
       },
       44,
@@ -370,7 +370,7 @@ describe("drafts", () => {
         text: "Hey",
         files: [file],
         replyingTo: null,
-        imageSource: null,
+        inReplyTo: null,
         threadId: 3,
       },
       44,
@@ -481,7 +481,7 @@ it("a resumed draft goes inline when it's a reply, in the card otherwise", () =>
     html: "<p>Sure</p>",
     text: "Sure",
     replyingTo: 10,
-    imageSource: 10,
+    inReplyTo: "<a@x.example>",
     files: [{ filename: "a.txt", mimeType: "text/plain", data: "aGk=" }],
   };
   const reply = resumedDraft(opened, 77);

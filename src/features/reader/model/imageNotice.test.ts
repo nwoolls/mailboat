@@ -85,6 +85,16 @@ describe("imageNotice", () => {
     expect(n?.action).toBeNull();
   });
 
+  it("holds a reopened draft's images whose email isn't here until they're shown", () => {
+    const counts = { ...base, sender: null, imagePolicy: "blockedUntilShown" as const };
+    const one = imageNotice({ ...counts, blockedImages: 1 }, "answering", { showHere: true });
+    expect(one?.text).toBe("1 image hidden until you show it");
+    expect(one?.action).toMatchObject({ kind: "here", label: "Show here" });
+    expect(imageNotice({ ...counts, blockedImages: 3 }, "forwarding")?.text).toBe(
+      "3 images hidden until you show them",
+    );
+  });
+
   it("with no sender (the default in Settings decided), shows them here only", () => {
     for (const imagePolicy of ["blockedByDefault", "blockedNotWrittenTo"] as const) {
       const counts = { ...base, sender: null, imagePolicy, blockedImages: 2 };

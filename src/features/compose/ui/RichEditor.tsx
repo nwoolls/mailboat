@@ -150,7 +150,7 @@ const MessageImage = Image.extend<ImageOptions & { gate: ImageGate | null }>({
   addNodeView() {
     const gate = this.options.gate;
     if (!gate) return null;
-    return ({ node: first }) => gatedImageView(gate, first);
+    return ({ node: first, editor }) => gatedImageView(gate, first, editor);
   },
   // What's copied or dragged out gets each image's address back, so it
   // pastes as an image elsewhere. ProseMirror builds it in a document of
@@ -256,13 +256,29 @@ function placeholder(doc: Document, label: string, width: unknown, height: unkno
  * once the gate allows it, a placeholder while it's hidden, or nothing
  * for a tracker. The `src` is set last, and only on a shown image.
  */
-function gatedImageView(gate: ImageGate, first: PMNode) {
+function gatedImageView(gate: ImageGate, first: PMNode, editor: Editor) {
   let node = first;
   const token = {};
   const dom = document.createElement("span");
   dom.className = "message-image";
   dom.contentEditable = "false";
+  // A selected image shown or hidden by the gate, with no change to the
+  // message: the size bar (which shows only for an image on screen) is
+  // told, by a transaction that changes nothing.
+  const changed = (wasShown: boolean) => {
+    const shown = dom.firstElementChild instanceof HTMLImageElement;
+    if (shown !== wasShown && dom.classList.contains("ProseMirror-selectednode"))
+      queueMicrotask(() => {
+        if (!editor.isDestroyed)
+          editor.view.dispatch(editor.state.tr.setMeta("addToHistory", false));
+      });
+  };
   const render = () => {
+    const wasShown = dom.firstElementChild instanceof HTMLImageElement;
+    draw();
+    changed(wasShown);
+  };
+  const draw = () => {
     const { src, alt, title, width, height, size } = node.attrs as Record<string, unknown>;
     const view = gate.view(
       { src: String(src ?? ""), width: attrText(width), height: attrText(height) },

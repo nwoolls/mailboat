@@ -70,37 +70,34 @@ async function watchImages(page: Page): Promise<Watch> {
 const imageSrcs = (page: Page) =>
   page.evaluate(() => (window as unknown as { __imageSrcs: string[] }).__imageSrcs);
 
-/** The email a reopened draft answers, as `draft_open` found it. */
-const SOURCE = 41;
-const blockedByDefault = { policy: "blockedByDefault", sender: null };
+/** The email a reopened draft answers: its `In-Reply-To`. */
+const SOURCE = "<lisbon@x.example>";
 
 /**
- * Reopens a draft of `DRAFT`. Its email's rule is `rule`; the default in
- * Settings blocks unless `defaultRule` says otherwise, so a draft that
- * asked about no email would show it.
+ * Reopens a draft of `DRAFT` answering `source`, whose rule is `rule`.
+ * One that asked about no email would be held until Show here.
  */
 async function reopenDraft(
   page: Page,
   rule: unknown,
-  { source = SOURCE as number | null, defaultRule = blockedByDefault as unknown } = {},
+  { source = SOURCE as string | null, events = false } = {},
 ) {
-  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  // `summary=live` also fakes the app's events (`window.__mailMoved`).
+  await page.goto(`/tests/browser/harness.html?mode=shell&rows=1${events ? "&summary=live" : ""}`);
   // The window is up (and the harness with it).
   await expect(page.getByRole("option").filter({ hasText: "Lisbon in May?" })).toBeVisible();
   await page.evaluate(
-    ([html, imageRule, draftSource, defaultImageRule]) => {
+    ([html, imageRule, inReplyTo]) => {
       const w = window as unknown as {
         __draftHtml: string;
         __imageRule: unknown;
-        __draftSource: unknown;
-        __defaultImageRule: unknown;
+        __draftInReplyTo: unknown;
       };
       w.__draftHtml = html as string;
       w.__imageRule = imageRule;
-      w.__draftSource = draftSource;
-      w.__defaultImageRule = defaultImageRule;
+      w.__draftInReplyTo = inReplyTo;
     },
-    [DRAFT, rule, source, defaultRule],
+    [DRAFT, rule, source],
   );
   await page.evaluate(() =>
     (window as unknown as { __resumeDraft: (id: number) => Promise<unknown> }).__resumeDraft(500),
@@ -219,19 +216,19 @@ test("a reopened draft shows the images its rule allows, never trackers or local
   expect(watch.hosts.filter((h) => h !== "img.x.example")).toEqual([]);
 });
 
-test("a draft whose email isn't here follows Settings, and can show its images here", async ({
-  page,
-}) => {
+test("a draft whose email isn't here holds its images until Show here", async ({ page }) => {
   const watch = await watchImages(page);
-  // An email's rule that loads, which the draft mustn't follow: it isn't
-  // about that email.
+  // Images load for everyone otherwise: a draft that lost track of its
+  // email still mustn't load them.
   const editor = await reopenDraft(
     page,
     { policy: "loadedByDefault", sender: maya },
-    { source: null, defaultRule: blockedByDefault },
+    {
+      source: null,
+    },
   );
   await expect(
-    page.getByText("1 image hidden by your Viewing setting · 1 tracker removed"),
+    page.getByText("1 image hidden until you show it · 1 tracker removed"),
   ).toBeVisible();
   expect(await imageSrcs(page)).toEqual([]);
   await page.getByRole("button", { name: "Show here" }).click();
@@ -309,4 +306,27 @@ test("what's copied from a reopened draft keeps its images' addresses, and fetch
   expect(html).not.toContain("data-image-src");
   expect(await imageSrcs(page)).toEqual([]);
   expect(watch.hosts).toEqual([]);
+});
+
+test("a selected image hidden by a new rule loses its size bar", async ({ page }) => {
+  await watchImages(page);
+  const editor = await reopenDraft(
+    page,
+    { policy: "loadedByDefault", sender: maya },
+    { events: true },
+  );
+  const map = editor.locator(".message-image img");
+  await expect(map).toHaveAttribute("src", "https://img.x.example/map.png");
+  await map.click();
+  const sizes = page.getByRole("toolbar", { name: "Image size" });
+  await expect(sizes).toBeVisible();
+  // The email moves to Spam elsewhere while the image stays selected:
+  // nothing changes in the editor.
+  await page.evaluate(async () => {
+    const w = window as unknown as { __imageRule: unknown; __mailMoved: () => Promise<void> };
+    w.__imageRule = { policy: "blockedInSpam", sender: { email: "maya@x.example", name: null } };
+    await w.__mailMoved();
+  });
+  await expect(editor.getByRole("img", { name: "Trail map (image not loaded)" })).toBeVisible();
+  await expect(sizes).toBeHidden();
 });

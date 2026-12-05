@@ -28,6 +28,8 @@ const NO_COUNTS: ImageCounts = { hidden: 0, shown: 0, trackers: 0 };
 export class ImageGate {
   private rule: ImageRule | null = null;
   private here = false;
+  /** The rule is being read again: nothing is newly shown meanwhile. */
+  private holding = false;
   private readonly kinds = new Map<string, EditorImage>();
   private readonly waiting = new Map<string, EditorImageQuery>();
   /** Asked about, no answer yet: not asked again meanwhile. */
@@ -57,7 +59,17 @@ export class ImageGate {
 
   setRule(rule: ImageRule) {
     this.rule = rule;
+    this.holding = false;
     this.refresh();
+  }
+
+  /**
+   * The rule may have changed and is being read again: until it arrives
+   * (`setRule`), images already on screen stay, and no other remote image
+   * is shown under the old rule.
+   */
+  hold() {
+    this.holding = true;
   }
 
   /** "Show here": this draft's remote images load until it closes. */
@@ -69,7 +81,10 @@ export class ImageGate {
   /** What a node view shows for this image now (asking Rust if it must). */
   view(image: EditorImageQuery, alt: string | null, token: object): ImageView {
     const kind = isDataAddress(image.src) ? ({ kind: "embedded" } as const) : this.kind(image);
-    const view = imageView(image.src, alt, kind, this.allows);
+    const before = this.shown.get(token)?.view;
+    const stays = before?.kind === "show" && kind?.kind === "remote" && before.src === kind.url;
+    const allows = this.holding && !this.here && !stays ? false : this.allows;
+    const view = imageView(image.src, alt, kind, allows);
     this.shown.set(token, { kind, view });
     this.recount();
     return view;

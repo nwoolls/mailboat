@@ -328,6 +328,13 @@ if (summaryLive)
   (window as unknown as { __mailChanged: () => Promise<void> }).__mailChanged = () =>
     emit("mail-changed-event", { accountId: 1, draftsOnly: false });
 
+/**
+ * Mail changed elsewhere (an email moved to Spam, say): what quotes and
+ * reopened drafts follow is read again, with no change in the editor.
+ */
+(window as unknown as { __mailMoved: () => Promise<void> }).__mailMoved = () =>
+  emit("mail-changed-event", { accountId: 1, draftsOnly: false });
+
 type FakeImageRule = { policy: string; sender: { email: string; name: string | null } | null };
 
 /**
@@ -1012,13 +1019,15 @@ const answer = (cmd: string, args: unknown): unknown => {
         recolorable: false,
       };
     }
-    case "image_rule": {
-      // Which email each rule was asked for (`window.__ruleAsked`).
-      const { messageId } = args as { messageId: number | null };
-      ((window as unknown as { __ruleAsked?: (number | null)[] }).__ruleAsked ??= []).push(
-        messageId,
+    case "draft_image_rule": {
+      // Which email each reopened draft's rule was asked for
+      // (`window.__ruleAsked`): `window.__imageRule`'s, or held until Show
+      // here when it has none, as in Rust.
+      const { inReplyTo } = args as { inReplyTo: string | null };
+      ((window as unknown as { __ruleAsked?: (string | null)[] }).__ruleAsked ??= []).push(
+        inReplyTo,
       );
-      return imageRule(messageId);
+      return inReplyTo === null ? { policy: "blockedUntilShown", sender: null } : imageRule(1);
     }
     case "sender_allow_images": {
       record("sender_allow_images");
@@ -1065,8 +1074,9 @@ const answer = (cmd: string, args: unknown): unknown => {
         html: (window as unknown as { __draftHtml?: string }).__draftHtml ?? "<p>Draft</p>",
         text: "Draft",
         replyingTo: null,
-        // The email whose image rule it follows: `window.__draftSource`.
-        imageSource: (window as unknown as { __draftSource?: number | null }).__draftSource ?? null,
+        // The email whose image rule it follows: `window.__draftInReplyTo`.
+        inReplyTo:
+          (window as unknown as { __draftInReplyTo?: string | null }).__draftInReplyTo ?? null,
         files: [],
       };
     case "message_send":

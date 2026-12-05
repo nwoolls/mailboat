@@ -58,6 +58,8 @@ function why(m: ImageCounts, subject: NoticeSubject): string {
       return who ? `: you blocked images from ${who}` : "";
     case "blockedNotWrittenTo":
       return who ? `: you haven't written to ${who}` : " by your Viewing setting";
+    case "blockedUntilShown":
+      return ` until you show ${m.blockedImages === 1 ? "it" : "them"}`;
     case "blockedByDefault":
     case "loadedByDefault":
     case "loadedForSender":
@@ -92,6 +94,7 @@ export function imageNotice(
     case "blockedForSender":
     case "blockedByDefault":
     case "blockedNotWrittenTo":
+    case "blockedUntilShown":
     case "blockedInTrash":
     case "blockedInSpam": {
       if (m.blockedImages === 0 && !trackers) return null;

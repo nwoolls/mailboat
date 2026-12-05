@@ -73,19 +73,20 @@ export function leavesRows(
   }[settings.remoteImages];
   let imagesWhen: string;
   if (block) {
-    // A reopened draft whose email isn't here has no sender to allow:
-    // its Show here loads that draft's images once (`DraftImages.tsx`).
-    const showHere =
-      " Also in a reopened draft whose email isn't on this computer, when you choose Show here.";
-    imagesWhen =
-      (prefetch
-        ? "Only for senders you've allowed: as their recent mail arrives, and when you open older mail."
-        : "Only when you open an email from a sender you've allowed.") + showHere;
+    imagesWhen = prefetch
+      ? "Only for senders you've allowed: as their recent mail arrives, and when you open older mail."
+      : "Only when you open an email from a sender you've allowed.";
   } else {
     imagesWhen = prefetch
       ? "As recent mail arrives (the last two weeks), so opening it normally makes no request. Older mail, and an image that failed to download, load when you open the email."
       : "When you open an email.";
   }
+  // The quote under a reply or forward, and a reopened draft, follow the
+  // rule of the email they come from (`quote_preview`, `draft_rule`); a
+  // reopened draft whose email isn't here waits for Show here
+  // (`DraftImages.tsx`), whatever the setting.
+  imagesWhen +=
+    " A reply, forward or reopened draft loads the images of the email it comes from as that email would. A reopened draft whose email isn't on this computer loads them only when you choose Show here.";
 
   const uses = cloudUses(settings.ai);
   const exists = new Set(accountIds);

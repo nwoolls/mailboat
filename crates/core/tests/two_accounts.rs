@@ -657,21 +657,15 @@ fn a_quote_loads_images_only_as_its_message_would() {
 
 #[test]
 fn a_reopened_draft_follows_the_strictest_copy_of_its_email() {
-    use mail_core::mail::images::image_source;
+    use mail_core::mail::images::{draft_rule, ImagePolicy};
     let db = Db::open_in_memory().unwrap();
     let a = add_account(&db, "sub-a", "a@x.example");
     let b = add_account(&db, "sub-b", "b@x.example");
-    // One email (same Message-ID) in A's Spam and B's Inbox, another only
-    // in A's Inbox.
-    for (account, gmail_id, rfc_id, labels) in [
-        (a.id, "m1", "<one@x.example>", "SPAM"),
-        (b.id, "m1", "<one@x.example>", "INBOX"),
-        (a.id, "m2", "<two@x.example>", "INBOX"),
-    ] {
+    let put = |account: AccountId, gmail_id: &str, rfc_id: &str, label: &str| {
         store::upsert_thread(
             &mut db.conn(),
             account,
-            &thread(gmail_id, gmail_id, "x@x.example", "Plans", 1, &[labels]),
+            &thread(gmail_id, gmail_id, "x@x.example", "Plans", 1, &[label]),
         )
         .unwrap();
         db.conn()
@@ -681,37 +675,35 @@ fn a_reopened_draft_follows_the_strictest_copy_of_its_email() {
                 (rfc_id, account.0, gmail_id),
             )
             .unwrap();
-    }
-    let id = |account: AccountId, gmail: &str| -> MessageId {
-        MessageId(
-            db.conn()
-                .query_row(
-                    "SELECT id FROM messages WHERE account_id = ?1 AND gmail_message_id = ?2",
-                    (account.0, gmail),
-                    |r| r.get(0),
-                )
-                .unwrap(),
-        )
     };
-    let source = |account: AccountId, rfc: &str| image_source(&db.conn(), account, rfc).unwrap();
-    // A draft saved in B (From changed) still follows A's Spam copy.
-    assert_eq!(source(b.id, " <one@x.example> "), Some(id(a.id, "m1")));
-    assert_eq!(source(a.id, "<one@x.example>"), Some(id(a.id, "m1")));
-    // Only in A: found from a draft in B too.
-    assert_eq!(source(b.id, "<two@x.example>"), Some(id(a.id, "m2")));
-    // Among copies that load alike, the draft's own account's.
-    db.conn()
-        .execute(
-            "UPDATE messages SET rfc822_message_id = '<two@x.example>'
-             WHERE account_id = ?1 AND gmail_message_id = 'm1'",
-            [b.id.0],
-        )
-        .unwrap();
-    assert_eq!(source(b.id, "<two@x.example>"), Some(id(b.id, "m1")));
-    assert_eq!(source(a.id, "<two@x.example>"), Some(id(a.id, "m2")));
-    // Not here, or no header: the default in Settings decides.
-    assert_eq!(source(a.id, "<gone@x.example>"), None);
-    assert_eq!(source(a.id, "  "), None);
+    let policy = |account: AccountId, rfc: Option<&str>| {
+        draft_rule(&db.conn(), account, rfc).unwrap().policy
+    };
+    let one = Some("<one@x.example>");
+
+    // In A's Inbox only: a draft saved in B (From changed) finds it.
+    put(a.id, "m1", "<one@x.example>", "INBOX");
+    assert_eq!(policy(b.id, one), ImagePolicy::LoadedByDefault);
+    // A copy in B's Trash blocks, over A's Inbox.
+    put(b.id, "m1", "<one@x.example>", "TRASH");
+    assert_eq!(policy(a.id, one), ImagePolicy::BlockedInTrash);
+    // A's copy moves to Spam later: read again, Spam wins, even over the
+    // draft's own account's Trash copy, and even once the sender is
+    // allowed (which opens Trash, never Spam).
+    put(a.id, "m1", "<one@x.example>", "SPAM");
+    assert_eq!(policy(b.id, one), ImagePolicy::BlockedInSpam);
+    store::set_sender_allows_images(&db.conn(), "x@x.example", true).unwrap();
+    assert_eq!(policy(b.id, one), ImagePolicy::BlockedInSpam);
+    let rule = draft_rule(&db.conn(), b.id, one).unwrap();
+    assert_eq!(rule.sender.unwrap().email, "x@x.example");
+
+    // Not here, no header, or an empty one: held until Show here, though
+    // Settings loads images for everyone.
+    for rfc in [Some("<gone@x.example>"), None, Some("  ")] {
+        let rule = draft_rule(&db.conn(), a.id, rfc).unwrap();
+        assert_eq!(rule.policy, ImagePolicy::BlockedUntilShown);
+        assert_eq!(rule.sender, None);
+    }
 }
 
 #[test]

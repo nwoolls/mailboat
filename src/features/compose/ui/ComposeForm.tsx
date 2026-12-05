@@ -33,7 +33,7 @@ import { AssistantPanel, type UseMode } from "../../ai/ui/AssistantPanel";
 import { RewriteButton } from "../../ai/ui/RewriteButton";
 import { InlineReveal } from "../../ai/ui/InlineReveal";
 import { AddressField } from "./AddressField";
-import { HtmlPreview, QuotePreview } from "./HtmlPreview";
+import { DraftSignaturePreview, HtmlPreview, QuotePreview } from "./HtmlPreview";
 import { DraftImagesBar, useDraftImageGate } from "./DraftImages";
 import { EditorBody, FormatBar, insertImages, useRichEditor } from "./RichEditor";
 import { dropLabel, splitFiles } from "../model/inlineImages";
@@ -594,11 +594,11 @@ export function ComposeForm({
               ) : (
                 // A reopened draft's signature that isn't this address's
                 // own (a forwarded email's, say): under the draft's rule.
-                <QuotePreview
+                <DraftSignaturePreview
                   key={draft.signature}
-                  title="Signature"
                   html={draft.signature}
-                  fromMessage={draft.imageSource ?? null}
+                  accountId={draft.accountId}
+                  inReplyTo={draft.inReplyTo ?? null}
                 />
               )}
             </div>

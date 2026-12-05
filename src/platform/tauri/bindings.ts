@@ -340,10 +340,16 @@ export const commands = {
 	htmlPreview: (html: string) => __TAURI_INVOKE<SafeMessage>("html_preview", { html }),
 	quotePreview: (html: string, messageId: number | null) => typedError<QuotePreview, AppError>(__TAURI_INVOKE("quote_preview", { html, messageId })),
 	/**
-	 *  The image rule for a reopened draft: that of the email it answers or
-	 *  forwards, or the default in Settings when there's none here.
+	 *  The image rule for a reopened draft (`images::draft_rule`): that of the
+	 *  email its `In-Reply-To` names, in whichever account blocks most, or held
+	 *  until Show here when it isn't here.
 	 */
-	imageRule: (messageId: number | null) => typedError<ImageRule, AppError>(__TAURI_INVOKE("image_rule", { messageId })),
+	draftImageRule: (accountId: AccountId, inReplyTo: string | null) => typedError<ImageRule, AppError>(__TAURI_INVOKE("draft_image_rule", { accountId, inReplyTo })),
+	/**
+	 *  HTML from a reopened draft shown apart from its text (a signature that
+	 *  isn't the From address's own), under the draft's image rule.
+	 */
+	draftPreview: (html: string, accountId: AccountId, inReplyTo: string | null) => typedError<QuotePreview, AppError>(__TAURI_INVOKE("draft_preview", { html, accountId, inReplyTo })),
 	/**
 	 *  Sorts the editor's images as the reader would (`sanitize::editor_image`):
 	 *  embedded, remote (and the address to load), tracker, local or other.
@@ -1232,7 +1238,12 @@ export type ImagePolicy =
  *  The default loads only for people you've written to, and you
  *  haven't written to this sender.
  */
-"blockedNotWrittenTo";
+"blockedNotWrittenTo" | 
+/**
+ *  A reopened draft whose email isn't here (`draft_rule`): its images
+ *  wait for Show here. Never a message's own rule.
+ */
+"blockedUntilShown";
 
 /**
  *  Whether remote images load for mail HTML shown outside the reader (the
@@ -1644,11 +1655,10 @@ export type OpenedDraft = {
 	/**  The message it answers, when it's a reply in its conversation. */
 	replyingTo: MessageId | null,
 	/**
-	 *  The email whose image rule its images follow (the one it answers or
-	 *  forwards, in whichever account blocks most:
-	 *  [`crate::mail::images::image_source`]); `None` when it isn't here.
+	 *  Its `In-Reply-To` header, if any: the email its images follow
+	 *  ([`crate::mail::images::draft_rule`], read in every account).
 	 */
-	imageSource: MessageId | null,
+	inReplyTo: string | null,
 	/**  Its attached files, downloaded, ready to go with it again. */
 	files: OutgoingAttachment[],
 };

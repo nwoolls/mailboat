@@ -53,6 +53,9 @@ pub enum ImagePolicy {
     /// The default loads only for people you've written to, and you
     /// haven't written to this sender.
     BlockedNotWrittenTo,
+    /// A reopened draft whose email isn't here (`draft_rule`): its images
+    /// wait for Show here. Never a message's own rule.
+    BlockedUntilShown,
 }
 
 impl ImagePolicy {
@@ -187,23 +190,31 @@ pub fn rule_for(conn: &Connection, message: Option<MessageId>) -> Result<ImageRu
     })
 }
 
-/// The cached message whose image rule a reopened draft follows: the one
-/// it answers or forwards, found by its `In-Reply-To` (`rfc822_id`). The
-/// draft may be saved in another account than that email (From changed to
-/// another account), and the same email may be in several accounts, so
-/// every account's copy is looked at, and the strictest rule wins: a copy
-/// that blocks (in Spam, say) is taken over one that loads, and among
-/// equals the draft's own account's copy (`account`). `None` when no
-/// account has it: the default in Settings decides (`rule_for`).
-pub fn image_source(
+/// The image rule for a reopened draft, read afresh each time: that of the
+/// email it answers or forwards, found by its `In-Reply-To`
+/// (`in_reply_to`). The draft may be saved in another account than that
+/// email (From changed), and the email may be in several accounts, so
+/// every account's copy is looked at and the strictest wins: Spam first
+/// (no sender choice opens it), then any other block, then a copy that
+/// loads; among equals, the draft's own account's (`account`).
+///
+/// With no such email here, or no `In-Reply-To` at all (a draft started
+/// elsewhere, or one whose header a save dropped), nothing says whose
+/// images they are, so they wait for Show here
+/// ([`ImagePolicy::BlockedUntilShown`]), whatever Settings says: losing
+/// track of the email can only hide images, never load them.
+pub fn draft_rule(
     conn: &Connection,
     account: crate::model::AccountId,
-    rfc822_id: &str,
-) -> Result<Option<MessageId>> {
-    let rfc822_id = rfc822_id.trim();
-    if rfc822_id.is_empty() {
-        return Ok(None);
-    }
+    in_reply_to: Option<&str>,
+) -> Result<ImageRule> {
+    let held = ImageRule {
+        policy: ImagePolicy::BlockedUntilShown,
+        sender: None,
+    };
+    let Some(rfc822_id) = in_reply_to.map(str::trim).filter(|id| !id.is_empty()) else {
+        return Ok(held);
+    };
     let copies: Vec<(MessageId, i64)> = {
         let mut stmt = conn.prepare(
             "SELECT id, account_id FROM messages WHERE rfc822_message_id = ?1 ORDER BY id",
@@ -211,16 +222,34 @@ pub fn image_source(
         let rows = stmt.query_map([rfc822_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
-    let mut best: Option<(bool, bool, MessageId)> = None;
+    let mut best: Option<((u8, bool), ImageRule)> = None;
     for (message, owner) in copies {
         let rule = rule_for(conn, Some(message))?;
-        // Lower sorts first: blocking before loading, then the draft's own account.
-        let rank = (rule.allows(), owner != account.0);
-        if best.is_none_or(|(allows, other, _)| rank < (allows, other)) {
-            best = Some((rank.0, rank.1, message));
+        let strength = match rule.policy {
+            ImagePolicy::BlockedInSpam => 0,
+            p if !p.allows() => 1,
+            _ => 2,
+        };
+        // Lower sorts first: the strictest, then the draft's own account.
+        let rank = (strength, owner != account.0);
+        if best.as_ref().is_none_or(|(best, _)| rank < *best) {
+            best = Some((rank, rule));
         }
     }
-    Ok(best.map(|(_, _, message)| message))
+    Ok(best.map_or(held, |(_, rule)| rule))
+}
+
+/// A reopened draft's own HTML (a signature that isn't the From
+/// address's), sanitized under the draft's rule (`draft_rule`).
+pub fn draft_preview(
+    db: &crate::db::Db,
+    html: &str,
+    account: crate::model::AccountId,
+    in_reply_to: Option<&str>,
+) -> Result<(ImageRule, crate::mail::sanitize::SafeMessage)> {
+    let rule = draft_rule(&db.conn(), account, in_reply_to)?;
+    let safe = crate::mail::sanitize::sanitize_html(html, rule.allows());
+    Ok((rule, safe))
 }
 
 /// Mail HTML a quote shows, sanitized as the reader does, with its remote
