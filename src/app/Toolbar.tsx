@@ -54,8 +54,8 @@ export type ToolbarActions = {
 type Props = {
   search: string;
   onSearch: (text: string) => void;
-  /** Return in the search box: the keyboard goes to the results. */
-  onSearchDone: (text: string) => void;
+  /** Return in the search box: the keyboard goes to the results (null: called off). */
+  onSearchDone: (text: string | null) => void;
   /** Mail actions for the chosen conversations; null when nothing is chosen. */
   actions: ToolbarActions;
   sidebarOpen: boolean;

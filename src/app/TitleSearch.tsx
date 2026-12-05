@@ -44,8 +44,11 @@ export function TitleSearch({
   value: string;
   onChange: (text: string) => void;
   placement: SearchPlacement | null;
-  /** Done typing (Return, or ↓ with no list): go to the results for `text`. */
-  onDone?: (text: string) => void;
+  /**
+   * Done typing (Return, or ↓ with no list): go to the results for `text`.
+   * Called with null when that's called off: the text edited or the box left.
+   */
+  onDone?: (text: string | null) => void;
 }) {
   // Tracked in state rather than with :focus-within, which WebKit doesn't
   // always restyle when the window goes to the background and back.
@@ -56,6 +59,7 @@ export function TitleSearch({
   const [active, setActive] = useState(-1);
   const offered = focused && !dismissed ? suggestions(history, value) : [];
   const change = (text: string) => {
+    onDone?.(null);
     setDismissed(false);
     setActive(-1);
     onChange(text);
@@ -68,8 +72,12 @@ export function TitleSearch({
   };
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     // Not during an input method's conversion, which Return confirms and Esc
-    // cancels (229: the key code some engines give a key it used).
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    // cancels (229: the key code some engines give a key it used). Its Esc
+    // stays in the box, rather than the window's handler blurring it.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) {
+      if (e.key === "Escape") e.stopPropagation();
+      return;
+    }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (offered.length === 0) {
         // ↓ with no list: on to the results, as Return goes.
@@ -144,7 +152,10 @@ export function TitleSearch({
           setDismissed(false);
           setActive(-1);
         }}
-        onBlur={() => setFocused(false)}
+        onBlur={() => {
+          setFocused(false);
+          onDone?.(null);
+        }}
         aria-expanded={offered.length > 0}
         aria-controls={HISTORY_ID}
         aria-activedescendant={active >= 0 ? `${HISTORY_ID}-${active}` : undefined}

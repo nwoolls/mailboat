@@ -585,31 +585,6 @@ export function Shell() {
   // The conversation the buttons and keys act on: previewed or not.
   const chosenId = selectedId ?? cursorId;
 
-  // Return in the search box: once the results for that text are in, the
-  // first is selected (unless one is open) and the list takes the keyboard,
-  // as Enter does in Mail's and Outlook's search. No results: the focus
-  // stays in the box. Typing on meanwhile, or leaving the box, calls it off.
-  const [toResults, setToResults] = useState<string | null>(null);
-  const [focusList, setFocusList] = useState(0);
-  if (toResults !== null && toResults !== search.trim()) setToResults(null);
-  else if (
-    toResults !== null &&
-    !threadsQuery.isPending &&
-    !threadsQuery.isPlaceholderData &&
-    !threadsQuery.isFetching
-  ) {
-    setToResults(null);
-    const first = threads[0];
-    if (first) {
-      if (selectedId === null) setCursorId(first.id);
-      setFocusList((n) => n + 1);
-    }
-  }
-  useEffect(() => {
-    if (focusList === 0 || document.activeElement?.id !== SEARCH_INPUT_ID) return;
-    document.querySelector<HTMLElement>(CONVERSATION_LIST)?.focus();
-  }, [focusList]);
-
   // The open conversation as of the last render, for actions to remember
   // what was open when they ran (Undo goes back to it).
   const openNow = useRef<ThreadId | null>(null);
@@ -843,6 +818,38 @@ export function Shell() {
     return () => cancelAnimationFrame(frame);
   }, [single, listShowing]);
   useEffect(() => setSavedReaderOpen(readerOpen), [readerOpen]);
+  // Return in the search box: once the results for that text are in, the
+  // first is selected (unless one is open) and the list takes the keyboard,
+  // as Enter does in Mail's and Outlook's search; where the reader fills the
+  // window, the list comes back to show them. No results: the focus stays
+  // in the box. Editing the text or leaving the box meanwhile calls it off
+  // (the box says so), and so does any other change to the search.
+  const [toResults, setToResults] = useState<string | null>(null);
+  const [focusList, setFocusList] = useState(0);
+  if (toResults !== null && toResults !== search.trim()) setToResults(null);
+  else if (
+    toResults !== null &&
+    !threadsQuery.isPending &&
+    !threadsQuery.isPlaceholderData &&
+    !threadsQuery.isFetching
+  ) {
+    setToResults(null);
+    const first = threads[0];
+    if (first) {
+      if (selectedId === null) {
+        setCursorId(first.id);
+        // The list follows the new selection, not the end of an old ⇧ range
+        // (its picks stay picked), as ↓ does.
+        setRangeEnd(null);
+      }
+      if (single && readerOpen && selectedId !== null) setReaderOpen(false);
+      setFocusList((n) => n + 1);
+    }
+  }
+  useEffect(() => {
+    if (focusList === 0 || document.activeElement?.id !== SEARCH_INPUT_ID) return;
+    document.querySelector<HTMLElement>(CONVERSATION_LIST)?.focus();
+  }, [focusList]);
   // Opening a different conversation (a click, or j/k while it shows)
   // brings a hidden reader back. Adjusted during render, not in an effect.
   // The conversation opened while unread, which opening is about to mark

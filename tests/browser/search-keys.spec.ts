@@ -35,6 +35,18 @@ const open = async (page: Page) => {
   await expect(list(page).getByRole("option").first()).toBeVisible();
 };
 
+const hold = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __holdLists: () => void }).__holdLists());
+const release = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __releaseLists: () => void }).__releaseLists());
+/** Maya's one conversation is listed: the held answer is in and drawn. */
+const mayaListed = async (page: Page) => {
+  await expect(list(page).getByRole("option")).toHaveCount(1);
+  await expect(list(page).getByRole("option").first()).toHaveAttribute("aria-label", /Maya/);
+  // A frame for the focus to move, were it going to.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
+};
+
 test("Return takes the keyboard to the results, the first highlighted", async ({ page }) => {
   await open(page);
   // Any other search lists the demo's whole Inbox here.
@@ -49,14 +61,14 @@ test("Return takes the keyboard to the results, the first highlighted", async ({
 
 test("Return waits for the results of what was typed", async ({ page }) => {
   await open(page);
-  await page.evaluate(() => (window as unknown as { __holdLists: () => void }).__holdLists());
+  await hold(page);
   await box(page).fill("from:maya");
   await page.keyboard.press("Enter");
   // The results are on their way: the box keeps the focus meanwhile, and
   // the previous list's first row isn't highlighted.
   await expect(box(page)).toBeFocused();
   expect(await pointedAt(page)).toBeNull();
-  await page.evaluate(() => (window as unknown as { __releaseLists: () => void }).__releaseLists());
+  await release(page);
   await expect(list(page)).toBeFocused();
   await expect
     .poll(() => pointedAt(page))
@@ -65,15 +77,59 @@ test("Return waits for the results of what was typed", async ({ page }) => {
 
 test("typing on while the results load keeps the focus in the box", async ({ page }) => {
   await open(page);
-  await page.evaluate(() => (window as unknown as { __holdLists: () => void }).__holdLists());
+  await hold(page);
   await box(page).fill("from:maya");
   await page.keyboard.press("Enter");
-  await page.keyboard.insertText(" x");
-  await page.evaluate(() => (window as unknown as { __releaseLists: () => void }).__releaseLists());
-  await expect(box(page)).toHaveValue("from:maya x");
-  // Answered, and still in the box.
-  await expect(list(page).getByRole("option").first()).toBeVisible();
+  // Even a space, which doesn't change the search.
+  await page.keyboard.insertText(" ");
+  await release(page);
+  await mayaListed(page);
   await expect(box(page)).toBeFocused();
+  await expect(box(page)).toHaveValue("from:maya ");
+  expect(await pointedAt(page)).toBeNull();
+});
+
+test("leaving the box while the results load calls it off", async ({ page }) => {
+  await open(page);
+  await hold(page);
+  await box(page).fill("from:maya");
+  await page.keyboard.press("Enter");
+  // Out and back in before the answer: it's a new visit to the box.
+  await box(page).blur();
+  await box(page).focus();
+  await release(page);
+  await mayaListed(page);
+  await expect(box(page)).toBeFocused();
+  expect(await pointedAt(page)).toBeNull();
+});
+
+test("where the reader fills the window, Return brings the list back", async ({ page }) => {
+  await page.setViewportSize({ width: 480, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  await list(page).getByRole("option").nth(1).click();
+  // The reader fills the window: the list is folded away behind it.
+  const pane = page.locator("section.panel").first();
+  await expect.poll(() => pane.evaluate((el) => el.hasAttribute("inert"))).toBe(true);
+  await page.keyboard.press("/");
+  await box(page).fill("lisbon");
+  await page.keyboard.press("Enter");
+  await expect(list(page)).toBeFocused();
+  expect(await pane.evaluate((el) => el.hasAttribute("inert"))).toBe(false);
+  // The conversation that was open stays the one selected.
+  await expect.poll(() => pointedAt(page)).toMatchObject({ posinset: "2" });
+});
+
+test("Return highlights the first result, not the end of an old ⇧ range", async ({ page }) => {
+  await open(page);
+  // ⇧↓ three times: the first row, then a range from it to the third.
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowDown");
+  await expect.poll(() => pointedAt(page)).toMatchObject({ posinset: "3" });
+  await page.keyboard.press("/");
+  // Any other search lists the demo's whole Inbox here, the range's rows too.
+  await box(page).fill("lisbon");
+  await page.keyboard.press("Enter");
+  await expect(list(page)).toBeFocused();
+  await expect.poll(() => pointedAt(page)).toMatchObject({ posinset: "1" });
 });
 
 test("↓ with the recent searches put away goes to the results too", async ({ page }) => {
