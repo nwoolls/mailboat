@@ -316,4 +316,29 @@ describe("the CI's skips, evaluated", () => {
       expect(pattern).not.toMatch(/^(scripts|\.github|src|src-tauri|crates)\b/);
     }
   });
+
+  it("runs the Rust scan on a pull request that changes Rust, and on every push to main but docs", () => {
+    const text = readFileSync(resolve(__dirname, "../.github/workflows/codeql-rust.yml"), "utf8");
+    // Each trigger's list: the quoted lines under it, up to the next trigger.
+    const list = (from: string, to: string) =>
+      [...text.slice(text.indexOf(from), text.indexOf(to)).matchAll(/^\s+- "([^"]+)"$/gm)].map(
+        (m) => m[1]!,
+      );
+    expect(list("  pull_request:", "  push:")).toEqual([
+      "**/*.rs",
+      "**/Cargo.toml",
+      "Cargo.lock",
+      ".cargo/**",
+      "vendor/**",
+      ".github/workflows/codeql-rust.yml",
+    ]);
+    expect(list("  push:", "  schedule:")).toEqual(["docs/**", ".changeset/**", "*.md"]);
+    expect(text).toContain("  schedule:\n");
+    // Read as macOS code on its Linux runner, as it was on a Mac.
+    expect(text).toContain("CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET: aarch64-apple-darwin\n");
+    // The JavaScript scan no longer scans Rust, so nothing is scanned twice.
+    const js = readFileSync(resolve(__dirname, "../.github/workflows/codeql.yml"), "utf8");
+    expect(js).toContain("languages: javascript-typescript\n");
+    expect(js).not.toMatch(/languages:.*rust/);
+  });
 });

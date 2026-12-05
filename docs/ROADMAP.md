@@ -10076,7 +10076,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       "find in this email", as in Mail.
 - [x] Faster checks *(owner, 2026-12-04)*: a full `bun run check` took
       more than half an hour on the owner's Mac, and CI's browser tests
-      took 15 to 23 minutes. Two branches:
+      took 15 to 23 minutes. Three branches:
       - [x] Rust builds and tests *(built 2026-12-04, branch
         `faster-rust-checks`)*. Every Cargo command rebuilt SQLite and
         everything that depends on it: the repository's copy of
@@ -10111,6 +10111,19 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         job named "Browser tests (WebKit, Chromium)", the check the
         ruleset requires, passes only when all three parts passed, or all
         three were skipped for a docs or website change.
+      - [ ] CodeQL's Rust scan *(owner, 2026-12-05, branch
+        `codeql-speed`)*. It took up to 20 minutes on a Mac runner, the
+        longest job once the browser tests were split: 11 minutes reading
+        the code (mostly loading three Cargo projects, with every crate
+        downloaded again), then 7 minutes of queries. It now has its own
+        workflow (`codeql-rust.yml`) on a Linux runner, with more cores and
+        memory, reading the code as macOS code so the macOS-only parts are
+        still scanned. Cargo's downloads are cached between runs, and the
+        fuzzing harnesses (`fuzz/`, a workspace of their own) are left
+        out. A pull request runs it only when it changes Rust; pushes to
+        `main` and the weekly run scan everything. The JavaScript scan
+        moved to Linux too, which leaves the account's Macs to the builds
+        and the browser tests.
 
 ### Bugs
 
