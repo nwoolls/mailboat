@@ -204,6 +204,20 @@ bun run check:quick   # while working: only what changed, fast tests only
 bun run check         # everything (format, lint, types, Vitest, clippy, cargo test, Playwright); before committing
 ```
 
+`bun run check` (`scripts/check.sh`) runs the web checks and the Rust checks
+side by side and prints each one's output when both are done, then runs the
+browser tests on 4 workers. The browser tests never run beside a Rust build,
+since their timing tests fail more often on a busy Mac. If
+`target/debug/deps` holds more than 200,000 files, it runs `cargo clean`
+first: on macOS, Rust leaves a few thousand object files there with every
+rebuild and never removes the old ones, and a folder that size slows
+anything that lists it. The full build after a clean takes about a minute and
+a half. Set `CHECK_MAX_DEPS` to use a different limit.
+
+On CI, the browser tests run in three parts, each on its own Mac runner with
+one worker (`--shard`), and the job named "Browser tests (WebKit, Chromium)"
+passes only when every part passed or all were skipped.
+
 The browser tests (`tests/browser`, Playwright) need WebKit and Chromium once:
 
 ```sh
@@ -230,8 +244,9 @@ of browser tests beside a long one, give it another port:
 These steps come from the fixes written up in `docs/ROADMAP.md` → Flaky
 tests:
 
-1. Read what CI kept. A failed run uploads `playwright-report` with a trace
-   of the failing test: `gh run download <run> -n playwright-report -D <dir>`.
+1. Read what CI kept. A failed part of the browser tests uploads
+   `playwright-report-<part>` (1 to 3) with a trace of the failing test:
+   `gh run download <run> -n playwright-report-<part> -D <dir>`.
    Each `*.trace` file in `trace.zip` is one JSON event per line, and the
    `after` events carry what each step returned (every value a poll read,
    for example). Read with the step times, they usually show what was late.

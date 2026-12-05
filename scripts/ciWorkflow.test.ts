@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -34,7 +35,7 @@ function parse(text: string): Job[] {
     step = null;
   };
   for (const line of lines) {
-    const jobStart = /^ {2}([a-z]+):\s*$/.exec(line);
+    const jobStart = /^ {2}([a-z-]+):\s*$/.exec(line);
     if (jobStart) {
       closeStep();
       const started: Job = { name: jobStart[1]!, cond: undefined, steps: [] };
@@ -138,8 +139,16 @@ const EXPECTED: Record<string, { job: Rule; steps: Record<string, Rule> }> = {
       "oven-sh/setup-bun": always,
       "bun install --frozen-lockfile": always,
       "bunx playwright install webkit chromium": always,
-      "bun run test:browser": always,
+      "bun run test:browser --shard=${{ matrix.shard }}/3": always,
       "actions/upload-artifact": always,
+    },
+  },
+  // The required check's name, after the browser tests' parts: it runs
+  // whatever they did, so it reports on every pull request.
+  browsers: {
+    job: always,
+    steps: {
+      'test "$RESULT" = success -o "$RESULT" = skipped': always,
     },
   },
 };
@@ -155,9 +164,10 @@ describe("the CI's skips, evaluated", () => {
   };
 
   it("finds the jobs and steps it expects", () => {
-    expect(Object.keys(byName)).toEqual(["changes", "web", "rust", "browser"]);
-    for (const name of Object.keys(EXPECTED))
+    expect(Object.keys(byName)).toEqual(["changes", "web", "rust", "browser", "browsers"]);
+    for (const name of Object.keys(EXPECTED).filter((n) => n !== "browsers"))
       expect(job(name).steps.length, name).toBeGreaterThan(5);
+    expect(job("browsers").steps.length).toBe(1);
   });
 
   it("has no step nobody classified, and no classified step that is gone", () => {
@@ -193,6 +203,25 @@ describe("the CI's skips, evaluated", () => {
       expect(job(name).cond, name).toContain("!cancelled()");
     }
     expect(job("browser").cond).toContain("!cancelled()");
+    expect(job("browsers").cond).toContain("!cancelled()");
+  });
+
+  it("keeps the required browser check's name on the job that sums up the parts, which fails unless they passed or were skipped", () => {
+    expect(ci).toMatch(
+      /^ {2}browsers:\n {4}name: Browser tests \(WebKit, Chromium\)\n {4}needs: browser\n/m,
+    );
+    expect(ci).toContain("RESULT: ${{ needs.browser.result }}");
+    // The step's own command, run as the runner would, for each result GitHub can give.
+    const command = job("browsers").steps[0]!.key;
+    for (const [result, passes] of [
+      ["success", true],
+      ["skipped", true],
+      ["failure", false],
+      ["cancelled", false],
+    ] as const) {
+      const run = spawnSync("sh", ["-c", command], { env: { ...process.env, RESULT: result } });
+      expect(run.status === 0, result).toBe(passes);
+    }
   });
 
   it("keeps the path filters on the test builds and CodeQL where they belong", () => {
