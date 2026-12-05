@@ -6058,6 +6058,13 @@ the way, and one bug in the app caused flaky failures; all three are in
         pointerup), which could clear the selection. The next failure's
         trace (`test-results-<port>/`) should be kept before anything
         runs again on that port.
+      - 2026-12-05, local, branch `message-actions` (per-email actions in
+        the reader; nothing in the subject or the list), a full
+        `bun run check`: the same error, the selection still empty after
+        the 15 s wait. 451 others passed. It then passed 16 of 16 on its
+        own (`--repeat-each=8`, 2 workers). That rerun used the same port
+        and replaced the trace, so it still isn't known what the drag
+        landed on.
 
 - [x] `reply-scroll.spec.ts`: "Reply with AI: scrolling up during the
       slide ends the opening" (line 741).
@@ -9417,7 +9424,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       A smaller option, an "Inbox only" switch on a label's view, was
       considered and left out: saved searches cover the same case and others.
 
-- [ ] Act on a single message in a conversation, from a menu on each email in
+- [x] Act on a single message in a conversation, from a menu on each email in
       the reader (a "…" button, as Gmail has) *(owner, 2026-11-14, when
       printing was built for whole conversations: "a per-email menu … for
       individual email actions, e.g. reply, forward, print, translate, show
@@ -9492,9 +9499,27 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         refresh had failed, so it now needs the conversation chosen and
         loaded, and brings the reader back as `r` does; translations no
         longer keep the text they translated.
-      - [ ] Mark unread from here, Label this email and Delete this email
-        (per-email Gmail actions, the conversation's row worked out again,
-        undo).
+      - [x] Mark unread from here, Label this email and Delete this email
+        *(built 2026-12-05, branch `message-actions`)*: in the email's ⋯
+        menu and ⌘K's "This email", each sent to Gmail for that email alone
+        (`messages.modify`, `messages.trash`, `messages.untrash`) and the
+        conversation's row worked out again from its emails. The owner's
+        choices (2026-12-05):
+        - Mark unread from here marks the email and the later ones (by
+          date, drafts left out) unread. The conversation stays open, as
+          with its own Mark as unread.
+        - Label this email… is the conversation's label picker, ticked for
+          that email's own labels, adding or removing them on that email
+          alone. The conversation's labels stay those of all its emails
+          together, as in Gmail.
+        - Delete this email moves it to the Trash, with Undo (which also
+          puts it back in the Inbox if it was there). Outside the Trash a
+          deleted email folds into a line, "1 deleted email · Show", and
+          in the Trash, the emails that are not in it fold into a line ("1 email not in Trash"); a
+          shown deleted email says "In Trash". When no other email is left
+          outside the Trash, the whole conversation goes, as its Move to
+          Trash does. An email already in the Trash has no Delete (deleting
+          forever needs a permission the app doesn't ask for).
 
 - [ ] More for the shipment card *(owner idea, 2026-11-29, from how Gmail
       shows one; a first version, the card with the tracking number and
@@ -10151,6 +10176,10 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         email". No policy change: a whole email goes to the provider chosen
         for writing only when Apple can't translate it, which the policy's
         "the text that feature works on" covers.
+        The menu also has Mark unread from here, Label this email… and
+        Delete this email, and a deleted email folds into a "1 deleted
+        email · Show" line. The policy doesn't change: the app uses the same
+        Gmail permission, and nothing new leaves the computer.
 
 - [x] The compose card shrinks into its tab when minimized, and grows back
       out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch

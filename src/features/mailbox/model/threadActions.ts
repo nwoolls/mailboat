@@ -198,12 +198,26 @@ export function withDetailAction(
       const added = action.add.filter(
         (l) => l.accountId === detail.thread.accountId && !kept.some((k) => k.id === l.id),
       );
+      // Each email's own labels too, as `threads.modify` changes every one.
+      const addIds = added.map((l) => l.id);
       return {
         ...detail,
         thread,
         labels: [...kept, ...added].toSorted((a, b) => a.name.localeCompare(b.name)),
+        messages: detail.messages.map((m) => {
+          const own = m.labelIds.filter((l) => !removed.has(l));
+          return { ...m, labelIds: [...own, ...addIds.filter((l) => !own.includes(l))] };
+        }),
       };
     }
+    case "trash":
+      return {
+        ...detail,
+        thread,
+        messages: detail.messages.map((m) =>
+          action.trashed ? { ...m, trashed: true, inInbox: false } : { ...m, trashed: false },
+        ),
+      };
     default:
       return { ...detail, thread };
   }

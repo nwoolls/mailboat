@@ -420,6 +420,23 @@ impl FakeGoogle {
                 );
                 Ok(json!({}))
             }
+            ("POST", ["messages", id, action]) => {
+                if !mb.messages.contains_key(*id) {
+                    return Err(not_found());
+                }
+                let (add, remove) = match *action {
+                    "modify" => (
+                        strings(&body["addLabelIds"]),
+                        strings(&body["removeLabelIds"]),
+                    ),
+                    // As for a thread.
+                    "trash" => (vec!["TRASH".to_string()], vec!["INBOX".to_string()]),
+                    "untrash" => (Vec::new(), vec!["TRASH".to_string()]),
+                    _ => return Err(not_found()),
+                };
+                mb.modify(&[id.to_string()], &add, &remove);
+                Ok(json!({ "id": id }))
+            }
             ("GET", ["messages", id]) => mb
                 .message_json(
                     id,

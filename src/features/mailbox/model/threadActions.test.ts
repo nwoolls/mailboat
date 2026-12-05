@@ -220,6 +220,9 @@ describe("withDetailAction", () => {
     internalDate: id,
     unread,
     draft: false,
+    trashed: false,
+    inInbox: true,
+    labelIds: [],
   });
   const detail: ThreadDetail = {
     thread: thread(1, { unread: true }),

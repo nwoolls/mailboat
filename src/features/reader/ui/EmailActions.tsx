@@ -1,18 +1,22 @@
 import {
   ForwardIcon,
   type IconProps,
+  LabelIcon,
+  MarkUnreadIcon,
   MoreIcon,
   PrintIcon,
   ReplyAllIcon,
   ReplyIcon,
   SourceIcon,
   TranslateIcon,
+  TrashIcon,
 } from "../../../shared/ui/icons";
 import { Menu, type MenuAnchor, MenuItem, MenuSeparator } from "../../../shared/ui/Menu";
 import {
   EMAIL_BUTTONS,
   EMAIL_MENU,
   type EmailAction,
+  emailActionApplies,
   emailActionTitle,
 } from "../model/emailActions";
 
@@ -24,6 +28,9 @@ export const EMAIL_ACTION_ICONS: Record<EmailAction, (props: IconProps) => React
   print: PrintIcon,
   translate: TranslateIcon,
   original: SourceIcon,
+  unreadFromHere: MarkUnreadIcon,
+  label: LabelIcon,
+  delete: TrashIcon,
 };
 
 /** Marks the ⋯ button, so a test (or a key) can find an email's menu. */
@@ -91,15 +98,22 @@ export function EmailButtons({
 export function EmailMenu({
   anchor,
   trigger,
+  email,
   onAction,
   onClose,
 }: {
   anchor: MenuAnchor;
   /** The ⋯ that opened it, if one did (not a right-click). */
   trigger?: Element | null;
+  /** What decides which actions apply (`emailActionApplies`). */
+  email: { trashed: boolean };
   onAction: (action: EmailAction) => void;
   onClose: () => void;
 }) {
+  // A separator only between two groups that both still have an item.
+  const items = EMAIL_MENU.filter((a) => a === null || emailActionApplies(a.id, email)).filter(
+    (a, i, all) => a !== null || (i > 0 && all[i - 1] !== null && i < all.length - 1),
+  );
   return (
     <Menu
       anchor={anchor}
@@ -108,10 +122,10 @@ export function EmailMenu({
       label="This email"
       kind="email-actions"
     >
-      {EMAIL_MENU.map((a, i) =>
+      {items.map((a, i) =>
         a === null ? (
           // Each separator is known by the action after it.
-          <MenuSeparator key={`before-${EMAIL_MENU[i + 1]?.id}`} />
+          <MenuSeparator key={`before-${items[i + 1]?.id}`} />
         ) : (
           <MenuItem
             key={a.id}

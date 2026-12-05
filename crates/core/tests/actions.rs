@@ -886,3 +886,189 @@ async fn emptying_spam_fails_only_if_every_account_does() {
     let gmail_for = |_: AccountId| Err::<GmailClient, _>(CoreError::Auth("signed out".into()));
     assert!(actions::empty_spam(&db, gmail_for, &[a]).await.is_err());
 }
+
+// ---- One email at a time ----
+
+/// Fixture t1's emails, oldest first (m1 read, m2 unread).
+fn emails(db: &Db, thread: ThreadId) -> Vec<MessageMeta> {
+    query::thread_detail(&db.conn(), thread).unwrap().messages
+}
+
+#[tokio::test]
+async fn marking_one_email_unread_changes_only_it_in_its_own_account() {
+    let server_a = expect_post(
+        "/gmail/v1/users/me/messages/m1/modify",
+        Some(serde_json::json!({ "addLabelIds": ["UNREAD"], "removeLabelIds": [] })),
+    )
+    .await;
+    let server_b = MockServer::start().await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(ResponseTemplate::new(500))
+        .expect(0)
+        .mount(&server_b)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let b = add_account(&db, "b");
+    // Both start with m2 unread; marking it read first makes the change visible.
+    let a_t1 = load_t1_labeled(&db, a, [&["INBOX"], &["INBOX"]]);
+    let b_t1 = load_t1_labeled(&db, b, [&["INBOX"], &["INBOX"]]);
+    let m1 = emails(&db, a_t1)[0].id;
+
+    let servers = HashMap::from([(a, server_a.uri()), (b, server_b.uri())]);
+    let gmail_for = |acct: AccountId| Ok::<GmailClient, CoreError>(client(&servers[&acct]).0);
+    let touched = actions::set_messages_read(&db, gmail_for, &[m1], false)
+        .await
+        .unwrap();
+
+    assert_eq!(touched, vec![a]);
+    let unread_flags = |t| emails(&db, t).iter().map(|m| m.unread).collect::<Vec<_>>();
+    assert_eq!(unread_flags(a_t1), vec![true, false]);
+    assert!(
+        unread(&db, a_t1),
+        "the conversation's row follows its emails"
+    );
+    assert_eq!(unread_flags(b_t1), vec![false, false]);
+}
+
+#[tokio::test]
+async fn deleting_one_email_trashes_it_alone_and_undo_brings_it_back_to_the_inbox() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let t1 = load_t1(&db, a);
+    let m2 = emails(&db, t1)[1].id;
+    let server = expect_post("/gmail/v1/users/me/messages/m2/trash", None).await;
+    let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+    actions::set_messages_trashed(&db, gmail_for, &[m2], true, false)
+        .await
+        .unwrap();
+
+    let after = emails(&db, t1);
+    assert_eq!(
+        after
+            .iter()
+            .map(|m| (m.trashed, m.in_inbox))
+            .collect::<Vec<_>>(),
+        vec![(false, true), (true, false)]
+    );
+    // The conversation is in both: m1 keeps it in the Inbox, m2 puts it in
+    // the Trash, as Gmail shows it.
+    assert_eq!(in_view(&db, a, INBOX), vec![t1]);
+    assert_eq!(in_view(&db, a, TRASH), vec![t1]);
+    assert!(!query::thread_summary(&db.conn(), t1).unwrap().in_trash);
+
+    // Undo: out of the Trash, then back into the Inbox.
+    let server = MockServer::start().await;
+    for p in [
+        "/gmail/v1/users/me/messages/m2/untrash",
+        "/gmail/v1/users/me/messages/m2/modify",
+    ] {
+        Mock::given(method("POST"))
+            .and(path(p))
+            .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+    actions::set_messages_trashed(&db, gmail_for, &[m2], false, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        posted(&server).await,
+        [
+            "/gmail/v1/users/me/messages/m2/untrash",
+            "/gmail/v1/users/me/messages/m2/modify"
+        ]
+    );
+    let back = emails(&db, t1);
+    assert!(back.iter().all(|m| !m.trashed && m.in_inbox));
+    assert!(in_view(&db, a, TRASH).is_empty());
+}
+
+#[tokio::test]
+async fn a_refused_email_trash_is_undone_locally() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(400).set_body_string("{}"))
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let t1 = load_t1(&db, a);
+    let before = query::thread_detail(&db.conn(), t1).unwrap();
+    let m2 = before.messages[1].id;
+    let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+    assert!(
+        actions::set_messages_trashed(&db, gmail_for, &[m2], true, false)
+            .await
+            .is_err()
+    );
+    assert_eq!(query::thread_detail(&db.conn(), t1).unwrap(), before);
+}
+
+#[tokio::test]
+async fn labeling_one_email_leaves_the_others_and_the_conversation_shows_both() {
+    let server = expect_post(
+        "/gmail/v1/users/me/messages/m1/modify",
+        Some(serde_json::json!({ "addLabelIds": ["Label_7"], "removeLabelIds": [] })),
+    )
+    .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let t1 = load_t1(&db, a);
+    let travel = create_label(&db, a, "Label_7", "Travel");
+    let work = label_id_of(&db, a, "Label_1");
+    let m1 = emails(&db, t1)[0].id;
+    let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+    actions::change_message_labels(&db, gmail_for, &[m1], &[travel], &[])
+        .await
+        .unwrap();
+
+    let after = emails(&db, t1);
+    assert_eq!(after[0].label_ids, vec![travel]);
+    assert_eq!(after[1].label_ids, vec![work]);
+    let mut on_conversation = query::thread_summary(&db.conn(), t1).unwrap().label_ids;
+    on_conversation.sort();
+    let mut both = vec![travel, work];
+    both.sort();
+    assert_eq!(on_conversation, both);
+}
+
+#[tokio::test]
+async fn a_label_from_another_account_is_refused_for_an_email() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let b = add_account(&db, "b");
+    let a_t1 = load_t1(&db, a);
+    let m1 = emails(&db, a_t1)[0].id;
+    let b_label = create_label(&db, b, "Label_9", "B only");
+    let gmail_for = |_: AccountId| -> Result<GmailClient, CoreError> { unreachable!() };
+    let err = actions::change_message_labels(&db, gmail_for, &[m1], &[b_label], &[])
+        .await
+        .unwrap_err();
+    assert!(matches!(err, CoreError::Invalid(_)), "{err}");
+}
+
+#[tokio::test]
+async fn a_refused_email_label_change_restores_it() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(400).set_body_string("{}"))
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let t1 = load_t1(&db, a);
+    let travel = create_label(&db, a, "Label_7", "Travel");
+    let work = label_id_of(&db, a, "Label_1");
+    let before = query::thread_detail(&db.conn(), t1).unwrap();
+    let m2 = before.messages[1].id;
+    let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+    assert!(
+        actions::change_message_labels(&db, gmail_for, &[m2], &[travel], &[work])
+            .await
+            .is_err()
+    );
+    assert_eq!(query::thread_detail(&db.conn(), t1).unwrap(), before);
+}

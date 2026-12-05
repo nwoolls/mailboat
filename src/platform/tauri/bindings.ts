@@ -140,6 +140,22 @@ export const commands = {
 	 */
 	threadsChangeLabels: (threadIds: ThreadId[], add: LabelId[], remove: LabelId[]) => typedError<null, AppError>(__TAURI_INVOKE("threads_change_labels", { threadIds, add, remove })),
 	/**
+	 *  Marks emails read or unread, each alone rather than its whole
+	 *  conversation ("Mark unread from here"). Routed per account like
+	 *  `threads_set_read`.
+	 */
+	messagesSetRead: (messageIds: MessageId[], read: boolean) => typedError<null, AppError>(__TAURI_INVOKE("messages_set_read", { messageIds, read })),
+	/**
+	 *  Moves emails to the Trash, each alone, or takes them out; `to_inbox`
+	 *  also puts them back in the Inbox (Undo, for emails that were there).
+	 */
+	messagesSetTrashed: (messageIds: MessageId[], trashed: boolean, toInbox: boolean) => typedError<null, AppError>(__TAURI_INVOKE("messages_set_trashed", { messageIds, trashed, toInbox })),
+	/**
+	 *  Adds and removes user labels on emails, each alone. Each label applies
+	 *  only to emails of the account it belongs to.
+	 */
+	messagesChangeLabels: (messageIds: MessageId[], add: LabelId[], remove: LabelId[]) => typedError<null, AppError>(__TAURI_INVOKE("messages_change_labels", { messageIds, add, remove })),
+	/**
 	 *  Remembers to load (`allow`) or block remote images from this sender, in
 	 *  every account. Spam stays blocked regardless.
 	 */
@@ -1440,6 +1456,12 @@ export type MessageMeta = {
 	hasAttachments: boolean,
 	/**  An unsent draft (Gmail lists drafts inside their conversation). */
 	draft: boolean,
+	/**  In the Trash on its own, or with its conversation. */
+	trashed: boolean,
+	/**  In the Inbox (what Undo after moving it to the Trash puts back). */
+	inInbox: boolean,
+	/**  Its own user labels (the conversation's are all its emails' together). */
+	labelIds: LabelId[],
 };
 
 /**

@@ -971,6 +971,68 @@ pub async fn threads_change_labels(
     Ok(())
 }
 
+/// Marks emails read or unread, each alone rather than its whole
+/// conversation ("Mark unread from here"). Routed per account like
+/// `threads_set_read`.
+#[tauri::command]
+#[specta::specta]
+pub async fn messages_set_read(
+    state: State<'_, AppState>,
+    message_ids: Vec<MessageId>,
+    read: bool,
+) -> CmdResult<()> {
+    mail_core::actions::set_messages_read(
+        &state.db,
+        |account| state.gmail_for(account),
+        &message_ids,
+        read,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Moves emails to the Trash, each alone, or takes them out; `to_inbox`
+/// also puts them back in the Inbox (Undo, for emails that were there).
+#[tauri::command]
+#[specta::specta]
+pub async fn messages_set_trashed(
+    state: State<'_, AppState>,
+    message_ids: Vec<MessageId>,
+    trashed: bool,
+    to_inbox: bool,
+) -> CmdResult<()> {
+    mail_core::actions::set_messages_trashed(
+        &state.db,
+        |account| state.gmail_for(account),
+        &message_ids,
+        trashed,
+        to_inbox,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Adds and removes user labels on emails, each alone. Each label applies
+/// only to emails of the account it belongs to.
+#[tauri::command]
+#[specta::specta]
+pub async fn messages_change_labels(
+    state: State<'_, AppState>,
+    message_ids: Vec<MessageId>,
+    add: Vec<LabelId>,
+    remove: Vec<LabelId>,
+) -> CmdResult<()> {
+    mail_core::actions::change_message_labels(
+        &state.db,
+        |account| state.gmail_for(account),
+        &message_ids,
+        &add,
+        &remove,
+    )
+    .await?;
+    Ok(())
+}
+
 /// An attachment's bytes, downloaded (once, kept encrypted) with its
 /// account's credentials, and its file name. The attachment is looked up
 /// once, so the account whose client fetches it is the one it's kept for.

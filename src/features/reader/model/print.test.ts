@@ -17,6 +17,9 @@ function message(over: Partial<MessageMeta>): MessageMeta {
     starred: false,
     hasAttachments: false,
     draft: false,
+    trashed: false,
+    inInbox: true,
+    labelIds: [],
     ...over,
   };
 }

@@ -281,3 +281,102 @@ test("a reply that has to wait on Gmail doesn't replace one asked for after it",
   await frames(page);
   expect(await reply.innerText()).toMatch(/^Forward/);
 });
+
+/** Opens an email's menu from its ⋯, the pointer on its header first. */
+async function emailMenu(page: Page, card: Locator) {
+  await card.locator("[data-email-header]").hover();
+  await card.getByRole("button", { name: /^More actions for / }).click();
+  const menu = page.getByRole("menu", { name: "This email" });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+test("Delete this email folds it into a line, Show brings it back, and Undo restores it", async ({
+  page,
+}) => {
+  await shell(page);
+  await expect(cards(page)).toHaveCount(5);
+  const second = cards(page).nth(1);
+  const id = await second.getAttribute("data-message-id");
+  await (
+    await emailMenu(page, second)
+  )
+    .getByRole("menuitem", { name: "Delete this email" })
+    .click();
+  expect(await order(page)).toContain(`messages_set_trashed:${id}`);
+  await expect(cards(page)).toHaveCount(4);
+  const line = page.getByRole("button", { name: "1 deleted email · Show" });
+  await expect(line).toBeVisible();
+  // Its place in the conversation: between the first email and the third.
+  const [above, folded] = await Promise.all([
+    cards(page).first().boundingBox(),
+    line.boundingBox(),
+  ]);
+  expect(folded!.y).toBeGreaterThan(above!.y);
+
+  await page.getByRole("button", { name: /^Undo/ }).click();
+  await expect(cards(page)).toHaveCount(5);
+  await expect(line).toHaveCount(0);
+  expect((await order(page)).filter((c) => c === `messages_set_trashed:${id}`)).toHaveLength(2);
+
+  // Deleted again, then shown: marked as in the Trash, and its menu has
+  // no Delete (deleting forever isn't something the app can do).
+  await (
+    await emailMenu(page, cards(page).nth(1))
+  )
+    .getByRole("menuitem", { name: "Delete this email" })
+    .click();
+  await line.click();
+  await expect(cards(page)).toHaveCount(5);
+  const shown = page.locator(`.reader-scroll section[data-message-id="${id}"]`);
+  await expect(shown.getByText("In Trash")).toBeVisible();
+  const menu = await emailMenu(page, shown);
+  await expect(menu.getByRole("menuitem", { name: "Mark unread from here" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Delete this email" })).toHaveCount(0);
+});
+
+test("Mark unread from here marks that email and the later ones, and the conversation stays open", async ({
+  page,
+}) => {
+  await shell(page);
+  // The first three are read; the last two already unread.
+  const ids = await cards(page).evaluateAll((els) =>
+    els.map((e) => e.getAttribute("data-message-id")),
+  );
+  await (
+    await emailMenu(page, cards(page).nth(1))
+  )
+    .getByRole("menuitem", { name: "Mark unread from here" })
+    .click();
+  expect(await order(page)).toContain(`messages_set_read:${ids[1]},${ids[2]}`);
+  await expect(cards(page)).toHaveCount(5);
+  await expect(cards(page).first()).not.toHaveAttribute("aria-label", /unread/);
+  for (const i of [1, 2, 3, 4])
+    await expect(cards(page).nth(i)).toHaveAttribute("aria-label", /unread/);
+});
+
+test("Label this email… shows and changes that email's own labels", async ({ page }) => {
+  await shell(page, "&labels=1");
+  const first = cards(page).first();
+  const id = await first.getAttribute("data-message-id");
+  await (await emailMenu(page, first)).getByRole("menuitem", { name: "Label this email…" }).click();
+  const picker = page.getByRole("dialog", { name: "Labels" });
+  const travel = picker.getByRole("option", { name: /Travel/ });
+  await expect(travel).toHaveAttribute("aria-checked", "false");
+  await travel.click();
+  expect(await order(page)).toContain(`messages_change_labels:${id}`);
+  await expect(travel).toHaveAttribute("aria-checked", "true");
+  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
+  await expect(picker).toHaveCount(0);
+
+  // Another email of the conversation doesn't have it.
+  await (
+    await emailMenu(page, cards(page).nth(1))
+  )
+    .getByRole("menuitem", { name: "Label this email…" })
+    .click();
+  await expect(picker.getByRole("option", { name: /Travel/ })).toHaveAttribute(
+    "aria-checked",
+    "false",
+  );
+});

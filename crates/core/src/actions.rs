@@ -5,13 +5,17 @@
 //!    is split, and each part uses only its own account's Gmail client.
 //! 2. Apply the change to the local cache first, so the UI updates at once.
 //! 3. Tell Gmail. If Gmail refuses, put that thread back as it was.
+//!
+//! The same goes for one email in a conversation (its own menu in the
+//! reader): the `*_messages` functions change only the emails named, and
+//! their conversation's row is worked out again from all its emails.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::db::{store, Db};
 use crate::error::{CoreError, Result};
 use crate::gmail::GmailClient;
-use crate::model::{AccountId, LabelId, LabelKind, ThreadId};
+use crate::model::{AccountId, LabelId, LabelKind, MessageId, ThreadId};
 
 const UNREAD: &str = "UNREAD";
 const INBOX: &str = "INBOX";
@@ -403,4 +407,208 @@ pub async fn set_spam(
         system_plan(db, threads, &[INBOX], &[SPAM])?
     };
     apply(db, gmail_for, plans, Remote::Modify).await
+}
+
+// ---- One email at a time ----
+
+/// The label change for one account's emails, as Gmail label IDs.
+#[derive(Debug, Default)]
+struct MessagePlan {
+    messages: Vec<(MessageId, String)>,
+    add: Vec<String>,
+    remove: Vec<String>,
+}
+
+/// Groups local messages by owning account, with their Gmail IDs.
+fn messages_by_account(
+    db: &Db,
+    messages: &[MessageId],
+) -> Result<BTreeMap<AccountId, Vec<(MessageId, String)>>> {
+    let conn = db.conn();
+    let mut groups: BTreeMap<AccountId, Vec<(MessageId, String)>> = BTreeMap::new();
+    for &message in messages {
+        let (account, _, gmail_id) = store::message_ref(&conn, message)?;
+        let group = groups.entry(account).or_default();
+        if !group.iter().any(|(m, _)| *m == message) {
+            group.push((message, gmail_id));
+        }
+    }
+    Ok(groups)
+}
+
+/// The same system-label change for every account's emails.
+fn system_message_plan(
+    db: &Db,
+    messages: &[MessageId],
+    add: &[&str],
+    remove: &[&str],
+) -> Result<BTreeMap<AccountId, MessagePlan>> {
+    Ok(messages_by_account(db, messages)?
+        .into_iter()
+        .map(|(account, messages)| {
+            let plan = MessagePlan {
+                messages,
+                add: add.iter().map(|s| s.to_string()).collect(),
+                remove: remove.iter().map(|s| s.to_string()).collect(),
+            };
+            (account, plan)
+        })
+        .collect())
+}
+
+/// `apply` for emails: locally first, then each email to Gmail; an email
+/// Gmail refuses is put back as it was, and the first error returned.
+async fn apply_messages(
+    db: &Db,
+    gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
+    plans: BTreeMap<AccountId, MessagePlan>,
+    remote: Remote,
+) -> Result<Vec<AccountId>> {
+    // Whether each email had each label before, to put back on failure.
+    // The lock is taken per statement, never across the Gmail calls.
+    let mut before: BTreeMap<MessageId, Vec<(String, bool)>> = BTreeMap::new();
+    for plan in plans.values() {
+        for (message, _) in &plan.messages {
+            let mut had = Vec::new();
+            for label in plan.add.iter().chain(&plan.remove) {
+                had.push((
+                    label.clone(),
+                    store::message_has_label(&db.conn(), *message, label)?,
+                ));
+            }
+            for label in &plan.add {
+                store::set_message_label(&mut db.conn(), *message, label, true)?;
+            }
+            for label in &plan.remove {
+                store::set_message_label(&mut db.conn(), *message, label, false)?;
+            }
+            before.insert(*message, had);
+        }
+    }
+    let restore = |message: &MessageId, only: Option<&str>| -> Result<()> {
+        for (label, had) in &before[message] {
+            if only.is_none_or(|o| label == o) {
+                store::set_message_label(&mut db.conn(), *message, label, *had)?;
+            }
+        }
+        Ok(())
+    };
+
+    let mut first_error: Option<CoreError> = None;
+    for (&account, plan) in &plans {
+        let gmail = match gmail_for(account) {
+            Ok(g) => g.interactive(),
+            Err(e) => {
+                for (message, _) in &plan.messages {
+                    restore(message, None)?;
+                }
+                first_error.get_or_insert(e);
+                continue;
+            }
+        };
+        let add: Vec<&str> = plan.add.iter().map(String::as_str).collect();
+        let remove: Vec<&str> = plan.remove.iter().map(String::as_str).collect();
+        for (message, gmail_id) in &plan.messages {
+            let (result, only) = match &remote {
+                Remote::Modify => (gmail.modify_message(gmail_id, &add, &remove).await, None),
+                Remote::Trash => (gmail.trash_message(gmail_id).await, None),
+                Remote::Untrash => (gmail.untrash_message(gmail_id).await, None),
+                Remote::ToInbox => match gmail.untrash_message(gmail_id).await {
+                    Err(e) => (Err(e), None),
+                    Ok(()) => (
+                        gmail.modify_message(gmail_id, &[INBOX], &[]).await,
+                        Some(INBOX),
+                    ),
+                },
+            };
+            if let Err(e) = result {
+                restore(message, only)?;
+                first_error.get_or_insert(e);
+            }
+        }
+    }
+    match first_error {
+        Some(e) => Err(e),
+        None => Ok(plans.into_keys().collect()),
+    }
+}
+
+/// Marks emails read or unread ("Mark unread from here" names the email
+/// and the ones after it).
+pub async fn set_messages_read(
+    db: &Db,
+    gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
+    messages: &[MessageId],
+    read: bool,
+) -> Result<Vec<AccountId>> {
+    let plans = if read {
+        system_message_plan(db, messages, &[], &[UNREAD])?
+    } else {
+        system_message_plan(db, messages, &[UNREAD], &[])?
+    };
+    apply_messages(db, gmail_for, plans, Remote::Modify).await
+}
+
+/// Moves emails to the Trash, or takes them out. The cached copy mirrors
+/// a conversation's: trashing drops INBOX. Taking one out puts it back in
+/// the Inbox only with `to_inbox` (Undo, for an email that was there),
+/// as untrash alone doesn't.
+pub async fn set_messages_trashed(
+    db: &Db,
+    gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
+    messages: &[MessageId],
+    trashed: bool,
+    to_inbox: bool,
+) -> Result<Vec<AccountId>> {
+    if trashed {
+        let plans = system_message_plan(db, messages, &[TRASH], &[INBOX])?;
+        apply_messages(db, gmail_for, plans, Remote::Trash).await
+    } else if to_inbox {
+        let plans = system_message_plan(db, messages, &[INBOX], &[TRASH])?;
+        apply_messages(db, gmail_for, plans, Remote::ToInbox).await
+    } else {
+        let plans = system_message_plan(db, messages, &[], &[TRASH])?;
+        apply_messages(db, gmail_for, plans, Remote::Untrash).await
+    }
+}
+
+/// Adds and removes user labels on emails. As for conversations, a label
+/// applies only to its own account's emails, and one whose account has
+/// none of them is an error.
+pub async fn change_message_labels(
+    db: &Db,
+    gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
+    messages: &[MessageId],
+    add: &[LabelId],
+    remove: &[LabelId],
+) -> Result<Vec<AccountId>> {
+    let groups = messages_by_account(db, messages)?;
+    let mut plans: BTreeMap<AccountId, MessagePlan> = BTreeMap::new();
+    for (labels, adding) in [(add, true), (remove, false)] {
+        for &label in labels {
+            let (account, gmail_label_id, kind) = store::label_ref(&db.conn(), label)?;
+            if kind != LabelKind::User {
+                return Err(CoreError::Invalid(format!(
+                    "label {} is a system label",
+                    label.0
+                )));
+            }
+            let Some(account_messages) = groups.get(&account) else {
+                return Err(CoreError::Invalid(format!(
+                    "label {} belongs to an account with no selected email",
+                    label.0
+                )));
+            };
+            let plan = plans.entry(account).or_insert_with(|| MessagePlan {
+                messages: account_messages.clone(),
+                ..MessagePlan::default()
+            });
+            if adding {
+                plan.add.push(gmail_label_id);
+            } else {
+                plan.remove.push(gmail_label_id);
+            }
+        }
+    }
+    apply_messages(db, gmail_for, plans, Remote::Modify).await
 }

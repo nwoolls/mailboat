@@ -263,6 +263,14 @@ const savedCounts = new Map<number, number>(
 let templates = structuredClone(demoTemplates);
 /** `?mode=shell`: stars and read states changed by the app, by conversation. */
 const shellChanges = new Map<number, { starred?: boolean; unread?: boolean; inInbox?: boolean }>();
+/**
+ * `?mode=shell`: emails changed one at a time (an email's own menu), by
+ * email, so the conversation asked for again shows it, as Rust's would.
+ */
+const emailChanges = new Map<
+  number,
+  { unread?: boolean; trashed?: boolean; inInbox?: boolean; labelIds?: number[] }
+>();
 // `&conversation=all` (with `?mode=shell`): the conversation has all five emails.
 const unreadMode =
   harnessMode === "unread" ||
@@ -638,6 +646,34 @@ const answer = (cmd: string, args: unknown): unknown => {
       }
       return null;
     }
+    case "messages_set_read":
+    case "messages_set_trashed":
+    case "messages_change_labels": {
+      const a = args as {
+        messageIds: number[];
+        read?: boolean;
+        trashed?: boolean;
+        toInbox?: boolean;
+        add?: number[];
+        remove?: number[];
+      };
+      record(`${cmd}:${a.messageIds.join(",")}`);
+      for (const id of a.messageIds) {
+        const now = emailChanges.get(id) ?? {};
+        if (a.read !== undefined) now.unread = !a.read;
+        if (a.trashed !== undefined) {
+          now.trashed = a.trashed;
+          if (a.trashed) now.inInbox = false;
+          else if (a.toInbox) now.inInbox = true;
+        }
+        if (a.add || a.remove) {
+          const own = (now.labelIds ?? []).filter((l) => !a.remove?.includes(l));
+          now.labelIds = [...own, ...(a.add ?? []).filter((l) => !own.includes(l))];
+        }
+        emailChanges.set(id, now);
+      }
+      return null;
+    }
     case "threads_load_older": {
       // As Rust with no account to ask: nothing older, and not an error.
       // `window.__olderFailsIn = ["draft", …]`: in those views Gmail fails,
@@ -827,9 +863,15 @@ const answer = (cmd: string, args: unknown): unknown => {
       // `window.__droppedMessages = [id, …]`: those emails are gone, as
       // after a sync deleted them elsewhere (then `window.__invalidateAll()`).
       const dropped = (window as unknown as { __droppedMessages?: number[] }).__droppedMessages;
-      const shown = dropped
+      const kept = dropped
         ? { ...detail, messages: detail.messages.filter((m) => !dropped.includes(m.id)) }
         : detail;
+      const messages = kept.messages.map((m) => ({ ...m, ...emailChanges.get(m.id) }));
+      const shown = {
+        ...kept,
+        messages,
+        thread: { ...kept.thread, unread: messages.some((m) => m.unread) },
+      };
       // `&threads=distinct`: answered as the conversation asked for, so
       // moving to another one (j/k) shows a different conversation, as in
       // the app. Not by default: the fake reply belongs to conversation 7.

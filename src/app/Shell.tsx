@@ -14,6 +14,7 @@ import type {
   Category,
   MailView,
   MessageId,
+  MessageMeta,
   Template,
   ThreadDetail,
   ThreadId,
@@ -96,6 +97,7 @@ import {
   actionMessage,
   actionVerb,
   undoActions,
+  labelState,
   labelToggle,
   leavesView,
   moveAfterRemoval,
@@ -135,6 +137,7 @@ import { ThreadList } from "../features/mailbox/ui/ThreadList";
 import type { PersonActions } from "../features/reader/ui/PersonCard";
 import {
   type EmailRef,
+  emailAnchor,
   openEmail,
   outlinedEmail,
   ThreadReader,
@@ -204,6 +207,7 @@ import {
   useSavedSearches,
   useSyncStates,
   useTemplates,
+  useThread,
   useThreads,
 } from "../shared/lib/queries";
 import type { SavedSearch } from "../platform/tauri/bindings";
@@ -234,8 +238,18 @@ import { translateInMessage, translateMessage } from "../features/ai/ui/translat
 import {
   EMAIL_ACTIONS,
   type EmailAction,
+  emailActionApplies,
   emailStillOpen,
 } from "../features/reader/model/emailActions";
+import {
+  type EmailChange,
+  deleteTakesConversation,
+  emailChangeMessage,
+  emailChangeVerb,
+  undoEmailChange,
+  unreadFromHere,
+} from "../features/reader/model/emailChanges";
+import { useEmailChange } from "../features/reader/ui/useEmailChange";
 import { EMAIL_ACTION_ICONS } from "../features/reader/ui/EmailActions";
 import { selectedInMessage } from "../features/reader/ui/MessageFrame";
 
@@ -650,6 +664,11 @@ export function Shell() {
   // until the palette closes: ⌘K is also the menu bar's key, and a second
   // call once the palette has focus finds no outline.
   const [paletteEmail, setPaletteEmail] = useState<EmailRef | null>(null);
+  // The email whose labels are being chosen ("Label this email…"), and
+  // where its picker opens.
+  const [emailLabels, setEmailLabels] = useState<{ email: EmailRef; anchor: MenuAnchor } | null>(
+    null,
+  );
   const openPalette = useCallback(() => {
     const outlined = outlinedEmail();
     setPaletteEmail((kept) => outlined ?? kept);
@@ -784,6 +803,7 @@ export function Shell() {
     setSearch("");
   };
   const { mutate: mutateThreads } = useThreadAction();
+  const { mutate: mutateEmails } = useEmailChange();
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = threadsQuery;
   const settled = !threadsQuery.isPlaceholderData && !threadsQuery.isFetching;
   // A search asks Gmail only once its text has stopped changing, not for
@@ -1084,6 +1104,41 @@ export function Shell() {
       if (single) setReaderOpen(false);
     },
   };
+  /**
+   * Changes some emails of a conversation, each alone, saying what
+   * happened with Undo as `act` does for conversations. `before` is the
+   * conversation's emails as they were, for what Undo puts back.
+   */
+  const changeEmails = (
+    threadId: ThreadId,
+    change: EmailChange,
+    before: MessageMeta[],
+    fromUndo = false,
+  ) => {
+    if (change.ids.length === 0) return;
+    const message = emailChangeMessage(change);
+    if (message)
+      showToast({
+        message,
+        action: !fromUndo
+          ? {
+              label: "Undo",
+              undo: true,
+              run: () => changeEmails(threadId, undoEmailChange(change, before), before, true),
+            }
+          : undefined,
+      });
+    mutateEmails(
+      { threadId, change },
+      {
+        onError: (error) =>
+          showToast({
+            tone: "error",
+            message: `Couldn’t ${emailChangeVerb(change)}: ${error.message}`,
+          }),
+      },
+    );
+  };
   // One email's own actions (its buttons and menu in the reader, and ⌘K's
   // "This email"), each as the conversation's command does it, for that
   // email alone.
@@ -1121,8 +1176,47 @@ export function Shell() {
       case "original":
         setOriginalFor({ threadId, messageId });
         return;
+      case "unreadFromHere":
+        // Marked unread by hand: the read button follows that from now
+        // on, and the conversation stays open (owner, 2026-12-05).
+        setOpened(null);
+        changeEmails(
+          threadId,
+          { kind: "read", ids: unreadFromHere(open.messages, messageId), read: false },
+          open.messages,
+        );
+        return;
+      case "label":
+        setReaderOpen(true);
+        setEmailLabels({ email, anchor: emailAnchor(email) });
+        return;
+      case "delete":
+        // The last email outside the Trash takes its conversation with it,
+        // which moves on to the next as Move to Trash does.
+        if (deleteTakesConversation(open.messages, messageId))
+          act({ kind: "trash", trashed: true }, [threadId]);
+        else
+          changeEmails(
+            threadId,
+            { kind: "trash", ids: [messageId], trashed: true, toInbox: false },
+            open.messages,
+          );
+        return;
     }
   };
+  // The email's labels, for its picker: as the open conversation has them
+  // now, and only while that email is still in it.
+  const shownThread = useThread(emailLabels ? shownId : null);
+  const emailLabelsThread =
+    emailLabels &&
+    selectedId === shownId &&
+    !shownThread.isPlaceholderData &&
+    emailStillOpen(shownThread.data, emailLabels.email)
+      ? shownThread.data
+      : undefined;
+  const emailLabelsOf = emailLabelsThread?.messages.find(
+    (m) => m.id === emailLabels?.email.messageId,
+  );
   // `mailto:` links (another app's, with the app the default email reader,
   // or one clicked in an email) open a new message, from the open
   // conversation's account if there is one. Links wait in Rust until the
@@ -2185,6 +2279,9 @@ export function Shell() {
                     <ThreadReader
                       threadId={shownId}
                       accounts={accounts}
+                      inTrashView={
+                        selection.view.kind === "system" && selection.view.label === "trash"
+                      }
                       back={
                         single
                           ? {
@@ -2258,6 +2355,45 @@ export function Shell() {
             setLabelAnchor(null);
             setLabelFor(null);
           }}
+        />
+      )}
+      {emailLabels && emailLabelsThread && emailLabelsOf && (
+        <LabelPicker
+          anchor={emailLabels.anchor}
+          labels={labels.filter((l) => l.accountId === emailLabelsOf.accountId)}
+          targets={[emailLabelsOf]}
+          onToggle={(label) => {
+            const has = labelState([emailLabelsOf], label) === "all";
+            changeEmails(
+              emailLabelsOf.threadId,
+              {
+                kind: "labels",
+                ids: [emailLabelsOf.id],
+                add: has ? [] : [label],
+                remove: has ? [label] : [],
+              },
+              emailLabelsThread.messages,
+            );
+          }}
+          onCreate={(name) => {
+            const { accountId, threadId, id } = emailLabelsOf;
+            const before = emailLabelsThread.messages;
+            unwrap(commands.labelCreate(accountId, name))
+              .then((label) =>
+                changeEmails(
+                  threadId,
+                  { kind: "labels", ids: [id], add: [label], remove: [] },
+                  before,
+                ),
+              )
+              .catch((e: unknown) =>
+                showToast({
+                  tone: "error",
+                  message: `Couldn’t create the label: ${e instanceof Error ? e.message : String(e)}`,
+                }),
+              );
+          }}
+          onClose={() => setEmailLabels(null)}
         />
       )}
       {openCard && (
@@ -2435,7 +2571,12 @@ export function Shell() {
           items={[
             // Above the conversation's commands, which come next.
             ...(paletteEmail !== null
-              ? EMAIL_ACTIONS.map((a) => ({
+              ? EMAIL_ACTIONS.filter((a) => {
+                  const m = queryClient
+                    .getQueryData<ThreadDetail>(keys.thread(paletteEmail.threadId))
+                    ?.messages.find((e) => e.id === paletteEmail.messageId);
+                  return m === undefined || emailActionApplies(a.id, m);
+                }).map((a) => ({
                   id: `email:${a.id}`,
                   group: "This email",
                   title: a.paletteTitle,
