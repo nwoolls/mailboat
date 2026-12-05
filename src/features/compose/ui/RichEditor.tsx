@@ -12,7 +12,7 @@ import {
   useEditorState,
 } from "@tiptap/react";
 import { DOMSerializer, type Fragment, Node as PMNode, type Schema } from "@tiptap/pm/model";
-import { NodeSelection, TextSelection } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { StarterKit } from "@tiptap/starter-kit";
 import { useEffect, useRef, useState } from "react";
@@ -151,6 +151,13 @@ const MessageImage = Image.extend<ImageOptions & { gate: ImageGate | null }>({
     const gate = this.options.gate;
     if (!gate) return null;
     return ({ node: first }) => gatedImageView(gate, first);
+  },
+  // What's copied or dragged out gets each image's address back, so it
+  // pastes as an image elsewhere. ProseMirror builds it in a document of
+  // its own, which fetches nothing.
+  addProseMirrorPlugins() {
+    if (!this.options.gate) return [];
+    return [new Plugin({ props: { clipboardSerializer: outgoingSerializer(this.editor.schema) } })];
   },
   // An embedded image only of a type that goes inline (what Rust sends);
   // another one (a pasted SVG, say) is left out here rather than shown
@@ -308,6 +315,32 @@ function gatedImageView(gate: ImageGate, first: PMNode) {
 }
 
 /**
+ * The message as it leaves the editor (saved, sent, copied): built like
+ * the editor's own, with each held-back image's address back in `src`
+ * (`renderHTML` above), but only in a document other than the page's.
+ */
+class OutgoingSerializer extends DOMSerializer {
+  override serializeFragment(
+    fragment: Fragment,
+    options: { document?: Document } = {},
+    target?: HTMLElement | DocumentFragment,
+  ): HTMLElement | DocumentFragment {
+    const dom = super.serializeFragment(fragment, options, target);
+    if (options.document && options.document !== document)
+      for (const img of dom.querySelectorAll(`img[${GATED_SRC}]`)) {
+        img.setAttribute("src", img.getAttribute(GATED_SRC) ?? "");
+        img.removeAttribute(GATED_SRC);
+      }
+    return dom;
+  }
+}
+
+function outgoingSerializer(schema: Schema): OutgoingSerializer {
+  const base = DOMSerializer.fromSchema(schema);
+  return new OutgoingSerializer(base.nodes, base.marks);
+}
+
+/**
  * HTML for part of the message, built in a document of its own. TipTap's
  * `getHTML` builds it in the page's document, where an image starts
  * loading as soon as it's made, placed or not: a reopened draft's images
@@ -318,12 +351,8 @@ function htmlOf(fragment: Fragment, schema: Schema): string {
   inertDocument ??= document.implementation.createHTMLDocument("");
   const container = inertDocument.createElement("div");
   container.appendChild(
-    DOMSerializer.fromSchema(schema).serializeFragment(fragment, { document: inertDocument }),
+    outgoingSerializer(schema).serializeFragment(fragment, { document: inertDocument }),
   );
-  for (const img of container.querySelectorAll(`img[${GATED_SRC}]`)) {
-    img.setAttribute("src", img.getAttribute(GATED_SRC) ?? "");
-    img.removeAttribute(GATED_SRC);
-  }
   return container.innerHTML;
 }
 

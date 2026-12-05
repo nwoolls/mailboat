@@ -53,9 +53,11 @@ export function HtmlPreview({ title, html }: { title: string; html: string }) {
 export function QuotePreview({
   html,
   fromMessage,
+  title = "Quoted message",
 }: {
   html: string;
   fromMessage: MessageId | null;
+  title?: string;
 }) {
   const preview = useQuery({
     // Under "message", so whatever refreshes open emails when the image
@@ -90,7 +92,7 @@ export function QuotePreview({
           }}
         />
       )}
-      <PreviewFrame title="Quoted message" preview={preview.data} />
+      <PreviewFrame title={title} preview={preview.data} />
     </>
   );
 }

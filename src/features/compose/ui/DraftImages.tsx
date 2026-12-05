@@ -15,14 +15,17 @@ import { ImageGate } from "./imageGate";
  */
 export function useDraftImageGate(draft: {
   resumedFrom: MessageId | null;
-  replyingTo: MessageId | null;
+  imageSource?: MessageId | null;
 }): { gate: ImageGate | null; rule: ImageRule | undefined } {
   const [gate] = useState(() => (draft.resumedFrom !== null ? new ImageGate() : null));
+  // Found when the draft was opened: the email it answers or forwards, in
+  // whichever account blocks most (not only the account it's saved in).
+  const source = draft.imageSource ?? null;
   const rule = useQuery({
     // Under "message", so a sender's choice, Settings or a move to Spam or
     // Trash reaches the draft as it reaches open emails.
-    queryKey: ["message", "imageRule", draft.replyingTo],
-    queryFn: () => unwrap(commands.imageRule(draft.replyingTo)),
+    queryKey: ["message", "imageRule", source],
+    queryFn: () => unwrap(commands.imageRule(source)),
     enabled: gate !== null && IS_TAURI,
     staleTime: Infinity,
     gcTime: 0,
@@ -57,6 +60,7 @@ export function DraftImagesBar({
       sender: here ? null : rule.sender,
     },
     isForwardSubject(subject) ? "forwarding" : "answering",
+    { showHere: true },
   );
   if (!notice) return null;
   return (

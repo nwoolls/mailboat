@@ -51,7 +51,7 @@ describe("imageView", () => {
 });
 
 describe("countImages", () => {
-  it("counts hidden, shown and trackers, leaving out embedded and unsorted images", () => {
+  it("counts remote images hidden and shown, and trackers, leaving out what no rule loads", () => {
     expect(
       countImages([
         { kind: remote, view: { kind: "placeholder", label: "a" } },
@@ -61,7 +61,7 @@ describe("countImages", () => {
         { kind: { kind: "embedded" }, view: { kind: "show", src: "cid:x" } },
         { kind: undefined, view: { kind: "placeholder", label: "c" } },
       ]),
-    ).toEqual({ hidden: 2, shown: 1, trackers: 1 });
+    ).toEqual({ hidden: 1, shown: 1, trackers: 1 });
   });
 });
 

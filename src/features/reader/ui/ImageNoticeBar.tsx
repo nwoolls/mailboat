@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { commands } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
+import { refreshImageRules } from "../../../shared/lib/queries";
 import type { ImageNotice } from "../model/imageNotice";
 
 /**
@@ -14,7 +15,7 @@ export function useSenderImages() {
   return useMutation({
     mutationFn: ({ email, allow }: { email: string; allow: boolean }) =>
       unwrap(commands.senderAllowImages(email, allow)),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["message"] }),
+    onSuccess: () => refreshImageRules(qc),
   });
 }
 

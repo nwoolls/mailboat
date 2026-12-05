@@ -656,6 +656,65 @@ fn a_quote_loads_images_only_as_its_message_would() {
 }
 
 #[test]
+fn a_reopened_draft_follows_the_strictest_copy_of_its_email() {
+    use mail_core::mail::images::image_source;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "sub-a", "a@x.example");
+    let b = add_account(&db, "sub-b", "b@x.example");
+    // One email (same Message-ID) in A's Spam and B's Inbox, another only
+    // in A's Inbox.
+    for (account, gmail_id, rfc_id, labels) in [
+        (a.id, "m1", "<one@x.example>", "SPAM"),
+        (b.id, "m1", "<one@x.example>", "INBOX"),
+        (a.id, "m2", "<two@x.example>", "INBOX"),
+    ] {
+        store::upsert_thread(
+            &mut db.conn(),
+            account,
+            &thread(gmail_id, gmail_id, "x@x.example", "Plans", 1, &[labels]),
+        )
+        .unwrap();
+        db.conn()
+            .execute(
+                "UPDATE messages SET rfc822_message_id = ?1
+                 WHERE account_id = ?2 AND gmail_message_id = ?3",
+                (rfc_id, account.0, gmail_id),
+            )
+            .unwrap();
+    }
+    let id = |account: AccountId, gmail: &str| -> MessageId {
+        MessageId(
+            db.conn()
+                .query_row(
+                    "SELECT id FROM messages WHERE account_id = ?1 AND gmail_message_id = ?2",
+                    (account.0, gmail),
+                    |r| r.get(0),
+                )
+                .unwrap(),
+        )
+    };
+    let source = |account: AccountId, rfc: &str| image_source(&db.conn(), account, rfc).unwrap();
+    // A draft saved in B (From changed) still follows A's Spam copy.
+    assert_eq!(source(b.id, " <one@x.example> "), Some(id(a.id, "m1")));
+    assert_eq!(source(a.id, "<one@x.example>"), Some(id(a.id, "m1")));
+    // Only in A: found from a draft in B too.
+    assert_eq!(source(b.id, "<two@x.example>"), Some(id(a.id, "m2")));
+    // Among copies that load alike, the draft's own account's.
+    db.conn()
+        .execute(
+            "UPDATE messages SET rfc822_message_id = '<two@x.example>'
+             WHERE account_id = ?1 AND gmail_message_id = 'm1'",
+            [b.id.0],
+        )
+        .unwrap();
+    assert_eq!(source(b.id, "<two@x.example>"), Some(id(b.id, "m1")));
+    assert_eq!(source(a.id, "<two@x.example>"), Some(id(a.id, "m2")));
+    // Not here, or no header: the default in Settings decides.
+    assert_eq!(source(a.id, "<gone@x.example>"), None);
+    assert_eq!(source(a.id, "  "), None);
+}
+
+#[test]
 fn unread_counts_stay_per_account() {
     let db = Db::open_in_memory().unwrap();
     let a = add_account(&db, "sub-a", "me@gmail.com");

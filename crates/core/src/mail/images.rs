@@ -187,6 +187,42 @@ pub fn rule_for(conn: &Connection, message: Option<MessageId>) -> Result<ImageRu
     })
 }
 
+/// The cached message whose image rule a reopened draft follows: the one
+/// it answers or forwards, found by its `In-Reply-To` (`rfc822_id`). The
+/// draft may be saved in another account than that email (From changed to
+/// another account), and the same email may be in several accounts, so
+/// every account's copy is looked at, and the strictest rule wins: a copy
+/// that blocks (in Spam, say) is taken over one that loads, and among
+/// equals the draft's own account's copy (`account`). `None` when no
+/// account has it: the default in Settings decides (`rule_for`).
+pub fn image_source(
+    conn: &Connection,
+    account: crate::model::AccountId,
+    rfc822_id: &str,
+) -> Result<Option<MessageId>> {
+    let rfc822_id = rfc822_id.trim();
+    if rfc822_id.is_empty() {
+        return Ok(None);
+    }
+    let copies: Vec<(MessageId, i64)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, account_id FROM messages WHERE rfc822_message_id = ?1 ORDER BY id",
+        )?;
+        let rows = stmt.query_map([rfc822_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    let mut best: Option<(bool, bool, MessageId)> = None;
+    for (message, owner) in copies {
+        let rule = rule_for(conn, Some(message))?;
+        // Lower sorts first: blocking before loading, then the draft's own account.
+        let rank = (rule.allows(), owner != account.0);
+        if best.is_none_or(|(allows, other, _)| rank < (allows, other)) {
+            best = Some((rank.0, rank.1, message));
+        }
+    }
+    Ok(best.map(|(_, _, message)| message))
+}
+
 /// Mail HTML a quote shows, sanitized as the reader does, with its remote
 /// images loading only as `rule_for` says. The database isn't held while
 /// it is sanitized.

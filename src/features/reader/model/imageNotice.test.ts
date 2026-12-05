@@ -87,9 +87,14 @@ describe("imageNotice", () => {
 
   it("with no sender (the default in Settings decided), shows them here only", () => {
     for (const imagePolicy of ["blockedByDefault", "blockedNotWrittenTo"] as const) {
-      const n = imageNotice({ ...base, sender: null, imagePolicy, blockedImages: 2 }, "answering");
+      const counts = { ...base, sender: null, imagePolicy, blockedImages: 2 };
+      const n = imageNotice(counts, "answering", { showHere: true });
       expect(n?.text).toBe("2 images hidden by your Viewing setting");
       expect(n?.action).toMatchObject({ kind: "here", label: "Show here" });
+      // A quote can't show them here: it says why, and offers nothing.
+      const quote = imageNotice(counts);
+      expect(quote?.text).toBe("2 images hidden by your Viewing setting");
+      expect(quote?.action).toBeNull();
     }
     // Nothing to block for: no sender to remember.
     expect(

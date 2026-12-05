@@ -70,20 +70,37 @@ async function watchImages(page: Page): Promise<Watch> {
 const imageSrcs = (page: Page) =>
   page.evaluate(() => (window as unknown as { __imageSrcs: string[] }).__imageSrcs);
 
-async function reopenDraft(page: Page, rule: unknown) {
+/** The email a reopened draft answers, as `draft_open` found it. */
+const SOURCE = 41;
+const blockedByDefault = { policy: "blockedByDefault", sender: null };
+
+/**
+ * Reopens a draft of `DRAFT`. Its email's rule is `rule`; the default in
+ * Settings blocks unless `defaultRule` says otherwise, so a draft that
+ * asked about no email would show it.
+ */
+async function reopenDraft(
+  page: Page,
+  rule: unknown,
+  { source = SOURCE as number | null, defaultRule = blockedByDefault as unknown } = {},
+) {
   await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
   // The window is up (and the harness with it).
   await expect(page.getByRole("option").filter({ hasText: "Lisbon in May?" })).toBeVisible();
   await page.evaluate(
-    ([html, imageRule]) => {
+    ([html, imageRule, draftSource, defaultImageRule]) => {
       const w = window as unknown as {
         __draftHtml: string;
         __imageRule: unknown;
+        __draftSource: unknown;
+        __defaultImageRule: unknown;
       };
       w.__draftHtml = html as string;
       w.__imageRule = imageRule;
+      w.__draftSource = draftSource;
+      w.__defaultImageRule = defaultImageRule;
     },
-    [DRAFT, rule],
+    [DRAFT, rule, source, defaultRule],
   );
   await page.evaluate(() =>
     (window as unknown as { __resumeDraft: (id: number) => Promise<unknown> }).__resumeDraft(500),
@@ -98,10 +115,10 @@ test("a forward's quote is shown under its own message's image rule", async ({ p
   await page.evaluate((sender) => {
     const w = window as unknown as {
       __imageRule: unknown;
-      __quoteBlocked: number;
+      __quoteImages: number;
     };
     w.__imageRule = { policy: "blockedInTrash", sender };
-    w.__quoteBlocked = 2;
+    w.__quoteImages = 2;
   }, maya);
   await page.getByRole("option").filter({ hasText: "Lisbon in May?" }).click({ button: "right" });
   await page
@@ -122,17 +139,15 @@ test("a forward's quote is shown under its own message's image rule", async ({ p
 
   // The reader's notice, about the email it sits on.
   await expect(page.getByText("2 images hidden: this email is in Trash")).toBeVisible();
-  const asked = seen.previews.length;
   await page.getByRole("button", { name: "Load images" }).click();
   // The choice is saved for the sender, and the quote is read again under it.
-  await expect
-    .poll(() => page.evaluate(() => (window as unknown as { __order?: string[] }).__order ?? []))
-    .toContain("sender_allow_images");
-  await expect
-    .poll(() =>
-      page.evaluate(() => (window as unknown as { __previews?: unknown[] }).__previews?.length),
-    )
-    .toBeGreaterThan(asked);
+  await expect(page.getByText("Images shown")).toBeVisible();
+  await expect(page.getByText("2 images hidden")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Block images" })).toBeVisible();
+  const choices = await page.evaluate(
+    () => (window as unknown as { __senderChoices?: unknown[] }).__senderChoices,
+  );
+  expect(choices).toEqual([{ email: maya.email, allow: true }]);
 });
 
 test("a reopened draft fetches none of its images when the rule blocks them", async ({ page }) => {
@@ -143,8 +158,13 @@ test("a reopened draft fetches none of its images when the rule blocks them", as
   });
   await expect(editor).toBeVisible();
   await expect(
-    page.getByText("2 images hidden: the email you're answering is in Spam · 1 tracker removed"),
+    page.getByText("1 image hidden: the email you're answering is in Spam · 1 tracker removed"),
   ).toBeVisible();
+  // The rule of the email the draft answers, as found when it was opened.
+  const asked = await page.evaluate(
+    () => (window as unknown as { __ruleAsked?: unknown[] }).__ruleAsked,
+  );
+  expect(new Set(asked)).toEqual(new Set([SOURCE]));
   // Spam: nothing to load them with.
   await expect(page.getByRole("button", { name: "Load images" })).toHaveCount(0);
   // A placeholder where each hidden image was; none for the tracker.
@@ -203,12 +223,15 @@ test("a draft whose email isn't here follows Settings, and can show its images h
   page,
 }) => {
   const watch = await watchImages(page);
-  const editor = await reopenDraft(page, {
-    policy: "blockedByDefault",
-    sender: null,
-  });
+  // An email's rule that loads, which the draft mustn't follow: it isn't
+  // about that email.
+  const editor = await reopenDraft(
+    page,
+    { policy: "loadedByDefault", sender: maya },
+    { source: null, defaultRule: blockedByDefault },
+  );
   await expect(
-    page.getByText("2 images hidden by your Viewing setting · 1 tracker removed"),
+    page.getByText("1 image hidden by your Viewing setting · 1 tracker removed"),
   ).toBeVisible();
   expect(await imageSrcs(page)).toEqual([]);
   await page.getByRole("button", { name: "Show here" }).click();
@@ -256,4 +279,34 @@ test("a reopened draft's images can still be picked: a shown one gets its size b
     () => (window as unknown as { __savedHtml?: string }).__savedHtml,
   );
   expect(html).toContain(' src="http://img.x.example/map.png"');
+});
+
+test("what's copied from a reopened draft keeps its images' addresses, and fetches nothing", async ({
+  page,
+}) => {
+  const watch = await watchImages(page);
+  const editor = await reopenDraft(page, { policy: "blockedInSpam", sender: maya });
+  await expect(editor.locator(".image-placeholder")).toHaveCount(2);
+  await editor.click();
+  await page.keyboard.press("Meta+A");
+  // A copy as the browser sends it: ProseMirror writes the selection to it.
+  const html = await editor.evaluate((el) => {
+    const event = new ClipboardEvent("copy", {
+      clipboardData: new DataTransfer(),
+      bubbles: true,
+      cancelable: true,
+    });
+    el.dispatchEvent(event);
+    return event.clipboardData?.getData("text/html") ?? "";
+  });
+  // Pasted elsewhere, the images are images again.
+  for (const src of [
+    "http://img.x.example/map.png",
+    "https://t.x.example/open.gif",
+    "http://192.168.1.2/cam.jpg",
+  ])
+    expect(html).toContain(` src="${src}"`);
+  expect(html).not.toContain("data-image-src");
+  expect(await imageSrcs(page)).toEqual([]);
+  expect(watch.hosts).toEqual([]);
 });

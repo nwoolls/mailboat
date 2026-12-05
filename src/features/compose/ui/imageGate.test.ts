@@ -1,0 +1,82 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const editorImages = vi.fn();
+vi.mock("../../../platform/tauri/bindings", () => ({
+  commands: { editorImages: (...args: unknown[]) => editorImages(...args) },
+}));
+
+const { ImageGate } = await import("./imageGate");
+
+const map = { src: "http://img.x.example/map.png", width: null, height: null };
+const loads = { policy: "loadedByDefault", sender: null } as const;
+
+/** Lets the gate's queued requests and their answers run. */
+async function settle() {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** One image's node view: re-renders as the gate says, as the editor's does. */
+function mount(gate: InstanceType<typeof ImageGate>) {
+  const token = {};
+  const views: string[] = [];
+  const render = () => views.push(gate.view(map, "Trail map", token).kind);
+  gate.watch(render, token);
+  render();
+  return views;
+}
+
+describe("ImageGate", () => {
+  beforeEach(() => {
+    editorImages.mockReset();
+  });
+
+  it("shows a remote image once Rust has sorted it and the rule allows it", async () => {
+    editorImages.mockResolvedValue([{ kind: "remote", url: "https://img.x.example/map.png" }]);
+    const gate = new ImageGate();
+    const views = mount(gate);
+    gate.setRule(loads);
+    await settle();
+    expect(views.at(-1)).toBe("show");
+    expect(editorImages).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks once about an image re-rendered while its answer is on the way", async () => {
+    let answer!: (kinds: unknown[]) => void;
+    editorImages.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const gate = new ImageGate();
+    mount(gate);
+    await settle();
+    // The rule arrives first: the view renders again, still unsorted.
+    gate.setRule(loads);
+    await settle();
+    answer([{ kind: "remote", url: "https://img.x.example/map.png" }]);
+    await settle();
+    expect(editorImages).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an image it couldn't sort as a placeholder, without asking again and again", async () => {
+    editorImages.mockImplementation(async () => {
+      throw new Error("no answer");
+    });
+    const gate = new ImageGate();
+    const views = mount(gate);
+    gate.setRule(loads);
+    await settle();
+    gate.setRule(loads);
+    await settle();
+    expect(editorImages).toHaveBeenCalledTimes(1);
+    expect(views.at(-1)).toBe("placeholder");
+  });
+
+  it("treats an answer that leaves an image out as a failure", async () => {
+    editorImages.mockResolvedValue([]);
+    const gate = new ImageGate();
+    const views = mount(gate);
+    gate.setRule(loads);
+    await settle();
+    gate.setRule(loads);
+    await settle();
+    expect(editorImages).toHaveBeenCalledTimes(1);
+    expect(views.at(-1)).toBe("placeholder");
+  });
+});

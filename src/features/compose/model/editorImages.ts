@@ -57,18 +57,20 @@ export function imageView(
 export type ImageCounts = { hidden: number; shown: number; trackers: number };
 
 /**
- * Counts the draft's images for its notice: remote images shown, images
- * hidden (remote ones the rule blocks, and local or unknown addresses,
- * which never load), and trackers. Embedded images are the person's own
- * and aren't counted; one still being sorted isn't counted yet.
+ * Counts the draft's images for its notice: remote images shown, remote
+ * images the rule hides, and trackers. Local or unknown addresses never
+ * load, whatever the rule (the reader removes them without a word), so
+ * they aren't counted: the notice's Load images or Show here couldn't
+ * bring them back. Embedded images are the person's own and aren't
+ * counted; one still being sorted isn't counted yet.
  */
 export function countImages(
   images: Iterable<{ kind: EditorImage | undefined; view: ImageView }>,
 ): ImageCounts {
   const counts = { hidden: 0, shown: 0, trackers: 0 };
   for (const { kind, view } of images) {
-    if (!kind || kind.kind === "embedded") continue;
-    if (kind.kind === "tracker") counts.trackers++;
+    if (kind?.kind === "tracker") counts.trackers++;
+    else if (kind?.kind !== "remote") continue;
     else if (view.kind === "show") counts.shown++;
     else counts.hidden++;
   }

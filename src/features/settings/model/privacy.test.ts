@@ -104,7 +104,10 @@ describe("what leaves the computer", () => {
     expect(held.when).not.toBe("When you open an email.");
     expect(held.now).toContain("Images are blocked until you allow a sender.");
     const later = row(settings({ remoteImages: "block", imagePrefetch: false }), "images");
-    expect(later.when).toBe("Only when you open an email from a sender you've allowed.");
+    expect(later.when).toBe(
+      "Only when you open an email from a sender you've allowed. Also in a reopened draft whose email isn't on this computer, when you choose Show here.",
+    );
+    expect(held.when).toContain("when you choose Show here");
   });
 
   it("says how much of the downloaded images is kept, and what happens beyond it", () => {

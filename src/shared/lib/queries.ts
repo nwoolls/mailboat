@@ -34,6 +34,30 @@ import { upsertSyncState } from "../../features/accounts/model/accounts";
 import { type Selection, selectionKey, toListQuery } from "../../features/mailbox/model/views";
 import { keepReadRows, type ListData } from "../../features/mailbox/model/unreadList";
 
+/**
+ * What a reply's quote and a reopened draft show hang on the image rule
+ * (`["message", "quotePreview", …]`, `["message", "imageRule", …]`).
+ */
+const IMAGE_RULE_KEYS = [
+  ["message", "quotePreview"],
+  ["message", "imageRule"],
+] as const;
+
+/**
+ * Reads open emails again after a change to the image rule (a sender's
+ * choice, the default in Settings, an email moved to Spam or Trash), and,
+ * for certain, the quotes and drafts that follow it. TanStack Query would
+ * keep a first read still on its way (no answer yet to replace), and its
+ * answer, made under the old rule, would then stand: so those are
+ * canceled first and read afresh. `opened: false` leaves open emails
+ * alone (the caller has seen to them).
+ */
+export async function refreshImageRules(qc: QueryClient, { opened = true } = {}) {
+  if (opened) void qc.invalidateQueries({ queryKey: ["message"] });
+  await Promise.all(IMAGE_RULE_KEYS.map((queryKey) => qc.cancelQueries({ queryKey })));
+  await Promise.all(IMAGE_RULE_KEYS.map((queryKey) => qc.invalidateQueries({ queryKey })));
+}
+
 export const keys = {
   accounts: ["accounts"] as const,
   oauthSetup: ["oauthSetup"] as const,
@@ -415,8 +439,7 @@ export function useSaveAppSettings() {
     },
     // Open emails follow a new remote-image default at once.
     onSuccess: (_saved, next, context) => {
-      if (context?.previous?.remoteImages !== next.remoteImages)
-        void qc.invalidateQueries({ queryKey: ["message"] });
+      if (context?.previous?.remoteImages !== next.remoteImages) void refreshImageRules(qc);
       // A smaller limit trims the cache at once.
       if (context?.previous?.imageCacheMb !== next.imageCacheMb)
         void qc.invalidateQueries({ queryKey: keys.imageCache });
@@ -899,8 +922,7 @@ export function useMailEvents() {
         // What a quote or a reopened draft shows depends on where the email
         // it comes from is (moved to Spam or Trash elsewhere, say): cheap
         // local reads, so the ones on screen are read again now.
-        void qc.invalidateQueries({ queryKey: ["message", "quotePreview"] });
-        void qc.invalidateQueries({ queryKey: ["message", "imageRule"] });
+        void refreshImageRules(qc, { opened: false });
         for (const queryKey of [["aiSummary"], ["aiReplyIdeas"]])
           void qc.invalidateQueries({ queryKey }, { cancelRefetch: false });
       }),

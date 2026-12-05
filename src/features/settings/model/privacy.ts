@@ -73,9 +73,14 @@ export function leavesRows(
   }[settings.remoteImages];
   let imagesWhen: string;
   if (block) {
-    imagesWhen = prefetch
-      ? "Only for senders you've allowed: as their recent mail arrives, and when you open older mail."
-      : "Only when you open an email from a sender you've allowed.";
+    // A reopened draft whose email isn't here has no sender to allow:
+    // its Show here loads that draft's images once (`DraftImages.tsx`).
+    const showHere =
+      " Also in a reopened draft whose email isn't on this computer, when you choose Show here.";
+    imagesWhen =
+      (prefetch
+        ? "Only for senders you've allowed: as their recent mail arrives, and when you open older mail."
+        : "Only when you open an email from a sender you've allowed.") + showHere;
   } else {
     imagesWhen = prefetch
       ? "As recent mail arrives (the last two weeks), so opening it normally makes no request. Older mail, and an image that failed to download, load when you open the email."

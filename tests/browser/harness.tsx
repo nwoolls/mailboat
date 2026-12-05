@@ -328,15 +328,26 @@ if (summaryLive)
   (window as unknown as { __mailChanged: () => Promise<void> }).__mailChanged = () =>
     emit("mail-changed-event", { accountId: 1, draftsOnly: false });
 
+type FakeImageRule = { policy: string; sender: { email: string; name: string | null } | null };
+
 /**
  * The image rule the fake Rust side answers for quotes and reopened
- * drafts: `window.__imageRule`, or images loading by default for Maya.
+ * drafts. For an email: `window.__imageRule`, or images loading by default
+ * for Maya. For none (the email isn't here): the default in Settings,
+ * `window.__defaultImageRule`, or loading.
  */
-const imageRule = () =>
-  (window as unknown as { __imageRule?: unknown }).__imageRule ?? {
-    policy: "loadedByDefault",
-    sender: { email: maya.email, name: maya.name },
+const imageRule = (source: number | null): FakeImageRule => {
+  const w = window as unknown as {
+    __imageRule?: FakeImageRule;
+    __defaultImageRule?: FakeImageRule;
   };
+  if (source === null) return w.__defaultImageRule ?? { policy: "loadedByDefault", sender: null };
+  return (
+    w.__imageRule ?? { policy: "loadedByDefault", sender: { email: maya.email, name: maya.name } }
+  );
+};
+const ruleLoads = (rule: FakeImageRule) =>
+  rule.policy === "loadedByDefault" || rule.policy === "loadedForSender";
 
 /** The fake Rust side's answer to each command. */
 const answer = (cmd: string, args: unknown): unknown => {
@@ -981,29 +992,51 @@ const answer = (cmd: string, args: unknown): unknown => {
         recolorable: false,
       };
     case "quote_preview": {
-      // What each quote was for (the message it quotes), under the rule
-      // in `window.__imageRule`, hiding `window.__quoteBlocked` images.
+      // What each quote was for (the message it quotes), with
+      // `window.__quoteImages` images loaded or hidden as its rule says.
       const w = window as unknown as {
         __previews?: (number | null)[];
-        __quoteBlocked?: number;
+        __quoteImages?: number;
       };
-      (w.__previews ??= []).push((args as { messageId: number | null }).messageId);
+      const { messageId } = args as { messageId: number | null };
+      (w.__previews ??= []).push(messageId);
+      const rule = imageRule(messageId);
+      const images = w.__quoteImages ?? 0;
       return {
-        rule: imageRule(),
+        rule,
         document: "<p>quoted</p>",
-        blockedImages: w.__quoteBlocked ?? 0,
-        loadedImages: 0,
+        blockedImages: ruleLoads(rule) ? 0 : images,
+        loadedImages: ruleLoads(rule) ? images : 0,
         trackersRemoved: 0,
         adaptive: true,
         recolorable: false,
       };
     }
-    case "image_rule":
-      record("image_rule");
-      return imageRule();
-    case "sender_allow_images":
+    case "image_rule": {
+      // Which email each rule was asked for (`window.__ruleAsked`).
+      const { messageId } = args as { messageId: number | null };
+      ((window as unknown as { __ruleAsked?: (number | null)[] }).__ruleAsked ??= []).push(
+        messageId,
+      );
+      return imageRule(messageId);
+    }
+    case "sender_allow_images": {
       record("sender_allow_images");
+      // Saved, and the rule follows it (except in Spam), as in Rust.
+      const choice = args as { senderEmail: string; allow: boolean };
+      const w = window as unknown as {
+        __senderChoices?: { email: string; allow: boolean }[];
+        __imageRule?: FakeImageRule;
+      };
+      (w.__senderChoices ??= []).push({ email: choice.senderEmail, allow: choice.allow });
+      const rule = w.__imageRule;
+      if (rule?.sender?.email === choice.senderEmail && rule.policy !== "blockedInSpam")
+        w.__imageRule = {
+          ...rule,
+          policy: choice.allow ? "loadedForSender" : "blockedForSender",
+        };
       return null;
+    }
     case "editor_images":
       // As Rust sorts them (`sanitize::editor_image`), for the made-up
       // hosts the tests use.
@@ -1032,6 +1065,8 @@ const answer = (cmd: string, args: unknown): unknown => {
         html: (window as unknown as { __draftHtml?: string }).__draftHtml ?? "<p>Draft</p>",
         text: "Draft",
         replyingTo: null,
+        // The email whose image rule it follows: `window.__draftSource`.
+        imageSource: (window as unknown as { __draftSource?: number | null }).__draftSource ?? null,
         files: [],
       };
     case "message_send":

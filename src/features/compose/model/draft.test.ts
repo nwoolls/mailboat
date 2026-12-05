@@ -15,6 +15,7 @@ import {
   forwardHtml,
   forwardText,
   hasChanges,
+  isOwnSignature,
   newDraft,
   quoteHtml,
   quoteText,
@@ -343,6 +344,7 @@ describe("drafts", () => {
         text: "Hey\n\nJordan",
         files: [],
         replyingTo: null,
+        imageSource: null,
         threadId: 3,
       },
       44,
@@ -368,6 +370,7 @@ describe("drafts", () => {
         text: "Hey",
         files: [file],
         replyingTo: null,
+        imageSource: null,
         threadId: 3,
       },
       44,
@@ -478,6 +481,7 @@ it("a resumed draft goes inline when it's a reply, in the card otherwise", () =>
     html: "<p>Sure</p>",
     text: "Sure",
     replyingTo: 10,
+    imageSource: 10,
     files: [{ filename: "a.txt", mimeType: "text/plain", data: "aGk=" }],
   };
   const reply = resumedDraft(opened, 77);
@@ -666,5 +670,37 @@ describe("sendAgainDraft", () => {
     );
     expect(d.html).toContain("Hi");
     expect(d.text).toContain("there");
+  });
+});
+
+describe("isOwnSignature", () => {
+  const signed: Identity[] = [
+    {
+      ...identities[0]!,
+      signature: '<div>Me<br/><img src="https://img.x.example/logo.png"></div><br>',
+    },
+  ];
+  const draft = (signature: string, resumedFrom: number | null = 7) => ({
+    resumedFrom,
+    signature,
+    accountId: ME,
+    from: a("me@x.example"),
+  });
+
+  it("is the From address's signature, as written or as parsed again", () => {
+    const own = '<div>Me<br><img src="https://img.x.example/logo.png"></div>';
+    expect(isOwnSignature(draft(own), signed)).toBe(true);
+    expect(isOwnSignature(draft(`${own}\n`), signed)).toBe(true);
+  });
+
+  it("isn't text that only carries Gmail's mark, such as a forwarded email's signature", () => {
+    const theirs = '<div>Jordan<br><img src="https://img.x.example/theirs.png"></div>';
+    expect(isOwnSignature(draft(theirs), signed)).toBe(false);
+    // An address with no signature of its own owns none.
+    expect(isOwnSignature(draft(theirs), identities)).toBe(false);
+  });
+
+  it("always is, under a message started here", () => {
+    expect(isOwnSignature(draft("<div>Anything</div>", null), identities)).toBe(true);
   });
 });

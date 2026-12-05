@@ -16,7 +16,7 @@ import {
 } from "../../../shared/ui/icons";
 import type { OutgoingAttachment } from "../../../platform/tauri/bindings";
 import { formatSize } from "../../reader/model/attachments";
-import { attachmentSize } from "../model/draft";
+import { attachmentSize, isOwnSignature } from "../model/draft";
 import { outsideBanner, outsideRecipients } from "../model/outside";
 import { useOutsideRule } from "../../../shared/lib/queries";
 import type { ComposeEntry } from "../model/composeState";
@@ -589,7 +589,18 @@ export function ComposeForm({
             // the gap Gmail sends between the text and the signature.
             <div className="pt-2 pb-3" title="Signature (changes with From)">
               {/* Keyed so a new signature is measured afresh, not at the old height. */}
-              <HtmlPreview key={draft.signature} title="Signature" html={draft.signature} />
+              {isOwnSignature(draft, identities) ? (
+                <HtmlPreview key={draft.signature} title="Signature" html={draft.signature} />
+              ) : (
+                // A reopened draft's signature that isn't this address's
+                // own (a forwarded email's, say): under the draft's rule.
+                <QuotePreview
+                  key={draft.signature}
+                  title="Signature"
+                  html={draft.signature}
+                  fromMessage={draft.imageSource ?? null}
+                />
+              )}
             </div>
           )}
           {draft.quoteText && (

@@ -6075,6 +6075,14 @@ the way, and one bug in the app caused flaky failures; all three are in
         own (`--repeat-each=8`, 2 workers). That rerun used the same port
         and replaced the trace, so it still isn't known what the drag
         landed on.
+      - 2026-12-05, local, branch `quote-images-rule` (images in quotes
+        and reopened drafts; the reader's image notice, nothing in the
+        subject or the list), a full `bun run check` on 4 workers: the
+        same error, the selection still empty after the 15 s wait. 463
+        others passed. It then passed 16 of 16 on its own
+        (`--repeat-each=8`, 4 workers). That rerun again used the same
+        port and replaced the trace: next time, copy
+        `test-results-<port>/` aside before running anything.
 
 - [x] `reply-scroll.spec.ts`: "Reply with AI: scrolling up during the
       slide ends the opening" (line 741).
@@ -10395,7 +10403,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         (`editor_images`: embedded, remote, tracker, local) and the rule of
         the email the draft answers or forwards allows it (`image_rule`;
         when that email isn't on this computer, the default in Settings →
-        Viewing). A hidden image is a dashed box with its alt text and is
+        Viewing). That email is looked for in every account, and the copy
+        that blocks most decides (`images::image_source`): a draft can be
+        saved from another account than the email's. A hidden image is a dashed box with its alt text and is
         still saved and sent with the draft; a tracker shows nothing. The
         notice above the draft says why, with Load images (remembered for
         the sender, as in the reader) or, with no sender, Show here. Two
@@ -10405,11 +10415,20 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         away, so ProseMirror drew the images again with their addresses.
         Outside the node view a reopened draft's image now keeps its
         address as `data-image-src`, and the HTML that's saved is built in
-        a document of its own (`htmlOf`). The reader's notice now says why
-        too ("2 images hidden: this email is in Trash"), and the quote and
-        the draft use the same words. Left as it is: in a reopened draft,
+        a document of its own (`htmlOf`), as is what's copied or dragged
+        out of the draft. A signature that ends a reopened draft shows its
+        images as the person's own only when it is the From address's
+        signature; otherwise (a forwarded email's, say) it follows the
+        draft's rule. A rule read still on its way when the rule changes is
+        canceled and read again (`refreshImageRules`), so an answer made
+        under the old rule can't stand. Local and unknown addresses never
+        load, so the notice leaves them out of its count. The reader's
+        notice now says why too ("2 images hidden: this email is in
+        Trash"), and the quote and the draft use the same words. Left as it is: in a reopened draft,
         a tracker is known by its address or its size only, since the
-        editor keeps no style on images.
+        editor keeps no style on images; and a draft whose email has no
+        Message-ID can't be matched to it, so it follows the default in
+        Settings.
 
 ## Later / unscheduled
 

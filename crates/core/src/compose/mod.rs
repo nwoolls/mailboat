@@ -785,6 +785,10 @@ pub struct OpenedDraft {
     pub text: String,
     /// The message it answers, when it's a reply in its conversation.
     pub replying_to: Option<MessageId>,
+    /// The email whose image rule its images follow (the one it answers or
+    /// forwards, in whichever account blocks most:
+    /// [`crate::mail::images::image_source`]); `None` when it isn't here.
+    pub image_source: Option<MessageId>,
     /// Its attached files, downloaded, ready to go with it again.
     pub files: Vec<OutgoingAttachment>,
 }
@@ -1000,6 +1004,7 @@ async fn open_cached_draft(
             )
             .optional()?
     };
+    let image_source = crate::mail::images::image_source(&db.conn(), account, &in_reply_to)?;
     Ok(OpenedDraft {
         draft,
         message,
@@ -1013,6 +1018,7 @@ async fn open_cached_draft(
         html: embedded::from_parts(&html, &inline),
         text: body.text.unwrap_or_default(),
         replying_to,
+        image_source,
         files,
     })
 }

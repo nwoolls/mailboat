@@ -1643,6 +1643,12 @@ export type OpenedDraft = {
 	text: string,
 	/**  The message it answers, when it's a reply in its conversation. */
 	replyingTo: MessageId | null,
+	/**
+	 *  The email whose image rule its images follow (the one it answers or
+	 *  forwards, in whichever account blocks most:
+	 *  [`crate::mail::images::image_source`]); `None` when it isn't here.
+	 */
+	imageSource: MessageId | null,
 	/**  Its attached files, downloaded, ready to go with it again. */
 	files: OutgoingAttachment[],
 };

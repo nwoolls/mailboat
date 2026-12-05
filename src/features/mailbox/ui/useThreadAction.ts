@@ -15,7 +15,7 @@ import type {
   ThreadPage,
 } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
-import { keys } from "../../../shared/lib/queries";
+import { keys, refreshImageRules } from "../../../shared/lib/queries";
 import {
   changesOpenedEmails,
   type ThreadAction,
@@ -112,7 +112,7 @@ export function useThreadAction() {
     },
     onError: (_error, _vars, snapshot) => rollback(qc, snapshot ?? []),
     onSettled: (_data, _error, { action }) => {
-      if (changesOpenedEmails(action)) void qc.invalidateQueries({ queryKey: ["message"] });
+      if (changesOpenedEmails(action)) void refreshImageRules(qc);
       void qc.invalidateQueries({ queryKey: ["threads"] });
       void qc.invalidateQueries({ queryKey: ["thread"] });
       void qc.invalidateQueries({ queryKey: keys.unreadCounts });

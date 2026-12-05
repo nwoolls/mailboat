@@ -30,6 +30,13 @@ export class ImageGate {
   private here = false;
   private readonly kinds = new Map<string, EditorImage>();
   private readonly waiting = new Map<string, EditorImageQuery>();
+  /** Asked about, no answer yet: not asked again meanwhile. */
+  private readonly asked = new Set<string>();
+  /**
+   * Rust couldn't sort these: they stay placeholders while the draft is
+   * open, and aren't asked again (each re-render would ask once more).
+   */
+  private readonly failed = new Set<string>();
   private asking = false;
   /** Node views, re-rendered when the rule or a sorted address arrives. */
   private readonly views = new Set<() => void>();
@@ -90,6 +97,7 @@ export class ImageGate {
     const key = JSON.stringify([image.src, image.width, image.height]);
     const known = this.kinds.get(key);
     if (known) return known;
+    if (this.failed.has(key) || this.asked.has(key)) return undefined;
     this.waiting.set(key, image);
     if (!this.asking) {
       this.asking = true;
@@ -102,17 +110,21 @@ export class ImageGate {
   private async ask() {
     const batch = [...this.waiting];
     this.waiting.clear();
+    for (const [key] of batch) this.asked.add(key);
+    let kinds: EditorImage[] = [];
     try {
-      const kinds = await commands.editorImages(batch.map(([, image]) => image));
-      batch.forEach(([key], i) => {
-        const kind = kinds[i];
-        if (kind) this.kinds.set(key, kind);
-      });
+      kinds = await commands.editorImages(batch.map(([, image]) => image));
     } catch {
-      // Unsorted images stay placeholders: nothing loads on a guess.
+      // Below: unsorted images stay placeholders; nothing loads on a guess.
     } finally {
       this.asking = false;
     }
+    batch.forEach(([key], i) => {
+      this.asked.delete(key);
+      const kind = kinds[i];
+      if (kind) this.kinds.set(key, kind);
+      else this.failed.add(key);
+    });
     if (this.waiting.size > 0) {
       this.asking = true;
       queueMicrotask(() => void this.ask());

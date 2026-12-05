@@ -11,7 +11,8 @@ export type ImageNotice = {
    * `sender`: saves a per-sender choice (`allow` true loads, false blocks),
    * with the sender's address in `hint` (a tooltip) to keep the line short.
    * `here`: there's no sender to remember (a draft whose email isn't on
-   * this computer), so it shows the images in this draft only.
+   * this computer), so it shows the images in this draft only; offered
+   * only where that can be done (`showHere`).
    */
   action:
     | { kind: "sender"; label: string; hint: string; allow: boolean }
@@ -64,7 +65,11 @@ function why(m: ImageCounts, subject: NoticeSubject): string {
   }
 }
 
-export function imageNotice(m: ImageCounts, subject: NoticeSubject = "this"): ImageNotice | null {
+export function imageNotice(
+  m: ImageCounts,
+  subject: NoticeSubject = "this",
+  { showHere = false } = {},
+): ImageNotice | null {
   const trackers = m.trackersRemoved > 0 ? `${plural(m.trackersRemoved, "tracker")} removed` : null;
 
   switch (m.imagePolicy) {
@@ -106,7 +111,9 @@ export function imageNotice(m: ImageCounts, subject: NoticeSubject = "this"): Im
                 hint: `Load images from ${m.sender.email}`,
                 allow: true,
               }
-            : { kind: "here", label: "Show here", hint: "Show the images in this draft" },
+            : showHere
+              ? { kind: "here", label: "Show here", hint: "Show the images in this draft" }
+              : null,
         quiet: false,
       };
     }

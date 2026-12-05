@@ -7,7 +7,7 @@ import type {
   ThreadPage,
 } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
-import { keys } from "../../../shared/lib/queries";
+import { keys, refreshImageRules } from "../../../shared/lib/queries";
 import { type EmailChange, withEmailChange, withEmailRow } from "../model/emailChanges";
 
 /** The queue every email change waits in (`scope`). */
@@ -69,7 +69,7 @@ export function useEmailChange() {
           qc.setQueryData<OpenedMessage>(keys.message(id), (o) => o && { ...o, shipment: null });
     },
     onSettled: (_data, _error, { change }) => {
-      if (change.kind === "trash") void qc.invalidateQueries({ queryKey: ["message"] });
+      if (change.kind === "trash") void refreshImageRules(qc);
       // The conversation and the lists are read again once the last change
       // waiting has settled: before that, Rust doesn't have the later ones
       // yet, and reading would show them undone for a moment.

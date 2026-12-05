@@ -103,6 +103,12 @@ export type Draft = {
    * changing From doesn't add one under it.
    */
   signatureInBody?: boolean;
+  /**
+   * A reopened draft: the email whose image rule its images follow (the
+   * one it answers or forwards, in whichever account blocks most), or null
+   * when it isn't here and the default in Settings decides.
+   */
+  imageSource?: MessageId | null;
 };
 
 /**
@@ -212,6 +218,36 @@ export function htmlToText(html: string): string {
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+/**
+ * Whether the signature under a draft is its From address's own, as Gmail
+ * has it, so its images load as the person's own do. A new message's
+ * always is. A reopened draft's is only when it matches that: whatever
+ * ends a saved draft with Gmail's mark is taken apart as its signature
+ * (`splitSignature`), and that can be a forwarded email's own signature,
+ * whose images follow the draft's image rule like the rest of it.
+ */
+export function isOwnSignature(
+  draft: Pick<Draft, "resumedFrom" | "signature" | "accountId" | "from">,
+  identities: Identity[],
+): boolean {
+  if (draft.resumedFrom === null) return true;
+  const own = signatureOf(identities, draft.accountId, draft.from);
+  return own !== "" && sameHtml(trimSignature(draft.signature), own);
+}
+
+/** HTML as parsed (quotes, `<br/>` and the white space between tags aside). */
+function parsedHtml(html: string): string {
+  return new DOMParser()
+    .parseFromString(`<body>${html}</body>`, "text/html")
+    .body.innerHTML.replace(/>\s+</g, "><")
+    .trim();
+}
+
+/** The same HTML once parsed. */
+function sameHtml(a: string, b: string): boolean {
+  return parsedHtml(a) === parsedHtml(b);
 }
 
 function signatureOf(identities: Identity[], accountId: AccountId, from: Address): string {
@@ -516,6 +552,7 @@ export function resumedDraft(opened: OpenedDraft, from: MessageId): Draft {
     signatureInBody: signature === "",
     savedId: opened.draft,
     resumedFrom: from,
+    imageSource: opened.imageSource,
     opened: fieldsKey({ ...opened, attachments: opened.files }),
     // Its saved files, as plain attachments (sent and saved again as is).
     attachments: opened.files,
