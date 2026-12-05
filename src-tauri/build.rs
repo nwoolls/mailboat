@@ -26,18 +26,23 @@ fn main() {
 /// three are moved into place only once they're made, so a debug build
 /// running beside a release build can't mix its slice into the release's.
 ///
-/// A debug build keeps the helper it finds when all three files are newer
-/// than the Swift source. Tauri watches the helper, so rewriting it made the
-/// next Cargo command rebuild the app and every test that links it, even
-/// with nothing changed. A release build always makes it fresh, so the one
-/// it ships is stripped and comes from the source being built.
+/// A debug build keeps the helpers it finds when all three exist and
+/// `binaries/ai-helper.stamp` holds the fingerprint of the Swift source and
+/// the compiler flags they were made from. Tauri watches the helper, so
+/// rewriting it made the next Cargo command rebuild the app and every test
+/// that links it, even with nothing changed. The fingerprint is written only
+/// after all three are in place, and both architectures are compiled from
+/// one copy of the source, so the helpers always match it. Cargo watches all
+/// three, so deleting one runs this again. A release build always makes them
+/// fresh, so the helper it ships is stripped and comes from the source being
+/// built.
 fn build_ai_helper() {
     let target = std::env::var("TARGET").unwrap_or_default();
     if !target.ends_with("apple-darwin") {
         return;
     }
-    let source = std::path::Path::new("macos/ai-helper.swift");
-    println!("cargo:rerun-if-changed={}", source.display());
+    let source_path = std::path::Path::new("macos/ai-helper.swift");
+    println!("cargo:rerun-if-changed={}", source_path.display());
     let out_dir = std::path::Path::new("binaries");
     std::fs::create_dir_all(out_dir).expect("create src-tauri/binaries");
     let release = std::env::var("PROFILE").as_deref() == Ok("release");
@@ -45,27 +50,42 @@ fn build_ai_helper() {
         ("aarch64-apple-darwin", "arm64"),
         ("x86_64-apple-darwin", "x86_64"),
     ];
+    let universal = out_dir.join("ai-helper-universal-apple-darwin");
     let outputs: Vec<_> = slices
         .iter()
-        .map(|(triple, _)| format!("ai-helper-{triple}"))
-        .chain(["ai-helper-universal-apple-darwin".to_owned()])
-        .map(|name| out_dir.join(name))
+        .map(|(triple, _)| out_dir.join(format!("ai-helper-{triple}")))
+        .chain([universal.clone()])
         .collect();
-    if !release && newer_than(&outputs, source) {
+    for out in &outputs {
+        println!("cargo:rerun-if-changed={}", out.display());
+    }
+    let source = std::fs::read(source_path).expect("read macos/ai-helper.swift");
+    let stamp_path = out_dir.join("ai-helper.stamp");
+    let stamp = fingerprint(&source);
+    if !release
+        && outputs.iter().all(|out| out.is_file())
+        && std::fs::read_to_string(&stamp_path).is_ok_and(|old| old == stamp)
+    {
         return;
     }
+    // The copy both architectures are compiled from, so an edit made while
+    // this runs can't give them different sources.
+    let snapshot_dir =
+        std::path::PathBuf::from(std::env::var("OUT_DIR").expect("Cargo sets OUT_DIR"))
+            .join("ai-helper");
+    std::fs::create_dir_all(&snapshot_dir).expect("create the helper's source folder");
+    let snapshot = snapshot_dir.join("ai-helper.swift");
+    std::fs::write(&snapshot, &source).expect("copy macos/ai-helper.swift");
     let mut made = Vec::new();
     for (triple, arch) in slices {
         let out = out_dir.join(format!("ai-helper-{triple}"));
         let temp = temp_path(&out);
         let status = std::process::Command::new("xcrun")
-            .args(["swiftc", "-parse-as-library", "-O", "-target"])
-            // Foundation Models arrived in macOS 26; on older systems the
-            // helper won't start and the app shows Apple Intelligence as
-            // unavailable. On an Intel Mac with macOS 26 it starts and
-            // reports the Mac as not eligible, and the app hides it.
-            .arg(format!("{arch}-apple-macos26.0"))
-            .arg("macos/ai-helper.swift")
+            .arg("swiftc")
+            .args(SWIFTC_FLAGS)
+            .arg("-target")
+            .arg(format!("{arch}-{SWIFT_TARGET_OS}"))
+            .arg(&snapshot)
             .arg("-o")
             .arg(&temp)
             .status()
@@ -90,7 +110,6 @@ fn build_ai_helper() {
         }
         made.push((temp, out));
     }
-    let universal = out_dir.join("ai-helper-universal-apple-darwin");
     let temp = temp_path(&universal);
     let status = std::process::Command::new("xcrun")
         .arg("lipo")
@@ -108,18 +127,30 @@ fn build_ai_helper() {
     for (temp, out) in made {
         std::fs::rename(&temp, &out).expect("move the Apple Intelligence helper into place");
     }
+    let temp = temp_path(&stamp_path);
+    std::fs::write(&temp, &stamp).expect("write the Apple Intelligence helper's stamp");
+    std::fs::rename(&temp, &stamp_path).expect("move the Apple Intelligence helper's stamp");
 }
 
-/// Whether every file in `outputs` exists and was written after `source`
-/// last changed. Anything it can't read counts as out of date.
-fn newer_than(outputs: &[std::path::PathBuf], source: &std::path::Path) -> bool {
-    let modified = |path: &std::path::Path| std::fs::metadata(path).and_then(|m| m.modified());
-    let Ok(source_time) = modified(source) else {
-        return false;
-    };
-    outputs
-        .iter()
-        .all(|out| modified(out).is_ok_and(|time| time > source_time))
+/// The flags the helper is compiled with, besides its target.
+const SWIFTC_FLAGS: [&str; 2] = ["-parse-as-library", "-O"];
+
+/// The system part of the helper's target. Foundation Models arrived in
+/// macOS 26; on older systems the helper won't start and the app shows
+/// Apple Intelligence as unavailable. On an Intel Mac with macOS 26 it
+/// starts and reports the Mac as not eligible, and the app hides it.
+const SWIFT_TARGET_OS: &str = "apple-macos26.0";
+
+/// What the helpers are made from: the Swift source and the flags. Only
+/// compared with the stamp an earlier build of this checkout wrote, so a
+/// hash that changes between Rust versions only costs one rebuild.
+fn fingerprint(source: &[u8]) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    source.hash(&mut hasher);
+    SWIFTC_FLAGS.hash(&mut hasher);
+    SWIFT_TARGET_OS.hash(&mut hasher);
+    format!("{:016x}\n", hasher.finish())
 }
 
 /// A file beside `path` to write first and rename over it, so no build

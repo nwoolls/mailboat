@@ -10054,9 +10054,10 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         (`sqlite3/wasm32-wasi-vfs.c`), and Cargo counts a missing watched
         file as changed. Every Cargo command after a build also rebuilt the
         app, since `src-tauri/build.rs` rewrote the Apple Intelligence
-        helper that Tauri watches. A debug build now keeps a helper that is
-        newer than its Swift source, and a release build still makes it
-        fresh. Each rebuild left a few thousand object files in
+        helper that Tauri watches. A debug build now keeps the helper
+        while its Swift source and compiler flags are unchanged (a
+        fingerprint beside it), and a release build still makes it fresh.
+        Each rebuild left a few thousand object files in
         `target/debug/deps` (Rust keeps them on macOS for debug info). The
         tests' HTTP clients read the system's proxy settings, and on macOS
         that lists the whole folder the program is in; with hundreds of
