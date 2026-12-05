@@ -217,9 +217,10 @@ a half. Set `CHECK_MAX_DEPS` to use a different limit.
 On CI, the browser tests run in three parts, each on its own Mac runner with
 one worker (`--shard`): three jobs, `browser-1` to `browser-3`, that each
 call `.github/workflows/browser-tests.yml` with their part's number. The job
-named "Browser tests (WebKit, Chromium)" runs even when the run is canceled,
-and passes only when all three parts passed, or when all three were skipped
-because the pull request changed only docs or the website.
+named "Browser tests (WebKit, Chromium)" runs with `always()`, so it still
+runs on a canceled run, though not on a force-cancel. It passes only when
+all three parts passed, or when all three were skipped because the pull
+request changed only docs or the website.
 
 The browser tests (`tests/browser`, Playwright) need WebKit and Chromium once:
 

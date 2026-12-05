@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Everything, before every commit (`bun run check`). The web and Rust checks
 # run side by side (they print in turn when both are done), then the browser
 # tests on 4 workers. The browser tests never run beside a Rust build: their
@@ -11,6 +11,9 @@
 # Past MAX_DEPS files the folder is cleaned first: one full build (about a
 # minute and a half) instead of a folder that slows anything listing it.
 # `CHECK_MAX_DEPS` changes the limit (to try the clean on a small folder).
+#
+# Bash, not sh: stopping the checks relies on job control (`set -m`), which
+# dash, Linux's sh, turns off when there's no terminal.
 set -u
 cd "$(dirname "$0")/.."
 
@@ -42,15 +45,30 @@ stop() {
   done
 }
 trap 'rm -rf "$logs"' EXIT
-trap 'stop; exit 130' INT TERM
+# While the checks start, a Ctrl-C is only noted: a check started but not
+# yet in $web or $rust would be missed. Once both are recorded, it stops them.
+interrupted=
+trap 'interrupted=1' INT TERM
 
 echo "check: web and Rust checks, side by side"
 set -m
+case $- in
+*m*) ;;
+*)
+  echo "check: job control is off in this shell, so Ctrl-C couldn't stop the checks"
+  exit 1
+  ;;
+esac
 bun run check:web >"$logs/web.log" 2>&1 &
 web=$!
 bun run check:rust >"$logs/rust.log" 2>&1 &
 rust=$!
 set +m
+trap 'stop; exit 130' INT TERM
+if [ -n "$interrupted" ]; then
+  stop
+  exit 130
+fi
 wait "$web"
 web_status=$?
 wait "$rust"

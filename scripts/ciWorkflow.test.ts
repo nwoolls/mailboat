@@ -246,6 +246,12 @@ describe("the CI's skips, evaluated", () => {
     for (const kind of KINDS)
       for (const step of steps[0]!.steps)
         expect(runs(step.cond, kind, "macOS"), step.key).toBe(PART_STEPS[step.key]!(kind, "macOS"));
+    // `runs` passes conditions it doesn't read (as `${{ false }}`), so the
+    // conditions themselves are pinned: only the report waits for a failure.
+    expect(Object.fromEntries(steps[0]!.steps.map((s) => [s.key, s.cond]))).toEqual({
+      ...Object.fromEntries(Object.keys(PART_STEPS).map((k) => [k, undefined])),
+      "actions/upload-artifact": "failure()",
+    });
   });
 
   it("keeps the required browser check's name on the job that sums up the parts, which fails unless all three passed, or all were skipped for docs or the site", () => {
@@ -258,6 +264,8 @@ describe("the CI's skips, evaluated", () => {
     );
     // The step's own command, run as the runner would, for every result
     // GitHub can give each part and every answer from "What changed".
+    // A condition on the step could skip the verdict, and a skipped step passes.
+    expect(job("browsers").steps[0]!.cond).toBeUndefined();
     const command = job("browsers").steps[0]!.key;
     const results = ["success", "failure", "cancelled", "skipped"];
     for (const a of results)

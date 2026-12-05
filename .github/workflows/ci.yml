@@ -205,7 +205,7 @@ jobs:
 
   # The check the ruleset requires, under the name the single browser job
   # had. It runs whatever happened before it (`always()`), a cancelled run
-  # included, and passes only when all three parts passed, or when all
+  # included (not a force-cancel, which skips it), and passes only when all three parts passed, or when all
   # three were skipped because "What changed" said docs or site. Anything
   # else (a part that failed, was cancelled or never ran) blocks the merge.
   browsers:
