@@ -1,5 +1,7 @@
 name: CodeQL
 
+# The JavaScript and TypeScript scan. Rust has its own workflow
+# (codeql-rust.yml), which a pull request runs only when it changes Rust.
 on:
   # Not for docs, changesets or Markdown. The website's and the scripts'
   # JavaScript is scanned, so it is not ignored. Not a required check.
@@ -22,31 +24,26 @@ permissions:
 
 jobs:
   analyze:
-    name: Analyze (${{ matrix.language }})
+    name: Analyze (javascript-typescript)
     # Code scanning isn't available on a private repository (free plan).
     if: github.event.repository.private == false
-    runs-on: macos-latest
+    # Linux: more cores and memory than a Mac runner, and the account's
+    # macOS jobs (at most five at a time) are left to the app's builds and
+    # tests.
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       contents: read
       actions: read
       security-events: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - language: javascript-typescript
-            build-mode: none
-          - language: rust
-            build-mode: none
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4
         with:
-          languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.build-mode }}
+          languages: javascript-typescript
+          build-mode: none
       - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4
         with:
-          category: /language:${{ matrix.language }}
+          category: /language:javascript-typescript
