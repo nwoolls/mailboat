@@ -181,7 +181,14 @@ describe("an email's change, at once", () => {
     expect(added.messages[1]!.labelIds).toEqual([7]);
     expect(added.labels.map((l) => l.name)).toEqual(["Travel", "Work"]);
     expect(added.thread.labelIds).toEqual([7, 8]);
-    const removed = withEmailChange(added, { kind: "labels", ids: [1], add: [], remove: [work] })!;
+    // Both emails have Travel now; taking it off one keeps it on the
+    // conversation.
+    const both = withEmailChange(added, { kind: "labels", ids: [1], add: [travel], remove: [] })!;
+    const one = withEmailChange(both, { kind: "labels", ids: [2], add: [], remove: [travel] })!;
+    expect(one.labels.map((l) => l.name)).toEqual(["Travel", "Work"]);
+    expect(one.thread.labelIds).toEqual([7, 8]);
+    // Work was only on the first email; taking it off drops it.
+    const removed = withEmailChange(one, { kind: "labels", ids: [1], add: [], remove: [work] })!;
     expect(removed.labels.map((l) => l.name)).toEqual(["Travel"]);
     expect(removed.thread.labelIds).toEqual([7]);
   });

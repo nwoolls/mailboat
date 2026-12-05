@@ -246,6 +246,17 @@ describe("withDetailAction", () => {
     expect(next.messages.map((m) => m.labelIds)).toEqual([[8], [8]]);
   });
 
+  it("adds a label to every email, also when one of them already has it", () => {
+    // A selection where another conversation lacks it adds it to this one
+    // too, whose summary already lists it (code review).
+    const partly: ThreadDetail = {
+      ...detail,
+      messages: [{ ...message(10, false), labelIds: [7] }, message(11, true)],
+    };
+    const next = withDetailAction(partly, { kind: "labels", add: [label(7, "Work")], remove: [] })!;
+    expect(next.messages.map((m) => m.labelIds)).toEqual([[7], [7]]);
+  });
+
   // Each email's own flags, which the per-email actions read (an email's
   // Undo goes back to the Inbox only if that email was there).
   it("moves every email to the Trash and back", () => {

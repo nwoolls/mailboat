@@ -349,6 +349,50 @@ test("Delete this email folds it into a line, Show brings it back, and Undo rest
   ).toHaveLength(2);
 });
 
+test("Undo waits for the email's Delete to go through", async ({ page }) => {
+  await shell(page);
+  const id = await shownEmails(page).nth(1).getAttribute("data-message-id");
+  await page.evaluate(() => (window as unknown as { __holdChanges(): void }).__holdChanges());
+  await (
+    await emailMenu(page, shownEmails(page).nth(1))
+  )
+    .getByRole("menuitem", { name: "Delete this email" })
+    .click();
+  await page.getByRole("status").getByRole("button", { name: "Undo", exact: true }).click();
+  // Two frames for an undo sent at once to reach the faked Rust side: only
+  // the Delete is on its way (code review).
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __changesWaiting: string[] }).__changesWaiting,
+    ),
+  ).toEqual(["messages_set_trashed:trashed=true,toInbox=false"]);
+  await page.evaluate(() => (window as unknown as { __releaseChanges(): void }).__releaseChanges());
+  await expect
+    .poll(() => order(page))
+    .toContain(`messages_set_trashed:${id}:trashed=false,inbox=true`);
+  await expect(page.locator(".reader-scroll section[data-folded]")).toHaveCount(0);
+});
+
+test("each folded line shows only its own emails", async ({ page }) => {
+  await shell(page);
+  for (const at of [1, 2]) {
+    // The second and then the fourth: two lines with an email between.
+    await (
+      await emailMenu(page, shownEmails(page).nth(at))
+    )
+      .getByRole("menuitem", { name: "Delete this email" })
+      .click();
+  }
+  const lines = page.locator(".reader-scroll section[data-folded]");
+  await expect(lines).toHaveCount(2);
+  await lines.first().getByRole("button", { name: /Show/ }).click();
+  await expect(lines).toHaveCount(1);
+  await expect(shownEmails(page)).toHaveCount(4);
+});
+
 test("the arrow keys stop on a folded line, and Enter shows its emails", async ({ page }) => {
   await shell(page);
   const second = shownEmails(page).nth(1);

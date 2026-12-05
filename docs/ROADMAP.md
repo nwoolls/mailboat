@@ -9541,6 +9541,14 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
           picker stays inside the window; the arrow keys stop on a folded
           line; a screen reader hears "in Trash"; and archiving or marking
           a conversation as spam updates each email's Inbox too.
+        - Fixed after the second review round (2026-12-05): Undo of any
+          action, on a conversation or an email, waits for that action to
+          go through and does nothing if it failed; an email's changes go
+          to Gmail one after another, in the order made; an email removed
+          by a sync is skipped and the others still change; Reply and
+          Forward answer the newest email outside the Trash; each folded
+          line shows only its own emails, and n / p skip folded lines; a
+          label added to a conversation reaches each of its emails.
 
 - [ ] More for the shipment card *(owner idea, 2026-11-29, from how Gmail
       shows one; a first version, the card with the tracking number and

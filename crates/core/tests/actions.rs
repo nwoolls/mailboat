@@ -959,17 +959,22 @@ async fn deleting_one_email_trashes_it_alone_and_undo_brings_it_back_to_the_inbo
 
     // Undo: out of the Trash, then back into the Inbox.
     let server = MockServer::start().await;
-    for p in [
-        "/gmail/v1/users/me/messages/m2/untrash",
-        "/gmail/v1/users/me/messages/m2/modify",
-    ] {
-        Mock::given(method("POST"))
-            .and(path(p))
-            .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
-            .expect(1)
-            .mount(&server)
-            .await;
-    }
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/messages/m2/untrash"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    // The second call is what puts it back in the Inbox.
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/messages/m2/modify"))
+        .and(body_json(
+            serde_json::json!({ "addLabelIds": ["INBOX"], "removeLabelIds": [] }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+        .expect(1)
+        .mount(&server)
+        .await;
     let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
     actions::set_messages_trashed(&db, gmail_for, &[m2], false, true)
         .await
@@ -1109,4 +1114,31 @@ async fn an_email_removed_while_gmail_refuses_it_does_not_stop_the_others() {
     let left = emails(&db, t1);
     assert_eq!(left.len(), 1);
     assert!(left[0].unread, "m2 was still marked unread");
+}
+
+#[tokio::test]
+async fn an_email_already_gone_does_not_stop_the_others() {
+    // Removed by a sync before the change reached Rust: the other email
+    // still changes, here and at Gmail (code review).
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let t1 = load_t1_labeled(&db, a, [&["INBOX"], &["INBOX"]]);
+    let m1 = emails(&db, t1)[0].id;
+    let server = expect_post(
+        "/gmail/v1/users/me/messages/m1/modify",
+        Some(serde_json::json!({ "addLabelIds": ["UNREAD"], "removeLabelIds": [] })),
+    )
+    .await;
+    let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+    let gone = MessageId(i64::MAX);
+    actions::set_messages_read(&db, &gmail_for, &[gone, m1], false)
+        .await
+        .unwrap();
+    assert!(emails(&db, t1)[0].unread);
+
+    // With none of them left, it's an error.
+    let err = actions::set_messages_read(&db, &gmail_for, &[gone], false)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, CoreError::NotFound(_)), "{err}");
 }

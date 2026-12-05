@@ -803,7 +803,7 @@ export function Shell() {
     setEditingSearch(null);
     setSearch("");
   };
-  const { mutate: mutateThreads } = useThreadAction();
+  const { mutateAsync: mutateThreads } = useThreadAction();
   const { mutateAsync: mutateEmails } = useEmailChange();
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = threadsQuery;
   const settled = !threadsQuery.isPlaceholderData && !threadsQuery.isFetching;
@@ -1050,6 +1050,19 @@ export function Shell() {
       const wasInTrash = new Set(
         threads.filter((t) => t.inTrash && ids.includes(t.id)).map((t) => t.id),
       );
+      // Whether it went through. Undo waits for it, so Gmail never gets
+      // the undo first, and does nothing to an action that failed (code
+      // review).
+      const done = mutateThreads({ ids, action }).then(
+        () => true,
+        (error: Error) => {
+          showToast({
+            tone: "error",
+            message: `Couldn’t ${actionVerb(action)}: ${error.message}`,
+          });
+          return false;
+        },
+      );
       const message = actionMessage(action, ids.length);
       if (message)
         showToast({
@@ -1059,10 +1072,13 @@ export function Shell() {
                 label: "Undo",
                 undo: true,
                 run: () => {
-                  if (undoWith) undoWith();
-                  else
-                    for (const undo of undoActions(action, ids, wasInTrash))
-                      run(undo.action, undo.ids, true);
+                  void done.then((ok) => {
+                    if (!ok) return;
+                    if (undoWith) undoWith();
+                    else
+                      for (const undo of undoActions(action, ids, wasInTrash))
+                        run(undo.action, undo.ids, true);
+                  });
                   // Back to the conversation that was open, if this moved
                   // on from it; one that wasn't open (a swipe) stays closed.
                   if (leavesView(action, selection.view))
@@ -1071,16 +1087,6 @@ export function Shell() {
               }
             : undefined,
         });
-      mutateThreads(
-        { ids, action },
-        {
-          onError: (error) =>
-            showToast({
-              tone: "error",
-              message: `Couldn’t ${actionVerb(action)}: ${error.message}`,
-            }),
-        },
-      );
     },
     [mutateThreads, selection.view, threads, selectedId, cursorId, readerOpen],
   );

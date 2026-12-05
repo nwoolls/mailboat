@@ -1120,6 +1120,26 @@ mockIPC(
       g.__releaseSource ??= (i = 0) => g.__sources!.splice(i, 1)[0]?.();
       return new Promise((done) => g.__sources!.push(() => done(answer(cmd, args))));
     }
+    // `window.__holdChanges()`: from then on, every change to conversations
+    // or emails waits until the test calls `window.__releaseChanges()`,
+    // which answers them all, in order, and ends the hold, so a test can
+    // press Undo while the change is on its way. `window.__changesWaiting`
+    // names the ones waiting (the command and its first argument).
+    if (/^(threads|messages)_(set|change)_/.test(cmd)) {
+      const g = window as unknown as {
+        __changesHeld?: (() => void)[];
+        __changesWaiting?: string[];
+      };
+      if (g.__changesHeld) {
+        const held = g.__changesHeld;
+        const flag = Object.entries(args as Record<string, unknown>)
+          .filter(([k]) => k !== "threadIds" && k !== "messageIds")
+          .map(([k, v]) => `${k}=${String(v)}`)
+          .join(",");
+        g.__changesWaiting!.push(`${cmd}:${flag}`);
+        return new Promise((done) => held.push(() => done(answer(cmd, args))));
+      }
+    }
     // `window.__holdIdentities()`: from then on, every list of From
     // addresses waits until the test calls `window.__releaseIdentities()`,
     // which answers them all and ends the hold, so a test can act while a
@@ -1284,6 +1304,25 @@ const client = new QueryClient({
 ).__setTemplates = (f) => {
   templates = f(templates);
 };
+// Starts and ends the hold on changes above.
+{
+  const g = window as unknown as {
+    __changesHeld?: (() => void)[];
+    __changesWaiting?: string[];
+    __holdChanges: () => void;
+    __releaseChanges: () => void;
+  };
+  g.__holdChanges = () => {
+    g.__changesHeld = [];
+    g.__changesWaiting = [];
+  };
+  g.__releaseChanges = () => {
+    const held = g.__changesHeld ?? [];
+    g.__changesHeld = undefined;
+    g.__changesWaiting = [];
+    for (const done of held) done();
+  };
+}
 // Starts and ends the hold on `identities_list` above.
 {
   const g = window as unknown as {

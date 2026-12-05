@@ -10,6 +10,9 @@ import { unwrap } from "../../../platform/tauri/ipc";
 import { keys } from "../../../shared/lib/queries";
 import { type EmailChange, withEmailChange, withEmailRow } from "../model/emailChanges";
 
+/** The queue every email change waits in (`scope`). */
+const EMAIL_CHANGES = "email-changes";
+
 export type EmailChangeVars = { threadId: ThreadId; change: EmailChange };
 
 function run({ change }: EmailChangeVars): Promise<null> {
@@ -36,10 +39,16 @@ function run({ change }: EmailChangeVars): Promise<null> {
  * conversation and the lists again (on settling, either way) shows that.
  * Nothing saved is written back over them: a later change, made while
  * this one waited, would be lost with it (code review).
+ *
+ * The changes go to Rust one after another, in the order made, so a label
+ * added and at once removed can't reach Gmail the other way round, nor one
+ * change's undoing on failure land over a later one (code review). Each
+ * still shows at once.
  */
 export function useEmailChange() {
   const qc = useQueryClient();
   return useMutation<null, Error, EmailChangeVars>({
+    scope: { id: EMAIL_CHANGES },
     mutationFn: run,
     onMutate: async ({ threadId, change }) => {
       await qc.cancelQueries({ queryKey: ["threads"] });
@@ -61,6 +70,13 @@ export function useEmailChange() {
     },
     onSettled: (_data, _error, { change }) => {
       if (change.kind === "trash") void qc.invalidateQueries({ queryKey: ["message"] });
+      // The conversation and the lists are read again once the last change
+      // waiting has settled: before that, Rust doesn't have the later ones
+      // yet, and reading would show them undone for a moment.
+      const waiting = qc.isMutating({
+        predicate: (m) => m.options.scope?.id === EMAIL_CHANGES,
+      });
+      if (waiting > 1) return;
       void qc.invalidateQueries({ queryKey: ["threads"] });
       void qc.invalidateQueries({ queryKey: ["thread"] });
       void qc.invalidateQueries({ queryKey: keys.unreadCounts });

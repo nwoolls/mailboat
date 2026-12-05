@@ -419,21 +419,34 @@ struct MessagePlan {
     remove: Vec<String>,
 }
 
-/// Groups local messages by owning account, with their Gmail IDs.
+/// Groups local messages by owning account, with their Gmail IDs. An
+/// email a sync has removed is left out, so the others still change; if
+/// none is left, that's the error (code review).
 fn messages_by_account(
     db: &Db,
     messages: &[MessageId],
 ) -> Result<BTreeMap<AccountId, Vec<(MessageId, String)>>> {
     let conn = db.conn();
     let mut groups: BTreeMap<AccountId, Vec<(MessageId, String)>> = BTreeMap::new();
+    let mut gone = None;
     for &message in messages {
-        let (account, _, gmail_id) = store::message_ref(&conn, message)?;
+        let (account, _, gmail_id) = match store::message_ref(&conn, message) {
+            Ok(found) => found,
+            Err(e @ CoreError::NotFound(_)) => {
+                gone.get_or_insert(e);
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
         let group = groups.entry(account).or_default();
         if !group.iter().any(|(m, _)| *m == message) {
             group.push((message, gmail_id));
         }
     }
-    Ok(groups)
+    match gone {
+        Some(e) if groups.is_empty() => Err(e),
+        _ => Ok(groups),
+    }
 }
 
 /// The same system-label change for every account's emails.
@@ -467,36 +480,49 @@ async fn apply_messages(
     // Whether each email had each label before, to put back on failure.
     // The lock is taken per statement, never across the Gmail calls.
     let mut before: BTreeMap<MessageId, Vec<(String, bool)>> = BTreeMap::new();
+    // Puts an email's labels back as they were (all, or just `only`). An
+    // email a sync removed meanwhile has nothing to put back (code review).
+    let restore_from =
+        |before: &[(String, bool)], message: MessageId, only: Option<&str>| -> Result<()> {
+            for (label, had) in before {
+                if only.is_none_or(|o| label == o) {
+                    match store::set_message_label(&mut db.conn(), message, label, *had) {
+                        Ok(()) | Err(CoreError::NotFound(_)) => {}
+                        Err(e) => return Err(e),
+                    }
+                }
+            }
+            Ok(())
+        };
     for plan in plans.values() {
         for (message, _) in &plan.messages {
             let mut had = Vec::new();
-            for label in plan.add.iter().chain(&plan.remove) {
-                had.push((
-                    label.clone(),
-                    store::message_has_label(&db.conn(), *message, label)?,
-                ));
+            let changed = (|| -> Result<()> {
+                for label in plan.add.iter().chain(&plan.remove) {
+                    let has = store::message_has_label(&db.conn(), *message, label)?;
+                    had.push((label.clone(), has));
+                }
+                for label in &plan.add {
+                    store::set_message_label(&mut db.conn(), *message, label, true)?;
+                }
+                for label in &plan.remove {
+                    store::set_message_label(&mut db.conn(), *message, label, false)?;
+                }
+                Ok(())
+            })();
+            match changed {
+                Ok(()) => {
+                    before.insert(*message, had);
+                }
+                // Removed by a sync since it was planned: what was changed
+                // is put back, it isn't sent, and the others still are.
+                Err(CoreError::NotFound(_)) => restore_from(&had, *message, None)?,
+                Err(e) => return Err(e),
             }
-            for label in &plan.add {
-                store::set_message_label(&mut db.conn(), *message, label, true)?;
-            }
-            for label in &plan.remove {
-                store::set_message_label(&mut db.conn(), *message, label, false)?;
-            }
-            before.insert(*message, had);
         }
     }
-    // An email a sync removed meanwhile has nothing to put back, and the
-    // others still go to Gmail (code review).
     let restore = |message: &MessageId, only: Option<&str>| -> Result<()> {
-        for (label, had) in &before[message] {
-            if only.is_none_or(|o| label == o) {
-                match store::set_message_label(&mut db.conn(), *message, label, *had) {
-                    Ok(()) | Err(CoreError::NotFound(_)) => {}
-                    Err(e) => return Err(e),
-                }
-            }
-        }
-        Ok(())
+        restore_from(&before[message], *message, only)
     };
 
     let mut first_error: Option<CoreError> = None;
@@ -505,7 +531,9 @@ async fn apply_messages(
             Ok(g) => g.interactive(),
             Err(e) => {
                 for (message, _) in &plan.messages {
-                    restore(message, None)?;
+                    if before.contains_key(message) {
+                        restore(message, None)?;
+                    }
                 }
                 first_error.get_or_insert(e);
                 continue;
@@ -514,6 +542,9 @@ async fn apply_messages(
         let add: Vec<&str> = plan.add.iter().map(String::as_str).collect();
         let remove: Vec<&str> = plan.remove.iter().map(String::as_str).collect();
         for (message, gmail_id) in &plan.messages {
+            if !before.contains_key(message) {
+                continue;
+            }
             let (result, only) = match &remote {
                 Remote::Modify => (gmail.modify_message(gmail_id, &add, &remove).await, None),
                 Remote::Trash => (gmail.trash_message(gmail_id).await, None),

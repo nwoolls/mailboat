@@ -229,9 +229,13 @@ function ThreadBody({
   // each email zooms itself (`MessageFrame`).
   const zoom = useTextZoom();
   // Deleted emails (or, in the Trash, the rest) fold into a line, as in
-  // Gmail, until it's clicked (owner, 2026-12-05).
-  const [unfolded, setUnfolded] = useState(false);
-  const folded = unfolded ? new Set<MessageId>() : foldedEmails(data.messages, inTrashView);
+  // Gmail, until it's clicked (owner, 2026-12-05). Each line shows only
+  // its own emails, and one deleted later folds again (code review).
+  const [revealed, setRevealed] = useState<ReadonlySet<MessageId>>(new Set());
+  const folded = new Set(
+    [...foldedEmails(data.messages, inTrashView)].filter((id) => !revealed.has(id)),
+  );
+  const reveal = (ids: MessageId[]) => setRevealed((prev) => new Set([...prev, ...ids]));
   const [expanded, setExpanded] = useState<Set<MessageId>>(() =>
     initiallyExpanded(data.messages.filter((m) => !folded.has(m.id))),
   );
@@ -317,7 +321,7 @@ function ThreadBody({
     back: back?.onBack,
     setOpen: (id, open) =>
       open && folded.has(id)
-        ? setUnfolded(true)
+        ? reveal(items.flatMap((i) => (i.kind === "folded" && i.ids.includes(id) ? i.ids : [])))
         : setExpanded((prev) => {
             const next = new Set(prev);
             if (open) next.add(id);
@@ -384,9 +388,9 @@ function ThreadBody({
         <div className="flex flex-col gap-2">
           {items.map((item) => {
             if (item.kind === "folded") {
-              // A stop for the reader's keys too (↑ ↓, n / p), known by its
-              // first email; Enter or → there shows the folded emails, as
-              // its button does (code review).
+              // A stop for the reader's ↑ ↓ too (n / p go from email to
+              // email), known by its first email; Enter or → there shows
+              // the folded emails, as its button does (code review).
               const at = item.ids[0]!;
               const line = foldedLine(item.ids.length, inTrashView);
               return (
@@ -405,7 +409,7 @@ function ThreadBody({
                   <button
                     type="button"
                     className="rounded-md px-2 py-1 text-xs text-content/50 hover:bg-selection hover:text-content"
-                    onClick={() => setUnfolded(true)}
+                    onClick={() => reveal(item.ids)}
                   >
                     {line} · Show
                   </button>

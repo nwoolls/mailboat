@@ -198,8 +198,12 @@ export function withDetailAction(
       const added = action.add.filter(
         (l) => l.accountId === detail.thread.accountId && !kept.some((k) => k.id === l.id),
       );
-      // Each email's own labels too, as `threads.modify` changes every one.
-      const addIds = added.map((l) => l.id);
+      // Each email's own labels too, as `threads.modify` changes every one,
+      // including a label the conversation already has on some of its
+      // emails (code review).
+      const addIds = action.add
+        .filter((l) => l.accountId === detail.thread.accountId)
+        .map((l) => l.id);
       return {
         ...detail,
         thread,
