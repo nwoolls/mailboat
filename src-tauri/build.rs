@@ -30,12 +30,16 @@ fn main() {
 /// `binaries/ai-helper.stamp` holds the fingerprint of the Swift source and
 /// the compiler flags they were made from. Tauri watches the helper, so
 /// rewriting it made the next Cargo command rebuild the app and every test
-/// that links it, even with nothing changed. The fingerprint is written only
-/// after all three are in place, and both architectures are compiled from
-/// one copy of the source, so the helpers always match it. Cargo watches all
-/// three, so deleting one runs this again. A release build always makes them
-/// fresh, so the helper it ships is stripped and comes from the source being
-/// built.
+/// that links it, even with nothing changed. The old stamp is removed before
+/// any helper is replaced and the new one written only after all three are
+/// in place, and both architectures are compiled from one copy of the
+/// source, so a stamp always matches the helpers beside it. Cargo watches
+/// all three, so deleting one runs this again. A release build always makes
+/// them fresh, so the helper it ships is stripped and comes from the source
+/// being built. Nothing serializes builds that run at the same time in one
+/// checkout (a debug build could replace a release's helper before Tauri
+/// copies it); releases are built on CI runners, where nothing runs beside
+/// them.
 fn build_ai_helper() {
     let target = std::env::var("TARGET").unwrap_or_default();
     if !target.ends_with("apple-darwin") {
@@ -124,6 +128,13 @@ fn build_ai_helper() {
         "joining the Apple Intelligence helper's architectures failed"
     );
     made.push((temp, universal));
+    // The old stamp goes first, so a build that stops between here and the
+    // new stamp leaves none, and the next run makes the helpers again.
+    match std::fs::remove_file(&stamp_path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => panic!("remove the Apple Intelligence helper's stamp: {e}"),
+    }
     for (temp, out) in made {
         std::fs::rename(&temp, &out).expect("move the Apple Intelligence helper into place");
     }
