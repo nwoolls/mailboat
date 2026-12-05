@@ -45,9 +45,21 @@ pub fn fast_retry() -> RetryPolicy {
     }
 }
 
+/// An HTTP client for talking to the local stand-ins, which skips the
+/// system's proxy settings. On macOS, reading them makes the process list
+/// the whole folder its program is in (`target/debug/deps` for a test),
+/// and a folder with many old build files made that take seconds in every
+/// test program.
+pub fn http() -> reqwest::Client {
+    reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .expect("build the test HTTP client")
+}
+
 pub fn client(base_url: &str) -> (GmailClient, Arc<FakeTokens>) {
     let tokens = Arc::new(FakeTokens::default());
-    let client = GmailClient::with_base_url(reqwest::Client::new(), tokens.clone(), base_url)
+    let client = GmailClient::with_base_url(http(), tokens.clone(), base_url)
         .with_retry(fast_retry())
         .with_pacer(QuotaPacer::unlimited());
     (client, tokens)

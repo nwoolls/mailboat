@@ -302,12 +302,16 @@ The mail cache's SQLite is SQLite3 Multiple Ciphers, an encrypting build of
 SQLite. rusqlite doesn't offer it, so `vendor/libsqlite3-sys/` holds a copy
 of rusqlite's `libsqlite3-sys` that compiles it instead of plain SQLite, and
 the workspace's `Cargo.toml` swaps the copy in with `[patch.crates-io]`. The
-copy changes three things, each marked `app:` in its `build.rs` and
+copy changes four things, each marked `app:` in its `build.rs` and
 `Cargo.toml`: the source it compiles (from the `sqlite3mc-src` crate);
 temporary tables and sorts kept in memory (`SQLITE_TEMP_STORE=2`), as
-SQLite3 Multiple Ciphers doesn't encrypt temporary files; and, for Windows builds
+SQLite3 Multiple Ciphers doesn't encrypt temporary files; for Windows builds
 with clang-cl, a flag that works around
-[utelle/SQLite3MultipleCiphers#319](https://github.com/utelle/SQLite3MultipleCiphers/issues/319).
+[utelle/SQLite3MultipleCiphers#319](https://github.com/utelle/SQLite3MultipleCiphers/issues/319);
+and Cargo watches `sqlite3/wasm32-wasi-vfs.c` only when the WASI build
+compiles it. The copy leaves that file out, and Cargo counts a missing watched
+file as changed; while the line watched it always, every Cargo command rebuilt
+SQLite, rusqlite and everything that depends on them.
 The copy leaves out SQLite's own source files. The code for SQLCipher and
 the other build modes stays in its `build.rs` and `Cargo.toml`, unused: the
 app uses only the bundled build.

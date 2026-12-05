@@ -10044,6 +10044,31 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       select the text in the box, so typing replaces the last search. Tab
       still moves to the next control, and ⌘F stays free for a later
       "find in this email", as in Mail.
+- [ ] Faster checks *(owner, 2026-12-04)*: a full `bun run check` took
+      more than half an hour on the owner's Mac, and CI's browser tests
+      took 15 to 23 minutes. Two branches:
+      - [x] Rust builds and tests *(built 2026-12-04, branch
+        `faster-rust-checks`)*. Every Cargo command rebuilt SQLite and
+        everything that depends on it: the repository's copy of
+        `libsqlite3-sys` watched a file it leaves out
+        (`sqlite3/wasm32-wasi-vfs.c`), and Cargo counts a missing watched
+        file as changed. Every Cargo command after a build also rebuilt the
+        app, since `src-tauri/build.rs` rewrote the Apple Intelligence
+        helper that Tauri watches. A debug build now keeps the helper
+        while its Swift source and compiler flags are unchanged (a
+        fingerprint beside it), and a release build still makes it fresh.
+        Each rebuild left a few thousand object files in
+        `target/debug/deps` (Rust keeps them on macOS for debug info). The
+        tests' HTTP clients read the system's proxy settings, and on macOS
+        that lists the whole folder the program is in; with hundreds of
+        thousands of files there, each test program spent seconds on it.
+        The tests' clients now skip the proxy (`common::http()`). With
+        nothing changed, `cargo test --workspace` went from several minutes
+        to about 20 s, and clippy from minutes to under a second.
+      - [ ] Next branch: `bun run check` is to run the web and Rust checks
+        side by side, then the browser tests on 4 workers, and clean
+        `target/` when old build files pile up; CI is to split the browser
+        tests across runners.
 
 ### Bugs
 
