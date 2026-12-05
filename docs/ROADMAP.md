@@ -6059,6 +6059,31 @@ the way, and one bug in the app caused flaky failures; all three are in
         trace (`test-results-<port>/`) should be kept before anything
         runs again on that port.
 
+- [x] `reply-scroll.spec.ts`: "Reply with AI: scrolling up during the
+      slide ends the opening" (line 741).
+      - 2026-12-05, CI on #342 (branch `flaky-4-workers`, which changes
+        only the minimize test and `driveTime`, neither used here),
+        browser tests part 2:
+        `expect(behaviors.length).toBeGreaterThan(0)`, received 0: after
+        the reply grew, it asked for no scroll at all. The other 144 tests
+        in that part passed.
+      - Fixed 2026-12-05 (same branch). The test scrolled back to the end
+        100 ms after scrolling up, by a fixed wait, while the reply could
+        still be growing (the assistant showing itself). A scroll that
+        lands short of an end still moving doesn't make the reply stick
+        again, so growth after it wasn't followed. Logged locally: each
+        failing run reached 2314 with the end at 2321. The test now waits
+        until the reader's height has been still for 10 frames (at most
+        600) before scrolling to the end, waits for each scroll event
+        instead of a fixed time, and waits up to 120 frames for the scroll
+        that follows the growth (it comes from a resize observer, which a
+        stalled page delays). Without the fix: the old test failed 3 of 3
+        with the page stalled 400 ms after the growth, and scrolling back
+        without waiting for the growth to stop failed 4 of 6. With it:
+        20 of 20 on 4 workers, 4 of 4 on the slowed page, 4 of 4 with the
+        stall, and the whole file 78 of 78 (`--repeat-each=3`, 4
+        workers).
+
 - [x] `reader-keyboard.spec.ts`: "back from the list, focus goes to an
       email that shows".
       - 2026-12-02, CI on #311 (branch `saved-search-marks-align`, which

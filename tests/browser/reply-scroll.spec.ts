@@ -748,7 +748,11 @@ test("Reply with AI: scrolling up during the slide ends the opening", async ({ p
   const behaviors = await page.evaluate(async () => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
     const frame = () => new Promise((done) => requestAnimationFrame(done));
-    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    // The reader's next scroll event, after the reply's own handler has seen
+    // it (a fixed wait read too early on a stalled runner: docs/ROADMAP.md →
+    // Flaky tests).
+    const scrolled = () =>
+      new Promise((done) => reader.addEventListener("scroll", done, { once: true }));
     [...document.querySelectorAll("button")]
       .find((b) => b.textContent?.trim() === "Reply with AI")!
       .click();
@@ -756,11 +760,24 @@ test("Reply with AI: scrolling up during the slide ends the opening", async ({ p
     const clicked = performance.now();
     while (reader.scrollTop < 300 && performance.now() - clicked < 500) await frame();
     reader.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+    let moved = scrolled();
     reader.scrollTo({ top: reader.scrollTop - 100, behavior: "instant" });
-    await wait(100);
+    await moved;
+    // The reply goes on growing for a moment (the assistant showing
+    // itself). Back to the end only once it has stopped: a scroll that
+    // lands short of an end still moving doesn't stick, and a fixed wait
+    // here was too short on a busy runner. At most 600 frames.
+    let height = reader.scrollHeight;
+    for (let n = 0, still = 0; still < 10; n++) {
+      if (n >= 600) throw new Error(`the reply kept growing for 600 frames: ${height}`);
+      await frame();
+      still = reader.scrollHeight === height ? still + 1 : 0;
+      height = reader.scrollHeight;
+    }
     window.dispatchEvent(new WheelEvent("wheel"));
+    moved = scrolled();
     reader.scrollTop = reader.scrollHeight;
-    await wait(100);
+    await moved;
     const asked: string[] = [];
     const scrollTo = reader.scrollTo.bind(reader);
     reader.scrollTo = ((options: ScrollToOptions) => {
@@ -770,7 +787,10 @@ test("Reply with AI: scrolling up during the slide ends the opening", async ({ p
     const extra = document.createElement("div");
     extra.style.height = "120px";
     document.querySelector('section[aria-label="Reply"] form')!.append(extra);
-    await wait(300);
+    // Until the growth has been followed (the reader's resize observer runs
+    // with a rendering update, which a stalled runner held back past a
+    // fixed wait), at most 120 frames.
+    for (let n = 0; n < 120 && asked.length === 0; n++) await frame();
     return asked;
   });
   expect(behaviors.length).toBeGreaterThan(0);
