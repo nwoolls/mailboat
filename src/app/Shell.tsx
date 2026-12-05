@@ -177,7 +177,7 @@ import {
 } from "../features/compose/ui/useCompose";
 import { useFeatureFlags } from "../shared/lib/featureFlags";
 import { accelMatches, IS_MAC, primaryKey } from "../shared/lib/platform";
-import { SEARCH_INPUT_ID } from "./TitleSearch";
+import { focusSearch, SEARCH_INPUT_ID } from "./TitleSearch";
 import { rememberSearch } from "../features/search/ui/history";
 import { LABEL_BUTTON_ID, MORE_BUTTON_ID, Toolbar, type ToolbarActions } from "./Toolbar";
 
@@ -239,11 +239,12 @@ function labelPickerButton(): HTMLElement | null {
  * going back from a conversation that filled the window). A focused button
  * or link keeps Return for itself.
  */
+/** The conversation list, which takes the keyboard. */
+const CONVERSATION_LIST = '[role="listbox"][aria-label="Conversations"]';
+
 function enterOpens(target: EventTarget | null): boolean {
   return (
-    target === document.body ||
-    (target instanceof HTMLElement &&
-      target.matches('[role="listbox"][aria-label="Conversations"]'))
+    target === document.body || (target instanceof HTMLElement && target.matches(CONVERSATION_LIST))
   );
 }
 
@@ -817,6 +818,43 @@ export function Shell() {
     return () => cancelAnimationFrame(frame);
   }, [single, listShowing]);
   useEffect(() => setSavedReaderOpen(readerOpen), [readerOpen]);
+  // Return in the search box: once the results for that text are in, the
+  // first is selected (unless one is open) and the list takes the keyboard,
+  // as Enter does in Mail's and Outlook's search; where the reader fills the
+  // window, the list comes back to show them. No results: the focus stays
+  // in the box. Editing the text or leaving the box meanwhile calls it off
+  // (the box says so), and so does any other change to the search.
+  const [toResults, setToResults] = useState<string | null>(null);
+  const [focusList, setFocusList] = useState(0);
+  if (toResults !== null && toResults !== search.trim()) setToResults(null);
+  else if (
+    toResults !== null &&
+    !threadsQuery.isPending &&
+    !threadsQuery.isPlaceholderData &&
+    !threadsQuery.isFetching
+  ) {
+    setToResults(null);
+    const first = threads[0];
+    if (first) {
+      // Where the list and the reader take turns, the reader goes, and a
+      // conversation that isn't among the results goes with it, so the
+      // list's keys act on a result. (Wider, the open one stays in view.)
+      const keepOpen = selectedId !== null && (!single || threads.some((t) => t.id === selectedId));
+      if (single && readerOpen && selectedId !== null) setReaderOpen(false);
+      if (!keepOpen) {
+        if (selectedId !== null) setSelectedId(null);
+        setCursorId(first.id);
+        // The list follows the new selection, not the end of an old ⇧ range
+        // (its picks stay picked), as ↓ does.
+        setRangeEnd(null);
+      }
+      setFocusList((n) => n + 1);
+    }
+  }
+  useEffect(() => {
+    if (focusList === 0 || document.activeElement?.id !== SEARCH_INPUT_ID) return;
+    document.querySelector<HTMLElement>(CONVERSATION_LIST)?.focus();
+  }, [focusList]);
   // Opening a different conversation (a click, or j/k while it shows)
   // brings a hidden reader back. Adjusted during render, not in an effect.
   // The conversation opened while unread, which opening is about to mark
@@ -1240,7 +1278,7 @@ export function Shell() {
         startNew();
         return;
       case "search":
-        document.getElementById(SEARCH_INPUT_ID)?.focus();
+        focusSearch();
         return;
       case "sync":
         void commands.syncNow(null);
@@ -1336,7 +1374,7 @@ export function Shell() {
       }
       if (e.key === "/" && !isEditable(e.target)) {
         e.preventDefault();
-        document.getElementById(SEARCH_INPUT_ID)?.focus();
+        focusSearch();
         return;
       }
       // Ctrl+Tab / Ctrl+Shift+Tab: the next or previous Inbox category, as
@@ -1357,6 +1395,10 @@ export function Shell() {
       if (e.key === "Escape" && isEditable(e.target)) {
         const reply = inReplyText(e.target);
         (e.target as HTMLElement).blur();
+        // Out of the (empty) search box: back to the list, which takes the
+        // keyboard (without one on screen, nothing does, as before).
+        if ((e.target as HTMLElement).id === SEARCH_INPUT_ID)
+          document.querySelector<HTMLElement>(CONVERSATION_LIST)?.focus();
         // Not during an input method's conversion, which Esc cancels (229:
         // the key code some engines give a key the input method used).
         if (e.isComposing || e.keyCode === 229) return;
@@ -1696,6 +1738,7 @@ export function Shell() {
         <Toolbar
           search={search}
           onSearch={setSearch}
+          onSearchDone={setToResults}
           actions={toolbarActions}
           sidebarOpen={sidebarDocked}
           syncAttention={syncAttention(syncStates)}

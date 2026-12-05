@@ -9997,6 +9997,12 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         covers Undo after an action (the swipe-to-archive passage), that
         the toast's Undo button shows ⌘Z (Ctrl+Z on Windows), and that z
         works as well. No picture, website card or policy change.
+      - [ ] Keys in the search box: a FEATURES.md line where it covers
+        search, that Return (or ↓, with the recent searches put away) goes
+        to the results with the first one highlighted (or the open
+        conversation, when it's among them), Esc clears the search and
+        then returns to the list, and `/` selects the text so typing
+        replaces it. No picture, website card or policy change.
 
 - [x] The compose card shrinks into its tab when minimized, and grows back
       out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch
@@ -10022,6 +10028,22 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       `undo` gets the key. Before, z and ⌘Z ran whatever button the toast
       had, so after saving an attachment they opened its folder; now they
       run only an Undo.
+- [x] Keys in the search box *(owner, 2026-12-04; built 2026-12-04,
+      branch `search-keys`)*. Return only saved the search, and Esc only
+      closed the recent searches, so no key cleared the search or went to
+      the results. Now they work as search fields on macOS and Windows do.
+      Return, or ↓ when the recent searches aren't shown, moves the
+      keyboard to the results once they're in, with the first one
+      highlighted (not opened, and only if no conversation is open). With
+      no results, the focus stays in the box; editing the text or leaving
+      the box while the results load calls the move off. Where the reader
+      fills the window, the list comes back to show the results, and an
+      open conversation that isn't among them is closed.
+      Esc goes back one step per press: it closes the recent searches,
+      then clears the text, then returns to the list. `/` and Search mail
+      select the text in the box, so typing replaces the last search. Tab
+      still moves to the next control, and ⌘F stays free for a later
+      "find in this email", as in Mail.
 
 ### Bugs
 
