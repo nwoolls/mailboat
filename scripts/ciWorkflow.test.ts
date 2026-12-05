@@ -159,7 +159,7 @@ const PART_STEPS: Record<string, Rule> = {
   "oven-sh/setup-bun": always,
   "bun install --frozen-lockfile": always,
   "bunx playwright install webkit chromium": always,
-  "bun run test:browser --shard=${{ inputs.shard }}/3": always,
+  'bun run test:browser --shard="$SHARD/3"': always,
   "actions/upload-artifact": always,
 };
 
@@ -225,14 +225,19 @@ describe("the CI's skips, evaluated", () => {
           appOnly(kind, "macOS"),
         );
     PARTS.forEach((name, i) => {
+      // The whole job, so its part number and the workflow it calls are pinned.
       expect(ci, name).toContain(
-        `  ${name}:\n    name: Browser tests (part ${i + 1} of 3)\n    needs: changes\n`,
-      );
-      expect(ci, name).toMatch(
-        new RegExp(
-          `^ {2}${name}:\\n(?: {4}.*\\n)*? {4}uses: \\./\\.github/workflows/browser-tests\\.yml\\n {4}with:\\n {6}shard: ${i + 1}\\n`,
-          "m",
-        ),
+        [
+          `  ${name}:`,
+          `    name: Browser tests (part ${i + 1} of 3)`,
+          "    needs: changes",
+          `    if: ${job(name).cond}`,
+          "    uses: ./.github/workflows/browser-tests.yml",
+          "    with:",
+          `      shard: ${i + 1}`,
+          "",
+          "",
+        ].join("\n"),
       );
     });
     // The part's number goes to Playwright and to the report's name, so
@@ -242,6 +247,7 @@ describe("the CI's skips, evaluated", () => {
     expect(steps[0]!.steps.map((s) => s.key).toSorted()).toEqual(
       Object.keys(PART_STEPS).toSorted(),
     );
+    expect(part).toContain("SHARD: ${{ inputs.shard }}\n");
     expect(part).toContain("name: playwright-report-${{ inputs.shard }}\n");
     for (const kind of KINDS)
       for (const step of steps[0]!.steps)
