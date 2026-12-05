@@ -127,7 +127,11 @@ export function emailChangeMessage(change: EmailChange): string | null {
     case "read":
       return null;
     case "trash":
-      return change.trashed ? "Email moved to Trash" : "Email restored from Trash";
+      return change.trashed
+        ? "Email moved to Trash"
+        : change.toInbox
+          ? "Email moved to Inbox"
+          : "Email restored from Trash";
     case "labels": {
       const parts = [
         change.add.length > 0 && `Email labeled ${quoted(change.add)}`,
@@ -144,7 +148,11 @@ export function emailChangeVerb(change: EmailChange): string {
     case "read":
       return change.read ? "mark the email read" : "mark the emails unread";
     case "trash":
-      return change.trashed ? "move the email to Trash" : "restore the email";
+      return change.trashed
+        ? "move the email to Trash"
+        : change.toInbox
+          ? "move the email to the Inbox"
+          : "restore the email";
     case "labels":
       return "change the email’s labels";
   }
@@ -190,6 +198,14 @@ export function withEmailChange(
     thread: {
       ...detail.thread,
       unread: messages.some((m) => m.unread),
+      // Each sender bold while any of their emails is unread, as Rust works
+      // it out (`refresh_thread`).
+      senders: detail.thread.senders.map((s) => ({
+        ...s,
+        unread: messages.some(
+          (m) => m.unread && m.from.email.toLowerCase() === s.email.toLowerCase(),
+        ),
+      })),
       inInbox: messages.some((m) => m.inInbox),
       inTrash: messages.length > 0 && messages.every((m) => m.trashed),
       labelIds: [...onSome].toSorted((a, b) => a - b),
@@ -206,8 +222,8 @@ export function withEmailRow(
   thread: ThreadSummary,
 ): InfiniteData<ThreadPage> | undefined {
   if (!data) return data;
-  const { unread, inInbox, inTrash, labelIds } = thread;
-  const changed = (t: ThreadSummary) => ({ ...t, unread, inInbox, inTrash, labelIds });
+  const { unread, senders, inInbox, inTrash, labelIds } = thread;
+  const changed = (t: ThreadSummary) => ({ ...t, unread, senders, inInbox, inTrash, labelIds });
   return {
     ...data,
     pages: data.pages.map((page) => ({

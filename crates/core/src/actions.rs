@@ -485,10 +485,15 @@ async fn apply_messages(
             before.insert(*message, had);
         }
     }
+    // An email a sync removed meanwhile has nothing to put back, and the
+    // others still go to Gmail (code review).
     let restore = |message: &MessageId, only: Option<&str>| -> Result<()> {
         for (label, had) in &before[message] {
             if only.is_none_or(|o| label == o) {
-                store::set_message_label(&mut db.conn(), *message, label, *had)?;
+                match store::set_message_label(&mut db.conn(), *message, label, *had) {
+                    Ok(()) | Err(CoreError::NotFound(_)) => {}
+                    Err(e) => return Err(e),
+                }
             }
         }
         Ok(())

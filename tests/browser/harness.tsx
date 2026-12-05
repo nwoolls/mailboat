@@ -637,6 +637,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         read?: boolean;
         archived?: boolean;
       };
+      if (a.read !== undefined) record(`threads_set_read:${a.threadIds.join(",")}:${a.read}`);
       for (const id of a.threadIds) {
         const now = shellChanges.get(id) ?? {};
         if (a.starred !== undefined) now.starred = a.starred;
@@ -657,7 +658,10 @@ const answer = (cmd: string, args: unknown): unknown => {
         add?: number[];
         remove?: number[];
       };
-      record(`${cmd}:${a.messageIds.join(",")}`);
+      record(
+        `${cmd}:${a.messageIds.join(",")}` +
+          (a.trashed === undefined ? "" : `:trashed=${a.trashed},inbox=${a.toInbox}`),
+      );
       for (const id of a.messageIds) {
         const now = emailChanges.get(id) ?? {};
         if (a.read !== undefined) now.unread = !a.read;

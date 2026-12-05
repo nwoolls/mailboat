@@ -218,6 +218,26 @@ export function withDetailAction(
           action.trashed ? { ...m, trashed: true, inInbox: false } : { ...m, trashed: false },
         ),
       };
+    // Each email's Inbox too, which Undo of an email's Delete reads (code
+    // review). Move to Inbox takes a conversation wholly in the Trash out.
+    case "archive": {
+      const out = !action.archived && detail.thread.inTrash;
+      return {
+        ...detail,
+        thread,
+        messages: detail.messages.map((m) => ({
+          ...m,
+          inInbox: !action.archived,
+          trashed: out ? false : m.trashed,
+        })),
+      };
+    }
+    case "spam":
+      return {
+        ...detail,
+        thread,
+        messages: detail.messages.map((m) => ({ ...m, inInbox: !action.spam })),
+      };
     default:
       return { ...detail, thread };
   }

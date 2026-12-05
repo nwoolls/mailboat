@@ -1072,3 +1072,41 @@ async fn a_refused_email_label_change_restores_it() {
     );
     assert_eq!(query::thread_detail(&db.conn(), t1).unwrap(), before);
 }
+
+#[tokio::test]
+async fn an_email_removed_while_gmail_refuses_it_does_not_stop_the_others() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/messages/m1/modify"))
+        .respond_with(
+            ResponseTemplate::new(400)
+                .set_body_string("{}")
+                .set_delay(std::time::Duration::from_millis(300)),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/messages/m2/modify"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let t1 = load_t1_labeled(&db, a, [&["INBOX"], &["INBOX"]]);
+    let ids: Vec<MessageId> = emails(&db, t1).iter().map(|m| m.id).collect();
+    let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+    let action = actions::set_messages_read(&db, gmail_for, &ids, false);
+    // A sync takes m1 away while Gmail is still answering for it.
+    let sync = async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        db.conn()
+            .execute("DELETE FROM messages WHERE id = ?1", [ids[0]])
+            .unwrap();
+    };
+    let (result, ()) = tokio::join!(action, sync);
+    assert!(result.is_err(), "m1's refusal is still reported");
+    let left = emails(&db, t1);
+    assert_eq!(left.len(), 1);
+    assert!(left[0].unread, "m2 was still marked unread");
+}

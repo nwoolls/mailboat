@@ -94,6 +94,19 @@ export function openEmail(id: MessageId) {
   window.dispatchEvent(new CustomEvent<MessageId>(OPEN_EMAIL_EVENT, { detail: id }));
 }
 
+/** Tells the reader a conversation was marked unread by hand (`keepUnread`). */
+const KEEP_UNREAD_EVENT = "reader:keep-unread";
+
+/**
+ * Marking a conversation or some of its emails unread by hand cancels the
+ * mark-read that opening it scheduled (Settings → Viewing, "after a few
+ * seconds"), which would otherwise mark them read again when it fires
+ * (code review).
+ */
+export function keepUnread(id: ThreadId) {
+  window.dispatchEvent(new CustomEvent<ThreadId>(KEEP_UNREAD_EVENT, { detail: id }));
+}
+
 /** One email, with the conversation it's shown in. */
 export type EmailRef = { threadId: ThreadId; messageId: MessageId };
 
@@ -248,13 +261,23 @@ function ThreadBody({
   const { markRead, order } = viewingPrefs.use();
   const threadId = data.thread.id;
   const { mutate: act } = useThreadAction();
+  // Marked unread by hand: the requests so far are dropped; a reply that
+  // arrives later asks again.
+  const [keptAt, setKeptAt] = useState(0);
   useEffect(() => {
-    if (readRequests === 0 || markRead === "never") return;
+    const keep = (e: Event) => {
+      if ((e as CustomEvent<ThreadId>).detail === threadId) setKeptAt(readRequests);
+    };
+    window.addEventListener(KEEP_UNREAD_EVENT, keep);
+    return () => window.removeEventListener(KEEP_UNREAD_EVENT, keep);
+  }, [threadId, readRequests]);
+  useEffect(() => {
+    if (readRequests <= keptAt || markRead === "never") return;
     const read = () => act({ ids: [threadId], action: { kind: "read", read: true } });
     if (markRead === "open") return read();
     const timer = window.setTimeout(read, MARK_READ_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [threadId, readRequests, markRead, act]);
+  }, [threadId, readRequests, keptAt, markRead, act]);
   // A draft reply opens as the reply being written at the foot (as in
   // Gmail), so it isn't listed as a message too. A conversation that's
   // only a draft still shows it.
@@ -293,12 +316,14 @@ function ThreadBody({
     landed,
     back: back?.onBack,
     setOpen: (id, open) =>
-      setExpanded((prev) => {
-        const next = new Set(prev);
-        if (open) next.add(id);
-        else next.delete(id);
-        return next;
-      }),
+      open && folded.has(id)
+        ? setUnfolded(true)
+        : setExpanded((prev) => {
+            const next = new Set(prev);
+            if (open) next.add(id);
+            else next.delete(id);
+            return next;
+          }),
   });
 
   return (
@@ -358,18 +383,35 @@ function ThreadBody({
           body share one left edge (16px), as does the subject above. */}
         <div className="flex flex-col gap-2">
           {items.map((item) => {
-            if (item.kind === "folded")
+            if (item.kind === "folded") {
+              // A stop for the reader's keys too (↑ ↓, n / p), known by its
+              // first email; Enter or → there shows the folded emails, as
+              // its button does (code review).
+              const at = item.ids[0]!;
+              const line = foldedLine(item.ids.length, inTrashView);
               return (
-                <button
-                  key={`folded-${item.ids[0]}`}
-                  type="button"
+                <section
+                  key={`folded-${at}`}
+                  data-message-id={at}
+                  data-folded=""
+                  data-outlined={keyboard.outlined === at || undefined}
+                  tabIndex={-1}
+                  aria-label={line}
                   style={{ zoom }}
-                  className="mx-auto rounded-md px-2 py-1 text-xs text-content/50 hover:bg-selection hover:text-content"
-                  onClick={() => setUnfolded(true)}
+                  className={`mx-auto rounded-md outline-none ring-inset ${
+                    keyboard.outlined === at ? "ring-2 ring-accent/70" : ""
+                  }`}
                 >
-                  {foldedLine(item.ids.length, inTrashView)} · Show
-                </button>
+                  <button
+                    type="button"
+                    className="rounded-md px-2 py-1 text-xs text-content/50 hover:bg-selection hover:text-content"
+                    onClick={() => setUnfolded(true)}
+                  >
+                    {line} · Show
+                  </button>
+                </section>
               );
+            }
             const m = item.email;
             const isOpen = expanded.has(m.id);
             const name = displayName(m.from, selfEmails);
@@ -402,6 +444,7 @@ function ThreadBody({
                   unread: m.unread,
                   draft: m.draft,
                   open: isOpen,
+                  inTrash: m.trashed && !inTrashView,
                 })}
                 className={`rounded-[10px] outline-none ring-inset transition-colors duration-[120ms] ${
                   keyboard.outlined === m.id ? "ring-2 ring-accent/70" : "ring-1 ring-stroke"

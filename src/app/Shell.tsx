@@ -138,6 +138,7 @@ import type { PersonActions } from "../features/reader/ui/PersonCard";
 import {
   type EmailRef,
   emailAnchor,
+  keepUnread,
   openEmail,
   outlinedEmail,
   ThreadReader,
@@ -803,7 +804,7 @@ export function Shell() {
     setSearch("");
   };
   const { mutate: mutateThreads } = useThreadAction();
-  const { mutate: mutateEmails } = useEmailChange();
+  const { mutateAsync: mutateEmails } = useEmailChange();
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = threadsQuery;
   const settled = !threadsQuery.isPlaceholderData && !threadsQuery.isFetching;
   // A search asks Gmail only once its text has stopped changing, not for
@@ -1010,10 +1011,18 @@ export function Shell() {
    */
   const act = useCallback(
     // Named, so Undo can call it again.
-    function run(action: ThreadAction, ids: ThreadId[], fromUndo = false) {
+    function run(
+      action: ThreadAction,
+      ids: ThreadId[],
+      fromUndo = false,
+      // What Undo runs in place of the action's inverse.
+      undoWith?: () => void,
+    ) {
       if (ids.length === 0) return;
-      // Marked read or unread by hand: the button follows that from now on.
+      // Marked read or unread by hand: the button follows that from now on,
+      // and a mark-read the opening scheduled doesn't come after it.
       if (action.kind === "read") setOpened(null);
+      if (action.kind === "read" && !action.read) for (const id of ids) keepUnread(id);
       const openBefore = openNow.current;
       if (leavesView(action, selection.view)) {
         const removed = new Set(ids);
@@ -1050,8 +1059,10 @@ export function Shell() {
                 label: "Undo",
                 undo: true,
                 run: () => {
-                  for (const undo of undoActions(action, ids, wasInTrash))
-                    run(undo.action, undo.ids, true);
+                  if (undoWith) undoWith();
+                  else
+                    for (const undo of undoActions(action, ids, wasInTrash))
+                      run(undo.action, undo.ids, true);
                   // Back to the conversation that was open, if this moved
                   // on from it; one that wasn't open (a swipe) stays closed.
                   if (leavesView(action, selection.view))
@@ -1116,6 +1127,18 @@ export function Shell() {
     fromUndo = false,
   ) => {
     if (change.ids.length === 0) return;
+    // Undo goes to Gmail only once this has finished, so the two can't
+    // arrive in the wrong order (code review).
+    const done = mutateEmails({ threadId, change }).then(
+      () => true,
+      (error: Error) => {
+        showToast({
+          tone: "error",
+          message: `Couldn’t ${emailChangeVerb(change)}: ${error.message}`,
+        });
+        return false;
+      },
+    );
     const message = emailChangeMessage(change);
     if (message)
       showToast({
@@ -1124,20 +1147,13 @@ export function Shell() {
           ? {
               label: "Undo",
               undo: true,
-              run: () => changeEmails(threadId, undoEmailChange(change, before), before, true),
+              run: () =>
+                void done.then((ok) => {
+                  if (ok) changeEmails(threadId, undoEmailChange(change, before), before, true);
+                }),
             }
           : undefined,
       });
-    mutateEmails(
-      { threadId, change },
-      {
-        onError: (error) =>
-          showToast({
-            tone: "error",
-            message: `Couldn’t ${emailChangeVerb(change)}: ${error.message}`,
-          }),
-      },
-    );
   };
   // One email's own actions (its buttons and menu in the reader, and ⌘K's
   // "This email"), each as the conversation's command does it, for that
@@ -1180,9 +1196,17 @@ export function Shell() {
         // Marked unread by hand: the read button follows that from now
         // on, and the conversation stays open (owner, 2026-12-05).
         setOpened(null);
+        keepUnread(threadId);
         changeEmails(
           threadId,
           { kind: "read", ids: unreadFromHere(open.messages, messageId), read: false },
+          open.messages,
+        );
+        return;
+      case "toInbox":
+        changeEmails(
+          threadId,
+          { kind: "trash", ids: [messageId], trashed: false, toInbox: true },
           open.messages,
         );
         return;
@@ -1193,9 +1217,26 @@ export function Shell() {
       case "delete":
         // The last email outside the Trash takes its conversation with it,
         // which moves on to the next as Move to Trash does.
-        if (deleteTakesConversation(open.messages, messageId))
-          act({ kind: "trash", trashed: true }, [threadId]);
-        else
+        if (deleteTakesConversation(open.messages, messageId)) {
+          // Undo puts back only what this moved: the email (into the Inbox
+          // if it was there) and the drafts, not emails already in the
+          // Trash (code review).
+          const back = open.messages.filter((m) => !m.trashed);
+          act({ kind: "trash", trashed: true }, [threadId], false, () => {
+            for (const inbox of [true, false])
+              changeEmails(
+                threadId,
+                {
+                  kind: "trash",
+                  ids: back.filter((m) => m.inInbox === inbox).map((m) => m.id),
+                  trashed: false,
+                  toInbox: inbox,
+                },
+                open.messages,
+                true,
+              );
+          });
+        } else
           changeEmails(
             threadId,
             { kind: "trash", ids: [messageId], trashed: true, toInbox: false },

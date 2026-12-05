@@ -127,6 +127,19 @@ describe("Delete this email", () => {
     expect(emailChangeMessage({ kind: "trash", ids: [2], trashed: true, toInbox: false })).toBe(
       "Email moved to Trash",
     );
+    expect(emailChangeMessage({ kind: "trash", ids: [2], trashed: false, toInbox: true })).toBe(
+      "Email moved to Inbox",
+    );
+  });
+
+  it("in the Trash view, shows the deleted email with the line for the others", () => {
+    const messages = [email(1), email(2, { trashed: true }), email(3)];
+    const items = readerItems(messages, foldedEmails(messages, true));
+    expect(items).toEqual([
+      { kind: "folded", ids: [1] },
+      { kind: "email", email: messages[1] },
+      { kind: "folded", ids: [3] },
+    ]);
   });
 });
 

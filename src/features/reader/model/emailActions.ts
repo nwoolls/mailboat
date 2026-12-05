@@ -12,7 +12,8 @@ export type EmailAction =
   | "original"
   | "unreadFromHere"
   | "label"
-  | "delete";
+  | "delete"
+  | "toInbox";
 
 type EmailActionInfo = {
   id: EmailAction;
@@ -39,6 +40,8 @@ export const EMAIL_MENU: (EmailActionInfo | null)[] = [
   },
   { id: "label", title: "Label this email…", paletteTitle: "Label this email…" },
   { id: "delete", title: "Delete this email", paletteTitle: "Delete this email" },
+  // In the Trash, in Delete's place.
+  { id: "toInbox", title: "Move this email to Inbox", paletteTitle: "Move this email to Inbox" },
 ];
 
 /** Every action, in menu order. */
@@ -47,12 +50,15 @@ export const EMAIL_ACTIONS: EmailActionInfo[] = EMAIL_MENU.filter(
 );
 
 /**
- * Whether an action applies to this email: one already in the Trash can't
- * be deleted again (deleting forever needs a permission the app doesn't
- * ask for); its conversation's Restore takes it out.
+ * Whether an action applies to this email: one in the Trash can't be
+ * deleted again (deleting forever needs a permission the app doesn't ask
+ * for), and has Move this email to Inbox instead (owner, 2026-12-05),
+ * which a conversation only partly in the Trash has no other way to do.
  */
 export function emailActionApplies(id: EmailAction, email: { trashed: boolean }): boolean {
-  return !(id === "delete" && email.trashed);
+  if (id === "delete") return !email.trashed;
+  if (id === "toInbox") return email.trashed;
+  return true;
 }
 
 /** The ones shown as buttons over a hovered header, before its ⋯. */

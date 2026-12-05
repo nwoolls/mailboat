@@ -1,4 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { scrollSettled } from "./reader";
+import { MARK_READ_DELAY_MS } from "../../src/features/mailbox/model/viewingPrefs";
+import { advance, driveTime, holdTime } from "./time";
 
 /**
  * Per-email actions in the reader. Designed with the owner, 2026-12-05.
@@ -291,48 +294,87 @@ async function emailMenu(page: Page, card: Locator) {
   return menu;
 }
 
+/** The emails shown, without the lines standing for folded ones. */
+const shownEmails = (page: Page) =>
+  page.locator(".reader-scroll section[data-message-id]:not([data-folded])");
+
 test("Delete this email folds it into a line, Show brings it back, and Undo restores it", async ({
   page,
 }) => {
   await shell(page);
-  await expect(cards(page)).toHaveCount(5);
-  const second = cards(page).nth(1);
+  await expect(shownEmails(page)).toHaveCount(5);
+  const second = shownEmails(page).nth(1);
   const id = await second.getAttribute("data-message-id");
   await (
     await emailMenu(page, second)
   )
     .getByRole("menuitem", { name: "Delete this email" })
     .click();
-  expect(await order(page)).toContain(`messages_set_trashed:${id}`);
-  await expect(cards(page)).toHaveCount(4);
+  expect(await order(page)).toContain(`messages_set_trashed:${id}:trashed=true,inbox=false`);
+  await expect(shownEmails(page)).toHaveCount(4);
   const line = page.getByRole("button", { name: "1 deleted email · Show" });
   await expect(line).toBeVisible();
   // Its place in the conversation: between the first email and the third.
   const [above, folded] = await Promise.all([
-    cards(page).first().boundingBox(),
+    shownEmails(page).first().boundingBox(),
     line.boundingBox(),
   ]);
   expect(folded!.y).toBeGreaterThan(above!.y);
 
+  // Undo, after the delete has finished: back out of the Trash and into
+  // the Inbox, where it was.
   await page.getByRole("button", { name: /^Undo/ }).click();
-  await expect(cards(page)).toHaveCount(5);
+  await expect(shownEmails(page)).toHaveCount(5);
   await expect(line).toHaveCount(0);
-  expect((await order(page)).filter((c) => c === `messages_set_trashed:${id}`)).toHaveLength(2);
+  expect(await order(page)).toContain(`messages_set_trashed:${id}:trashed=false,inbox=true`);
 
-  // Deleted again, then shown: marked as in the Trash, and its menu has
-  // no Delete (deleting forever isn't something the app can do).
+  // Deleted again, then shown: marked as in the Trash, read out so, and its
+  // menu offers Move this email to Inbox in Delete's place.
   await (
-    await emailMenu(page, cards(page).nth(1))
+    await emailMenu(page, shownEmails(page).nth(1))
   )
     .getByRole("menuitem", { name: "Delete this email" })
     .click();
   await line.click();
-  await expect(cards(page)).toHaveCount(5);
+  await expect(shownEmails(page)).toHaveCount(5);
   const shown = page.locator(`.reader-scroll section[data-message-id="${id}"]`);
   await expect(shown.getByText("In Trash")).toBeVisible();
+  await expect(shown).toHaveAttribute("aria-label", /in Trash/);
   const menu = await emailMenu(page, shown);
-  await expect(menu.getByRole("menuitem", { name: "Mark unread from here" })).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "Delete this email" })).toHaveCount(0);
+  await menu.getByRole("menuitem", { name: "Move this email to Inbox" }).click();
+  await expect(shown.getByText("In Trash")).toHaveCount(0);
+  expect(
+    (await order(page)).filter((c) => c === `messages_set_trashed:${id}:trashed=false,inbox=true`),
+  ).toHaveLength(2);
+});
+
+test("the arrow keys stop on a folded line, and Enter shows its emails", async ({ page }) => {
+  await shell(page);
+  const second = shownEmails(page).nth(1);
+  await (
+    await emailMenu(page, second)
+  )
+    .getByRole("menuitem", { name: "Delete this email" })
+    .click();
+  const line = page.locator(".reader-scroll section[data-folded]");
+  await expect(line).toHaveCount(1);
+  // → gives the conversation the keyboard; ↑ goes to the first email, and
+  // ↓ from there stops on the line rather than stepping past it. Each key
+  // waits for the reader to stand still, as a key pressed mid-scroll goes
+  // on from where that scroll is heading.
+  await page.getByRole("option").first().click();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".reader-scroll [data-outlined]")).toHaveCount(1);
+  await page.keyboard.press("ArrowUp");
+  await expect(shownEmails(page).first()).toHaveAttribute("data-outlined", "true");
+  await scrollSettled(page);
+  await page.keyboard.press("ArrowDown");
+  await expect(line).toHaveAttribute("data-outlined", "true");
+  await expect(line).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(line).toHaveCount(0);
+  await expect(shownEmails(page)).toHaveCount(5);
 });
 
 test("Mark unread from here marks that email and the later ones, and the conversation stays open", async ({
@@ -340,24 +382,61 @@ test("Mark unread from here marks that email and the later ones, and the convers
 }) => {
   await shell(page);
   // The first three are read; the last two already unread.
-  const ids = await cards(page).evaluateAll((els) =>
+  const ids = await shownEmails(page).evaluateAll((els) =>
     els.map((e) => e.getAttribute("data-message-id")),
   );
   await (
-    await emailMenu(page, cards(page).nth(1))
+    await emailMenu(page, shownEmails(page).nth(1))
   )
     .getByRole("menuitem", { name: "Mark unread from here" })
     .click();
   expect(await order(page)).toContain(`messages_set_read:${ids[1]},${ids[2]}`);
-  await expect(cards(page)).toHaveCount(5);
-  await expect(cards(page).first()).not.toHaveAttribute("aria-label", /unread/);
+  await expect(shownEmails(page)).toHaveCount(5);
+  await expect(shownEmails(page).first()).not.toHaveAttribute("aria-label", /unread/);
   for (const i of [1, 2, 3, 4])
-    await expect(cards(page).nth(i)).toHaveAttribute("aria-label", /unread/);
+    await expect(shownEmails(page).nth(i)).toHaveAttribute("aria-label", /unread/);
+});
+
+test("marking emails unread cancels the mark-read the opening scheduled", async ({ page }) => {
+  // Settings → Viewing: mark read after a few seconds.
+  await page.addInitScript(() =>
+    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "delay" })),
+  );
+  await driveTime(page);
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&conversation=all");
+  await expect(page.getByRole("option").first()).toBeVisible();
+  // Time stands still from before the conversation opens until the emails
+  // are marked unread, so its mark-read can't come first however slow the
+  // runner. No frame comes for Playwright's checks before a click while it
+  // does: the events go straight to the row, the email (a right-click, as
+  // the ⋯ shows only on hover) and the menu item.
+  await holdTime(page);
+  const opened = await page.evaluate(() => Date.now());
+  await page.getByRole("option").first().dispatchEvent("click");
+  await advance(page, 500);
+  await shownEmails(page)
+    .nth(1)
+    .locator("[data-email-header]")
+    .dispatchEvent("contextmenu", { clientX: 400, clientY: 300 });
+  await page
+    .getByRole("menu", { name: "This email" })
+    .getByRole("menuitem", { name: "Mark unread from here" })
+    .dispatchEvent("click");
+  await page.clock.resume();
+  await expect
+    .poll(async () => (await order(page)).some((c) => c.startsWith("messages_set_read:")))
+    .toBe(true);
+  // Once the page's clock is well past the delay, the conversation still
+  // hasn't been marked read.
+  await page.waitForFunction((t) => Date.now() > t, opened + MARK_READ_DELAY_MS + 1000);
+  expect((await order(page)).filter((c) => c.startsWith("threads_set_read:"))).toEqual([]);
+  await expect(shownEmails(page).nth(1)).toHaveAttribute("aria-label", /unread/);
 });
 
 test("Label this email… shows and changes that email's own labels", async ({ page }) => {
   await shell(page, "&labels=1");
-  const first = cards(page).first();
+  const first = shownEmails(page).first();
   const id = await first.getAttribute("data-message-id");
   await (await emailMenu(page, first)).getByRole("menuitem", { name: "Label this email…" }).click();
   const picker = page.getByRole("dialog", { name: "Labels" });
@@ -371,7 +450,7 @@ test("Label this email… shows and changes that email's own labels", async ({ p
 
   // Another email of the conversation doesn't have it.
   await (
-    await emailMenu(page, cards(page).nth(1))
+    await emailMenu(page, shownEmails(page).nth(1))
   )
     .getByRole("menuitem", { name: "Label this email…" })
     .click();
@@ -379,4 +458,15 @@ test("Label this email… shows and changes that email's own labels", async ({ p
     "aria-checked",
     "false",
   );
+});
+
+test("the label picker for the last email stays inside the window", async ({ page }) => {
+  await shell(page, "&labels=1");
+  const last = shownEmails(page).last();
+  await last.scrollIntoViewIfNeeded();
+  await (await emailMenu(page, last)).getByRole("menuitem", { name: "Label this email…" }).click();
+  const box = await page.getByRole("dialog", { name: "Labels" }).boundingBox();
+  const height = page.viewportSize()!.height;
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(height);
 });

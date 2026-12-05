@@ -5979,6 +5979,16 @@ the way, and one bug in the app caused flaky failures; all three are in
         are dropped before it, so something still held the cache's lock
         for a moment; not looked into yet.
 
+- [ ] `crates/core/src/db/cache.rs`:
+      `with_another_copy_open_the_plain_cache_waits_for_a_later_start`.
+      - 2026-12-05, local `bun run check` on branch `message-actions`
+        (which changes per-email actions, not the cache), `cargo test
+        --workspace`: `assertion failed: !opened.still_plain` at line 1054,
+        the second `open_cache`, after the other copy's lock is dropped;
+        473 others passed. Run again on its own, it passed 30 of 30. Likely
+        the same cause as the entry above: the lock looked held for a
+        moment after it was dropped.
+
 - [ ] `windows-select.spec.ts`: "a dropdown's group headings take the
       same colors as its choices" (line 11).
       - 2026-12-01, local `bun run check` on branch `reader-outline-focus`
@@ -9515,11 +9525,22 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         - Delete this email moves it to the Trash, with Undo (which also
           puts it back in the Inbox if it was there). Outside the Trash a
           deleted email folds into a line, "1 deleted email · Show", and
-          in the Trash, the emails that are not in it fold into a line ("1 email not in Trash"); a
-          shown deleted email says "In Trash". When no other email is left
-          outside the Trash, the whole conversation goes, as its Move to
-          Trash does. An email already in the Trash has no Delete (deleting
-          forever needs a permission the app doesn't ask for).
+          in the Trash, the emails that are not in it fold into a line
+          ("1 email not in Trash"); a shown deleted email says "In Trash".
+          When no other email is left outside the Trash, the whole
+          conversation goes, as its Move to Trash does. An email already in
+          the Trash has Move this email to Inbox where Delete would be
+          (deleting forever needs a permission the app doesn't ask for;
+          owner, 2026-12-05, after the first review).
+        - Fixed after the first review round (2026-12-05): Undo waits for
+          the change it undoes to finish; Undo of a Delete that took the
+          whole conversation puts each email back where it was; marking
+          emails unread by hand (`u` or Mark unread from here) cancels the
+          mark-read that opening the conversation had scheduled (owner);
+          an email removed meanwhile doesn't stop the others; the label
+          picker stays inside the window; the arrow keys stop on a folded
+          line; a screen reader hears "in Trash"; and archiving or marking
+          a conversation as spam updates each email's Inbox too.
 
 - [ ] More for the shipment card *(owner idea, 2026-11-29, from how Gmail
       shows one; a first version, the card with the tracking number and
