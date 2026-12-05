@@ -6210,6 +6210,38 @@ items it covers without moving them: they stay here with their full text,
 and new bugs still come here. The open bugs left after it moved to "Later /
 unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
 
+- [ ] Edge cases left in the per-email actions and Undo *(found
+      2026-12-05 in the third review of branch `message-actions`; the owner
+      judged them edge cases and shipped without them)*. Most come from
+      one pattern: the screen changes at once, each action has its own
+      Undo, and Gmail catches up per account. If they start to matter, one
+      ordered queue of actions per account, with Undo built from what
+      went through, would cover the first three together.
+      - When a bulk action half fails (one conversation changed, another
+        refused), Undo does nothing, even for the one that changed.
+      - Undo of a label added to several conversations also removes it
+        from an email that had it before.
+      - A sync that reloads the conversation while an email's second
+        change waits shows the first change alone for a moment; and
+        email changes wait in one queue for every account.
+      - In the Trash view, Reply and Forward default to the newest email
+        outside the Trash, which is folded there.
+      - An email shown from its folded line, moved back to the Inbox and
+        deleted again in the same visit stays shown.
+      - When every email of an account's part vanishes after the change
+        is planned, the account can still count as changed.
+      - Browser tests still to add: Undo of the Delete that takes the
+        whole conversation while it's held, two queued email changes where
+        the first fails, and n / p over folded lines.
+      - Earlier, before this branch: conversation actions don't queue
+        behind email changes; a failed conversation action writes saved
+        list pages back; the toolbar offers Move to Trash in the Trash view
+        for a conversation only partly there; with "mark read: On open", a
+        mark-read already sent can land after a manual mark-unread; closing
+        and reopening the same conversation doesn't mark it read again
+        after `u`; the label picker doesn't move when the window is resized
+        while it's open.
+
 - [x] The fireflies screensaver never spreads out again after forming the
       boat *(found 2026-12-02 by the owner, in ASCII art; pixel art shares the
       motion)*: when the boat broke up, each fly got one push that the usual
