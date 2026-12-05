@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import type { MessageId } from "../../../platform/tauri/bindings";
+import { replyTarget } from "./replyTarget";
+
+const id = (n: number) => n as MessageId;
+const emails = [
+  { id: id(1), draft: false },
+  { id: id(2), draft: false },
+  { id: id(3), draft: false },
+  { id: id(4), draft: true },
+];
+
+describe("which email a reply answers", () => {
+  it("is the newest real email, with nothing chosen or selected", () => {
+    expect(replyTarget(emails, null)).toEqual({ message: emails[2] });
+  });
+
+  it("is the email holding the selection, quoting only it", () => {
+    expect(replyTarget(emails, { messageId: id(1), text: "noon" })).toEqual({
+      message: emails[0],
+      selection: "noon",
+    });
+  });
+
+  it("is the email chosen from its menu, ignoring text selected in another", () => {
+    expect(replyTarget(emails, { messageId: id(3), text: "noon" }, id(1))).toEqual({
+      message: emails[0],
+    });
+  });
+
+  it("quotes text selected in the chosen email", () => {
+    expect(replyTarget(emails, { messageId: id(2), text: "noon" }, id(2))).toEqual({
+      message: emails[1],
+      selection: "noon",
+    });
+  });
+
+  it("is nothing when the chosen email is gone or a draft", () => {
+    expect(replyTarget(emails, null, id(9))).toBeNull();
+    expect(replyTarget(emails, null, id(4))).toBeNull();
+  });
+
+  it("never answers a draft, even one holding the selection", () => {
+    expect(replyTarget(emails, { messageId: id(4), text: "x" })).toEqual({ message: emails[2] });
+    expect(replyTarget([{ id: id(4), draft: true }], null)).toBeNull();
+  });
+});

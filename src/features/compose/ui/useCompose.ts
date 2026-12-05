@@ -31,6 +31,7 @@ import {
   withIdentity,
   withSelection,
 } from "../model/draft";
+import { replyTarget } from "../model/replyTarget";
 import { selectedInMessage } from "../../reader/ui/MessageFrame";
 import { draftFromMailto } from "../model/mailto";
 import { composingPrefs } from "./composingPrefs";
@@ -54,6 +55,13 @@ function subscribe(listener: () => void) {
 export function useComposeState(): S.ComposeState {
   return useSyncExternalStore(subscribe, () => state);
 }
+
+/**
+ * The latest reply asked for in each conversation. Each waits on Gmail,
+ * so an earlier one can finish last; only the latest opens, or it would
+ * replace the newer reply (untouched, so replaceable) with the older.
+ */
+const replyAsked = new Map<ThreadId, number>();
 
 /**
  * Where the card rests (lower right at first). Shared, so the next new
@@ -394,32 +402,53 @@ export function useComposeActions(accounts: Account[]) {
     [blankDraft],
   );
 
-  /** Replies to (or forwards) the newest message of a conversation. */
+  /**
+   * Replies to (or forwards) the newest message of a conversation, or the
+   * one given (an email's own menu).
+   */
   const startReply = useCallback(
-    async (kind: Exclude<ComposeKind, "new">, threadId: ThreadId) => {
+    async (kind: Exclude<ComposeKind, "new">, threadId: ThreadId, messageId?: MessageId) => {
+      // As it was when asked: the wait for the conversation below can
+      // outlast a change of selection.
+      const selected = selectedInMessage();
+      const asked = (replyAsked.get(threadId) ?? 0) + 1;
+      replyAsked.set(threadId, asked);
+      const superseded = () => replyAsked.get(threadId) !== asked;
       try {
         const detail = await qc.fetchQuery({
           queryKey: keys.thread(threadId),
           queryFn: () => unwrap(commands.threadGet(threadId)),
         });
         // Text selected in one of its messages: answer that message,
-        // quoting just the selection. Otherwise the newest real message
-        // (drafts sit in conversations too), quoted whole.
-        const picked = selectedInMessage();
-        const selectedIn = picked
-          ? detail.messages.find((m) => m.id === picked.messageId && !m.draft)
-          : undefined;
-        const target = selectedIn ?? detail.messages.findLast((m) => !m.draft);
-        if (!target) return;
+        // quoting just the selection. Otherwise the newest real message,
+        // quoted whole; or the email chosen from its own menu.
+        if (superseded()) return;
+        const target = replyTarget(detail.messages, selected, messageId);
+        if (!target) {
+          if (messageId !== undefined)
+            showToast({ message: "That email is no longer in this conversation." });
+          return;
+        }
         const [original, list] = await Promise.all([
-          unwrap(commands.replySource(target.id)),
+          unwrap(commands.replySource(target.message.id)),
           identities(),
         ]);
-        const selection = selectedIn && picked ? picked.text : undefined;
+        if (superseded()) return;
+        const selection = target.selection;
         const source = selection ? withSelection(original, selection) : original;
         const draft = replyDraft(kind, source, list, emailOf(source.accountId));
-        set(S.openReply(state, { ...draft, quotedSelection: selection }));
+        const next = S.openReply(state, { ...draft, quotedSelection: selection });
+        set(next);
+        // A reply with writing in it, or one in its own window, is kept
+        // rather than replaced (as for r, a and f); asked for by an email's
+        // own buttons, say why that email's reply didn't open.
+        const opened = [...next.replies, ...next.cards].some((e) => e.draft.id === draft.id);
+        if (!opened && messageId !== undefined)
+          showToast({
+            message: "A reply in this conversation is already open. Send or discard it first.",
+          });
       } catch (e) {
+        if (superseded()) return;
         showToast({
           tone: "error",
           message: `Couldn’t start the ${kind === "forward" ? "forward" : "reply"}: ${

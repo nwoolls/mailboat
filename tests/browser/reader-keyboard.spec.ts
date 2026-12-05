@@ -192,7 +192,7 @@ test("→ opens the outlined email, ← closes it, ← again goes back to the li
   // The first email is closed in a conversation opened at its newest.
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
   await expect.poll(() => outlinedIndex(page)).toBe(0);
-  const header = cards(page).first().locator(":scope > button");
+  const header = cards(page).first().locator("[data-email-header]");
   const wasOpen = await header.getAttribute("aria-expanded");
   if (wasOpen === "true") await page.keyboard.press("ArrowLeft");
   await expect(header).toHaveAttribute("aria-expanded", "false");
@@ -318,7 +318,7 @@ test("focus follows the outline, onto a card named by its sender", async ({ page
   // (matched as text: the role lookup computes the accessible name).
   const sender = await cards(page)
     .first()
-    .locator(":scope > button span.truncate")
+    .locator("[data-email-header] span.truncate")
     .first()
     .innerText();
   await expect(
@@ -331,7 +331,7 @@ test("focus follows the outline, onto a card named by its sender", async ({ page
   await expect(cards(page).nth(1)).toBeFocused();
   // Enter on an open email leaves it open: focus is on the card, not on
   // its header's button, which Enter would press and close.
-  const header = cards(page).nth(1).locator(":scope > button");
+  const header = cards(page).nth(1).locator("[data-email-header]");
   await page.keyboard.press("ArrowRight");
   await expect(header).toHaveAttribute("aria-expanded", "true");
   await expect(cards(page).nth(1)).not.toHaveAttribute("aria-label", /collapsed$/);
@@ -344,7 +344,7 @@ test("focus follows the outline, onto a card named by its sender", async ({ page
 
 test("a click on an email's header puts focus on that email", async ({ page }) => {
   await preview(page);
-  await cards(page).first().locator(":scope > button").click();
+  await cards(page).first().locator("[data-email-header]").click();
   await expect(cards(page).first()).toBeFocused();
   await expect.poll(() => outlinedIndex(page)).toBe(0);
 });
@@ -771,7 +771,7 @@ test("Enter after ↓ from a focused header opens the outlined email", async ({ 
   await page.keyboard.press("ArrowRight");
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
   await expect.poll(() => outlinedIndex(page)).toBe(0);
-  const header = (i: number) => cards(page).nth(i).locator(":scope > button");
+  const header = (i: number) => cards(page).nth(i).locator("[data-email-header]");
   await expect(header(0)).toHaveAttribute("aria-expanded", "false");
   await expect(header(1)).toHaveAttribute("aria-expanded", "false");
   await header(0).focus();
@@ -795,7 +795,7 @@ test("an arrow after the layout moved the reader goes on from where it is", asyn
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
   await expect.poll(() => outlinedIndex(page)).toBe(0);
   await page.keyboard.press("ArrowRight");
-  await expect(cards(page).first().locator(":scope > button")).toHaveAttribute(
+  await expect(cards(page).first().locator("[data-email-header]")).toHaveAttribute(
     "aria-expanded",
     "true",
   );
@@ -858,7 +858,7 @@ test("an arrow after the reply took the reader over goes on from where it is", a
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
   await expect.poll(() => outlinedIndex(page)).toBe(0);
   await page.keyboard.press("ArrowRight");
-  await expect(cards(page).first().locator(":scope > button")).toHaveAttribute(
+  await expect(cards(page).first().locator("[data-email-header]")).toHaveAttribute(
     "aria-expanded",
     "true",
   );

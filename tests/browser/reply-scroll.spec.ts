@@ -283,7 +283,7 @@ test("Reply with AI: a click above the reply lets it go", async ({ page }) => {
   const before = await page.evaluate(() => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
     reader
-      .querySelector("section[data-message-id] > button")!
+      .querySelector("section[data-message-id] [data-email-header]")!
       .dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     return reader.scrollTop;
   });
@@ -299,7 +299,7 @@ test("Reply with AI: a key on an email above the reply lets it go", async ({ pag
   const before = await page.evaluate(() => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
     reader
-      .querySelector("section[data-message-id] > button")!
+      .querySelector("section[data-message-id] [data-email-header]")!
       .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     return reader.scrollTop;
   });
@@ -519,7 +519,7 @@ test("Reply with AI: a released reply clamped to the end stays released", async 
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
     const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
     reader
-      .querySelector("section[data-message-id] > button")!
+      .querySelector("section[data-message-id] [data-email-header]")!
       .dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     // Something above grows, then goes away again.
     const extra = document.createElement("div");
@@ -721,7 +721,7 @@ test("Reply with AI: focus moving to the conversation above lets the reply go", 
   await openReplyWithAiAt(page, 360);
   const before = await page.evaluate(async () => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
-    reader.querySelector<HTMLElement>("section[data-message-id] > button")!.focus();
+    reader.querySelector<HTMLElement>("section[data-message-id] [data-email-header]")!.focus();
     // Wherever the browser scrolled it to show the focused header.
     await new Promise((done) => setTimeout(done, 300));
     return reader.scrollTop;

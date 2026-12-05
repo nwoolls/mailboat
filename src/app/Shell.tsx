@@ -13,7 +13,9 @@ import type {
   AccountId,
   Category,
   MailView,
+  MessageId,
   Template,
+  ThreadDetail,
   ThreadId,
   ThreadSummary,
 } from "../platform/tauri/bindings";
@@ -131,7 +133,12 @@ import { SCREENSAVER_EVENT, SCREENSAVERS } from "../features/screensaver/model/c
 import { viewingPrefs } from "../features/mailbox/ui/viewingPrefs";
 import { ThreadList } from "../features/mailbox/ui/ThreadList";
 import type { PersonActions } from "../features/reader/ui/PersonCard";
-import { ThreadReader } from "../features/reader/ui/ThreadReader";
+import {
+  type EmailRef,
+  openEmail,
+  outlinedEmail,
+  ThreadReader,
+} from "../features/reader/ui/ThreadReader";
 import { destinations } from "../features/palette/model/destinations";
 import { CommandPalette } from "../features/palette/ui/CommandPalette";
 import { paletteItems } from "./paletteItems";
@@ -182,6 +189,7 @@ import { rememberSearch } from "../features/search/ui/history";
 import { LABEL_BUTTON_ID, MORE_BUTTON_ID, Toolbar, type ToolbarActions } from "./Toolbar";
 
 import {
+  keys,
   useAccounts,
   useAiStatus,
   useAppSettings,
@@ -222,7 +230,13 @@ import {
 import { aiChoices, canSummarize, canWrite } from "../features/ai/model/providers";
 import { openAssistantForNextReply } from "../features/ai/ui/assistantOpen";
 import { requestSummary } from "../features/ai/ui/summaryRequests";
-import { translateInMessage } from "../features/ai/ui/translations";
+import { translateInMessage, translateMessage } from "../features/ai/ui/translations";
+import {
+  EMAIL_ACTIONS,
+  type EmailAction,
+  emailStillOpen,
+} from "../features/reader/model/emailActions";
+import { EMAIL_ACTION_ICONS } from "../features/reader/ui/EmailActions";
 import { selectedInMessage } from "../features/reader/ui/MessageFrame";
 
 /**
@@ -617,12 +631,30 @@ export function Shell() {
   // Save as template from an email you sent: its copy, as Send again has
   // it, with its request's number (`templateRuns`).
   const [templateFrom, setTemplateFrom] = useState<{ run: number; draft: Draft } | null>(null);
-  const [originalFor, setOriginalFor] = useState<ThreadId | null>(null);
+  // The conversation whose original is shown, and the email to start on
+  // (an email's own menu; else its newest).
+  const [originalFor, setOriginalFor] = useState<{
+    threadId: ThreadId;
+    messageId?: MessageId;
+  } | null>(null);
   // The conversation being printed (`run` tells two prints of it apart).
-  const [printFor, setPrintFor] = useState<{ threadId: ThreadId; run: number } | null>(null);
+  const [printFor, setPrintFor] = useState<{
+    threadId: ThreadId;
+    messageId?: MessageId;
+    run: number;
+  } | null>(null);
   // A sender about to be blocked (a rule sending their mail to the Trash).
   const [blocking, setBlocking] = useState<{ accountId: AccountId; email: string } | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // The email outlined when ⌘K opened, for its "This email" actions. Kept
+  // until the palette closes: ⌘K is also the menu bar's key, and a second
+  // call once the palette has focus finds no outline.
+  const [paletteEmail, setPaletteEmail] = useState<EmailRef | null>(null);
+  const openPalette = useCallback(() => {
+    const outlined = outlinedEmail();
+    setPaletteEmail((kept) => outlined ?? kept);
+    setPaletteOpen(true);
+  }, [setPaletteOpen, setPaletteEmail]);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // The Settings page's section while it's open. The mail stays mounted
   // underneath (hidden), so closing returns to it exactly as it was.
@@ -1052,6 +1084,45 @@ export function Shell() {
       if (single) setReaderOpen(false);
     },
   };
+  // One email's own actions (its buttons and menu in the reader, and ⌘K's
+  // "This email"), each as the conversation's command does it, for that
+  // email alone.
+  const onEmailAction = (action: EmailAction, email: EmailRef) => {
+    const { threadId, messageId } = email;
+    // The open conversation as loaded (the previous one, still shown
+    // dimmed while it loads, isn't stored under its key), and only while
+    // it's still chosen and showing it (a failed refresh shows an error).
+    const query =
+      shownId !== null && selectedId === shownId
+        ? queryClient.getQueryState<ThreadDetail>(keys.thread(shownId))
+        : undefined;
+    const open = query?.status === "success" ? query.data : undefined;
+    if (!emailStillOpen(open, email)) {
+      showToast({ message: "That email is no longer in this conversation." });
+      return;
+    }
+    switch (action) {
+      case "reply":
+      case "replyAll":
+      case "forward":
+        // Written in the conversation, so it's shown (as r, a and f).
+        setReaderOpen(true);
+        void compose.startReply(action, threadId, messageId);
+        return;
+      case "print":
+        setPrintFor((p) => ({ threadId, messageId, run: (p?.run ?? 0) + 1 }));
+        return;
+      case "translate":
+        // It shows inside the email, so a closed one opens for it.
+        setReaderOpen(true);
+        openEmail(messageId);
+        void translateMessage(messageId);
+        return;
+      case "original":
+        setOriginalFor({ threadId, messageId });
+        return;
+    }
+  };
   // `mailto:` links (another app's, with the app the default email reader,
   // or one clicked in an email) open a new message, from the open
   // conversation's account if there is one. Links wait in Rust until the
@@ -1254,7 +1325,7 @@ export function Shell() {
         return;
       }
       case "original":
-        setOriginalFor(ids[0] ?? null);
+        setOriginalFor(ids[0] === undefined ? null : { threadId: ids[0] });
         return;
       case "print":
         if (ids[0] !== undefined) {
@@ -1290,7 +1361,7 @@ export function Shell() {
         toggleReader();
         return;
       case "palette":
-        setPaletteOpen(true);
+        openPalette();
         return;
       case "shortcuts":
         setShortcutsOpen(true);
@@ -1369,7 +1440,7 @@ export function Shell() {
       // ⌘K (Ctrl+K): the command palette (inside the editor, ⌘K adds a link).
       if (accelMatches(e, "Cmd+K") && !isEditable(e.target)) {
         e.preventDefault();
-        setPaletteOpen(true);
+        openPalette();
         return;
       }
       if (e.key === "/" && !isEditable(e.target)) {
@@ -1644,6 +1715,7 @@ export function Shell() {
     toggleSidebar,
     toggleReader,
     startNew,
+    openPalette,
     compose,
     goTo,
     baseSelection.accounts,
@@ -2124,6 +2196,7 @@ export function Shell() {
                           : undefined
                       }
                       people={people}
+                      onEmailAction={onEmailAction}
                       renderFooter={(detail) => (
                         <ReplyArea
                           detail={detail}
@@ -2303,9 +2376,20 @@ export function Shell() {
         />
       )}
       {originalFor !== null && (
-        <ShowOriginalDialog threadId={originalFor} onClose={() => setOriginalFor(null)} />
+        <ShowOriginalDialog
+          threadId={originalFor.threadId}
+          messageId={originalFor.messageId}
+          onClose={() => setOriginalFor(null)}
+        />
       )}
-      {printFor && <PrintView key={printFor.run} run={printFor.run} threadId={printFor.threadId} />}
+      {printFor && (
+        <PrintView
+          key={printFor.run}
+          run={printFor.run}
+          threadId={printFor.threadId}
+          messageId={printFor.messageId}
+        />
+      )}
       {templateFrom && (
         <SaveAsTemplateDialog
           key={templateFrom.run}
@@ -2344,65 +2428,80 @@ export function Shell() {
       )}
       {paletteOpen && (
         <CommandPalette
-          onClose={() => setPaletteOpen(false)}
-          items={paletteItems({
-            commands: allCommands,
-            run: (id) => runCommand(id),
-            openSettings,
-            screensavers:
-              flags.screensavers && threads.length === 0 && !threadsQuery.isPending
-                ? SCREENSAVERS.map(({ id, label }) => ({ id, label }))
-                : [],
-            startScreensaver: (id) =>
-              window.dispatchEvent(new CustomEvent(SCREENSAVER_EVENT, { detail: id })),
-            destinations: destinations(accountList, labels),
-            goTo,
-            templates: accountList.length ? (templates ?? []) : [],
-            startFromTemplate,
-            manageTemplates: () => openTemplates({ edit: null }),
-            savedSearches: [
-              ...savedSearches.map((f) => ({
-                id: `saved:${f.id}`,
-                group: "Go to",
-                title: `Go to ${f.name}`,
-                detail:
-                  f.account !== null && accountList.length > 1
-                    ? (accountList.find((a) => a.id === f.account)?.email ?? null)
-                    : "Saved search",
-                icon: SavedSearchIcon,
-                run: () => goTo(savedSelection(f)),
-              })),
-              ...(selection.view.kind === "search" && !editingSearch
-                ? [
-                    {
-                      id: "saved:save",
-                      group: "Mail",
-                      title: "Save search…",
-                      icon: BookmarkIcon,
-                      run: saveSearch,
-                    },
-                  ]
-                : []),
-              ...(shownSaved && !editingSearch
-                ? [
-                    {
-                      id: "saved:edit",
-                      group: "Mail",
-                      title: "Edit saved search…",
-                      icon: SavedSearchIcon,
-                      run: () => startEditing(shownSaved),
-                    },
-                  ]
-                : []),
-            ],
-            categories: (tabs ?? [])
-              .filter((c) => c !== openCategory)
-              .map((c) => ({
-                id: c,
-                title: CATEGORY_TITLES[c],
-                run: () => showCategory(c),
-              })),
-          })}
+          onClose={() => {
+            setPaletteOpen(false);
+            setPaletteEmail(null);
+          }}
+          items={[
+            // Above the conversation's commands, which come next.
+            ...(paletteEmail !== null
+              ? EMAIL_ACTIONS.map((a) => ({
+                  id: `email:${a.id}`,
+                  group: "This email",
+                  title: a.paletteTitle,
+                  icon: EMAIL_ACTION_ICONS[a.id],
+                  run: () => onEmailAction(a.id, paletteEmail),
+                }))
+              : []),
+            ...paletteItems({
+              commands: allCommands,
+              run: (id) => runCommand(id),
+              openSettings,
+              screensavers:
+                flags.screensavers && threads.length === 0 && !threadsQuery.isPending
+                  ? SCREENSAVERS.map(({ id, label }) => ({ id, label }))
+                  : [],
+              startScreensaver: (id) =>
+                window.dispatchEvent(new CustomEvent(SCREENSAVER_EVENT, { detail: id })),
+              destinations: destinations(accountList, labels),
+              goTo,
+              templates: accountList.length ? (templates ?? []) : [],
+              startFromTemplate,
+              manageTemplates: () => openTemplates({ edit: null }),
+              savedSearches: [
+                ...savedSearches.map((f) => ({
+                  id: `saved:${f.id}`,
+                  group: "Go to",
+                  title: `Go to ${f.name}`,
+                  detail:
+                    f.account !== null && accountList.length > 1
+                      ? (accountList.find((a) => a.id === f.account)?.email ?? null)
+                      : "Saved search",
+                  icon: SavedSearchIcon,
+                  run: () => goTo(savedSelection(f)),
+                })),
+                ...(selection.view.kind === "search" && !editingSearch
+                  ? [
+                      {
+                        id: "saved:save",
+                        group: "Mail",
+                        title: "Save search…",
+                        icon: BookmarkIcon,
+                        run: saveSearch,
+                      },
+                    ]
+                  : []),
+                ...(shownSaved && !editingSearch
+                  ? [
+                      {
+                        id: "saved:edit",
+                        group: "Mail",
+                        title: "Edit saved search…",
+                        icon: SavedSearchIcon,
+                        run: () => startEditing(shownSaved),
+                      },
+                    ]
+                  : []),
+              ],
+              categories: (tabs ?? [])
+                .filter((c) => c !== openCategory)
+                .map((c) => ({
+                  id: c,
+                  title: CATEGORY_TITLES[c],
+                  run: () => showCategory(c),
+                })),
+            }),
+          ]}
         />
       )}
       {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}

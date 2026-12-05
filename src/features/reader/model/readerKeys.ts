@@ -135,3 +135,10 @@ export function emailCardLabel(email: {
     .filter(Boolean)
     .join(", ");
 }
+
+/**
+ * Marks an email's header: the button that opens and closes it, inside
+ * the card beside the email's own buttons (`EmailButtons`), so it isn't
+ * the card's direct child.
+ */
+export const EMAIL_HEADER_ATTR = "data-email-header";
