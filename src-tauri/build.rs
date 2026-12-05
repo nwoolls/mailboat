@@ -25,12 +25,19 @@ fn main() {
 /// The universal helper is joined from this run's own slices, and all
 /// three are moved into place only once they're made, so a debug build
 /// running beside a release build can't mix its slice into the release's.
+///
+/// A debug build keeps the helper it finds when all three files are newer
+/// than the Swift source. Tauri watches the helper, so rewriting it made the
+/// next Cargo command rebuild the app and every test that links it, even
+/// with nothing changed. A release build always makes it fresh, so the one
+/// it ships is stripped and comes from the source being built.
 fn build_ai_helper() {
     let target = std::env::var("TARGET").unwrap_or_default();
     if !target.ends_with("apple-darwin") {
         return;
     }
-    println!("cargo:rerun-if-changed=macos/ai-helper.swift");
+    let source = std::path::Path::new("macos/ai-helper.swift");
+    println!("cargo:rerun-if-changed={}", source.display());
     let out_dir = std::path::Path::new("binaries");
     std::fs::create_dir_all(out_dir).expect("create src-tauri/binaries");
     let release = std::env::var("PROFILE").as_deref() == Ok("release");
@@ -38,6 +45,15 @@ fn build_ai_helper() {
         ("aarch64-apple-darwin", "arm64"),
         ("x86_64-apple-darwin", "x86_64"),
     ];
+    let outputs: Vec<_> = slices
+        .iter()
+        .map(|(triple, _)| format!("ai-helper-{triple}"))
+        .chain(["ai-helper-universal-apple-darwin".to_owned()])
+        .map(|name| out_dir.join(name))
+        .collect();
+    if !release && newer_than(&outputs, source) {
+        return;
+    }
     let mut made = Vec::new();
     for (triple, arch) in slices {
         let out = out_dir.join(format!("ai-helper-{triple}"));
@@ -92,6 +108,18 @@ fn build_ai_helper() {
     for (temp, out) in made {
         std::fs::rename(&temp, &out).expect("move the Apple Intelligence helper into place");
     }
+}
+
+/// Whether every file in `outputs` exists and was written after `source`
+/// last changed. Anything it can't read counts as out of date.
+fn newer_than(outputs: &[std::path::PathBuf], source: &std::path::Path) -> bool {
+    let modified = |path: &std::path::Path| std::fs::metadata(path).and_then(|m| m.modified());
+    let Ok(source_time) = modified(source) else {
+        return false;
+    };
+    outputs
+        .iter()
+        .all(|out| modified(out).is_ok_and(|time| time > source_time))
 }
 
 /// A file beside `path` to write first and rename over it, so no build

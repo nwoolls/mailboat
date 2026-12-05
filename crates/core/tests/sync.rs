@@ -998,7 +998,7 @@ async fn sending_goes_ahead_while_a_first_sync_waits_on_its_quota() {
     let db = Arc::new(Db::open_in_memory().unwrap());
     let account = add_account(&db, "a");
     let tokens = Arc::new(FakeTokens::default());
-    let gmail = GmailClient::with_base_url(reqwest::Client::new(), tokens, &server.uri())
+    let gmail = GmailClient::with_base_url(http(), tokens, &server.uri())
         .with_retry(fast_retry())
         .with_pacer(QuotaPacer::new(0.5, 6.0));
 

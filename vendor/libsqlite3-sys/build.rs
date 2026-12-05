@@ -165,7 +165,12 @@ mod build_bundled {
         }
         println!("cargo:include={}", include_dir.display());
         println!("cargo:rerun-if-changed={}", source.display());
-        println!("cargo:rerun-if-changed=sqlite3/wasm32-wasi-vfs.c");
+        // app: watched only when it is compiled. This copy leaves the file
+        // out, and Cargo counts a missing watched file as changed, so every
+        // build recompiled SQLite and everything that depends on it.
+        if cfg!(feature = "wasm32-wasi-vfs") {
+            println!("cargo:rerun-if-changed=sqlite3/wasm32-wasi-vfs.c");
+        }
         let mut cfg = cc::Build::new();
         cfg.file(&source)
             .flag("-DSQLITE_CORE")

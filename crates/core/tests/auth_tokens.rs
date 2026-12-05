@@ -1,5 +1,8 @@
 //! Token refresh against a mock Google token endpoint.
 
+mod common;
+
+use common::http;
 use std::sync::Arc;
 
 use mail_core::auth::tokens::refresh_token_key;
@@ -30,12 +33,7 @@ async fn refreshes_caches_and_stores_rotated_token() {
         .await;
     let secrets = Arc::new(MemoryStore::default());
     secrets.set(&refresh_token_key("sub-1"), "r1").unwrap();
-    let tokens = AccountTokens::new(
-        reqwest::Client::new(),
-        config(&server),
-        secrets.clone(),
-        "sub-1",
-    );
+    let tokens = AccountTokens::new(http(), config(&server), secrets.clone(), "sub-1");
 
     assert_eq!(tokens.access_token().await.unwrap(), "a1");
     // Second call uses the cache (the mock expects exactly one request).
@@ -58,7 +56,7 @@ async fn revoked_refresh_token_is_an_auth_error() {
         .await;
     let secrets = Arc::new(MemoryStore::default());
     secrets.set(&refresh_token_key("sub-1"), "r1").unwrap();
-    let tokens = AccountTokens::new(reqwest::Client::new(), config(&server), secrets, "sub-1");
+    let tokens = AccountTokens::new(http(), config(&server), secrets, "sub-1");
     assert!(matches!(
         tokens.access_token().await,
         Err(CoreError::Auth(_))
@@ -69,7 +67,7 @@ async fn revoked_refresh_token_is_an_auth_error() {
 async fn missing_keychain_entry_is_an_auth_error() {
     let server = MockServer::start().await;
     let tokens = AccountTokens::new(
-        reqwest::Client::new(),
+        http(),
         config(&server),
         Arc::new(MemoryStore::default()),
         "sub-x",
@@ -94,7 +92,7 @@ async fn code_exchange_sends_pkce_verifier_and_secret() {
         .mount(&server)
         .await;
     let t = mail_core::auth::oauth::exchange_code(
-        &reqwest::Client::new(),
+        &http(),
         &config(&server),
         "code",
         oauth2::PkceCodeVerifier::new("ver".into()),
@@ -138,12 +136,7 @@ async fn keychain_is_read_once_per_run() {
         .await;
     let secrets = Arc::new(CountingStore::default());
     secrets.set(&refresh_token_key("sub-1"), "r1").unwrap();
-    let tokens = AccountTokens::new(
-        reqwest::Client::new(),
-        config(&server),
-        secrets.clone(),
-        "sub-1",
-    );
+    let tokens = AccountTokens::new(http(), config(&server), secrets.clone(), "sub-1");
     for _ in 0..3 {
         tokens.access_token().await.unwrap();
     }
@@ -263,7 +256,7 @@ async fn token_endpoint_text_stays_out_of_the_error() {
             .await;
         let secrets = Arc::new(MemoryStore::default());
         secrets.set(&refresh_token_key("sub-e"), "r").unwrap();
-        let tokens = AccountTokens::new(reqwest::Client::new(), config(&server), secrets, "sub-e");
+        let tokens = AccountTokens::new(http(), config(&server), secrets, "sub-e");
         let e = tokens.access_token().await.unwrap_err();
         let text = e.to_string();
         assert!(!text.contains(marker), "HTTP {status} {body}: {text}");
@@ -300,7 +293,7 @@ async fn removing_an_account_revokes_its_refresh_token_at_google() {
     .unwrap();
     let account = accounts::list(&db.conn()).unwrap()[0].id;
     let secrets = MemoryStore::default();
-    let http = reqwest::Client::new();
+    let http = http();
 
     // No token in the keychain: nothing to revoke, nothing to report.
     let server = MockServer::start().await;
@@ -347,7 +340,7 @@ async fn removal_goes_ahead_whether_or_not_google_confirms_the_revoke() {
     use mail_core::auth::tokens::remove_account_revoking;
     use mail_core::db::{accounts, Db};
 
-    let http = reqwest::Client::new();
+    let http = http();
     let images = std::path::Path::new("no-images-here");
     // (status of Google's answer or None for the demo, whether it's confirmed, requests expected)
     for (answer, confirmed, requests) in [
