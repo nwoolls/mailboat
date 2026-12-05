@@ -1,0 +1,137 @@
+import {
+  commands,
+  type EditorImage,
+  type EditorImageQuery,
+  type ImageRule,
+} from "../../../platform/tauri/bindings";
+import {
+  allowsImages,
+  countImages,
+  imageView,
+  isDataAddress,
+  type ImageCounts,
+  type ImageView,
+} from "../model/editorImages";
+
+type Shown = { kind: EditorImage | undefined; view: ImageView };
+
+const NO_COUNTS: ImageCounts = { hidden: 0, shown: 0, trackers: 0 };
+
+/**
+ * Decides what each image in a reopened draft's editor shows: the editor
+ * parses the draft itself, so its image node view asks this before it
+ * puts any address on screen. Rust sorts each address as the browser
+ * decoded it (`editor_images`: embedded, remote, tracker, local), and the
+ * rule of the email the draft answers or forwards (`image_rule`) says
+ * whether remote ones load. Until both are known, nothing is fetched.
+ */
+export class ImageGate {
+  private rule: ImageRule | null = null;
+  private here = false;
+  private readonly kinds = new Map<string, EditorImage>();
+  private readonly waiting = new Map<string, EditorImageQuery>();
+  private asking = false;
+  /** Node views, re-rendered when the rule or a sorted address arrives. */
+  private readonly views = new Set<() => void>();
+  /** What each node view shows now, for the counts. */
+  private readonly shown = new Map<object, Shown>();
+  private counts: ImageCounts = NO_COUNTS;
+  private readonly countListeners = new Set<() => void>();
+
+  /** Whether remote images load; undefined until the rule is known. */
+  get allows(): boolean | undefined {
+    if (this.here) return true;
+    return this.rule ? allowsImages(this.rule.policy) : undefined;
+  }
+
+  get shownHere(): boolean {
+    return this.here;
+  }
+
+  setRule(rule: ImageRule) {
+    this.rule = rule;
+    this.refresh();
+  }
+
+  /** "Show here": this draft's remote images load until it closes. */
+  showHere() {
+    this.here = true;
+    this.refresh();
+  }
+
+  /** What a node view shows for this image now (asking Rust if it must). */
+  view(image: EditorImageQuery, alt: string | null, token: object): ImageView {
+    const kind = isDataAddress(image.src) ? ({ kind: "embedded" } as const) : this.kind(image);
+    const view = imageView(image.src, alt, kind, this.allows);
+    this.shown.set(token, { kind, view });
+    this.recount();
+    return view;
+  }
+
+  /** A node view's re-render, called when anything it depends on arrives. */
+  watch(render: () => void, token: object): () => void {
+    this.views.add(render);
+    return () => {
+      this.views.delete(render);
+      this.shown.delete(token);
+      this.recount();
+    };
+  }
+
+  /** For `useSyncExternalStore`: the counts behind the draft's notice. */
+  subscribe = (listener: () => void) => {
+    this.countListeners.add(listener);
+    return () => this.countListeners.delete(listener);
+  };
+
+  getCounts = () => this.counts;
+
+  private kind(image: EditorImageQuery): EditorImage | undefined {
+    const key = JSON.stringify([image.src, image.width, image.height]);
+    const known = this.kinds.get(key);
+    if (known) return known;
+    this.waiting.set(key, image);
+    if (!this.asking) {
+      this.asking = true;
+      // Every image the editor renders in one go is asked about at once.
+      queueMicrotask(() => void this.ask());
+    }
+    return undefined;
+  }
+
+  private async ask() {
+    const batch = [...this.waiting];
+    this.waiting.clear();
+    try {
+      const kinds = await commands.editorImages(batch.map(([, image]) => image));
+      batch.forEach(([key], i) => {
+        const kind = kinds[i];
+        if (kind) this.kinds.set(key, kind);
+      });
+    } catch {
+      // Unsorted images stay placeholders: nothing loads on a guess.
+    } finally {
+      this.asking = false;
+    }
+    if (this.waiting.size > 0) {
+      this.asking = true;
+      queueMicrotask(() => void this.ask());
+    }
+    this.refresh();
+  }
+
+  private refresh() {
+    for (const render of this.views) render();
+  }
+
+  private recount() {
+    const next = countImages(this.shown.values());
+    const same =
+      next.hidden === this.counts.hidden &&
+      next.shown === this.counts.shown &&
+      next.trackers === this.counts.trackers;
+    if (same) return;
+    this.counts = next;
+    for (const listener of this.countListeners) listener();
+  }
+}

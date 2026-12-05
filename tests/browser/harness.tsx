@@ -328,6 +328,16 @@ if (summaryLive)
   (window as unknown as { __mailChanged: () => Promise<void> }).__mailChanged = () =>
     emit("mail-changed-event", { accountId: 1, draftsOnly: false });
 
+/**
+ * The image rule the fake Rust side answers for quotes and reopened
+ * drafts: `window.__imageRule`, or images loading by default for Maya.
+ */
+const imageRule = () =>
+  (window as unknown as { __imageRule?: unknown }).__imageRule ?? {
+    policy: "loadedByDefault",
+    sender: { email: maya.email, name: maya.name },
+  };
+
 /** The fake Rust side's answer to each command. */
 const answer = (cmd: string, args: unknown): unknown => {
   switch (cmd) {
@@ -944,6 +954,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           w.__releaseReplySource = () => done(answer(cmd, args));
         });
       }
+      (window as unknown as { __replySource?: number }).__replySource = message.id;
       return {
         messageId: message.id,
         accountId: 1,
@@ -962,18 +973,76 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "html_preview":
       return {
-        document: "<p>quoted</p>",
+        document: "<p>signature</p>",
         blockedImages: 0,
         loadedImages: 0,
         trackersRemoved: 0,
         adaptive: true,
         recolorable: false,
       };
+    case "quote_preview": {
+      // What each quote was for (the message it quotes), under the rule
+      // in `window.__imageRule`, hiding `window.__quoteBlocked` images.
+      const w = window as unknown as {
+        __previews?: (number | null)[];
+        __quoteBlocked?: number;
+      };
+      (w.__previews ??= []).push((args as { messageId: number | null }).messageId);
+      return {
+        rule: imageRule(),
+        document: "<p>quoted</p>",
+        blockedImages: w.__quoteBlocked ?? 0,
+        loadedImages: 0,
+        trackersRemoved: 0,
+        adaptive: true,
+        recolorable: false,
+      };
+    }
+    case "image_rule":
+      record("image_rule");
+      return imageRule();
+    case "sender_allow_images":
+      record("sender_allow_images");
+      return null;
+    case "editor_images":
+      // As Rust sorts them (`sanitize::editor_image`), for the made-up
+      // hosts the tests use.
+      return (args as { images: { src: string }[] }).images.map(({ src }) => {
+        const s = src.trim().toLowerCase();
+        if (s.startsWith("cid:") || s.startsWith("data:")) return { kind: "embedded" };
+        if (s.includes("t.x.example")) return { kind: "tracker" };
+        if (s.includes("192.168.")) return { kind: "local" };
+        if (/^(https?:)?\/\//.test(s))
+          return { kind: "remote", url: src.trim().replace(/^(https?:)?\/\//i, "https://") };
+        return { kind: "other" };
+      });
+    case "draft_open":
+      // A saved draft reopened (`window.__resumeDraft`), its body from
+      // `window.__draftHtml`: a new message, so it opens in the card.
+      return {
+        draft: 900,
+        message: (args as { messageId: number }).messageId,
+        accountId: 1,
+        threadId: 7,
+        from: me,
+        to: [maya],
+        cc: [],
+        bcc: [],
+        subject: "Re: Lisbon in May?",
+        html: (window as unknown as { __draftHtml?: string }).__draftHtml ?? "<p>Draft</p>",
+        text: "Draft",
+        replyingTo: null,
+        files: [],
+      };
     case "message_send":
       record("message_send");
       return null;
     case "draft_save":
       record("draft_save");
+      // The body last saved, for tests of what a draft keeps.
+      (window as unknown as { __savedHtml?: string | null }).__savedHtml = (
+        args as { message: { html: string | null } }
+      ).message.html;
       if (new URLSearchParams(location.search).get("draftsave") === "fail")
         throw { kind: "network", message: "offline" };
       // As Rust: the saved draft is cached, and lists are told to refresh.
@@ -1367,6 +1436,10 @@ const client = new QueryClient({
 // the order the app's modules load in, and the harness stops working.
 (window as unknown as { __minimizeOpenCard: () => Promise<void> }).__minimizeOpenCard = () =>
   import("../../src/features/compose/ui/useCompose").then((m) => m.minimizeOpenCard());
+// Opens a saved draft, as clicking it in its conversation does (loaded
+// when called, as above).
+(window as unknown as { __resumeDraft: (id: number) => Promise<unknown> }).__resumeDraft = (id) =>
+  import("../../src/features/compose/ui/useCompose").then((m) => m.resumeDraft(id as never));
 // Marks everything out of date (after `window.__synced`, say).
 (window as unknown as { __invalidateAll: () => Promise<void> }).__invalidateAll = () =>
   client.invalidateQueries();

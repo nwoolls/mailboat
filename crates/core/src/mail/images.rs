@@ -120,6 +120,86 @@ pub fn policy_for_message(conn: &Connection, message: MessageId) -> Result<(Imag
     Ok((policy, sender))
 }
 
+/// The sender a message's image rule is about, for the notice's wording.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageSender {
+    pub email: String,
+    /// Their display name, when the message gives one.
+    pub name: Option<String>,
+}
+
+/// Whether remote images load for mail HTML shown outside the reader (the
+/// quote in a reply or forward, a reopened draft), and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageRule {
+    pub policy: ImagePolicy,
+    /// The sender of the message the rule comes from; `None` when there is
+    /// no such message here, and the default in Settings decided.
+    pub sender: Option<ImageSender>,
+}
+
+impl ImageRule {
+    pub fn allows(&self) -> bool {
+        self.policy.allows()
+    }
+}
+
+/// A cached message's sender's display name, if it gives one.
+pub fn sender_name(conn: &Connection, message: MessageId) -> Result<Option<String>> {
+    let name: Option<String> = conn.query_row(
+        "SELECT from_name FROM messages WHERE id = ?1",
+        [message],
+        |r| r.get(0),
+    )?;
+    Ok(name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()))
+}
+
+/// The image rule for mail HTML that comes from `message` (the email a
+/// quote or a reopened draft answers or forwards): that message's own rule,
+/// as the reader applies it, so a quote from Spam or Trash, or from a
+/// blocked sender, keeps them out. With no message, or one no longer
+/// cached (a draft answering an email this computer doesn't keep), there's
+/// no sender or folder to judge by, so the default in Settings decides,
+/// as for a sender you've never chosen for and never written to.
+pub fn rule_for(conn: &Connection, message: Option<MessageId>) -> Result<ImageRule> {
+    if let Some(m) = message {
+        match policy_for_message(conn, m) {
+            Ok((policy, email)) => {
+                return Ok(ImageRule {
+                    policy,
+                    sender: Some(ImageSender {
+                        email,
+                        name: sender_name(conn, m)?,
+                    }),
+                });
+            }
+            Err(CoreError::NotFound(_))
+            | Err(CoreError::Db(rusqlite::Error::QueryReturnedNoRows)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let default = crate::settings::load(conn)?.remote_images;
+    Ok(ImageRule {
+        policy: image_policy(default, ImageContext::default()),
+        sender: None,
+    })
+}
+
+/// Mail HTML a quote shows, sanitized as the reader does, with its remote
+/// images loading only as `rule_for` says. The database isn't held while
+/// it is sanitized.
+pub fn preview(
+    db: &crate::db::Db,
+    html: &str,
+    from_message: Option<MessageId>,
+) -> Result<(ImageRule, crate::mail::sanitize::SafeMessage)> {
+    let rule = rule_for(&db.conn(), from_message)?;
+    let safe = crate::mail::sanitize::sanitize_html(html, rule.allows());
+    Ok((rule, safe))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -552,6 +552,109 @@ fn spam_and_trash_for_images_are_decided_per_account() {
     assert_eq!(spam_trash(id(b.id, "m2")), (false, true));
 }
 
+/// A reply's or forward's quote, and a reopened draft, follow the image
+/// rule of the message they come from, per account: never from Spam, from
+/// Trash only for an allowed sender, and not for a blocked sender. With no
+/// such message here, the default in Settings decides.
+#[test]
+fn a_quote_loads_images_only_as_its_message_would() {
+    use mail_core::mail::images::{preview, rule_for, ImagePolicy};
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "sub-a", "a@x.example");
+    let b = add_account(&db, "sub-b", "b@x.example");
+    // Same Gmail IDs: spam in account A, inbox in account B.
+    for (account, thread_id, message_id, sender, labels) in [
+        (a.id, "t1", "m1", "x@x.example", "SPAM"),
+        (b.id, "t1", "m1", "x@x.example", "INBOX"),
+        (b.id, "t2", "m2", "y@y.example", "TRASH"),
+        (b.id, "t3", "m3", "z@z.example", "INBOX"),
+    ] {
+        store::upsert_thread(
+            &mut db.conn(),
+            account,
+            &thread(thread_id, message_id, sender, "Plans", 1, &[labels]),
+        )
+        .unwrap();
+    }
+    let id = |account: AccountId, gmail: &str| -> MessageId {
+        MessageId(
+            db.conn()
+                .query_row(
+                    "SELECT id FROM messages WHERE account_id = ?1 AND gmail_message_id = ?2",
+                    (account.0, gmail),
+                    |r| r.get(0),
+                )
+                .unwrap(),
+        )
+    };
+    let (spam, inbox, trash, blocked) = (
+        id(a.id, "m1"),
+        id(b.id, "m1"),
+        id(b.id, "m2"),
+        id(b.id, "m3"),
+    );
+    let allowed = |m: Option<MessageId>| rule_for(&db.conn(), m).unwrap().allows();
+
+    assert!(!allowed(Some(spam)), "never from Spam");
+    assert!(
+        allowed(Some(inbox)),
+        "the same Gmail ID in the other account loads"
+    );
+    assert!(!allowed(Some(trash)), "not from Trash");
+    assert!(allowed(Some(blocked)));
+    store::set_sender_allows_images(&db.conn(), "y@y.example", true).unwrap();
+    store::set_sender_allows_images(&db.conn(), "z@z.example", false).unwrap();
+    store::set_sender_allows_images(&db.conn(), "x@x.example", true).unwrap();
+    assert!(allowed(Some(trash)), "Trash, for an allowed sender");
+    assert!(!allowed(Some(blocked)), "not for a blocked sender");
+    assert!(
+        !allowed(Some(spam)),
+        "Spam stays blocked for an allowed sender"
+    );
+    // The notice names the sender the rule is about.
+    let rule = rule_for(&db.conn(), Some(blocked)).unwrap();
+    assert_eq!(rule.policy, ImagePolicy::BlockedForSender);
+    assert_eq!(rule.sender.unwrap().email, "z@z.example");
+
+    // No message here (none named, or one no longer cached): no sender,
+    // and the default in Settings decides.
+    for m in [None, Some(MessageId(999_999))] {
+        let rule = rule_for(&db.conn(), m).unwrap();
+        assert_eq!(rule.policy, ImagePolicy::LoadedByDefault);
+        assert_eq!(rule.sender, None);
+    }
+    let mut settings = mail_core::settings::load(&db.conn()).unwrap();
+    settings.remote_images = mail_core::mail::images::RemoteImages::Block;
+    mail_core::settings::save(&db.conn(), &settings).unwrap();
+    assert_eq!(
+        rule_for(&db.conn(), None).unwrap().policy,
+        ImagePolicy::BlockedByDefault
+    );
+    settings.remote_images = mail_core::mail::images::RemoteImages::Correspondents;
+    mail_core::settings::save(&db.conn(), &settings).unwrap();
+    assert_eq!(
+        rule_for(&db.conn(), None).unwrap().policy,
+        ImagePolicy::BlockedNotWrittenTo
+    );
+    settings.remote_images = mail_core::mail::images::RemoteImages::Load;
+    mail_core::settings::save(&db.conn(), &settings).unwrap();
+
+    // What the quote shows: its remote image is in the preview only when
+    // its message would load it (`images::preview`, quote_preview's work).
+    let html = r#"<p>Hi</p><img src="https://img.x.example/photo.png" width="200" height="100">"#;
+    let shows_image = |m: Option<MessageId>| {
+        preview(&db, html, m)
+            .unwrap()
+            .1
+            .document
+            .contains("img.x.example")
+    };
+    assert!(!shows_image(Some(spam)));
+    assert!(!shows_image(Some(blocked)));
+    assert!(shows_image(Some(inbox)));
+    assert!(shows_image(Some(trash)), "Trash, for the allowed sender");
+}
+
 #[test]
 fn unread_counts_stay_per_account() {
     let db = Db::open_in_memory().unwrap();

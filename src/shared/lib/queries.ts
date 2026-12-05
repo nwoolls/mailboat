@@ -896,6 +896,11 @@ export function useMailEvents() {
         // still being written isn't interrupted. Not when only drafts
         // changed (a reply saving as it's typed): both leave drafts out.
         if (e.payload.draftsOnly) return;
+        // What a quote or a reopened draft shows depends on where the email
+        // it comes from is (moved to Spam or Trash elsewhere, say): cheap
+        // local reads, so the ones on screen are read again now.
+        void qc.invalidateQueries({ queryKey: ["message", "quotePreview"] });
+        void qc.invalidateQueries({ queryKey: ["message", "imageRule"] });
         for (const queryKey of [["aiSummary"], ["aiReplyIdeas"]])
           void qc.invalidateQueries({ queryKey }, { cancelRefetch: false });
       }),

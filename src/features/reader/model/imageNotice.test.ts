@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { imageNotice } from "./imageNotice";
 
+const maya = { email: "maya@x.example", name: "Maya Chen" };
 const base = {
-  senderEmail: "news@shop.example",
+  sender: maya,
   blockedImages: 0,
   loadedImages: 0,
   trackersRemoved: 0,
@@ -13,8 +14,9 @@ describe("imageNotice", () => {
     const n = imageNotice({ ...base, imagePolicy: "loadedByDefault", loadedImages: 3 });
     expect(n?.quiet).toBe(true);
     expect(n?.action).toEqual({
+      kind: "sender",
       label: "Block images",
-      hint: "Block images from news@shop.example",
+      hint: "Block images from maya@x.example",
       allow: false,
     });
   });
@@ -43,16 +45,56 @@ describe("imageNotice", () => {
     ] as const) {
       const n = imageNotice({ ...base, imagePolicy, blockedImages: 1 });
       expect(n?.quiet).toBe(false);
-      expect(n?.action?.allow).toBe(true);
+      expect(n?.action).toMatchObject({ kind: "sender", allow: true, label: "Load images" });
     }
-    expect(imageNotice({ ...base, imagePolicy: "blockedInTrash", blockedImages: 2 })?.text).toBe(
-      "2 remote images hidden in Trash",
-    );
+  });
+
+  it("says why images are hidden, about the email it sits on", () => {
+    const text = (imagePolicy: Parameters<typeof imageNotice>[0]["imagePolicy"]) =>
+      imageNotice({ ...base, imagePolicy, blockedImages: 2 })?.text;
+    expect(text("blockedInTrash")).toBe("2 images hidden: this email is in Trash");
+    expect(text("blockedInSpam")).toBe("2 images hidden: this email is in Spam");
+    expect(text("blockedForSender")).toBe("2 images hidden: you blocked images from Maya Chen");
+    expect(text("blockedNotWrittenTo")).toBe("2 images hidden: you haven't written to Maya Chen");
+    expect(text("blockedByDefault")).toBe("2 images hidden by your Viewing setting");
+    expect(
+      imageNotice({ ...base, imagePolicy: "blockedInTrash", blockedImages: 1, trackersRemoved: 1 })
+        ?.text,
+    ).toBe("1 image hidden: this email is in Trash · 1 tracker removed");
+  });
+
+  it("names a sender without a name by address", () => {
+    const n = imageNotice({
+      ...base,
+      sender: { email: "maya@x.example", name: null },
+      imagePolicy: "blockedForSender",
+      blockedImages: 1,
+    });
+    expect(n?.text).toBe("1 image hidden: you blocked images from maya@x.example");
+  });
+
+  it("names the email a draft answers or forwards, which isn't beside it", () => {
+    const n = (subject: "answering" | "forwarding") =>
+      imageNotice({ ...base, imagePolicy: "blockedInSpam", blockedImages: 2 }, subject)?.text;
+    expect(n("answering")).toBe("2 images hidden: the email you're answering is in Spam");
+    expect(n("forwarding")).toBe("2 images hidden: the email you're forwarding is in Spam");
   });
 
   it("never offers to load images in Spam", () => {
     const n = imageNotice({ ...base, imagePolicy: "blockedInSpam", blockedImages: 4 });
-    expect(n?.text).toBe("4 remote images hidden in Spam");
     expect(n?.action).toBeNull();
+  });
+
+  it("with no sender (the default in Settings decided), shows them here only", () => {
+    for (const imagePolicy of ["blockedByDefault", "blockedNotWrittenTo"] as const) {
+      const n = imageNotice({ ...base, sender: null, imagePolicy, blockedImages: 2 }, "answering");
+      expect(n?.text).toBe("2 images hidden by your Viewing setting");
+      expect(n?.action).toMatchObject({ kind: "here", label: "Show here" });
+    }
+    // Nothing to block for: no sender to remember.
+    expect(
+      imageNotice({ ...base, sender: null, imagePolicy: "loadedByDefault", loadedImages: 1 })
+        ?.action,
+    ).toBeNull();
   });
 });
