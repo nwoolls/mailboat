@@ -4,15 +4,23 @@ import { replyTarget } from "./replyTarget";
 
 const id = (n: number) => n as MessageId;
 const emails = [
-  { id: id(1), draft: false },
-  { id: id(2), draft: false },
-  { id: id(3), draft: false },
-  { id: id(4), draft: true },
+  { id: id(1), draft: false, trashed: false },
+  { id: id(2), draft: false, trashed: false },
+  { id: id(3), draft: false, trashed: false },
+  { id: id(4), draft: true, trashed: false },
 ];
 
 describe("which email a reply answers", () => {
   it("is the newest real email, with nothing chosen or selected", () => {
     expect(replyTarget(emails, null)).toEqual({ message: emails[2] });
+  });
+
+  it("leaves out a deleted email the reader folds away, unless all are deleted", () => {
+    const deleted = { id: id(3), draft: false, trashed: true };
+    const withDeleted = [emails[0]!, emails[1]!, deleted];
+    expect(replyTarget(withDeleted, null)).toEqual({ message: emails[1] });
+    const allDeleted = [{ ...emails[0]!, trashed: true }, deleted];
+    expect(replyTarget(allDeleted, null)).toEqual({ message: deleted });
   });
 
   it("is the email holding the selection, quoting only it", () => {
@@ -42,6 +50,6 @@ describe("which email a reply answers", () => {
 
   it("never answers a draft, even one holding the selection", () => {
     expect(replyTarget(emails, { messageId: id(4), text: "x" })).toEqual({ message: emails[2] });
-    expect(replyTarget([{ id: id(4), draft: true }], null)).toBeNull();
+    expect(replyTarget([{ id: id(4), draft: true, trashed: false }], null)).toBeNull();
   });
 });

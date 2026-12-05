@@ -620,3 +620,47 @@ fn the_demo_newsletters_link_opens_without_its_tracking_codes() {
     let opens = mail_core::mail::links::unwrap(&href.replace("&amp;", "&")).unwrap();
     assert_eq!(opens, "https://paperleaf.example/autumn");
 }
+
+#[tokio::test]
+async fn one_email_can_be_labeled_trashed_and_brought_back_in_demo_mode() {
+    let (google, data) = start().await;
+    let db = Db::open_in_memory().unwrap();
+    let email = &data.accounts[0].email;
+    let id = add_account(&db, email);
+    let gmail = demo::client(http(), &google, email);
+    sync(&db, &gmail, id).await;
+    let thread = inbox(&db)
+        .into_iter()
+        .find(|t| t.message_count >= 2)
+        .expect("a conversation with replies");
+    let detail = query::thread_detail(&db.conn(), thread.id).unwrap();
+    let first = detail.messages[0].id;
+    let (_, _, gmail_id) = mail_core::db::store::message_ref(&db.conn(), first).unwrap();
+
+    let label = gmail.create_label("Kept").await.unwrap();
+    gmail
+        .modify_message(&gmail_id, &[label.id.as_str()], &[])
+        .await
+        .unwrap();
+    gmail.trash_message(&gmail_id).await.unwrap();
+    sync(&db, &gmail, id).await;
+    let after = query::thread_detail(&db.conn(), thread.id).unwrap();
+    assert!(after.messages[0].trashed && !after.messages[0].in_inbox);
+    assert_eq!(
+        after.messages[0].label_ids.len(),
+        detail.messages[0].label_ids.len() + 1
+    );
+    assert!(after.messages[1..].iter().all(|m| !m.trashed));
+    let trash = MailView::System {
+        label: SystemLabel::Trash,
+    };
+    assert!(view(&db, trash.clone()).iter().any(|t| t.id == thread.id));
+    assert!(
+        inbox(&db).iter().any(|t| t.id == thread.id),
+        "the rest stays"
+    );
+
+    gmail.untrash_message(&gmail_id).await.unwrap();
+    sync(&db, &gmail, id).await;
+    assert!(!view(&db, trash).iter().any(|t| t.id == thread.id));
+}

@@ -220,6 +220,9 @@ describe("withDetailAction", () => {
     internalDate: id,
     unread,
     draft: false,
+    trashed: false,
+    inInbox: true,
+    labelIds: [],
   });
   const detail: ThreadDetail = {
     thread: thread(1, { unread: true }),
@@ -240,6 +243,50 @@ describe("withDetailAction", () => {
       remove: [label(7, "Work")],
     })!;
     expect(next.labels.map((l) => l.name)).toEqual(["Abroad"]);
+    expect(next.messages.map((m) => m.labelIds)).toEqual([[8], [8]]);
+  });
+
+  it("adds a label to every email, also when one of them already has it", () => {
+    // A selection where another conversation lacks it adds it to this one
+    // too, whose summary already lists it (code review).
+    const partly: ThreadDetail = {
+      ...detail,
+      messages: [{ ...message(10, false), labelIds: [7] }, message(11, true)],
+    };
+    const next = withDetailAction(partly, { kind: "labels", add: [label(7, "Work")], remove: [] })!;
+    expect(next.messages.map((m) => m.labelIds)).toEqual([[7], [7]]);
+  });
+
+  // Each email's own flags, which the per-email actions read (an email's
+  // Undo goes back to the Inbox only if that email was there).
+  it("moves every email to the Trash and back", () => {
+    const trashed = withDetailAction(detail, { kind: "trash", trashed: true })!;
+    expect(trashed.messages.map((m) => [m.trashed, m.inInbox])).toEqual([
+      [true, false],
+      [true, false],
+    ]);
+    const back = withDetailAction(trashed, { kind: "trash", trashed: false })!;
+    expect(back.messages.every((m) => !m.trashed)).toBe(true);
+  });
+
+  it("archives every email, and Move to Inbox takes one in the Trash out", () => {
+    const archived = withDetailAction(detail, { kind: "archive", archived: true })!;
+    expect(archived.messages.every((m) => !m.inInbox)).toBe(true);
+    const inTrash: ThreadDetail = {
+      ...detail,
+      thread: { ...detail.thread, inTrash: true },
+      messages: detail.messages.map((m) => ({ ...m, trashed: true, inInbox: false })),
+    };
+    const moved = withDetailAction(inTrash, { kind: "archive", archived: false })!;
+    expect(moved.messages.map((m) => [m.trashed, m.inInbox])).toEqual([
+      [false, true],
+      [false, true],
+    ]);
+  });
+
+  it("takes every email out of the Inbox as spam", () => {
+    const spam = withDetailAction(detail, { kind: "spam", spam: true })!;
+    expect(spam.messages.every((m) => !m.inInbox)).toBe(true);
   });
 });
 

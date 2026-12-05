@@ -16,6 +16,9 @@ const meta = (id: number, internalDate: number, draft = false): MessageMeta => (
   starred: false,
   hasAttachments: false,
   draft,
+  trashed: false,
+  inInbox: true,
+  labelIds: [],
 });
 
 const original: Original = {

@@ -87,7 +87,10 @@ export function stepEmail(dir: "next" | "prev"): boolean {
   const reader = shownReader();
   if (!reader) return false;
   const top = reader.getBoundingClientRect().top;
-  const cards = [...reader.querySelectorAll<HTMLElement>("section[data-message-id]")];
+  // Emails only: a line standing for folded ones isn't one (code review).
+  const cards = [
+    ...reader.querySelectorAll<HTMLElement>("section[data-message-id]:not([data-folded])"),
+  ];
   const settling = holding && performance.now() < holding.until ? cards.indexOf(holding.card) : -1;
   const i = emailStep(
     cards.map((c) => c.getBoundingClientRect().top - top),

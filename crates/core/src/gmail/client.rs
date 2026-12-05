@@ -676,16 +676,39 @@ impl GmailClient {
 
     /// `threads.trash`: moves every message of a thread to the Trash.
     pub async fn trash_thread(&self, id: &str) -> Result<()> {
-        self.post_empty(&format!("threads/{id}/trash")).await
+        self.post_empty(&format!("threads/{id}/trash"), cost::THREADS_TRASH)
+            .await
     }
 
     /// `threads.untrash`: takes every message of a thread out of the Trash.
     pub async fn untrash_thread(&self, id: &str) -> Result<()> {
-        self.post_empty(&format!("threads/{id}/untrash")).await
+        self.post_empty(&format!("threads/{id}/untrash"), cost::THREADS_TRASH)
+            .await
     }
 
-    async fn post_empty(&self, path: &str) -> Result<()> {
-        self.spend(cost::THREADS_TRASH).await;
+    /// `messages.modify`: add/remove labels on one message.
+    pub async fn modify_message(&self, id: &str, add: &[&str], remove: &[&str]) -> Result<()> {
+        self.spend(cost::MESSAGES_MODIFY).await;
+        let url = self.url(&format!("messages/{id}/modify"));
+        let body = serde_json::json!({ "addLabelIds": add, "removeLabelIds": remove });
+        self.send(|| self.http.post(&url).json(&body)).await?;
+        Ok(())
+    }
+
+    /// `messages.trash`: moves one message to the Trash.
+    pub async fn trash_message(&self, id: &str) -> Result<()> {
+        self.post_empty(&format!("messages/{id}/trash"), cost::MESSAGES_TRASH)
+            .await
+    }
+
+    /// `messages.untrash`: takes one message out of the Trash.
+    pub async fn untrash_message(&self, id: &str) -> Result<()> {
+        self.post_empty(&format!("messages/{id}/untrash"), cost::MESSAGES_TRASH)
+            .await
+    }
+
+    async fn post_empty(&self, path: &str, units: u32) -> Result<()> {
+        self.spend(units).await;
         let url = self.url(path);
         self.send(|| self.http.post(&url)).await?;
         Ok(())

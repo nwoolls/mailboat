@@ -10,6 +10,7 @@ import {
 import { type ComposeEntry, poppedReplyIn, replyIn, waitingDrafts } from "../model/composeState";
 import { canSwitchKind, editorKey } from "../model/draft";
 import { ComposeForm, KIND_LABELS, type ReplyKind } from "./ComposeForm";
+import { newestToAnswer } from "../model/replyTarget";
 import { usePresence } from "../../../shared/ui/usePresence";
 import { REVEAL_PRESENT_MS } from "../../ai/ui/InlineReveal";
 import { openAssistantForNextReply, useAssistantOpen } from "../../ai/ui/assistantOpen";
@@ -158,7 +159,7 @@ export function ReplyArea({
     return <div className="px-4 pt-3 pb-4 text-xs text-content/45">Opening your draft…</div>;
   const writing = aiChoices(settings).writingProvider;
   // Reply all only when there's someone else to include.
-  const last = detail.messages.findLast((m) => !m.draft);
+  const last = newestToAnswer(detail.messages);
   const several = last ? last.to.length + last.cc.length > 1 : false;
   // Drafts that didn't open by themselves: a second one saved while
   // another was open (an AI app can save several), or one left after a

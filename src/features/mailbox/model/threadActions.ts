@@ -198,12 +198,50 @@ export function withDetailAction(
       const added = action.add.filter(
         (l) => l.accountId === detail.thread.accountId && !kept.some((k) => k.id === l.id),
       );
+      // Each email's own labels too, as `threads.modify` changes every one,
+      // including a label the conversation already has on some of its
+      // emails (code review).
+      const addIds = action.add
+        .filter((l) => l.accountId === detail.thread.accountId)
+        .map((l) => l.id);
       return {
         ...detail,
         thread,
         labels: [...kept, ...added].toSorted((a, b) => a.name.localeCompare(b.name)),
+        messages: detail.messages.map((m) => {
+          const own = m.labelIds.filter((l) => !removed.has(l));
+          return { ...m, labelIds: [...own, ...addIds.filter((l) => !own.includes(l))] };
+        }),
       };
     }
+    case "trash":
+      return {
+        ...detail,
+        thread,
+        messages: detail.messages.map((m) =>
+          action.trashed ? { ...m, trashed: true, inInbox: false } : { ...m, trashed: false },
+        ),
+      };
+    // Each email's Inbox too, which Undo of an email's Delete reads (code
+    // review). Move to Inbox takes a conversation wholly in the Trash out.
+    case "archive": {
+      const out = !action.archived && detail.thread.inTrash;
+      return {
+        ...detail,
+        thread,
+        messages: detail.messages.map((m) => ({
+          ...m,
+          inInbox: !action.archived,
+          trashed: out ? false : m.trashed,
+        })),
+      };
+    }
+    case "spam":
+      return {
+        ...detail,
+        thread,
+        messages: detail.messages.map((m) => ({ ...m, inInbox: !action.spam })),
+      };
     default:
       return { ...detail, thread };
   }

@@ -43,6 +43,9 @@ function meta(id: number): MessageMeta {
     starred: false,
     hasAttachments: false,
     draft: false,
+    trashed: false,
+    inInbox: true,
+    labelIds: [],
   };
 }
 

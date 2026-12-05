@@ -53,6 +53,10 @@ export function LabelPicker({
     let left = anchor.align === "end" ? anchor.x - width : anchor.x;
     if (left + width > window.innerWidth - 8) left = anchor.x - width;
     el.style.left = `${Math.max(8, left)}px`;
+    // Opened from an email low in the reader, it moves up until it fits
+    // (its height is at most 70% of the window).
+    const height = el.offsetHeight;
+    el.style.top = `${Math.max(8, Math.min(anchor.y, window.innerHeight - 8 - height))}px`;
     const onPointerDown = (e: PointerEvent) => {
       if (!(e.target instanceof Node && el.contains(e.target))) close.current();
     };

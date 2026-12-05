@@ -197,12 +197,7 @@ fn thread_from_row(row: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         has_attachments: row.get(9)?,
         in_inbox: row.get(10)?,
         in_trash: row.get(11)?,
-        label_ids: row
-            .get::<_, Option<String>>(12)?
-            .unwrap_or_default()
-            .split(',')
-            .filter_map(|id| id.parse().ok().map(LabelId))
-            .collect(),
+        label_ids: label_ids(row.get(12)?),
         only_draft: row.get(13)?,
         in_spam,
         in_sent: row.get(15)?,
@@ -636,7 +631,13 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
            EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
                    WHERE ml.message_id = m.id AND l.gmail_label_id = 'STARRED'),
            EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
-                   WHERE ml.message_id = m.id AND l.gmail_label_id = 'DRAFT')
+                   WHERE ml.message_id = m.id AND l.gmail_label_id = 'DRAFT'),
+           EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
+                   WHERE ml.message_id = m.id AND l.gmail_label_id = 'TRASH'),
+           EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
+                   WHERE ml.message_id = m.id AND l.gmail_label_id = 'INBOX'),
+           (SELECT group_concat(ml.label_id) FROM message_labels ml JOIN labels l ON l.id = ml.label_id
+            WHERE ml.message_id = m.id AND l.kind = 'user')
          FROM messages m WHERE m.thread_id = ?1 ORDER BY m.internal_date, m.id",
     )?;
     let messages = stmt
@@ -660,6 +661,9 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
                 unread: r.get(11)?,
                 starred: r.get(12)?,
                 draft: r.get(13)?,
+                trashed: r.get(14)?,
+                in_inbox: r.get(15)?,
+                label_ids: label_ids(r.get(16)?),
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -679,6 +683,15 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
         messages,
         labels,
     })
+}
+
+/// Label IDs from a `group_concat` (None when there are none).
+fn label_ids(joined: Option<String>) -> Vec<LabelId> {
+    joined
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|id| id.parse().ok().map(LabelId))
+        .collect()
 }
 
 fn label_from_row(r: &Row<'_>) -> rusqlite::Result<Label> {

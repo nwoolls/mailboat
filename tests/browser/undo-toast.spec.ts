@@ -30,3 +30,24 @@ test("the Undo button shows the undo key, and z undoes the archive", async ({ pa
   await expect(archive).toHaveAttribute("aria-label", /^Archive/);
   await expect(undo).toHaveCount(0);
 });
+
+test("Undo waits for the archive it undoes to go through", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  const first = page.getByRole("option").first();
+  const id = await first.getAttribute("data-thread-id");
+  await first.click();
+  const g = () =>
+    page.evaluate(() => (window as unknown as { __changesWaiting: string[] }).__changesWaiting);
+  await page.evaluate(() => (window as unknown as { __holdChanges(): void }).__holdChanges());
+  await page.keyboard.press("e");
+  await page.getByRole("status").getByRole("button", { name: "Undo", exact: true }).click();
+  // Two frames for an undo sent at once to reach the faked Rust side: only
+  // the archive is on its way, and the undo waits for it (code review).
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  expect(await g()).toEqual(["threads_set_archived:archived=true"]);
+  await page.evaluate(() => (window as unknown as { __releaseChanges(): void }).__releaseChanges());
+  await expect(page.locator(`[role=option][data-thread-id="${id}"]`)).toHaveCount(1);
+});

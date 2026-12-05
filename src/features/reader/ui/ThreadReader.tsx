@@ -19,8 +19,9 @@ import { EMAIL_HEADER_ATTR, emailCardLabel } from "../model/readerKeys";
 import { wholePixelSlack } from "../model/pixelSnap";
 import { useTextZoom } from "../../settings/ui/textSize";
 import { EmailContextMenu } from "./EmailContextMenu";
-import { EmailButtons, EmailMenu } from "./EmailActions";
+import { EMAIL_MORE_ATTR, EmailButtons, EmailMenu } from "./EmailActions";
 import type { EmailAction } from "../model/emailActions";
+import { foldedEmails, foldedLine, readerItems } from "../model/emailChanges";
 import { anchorBelow, type MenuAnchor } from "../../../shared/ui/Menu";
 import { ThreadSummaryCard } from "../../ai/ui/ThreadSummaryCard";
 import { EMAIL_LOADING_ATTR, MessageFrame } from "./MessageFrame";
@@ -93,6 +94,19 @@ export function openEmail(id: MessageId) {
   window.dispatchEvent(new CustomEvent<MessageId>(OPEN_EMAIL_EVENT, { detail: id }));
 }
 
+/** Tells the reader a conversation was marked unread by hand (`keepUnread`). */
+const KEEP_UNREAD_EVENT = "reader:keep-unread";
+
+/**
+ * Marking a conversation or some of its emails unread by hand cancels the
+ * mark-read that opening it scheduled (Settings → Viewing, "after a few
+ * seconds"), which would otherwise mark them read again when it fires
+ * (code review).
+ */
+export function keepUnread(id: ThreadId) {
+  window.dispatchEvent(new CustomEvent<ThreadId>(KEEP_UNREAD_EVENT, { detail: id }));
+}
+
 /** One email, with the conversation it's shown in. */
 export type EmailRef = { threadId: ThreadId; messageId: MessageId };
 
@@ -115,6 +129,21 @@ export function outlinedEmail(): EmailRef | null {
     : null;
 }
 
+/**
+ * Where a menu for an email opens: under its ⋯ while that shows, under
+ * its header otherwise (⌘K, or the pointer gone), or near the top of the
+ * window if the email isn't drawn.
+ */
+export function emailAnchor({ threadId, messageId }: EmailRef): MenuAnchor {
+  const card = document.querySelector(
+    `section[data-message-id="${messageId}"][data-conversation-id="${threadId}"]`,
+  );
+  const more = card?.querySelector<HTMLElement>(`[${EMAIL_MORE_ATTR}]`);
+  const header = card?.querySelector(`[${EMAIL_HEADER_ATTR}]`);
+  const at = more?.checkVisibility() ? more : header;
+  return at ? anchorBelow(at) : { x: window.innerWidth / 2, y: window.innerHeight / 4 };
+}
+
 /** A way back to the list, when the reader takes the whole window. */
 export type ReaderBack = { label: string; onBack: () => void };
 
@@ -125,9 +154,15 @@ export function ThreadReader({
   back,
   people,
   onEmailAction,
+  inTrashView = false,
 }: {
   threadId: ThreadId;
   accounts: AccountIndex;
+  /**
+   * Opened from the Trash: its emails outside the Trash fold into a line,
+   * where elsewhere the ones in it do (`foldedEmails`).
+   */
+  inTrashView?: boolean;
   /** What a person's card can do beyond copying (a new message, a search). */
   people?: PersonActions;
   /**
@@ -164,6 +199,7 @@ export function ThreadReader({
       back={back}
       people={people}
       onEmailAction={onEmailAction}
+      inTrashView={inTrashView}
     />
   );
 }
@@ -176,10 +212,12 @@ function ThreadBody({
   back,
   people,
   onEmailAction,
+  inTrashView,
 }: {
   detail: ThreadDetail;
   accounts: AccountIndex;
   leaving: boolean;
+  inTrashView: boolean;
   renderFooter?: (detail: ThreadDetail) => React.ReactNode;
   back?: ReaderBack;
   people?: PersonActions;
@@ -190,7 +228,17 @@ function ThreadBody({
   // an email: WebKit misreports a frame's size inside a zoomed parent, so
   // each email zooms itself (`MessageFrame`).
   const zoom = useTextZoom();
-  const [expanded, setExpanded] = useState<Set<MessageId>>(() => initiallyExpanded(data.messages));
+  // Deleted emails (or, in the Trash, the rest) fold into a line, as in
+  // Gmail, until it's clicked (owner, 2026-12-05). Each line shows only
+  // its own emails, and one deleted later folds again (code review).
+  const [revealed, setRevealed] = useState<ReadonlySet<MessageId>>(new Set());
+  const folded = new Set(
+    [...foldedEmails(data.messages, inTrashView)].filter((id) => !revealed.has(id)),
+  );
+  const reveal = (ids: MessageId[]) => setRevealed((prev) => new Set([...prev, ...ids]));
+  const [expanded, setExpanded] = useState<Set<MessageId>>(() =>
+    initiallyExpanded(data.messages.filter((m) => !folded.has(m.id))),
+  );
   // The emails whose Details (everyone, in full) are showing.
   const [detailed, setDetailed] = useState<Set<MessageId>>(() => new Set());
   // Every message opened so far; its body stays mounted when closed.
@@ -217,23 +265,34 @@ function ThreadBody({
   const { markRead, order } = viewingPrefs.use();
   const threadId = data.thread.id;
   const { mutate: act } = useThreadAction();
+  // Marked unread by hand: the requests so far are dropped; a reply that
+  // arrives later asks again.
+  const [keptAt, setKeptAt] = useState(0);
   useEffect(() => {
-    if (readRequests === 0 || markRead === "never") return;
+    const keep = (e: Event) => {
+      if ((e as CustomEvent<ThreadId>).detail === threadId) setKeptAt(readRequests);
+    };
+    window.addEventListener(KEEP_UNREAD_EVENT, keep);
+    return () => window.removeEventListener(KEEP_UNREAD_EVENT, keep);
+  }, [threadId, readRequests]);
+  useEffect(() => {
+    if (readRequests <= keptAt || markRead === "never") return;
     const read = () => act({ ids: [threadId], action: { kind: "read", read: true } });
     if (markRead === "open") return read();
     const timer = window.setTimeout(read, MARK_READ_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [threadId, readRequests, markRead, act]);
+  }, [threadId, readRequests, keptAt, markRead, act]);
   // A draft reply opens as the reply being written at the foot (as in
   // Gmail), so it isn't listed as a message too. A conversation that's
   // only a draft still shows it.
   const real = data.messages.filter((m) => !m.draft);
   const shown = inOrder(real.length > 0 ? real : data.messages, order);
+  const items = readerItems(shown, folded);
   const account = accounts.get(data.thread.accountId);
   const selfEmails = account ? [account.email] : [];
   // Which account it's in matters only when there's more than one.
   const showAccount = accounts.size > 1;
-  const [landed] = useState(() => landingMessage(shown));
+  const [landed] = useState(() => landingMessage(shown.filter((m) => !folded.has(m.id))));
   const personCard = usePersonCard();
   // The email whose menu is open, and where (its ⋯, or the pointer).
   const [emailMenu, setEmailMenu] = useState<{
@@ -244,7 +303,8 @@ function ThreadBody({
   // Shown only while its email is still here, and not while this
   // conversation is on its way out (the next one loading): an action on
   // it would land where the reader no longer shows it.
-  const menu = emailMenu && !leaving && real.some((m) => m.id === emailMenu.id) ? emailMenu : null;
+  const menuEmail = emailMenu && !leaving ? real.find((m) => m.id === emailMenu.id) : undefined;
+  const menu = menuEmail && !folded.has(menuEmail.id) ? emailMenu : null;
   useEffect(() => {
     const open = (e: Event) => {
       const id = (e as CustomEvent<MessageId>).detail;
@@ -260,12 +320,14 @@ function ThreadBody({
     landed,
     back: back?.onBack,
     setOpen: (id, open) =>
-      setExpanded((prev) => {
-        const next = new Set(prev);
-        if (open) next.add(id);
-        else next.delete(id);
-        return next;
-      }),
+      open && folded.has(id)
+        ? reveal(items.flatMap((i) => (i.kind === "folded" && i.ids.includes(id) ? i.ids : [])))
+        : setExpanded((prev) => {
+            const next = new Set(prev);
+            if (open) next.add(id);
+            else next.delete(id);
+            return next;
+          }),
   });
 
   return (
@@ -324,7 +386,37 @@ function ThreadBody({
           list panel; collapsed ones are a shade lighter. Avatar, notice and
           body share one left edge (16px), as does the subject above. */}
         <div className="flex flex-col gap-2">
-          {shown.map((m) => {
+          {items.map((item) => {
+            if (item.kind === "folded") {
+              // A stop for the reader's ↑ ↓ too (n / p go from email to
+              // email), known by its first email; Enter or → there shows
+              // the folded emails, as its button does (code review).
+              const at = item.ids[0]!;
+              const line = foldedLine(item.ids.length, inTrashView);
+              return (
+                <section
+                  key={`folded-${at}`}
+                  data-message-id={at}
+                  data-folded=""
+                  data-outlined={keyboard.outlined === at || undefined}
+                  tabIndex={-1}
+                  aria-label={line}
+                  style={{ zoom }}
+                  className={`mx-auto rounded-md outline-none ring-inset ${
+                    keyboard.outlined === at ? "ring-2 ring-accent/70" : ""
+                  }`}
+                >
+                  <button
+                    type="button"
+                    className="rounded-md px-2 py-1 text-xs text-content/50 hover:bg-selection hover:text-content"
+                    onClick={() => reveal(item.ids)}
+                  >
+                    {line} · Show
+                  </button>
+                </section>
+              );
+            }
+            const m = item.email;
             const isOpen = expanded.has(m.id);
             const name = displayName(m.from, selfEmails);
             // A draft is the reply being written, not mail to act on; and
@@ -356,6 +448,7 @@ function ThreadBody({
                   unread: m.unread,
                   draft: m.draft,
                   open: isOpen,
+                  inTrash: m.trashed && !inTrashView,
                 })}
                 className={`rounded-[10px] outline-none ring-inset transition-colors duration-[120ms] ${
                   keyboard.outlined === m.id ? "ring-2 ring-accent/70" : "ring-1 ring-stroke"
@@ -407,6 +500,10 @@ function ThreadBody({
                       {m.draft && (
                         // As in Gmail: an unsent draft in the conversation.
                         <span className="shrink-0 text-xs font-medium text-danger">Draft</span>
+                      )}
+                      {m.trashed && !inTrashView && (
+                        // Shown after its folded line was clicked.
+                        <span className="shrink-0 text-xs text-content/50">In Trash</span>
                       )}
                       <span
                         aria-hidden={isOpen}
@@ -528,10 +625,11 @@ function ThreadBody({
         {renderFooter?.(data)}
       </div>
       <EmailContextMenu />
-      {menu && (
+      {menu && menuEmail && (
         <EmailMenu
           anchor={menu.anchor}
           trigger={menu.trigger}
+          email={menuEmail}
           onAction={(action) => onEmail(action, menu.id)}
           onClose={() => setEmailMenu(null)}
         />

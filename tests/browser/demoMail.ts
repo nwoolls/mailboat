@@ -94,6 +94,9 @@ export function messagesOf(c: DemoConversation, threadId: number, firstId: numbe
     starred: false,
     hasAttachments: (m.attachments?.length ?? 0) > 0,
     draft: m.draft ?? false,
+    trashed: false,
+    inInbox: c.labels?.includes("INBOX") ?? false,
+    labelIds: [],
   }));
 }
 

@@ -5979,6 +5979,16 @@ the way, and one bug in the app caused flaky failures; all three are in
         are dropped before it, so something still held the cache's lock
         for a moment; not looked into yet.
 
+- [ ] `crates/core/src/db/cache.rs`:
+      `with_another_copy_open_the_plain_cache_waits_for_a_later_start`.
+      - 2026-12-05, local `bun run check` on branch `message-actions`
+        (which changes per-email actions, not the cache), `cargo test
+        --workspace`: `assertion failed: !opened.still_plain` at line 1054,
+        the second `open_cache`, after the other copy's lock is dropped;
+        473 others passed. Run again on its own, it passed 30 of 30. Likely
+        the same cause as the entry above: the lock looked held for a
+        moment after it was dropped.
+
 - [ ] `windows-select.spec.ts`: "a dropdown's group headings take the
       same colors as its choices" (line 11).
       - 2026-12-01, local `bun run check` on branch `reader-outline-focus`
@@ -6058,6 +6068,13 @@ the way, and one bug in the app caused flaky failures; all three are in
         pointerup), which could clear the selection. The next failure's
         trace (`test-results-<port>/`) should be kept before anything
         runs again on that port.
+      - 2026-12-05, local, branch `message-actions` (per-email actions in
+        the reader; nothing in the subject or the list), a full
+        `bun run check`: the same error, the selection still empty after
+        the 15 s wait. 451 others passed. It then passed 16 of 16 on its
+        own (`--repeat-each=8`, 2 workers). That rerun used the same port
+        and replaced the trace, so it still isn't known what the drag
+        landed on.
 
 - [x] `reply-scroll.spec.ts`: "Reply with AI: scrolling up during the
       slide ends the opening" (line 741).
@@ -6192,6 +6209,38 @@ again until the next spike. Bug Spike 3 (started 2026-11-12) lists the
 items it covers without moving them: they stay here with their full text,
 and new bugs still come here. The open bugs left after it moved to "Later /
 unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
+
+- [ ] Edge cases left in the per-email actions and Undo *(found
+      2026-12-05 in the third review of branch `message-actions`; the owner
+      judged them edge cases and shipped without them)*. Most come from
+      one pattern: the screen changes at once, each action has its own
+      Undo, and Gmail catches up per account. If they start to matter, one
+      ordered queue of actions per account, with Undo built from what
+      went through, would cover the first three together.
+      - When a bulk action half fails (one conversation changed, another
+        refused), Undo does nothing, even for the one that changed.
+      - Undo of a label added to several conversations also removes it
+        from an email that had it before.
+      - A sync that reloads the conversation while an email's second
+        change waits shows the first change alone for a moment; and
+        email changes wait in one queue for every account.
+      - In the Trash view, Reply and Forward default to the newest email
+        outside the Trash, which is folded there.
+      - An email shown from its folded line, moved back to the Inbox and
+        deleted again in the same visit stays shown.
+      - When every email of an account's part vanishes after the change
+        is planned, the account can still count as changed.
+      - Browser tests still to add: Undo of the Delete that takes the
+        whole conversation while it's held, two queued email changes where
+        the first fails, and n / p over folded lines.
+      - Earlier, before this branch: conversation actions don't queue
+        behind email changes; a failed conversation action writes saved
+        list pages back; the toolbar offers Move to Trash in the Trash view
+        for a conversation only partly there; with "mark read: On open", a
+        mark-read already sent can land after a manual mark-unread; closing
+        and reopening the same conversation doesn't mark it read again
+        after `u`; the label picker doesn't move when the window is resized
+        while it's open.
 
 - [x] The fireflies screensaver never spreads out again after forming the
       boat *(found 2026-12-02 by the owner, in ASCII art; pixel art shares the
@@ -9417,7 +9466,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       A smaller option, an "Inbox only" switch on a label's view, was
       considered and left out: saved searches cover the same case and others.
 
-- [ ] Act on a single message in a conversation, from a menu on each email in
+- [x] Act on a single message in a conversation, from a menu on each email in
       the reader (a "…" button, as Gmail has) *(owner, 2026-11-14, when
       printing was built for whole conversations: "a per-email menu … for
       individual email actions, e.g. reply, forward, print, translate, show
@@ -9492,9 +9541,46 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         refresh had failed, so it now needs the conversation chosen and
         loaded, and brings the reader back as `r` does; translations no
         longer keep the text they translated.
-      - [ ] Mark unread from here, Label this email and Delete this email
-        (per-email Gmail actions, the conversation's row worked out again,
-        undo).
+      - [x] Mark unread from here, Label this email and Delete this email
+        *(built 2026-12-05, branch `message-actions`)*: in the email's ⋯
+        menu and ⌘K's "This email", each sent to Gmail for that email alone
+        (`messages.modify`, `messages.trash`, `messages.untrash`) and the
+        conversation's row worked out again from its emails. The owner's
+        choices (2026-12-05):
+        - Mark unread from here marks the email and the later ones (by
+          date, drafts left out) unread. The conversation stays open, as
+          with its own Mark as unread.
+        - Label this email… is the conversation's label picker, ticked for
+          that email's own labels, adding or removing them on that email
+          alone. The conversation's labels stay those of all its emails
+          together, as in Gmail.
+        - Delete this email moves it to the Trash, with Undo (which also
+          puts it back in the Inbox if it was there). Outside the Trash a
+          deleted email folds into a line, "1 deleted email · Show", and
+          in the Trash, the emails that are not in it fold into a line
+          ("1 email not in Trash"); a shown deleted email says "In Trash".
+          When no other email is left outside the Trash, the whole
+          conversation goes, as its Move to Trash does. An email already in
+          the Trash has Move this email to Inbox where Delete would be
+          (deleting forever needs a permission the app doesn't ask for;
+          owner, 2026-12-05, after the first review).
+        - Fixed after the first review round (2026-12-05): Undo waits for
+          the change it undoes to finish; Undo of a Delete that took the
+          whole conversation puts each email back where it was; marking
+          emails unread by hand (`u` or Mark unread from here) cancels the
+          mark-read that opening the conversation had scheduled (owner);
+          an email removed meanwhile doesn't stop the others; the label
+          picker stays inside the window; the arrow keys stop on a folded
+          line; a screen reader hears "in Trash"; and archiving or marking
+          a conversation as spam updates each email's Inbox too.
+        - Fixed after the second review round (2026-12-05): Undo of any
+          action, on a conversation or an email, waits for that action to
+          go through and does nothing if it failed; an email's changes go
+          to Gmail one after another, in the order made; an email removed
+          by a sync is skipped and the others still change; Reply and
+          Forward answer the newest email outside the Trash; each folded
+          line shows only its own emails, and n / p skip folded lines; a
+          label added to a conversation reaches each of its emails.
 
 - [ ] More for the shipment card *(owner idea, 2026-11-29, from how Gmail
       shows one; a first version, the card with the tracking number and
@@ -10151,6 +10237,10 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         email". No policy change: a whole email goes to the provider chosen
         for writing only when Apple can't translate it, which the policy's
         "the text that feature works on" covers.
+        The menu also has Mark unread from here, Label this email… and
+        Delete this email, and a deleted email folds into a "1 deleted
+        email · Show" line. The policy doesn't change: the app uses the same
+        Gmail permission, and nothing new leaves the computer.
 
 - [x] The compose card shrinks into its tab when minimized, and grows back
       out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch

@@ -1283,6 +1283,58 @@ pub fn set_thread_label(
     Ok(())
 }
 
+/// The owning account, thread and Gmail ID of a local message.
+pub fn message_ref(conn: &Connection, message: MessageId) -> Result<(AccountId, ThreadId, String)> {
+    conn.query_row(
+        "SELECT account_id, thread_id, gmail_message_id FROM messages WHERE id = ?1",
+        [message],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )
+    .optional()?
+    .ok_or_else(|| CoreError::NotFound(format!("message {}", message.0)))
+}
+
+/// Whether a local message carries a Gmail label.
+pub fn message_has_label(
+    conn: &Connection,
+    message: MessageId,
+    gmail_label_id: &str,
+) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
+           WHERE ml.message_id = ?1 AND l.gmail_label_id = ?2)",
+        params![message, gmail_label_id],
+        |r| r.get(0),
+    )?)
+}
+
+/// Adds or removes a Gmail label on one message, locally, and works its
+/// thread's summary out again (the list row is all its emails together).
+pub fn set_message_label(
+    conn: &mut Connection,
+    message: MessageId,
+    gmail_label_id: &str,
+    present: bool,
+) -> Result<()> {
+    let (account, thread, _) = message_ref(conn, message)?;
+    let tx = conn.transaction()?;
+    let label = label_id(&tx, account, gmail_label_id)?;
+    if present {
+        tx.execute(
+            "INSERT OR IGNORE INTO message_labels (account_id, message_id, label_id) VALUES (?1, ?2, ?3)",
+            params![account, message, label],
+        )?;
+    } else {
+        tx.execute(
+            "DELETE FROM message_labels WHERE label_id = ?1 AND message_id = ?2",
+            params![label, message],
+        )?;
+    }
+    refresh_thread(&tx, account, thread)?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// Puts a label back exactly as a snapshot recorded it (undo after a failed action).
 pub fn restore_label_snapshot(conn: &mut Connection, snapshot: &LabelSnapshot) -> Result<()> {
     let (account, _) = thread_gmail_ref(conn, snapshot.thread)?;

@@ -263,6 +263,14 @@ const savedCounts = new Map<number, number>(
 let templates = structuredClone(demoTemplates);
 /** `?mode=shell`: stars and read states changed by the app, by conversation. */
 const shellChanges = new Map<number, { starred?: boolean; unread?: boolean; inInbox?: boolean }>();
+/**
+ * `?mode=shell`: emails changed one at a time (an email's own menu), by
+ * email, so the conversation asked for again shows it, as Rust's would.
+ */
+const emailChanges = new Map<
+  number,
+  { unread?: boolean; trashed?: boolean; inInbox?: boolean; labelIds?: number[] }
+>();
 // `&conversation=all` (with `?mode=shell`): the conversation has all five emails.
 const unreadMode =
   harnessMode === "unread" ||
@@ -629,12 +637,44 @@ const answer = (cmd: string, args: unknown): unknown => {
         read?: boolean;
         archived?: boolean;
       };
+      if (a.read !== undefined) record(`threads_set_read:${a.threadIds.join(",")}:${a.read}`);
       for (const id of a.threadIds) {
         const now = shellChanges.get(id) ?? {};
         if (a.starred !== undefined) now.starred = a.starred;
         if (a.read !== undefined) now.unread = !a.read;
         if (a.archived !== undefined) now.inInbox = !a.archived;
         shellChanges.set(id, now);
+      }
+      return null;
+    }
+    case "messages_set_read":
+    case "messages_set_trashed":
+    case "messages_change_labels": {
+      const a = args as {
+        messageIds: number[];
+        read?: boolean;
+        trashed?: boolean;
+        toInbox?: boolean;
+        add?: number[];
+        remove?: number[];
+      };
+      record(
+        `${cmd}:${a.messageIds.join(",")}` +
+          (a.trashed === undefined ? "" : `:trashed=${a.trashed},inbox=${a.toInbox}`),
+      );
+      for (const id of a.messageIds) {
+        const now = emailChanges.get(id) ?? {};
+        if (a.read !== undefined) now.unread = !a.read;
+        if (a.trashed !== undefined) {
+          now.trashed = a.trashed;
+          if (a.trashed) now.inInbox = false;
+          else if (a.toInbox) now.inInbox = true;
+        }
+        if (a.add || a.remove) {
+          const own = (now.labelIds ?? []).filter((l) => !a.remove?.includes(l));
+          now.labelIds = [...own, ...(a.add ?? []).filter((l) => !own.includes(l))];
+        }
+        emailChanges.set(id, now);
       }
       return null;
     }
@@ -827,9 +867,15 @@ const answer = (cmd: string, args: unknown): unknown => {
       // `window.__droppedMessages = [id, …]`: those emails are gone, as
       // after a sync deleted them elsewhere (then `window.__invalidateAll()`).
       const dropped = (window as unknown as { __droppedMessages?: number[] }).__droppedMessages;
-      const shown = dropped
+      const kept = dropped
         ? { ...detail, messages: detail.messages.filter((m) => !dropped.includes(m.id)) }
         : detail;
+      const messages = kept.messages.map((m) => ({ ...m, ...emailChanges.get(m.id) }));
+      const shown = {
+        ...kept,
+        messages,
+        thread: { ...kept.thread, unread: messages.some((m) => m.unread) },
+      };
       // `&threads=distinct`: answered as the conversation asked for, so
       // moving to another one (j/k) shows a different conversation, as in
       // the app. Not by default: the fake reply belongs to conversation 7.
@@ -1074,6 +1120,26 @@ mockIPC(
       g.__releaseSource ??= (i = 0) => g.__sources!.splice(i, 1)[0]?.();
       return new Promise((done) => g.__sources!.push(() => done(answer(cmd, args))));
     }
+    // `window.__holdChanges()`: from then on, every change to conversations
+    // or emails waits until the test calls `window.__releaseChanges()`,
+    // which answers them all, in order, and ends the hold, so a test can
+    // press Undo while the change is on its way. `window.__changesWaiting`
+    // names the ones waiting (the command and its first argument).
+    if (/^(threads|messages)_(set|change)_/.test(cmd)) {
+      const g = window as unknown as {
+        __changesHeld?: (() => void)[];
+        __changesWaiting?: string[];
+      };
+      if (g.__changesHeld) {
+        const held = g.__changesHeld;
+        const flag = Object.entries(args as Record<string, unknown>)
+          .filter(([k]) => k !== "threadIds" && k !== "messageIds")
+          .map(([k, v]) => `${k}=${String(v)}`)
+          .join(",");
+        g.__changesWaiting!.push(`${cmd}:${flag}`);
+        return new Promise((done) => held.push(() => done(answer(cmd, args))));
+      }
+    }
     // `window.__holdIdentities()`: from then on, every list of From
     // addresses waits until the test calls `window.__releaseIdentities()`,
     // which answers them all and ends the hold, so a test can act while a
@@ -1238,6 +1304,25 @@ const client = new QueryClient({
 ).__setTemplates = (f) => {
   templates = f(templates);
 };
+// Starts and ends the hold on changes above.
+{
+  const g = window as unknown as {
+    __changesHeld?: (() => void)[];
+    __changesWaiting?: string[];
+    __holdChanges: () => void;
+    __releaseChanges: () => void;
+  };
+  g.__holdChanges = () => {
+    g.__changesHeld = [];
+    g.__changesWaiting = [];
+  };
+  g.__releaseChanges = () => {
+    const held = g.__changesHeld ?? [];
+    g.__changesHeld = undefined;
+    g.__changesWaiting = [];
+    for (const done of held) done();
+  };
+}
 // Starts and ends the hold on `identities_list` above.
 {
   const g = window as unknown as {
