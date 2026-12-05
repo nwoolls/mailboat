@@ -10165,17 +10165,22 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         job named "Browser tests (WebKit, Chromium)", the check the
         ruleset requires, passes only when all three parts passed, or all
         three were skipped for a docs or website change.
-      - [ ] CodeQL's Rust scan *(owner, 2026-12-05, branch
+      - [x] CodeQL's Rust scan *(owner, 2026-12-05, branch
         `codeql-speed`)*. It took up to 20 minutes on a Mac runner, the
         longest job once the browser tests were split: 11 minutes reading
-        the code (mostly loading three Cargo projects, with every crate
-        downloaded again), then 7 minutes of queries. It now has its own
+        the code (mostly loading three Cargo projects), then 7 minutes of
+        queries. It now has its own
         workflow (`codeql-rust.yml`) on a Linux runner, with more cores and
         memory, reading the code as macOS code so the macOS-only parts are
-        still scanned. Cargo's downloads are cached between runs, and the
-        fuzzing harnesses (`fuzz/`, a workspace of their own) are left
-        out. A pull request runs it only when it changes Rust; pushes to
-        `main` and the weekly run scan everything. The JavaScript scan
+        still scanned. The fuzzing harnesses (`fuzz/`, a workspace of
+        their own) are left out. A cache of Cargo's downloads was tried and
+        dropped: with it restored, loading the projects took as long.
+        On Linux the scan took about 11 minutes, against 13 to 20 on a
+        Mac: reading the code 5 minutes instead of 11, the queries 4
+        instead of 7. The first scan of `main` on Linux reported the same
+        number of results as the last one on a Mac. A pull request runs
+        it only when it changes Rust; pushes to `main` and the weekly run
+        scan everything. The JavaScript scan
         moved to Linux too, which leaves the account's Macs to the builds
         and the browser tests.
 
