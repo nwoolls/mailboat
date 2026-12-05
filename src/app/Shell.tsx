@@ -836,13 +836,18 @@ export function Shell() {
     setToResults(null);
     const first = threads[0];
     if (first) {
-      if (selectedId === null) {
+      // Where the list and the reader take turns, the reader goes, and a
+      // conversation that isn't among the results goes with it, so the
+      // list's keys act on a result. (Wider, the open one stays in view.)
+      const keepOpen = selectedId !== null && (!single || threads.some((t) => t.id === selectedId));
+      if (single && readerOpen && selectedId !== null) setReaderOpen(false);
+      if (!keepOpen) {
+        if (selectedId !== null) setSelectedId(null);
         setCursorId(first.id);
         // The list follows the new selection, not the end of an old ⇧ range
         // (its picks stay picked), as ↓ does.
         setRangeEnd(null);
       }
-      if (single && readerOpen && selectedId !== null) setReaderOpen(false);
       setFocusList((n) => n + 1);
     }
   }

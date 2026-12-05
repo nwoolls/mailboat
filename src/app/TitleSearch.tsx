@@ -80,8 +80,10 @@ export function TitleSearch({
     }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (offered.length === 0) {
-        // ↓ with no list: on to the results, as Return goes.
-        if (e.key === "ArrowDown" && value.trim() && onDone) {
+        // ↓ with no list: on to the results, as Return goes. Not with a
+        // modifier, which edits the text (⇧↓ selects to the end).
+        const plain = !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey;
+        if (e.key === "ArrowDown" && plain && value.trim() && onDone) {
           e.preventDefault();
           onDone(value.trim());
         }

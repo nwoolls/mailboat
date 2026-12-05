@@ -119,6 +119,26 @@ test("where the reader fills the window, Return brings the list back", async ({ 
   await expect.poll(() => pointedAt(page)).toMatchObject({ posinset: "2" });
 });
 
+test("where the reader fills the window, an open conversation not found gives way", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 480, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  await list(page).getByRole("option").filter({ hasNotText: "Maya" }).first().click();
+  const pane = page.locator("section.panel").first();
+  await expect.poll(() => pane.evaluate((el) => el.hasAttribute("inert"))).toBe(true);
+  await page.keyboard.press("/");
+  await box(page).fill("from:maya");
+  await page.keyboard.press("Enter");
+  await expect(list(page)).toBeFocused();
+  // The list's keys act on a result: the first, and Return opens it.
+  await expect
+    .poll(() => pointedAt(page))
+    .toMatchObject({ posinset: "1", name: expect.stringMatching(/Maya/) });
+  await page.keyboard.press("Enter");
+  await expect(list(page).getByRole("option").first()).toHaveAttribute("aria-selected", "true");
+});
+
 test("Return highlights the first result, not the end of an old ⇧ range", async ({ page }) => {
   await open(page);
   // ⇧↓ three times: the first row, then a range from it to the third.
@@ -139,6 +159,16 @@ test("↓ with the recent searches put away goes to the results too", async ({ p
   await page.keyboard.press("ArrowDown");
   await expect(list(page)).toBeFocused();
   await expect.poll(() => pointedAt(page)).toMatchObject({ posinset: "1" });
+});
+
+test("⇧↓ in the box selects text, and stays there", async ({ page }) => {
+  await open(page);
+  await box(page).fill("lisbon");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
+  await expect(box(page)).toBeFocused();
+  expect(await pointedAt(page)).toBeNull();
 });
 
 test("with no results, Return stays in the box", async ({ page }) => {
