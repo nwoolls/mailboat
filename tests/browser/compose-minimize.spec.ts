@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { advance, driveTime, holdTime } from "./time";
 
 /**
  * Minimizing the card made it vanish at once, and from the top left the
@@ -8,37 +9,51 @@ import { expect, test } from "@playwright/test";
 
 type Rect = { left: number; top: number; width: number; height: number };
 
-/** Samples a rect each frame for `ms` after `start` runs. */
+/**
+ * Samples a rect on each frame while the test's clock moves on by `ms`
+ * after `start` is clicked. The clock is driven (`driveTime`), so the
+ * motion is sampled on the same frames however busy the machine is: on
+ * real time, a slowed page drew too few frames in the window
+ * (docs/ROADMAP.md → Flaky tests).
+ */
 async function track(
   page: import("@playwright/test").Page,
   selector: string,
   start: string,
   ms: number,
 ): Promise<(Rect | null)[]> {
-  return page.evaluate(
-    ([sel, button, wait]) =>
-      new Promise<(Rect | null)[]>((resolve) => {
-        const seen: (Rect | null)[] = [];
-        document.querySelector<HTMLElement>(button)!.click();
-        const end = performance.now() + wait;
-        const tick = () => {
-          const el = document.querySelector(sel);
-          const r = el?.getBoundingClientRect();
-          seen.push(r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null);
-          if (performance.now() < end) requestAnimationFrame(tick);
-          else resolve(seen);
-        };
+  await page.evaluate(
+    ([sel, button]) => {
+      const seen: (Rect | null)[] = [];
+      const w = window as unknown as { __track?: (Rect | null)[] };
+      w.__track = seen;
+      document.querySelector<HTMLElement>(button)!.click();
+      const tick = () => {
+        if (w.__track !== seen) return;
+        const r = document.querySelector(sel)?.getBoundingClientRect();
+        seen.push(r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null);
         requestAnimationFrame(tick);
-      }),
-    [selector, start, ms] as const,
+      };
+      requestAnimationFrame(tick);
+    },
+    [selector, start] as const,
   );
+  await advance(page, ms);
+  return page.evaluate(() => {
+    const w = window as unknown as { __track?: (Rect | null)[] };
+    const seen = w.__track ?? [];
+    delete w.__track;
+    return seen;
+  });
 }
 
 test("the card shrinks into its tab and grows back out of it", async ({ page }) => {
+  await driveTime(page);
   await page.goto("/tests/browser/harness.html?mode=card&spot=top-left");
   const card = page.locator("section.compose-card");
   await expect(card).toBeVisible();
-  await page.waitForTimeout(400);
+  // Past the card's own opening, then time moves only with `track`.
+  await holdTime(page);
   const full = (await card.boundingBox())!;
 
   // Minimized: a still copy travels toward the tab, getting smaller.
@@ -61,8 +76,11 @@ test("the card shrinks into its tab and grows back out of it", async ({ page }) 
     expect(ratios[i]!, `frame ${i}`).toBeGreaterThanOrEqual(ratios[i - 1]! - 0.01);
   }
   expect(ratios.at(-1)!).toBeGreaterThan(ratios[0]! * 2);
-  // Gone once it lands, leaving the tab, which it was headed for.
-  expect(out.at(-1)).toBeNull();
+  // Gone once it lands, leaving the tab, which it was headed for. (The
+  // copy goes on the animation's finish event, which the browser sends on
+  // a frame of its own, so it's waited for rather than read from the last
+  // sample.)
+  await expect(page.locator("[data-compose-ghost]")).toHaveCount(0);
   await expect(card).toHaveCount(0);
   const tab = page.locator("[data-compose-tab]");
   await expect(tab).toBeVisible();
@@ -140,9 +158,11 @@ test("restoring before the copy lands removes the copy", async ({ page }) => {
 test("with reduced motion, the card goes and comes back without moving", async ({ browser }) => {
   const context = await browser.newContext({ reducedMotion: "reduce" });
   const page = await context.newPage();
+  await driveTime(page);
   await page.goto("/tests/browser/harness.html?mode=card&spot=top-left");
   const card = page.locator("section.compose-card");
   await expect(card).toBeVisible();
+  await holdTime(page);
   const full = (await card.boundingBox())!;
   const out = await track(
     page,

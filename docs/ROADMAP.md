@@ -6005,7 +6005,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         template after 15 s; 438 others passed, with one other failure
         (`compose-minimize.spec.ts`, its own entry).
 
-- [ ] `compose-minimize.spec.ts`: "the card shrinks into its tab and grows
+- [x] `compose-minimize.spec.ts`: "the card shrinks into its tab and grows
       back out of it" (line 37), on the slowed page.
       - 2026-12-04, local, branch `faster-check-runner` (the check's
         runner and CI's browser job only), the whole suite on the slowed
@@ -6017,6 +6017,23 @@ the way, and one bug in the app caused flaky failures; all three are in
         workers: a full check, and one run that repeated the suite twice
         (`--repeat-each=2`). Being fixed on its own
         branch, based on `faster-check-runner`.
+      - Fixed 2026-12-05 (branch `flaky-4-workers`). The test now drives
+        the page's clock (`driveTime`): it samples the copy on each frame
+        while `advance` moves time on by 500 ms, and waits for the copy to
+        be removed rather than reading that from the last sample (the
+        browser sends the animation's finish event on a frame of its
+        own). That alone still failed on a page busier than the slowed
+        one (`VITE_SLOW_MACHINE=40000000`): no frame showed the copy. The
+        copy's animation, started with `element.animate()`, ran on real
+        time until `driveTime` first saw it on the next frame, and the
+        gap between frames outlasted it. `driveTime` now holds an
+        animation started that way as it's created, and starts its clock
+        on the next frame. Old test on that busier page: 2 of 2 failed;
+        new: 8 of 8 passed (the file's four tests, twice each, on 4
+        workers). Every test
+        that uses `driveTime` passed 150 of 150 repeated
+        (`--repeat-each=3`, 4 workers) and 50 of 50 on the slowed page,
+        and `windows-sidebar.spec.ts` 6 of 6.
 
 - [ ] `reader-keyboard.spec.ts`: "a drag across the subject selects it,
       from the list, and the keys still work" (line 267).
@@ -6029,6 +6046,43 @@ the way, and one bug in the app caused flaky failures; all three are in
         rerun replaced the trace, so what the drag landed on is not yet
         known. To be fixed on its own branch, after the
         `compose-minimize.spec.ts` one.
+      - 2026-12-05, branch `flaky-4-workers`: not reproduced. It passed 8
+        of 8 on the slowed page, and 256 of 256 in a run of this file,
+        `person-card.spec.ts` and `search-keys.spec.ts` repeated four
+        times on 4 workers. Two causes were tried and ruled out: the
+        reader's landing on the first unread (it keeps that email at the
+        top for 1.5 s after the emails last grew) pulling the test's
+        scroll to the top back down, forced by stretching that timer to
+        10 s; and an email growing just before the scroll. Not tried yet:
+        focus moving on to a card after the press ended (`endPress` on
+        pointerup), which could clear the selection. The next failure's
+        trace (`test-results-<port>/`) should be kept before anything
+        runs again on that port.
+
+- [x] `reply-scroll.spec.ts`: "Reply with AI: scrolling up during the
+      slide ends the opening" (line 741).
+      - 2026-12-05, CI on #342 (branch `flaky-4-workers`, which changes
+        only the minimize test and `driveTime`, neither used here),
+        browser tests part 2:
+        `expect(behaviors.length).toBeGreaterThan(0)`, received 0: after
+        the reply grew, it asked for no scroll at all. The other 144 tests
+        in that part passed.
+      - Fixed 2026-12-05 (same branch). The test scrolled back to the end
+        100 ms after scrolling up, by a fixed wait, while the reply could
+        still be growing (the assistant showing itself). A scroll that
+        lands short of an end still moving doesn't make the reply stick
+        again, so growth after it wasn't followed. Logged locally: each
+        failing run reached 2314 with the end at 2321. The test now waits
+        until the reader's height has been still for 10 frames (at most
+        600) before scrolling to the end, waits for each scroll event
+        instead of a fixed time, and waits up to 120 frames for the scroll
+        that follows the growth (it comes from a resize observer, which a
+        stalled page delays). Without the fix: the old test failed 3 of 3
+        with the page stalled 400 ms after the growth, and scrolling back
+        without waiting for the growth to stop failed 4 of 6. With it:
+        20 of 20 on 4 workers, 4 of 4 on the slowed page, 4 of 4 with the
+        stall, and the whole file 78 of 78 (`--repeat-each=3`, 4
+        workers).
 
 - [x] `reader-keyboard.spec.ts`: "back from the list, focus goes to an
       email that shows".
