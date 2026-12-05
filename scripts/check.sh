@@ -17,22 +17,40 @@ cd "$(dirname "$0")/.."
 MAX_DEPS=${CHECK_MAX_DEPS:-200000}
 deps=target/debug/deps
 if [ -d "$deps" ]; then
-  count=$(find "$deps" -maxdepth 1 | wc -l | tr -d ' ')
+  count=$(find "$deps" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')
   if [ "$count" -gt "$MAX_DEPS" ]; then
     echo "check: $deps holds $count files (more than $MAX_DEPS); running cargo clean first"
     cargo clean || exit 1
   fi
 fi
 
-logs=$(mktemp -d)
+logs=$(mktemp -d) || {
+  echo "check: couldn't make a folder for the logs"
+  exit 1
+}
+web=
+rust=
+# Each check runs in a process group of its own (`set -m`), so Ctrl-C
+# stops the whole group: bun, Cargo, rustc, Vitest and the rest, not only
+# the shell that started them.
+stop() {
+  for pid in $web $rust; do
+    kill -TERM -- "-$pid" 2>/dev/null
+  done
+  for pid in $web $rust; do
+    wait "$pid" 2>/dev/null
+  done
+}
 trap 'rm -rf "$logs"' EXIT
-trap 'kill "$web" "$rust" 2>/dev/null; exit 130' INT TERM
+trap 'stop; exit 130' INT TERM
 
 echo "check: web and Rust checks, side by side"
+set -m
 bun run check:web >"$logs/web.log" 2>&1 &
 web=$!
 bun run check:rust >"$logs/rust.log" 2>&1 &
 rust=$!
+set +m
 wait "$web"
 web_status=$?
 wait "$rust"

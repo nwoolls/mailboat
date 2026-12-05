@@ -6018,6 +6018,18 @@ the way, and one bug in the app caused flaky failures; all three are in
         (`--repeat-each=2`). Being fixed on its own
         branch, based on `faster-check-runner`.
 
+- [ ] `reader-keyboard.spec.ts`: "a drag across the subject selects it,
+      from the list, and the keys still work" (line 267).
+      - 2026-12-04, local, branch `faster-check-runner` (the check's
+        runner, CI's browser jobs and their tests only), a full
+        `bun run check` with the browser tests on 4 workers: after the
+        drag, the selection was still empty when the 15 s wait ran out
+        (expected the subject's text). 439 others passed. The test passed
+        16 of 16 times on its own (`--repeat-each=8`, 4 workers). The
+        rerun replaced the trace, so what the drag landed on is not yet
+        known. To be fixed on its own branch, after the
+        `compose-minimize.spec.ts` one.
+
 - [x] `reader-keyboard.spec.ts`: "back from the list, focus goes to an
       email that shows".
       - 2026-12-02, CI on #311 (branch `saved-search-marks-align`, which
@@ -10097,8 +10109,8 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         but two passed (both under Flaky tests). CI runs the browser tests
         in three parts, each on its own Mac runner with one worker, and a
         job named "Browser tests (WebKit, Chromium)", the check the
-        ruleset requires, passes when every part passed or all were
-        skipped.
+        ruleset requires, passes only when all three parts passed, or all
+        three were skipped for a docs or website change.
 
 ### Bugs
 

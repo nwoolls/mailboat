@@ -11,6 +11,8 @@ import { describe, expect, it } from "vitest";
 // one that quietly never runs (`&& false`), fails here. A step nobody listed
 // below fails too, so a new step has to be classified on purpose.
 const ci = readFileSync(resolve(__dirname, "../.github/workflows/ci.yml"), "utf8");
+// The browser tests' parts, which ci.yml calls three times.
+const part = readFileSync(resolve(__dirname, "../.github/workflows/browser-tests.yml"), "utf8");
 
 type Step = { key: string; cond: string | undefined };
 type Job = { name: string; cond: string | undefined; steps: Step[] };
@@ -35,7 +37,7 @@ function parse(text: string): Job[] {
     step = null;
   };
   for (const line of lines) {
-    const jobStart = /^ {2}([a-z-]+):\s*$/.exec(line);
+    const jobStart = /^ {2}([a-z0-9-]+):\s*$/.exec(line);
     if (jobStart) {
       closeStep();
       const started: Job = { name: jobStart[1]!, cond: undefined, steps: [] };
@@ -71,12 +73,18 @@ function runs(cond: string | undefined, kind: string, os: string): boolean {
   if (cond === undefined) return true;
   // A condition that never reads the classifier's answer (the changeset check's
   // "is this a pull request" one) is not what this test is about.
-  if (!cond.includes("needs.changes.outputs.kind") && !cond.includes("!cancelled()")) return true;
+  if (
+    !cond.includes("needs.changes.outputs.kind") &&
+    !cond.includes("!cancelled()") &&
+    !cond.includes("always()")
+  )
+    return true;
   const expression = cond
     .replace(/\$\{\{|\}\}/g, "")
     .replace(/needs\.changes\.outputs\.kind/g, "KIND")
     .replace(/runner\.os/g, "OS")
     .replace(/!cancelled\(\)/g, "true")
+    .replace(/\balways\(\)/g, "true")
     .replace(/\bfailure\(\)/g, "true")
     .trim();
   if (!/^[\w\s'!=&|().]+$/.test(expression)) {
@@ -132,25 +140,27 @@ const EXPECTED: Record<string, { job: Rule; steps: Record<string, Rule> }> = {
       "cargo test --workspace --exclude desktop --no-fail-fast": appOnOs("Windows"),
     },
   },
-  browser: {
-    job: appOnly,
-    steps: {
-      "actions/checkout": always,
-      "oven-sh/setup-bun": always,
-      "bun install --frozen-lockfile": always,
-      "bunx playwright install webkit chromium": always,
-      "bun run test:browser --shard=${{ matrix.shard }}/3": always,
-      "actions/upload-artifact": always,
-    },
-  },
   // The required check's name, after the browser tests' parts: it runs
   // whatever they did, so it reports on every pull request.
   browsers: {
     job: always,
     steps: {
-      'test "$RESULT" = success -o "$RESULT" = skipped': always,
+      'test "$PARTS" = "success success success" || { test "$PARTS" = "skipped skipped skipped" && { test "$KIND" = docs || test "$KIND" = site; }; }':
+        always,
     },
   },
+};
+
+// The three jobs that run the browser tests' parts, and the steps of
+// browser-tests.yml, which each of them runs when it runs at all.
+const PARTS = ["browser-1", "browser-2", "browser-3"];
+const PART_STEPS: Record<string, Rule> = {
+  "actions/checkout": always,
+  "oven-sh/setup-bun": always,
+  "bun install --frozen-lockfile": always,
+  "bunx playwright install webkit chromium": always,
+  "bun run test:browser --shard=${{ inputs.shard }}/3": always,
+  "actions/upload-artifact": always,
 };
 
 describe("the CI's skips, evaluated", () => {
@@ -164,7 +174,7 @@ describe("the CI's skips, evaluated", () => {
   };
 
   it("finds the jobs and steps it expects", () => {
-    expect(Object.keys(byName)).toEqual(["changes", "web", "rust", "browser", "browsers"]);
+    expect(Object.keys(byName)).toEqual(["changes", "web", "rust", ...PARTS, "browsers"]);
     for (const name of Object.keys(EXPECTED).filter((n) => n !== "browsers"))
       expect(job(name).steps.length, name).toBeGreaterThan(5);
     expect(job("browsers").steps.length).toBe(1);
@@ -202,26 +212,67 @@ describe("the CI's skips, evaluated", () => {
     for (const name of ["web", "rust"]) {
       expect(job(name).cond, name).toContain("!cancelled()");
     }
-    expect(job("browser").cond).toContain("!cancelled()");
-    expect(job("browsers").cond).toContain("!cancelled()");
+    for (const name of PARTS) expect(job(name).cond, name).toContain("!cancelled()");
+    // and the required browser check even when the run is cancelled, so a
+    // cancelled part fails it rather than leaving it skipped
+    expect(job("browsers").cond).toBe("${{ always() }}");
   });
 
-  it("keeps the required browser check's name on the job that sums up the parts, which fails unless they passed or were skipped", () => {
-    expect(ci).toMatch(
-      /^ {2}browsers:\n {4}name: Browser tests \(WebKit, Chromium\)\n {4}needs: browser\n/m,
+  it("runs the browser tests' parts only for an app change, each with its own part number and report", () => {
+    for (const kind of KINDS)
+      for (const name of PARTS)
+        expect(runs(job(name).cond, kind, "macOS"), `${name}, ${kind}`).toBe(
+          appOnly(kind, "macOS"),
+        );
+    PARTS.forEach((name, i) => {
+      expect(ci, name).toContain(
+        `  ${name}:\n    name: Browser tests (part ${i + 1} of 3)\n    needs: changes\n`,
+      );
+      expect(ci, name).toMatch(
+        new RegExp(
+          `^ {2}${name}:\\n(?: {4}.*\\n)*? {4}uses: \\./\\.github/workflows/browser-tests\\.yml\\n {4}with:\\n {6}shard: ${i + 1}\\n`,
+          "m",
+        ),
+      );
+    });
+    // The part's number goes to Playwright and to the report's name, so
+    // each part runs its own third and keeps its own report.
+    const steps = parse(part);
+    expect(steps.map((j) => j.name)).toEqual(["test"]);
+    expect(steps[0]!.steps.map((s) => s.key).toSorted()).toEqual(
+      Object.keys(PART_STEPS).toSorted(),
     );
-    expect(ci).toContain("RESULT: ${{ needs.browser.result }}");
-    // The step's own command, run as the runner would, for each result GitHub can give.
+    expect(part).toContain("name: playwright-report-${{ inputs.shard }}\n");
+    for (const kind of KINDS)
+      for (const step of steps[0]!.steps)
+        expect(runs(step.cond, kind, "macOS"), step.key).toBe(PART_STEPS[step.key]!(kind, "macOS"));
+  });
+
+  it("keeps the required browser check's name on the job that sums up the parts, which fails unless all three passed, or all were skipped for docs or the site", () => {
+    expect(ci).toMatch(
+      /^ {2}browsers:\n {4}name: Browser tests \(WebKit, Chromium\)\n {4}needs: \[changes, browser-1, browser-2, browser-3\]\n/m,
+    );
+    expect(ci).toContain("KIND: ${{ needs.changes.outputs.kind }}");
+    expect(ci).toContain(
+      "PARTS: ${{ needs.browser-1.result }} ${{ needs.browser-2.result }} ${{ needs.browser-3.result }}",
+    );
+    // The step's own command, run as the runner would, for every result
+    // GitHub can give each part and every answer from "What changed".
     const command = job("browsers").steps[0]!.key;
-    for (const [result, passes] of [
-      ["success", true],
-      ["skipped", true],
-      ["failure", false],
-      ["cancelled", false],
-    ] as const) {
-      const run = spawnSync("sh", ["-c", command], { env: { ...process.env, RESULT: result } });
-      expect(run.status === 0, result).toBe(passes);
-    }
+    const results = ["success", "failure", "cancelled", "skipped"];
+    for (const a of results)
+      for (const b of results)
+        for (const c of results)
+          for (const kind of KINDS) {
+            const parts = `${a} ${b} ${c}`;
+            const passes =
+              parts === "success success success" ||
+              (parts === "skipped skipped skipped" && (kind === "docs" || kind === "site"));
+            const run = spawnSync("sh", ["-c", command], {
+              env: { ...process.env, PARTS: parts, KIND: kind },
+            });
+            expect(run.status === 0, `${parts}, ${kind || "nothing"}`).toBe(passes);
+          }
   });
 
   it("keeps the path filters on the test builds and CodeQL where they belong", () => {

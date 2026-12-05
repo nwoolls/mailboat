@@ -174,48 +174,48 @@ jobs:
         run: cargo test --workspace --exclude desktop --no-fail-fast
 
   # The browser tests in three parts, each on its own Mac runner with one
-  # worker, as the whole suite had before (on one runner it took 15 to 23
-  # minutes). Playwright splits them by file (`--shard`). Three, not more:
-  # GitHub runs at most five macOS jobs at a time for the account, and the
-  # web, Rust and build jobs use Macs too.
-  browser:
-    name: Browser tests (part ${{ matrix.shard }} of 3)
+  # worker (browser-tests.yml; on one runner the suite took 15 to 23
+  # minutes). Three named jobs rather than a matrix, so the job below reads
+  # each part's own result. Three, not more: GitHub runs at most five macOS
+  # jobs at a time for the account, and the web, Rust and build jobs use
+  # Macs too.
+  browser-1:
+    name: Browser tests (part 1 of 3)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' }}
-    runs-on: macos-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: package.json
-      - run: bun install --frozen-lockfile
-      - run: bunx playwright install webkit chromium
-      - run: bun run test:browser --shard=${{ matrix.shard }}/3
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: playwright-report-${{ matrix.shard }}
-          path: test-results/
-          retention-days: 7
+    uses: ./.github/workflows/browser-tests.yml
+    with:
+      shard: 1
+
+  browser-2:
+    name: Browser tests (part 2 of 3)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' }}
+    uses: ./.github/workflows/browser-tests.yml
+    with:
+      shard: 2
+
+  browser-3:
+    name: Browser tests (part 3 of 3)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' }}
+    uses: ./.github/workflows/browser-tests.yml
+    with:
+      shard: 3
 
   # The check the ruleset requires, under the name the single browser job
-  # had. It passes when every part passed, or when the parts were skipped
-  # (a docs or site change), and fails otherwise, so a part that failed or
-  # was cancelled blocks the merge.
+  # had. It runs whatever happened before it (`always()`), a cancelled run
+  # included, and passes only when all three parts passed, or when all
+  # three were skipped because "What changed" said docs or site. Anything
+  # else (a part that failed, was cancelled or never ran) blocks the merge.
   browsers:
     name: Browser tests (WebKit, Chromium)
-    needs: browser
-    if: ${{ !cancelled() }}
+    needs: [changes, browser-1, browser-2, browser-3]
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
-          RESULT: ${{ needs.browser.result }}
-        run: test "$RESULT" = success -o "$RESULT" = skipped
+          KIND: ${{ needs.changes.outputs.kind }}
+          PARTS: ${{ needs.browser-1.result }} ${{ needs.browser-2.result }} ${{ needs.browser-3.result }}
+        run: test "$PARTS" = "success success success" || { test "$PARTS" = "skipped skipped skipped" && { test "$KIND" = docs || test "$KIND" = site; }; }

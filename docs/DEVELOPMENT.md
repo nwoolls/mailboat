@@ -215,8 +215,11 @@ anything that lists it. The full build after a clean takes about a minute and
 a half. Set `CHECK_MAX_DEPS` to use a different limit.
 
 On CI, the browser tests run in three parts, each on its own Mac runner with
-one worker (`--shard`), and the job named "Browser tests (WebKit, Chromium)"
-passes only when every part passed or all were skipped.
+one worker (`--shard`): three jobs, `browser-1` to `browser-3`, that each
+call `.github/workflows/browser-tests.yml` with their part's number. The job
+named "Browser tests (WebKit, Chromium)" runs even when the run is canceled,
+and passes only when all three parts passed, or when all three were skipped
+because the pull request changed only docs or the website.
 
 The browser tests (`tests/browser`, Playwright) need WebKit and Chromium once:
 

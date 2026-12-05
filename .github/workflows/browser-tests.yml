@@ -1,0 +1,38 @@
+name: Browser tests (one part)
+
+# One part of the browser tests, on its own Mac runner with one worker.
+# ci.yml calls it three times, as three named jobs (browser-1 to browser-3),
+# so the job that sums them up reads each part's own result. Playwright
+# splits the tests by file (`--shard`).
+on:
+  workflow_call:
+    inputs:
+      shard:
+        description: Which part to run, 1 to 3
+        type: number
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Part ${{ inputs.shard }} of 3
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install webkit chromium
+      - run: bun run test:browser --shard=${{ inputs.shard }}/3
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-${{ inputs.shard }}
+          path: test-results/
+          retention-days: 7
