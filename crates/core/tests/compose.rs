@@ -383,6 +383,35 @@ async fn reply_source_fetches_reply_to_once_when_unknown() {
 }
 
 #[tokio::test]
+async fn message_text_reads_a_cached_body_without_asking_gmail() {
+    // No mock mounted: any request to Gmail would fail the call. Reply-To
+    // is unknown, which `reply_source` would fetch first.
+    let server = MockServer::start().await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    load_t1(&db, a);
+    let m2 = message_id(&db, a, "m2");
+    db.conn()
+        .execute("UPDATE messages SET reply_to_json = NULL", [])
+        .unwrap();
+    store::set_body(
+        &mut db.conn(),
+        m2,
+        &store::StoredBody {
+            html: Some("<p>Bis Freitag.</p>".into()),
+            text: None,
+        },
+        &[],
+    )
+    .unwrap();
+
+    let (gmail, _) = client(&server.uri());
+    let text = compose::message_text(&db, &gmail, m2).await.unwrap();
+    assert_eq!(text.trim(), "Bis Freitag.");
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn sync_records_reply_to() {
     let t: Thread = serde_json::from_value(serde_json::json!({
         "id": "t9",

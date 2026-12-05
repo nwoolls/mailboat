@@ -121,6 +121,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::saved_search_delete,
             commands::saved_search_restore,
             commands::reply_source,
+            commands::message_text,
             commands::message_send,
             commands::draft_save,
             commands::draft_delete,

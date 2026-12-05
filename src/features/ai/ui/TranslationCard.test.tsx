@@ -3,13 +3,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MessageId } from "../../../platform/tauri/bindings";
 
 const aiTranslate = vi.fn();
+const messageText = vi.fn();
 vi.mock("../../../platform/tauri/bindings", () => ({
-  commands: { aiTranslate: (...a: unknown[]) => aiTranslate(...a), aiCancel: vi.fn() },
+  commands: {
+    aiTranslate: (...a: unknown[]) => aiTranslate(...a),
+    messageText: (...a: unknown[]) => messageText(...a),
+    aiCancel: vi.fn(),
+  },
   events: {},
 }));
 
 const { TranslationCard } = await import("./TranslationCard");
-const { translateInMessage } = await import("./translations");
+const { translateInMessage, translateMessage } = await import("./translations");
 
 afterEach(cleanup);
 
@@ -42,5 +47,42 @@ describe("TranslationCard", () => {
     render(<TranslationCard messageId={id} />);
     await act(() => translateInMessage(id, "Hallo"));
     expect(screen.getByText(/Couldn’t translate: Download it/)).toBeTruthy();
+  });
+
+  it("translates a whole email from its text, as a reply would quote it", async () => {
+    messageText.mockResolvedValue({ status: "ok", data: "Bis Freitag.\n\nMaya" });
+    aiTranslate.mockResolvedValue({
+      status: "ok",
+      data: { text: "Until Friday.\n\nMaya", html: "", source: "de", by: "Claude" },
+    });
+    const id = 7 as MessageId;
+    render(<TranslationCard messageId={id} />);
+    await act(() => translateMessage(id));
+    expect(messageText).toHaveBeenCalledWith(id);
+    expect(aiTranslate.mock.calls.at(-1)![0]).toBe("Bis Freitag.\n\nMaya");
+    expect(screen.getByText(/from German by Claude/)).toBeTruthy();
+  });
+
+  it("says so when the email's text can't be read", async () => {
+    messageText.mockResolvedValue({
+      status: "error",
+      error: { kind: "network", message: "Offline" },
+    });
+    const calls = aiTranslate.mock.calls.length;
+    const id = 8 as MessageId;
+    render(<TranslationCard messageId={id} />);
+    await act(() => translateMessage(id));
+    expect(screen.getByText(/Couldn’t translate: Offline/)).toBeTruthy();
+    expect(aiTranslate.mock.calls.length).toBe(calls);
+  });
+
+  it("says an email with no text has nothing to translate, without asking", async () => {
+    messageText.mockResolvedValue({ status: "ok", data: " \n " });
+    const calls = aiTranslate.mock.calls.length;
+    const id = 9 as MessageId;
+    render(<TranslationCard messageId={id} />);
+    await act(() => translateMessage(id));
+    expect(screen.getByText(/This email has no text to translate/)).toBeTruthy();
+    expect(aiTranslate.mock.calls.length).toBe(calls);
   });
 });

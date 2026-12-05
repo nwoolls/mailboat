@@ -279,6 +279,12 @@ export const commands = {
 	 */
 	replySource: (messageId: MessageId) => typedError<ReplySource, AppError>(__TAURI_INVOKE("reply_source", { messageId })),
 	/**
+	 *  An email's text, as a reply would quote it, for translating it whole:
+	 *  from the cache, or fetched with its own account's credentials if not
+	 *  cached. Nothing else is asked of Gmail.
+	 */
+	messageText: (messageId: MessageId) => typedError<string, AppError>(__TAURI_INVOKE("message_text", { messageId })),
+	/**
 	 *  Sends a message with the From account's Gmail and returns the
 	 *  conversation it's in (already cached, so it shows at once).
 	 */

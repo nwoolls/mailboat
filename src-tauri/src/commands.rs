@@ -1388,6 +1388,17 @@ pub async fn reply_source(
     Ok(compose::reply_source(&state.db, &gmail, message_id).await?)
 }
 
+/// An email's text, as a reply would quote it, for translating it whole:
+/// from the cache, or fetched with its own account's credentials if not
+/// cached. Nothing else is asked of Gmail.
+#[tauri::command]
+#[specta::specta]
+pub async fn message_text(state: State<'_, AppState>, message_id: MessageId) -> CmdResult<String> {
+    let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
+    let gmail = state.gmail_for(account)?.interactive();
+    Ok(compose::message_text(&state.db, &gmail, message_id).await?)
+}
+
 /// What Send again needs from the first email you sent in a conversation
 /// (recipients with Bcc, subject, body, files), fetched with its own
 /// account's credentials.

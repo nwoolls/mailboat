@@ -317,6 +317,8 @@ export function Harness({
           write: (_, to) => harnessRecord(`write:${to.email}`),
           search: (text) => harnessRecord(`search:${text}`),
         }}
+        // An email's own buttons and menu: what was asked for, in `__order`.
+        onEmailAction={(action, e) => harnessRecord(`email:${action}:${e.messageId}`)}
         renderFooter={(d) => (
           <ReplyArea
             detail={d}

@@ -207,6 +207,21 @@ fn original(db: &Db, message: MessageId) -> Result<Original> {
     .ok_or_else(|| CoreError::NotFound(format!("message {}", message.0)))
 }
 
+/// A body as plain text: its own text part, else its HTML as text.
+fn body_text(body: crate::db::store::StoredBody) -> String {
+    body.text
+        .or_else(|| body.html.as_deref().map(parse::html_to_text))
+        .unwrap_or_default()
+}
+
+/// An email's text, as a reply would quote it (Translate in its menu).
+/// The body the reader shows (`open_body`): Gmail is asked only when it
+/// isn't cached, or is marked to be fetched again; unlike `reply_source`,
+/// nothing else is fetched, so a cached email works offline.
+pub async fn message_text(db: &Db, gmail: &GmailClient, message: MessageId) -> Result<String> {
+    Ok(body_text(crate::sync::open_body(db, gmail, message).await?))
+}
+
 /// Gathers what a reply or forward needs: the original's people, subject,
 /// date and text. Messages synced before the app read Reply-To have it
 /// fetched now (and remembered); the body is fetched if it isn't cached.
@@ -226,10 +241,7 @@ pub async fn reply_source(db: &Db, gmail: &GmailClient, message: MessageId) -> R
     };
     let body = fetch_body(db, gmail, message).await?;
     let html = body.html.as_deref().map(quote_clean);
-    let text = body
-        .text
-        .or_else(|| body.html.as_deref().map(parse::html_to_text))
-        .unwrap_or_default();
+    let text = body_text(body);
     // One lock, bound first: two `db.conn()` in one expression deadlock.
     let (attachments, inline_images) = {
         let conn = db.conn();

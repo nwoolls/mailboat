@@ -27,7 +27,7 @@ const frames = (page: Page) =>
 test("a click on an email's header puts focus on the email, not the button", async ({ page }) => {
   await open(page);
   const card = cards(page).last();
-  const header = card.locator(":scope > button");
+  const header = card.locator("[data-email-header]");
   const wasOpen = await header.getAttribute("aria-expanded");
   await header.click();
   await frames(page);

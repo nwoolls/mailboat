@@ -22,7 +22,7 @@ test("n and p step through the emails, opening folded ones", async ({ page }) =>
   await expect.poll(() => topEmail(page)).toBe("13");
   await page.keyboard.press("p");
   await expect.poll(() => topEmail(page)).toBe("12");
-  await expect(page.locator('section[data-message-id="12"] > button')).toHaveAttribute(
+  await expect(page.locator('section[data-message-id="12"] [data-email-header]')).toHaveAttribute(
     "aria-expanded",
     "true",
   );

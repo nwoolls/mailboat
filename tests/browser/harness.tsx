@@ -814,6 +814,16 @@ const answer = (cmd: string, args: unknown): unknown => {
       return new Promise((done) => setTimeout(() => done(ideas), 800));
     }
     case "thread_get": {
+      // `window.__holdThreads = true`: the next conversation asked for
+      // answers only when the test calls `window.__releaseThreads()`, so the
+      // last one stays up, dimmed, as while a slow one loads.
+      const w = window as unknown as { __holdThreads?: boolean; __releaseThreads?: () => void };
+      if (w.__holdThreads) {
+        w.__holdThreads = false;
+        return new Promise((done) => {
+          w.__releaseThreads = () => done(answer(cmd, args));
+        });
+      }
       // `window.__droppedMessages = [id, …]`: those emails are gone, as
       // after a sync deleted them elsewhere (then `window.__invalidateAll()`).
       const dropped = (window as unknown as { __droppedMessages?: number[] }).__droppedMessages;
@@ -871,7 +881,23 @@ const answer = (cmd: string, args: unknown): unknown => {
         imagesLeftOut: 0,
       };
     }
-    case "reply_source":
+    case "message_text":
+      // Which email was asked for shows in its text.
+      return `Text of email ${(args as { messageId: number }).messageId}`;
+    case "reply_source": {
+      // `window.__holdReplySource = true`: the next reply's email answers
+      // only when the test calls `window.__releaseReplySource()`, as one
+      // that has to come from Gmail.
+      const w = window as unknown as {
+        __holdReplySource?: boolean;
+        __releaseReplySource?: () => void;
+      };
+      if (w.__holdReplySource) {
+        w.__holdReplySource = false;
+        return new Promise((done) => {
+          w.__releaseReplySource = () => done(answer(cmd, args));
+        });
+      }
       return {
         messageId: message.id,
         accountId: 1,
@@ -887,6 +913,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         attachments: [],
         inlineImages: [],
       };
+    }
     case "html_preview":
       return {
         document: "<p>quoted</p>",

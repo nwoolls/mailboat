@@ -48,6 +48,7 @@ export function Menu({
   onPointerEnter,
   onPointerLeave,
   kind,
+  trigger,
 }: {
   anchor: MenuAnchor;
   onClose: () => void;
@@ -63,6 +64,12 @@ export function Menu({
   onPointerLeave?: () => void;
   /** Marks this kind of menu in the page (`data-menu`), to find it there. */
   kind?: string;
+  /**
+   * The button that opened it, whose own click closes it again: a press
+   * there isn't a press outside, or the menu would close on the press
+   * and the click would open it again.
+   */
+  trigger?: Element | null;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   // The latest onClose, so the listeners below don't re-subscribe each render.
@@ -88,7 +95,8 @@ export function Menu({
     if (takeFocus) el.focus();
 
     const onPointerDown = (e: PointerEvent) => {
-      if (!(e.target instanceof Node && el.contains(e.target))) close.current();
+      if (!(e.target instanceof Node)) return close.current();
+      if (!el.contains(e.target) && !trigger?.contains(e.target)) close.current();
     };
     const onBlur = () => close.current();
     // Listeners start after this press, so the press that opened the menu
@@ -100,7 +108,7 @@ export function Menu({
       window.removeEventListener("blur", onBlur);
       if (el.matches(":popover-open")) el.hidePopover();
     };
-  }, [anchor, takeFocus]);
+  }, [anchor, takeFocus, trigger]);
 
   const items = () => ownItems(ref.current);
   const onKeyDown = (e: React.KeyboardEvent) => {

@@ -1,5 +1,6 @@
 import { emailStep } from "../model/emailSteps";
 import { isEditable } from "../../../shared/lib/editable";
+import { EMAIL_HEADER_ATTR } from "../model/readerKeys";
 
 /** How long `n` / `p` keep the email at the top: past the 200ms fold animation. */
 const HOLD_MS = 350;
@@ -104,7 +105,7 @@ export function stepEmail(dir: "next" | "prev"): boolean {
     reader.scrollTop += card.getBoundingClientRect().top - reader.getBoundingClientRect().top;
   };
   align();
-  card.querySelector<HTMLButtonElement>(':scope > button[aria-expanded="false"]')?.click();
+  card.querySelector<HTMLButtonElement>(`[${EMAIL_HEADER_ATTR}][aria-expanded="false"]`)?.click();
   const hold = { card, until: performance.now() + HOLD_MS };
   holding = hold;
   const step = () => {

@@ -5,7 +5,7 @@ import { closeTranslation, useTranslation } from "./translations";
 
 /**
  * The translation of text selected in this email (Translate selection),
- * above it (below the images line), leaving the email itself as it was.
+ * or of the whole email (Translate in its menu), above it (below the images line), leaving the email itself as it was.
  */
 export function TranslationCard({ messageId }: { messageId: MessageId }) {
   const t = useTranslation(messageId);

@@ -3,7 +3,13 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import type { MessageId } from "../../../platform/tauri/bindings";
 import { isEditable } from "../../../shared/lib/editable";
 import { REPLY_FOLLOW_EVENT } from "../../../shared/lib/replyFollow";
-import { type CardBox, firstOutlined, readerKeyFor, readerStep } from "../model/readerKeys";
+import {
+  type CardBox,
+  EMAIL_HEADER_ATTR,
+  firstOutlined,
+  readerKeyFor,
+  readerStep,
+} from "../model/readerKeys";
 import { PERSON_NAME_ATTR } from "./PersonCard";
 import { endHold, leaveReader } from "./readerKeys";
 
@@ -74,7 +80,7 @@ function isReply(card: HTMLElement): boolean {
 function onMouseDown(e: React.MouseEvent<HTMLElement>) {
   if (e.button !== 0 || !(e.target instanceof Element)) return;
   const card = e.target.closest<HTMLElement>("section[data-message-id]");
-  const header = card?.querySelector(":scope > button");
+  const header = card?.querySelector(`[${EMAIL_HEADER_ATTR}]`);
   if (!card || !header?.contains(e.target)) return;
   e.preventDefault();
   card.focus({ preventScroll: true });
@@ -125,7 +131,8 @@ function measure(
       return {
         top: box.top - top,
         bottom: box.bottom - top,
-        open: isReply(c) || c.querySelector(':scope > button[aria-expanded="true"]') !== null,
+        open:
+          isReply(c) || c.querySelector(`[${EMAIL_HEADER_ATTR}][aria-expanded="true"]`) !== null,
         reply: isReply(c),
       };
     }),

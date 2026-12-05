@@ -9423,8 +9423,8 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       individual email actions, e.g. reply, forward, print, translate, show
       original, stuff that's in gmail")*. Reply, Reply all, Forward, Print,
       Translate and Show original for that one email, then the actions
-      below. Every action today works on
-      whole conversations. Gmail also lets you delete one message, mark
+      below. When this was written, every action worked on whole
+      conversations. Gmail also lets you delete one message, mark
       unread from a message on, and label one message. These use
       `messages.trash`, `messages.untrash` and `messages.modify`.
       Permission: existing. Competitors: Apple Mail and Outlook (message
@@ -9439,7 +9439,62 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       send more than the person selected, so for 0.5.0 a whole-email
       Translate stays on Apple's on-device translation, or the menu's
       Translate works on a selection as it does now. Which one is a
-      design call for the owner.
+      design call for the owner. (Settled 2026-12-05: neither; see
+      Translate in the design below.)
+      Design (mockups agreed with the owner, 2026-12-05, picked from five
+      options for keeping the header clean):
+      - At rest an email's header is as it was: its snippet runs up to the
+        date. Hovering the header (or the keyboard inside it) swaps the
+        date for Reply, Reply all, Forward and a ⋯ menu, and only then
+        does that header's snippet give up the width the buttons need. The
+        buttons stay while the menu is open. Drafts get none.
+      - The ⋯ menu, also opened by right-clicking the header: Reply, Reply
+        all, Forward; Print this email…, Translate, Show original; and, in
+        a second pull request, Mark unread from here, Label this email…,
+        Delete this email.
+      - ⌘K: while an email is outlined (↑ ↓), the palette lists the same
+        actions under "This email", above the conversation's.
+      - Translate translates the whole email, as the selection is
+        translated today: Apple's on-device translation first, then the
+        provider chosen for writing when Apple can't do the language
+        (option 3, owner, 2026-12-05). The privacy policy already covers
+        it ("the text that feature works on (a conversation, or what you
+        are writing or have selected)"), Settings → Privacy says
+        "translation Apple can't do", and the website's card already says
+        the assistant "can also translate an email", so none of the three
+        changes.
+      - [x] The menu, the hover buttons and ⌘K, with Reply, Reply all,
+        Forward, Print, Translate and Show original for one email
+        (branch `message-menu`). Translate reads the email's text alone
+        (`compose::message_text`), so translating an email whose stored
+        body is current asks nothing of Gmail (it still needs Apple's
+        language downloaded, or the writing provider), up to the
+        translation limit (`TRANSLATE_LIMIT`), past which it asks for a
+        selection.
+        Reply, Reply all or Forward on an email whose conversation already
+        has a reply with writing in it keeps that reply, as `r`, `a` and
+        `f` do, and says so. Review, round 1 (2026-12-05, two reviewers),
+        fixed: an action on an email still shown while the next
+        conversation loaded went to the next conversation; a second click
+        on ⋯ opened its menu again; Translate asked Gmail for Reply-To
+        before reading a cached email; ⌘K's second call (its key is also
+        the menu bar's) could drop the email it had found. Round 2
+        (2026-12-05, one reviewer), fixed: a reply or translation asked
+        for on a conversation on its way out landed where the reader no
+        longer showed it, so that conversation now has no email actions
+        while the next one loads, and an action whose email has left the
+        open conversation (⌘K kept it, or a sync removed it) says so
+        instead; the text a reply quotes is read when it's asked for.
+        Round 3 (2026-12-05, one reviewer), fixed: an earlier reply still
+        waiting on Gmail replaced one asked for after it (also for `r`,
+        `a` and `f`), so only the latest opens; an action from ⌘K could
+        reach an email in a hidden reader, or in a conversation whose
+        refresh had failed, so it now needs the conversation chosen and
+        loaded, and brings the reader back as `r` does; translations no
+        longer keep the text they translated.
+      - [ ] Mark unread from here, Label this email and Delete this email
+        (per-email Gmail actions, the conversation's row worked out again,
+        undo).
 
 - [ ] More for the shipment card *(owner idea, 2026-11-29, from how Gmail
       shows one; a first version, the card with the tracking number and
@@ -10087,6 +10142,15 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         conversation, when it's among them), Esc clears the search and
         then returns to the list, and `/` selects the text so typing
         replaces it. No picture, website card or policy change.
+      - [ ] Each email's own actions: a FEATURES.md line where it covers
+        reading (hover an email's header for Reply, Reply all and Forward;
+        its ⋯ menu, or a right-click, to print, translate or show the
+        original of that email alone; ⌘K's "This email" for the outlined
+        one), and perhaps a picture from demo mode of the menu open. The
+        website's card already says the assistant "can also translate an
+        email". No policy change: a whole email goes to the provider chosen
+        for writing only when Apple can't translate it, which the policy's
+        "the text that feature works on" covers.
 
 - [x] The compose card shrinks into its tab when minimized, and grows back
       out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch

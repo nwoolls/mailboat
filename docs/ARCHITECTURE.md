@@ -429,7 +429,8 @@ fresh one; small parts come with the message and have no ID at all.
    `message_print`: as `message_open`, but always light (original colors on
    white, plain text too). Each print reads the conversation afresh under
    query keys of its own, never the reader's cache, so mail arriving after
-   the dialog opens doesn't load into the printout.
+   the dialog opens doesn't load into the printout. An email's own menu
+   prints that email alone (`printedMessages(messages, only)`).
 
 ## Settings
 
@@ -635,7 +636,10 @@ flowchart LR
   translation shows in a card above it, below the images line
   (`TranslationCard`), kept in memory only, so a restart loses it (a
   known limitation, in the roadmap's Later); in the composer it replaces
-  the selection like a rewrite.
+  the selection like a rewrite. An email's own menu translates the whole
+  email: its text as a reply would quote it (`message_text`, from the
+  stored body when it's current, otherwise from Gmail), up to the same
+  limit (`TRANSLATE_LIMIT`), past which the message asks for a selection.
 - **Commands:** Summarize and Reply with AI are also in the shared
   command list (`features/commands`), so ⌘K, the menu bar and the
   right-click menu offer them. A summary asked for that way goes through
