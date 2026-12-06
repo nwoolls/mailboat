@@ -8,15 +8,6 @@ import { advance, driveTime, holdTime } from "./time";
  * conversations; hidden labels sit in a closed Hidden fold; conversations'
  * rows show up to two label chips after the subject, then "+N".
  */
-async function open(page: Page) {
-  await page.setViewportSize({ width: 1200, height: 800 });
-  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&labels=1");
-  await expect(page.getByRole("option").first()).toBeVisible();
-  const nav = page.locator("nav").first();
-  await nav.getByRole("button", { name: "Labels", exact: true }).click();
-  return nav;
-}
-
 /** Sidebar folds (`Fold`, a grid whose rows transition) still opening or closing. */
 const foldsMoving = (page: Page) =>
   page.evaluate(
@@ -31,6 +22,23 @@ const foldsMoving = (page: Page) =>
         ).length,
   );
 
+/**
+ * The sidebar with its Labels fold open and still. `toBeVisible` and a
+ * click's own checks pass for a row still clipped by a fold that's opening,
+ * and a click there missed the row (CI, 2026-12-06).
+ */
+async function open(page: Page) {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&labels=1");
+  await expect(page.getByRole("option").first()).toBeVisible();
+  const nav = page.locator("nav").first();
+  const labels = nav.getByRole("button", { name: "Labels", exact: true });
+  await labels.click();
+  await expect(labels).toHaveAttribute("aria-expanded", "true");
+  await expect.poll(() => foldsMoving(page)).toBe(0);
+  return nav;
+}
+
 const order = (page: Page) =>
   page.evaluate(() => (window as unknown as { __order?: string[] }).__order ?? []);
 
@@ -43,15 +51,9 @@ test("hidden labels sit in a closed Hidden fold, with their menu", async ({ page
     nav.getByRole("button", { name, exact: true }).evaluate((el) => el.closest("[inert]") !== null);
   expect(await folded("Archive box")).toBe(true);
   expect(await folded("Receipts")).toBe(false);
-  // `toBeVisible` passes for rows still clipped by a fold that's opening,
-  // so wait for the Labels fold to finish before clicking inside it
-  // (flaky once, 2026-11-28: the Hidden fold read as closed after its
-  // click; see docs/ROADMAP.md → Flaky tests).
-  await expect(nav.getByRole("button", { name: "Labels", exact: true })).toHaveAttribute(
-    "aria-expanded",
-    "true",
-  );
-  await expect.poll(() => foldsMoving(page)).toBe(0);
+  // `open` waited for the Labels fold to finish (flaky once, 2026-11-28:
+  // the Hidden fold read as closed after its click; see docs/ROADMAP.md →
+  // Flaky tests).
   const hidden = nav.getByRole("button", { name: "Hidden", exact: true });
   await hidden.click();
   // Each step on its own, so a failure says which: the click took, the

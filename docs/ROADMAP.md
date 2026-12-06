@@ -6392,6 +6392,27 @@ the way, and one bug in the app caused flaky failures; all three are in
         same hold, 20 of 20 on its own (2 workers), and the file passed 7
         of 7, and 7 of 7 on the slowed page.
 
+- [ ] `labels.spec.ts`: "a selected label keeps its count; the ⋮ shows
+      only under the pointer" (line 76).
+      - 2026-12-06, CI on #358 (branch `subject-drag-flaky`, a reader
+        test only), browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47690918916/job/146213018984)):
+        after a click on the Receipts label, the row never became the
+        current one (`toHaveAttribute("aria-current", "page")`, line 83);
+        162 others passed. The trace shows the click 3 ms after the click
+        that opens the Labels fold, with the fold half open in the next
+        frame and Receipts still clipped out of view, and no label
+        selected afterwards. The runner drew a frame about every 200 ms,
+        so the frames can't show where the click landed.
+      - 2026-12-06 (branch `labels-open-flaky`), not reproduced: the old
+        test passed 5 of 5 with the folds' transition stretched to
+        1.5 s, and the file 24 of 24 on the slowed page. The test's
+        `open` helper, which six tests share, now waits for the Labels
+        fold to finish opening (`aria-expanded`, then no fold moving)
+        before returning, as the Hidden fold test above already did on
+        its own. Left open, as that entry is: if it fails again, its
+        trace is the next thing to read.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
