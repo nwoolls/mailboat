@@ -748,6 +748,9 @@ const answer = (cmd: string, args: unknown): unknown => {
     case "text_copy":
       record(`text_copy:${(args as { text: string }).text}`);
       return null;
+    case "page_selection_set":
+      record(`page_selection_set:${(args as { selected: boolean }).selected}`);
+      return null;
     case "code_copy":
       record(`code_copy:${(args as { code: string }).code}`);
       return null;

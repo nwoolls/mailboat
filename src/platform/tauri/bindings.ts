@@ -174,6 +174,11 @@ export const commands = {
 	 *  (owner, 2026-12-06: a code is often pasted on a phone).
 	 */
 	codeCopy: (code: string) => typedError<null, AppError>(__TAURI_INVOKE("code_copy", { code })),
+	/**
+	 *  The page says whether its own text (not an email's) is selected, so the
+	 *  right-click menu offers "Translate selection" only over an email (macOS).
+	 */
+	pageSelectionSet: (selected: boolean) => typedError<null, AppError>(__TAURI_INVOKE("page_selection_set", { selected })),
 	/**  Opens an attachment with its default app. */
 	attachmentOpen: (attachmentId: AttachmentId) => typedError<null, AppError>(__TAURI_INVOKE("attachment_open", { attachmentId })),
 	/**  Shows an attachment in Quick Look (macOS). */

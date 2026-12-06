@@ -83,6 +83,7 @@ import {
 } from "../features/reader/ui/readerKeys";
 import { isEditable } from "../shared/lib/editable";
 import { listenThenDrain } from "../shared/lib/listenThenDrain";
+import { watchPageSelection } from "../shared/lib/pageSelection";
 import {
   actionTargets,
   type Checked,
@@ -1287,6 +1288,13 @@ export function Shell() {
         }),
     );
   }, [mailtoAccount, startFromMailto]);
+  // The right-click menu's "Translate selection" (macOS) is offered only
+  // over text selected in an email: Rust can't tell which frame WebKit's
+  // selection is in, so the page says whether it has one of its own.
+  useEffect(() => {
+    if (!IS_TAURI || !IS_MAC) return;
+    return watchPageSelection(document, (selected) => void commands.pageSelectionSet(selected));
+  }, []);
   // A clicked new-mail notification opens its conversation, as in Mail:
   // in the list if it's there, otherwise from the Inbox (Settings, if
   // open, makes way). Read through a ref so the listener stays put.
