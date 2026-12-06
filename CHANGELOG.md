@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.0-beta.3
+
+### New
+
+- **Actions for each email.** In a conversation, hover an email's header for Reply, Reply all and Forward, or open its ⋯ menu (or right-click the header) to print, translate or show the original of that email alone. ⌘K lists the same actions for the email outlined with the arrow keys.
+- **Mark, label or delete one email.** An email's ⋯ menu can also mark it and the emails after it unread, label that email alone, or move it to the Trash, and an email already in the Trash can go back to the Inbox. Deleting and labeling can be undone. In its conversation, a deleted email folds into a line that shows it again when clicked, as in Gmail; in the Trash, the emails that aren't deleted fold instead. Deleting the last email left outside the Trash moves the whole conversation there.
+- The shipment card now shows the store, the expected delivery day and an Ordered status. It recognizes Canada Post, Royal Mail, OnTrac and Australia Post, opens the email's own tracking link when the carrier isn't known, and gathers an account's emails about one package into one card.
+
+### Search
+
+- In the search box, Return or ↓ takes you to the results, Esc clears the search and then goes back to the list, and `/` selects the text so you can type a new search over it.
+
+### Fixes
+
+- Copy works on Windows: sign-in codes, tracking numbers, an email's original, an address from a person's card and the AI apps setup line no longer show an error.
+
+### Security and privacy
+
+- The quote in a reply or forward, and a saved draft opened again, now load remote images only when the email they reply to or forward would load them in the reader, and Load images there remembers the sender, as in the reader. The reader's image notice, and the new ones on quotes and drafts, now say why images are hidden. A reopened draft whose email isn't on this computer keeps its images hidden until you choose Show here.
+
 ## 0.5.0-beta.2
 
 ### New
