@@ -9618,6 +9618,19 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
           Forward answer the newest email outside the Trash; each folded
           line shows only its own emails, and n / p skip folded lines; a
           label added to a conversation reaches each of its emails.
+      - [x] The buttons and the date cross-fade *(owner, 2026-12-06, picked
+        from mockups of four motions: "A with the wait")*: as the
+        toolbar's icons do, the date fades out where it was while the
+        buttons fade in. Hovering waits a moment first (80 ms), so moving
+        the pointer down a conversation doesn't flash every header's
+        buttons; the keyboard or an open menu shows them at once. The
+        snippet gives up its room as the buttons start to show, and gets
+        it back only once they've faded, so they never fade over text.
+        Reduce motion keeps the wait and drops the fades.
+        Each button grows from its own center, not the row from its edge,
+        so a button stays under the pointer as it grows: in the first CI run
+        a click aimed at Reply as it appeared landed beside it once the row
+        had grown, and the reply never opened.
 
 - [x] More for the shipment card *(owner idea, 2026-11-29, from how Gmail
       shows one; a first version, the card with the tracking number and
@@ -10595,6 +10608,19 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         tracker is known by its address or its size only, since the editor
         keeps no style on images.
 
+- [ ] Browser tests can't move the pointer over the reader while the test
+      holds the page's clock *(found 2026-12-06 on branch
+      `email-buttons-fade`; owner: for 0.5.0)*. After `driveTime` and
+      `holdTime` (`tests/browser/time.ts`), `page.mouse.move` onto an
+      email's header in the reader hangs until the test times out, and so
+      does the page's next `advance`. The same happens on main, and away from the
+      email's name, so it isn't the person card's hover. A test of motion on
+      hover in the reader (the email buttons' cross-fade) has to hold its
+      CSS transitions on `transitionrun` instead. To do: find what the page
+      waits on (a loop on `performance.now`, a scroll, WebKit waiting for a
+      frame), fix it in the page or in `time.ts`, and note in
+      `docs/DEVELOPMENT.md` how to test hover with the clock held.
+
 ## Later / unscheduled
 
 - Sign-in codes kept out of clipboard history and sync: *moved to
@@ -11107,12 +11133,30 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         so it shows the fix only on a slowed page (`bun run
         test:browser:slow`): there it failed 5 runs of 5 without the fix,
         the reply 182–432 px below as in CI, and passed 5 of 5 with it.
-- [ ] Find out why browser tests on 4 workers or more often crash macOS's
+- [x] Find out why browser tests on 4 workers or more often crash macOS's
       window server on the owner's Mac *(owner, 2026-12-06)*. Until then
       `bun run check` runs them on 2 workers, and repeated or slowed runs
       use 2 at most (`AGENTS.md` → Testing). Worth checking first: how
       many WebKit pages and windows each worker opens, and whether they
       are headless.
+      - Found and fixed 2026-12-06 (branch `trace-no-screenshots`). All
+        three crash reports (2026-11-30, 2026-12-05, 2026-12-06) are the
+        window server aborting in `WSIOSurfaceDebugTallyAndAbort` while it
+        made a capture surface for a window capture, and each names
+        Playwright as the program that asked. A library loaded into
+        Playwright's WebKit to log those captures found every one came from
+        `InspectorScreencastAgent::encodeFrame`: the screencast Playwright
+        starts for a trace's screenshots, up to 20 frames a second per
+        page. The config records a trace for every test
+        (`retain-on-failure` keeps it only when the test fails), so every
+        test ran the screencast. One test file (35 tests, 2 workers) made
+        1,662 captures with trace screenshots and none without. With
+        several workers or sessions at once, the window server fell behind
+        and kept a capture surface for each frame: one night, tens of
+        thousands of them built up and stayed until a logout. Trace
+        screenshots are now off outside CI (`PW_TRACE_SCREENSHOTS=1` turns
+        them on for one test); traces keep their DOM snapshots. The
+        2-worker limit stays until the owner says otherwise.
 
 ### Reading
 

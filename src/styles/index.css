@@ -1319,6 +1319,140 @@ html[data-platform="windows"] [class*="overflow-x-auto"] {
   }
 }
 
+/* An email's buttons in the reader (EmailButtons) and the date they
+   replace cross-fade, as the toolbar's icons do (owner, 2026-12-06). They
+   show while the header is hovered, after a short wait so a pointer
+   passing down the conversation doesn't flash every header's buttons; at
+   once when the keyboard is inside it or its menu is open. Showing, the
+   buttons take their room (`max-width`) at once and the date's room goes,
+   so the snippet is cut before anything fades in; hiding, the room comes
+   back only once the buttons have faded, so they never fade over text.
+   The date sits over its own room (`.email-date-room`, its invisible
+   copy), so it fades where it was. Hidden, the buttons' box has no width
+   and they spill out to the left, under the date, invisible: on that side
+   overflow can't widen the reader. Each button grows from its own center,
+   not the row from its edge, so a button stays under the pointer while it
+   grows and a quick click can't land on its neighbor. Reduce motion keeps
+   the wait and drops the fades. */
+.email-buttons {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  min-width: 0;
+  max-width: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    padding 200ms ease-out,
+    opacity 150ms ease-in,
+    visibility 0s linear 150ms,
+    max-width 0s linear 150ms;
+}
+.email-buttons > * {
+  transform: scale(0.8);
+  transition: transform 150ms ease-in;
+}
+.email-date {
+  transition:
+    opacity 150ms ease-out,
+    transform 150ms ease-out,
+    visibility 0s;
+}
+/* Its padding, and the line's gap before it (`gap-3`), go with it, so the snippet
+   gives up only the buttons' width. */
+.email-date-room {
+  max-width: 10rem;
+  padding-left: 0.5rem;
+  transition:
+    max-width 0s linear 150ms,
+    padding-left 0s linear 150ms,
+    margin-left 0s linear 150ms;
+}
+.email-head:hover .email-buttons {
+  max-width: 12rem;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    padding 200ms ease-out,
+    opacity 180ms ease-out 80ms,
+    visibility 0s linear 80ms,
+    max-width 0s linear 80ms;
+}
+.email-head:hover .email-buttons > * {
+  transform: none;
+  transition: transform 180ms cubic-bezier(0.2, 0.7, 0.3, 1) 80ms;
+}
+.email-head:hover .email-date {
+  opacity: 0;
+  visibility: hidden;
+  transform: scale(0.9);
+  transition:
+    opacity 150ms ease-out 80ms,
+    transform 150ms ease-out 80ms,
+    visibility 0s linear 230ms;
+}
+.email-head:hover .email-date-room {
+  max-width: 0;
+  padding-left: 0;
+  margin-left: -0.75rem;
+  transition:
+    max-width 0s linear 80ms,
+    padding-left 0s linear 80ms,
+    margin-left 0s linear 80ms;
+}
+.email-head:is(:has(:focus-visible), [data-menu-open]) .email-buttons {
+  max-width: 12rem;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    padding 200ms ease-out,
+    opacity 180ms ease-out,
+    visibility 0s,
+    max-width 0s;
+}
+.email-head:is(:has(:focus-visible), [data-menu-open]) .email-buttons > * {
+  transform: none;
+  transition: transform 180ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.email-head:is(:has(:focus-visible), [data-menu-open]) .email-date {
+  opacity: 0;
+  visibility: hidden;
+  transform: scale(0.9);
+  transition:
+    opacity 150ms ease-out,
+    transform 150ms ease-out,
+    visibility 0s linear 150ms;
+}
+.email-head:is(:has(:focus-visible), [data-menu-open]) .email-date-room {
+  max-width: 0;
+  padding-left: 0;
+  margin-left: -0.75rem;
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .email-buttons,
+  .email-buttons > *,
+  .email-date,
+  .email-date-room {
+    transition: none;
+    transform: none;
+  }
+  .email-head:hover .email-buttons,
+  .email-head:hover .email-date,
+  .email-head:hover .email-date-room {
+    transition-property: opacity, visibility, max-width, padding-left, margin-left;
+    transition-duration: 0s;
+    transition-delay: 80ms;
+    transform: none;
+  }
+  .email-head:hover .email-buttons > *,
+  .email-head:is(:has(:focus-visible), [data-menu-open])
+    :is(.email-buttons, .email-buttons > *, .email-date, .email-date-room) {
+    transition: none;
+    transform: none;
+  }
+}
+
 /* AI at work (features/ai/ui/paced.tsx). The ✦ turns a quarter and
    breathes while the small star twinkles; labels get a sweeping light. */
 .ai-sparkle path {
