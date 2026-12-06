@@ -562,16 +562,24 @@ test("the arrow keys stop on a folded line, and Enter shows its emails", async (
     .click();
   const line = page.locator(".reader-scroll section[data-folded]");
   await expect(line).toHaveCount(1);
-  // → gives the conversation the keyboard; ↑ goes to the first email, and
-  // ↓ from there stops on the line rather than stepping past it. Each key
-  // waits for the reader to stand still, as a key pressed mid-scroll goes
-  // on from where that scroll is heading.
+  // → gives the conversation the keyboard; ↑ goes up to the first email,
+  // and ↓ from there stops on the line rather than stepping past it. Each
+  // key waits for the reader to stand still, as a key pressed mid-scroll
+  // goes on from where that scroll is heading. Where the reader stands
+  // before → depends on when the click on the menu stopped its landing on
+  // the first unread: with the first email out of view, → outlines one
+  // further down, so ↑ is pressed until the first is outlined.
   await page.getByRole("option").first().click();
+  await scrollSettled(page);
   await page.keyboard.press("ArrowRight");
   await expect(page.locator(".reader-scroll [data-outlined]")).toHaveCount(1);
-  await page.keyboard.press("ArrowUp");
-  await expect(shownEmails(page).first()).toHaveAttribute("data-outlined", "true");
-  await scrollSettled(page);
+  const first = shownEmails(page).first();
+  for (let i = 0; i < 10 && (await first.getAttribute("data-outlined")) !== "true"; i++) {
+    await scrollSettled(page);
+    await page.keyboard.press("ArrowUp");
+    await scrollSettled(page);
+  }
+  await expect(first).toHaveAttribute("data-outlined", "true");
   await page.keyboard.press("ArrowDown");
   await expect(line).toHaveAttribute("data-outlined", "true");
   await expect(line).toBeFocused();

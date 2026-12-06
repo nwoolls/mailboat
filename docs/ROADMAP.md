@@ -6413,6 +6413,35 @@ the way, and one bug in the app caused flaky failures; all three are in
         its own. Left open, as that entry is: if it fails again, its
         trace is the next thing to read.
 
+- [x] `email-actions.spec.ts`: "the arrow keys stop on a folded line, and
+      Enter shows its emails" (line 555).
+      - 2026-12-06, local `bun run check` on branch `quote-images-flaky`
+        (a quote-images test only), 2 workers: after → and ↑, the first
+        email wasn't outlined (`toHaveAttribute("data-outlined", "true")`,
+        line 573); 468 others passed. On its own it then failed 2 of 20
+        (2 workers) and passed 6 of 6 on the slowed page.
+      - 2026-12-06, CI on #363 (branch `cache-lock-fork`, the Rust cache
+        lock only), browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47697961542/job/146235290413)):
+        the same error, line 573. The fix below wasn't on `main` yet.
+        It failed the same way again on that branch's next run, after a
+        rebase
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47704477682/job/146256129208)).
+      - Fixed 2026-12-06 (branch `folded-line-keys-flaky`), in the test.
+        The test deletes the second email from its ⋯ menu, and that click
+        stops the reader's landing on the first unread wherever it has
+        got to, so the reader stood at the top, or some way down
+        (97 to 149 px in the runs logged), even after waiting for it to
+        stand still. Further down, the first email and the folded line
+        were out of view, → outlined an email below them, and one ↑ went
+        to the one above that, not to the first. The test now waits for
+        the reader to stand still, presses →, then presses ↑ until the
+        first email is outlined (at most 10 times, waiting for the reader
+        after each). With the reader put at 160 px before →, the old test
+        failed 5 of 5 and the new one passed 5 of 5. Without that, the new
+        test passed 30 of 30 (2 workers) and 5 of 5 on the slowed page,
+        and the file 19 of 19.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
