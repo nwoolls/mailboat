@@ -47,6 +47,8 @@ const BUTTON =
  * is open). Not a part of the header's own button, which a button can't
  * hold; the header makes room for them only while they show, so its
  * snippet keeps its full width the rest of the time (owner, 2026-12-05).
+ * They cross-fade with the date, after a short wait on hover (owner,
+ * 2026-12-06); the CSS is `.email-head` in index.css.
  */
 export function EmailButtons({
   sender,
