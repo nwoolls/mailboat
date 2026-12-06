@@ -6067,7 +6067,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         (`--repeat-each=3`, 4 workers) and 50 of 50 on the slowed page,
         and `windows-sidebar.spec.ts` 6 of 6.
 
-- [ ] `reader-keyboard.spec.ts`: "a drag across the subject selects it,
+- [x] `reader-keyboard.spec.ts`: "a drag across the subject selects it,
       from the list, and the keys still work" (line 267).
       - 2026-12-04, local, branch `faster-check-runner` (the check's
         runner, CI's browser jobs and their tests only), a full
@@ -6113,6 +6113,31 @@ the way, and one bug in the app caused flaky failures; all three are in
         the same error, so it can be reproduced without a full run. That
         rerun replaced the first trace too; the second was kept outside
         the repository.
+      - 2026-12-06, local, branch `templates-picker-flaky` (a templates
+        test only), the browser suite on 2 workers: the same error; 465
+        others passed, with one other failure (`quote-images.spec.ts`, fixed
+        on its own branch). This time the trace was kept: the drag ran at
+        y = −140, above the reader, so the reader had scrolled back down
+        after the test's scroll to the top.
+      - Fixed 2026-12-06 (branch `subject-drag-flaky`), in the test. After
+        opening a conversation, the reader keeps the first unread email at
+        the top for a moment (`useLandOn`, `ThreadReader.tsx`), and a scroll
+        in that time lands it again unless it looks like a hand: a wheel, a
+        press or a key, or a scroll with the pointer over an email (a wheel
+        over an email's text goes to its frame, so the reader never sees
+        it). The test's scroll comes from a script, so it counted as a hand
+        only when WebKit's hover was on an email. The pointer was still on
+        the list row the test had clicked, yet WebKit's hover was on an
+        email's frame (left, it seems, from when the reader slid in) until
+        WebKit next updated it; when it had, the scroll was landed again. The
+        test now moves the pointer off the emails, which makes that case
+        happen every run, and sends a wheel event before its scroll, as a
+        person's scroll up starts with one, which ends the landing. With
+        only the pointer moved, "from the list" failed 3 of 3; with the
+        wheel too, both tests passed 30 of 30 (2 workers) and 8 of 8 on the
+        slowed page, and the whole file 70 of 70. The app is left as it is:
+        a person's scroll comes with a wheel, a press or a key, or with the
+        pointer over an email.
 
 - [x] `reply-scroll.spec.ts`: "Reply with AI: scrolling up during the
       slide ends the opening" (line 741).
