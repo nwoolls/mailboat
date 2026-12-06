@@ -406,11 +406,16 @@ export function useComposeActions(accounts: Account[]) {
   );
 
   /**
-   * Replies to (or forwards) the newest message of a conversation, or the
-   * one given (an email's own menu).
+   * Replies to (or forwards) the newest message of a conversation the
+   * reader shows (`inTrashView`: opened from the Trash), or the one given
+   * (an email's own menu).
    */
   const startReply = useCallback(
-    async (kind: Exclude<ComposeKind, "new">, threadId: ThreadId, messageId?: MessageId) => {
+    async (
+      kind: Exclude<ComposeKind, "new">,
+      threadId: ThreadId,
+      { messageId, inTrashView = false }: { messageId?: MessageId; inTrashView?: boolean } = {},
+    ) => {
       // As it was when asked: the wait for the conversation below can
       // outlast a change of selection.
       const selected = selectedInMessage();
@@ -426,7 +431,7 @@ export function useComposeActions(accounts: Account[]) {
         // quoting just the selection. Otherwise the newest real message,
         // quoted whole; or the email chosen from its own menu.
         if (superseded()) return;
-        const target = replyTarget(detail.messages, selected, messageId);
+        const target = replyTarget(detail.messages, selected, messageId, inTrashView);
         if (!target) {
           if (messageId !== undefined)
             showToast({ message: "That email is no longer in this conversation." });

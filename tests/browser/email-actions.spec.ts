@@ -444,6 +444,37 @@ test("a reply that has to wait on Gmail doesn't replace one asked for after it",
   expect(await reply.innerText()).toMatch(/^Forward/);
 });
 
+test("opened from the Trash, Reply answers the deleted email shown, not one folded away", async ({
+  page,
+}) => {
+  await shell(page);
+  await expect(shownEmails(page)).toHaveCount(5);
+  const second = shownEmails(page).nth(1);
+  const id = await second.getAttribute("data-message-id");
+  await (
+    await emailMenu(page, second)
+  )
+    .getByRole("menuitem", { name: "Delete this email" })
+    .click();
+  await expect(shownEmails(page)).toHaveCount(4);
+
+  // In the Trash, the deleted email is the one shown and the rest fold away.
+  const nav = page.locator("nav").first();
+  await nav.getByRole("button", { name: "More", exact: true }).click();
+  await nav.getByRole("button", { name: "Trash", exact: true }).click();
+  await page.getByRole("option").first().click();
+  await expect(shownEmails(page)).toHaveCount(1);
+  await expect(shownEmails(page)).toHaveAttribute("data-message-id", id!);
+
+  await page
+    .getByRole("button", { name: /^Reply\b/ })
+    .first()
+    .click();
+  await expect
+    .poll(async () => (await order(page)).filter((c) => c.startsWith("reply_source:")))
+    .toEqual([`reply_source:${id}`]);
+});
+
 /** Opens an email's menu from its ⋯, the pointer on its header first. */
 async function emailMenu(page: Page, card: Locator) {
   await card.locator("[data-email-header]").hover();

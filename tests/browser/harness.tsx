@@ -1017,6 +1017,8 @@ const answer = (cmd: string, args: unknown): unknown => {
           w.__releaseReplySource = () => done(answer(cmd, args));
         });
       }
+      // Which email the reply answers, for a test to read (`window.__order`).
+      record(`reply_source:${(args as { messageId: number }).messageId}`);
       (window as unknown as { __replySource?: number }).__replySource = message.id;
       return {
         messageId: message.id,

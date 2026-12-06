@@ -516,6 +516,9 @@ export function Shell() {
         : baseSelection;
 
   const showAccount = spansAccounts(selection, accountList.length);
+  // The reader folds a conversation's emails outside the Trash here, and
+  // a reply answers one it shows.
+  const inTrashView = selection.view.kind === "system" && selection.view.label === "trash";
 
   const inboxShown =
     !search.trim() && baseSelection.view.kind === "system" && baseSelection.view.label === "inbox";
@@ -1185,7 +1188,7 @@ export function Shell() {
       case "forward":
         // Written in the conversation, so it's shown (as r, a and f).
         setReaderOpen(true);
-        void compose.startReply(action, threadId, messageId);
+        void compose.startReply(action, threadId, { messageId, inTrashView });
         return;
       case "print":
         setPrintFor((p) => ({ threadId, messageId, run: (p?.run ?? 0) + 1 }));
@@ -1422,7 +1425,7 @@ export function Shell() {
           openAssistantForNextReply(row.id);
           prefetchIdeas(row.id, ai.writingProvider);
         }
-        void compose.startReply(id === "replyAi" ? "reply" : id, row.id);
+        void compose.startReply(id === "replyAi" ? "reply" : id, row.id, { inTrashView });
         return;
       }
       case "sendAgain":
@@ -1765,7 +1768,7 @@ export function Shell() {
         e.preventDefault();
         setSelectedId(chosenId);
         setReaderOpen(true);
-        void compose.startReply(replyKind, chosenId);
+        void compose.startReply(replyKind, chosenId, { inTrashView });
         return;
       }
       if (plain && e.key === "x" && chosenId !== null) {
@@ -1880,6 +1883,7 @@ export function Shell() {
     tabs,
     openCategory,
     showCategory,
+    inTrashView,
   ]);
 
   if (accountsQuery.isPending) return null;
@@ -2336,9 +2340,7 @@ export function Shell() {
                     <ThreadReader
                       threadId={shownId}
                       accounts={accounts}
-                      inTrashView={
-                        selection.view.kind === "system" && selection.view.label === "trash"
-                      }
+                      inTrashView={inTrashView}
                       back={
                         single
                           ? {
@@ -2356,7 +2358,10 @@ export function Shell() {
                           detail={detail}
                           identities={identities}
                           accounts={accountList}
-                          onStart={(kind) => void compose.startReply(kind, detail.thread.id)}
+                          inTrashView={inTrashView}
+                          onStart={(kind) =>
+                            void compose.startReply(kind, detail.thread.id, { inTrashView })
+                          }
                           onSwitch={(id, kind) => void compose.switchKind(id, kind)}
                           onSend={(entry) => void compose.send(entry.draft)}
                         />

@@ -6518,7 +6518,12 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
         change waits shows the first change alone for a moment; and
         email changes wait in one queue for every account.
       - In the Trash view, Reply and Forward default to the newest email
-        outside the Trash, which is folded there.
+        outside the Trash, which is folded there. *(Fixed 2026-12-06,
+        branch `trash-reply`: opened from the Trash, they answer the
+        newest email in it, the one the reader shows; elsewhere still the
+        newest outside it. Reply all is offered by the same email
+        (`newestToAnswer` in `compose/model/replyTarget.ts`, with a unit
+        test and a browser test in `email-actions.spec.ts`).)*
       - An email shown from its folded line, moved back to the Inbox and
         deleted again in the same visit stays shown.
       - When every email of an account's part vanishes after the change
