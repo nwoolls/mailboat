@@ -459,7 +459,8 @@ function ThreadBody({
                   addresses and body slide in below. Hovered, the date gives
                   way to the email's own buttons (EmailButtons). */}
                 <div
-                  className="group/head flex items-start"
+                  className="email-head relative flex items-start"
+                  data-menu-open={menuHere || undefined}
                   style={{ zoom }}
                   onContextMenu={
                     actions
@@ -513,18 +514,33 @@ function ThreadBody({
                       >
                         {m.snippet}
                       </span>
-                      <span
-                        className={`shrink-0 pl-2 text-xs text-content/45 ${
-                          !actions
-                            ? ""
-                            : menuHere
-                              ? "hidden"
-                              : "group-hover/head:hidden group-has-focus-visible/head:hidden"
-                        }`}
-                        title={formatFullDate(m.internalDate)}
-                      >
-                        {formatListDate(m.internalDate)}
-                      </span>
+                      {actions ? (
+                        <>
+                          {/* Keeps the date's room in the line, given to
+                            the buttons while they show; the date itself
+                            sits over it, so it can fade where it was while
+                            the buttons fade in (index.css, `.email-head`). */}
+                          <span
+                            aria-hidden
+                            className="email-date-room invisible shrink-0 overflow-hidden pl-2 text-xs whitespace-nowrap"
+                          >
+                            {formatListDate(m.internalDate)}
+                          </span>
+                          <span
+                            className="email-date absolute right-4 pl-2 text-xs whitespace-nowrap text-content/45"
+                            title={formatFullDate(m.internalDate)}
+                          >
+                            {formatListDate(m.internalDate)}
+                          </span>
+                        </>
+                      ) : (
+                        <span
+                          className="shrink-0 pl-2 text-xs text-content/45"
+                          title={formatFullDate(m.internalDate)}
+                        >
+                          {formatListDate(m.internalDate)}
+                        </span>
+                      )}
                     </div>
                   </button>
                   {actions && (
@@ -541,9 +557,7 @@ function ThreadBody({
                       }
                       // Over the header's right padding (all but 4px of it), so the
                       // snippet gives up only the buttons' own width.
-                      className={`-ml-3 h-7 box-content pr-3 transition-[padding] duration-200 ease-out motion-reduce:transition-none ${
-                        isOpen ? "pt-3" : "pt-2"
-                      } ${menuHere ? "flex" : "hidden group-hover/head:flex group-has-focus-visible/head:flex"}`}
+                      className={`email-buttons -ml-3 h-7 box-content pr-3 ${isOpen ? "pt-3" : "pt-2"}`}
                     />
                   )}
                 </div>

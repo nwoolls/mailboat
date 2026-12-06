@@ -9610,6 +9610,15 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
           Forward answer the newest email outside the Trash; each folded
           line shows only its own emails, and n / p skip folded lines; a
           label added to a conversation reaches each of its emails.
+      - [x] The buttons and the date cross-fade *(owner, 2026-12-06, picked
+        from mockups of four motions: "A with the wait")*: as the
+        toolbar's icons do, the date fades out where it was while the
+        buttons fade in. Hovering waits a moment first (80 ms), so moving
+        the pointer down a conversation doesn't flash every header's
+        buttons; the keyboard or an open menu shows them at once. The
+        snippet gives up its room as the buttons start to show, and gets
+        it back only once they've faded, so they never fade over text.
+        Reduce motion keeps the wait and drops the fades.
 
 - [x] More for the shipment card *(owner idea, 2026-11-29, from how Gmail
       shows one; a first version, the card with the tracking number and

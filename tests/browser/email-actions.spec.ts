@@ -59,7 +59,111 @@ test("hovering an email's header swaps its date for its buttons, and only then s
   await away(page);
   await expect(reply).toBeHidden();
   await expect(date).toBeVisible();
-  expect(await width(snippet)).toBe(atRest);
+  await expect.poll(() => width(snippet)).toBe(atRest);
+});
+
+test("the buttons wait a moment on hover, then cross-fade with the date where it was", async ({
+  page,
+}) => {
+  const { card, header, snippet, date } = await closedEmail(page);
+  await away(page);
+  await expect(date).toBeVisible();
+  // The reader lands on the first unread email, below this one: hovering
+  // brings this one into view, and it's measured once the reader stands
+  // still and its buttons have gone again.
+  await header.hover();
+  await away(page);
+  await expect(card.getByRole("button", { name: /^Reply: / })).toBeHidden();
+  await scrollSettled(page);
+  const atRest = await width(snippet);
+  // At rest the date sits right over the room kept for it in the line.
+  const room = (await card.locator(".email-date-room").boundingBox())!;
+  const shown = (await date.boundingBox())!;
+  expect(Math.abs(shown.x + shown.width - (room.x + room.width))).toBeLessThanOrEqual(0.5);
+  // Where the date is laid out (its fade also shrinks it a little).
+  const dateX = await date.evaluate((e) => (e as HTMLElement).offsetLeft);
+  const box = (await header.boundingBox())!;
+
+  // From here each CSS transition in an email's header is held where it
+  // starts, so the test can look at it at any moment: the same every run,
+  // however slow the machine.
+  await page.evaluate(() => {
+    const held: Animation[] = [];
+    (window as unknown as { __held: Animation[] }).__held = held;
+    document.addEventListener(
+      "transitionrun",
+      (e) => {
+        // Only the header's: an email's body fades in on its own.
+        if (!(e.target as Element).closest(".email-head")) return;
+        for (const a of (e.target as Element).getAnimations())
+          if ((a as CSSTransition).transitionProperty === e.propertyName && !held.includes(a)) {
+            a.pause();
+            a.currentTime = 0;
+            held.push(a);
+          }
+      },
+      true,
+    );
+  });
+
+  // How the header looks `ms` into the change: the buttons' and the date's
+  // opacity, whether the buttons can be seen at all, where the date is,
+  // and the snippet's width.
+  const at = (ms: number) =>
+    card.evaluate((el, t) => {
+      for (const a of (window as unknown as { __held: Animation[] }).__held) a.currentTime = t;
+      const buttonsEl = el.querySelector<HTMLElement>(".email-buttons")!;
+      const dateEl = el.querySelector<HTMLElement>(".email-date")!;
+      const snippetEl = [
+        ...el.querySelectorAll<HTMLElement>("[data-email-header] .h-7 > span.truncate"),
+      ].pop()!;
+      return {
+        buttons: Number(getComputedStyle(buttonsEl).opacity),
+        shown: getComputedStyle(buttonsEl).visibility === "visible",
+        date: Number(getComputedStyle(dateEl).opacity),
+        dateX: dateEl.offsetLeft,
+        snippet: snippetEl.getBoundingClientRect().width,
+      };
+    }, ms);
+  // Lets the held transitions end, ready for the next change.
+  const release = () =>
+    page.evaluate(() => {
+      const held = (window as unknown as { __held: Animation[] }).__held;
+      for (const a of held.splice(0)) a.finish();
+    });
+  const partly = (o: number) => o > 0.05 && o < 0.95;
+  const times = [0, 40, 70, 100, 130, 160, 200, 240, 300];
+
+  await page.mouse.move(box.x + box.width - 250, box.y + 12);
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __held: unknown[] }).__held.length))
+    .toBeGreaterThan(0);
+  const showing = [];
+  for (const t of times) showing.push(await at(t));
+  // The wait: a pointer passing over doesn't show the buttons at once.
+  for (const f of showing.slice(0, 3))
+    expect(f).toMatchObject({ shown: false, date: 1, snippet: atRest });
+  // Then a cross-fade: a moment with both partly there.
+  expect(showing.some((f) => partly(f.buttons) && partly(f.date))).toBe(true);
+  // The buttons have their room before they show, and the date fades where it was.
+  for (const f of showing) {
+    if (f.shown) expect(f.snippet).toBeLessThan(atRest);
+    expect(f.dateX).toBe(dateX);
+  }
+  expect(showing.at(-1)).toMatchObject({ buttons: 1, shown: true, date: 0 });
+  await release();
+
+  await away(page);
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __held: unknown[] }).__held.length))
+    .toBeGreaterThan(0);
+  const hiding = [];
+  for (const t of times) hiding.push(await at(t));
+  expect(hiding.some((f) => partly(f.buttons) && partly(f.date))).toBe(true);
+  // The snippet gets its room back only once the buttons are gone.
+  for (const f of hiding) if (f.shown) expect(f.snippet).toBeLessThan(atRest);
+  expect(hiding.at(-1)).toMatchObject({ shown: false, date: 1, snippet: atRest });
+  await release();
 });
 
 test("a button acts on its own email, and ⋯ opens the email's menu, kept while it's open", async ({
