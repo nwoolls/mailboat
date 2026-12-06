@@ -10982,6 +10982,12 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         so it shows the fix only on a slowed page (`bun run
         test:browser:slow`): there it failed 5 runs of 5 without the fix,
         the reply 182–432 px below as in CI, and passed 5 of 5 with it.
+- [ ] Find out why browser tests on 4 workers or more often crash macOS's
+      window server on the owner's Mac *(owner, 2026-12-06)*. Until then
+      `bun run check` runs them on 2 workers, and repeated or slowed runs
+      use 2 at most (`AGENTS.md` → Testing). Worth checking first: how
+      many WebKit pages and windows each worker opens, and whether they
+      are headless.
 
 ### Reading
 
