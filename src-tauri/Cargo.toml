@@ -75,7 +75,7 @@ objc2 = "0.6"
 # NSMenu, NSMenuItem, NSView and NSPasteboard: the app's own menu over
 # images and links in emails, and its Copy Image / Copy Link (src/email_menu.rs).
 # NSPrintInfo, NSPrintOperation and NSWindow: printing with margins (src/print.rs).
-objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSDockTile", "NSImage", "NSResponder", "NSEvent", "NSWorkspace", "NSMenu", "NSMenuItem", "NSView", "NSPasteboard", "NSUserInterfaceItemIdentification", "NSPrintInfo", "NSPrintOperation", "NSWindow", "block2"] }
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSDockTile", "NSImage", "NSResponder", "NSEvent", "NSWorkspace", "NSMenu", "NSMenuItem", "NSView", "NSPasteboard", "NSPasteboardItem", "NSUserInterfaceItemIdentification", "NSPrintInfo", "NSPrintOperation", "NSWindow", "block2"] }
 # WKWebView's print operation, with the app's own margins (src/print.rs).
 # Same version as Wry's, which Tauri already builds.
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "objc2-app-kit", "WKWebView"] }

@@ -168,8 +168,9 @@ export const commands = {
 	/**  Copies text to the clipboard (a tracking number, an address). */
 	textCopy: (text: string) => typedError<null, AppError>(__TAURI_INVOKE("text_copy", { text })),
 	/**
-	 *  Copies a sign-in code, kept out of the system's clipboard history and
-	 *  clipboard managers but not out of syncing to the person's other devices
+	 *  Copies a sign-in code (its Copy button), marked as sensitive: Windows
+	 *  leaves it out of its clipboard history, and Mac clipboard managers that
+	 *  honor the mark leave it out or hide it. Clipboard sync isn't turned off
 	 *  (owner, 2026-12-06: a code is often pasted on a phone).
 	 */
 	codeCopy: (code: string) => typedError<null, AppError>(__TAURI_INVOKE("code_copy", { code })),

@@ -10289,21 +10289,30 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
 - [x] Sign-in codes kept out of clipboard history *(from the review of
       branch `windows-copy`, 2026-12-04; moved from "Later / unscheduled"
       into 0.5.0, owner, 2026-12-06; built 2026-12-06, branch
-      `clipboard-codes`)*. A sign-in code's Copy (the pill in the list and
-      the notice card) goes through its own command, `code_copy`, which
-      asks the system to leave the code out of clipboard history: on
-      Windows arboard's `exclude_from_history`, on the Mac the
-      `org.nspasteboard.ConcealedType` marker that password managers set
-      and arboard uses. Clipboard sync stays on (owner, 2026-12-06): a
-      code is often pasted on a phone, through Universal Clipboard or
-      Windows' cloud clipboard, so `exclude_from_cloud` and
-      `exclude_from_monitoring` (which stops both) aren't set. Copying
-      anything else (a tracking number, an address, a link) is unchanged.
-      Settings → Privacy says so. To try: on Windows with clipboard
-      history on, a copied code is missing from Win+V and still reaches
-      another device with cloud sync on; on the Mac, a copied code still
-      pastes on an iPhone through Universal Clipboard (Apple doesn't say
-      whether it reads the marker).
+      `clipboard-codes`)*. A sign-in code's Copy button (the pill in the
+      list and the notice card) goes through its own command, `code_copy`,
+      which marks the code as sensitive: on Windows arboard's
+      `exclude_from_history`, so Windows leaves it out of its clipboard
+      history; on the Mac the `org.nspasteboard.ConcealedType` marker that
+      password managers set and arboard uses, so clipboard managers that
+      honor it leave the code out or hide it. On the Mac the text and the
+      marker go on the clipboard as one item, so a manager can't read the
+      code before the marker arrives. Clipboard sync stays on (owner,
+      2026-12-06): a code is often pasted on a phone, through Universal
+      Clipboard or Windows' cloud clipboard, so `exclude_from_cloud` and
+      `exclude_from_monitoring` (which stops both) aren't set. On Windows a
+      code still reaches another device only when sync is automatic, since
+      manual sync sends what is picked from the history. Copying anything
+      else (a tracking number, an address, a link), or selecting a code and
+      pressing ⌘C or Ctrl+C, is unchanged. Settings → Privacy says so. To
+      try: on Windows with clipboard history and automatic sync on, a copied
+      code is missing from Win+V and still reaches another device; on the
+      Mac, a copied code still pastes on an iPhone through Universal
+      Clipboard (Apple doesn't say whether it reads the marker).
+      *(review, 2026-12-06: the Mac wrote the marker after the text, which
+      a manager could miss; the wording claimed more than the marker does;
+      Windows' manual sync; a browser test now checks that both buttons
+      use `code_copy`)*
 
 - [ ] Release docs for 0.5.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
@@ -10383,10 +10392,11 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         line now does: an unknown carrier's Track package opens the email's
         own link, which may lead to neither.
       - [ ] Sign-in codes kept out of clipboard history: a FEATURES.md
-        line where it covers sign-in codes, that a copied code stays out
-        of Windows' clipboard history and clipboard managers that honor the
-        mark, and still reaches the person's other devices when their
-        clipboard syncs. No picture, website card or policy change: the
+        line where it covers sign-in codes, that a code copied with its
+        Copy button stays out of Windows' clipboard history and is marked
+        as sensitive for clipboard managers, and still reaches the
+        person's other devices when their clipboard syncs (on Windows, when
+        sync is automatic). No picture, website card or policy change: the
         policy doesn't mention the clipboard, and nothing new leaves the
         computer.
 

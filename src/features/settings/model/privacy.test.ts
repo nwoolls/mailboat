@@ -193,11 +193,11 @@ describe("what stays on the computer", () => {
     );
   });
 
-  it("says a copied sign-in code stays out of clipboard history, not out of sync", () => {
+  it("says a copied sign-in code is marked for clipboard history, not for sync", () => {
     // `code_copy`: arboard's `exclude_from_history` on Windows (not
     // `exclude_from_cloud`), `org.nspasteboard.ConcealedType` on the Mac.
     expect(STAYS_ON_THIS_COMPUTER).toContain(
-      "A sign-in code you copy is marked so that Windows' clipboard history, and clipboard managers that honor the mark, leave it out. If your computer syncs its clipboard to your other devices, the code still goes to them, as anything you copy does.",
+      "A sign-in code copied with its Copy button is marked as sensitive, so Windows leaves it out of its clipboard history, and clipboard managers that honor the mark leave it out or hide it. The mark doesn't turn off clipboard sync to your other devices, though on Windows the code goes only when sync is automatic, since manual sync sends what you pick from the history.",
     );
   });
 
