@@ -10313,6 +10313,10 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       a manager could miss; the wording claimed more than the marker does;
       Windows' manual sync; a browser test now checks that both buttons
       use `code_copy`)*
+      *(review round 2, 2026-12-06: the release note no longer promises
+      that sync delivers a marked code, which waits on the device trial;
+      the case where Windows refuses the marker is recorded in the
+      decisions table, not guarded)*
 
 - [ ] Release docs for 0.5.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
@@ -10394,9 +10398,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       - [ ] Sign-in codes kept out of clipboard history: a FEATURES.md
         line where it covers sign-in codes, that a code copied with its
         Copy button stays out of Windows' clipboard history and is marked
-        as sensitive for clipboard managers, and still reaches the
-        person's other devices when their clipboard syncs (on Windows, when
-        sync is automatic). No picture, website card or policy change: the
+        as sensitive for clipboard managers, and that the app leaves
+        clipboard sync to the person's other devices on (on Windows, a code
+        goes only when sync is automatic). No picture, website card or policy change: the
         policy doesn't mention the clipboard, and nothing new leaves the
         computer.
 
