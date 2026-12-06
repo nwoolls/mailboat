@@ -24,8 +24,10 @@ describe("which email a reply answers", () => {
   });
 
   it("opened from the Trash, is the newest deleted email, as the others fold away there", () => {
+    const older = { id: id(1), draft: false, trashed: true };
     const deleted = { id: id(2), draft: false, trashed: true };
-    const mixed = [emails[0]!, deleted, emails[2]!];
+    const mixed = [older, deleted, emails[2]!];
+    // The newer of the two deleted emails.
     expect(replyTarget(mixed, null, undefined, true)).toEqual({ message: deleted });
     expect(newestToAnswer(mixed, true)).toBe(deleted);
     expect(newestToAnswer(mixed)).toBe(emails[2]);

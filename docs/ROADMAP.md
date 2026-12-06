@@ -6521,8 +6521,8 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
         outside the Trash, which is folded there. *(Fixed 2026-12-06,
         branch `trash-reply`: opened from the Trash, they answer the
         newest email in it, the one the reader shows; elsewhere still the
-        newest outside it. Reply all is offered by the same email
-        (`newestToAnswer` in `compose/model/replyTarget.ts`, with a unit
+        newest outside it. Whether Reply all is offered follows that
+        default email (`newestToAnswer` in `compose/model/replyTarget.ts`, with a unit
         test and a browser test in `email-actions.spec.ts`).)*
       - An email shown from its folded line, moved back to the Inbox and
         deleted again in the same visit stays shown.
