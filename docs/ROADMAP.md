@@ -6077,7 +6077,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         (`--repeat-each=3`, 4 workers) and 50 of 50 on the slowed page,
         and `windows-sidebar.spec.ts` 6 of 6.
 
-- [ ] `reader-keyboard.spec.ts`: "a drag across the subject selects it,
+- [x] `reader-keyboard.spec.ts`: "a drag across the subject selects it,
       from the list, and the keys still work" (line 267).
       - 2026-12-04, local, branch `faster-check-runner` (the check's
         runner, CI's browser jobs and their tests only), a full
@@ -6123,6 +6123,48 @@ the way, and one bug in the app caused flaky failures; all three are in
         the same error, so it can be reproduced without a full run. That
         rerun replaced the first trace too; the second was kept outside
         the repository.
+      - 2026-12-06, local, branch `changeset-release/0.5.0-beta.3` (the
+        version and the changelog only), `bun run test:browser` on its own
+        (2 workers) on a heavily loaded Mac, after two full checks had
+        each failed a different test: the same error, the selection still
+        empty after the 15 s wait. 464 others passed. This time the trace
+        was kept, and it shows what the drag landed on: nothing. The
+        mouse went down at y = −140, above the window, so when the test
+        measured the subject it was 140 px above the reader's top.
+        Something scrolled the reader back down after the test's scroll
+        to the top and `scrollSettled`, and before the measurement. The
+        likeliest cause is the reader landing on the first unread again
+        (the page was opened with `openDelay=300`, and an email can grow
+        late on a loaded machine), though the 2026-12-05 run that
+        stretched the landing's timer didn't reproduce it. A fix in the
+        test: wait until the subject's box is inside the reader before
+        dragging, and scroll to the top again if it isn't.
+      - 2026-12-06 again, local, branch `templates-picker-flaky` (a
+        templates test only), the browser suite on 2 workers: the same
+        error; 465 others passed, with one other failure
+        (`quote-images.spec.ts`, fixed on its own branch). Its trace shows
+        the same: the drag at y = −140.
+      - Fixed 2026-12-06 (branch `subject-drag-flaky`), in the test. After
+        opening a conversation, the reader keeps the first unread email at
+        the top for a moment (`useLandOn`, `ThreadReader.tsx`), and a scroll
+        in that time lands it again unless it looks like a hand: a wheel, a
+        press or a key, or a scroll with the pointer over an email (a wheel
+        over an email's text goes to its frame, so the reader never sees
+        it). The test's scroll comes from a script, so it counted as a hand
+        only when WebKit's hover was on an email. The pointer was still on
+        the list row the test had clicked, yet WebKit's hover was on an
+        email's frame (left, it seems, from when the reader slid in) until
+        WebKit next updated it; when it had, the scroll was landed again.
+        That's why stretching the landing's timer (2026-12-05) didn't
+        reproduce it: the hover was usually still on an email. The
+        test now moves the pointer off the emails, which makes that case
+        happen every run, and sends a wheel event before its scroll, as a
+        person's scroll up starts with one, which ends the landing. With
+        only the pointer moved, "from the list" failed 3 of 3; with the
+        wheel too, both tests passed 30 of 30 (2 workers) and 8 of 8 on the
+        slowed page, and the whole file 70 of 70. The app is left as it is:
+        a person's scroll comes with a wheel, a press or a key, or with the
+        pointer over an email.
 
 - [x] `reply-scroll.spec.ts`: "Reply with AI: scrolling up during the
       slide ends the opening" (line 741).

@@ -247,10 +247,18 @@ for (const from of ["the list", "a focused email"] as const) {
       await page.keyboard.press("ArrowRight");
       await expect(outlined(page)).toBeFocused();
     }
-    // Up to the subject: the reader landed on the first unread email.
-    await page.evaluate(() =>
-      document.querySelector(".reader-scroll")!.scrollTo({ top: 0, behavior: "instant" }),
-    );
+    // Up to the subject: the reader landed on the first unread email, and
+    // keeps landing there for a moment. A scroll then counts as a hand only
+    // with the pointer over an email, and WebKit's hover could still be on
+    // one from when the reader slid in, or not, so the scroll was sometimes
+    // landed again and the drag went above the reader. The pointer is moved
+    // off the emails, so it's never a hand, and a wheel, as a person's
+    // scroll up starts with, ends the landing first.
+    await page.mouse.move(1, 1);
+    await page.evaluate(() => {
+      window.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
+      document.querySelector(".reader-scroll")!.scrollTo({ top: 0, behavior: "instant" });
+    });
     await scrollSettled(page);
     const subject = page.locator(".reader-scroll h1");
     // The text's own box: the heading is as wide as the reader.
