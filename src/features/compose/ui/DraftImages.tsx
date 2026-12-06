@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   type AccountId,
@@ -25,32 +25,45 @@ export function useDraftImageGate(draft: {
   inReplyTo?: string | null;
 }): { gate: ImageGate | null; rule: ImageRule | undefined } {
   const [gate] = useState(() => (draft.resumedFrom !== null ? new ImageGate() : null));
-  const rule = useDraftRule(draft, gate !== null);
-  // The gate lives outside React (the editor's node views read it). While
-  // the rule is read again (it may have changed), no image is newly shown
-  // under the old one; a failed read leaves it so.
+  // The account it was opened in, for ties between copies: changing From
+  // doesn't start another read (which the gate would wait out under the
+  // old rule).
+  const [accountId] = useState(draft.accountId);
+  const inReplyTo = draft.inReplyTo ?? null;
+  const rule = useDraftRule(accountId, inReplyTo, gate !== null);
+  // The gate lives outside React (the editor's node views read it), and
+  // follows the rule's reads as they happen, not a render later: from the
+  // moment the rule is read again (it may have changed) no image is newly
+  // shown under the old one, and only an answer ends that (a failed read
+  // leaves it held).
+  const qc = useQueryClient();
   useEffect(() => {
-    if (gate && rule.isFetching && rule.data) gate.hold();
-  }, [gate, rule.isFetching, rule.data]);
-  // Each answer counts, even one equal to the last (it ends a hold).
-  const answeredAt = rule.dataUpdatedAt;
-  useEffect(() => {
-    if (gate && rule.data && answeredAt > 0) gate.setRule(rule.data);
-  }, [gate, rule.data, answeredAt]);
+    if (!gate) return;
+    const queryKey = ruleKey(accountId, inReplyTo);
+    const known = qc.getQueryData<ImageRule>(queryKey);
+    if (known) gate.setRule(known);
+    const hash = hashKey(queryKey);
+    return qc.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated" || event.query.queryHash !== hash) return;
+      if (event.action.type === "fetch") gate.hold();
+      else if (event.action.type === "success") gate.setRule(event.action.data as ImageRule);
+    });
+  }, [gate, qc, accountId, inReplyTo]);
   return { gate, rule: rule.data };
 }
 
+/**
+ * Under "message", so a sender's choice, Settings or a move to Spam or
+ * Trash reaches the draft as it reaches open emails.
+ */
+const ruleKey = (accountId: AccountId, inReplyTo: string | null) =>
+  ["message", "imageRule", accountId, inReplyTo] as const;
+
 /** A reopened draft's image rule, read again whenever it may have changed. */
-function useDraftRule(
-  draft: { accountId: AccountId; inReplyTo?: string | null },
-  enabled: boolean,
-) {
-  const inReplyTo = draft.inReplyTo ?? null;
+function useDraftRule(accountId: AccountId, inReplyTo: string | null, enabled: boolean) {
   return useQuery({
-    // Under "message", so a sender's choice, Settings or a move to Spam or
-    // Trash reaches the draft as it reaches open emails.
-    queryKey: ["message", "imageRule", draft.accountId, inReplyTo],
-    queryFn: () => unwrap(commands.draftImageRule(draft.accountId, inReplyTo)),
+    queryKey: ruleKey(accountId, inReplyTo),
+    queryFn: () => unwrap(commands.draftImageRule(accountId, inReplyTo)),
     enabled: enabled && IS_TAURI,
     staleTime: Infinity,
     gcTime: 0,

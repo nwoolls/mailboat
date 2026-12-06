@@ -93,6 +93,10 @@ describe("imageNotice", () => {
     expect(imageNotice({ ...counts, blockedImages: 3 }, "forwarding")?.text).toBe(
       "3 images hidden until you show them",
     );
+    // A quote whose email is gone: nothing to show them with.
+    const quote = imageNotice({ ...counts, blockedImages: 2 });
+    expect(quote?.text).toBe("2 images hidden: this email is no longer on this computer");
+    expect(quote?.action).toBeNull();
   });
 
   it("with no sender (the default in Settings decided), shows them here only", () => {

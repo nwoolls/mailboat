@@ -107,4 +107,22 @@ describe("ImageGate", () => {
     gate.setRule(loads);
     expect(later.at(-1)).toBe("show");
   });
+
+  it("undoes Show here once a rule about the draft's email arrives", async () => {
+    editorImages.mockResolvedValue([{ kind: "remote", url: "https://img.x.example/map.png" }]);
+    const gate = new ImageGate();
+    const views = mount(gate);
+    gate.setRule({ policy: "blockedUntilShown", sender: null });
+    await settle();
+    expect(views.at(-1)).toBe("placeholder");
+    gate.showHere();
+    expect(views.at(-1)).toBe("show");
+    // The email synced, in Spam: its rule decides now.
+    gate.setRule({ policy: "blockedInSpam", sender: null });
+    expect(gate.shownHere).toBe(false);
+    expect(views.at(-1)).toBe("placeholder");
+    // And Show here does nothing under a rule about an email.
+    gate.showHere();
+    expect(views.at(-1)).toBe("placeholder");
+  });
 });

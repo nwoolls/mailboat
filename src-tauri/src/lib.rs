@@ -134,7 +134,6 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::html_preview,
             commands::quote_preview,
             commands::draft_image_rule,
-            commands::draft_preview,
             commands::editor_images,
             commands::sync_now,
             commands::sync_status_list,

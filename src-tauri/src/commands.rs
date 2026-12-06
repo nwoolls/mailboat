@@ -1672,21 +1672,6 @@ pub fn draft_image_rule(
     )?)
 }
 
-/// HTML from a reopened draft shown apart from its text (a signature that
-/// isn't the From address's own), under the draft's image rule.
-#[tauri::command]
-#[specta::specta]
-pub fn draft_preview(
-    state: State<'_, AppState>,
-    html: String,
-    account_id: AccountId,
-    in_reply_to: Option<String>,
-) -> CmdResult<QuotePreview> {
-    let (rule, content) =
-        mail::images::draft_preview(&state.db, &html, account_id, in_reply_to.as_deref())?;
-    Ok(QuotePreview { rule, content })
-}
-
 /// An image in the editor, as the editor read it.
 #[derive(Debug, Clone, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]

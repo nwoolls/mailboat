@@ -219,23 +219,6 @@ export function htmlToText(html: string): string {
     .trim();
 }
 
-/**
- * Whether the signature under a draft is its From address's own, as Gmail
- * has it, so its images load as the person's own do. A new message's
- * always is. A reopened draft's is only when it matches that: whatever
- * ends a saved draft with Gmail's mark is taken apart as its signature
- * (`splitSignature`), and that can be a forwarded email's own signature,
- * whose images follow the draft's image rule like the rest of it.
- */
-export function isOwnSignature(
-  draft: Pick<Draft, "resumedFrom" | "signature" | "accountId" | "from">,
-  identities: Identity[],
-): boolean {
-  if (draft.resumedFrom === null) return true;
-  const own = signatureOf(identities, draft.accountId, draft.from);
-  return own !== "" && sameHtml(trimSignature(draft.signature), own);
-}
-
 /** HTML as parsed (quotes, `<br/>` and the white space between tags aside). */
 function parsedHtml(html: string): string {
   return new DOMParser()
@@ -526,11 +509,24 @@ export function replyDraft(
  * body goes into the editor (a quote included, as saved), except a
  * signature that ends it, which goes under the text as it was when written
  * (`splitSignature`); nothing is added again when it's sent.
+ *
+ * Only the From address's own signature (in `identities`) is taken apart:
+ * shown apart, its images load as the person's own do. Anything else that
+ * ends with Gmail's mark (a forwarded email's own signature, say) stays in
+ * the text, where the draft's image rule covers it.
  */
-export function resumedDraft(opened: OpenedDraft, from: MessageId): Draft {
+export function resumedDraft(
+  opened: OpenedDraft,
+  from: MessageId,
+  identities: Identity[] = [],
+): Draft {
   const reply = opened.replyingTo !== null;
-  // Its signature apart, as when it was written, when it ends the text.
-  const { html: body, signature } = splitSignature(opened.html || textToHtml(opened.text));
+  const saved = opened.html || textToHtml(opened.text);
+  // Its signature apart, as when it was written, when it ends the text and is its own.
+  const split = splitSignature(saved);
+  const own = signatureOf(identities, opened.accountId, opened.from);
+  const mine = own !== "" && sameHtml(trimSignature(split.signature), own);
+  const { html: body, signature } = mine ? split : { html: saved, signature: "" };
   return {
     id: nextId++,
     kind: reply ? "reply" : "new",

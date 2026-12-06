@@ -616,13 +616,24 @@ fn a_quote_loads_images_only_as_its_message_would() {
     assert_eq!(rule.policy, ImagePolicy::BlockedForSender);
     assert_eq!(rule.sender.unwrap().email, "z@z.example");
 
-    // No message here (none named, or one no longer cached): no sender,
-    // and the default in Settings decides.
-    for m in [None, Some(MessageId(999_999))] {
-        let rule = rule_for(&db.conn(), m).unwrap();
-        assert_eq!(rule.policy, ImagePolicy::LoadedByDefault);
-        assert_eq!(rule.sender, None);
-    }
+    // No message named: no sender, and the default in Settings decides.
+    let rule = rule_for(&db.conn(), None).unwrap();
+    assert_eq!(rule.policy, ImagePolicy::LoadedByDefault);
+    assert_eq!(rule.sender, None);
+    // One named but gone (deleted for good while the reply is open): held,
+    // though Settings loads images for everyone.
+    let rule = rule_for(&db.conn(), Some(MessageId(999_999))).unwrap();
+    assert_eq!(rule.policy, ImagePolicy::BlockedUntilShown);
+    assert_eq!(rule.sender, None);
+    assert!(!preview(
+        &db,
+        "<img src=\"https://img.x.example/a.png\">",
+        Some(MessageId(999_999))
+    )
+    .unwrap()
+    .1
+    .document
+    .contains("img.x.example"));
     let mut settings = mail_core::settings::load(&db.conn()).unwrap();
     settings.remote_images = mail_core::mail::images::RemoteImages::Block;
     mail_core::settings::save(&db.conn(), &settings).unwrap();
@@ -696,6 +707,32 @@ fn a_reopened_draft_follows_the_strictest_copy_of_its_email() {
     assert_eq!(policy(b.id, one), ImagePolicy::BlockedInSpam);
     let rule = draft_rule(&db.conn(), b.id, one).unwrap();
     assert_eq!(rule.sender.unwrap().email, "x@x.example");
+
+    // Equal ranks: the draft's own account's copy, told by its sender.
+    for (account, sender) in [(a.id, "own-a@x.example"), (b.id, "own-b@x.example")] {
+        store::upsert_thread(
+            &mut db.conn(),
+            account,
+            &thread("m2", "m2", sender, "Plans", 1, &["INBOX"]),
+        )
+        .unwrap();
+        db.conn()
+            .execute(
+                "UPDATE messages SET rfc822_message_id = '<two@x.example>'
+                 WHERE account_id = ?1 AND gmail_message_id = 'm2'",
+                [account.0],
+            )
+            .unwrap();
+    }
+    let sender = |account: AccountId| {
+        draft_rule(&db.conn(), account, Some("<two@x.example>"))
+            .unwrap()
+            .sender
+            .unwrap()
+            .email
+    };
+    assert_eq!(sender(a.id), "own-a@x.example");
+    assert_eq!(sender(b.id), "own-b@x.example");
 
     // Not here, no header, or an empty one: held until Show here, though
     // Settings loads images for everyone.

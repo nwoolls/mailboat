@@ -251,7 +251,10 @@ export async function resumeDraft(messageId: MessageId): Promise<ResumeOutcome> 
     }
     // The message that opened: the current copy when Gmail had replaced
     // the one asked for.
-    const draft = resumedDraft(opened, opened.message);
+    // Its own signature is told apart from one it only ends with; without
+    // the list, none is (it stays in the text, under the image rule).
+    const identities = await unwrap(commands.identitiesList()).catch(() => []);
+    const draft = resumedDraft(opened, opened.message, identities);
     set(draft.kind === "new" ? S.openCard(state, draft) : S.openReply(state, draft));
     return "opened";
   } catch (e) {

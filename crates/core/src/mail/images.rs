@@ -53,8 +53,9 @@ pub enum ImagePolicy {
     /// The default loads only for people you've written to, and you
     /// haven't written to this sender.
     BlockedNotWrittenTo,
-    /// A reopened draft whose email isn't here (`draft_rule`): its images
-    /// wait for Show here. Never a message's own rule.
+    /// The email they come from isn't here (`draft_rule`, `rule_for`): a
+    /// reopened draft's images wait for Show here, a quote's stay hidden.
+    /// Never a message's own rule.
     BlockedUntilShown,
 }
 
@@ -139,7 +140,8 @@ pub struct ImageSender {
 pub struct ImageRule {
     pub policy: ImagePolicy,
     /// The sender of the message the rule comes from; `None` when there is
-    /// no such message here, and the default in Settings decided.
+    /// no such message here (the default in Settings decided, or the
+    /// images wait: `BlockedUntilShown`).
     pub sender: Option<ImageSender>,
 }
 
@@ -160,12 +162,14 @@ pub fn sender_name(conn: &Connection, message: MessageId) -> Result<Option<Strin
 }
 
 /// The image rule for mail HTML that comes from `message` (the email a
-/// quote or a reopened draft answers or forwards): that message's own rule,
-/// as the reader applies it, so a quote from Spam or Trash, or from a
-/// blocked sender, keeps them out. With no message, or one no longer
-/// cached (a draft answering an email this computer doesn't keep), there's
-/// no sender or folder to judge by, so the default in Settings decides,
-/// as for a sender you've never chosen for and never written to.
+/// quote answers or forwards): that message's own rule, as the reader
+/// applies it, so a quote from Spam or Trash, or from a blocked sender,
+/// keeps them out. With no message named, there's no sender or folder to
+/// judge by, so the default in Settings decides, as for a sender you've
+/// never chosen for and never written to. A message named but no longer
+/// here (deleted for good while the reply is open) keeps them out
+/// ([`ImagePolicy::BlockedUntilShown`]): it was judged by a folder or a
+/// sender that is no longer known, and that mustn't turn into a load.
 pub fn rule_for(conn: &Connection, message: Option<MessageId>) -> Result<ImageRule> {
     if let Some(m) = message {
         match policy_for_message(conn, m) {
@@ -179,7 +183,12 @@ pub fn rule_for(conn: &Connection, message: Option<MessageId>) -> Result<ImageRu
                 });
             }
             Err(CoreError::NotFound(_))
-            | Err(CoreError::Db(rusqlite::Error::QueryReturnedNoRows)) => {}
+            | Err(CoreError::Db(rusqlite::Error::QueryReturnedNoRows)) => {
+                return Ok(ImageRule {
+                    policy: ImagePolicy::BlockedUntilShown,
+                    sender: None,
+                });
+            }
             Err(e) => return Err(e),
         }
     }
@@ -237,19 +246,6 @@ pub fn draft_rule(
         }
     }
     Ok(best.map_or(held, |(_, rule)| rule))
-}
-
-/// A reopened draft's own HTML (a signature that isn't the From
-/// address's), sanitized under the draft's rule (`draft_rule`).
-pub fn draft_preview(
-    db: &crate::db::Db,
-    html: &str,
-    account: crate::model::AccountId,
-    in_reply_to: Option<&str>,
-) -> Result<(ImageRule, crate::mail::sanitize::SafeMessage)> {
-    let rule = draft_rule(&db.conn(), account, in_reply_to)?;
-    let safe = crate::mail::sanitize::sanitize_html(html, rule.allows());
-    Ok((rule, safe))
 }
 
 /// Mail HTML a quote shows, sanitized as the reader does, with its remote

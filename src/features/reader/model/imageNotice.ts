@@ -59,7 +59,11 @@ function why(m: ImageCounts, subject: NoticeSubject): string {
     case "blockedNotWrittenTo":
       return who ? `: you haven't written to ${who}` : " by your Viewing setting";
     case "blockedUntilShown":
-      return ` until you show ${m.blockedImages === 1 ? "it" : "them"}`;
+      // A quote's email gone from this computer; a draft's never found
+      // (Show here, in its bar).
+      return subject === "this"
+        ? ": this email is no longer on this computer"
+        : ` until you show ${m.blockedImages === 1 ? "it" : "them"}`;
     case "blockedByDefault":
     case "loadedByDefault":
     case "loadedForSender":

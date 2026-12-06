@@ -22,7 +22,7 @@ const NO_COUNTS: ImageCounts = { hidden: 0, shown: 0, trackers: 0 };
  * parses the draft itself, so its image node view asks this before it
  * puts any address on screen. Rust sorts each address as the browser
  * decoded it (`editor_images`: embedded, remote, tracker, local), and the
- * rule of the email the draft answers or forwards (`image_rule`) says
+ * rule of the email the draft answers or forwards (`draft_image_rule`) says
  * whether remote ones load. Until both are known, nothing is fetched.
  */
 export class ImageGate {
@@ -49,15 +49,21 @@ export class ImageGate {
 
   /** Whether remote images load; undefined until the rule is known. */
   get allows(): boolean | undefined {
-    if (this.here) return true;
-    return this.rule ? allowsImages(this.rule.policy) : undefined;
+    if (!this.rule) return undefined;
+    return this.shownHere || allowsImages(this.rule.policy);
   }
 
+  /**
+   * Show here lifts only the hold on a draft whose email wasn't found
+   * (`blockedUntilShown`): once a rule about that email arrives (it
+   * synced, in Spam say), that rule decides, and Show here is undone.
+   */
   get shownHere(): boolean {
-    return this.here;
+    return this.here && this.rule?.policy === "blockedUntilShown";
   }
 
   setRule(rule: ImageRule) {
+    if (rule.policy !== "blockedUntilShown") this.here = false;
     this.rule = rule;
     this.holding = false;
     this.refresh();
@@ -83,7 +89,7 @@ export class ImageGate {
     const kind = isDataAddress(image.src) ? ({ kind: "embedded" } as const) : this.kind(image);
     const before = this.shown.get(token)?.view;
     const stays = before?.kind === "show" && kind?.kind === "remote" && before.src === kind.url;
-    const allows = this.holding && !this.here && !stays ? false : this.allows;
+    const allows = this.holding && !stays ? false : this.allows;
     const view = imageView(image.src, alt, kind, allows);
     this.shown.set(token, { kind, view });
     this.recount();

@@ -1,11 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import {
-  type AccountId,
-  commands,
-  type MessageId,
-  type SafeMessage,
-} from "../../../platform/tauri/bindings";
+import { commands, type MessageId, type SafeMessage } from "../../../platform/tauri/bindings";
 import { IS_TAURI, unwrap } from "../../../platform/tauri/ipc";
 import { imageNotice } from "../../reader/model/imageNotice";
 import { ImageNoticeBar, useSenderImages } from "../../reader/ui/ImageNoticeBar";
@@ -70,28 +65,6 @@ export function QuotePreview({
       // Trash, mail changing) refreshes the quote too.
       queryKey={["message", "quotePreview", html, fromMessage]}
       read={() => commands.quotePreview(html, fromMessage)}
-    />
-  );
-}
-
-/**
- * A reopened draft's signature that isn't the From address's own (a
- * forwarded email's, say), under the draft's image rule (`draft_preview`).
- */
-export function DraftSignaturePreview({
-  html,
-  accountId,
-  inReplyTo,
-}: {
-  html: string;
-  accountId: AccountId;
-  inReplyTo: string | null;
-}) {
-  return (
-    <RuledPreview
-      title="Signature"
-      queryKey={["message", "quotePreview", "draft", html, accountId, inReplyTo]}
-      read={() => commands.draftPreview(html, accountId, inReplyTo)}
     />
   );
 }

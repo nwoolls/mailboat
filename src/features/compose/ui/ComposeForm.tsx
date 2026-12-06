@@ -16,7 +16,7 @@ import {
 } from "../../../shared/ui/icons";
 import type { OutgoingAttachment } from "../../../platform/tauri/bindings";
 import { formatSize } from "../../reader/model/attachments";
-import { attachmentSize, isOwnSignature } from "../model/draft";
+import { attachmentSize } from "../model/draft";
 import { outsideBanner, outsideRecipients } from "../model/outside";
 import { useOutsideRule } from "../../../shared/lib/queries";
 import type { ComposeEntry } from "../model/composeState";
@@ -33,7 +33,7 @@ import { AssistantPanel, type UseMode } from "../../ai/ui/AssistantPanel";
 import { RewriteButton } from "../../ai/ui/RewriteButton";
 import { InlineReveal } from "../../ai/ui/InlineReveal";
 import { AddressField } from "./AddressField";
-import { DraftSignaturePreview, HtmlPreview, QuotePreview } from "./HtmlPreview";
+import { HtmlPreview, QuotePreview } from "./HtmlPreview";
 import { DraftImagesBar, useDraftImageGate } from "./DraftImages";
 import { EditorBody, FormatBar, insertImages, useRichEditor } from "./RichEditor";
 import { dropLabel, splitFiles } from "../model/inlineImages";
@@ -589,18 +589,7 @@ export function ComposeForm({
             // the gap Gmail sends between the text and the signature.
             <div className="pt-2 pb-3" title="Signature (changes with From)">
               {/* Keyed so a new signature is measured afresh, not at the old height. */}
-              {isOwnSignature(draft, identities) ? (
-                <HtmlPreview key={draft.signature} title="Signature" html={draft.signature} />
-              ) : (
-                // A reopened draft's signature that isn't this address's
-                // own (a forwarded email's, say): under the draft's rule.
-                <DraftSignaturePreview
-                  key={draft.signature}
-                  html={draft.signature}
-                  accountId={draft.accountId}
-                  inReplyTo={draft.inReplyTo ?? null}
-                />
-              )}
+              <HtmlPreview key={draft.signature} title="Signature" html={draft.signature} />
             </div>
           )}
           {draft.quoteText && (

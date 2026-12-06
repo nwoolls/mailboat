@@ -10422,17 +10422,24 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         node view a reopened draft's image keeps its address as
         `data-image-src`, and the HTML that's saved, sent, copied or dragged
         out is built in a document of its own (`htmlOf`, the clipboard
-        serializer). A signature that ends a reopened draft shows its images
-        as the person's own only when it is the From address's signature;
-        otherwise (a forwarded email's, say) it follows the draft's rule.
-        While the rule is read again, the draft shows no newly sorted image
-        under the old one, and a read still on its way when the rule changes
-        is canceled and read again (`refreshImageRules`). Local and unknown
-        addresses never load, so the notice leaves them out of its count. The
-        reader's notice now says why too ("2 images hidden: this email is in
-        Trash"), and the quote and the draft use the same words. Left as it
-        is: in a reopened draft, a tracker is known by its address or its size
-        only, since the editor keeps no style on images.
+        serializer). A signature that ends a reopened draft is taken out of
+        the text only when it is the From address's own; anything else ending
+        with Gmail's mark (a forwarded email's signature, say) stays in the
+        text, under the gate. While a quote or draft is open, the rule only
+        follows what the email does: a quote whose email is deleted for good
+        keeps its images hidden ("this email is no longer on this computer");
+        Show here lifts only the hold on a draft whose email wasn't found, and
+        is undone once a rule about that email arrives (it synced in Spam,
+        say); the draft's gate holds new images from the moment its rule is
+        read again until an answer comes (TanStack's query cache events, not a
+        render later), and a failed read leaves it held. A read still on its
+        way when the rule changes is canceled and read again
+        (`refreshImageRules`). Local and unknown addresses never load, so the
+        notice leaves them out of its count. The reader's notice now says why
+        too ("2 images hidden: this email is in Trash"), and the quote and the
+        draft use the same words. Left as it is: in a reopened draft, a
+        tracker is known by its address or its size only, since the editor
+        keeps no style on images.
 
 ## Later / unscheduled
 

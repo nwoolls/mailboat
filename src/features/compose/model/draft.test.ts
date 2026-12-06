@@ -15,7 +15,6 @@ import {
   forwardHtml,
   forwardText,
   hasChanges,
-  isOwnSignature,
   newDraft,
   quoteHtml,
   quoteText,
@@ -348,6 +347,7 @@ describe("drafts", () => {
         threadId: 3,
       },
       44,
+      [{ ...identities[0]!, signature: "<p>Jordan</p>" }],
     );
     expect([d.html, d.text, d.signature]).toEqual(["<p>Hey</p>", "Hey", "<p>Jordan</p>"]);
     expect(d.signatureInBody).toBe(false);
@@ -673,34 +673,45 @@ describe("sendAgainDraft", () => {
   });
 });
 
-describe("isOwnSignature", () => {
-  const signed: Identity[] = [
-    {
-      ...identities[0]!,
-      signature: '<div>Me<br/><img src="https://img.x.example/logo.png"></div><br>',
-    },
-  ];
-  const draft = (signature: string, resumedFrom: number | null = 7) => ({
-    resumedFrom,
-    signature,
+describe("a reopened draft's signature", () => {
+  const opened = (html: string) => ({
+    draft: 9,
+    message: 77,
     accountId: ME,
-    from: a("me@x.example"),
+    from: { name: null, email: "me@x.example" },
+    to: [],
+    cc: [],
+    bcc: [],
+    subject: "Fwd: Notes",
+    html,
+    text: "",
+    files: [],
+    replyingTo: null,
+    inReplyTo: null,
+    threadId: 3,
   });
+  const logo = '<div>Me<br/><img src="https://img.x.example/logo.png"></div><br>';
+  const signed: Identity[] = [{ ...identities[0]!, signature: logo }];
 
-  it("is the From address's signature, as written or as parsed again", () => {
+  it("goes under the text when it's the From address's own, as written or parsed again", () => {
     const own = '<div>Me<br><img src="https://img.x.example/logo.png"></div>';
-    expect(isOwnSignature(draft(own), signed)).toBe(true);
-    expect(isOwnSignature(draft(`${own}\n`), signed)).toBe(true);
+    const d = resumedDraft(
+      opened(`<p>Hey</p><div class="gmail_signature">${own}\n</div>`),
+      44,
+      signed,
+    );
+    expect(d.html).toBe("<p>Hey</p>");
+    expect(d.signature).toBe(own);
   });
 
-  it("isn't text that only carries Gmail's mark, such as a forwarded email's signature", () => {
-    const theirs = '<div>Jordan<br><img src="https://img.x.example/theirs.png"></div>';
-    expect(isOwnSignature(draft(theirs), signed)).toBe(false);
-    // An address with no signature of its own owns none.
-    expect(isOwnSignature(draft(theirs), identities)).toBe(false);
-  });
-
-  it("always is, under a message started here", () => {
-    expect(isOwnSignature(draft("<div>Anything</div>", null), identities)).toBe(true);
+  it("stays in the text, under the draft's image rule, when it isn't (a forwarded email's, say)", () => {
+    const html =
+      '<p>Hey</p><div class="gmail_signature"><div>Jordan<img src="https://img.x.example/j.png"></div></div>';
+    for (const list of [signed, identities, []]) {
+      const d = resumedDraft(opened(html), 44, list);
+      expect(d.signature).toBe("");
+      expect(d.html).toBe(html);
+      expect(d.signatureInBody).toBe(true);
+    }
   });
 });

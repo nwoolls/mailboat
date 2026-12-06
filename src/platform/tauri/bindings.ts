@@ -346,11 +346,6 @@ export const commands = {
 	 */
 	draftImageRule: (accountId: AccountId, inReplyTo: string | null) => typedError<ImageRule, AppError>(__TAURI_INVOKE("draft_image_rule", { accountId, inReplyTo })),
 	/**
-	 *  HTML from a reopened draft shown apart from its text (a signature that
-	 *  isn't the From address's own), under the draft's image rule.
-	 */
-	draftPreview: (html: string, accountId: AccountId, inReplyTo: string | null) => typedError<QuotePreview, AppError>(__TAURI_INVOKE("draft_preview", { html, accountId, inReplyTo })),
-	/**
 	 *  Sorts the editor's images as the reader would (`sanitize::editor_image`):
 	 *  embedded, remote (and the address to load), tracker, local or other.
 	 *  The editor shows a remote image only after this, and only when the
@@ -1240,8 +1235,9 @@ export type ImagePolicy =
  */
 "blockedNotWrittenTo" | 
 /**
- *  A reopened draft whose email isn't here (`draft_rule`): its images
- *  wait for Show here. Never a message's own rule.
+ *  The email they come from isn't here (`draft_rule`, `rule_for`): a
+ *  reopened draft's images wait for Show here, a quote's stay hidden.
+ *  Never a message's own rule.
  */
 "blockedUntilShown";
 
@@ -1253,7 +1249,8 @@ export type ImageRule = {
 	policy: ImagePolicy,
 	/**
 	 *  The sender of the message the rule comes from; `None` when there is
-	 *  no such message here, and the default in Settings decided.
+	 *  no such message here (the default in Settings decided, or the
+	 *  images wait: `BlockedUntilShown`).
 	 */
 	sender: ImageSender | null,
 };
