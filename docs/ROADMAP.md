@@ -6208,6 +6208,27 @@ the way, and one bug in the app caused flaky failures; all three are in
         `reader-keyboard.spec.ts` and `land-on-unread.spec.ts` passed 74
         of 74 on the slowed page (2 runs).
 
+- [x] `reply-scroll.spec.ts`: "Reply with AI: after letting go of the
+      slide, growth at the end is instant" (line 545).
+      - 2026-12-06, CI on #348 (branch `shipment-card-more`, which changes
+        neither the reply nor this test),
+        https://github.com/nwoolls/mailboat/actions/runs/47598706977,
+        WebKit, first attempt: growth at the end asked for no scroll at
+        all (`toBeGreaterThan(0)`, received 0, line 581); 151 others in
+        that part passed. The rerun of the job passed it.
+      - Fixed 2026-12-06 (branch `reply-scroll-flaky`), in the test. It let
+        go with ↑, whose own smooth scroll can start late on a busy runner:
+        it landed after the test, a second later, had scrolled back to the
+        end by hand, pulled the reader up and let go again, so the growth
+        asked for nothing. With the reader's smooth scrolls started 1.1 s
+        late, the old steps failed with the same error. The test now lets
+        go with a key that doesn't scroll (Shift), moves up and back down by
+        hand, and waits on frames rather than timers. It passes with the
+        smooth scrolls started 0, 0.3 and 1.1 s late, and still fails with
+        the bug it was written for put back (opening left on after letting
+        go). It passed 20 of 20 on its own (4 workers), and the file passed
+        26 of 26, and 26 of 26 on the slowed page.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
@@ -11046,6 +11067,12 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         so it shows the fix only on a slowed page (`bun run
         test:browser:slow`): there it failed 5 runs of 5 without the fix,
         the reply 182–432 px below as in CI, and passed 5 of 5 with it.
+- [ ] Find out why browser tests on 4 workers or more often crash macOS's
+      window server on the owner's Mac *(owner, 2026-12-06)*. Until then
+      `bun run check` runs them on 2 workers, and repeated or slowed runs
+      use 2 at most (`AGENTS.md` → Testing). Worth checking first: how
+      many WebKit pages and windows each worker opens, and whether they
+      are headless.
 
 ### Reading
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Everything, before every commit (`bun run check`). The web and Rust checks
 # run side by side (they print in turn when both are done), then the browser
-# tests on 4 workers. The browser tests never run beside a Rust build: their
+# tests on 2 workers. The browser tests never run beside a Rust build: their
 # timing tests fail more often on a busy Mac (docs/ROADMAP.md → Flaky
-# tests), and 4 workers is the most the owner's Mac takes (AGENTS.md →
-# Testing).
+# tests), and 4 workers or more often crashed the owner's Mac's window
+# server (owner, 2026-12-06; AGENTS.md → Testing).
 #
 # On macOS, Rust keeps every build's object files in target/debug/deps for
 # debug info and never removes the old ones, a few thousand per rebuild.
@@ -83,6 +83,6 @@ if [ "$web_status" -ne 0 ] || [ "$rust_status" -ne 0 ]; then
   exit 1
 fi
 
-echo "check: browser tests, 4 workers"
-bun run test:browser --workers=4 || exit 1
+echo "check: browser tests, 2 workers"
+bun run test:browser --workers=2 || exit 1
 echo "check: passed"

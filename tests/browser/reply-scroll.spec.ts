@@ -554,18 +554,24 @@ test("Reply with AI: after letting go of the slide, growth at the end is instant
   const behaviors = await page.evaluate(async () => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
     const frame = () => new Promise((done) => requestAnimationFrame(done));
-    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
     [...document.querySelectorAll("button")]
       .find((b) => b.textContent?.trim() === "Reply with AI")!
       .click();
     await frame();
     await frame();
-    reader.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
-    await wait(1000);
-    // Back down to the end, by hand.
+    // A key that doesn't scroll: under load the arrow's own smooth scroll
+    // started late, after the test was back at the end, and let go again
+    // (CI, 2026-12-06).
+    reader.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
+    await frame();
+    // Up, and back down to the end, by hand.
+    reader.scrollTop = Math.max(0, reader.scrollTop - 200);
+    await frame();
+    await frame();
     window.dispatchEvent(new WheelEvent("wheel"));
     reader.scrollTop = reader.scrollHeight;
-    await wait(200);
+    await frame();
+    await frame();
     const asked: string[] = [];
     const scrollTo = reader.scrollTo.bind(reader);
     reader.scrollTo = ((options: ScrollToOptions) => {
@@ -575,7 +581,9 @@ test("Reply with AI: after letting go of the slide, growth at the end is instant
     const extra = document.createElement("div");
     extra.style.height = "120px";
     document.querySelector('section[aria-label="Reply"] form')!.append(extra);
-    await wait(500);
+    // Until the growth is answered, at most 120 frames.
+    for (let n = 0; n < 120 && asked.length === 0; n++) await frame();
+    await frame();
     return asked;
   });
   expect(behaviors.length).toBeGreaterThan(0);

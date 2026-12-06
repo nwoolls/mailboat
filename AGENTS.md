@@ -570,9 +570,10 @@ stops:
   "A browser test that fails now and then" (CI's trace, a separate
   worktree, reproduce, force the timing, fail without the fix). Loading
   the machine with `gitleaks` is one of its steps: ask the owner each time
-  before running it. On the owner's Mac, never use more than 4 workers or
-  load processes in total to slow it down (owner, 2026-12-02: stress runs
-  with more crashed the machine).
+  before running it. On the owner's Mac, never use more than 2 workers or
+  load processes in total (owner, 2026-12-06: 4 or more often crash
+  macOS's window server; on 2026-12-02 stress runs with more crashed the
+  machine).
 - Web tests are written robust from the start (owner, 2026-12-02). Most
   flaky failures so far came from patterns the suite has since replaced,
   so a new or changed Vitest or browser test must not bring them back.
@@ -616,7 +617,7 @@ stops:
   stay out of `bun run check` unless a test needs one to force its own
   race. A new or changed browser test that checks timing, motion, scrolling
   or focus is tried before it's committed: on its own with
-  `--repeat-each` (at most 4 workers), and once on the slowed page
+  `--repeat-each` (at most 2 workers), and once on the slowed page
   (`bun run test:browser:slow` on that file only).
 - Windows-only behavior: `tests/browser/windows-*.spec.ts` run in Chromium
   (WebView2's engine) with `data-platform="windows"` set; the rest stay in
