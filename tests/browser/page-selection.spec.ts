@@ -14,9 +14,6 @@ const sent = (page: Page) =>
     ),
   );
 
-const nextFrame = (page: Page) =>
-  page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
-
 test("the page says whether it has text selected, and an email's selection isn't its own", async ({
   page,
 }) => {
@@ -34,28 +31,47 @@ test("the page says whether it has text selected, and an email's selection isn't
   const after = async () => (await sent(page)).slice(start.length);
 
   // Text in the app's own page (the conversation's heading), selected
-  // twice over: said once.
-  const selectHeading = () =>
-    page.evaluate(() => {
-      const heading = document.querySelector(".reader-scroll h1, .reader-scroll h2");
-      if (!heading) throw new Error("no heading in the reader");
+  // twice over, then cleared: said once each. Waiting for the clear's
+  // report shows nothing came in between.
+  const selectIn = (selector: string) =>
+    page.evaluate((sel) => {
+      const node = document.querySelector(sel);
+      if (!node) throw new Error(`nothing matches ${sel}`);
       const range = document.createRange();
-      range.selectNodeContents(heading);
+      range.selectNodeContents(node);
       const selection = document.getSelection()!;
       selection.removeAllRanges();
       selection.addRange(range);
-    });
-  await selectHeading();
-  await expect.poll(after).toEqual(["page_selection_set:true"]);
-  await selectHeading();
-  await nextFrame(page);
-  expect(await after()).toEqual(["page_selection_set:true"]);
-
-  // Cleared: said once more.
+    }, selector);
+  const heading = ".reader-scroll :is(h1, h2)";
+  await selectIn(heading);
+  await selectIn(heading);
   await page.evaluate(() => document.getSelection()!.removeAllRanges());
   await expect.poll(after).toEqual(["page_selection_set:true", "page_selection_set:false"]);
 
-  // Text selected inside an email: the page still has none.
+  // Selected text taken off the page (a view closing): WebKit collapses
+  // the selection without a selectionchange, and it's still said.
+  await page.evaluate(() => {
+    const note = document.createElement("p");
+    note.id = "selection-probe";
+    note.textContent = "Selected, then removed";
+    document.querySelector(".reader-scroll")!.append(note);
+  });
+  await selectIn("#selection-probe");
+  await expect.poll(after).toHaveLength(3);
+  await page.evaluate(() => document.getElementById("selection-probe")!.remove());
+  await expect
+    .poll(after)
+    .toEqual([
+      "page_selection_set:true",
+      "page_selection_set:false",
+      "page_selection_set:true",
+      "page_selection_set:false",
+    ]);
+
+  // Text selected inside an email: the page still has none. Selecting the
+  // heading afterwards is said, and its report is queued after anything the
+  // email's selection could have caused, so a stray one would show first.
   await email.evaluate((frame: HTMLIFrameElement) => {
     const doc = frame.contentDocument!;
     const range = doc.createRange();
@@ -65,6 +81,14 @@ test("the page says whether it has text selected, and an email's selection isn't
     selection.addRange(range);
     if (!selection.toString().trim()) throw new Error("nothing selected in the email");
   });
-  await nextFrame(page);
-  expect(await after()).toEqual(["page_selection_set:true", "page_selection_set:false"]);
+  await selectIn(heading);
+  await expect
+    .poll(after)
+    .toEqual([
+      "page_selection_set:true",
+      "page_selection_set:false",
+      "page_selection_set:true",
+      "page_selection_set:false",
+      "page_selection_set:true",
+    ]);
 });

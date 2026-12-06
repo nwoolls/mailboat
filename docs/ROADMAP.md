@@ -6625,7 +6625,10 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
       (`page_selection_set`, from `watchPageSelection` in
       `src/shared/lib/pageSelection.ts`), at the start and on each
       change, and the hook adds Translate only when it has none, the
-      same rule `selectedInMessage` uses. The lag on a right-click over
+      same rule `selectedInMessage` uses. WebKit collapses a selection
+      whose text is removed (a view closing) without a
+      `selectionchange`, so while the page has one, removals are
+      checked too. The lag on a right-click over
       an unselected word stays, for that one menu. Text selected in the
       compose preview's frame still counts as an email's.
       `page-selection.spec.ts` checks what the page reports; the menu
@@ -9502,9 +9505,9 @@ item below is built, the owner has tried it, and the owner has published
       composer, the search box; WebKit gives it Paste, which an email never
       has) otherwise stays WebKit's, so a link in the composer keeps its
       menu and Translate selection isn't offered in a text field.
-      Selected text elsewhere in the app outside an email still gets it:
-      see Bug backlog, "Translate selection is offered over selected text
-      outside an email".
+      Selected text elsewhere in the app outside an email still got it
+      until that was fixed: see Bug backlog, "Translate selection is
+      offered over selected text outside an email".
 
 ### Bugs
 

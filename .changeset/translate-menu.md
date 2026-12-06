@@ -2,4 +2,4 @@
 "desktop": patch
 ---
 
-On a Mac, the right-click menu offers Translate selection only for text selected in an email, not for text selected elsewhere in the app.
+On a Mac, the right-click menu no longer offers Translate selection for text selected in the app's own views, such as Show original or a summary card.
