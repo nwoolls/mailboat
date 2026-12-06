@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MessageId } from "../../../platform/tauri/bindings";
-import { replyTarget } from "./replyTarget";
+import { newestToAnswer, replyTarget } from "./replyTarget";
 
 const id = (n: number) => n as MessageId;
 const emails = [
@@ -21,6 +21,18 @@ describe("which email a reply answers", () => {
     expect(replyTarget(withDeleted, null)).toEqual({ message: emails[1] });
     const allDeleted = [{ ...emails[0]!, trashed: true }, deleted];
     expect(replyTarget(allDeleted, null)).toEqual({ message: deleted });
+  });
+
+  it("opened from the Trash, is the newest deleted email, as the others fold away there", () => {
+    const older = { id: id(1), draft: false, trashed: true };
+    const deleted = { id: id(2), draft: false, trashed: true };
+    const mixed = [older, deleted, emails[2]!];
+    // The newer of the two deleted emails.
+    expect(replyTarget(mixed, null, undefined, true)).toEqual({ message: deleted });
+    expect(newestToAnswer(mixed, true)).toBe(deleted);
+    expect(newestToAnswer(mixed)).toBe(emails[2]);
+    // Nothing in the Trash (it was restored meanwhile): the newest email.
+    expect(replyTarget(emails, null, undefined, true)).toEqual({ message: emails[2] });
   });
 
   it("is the email holding the selection, quoting only it", () => {

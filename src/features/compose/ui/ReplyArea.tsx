@@ -41,6 +41,7 @@ export function ReplyArea({
   detail,
   identities,
   accounts,
+  inTrashView = false,
   onStart,
   onSwitch,
   onSend,
@@ -48,6 +49,8 @@ export function ReplyArea({
   detail: ThreadDetail;
   identities: Identity[];
   accounts: Account[];
+  /** Opened from the Trash: Reply answers its newest email in the Trash. */
+  inTrashView?: boolean;
   onStart: (kind: ReplyKind) => void;
   /** Turns the reply being written into another kind, keeping its text. */
   onSwitch: (id: number, kind: ReplyKind) => void;
@@ -159,7 +162,7 @@ export function ReplyArea({
     return <div className="px-4 pt-3 pb-4 text-xs text-content/45">Opening your draft…</div>;
   const writing = aiChoices(settings).writingProvider;
   // Reply all only when there's someone else to include.
-  const last = newestToAnswer(detail.messages);
+  const last = newestToAnswer(detail.messages, inTrashView);
   const several = last ? last.to.length + last.cc.length > 1 : false;
   // Drafts that didn't open by themselves: a second one saved while
   // another was open (an AI app can save several), or one left after a
