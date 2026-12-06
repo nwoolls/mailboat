@@ -6229,6 +6229,39 @@ the way, and one bug in the app caused flaky failures; all three are in
         go). It passed 20 of 20 on its own (4 workers), and the file passed
         26 of 26, and 26 of 26 on the slowed page.
 
+- [x] `reply-scroll.spec.ts`: "Reply with AI: a scroll bar press that
+      never ended doesn't count later" (line 706).
+      - 2026-12-06, CI, pull request #352 (branch `clipboard-codes`:
+        sign-in code copy; nothing in the reader, the reply or scrolling),
+        browser tests part 2 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47680208148/job/146179305324)):
+        after the press and the window's blur, the reader was 80 px from
+        the bottom (`toBeLessThanOrEqual(2)`, line 718), so the reply
+        wasn't followed back down: the 80 px the test scrolls up was still
+        counted as by hand. The test runs in `mode=inline`, which the
+        branch's harness change (`&codes`) doesn't reach. It passed in all
+        three local full checks on the branch, and 10 of 10 on its own
+        (`--repeat-each=10`, 2 workers). It waits on timers in the page
+        (700 ms after the blur, 200 ms after the scroll) rather than on
+        frames or the reader's state, which a slow runner can outlast.
+        To be fixed on its own branch, following `docs/DEVELOPMENT.md` →
+        "A browser test that fails now and then".
+      - Fixed 2026-12-06, branch `reply-scroll-press-flaky` (the test
+        only). It could not be made to fail locally: not repeated, not on
+        the slowed page, and logging every let-go showed none. CI's trace
+        shows the runner's timers running about twice as slow, and the
+        reply at the end before the press. The app puts the reply back
+        after a scroll with no hand on it either at once or, while the
+        reply is still opening, when its opening ends (700 ms); the test
+        read once, 200 ms after the scroll, so a slow opening read 80. The
+        test now waits for the reader to be back at the end (a poll),
+        rather than reading once after a set time. With the opening
+        stretched to 3 s, the old test failed with the CI symptom (80 px)
+        and the new one passed; with blur no longer ending the press (the
+        bug the test is for), the new test still fails at 80 px. It passed
+        20 of 20 on its own (2 workers), and the file passed 26 of 26, and
+        26 of 26 on the slowed page. It was not run under load (`gitleaks`).
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).

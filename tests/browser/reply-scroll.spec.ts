@@ -705,17 +705,18 @@ test("Reply with AI: a pointer resting on an email counts only for a real scroll
  */
 test("Reply with AI: a scroll bar press that never ended doesn't count later", async ({ page }) => {
   await openReplyWithAiAt(page, 360);
-  const left = await page.evaluate(async () => {
+  await page.evaluate(async () => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
     reader.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     window.dispatchEvent(new Event("blur"));
     await new Promise((done) => setTimeout(done, 700));
     // The layout moves it up, with no hand on it.
     reader.scrollTop -= 80;
-    await new Promise((done) => setTimeout(done, 200));
-    return reader.scrollHeight - reader.clientHeight - reader.scrollTop;
   });
-  expect(left).toBeLessThanOrEqual(2);
+  // The reply goes back to the end: at once once it has opened, or when its
+  // opening is over (a slow runner can still be opening; CI, 2026-12-06).
+  // A press still counted would leave it 80 px up for good.
+  await expect.poll(() => fromEnd(page), { timeout: 5_000 }).toBeLessThanOrEqual(2);
 });
 
 /**
