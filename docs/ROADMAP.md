@@ -6083,6 +6083,14 @@ the way, and one bug in the app caused flaky failures; all three are in
         (`--repeat-each=8`, 4 workers). That rerun again used the same
         port and replaced the trace: next time, copy
         `test-results-<port>/` aside before running anything.
+      - 2026-12-06, local, branch `clipboard-codes` (sign-in code copy;
+        nothing in the subject, the list or selection), a full
+        `bun run check` on 2 workers: the same error, the selection still
+        empty after the 15 s wait. 464 others passed. Run on its own
+        (`--repeat-each=5`, 2 workers), it failed again once in 10 with
+        the same error, so it can be reproduced without a full run. That
+        rerun replaced the first trace too; the second was kept outside
+        the repository.
 
 - [x] `reply-scroll.spec.ts`: "Reply with AI: scrolling up during the
       slide ends the opening" (line 741).
@@ -10324,6 +10332,38 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       an Intel Mac now say what the code does; DEVELOPMENT.md has a
       section on building universal locally)*
 
+- [x] Sign-in codes kept out of clipboard history *(from the review of
+      branch `windows-copy`, 2026-12-04; moved from "Later / unscheduled"
+      into 0.5.0, owner, 2026-12-06; built 2026-12-06, branch
+      `clipboard-codes`)*. A sign-in code's Copy button (the pill in the
+      list and the notice card) goes through its own command, `code_copy`,
+      which marks the code as sensitive: on Windows arboard's
+      `exclude_from_history`, so Windows leaves it out of its clipboard
+      history; on the Mac the `org.nspasteboard.ConcealedType` marker that
+      password managers set and arboard uses, so clipboard managers that
+      honor it leave the code out or hide it. On the Mac the text and the
+      marker go on the clipboard as one item, so a manager can't read the
+      code before the marker arrives. Clipboard sync stays on (owner,
+      2026-12-06): a code is often pasted on a phone, through Universal
+      Clipboard or Windows' cloud clipboard, so `exclude_from_cloud` and
+      `exclude_from_monitoring` (which stops both) aren't set. On Windows a
+      code still reaches another device only when sync is automatic, since
+      manual sync sends what is picked from the history. Copying anything
+      else (a tracking number, an address, a link), or selecting a code and
+      pressing ⌘C or Ctrl+C, is unchanged. Settings → Privacy says so. To
+      try: on Windows with clipboard history and automatic sync on, a copied
+      code is missing from Win+V and still reaches another device; on the
+      Mac, a copied code still pastes on an iPhone through Universal
+      Clipboard (Apple doesn't say whether it reads the marker).
+      *(review, 2026-12-06: the Mac wrote the marker after the text, which
+      a manager could miss; the wording claimed more than the marker does;
+      Windows' manual sync; a browser test now checks that both buttons
+      use `code_copy`)*
+      *(review round 2, 2026-12-06: the release note no longer promises
+      that sync delivers a marked code, which waits on the device trial;
+      the case where Windows refuses the marker is recorded in the
+      decisions table, not guarded)*
+
 - [ ] Release docs for 0.5.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
       feature's pull request adds what it needs here:
@@ -10401,6 +10441,14 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         adds the tracking site the email links to, as Settings → Privacy's
         line now does: an unknown carrier's Track package opens the email's
         own link, which may lead to neither.
+      - [ ] Sign-in codes kept out of clipboard history: a FEATURES.md
+        line where it covers sign-in codes, that a code copied with its
+        Copy button stays out of Windows' clipboard history and is marked
+        as sensitive for clipboard managers, and that the app leaves
+        clipboard sync to the person's other devices on (on Windows, a code
+        goes only when sync is automatic). No picture, website card or policy change: the
+        policy doesn't mention the clipboard, and nothing new leaves the
+        computer.
 
 - [x] The compose card shrinks into its tab when minimized, and grows back
       out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch
@@ -10608,17 +10656,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
 
 ## Later / unscheduled
 
-- [ ] Sign-in codes kept out of clipboard history and sync *(from the
-      review of branch `windows-copy`, 2026-12-04)*: Copy puts text on the
-      clipboard as any app does, so with Windows' clipboard history or
-      cloud sync turned on, or with Universal Clipboard or a clipboard
-      manager on the Mac, a copied sign-in code is kept there or reaches
-      another device. The owner kept normal copy for 0.5.0 (2026-12-04).
-      To decide: whether a sign-in code (and perhaps nothing else) skips
-      them, as password managers' copies do: on Windows arboard's
-      `exclude_from_history` and `exclude_from_cloud`, on the Mac the
-      pasteboard's concealed and transient types. It needs a flag on the
-      copy command and a line in Settings → Privacy.
+- Sign-in codes kept out of clipboard history and sync: *moved to
+  0.5.0 as "Sign-in codes kept out of clipboard history", without the
+  sync half (owner, 2026-12-06)*
 
 - [ ] What's new in an available update *(owner idea, 2026-11-08; maybe for
       the Polish Spike, not likely)*: when the update notice says a version

@@ -702,11 +702,21 @@ async fn open_message(
     })
 }
 
-/// Copies text to the clipboard (a sign-in code, say).
+/// Copies text to the clipboard (a tracking number, an address).
 #[tauri::command]
 #[specta::specta]
 pub fn text_copy(text: String) -> CmdResult<()> {
-    Ok(crate::email_menu::copy_text(&text).map_err(CoreError::Other)?)
+    Ok(crate::email_menu::copy_text(&text, false).map_err(CoreError::Other)?)
+}
+
+/// Copies a sign-in code (its Copy button), marked as sensitive: Windows
+/// leaves it out of its clipboard history, and Mac clipboard managers that
+/// honor the mark leave it out or hide it. Clipboard sync isn't turned off
+/// (owner, 2026-12-06: a code is often pasted on a phone).
+#[tauri::command]
+#[specta::specta]
+pub fn code_copy(code: String) -> CmdResult<()> {
+    Ok(crate::email_menu::copy_text(&code, true).map_err(CoreError::Other)?)
 }
 
 /// Remembers (or forgets) that a sender's emails open with their original
@@ -1227,7 +1237,7 @@ pub fn email_link_open(app: AppHandle, link: String) -> CmdResult<()> {
 pub fn email_link_copy(link: String) -> CmdResult<()> {
     let url = mail_core::mail::links::unwrap(&link)
         .ok_or_else(|| CoreError::Invalid(format!("not a link {} can copy", brand::NAME)))?;
-    Ok(crate::email_menu::copy_text(&url).map_err(CoreError::Other)?)
+    Ok(crate::email_menu::copy_text(&url, false).map_err(CoreError::Other)?)
 }
 
 /// Remembers to load (`allow`) or block remote images from this sender, in

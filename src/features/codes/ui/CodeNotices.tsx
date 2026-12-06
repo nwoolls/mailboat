@@ -36,7 +36,7 @@ export function CodeNotices({ onOpen }: { onOpen: (thread: ThreadId) => void }) 
   if (list.length === 0) return null;
   const dismiss = (messageId: number) => setList((l) => l.filter((n) => n.messageId !== messageId));
   const copy = (n: CodeNotice) =>
-    void unwrap(commands.textCopy(n.code))
+    void unwrap(commands.codeCopy(n.code))
       .then(() => {
         setCopied(n.messageId);
         // Copied is what it was for: it goes after a moment.

@@ -78,6 +78,9 @@
  *                                 the category counts or the settings
  *                                 answer late; the plain Inbox answers
  *                                 with all its mail, unsplit
+ *   &codes                        (shell, with `&rows=1`) the demo's
+ *                                 sign-in code shows in its row, and
+ *                                 `window.__arriveCode()` brings its notice
  *   &openDelay=ms                 (any mode) each email's text answers
  *                                 late, as on a busy machine: the reader
  *                                 shows its cards with the text still
@@ -316,6 +319,27 @@ function record(name: string) {
 
 /** `&summary=live`: the AI summary and mail events behave as in the app. */
 const summaryLive = new URLSearchParams(location.search).get("summary") === "live";
+
+/**
+ * `&codes`: the demo's sign-in code email shows its code in the list, and
+ * `window.__arriveCode()` sends that code as new mail does, so its notice
+ * shows. Both Copy buttons go through `code_copy`.
+ */
+const withCodes = new URLSearchParams(location.search).has("codes");
+const DEMO_CODE = "482913";
+const isCodeEmail = (subject: string) => subject.includes("sign-in code");
+if (withCodes)
+  (window as unknown as { __arriveCode: () => Promise<void> }).__arriveCode = () => {
+    const t = inbox().find((row) => isCodeEmail(row.subject))!;
+    return emit("sign-in-code-event", {
+      messageId: t.id,
+      threadId: t.id,
+      accountId: t.accountId,
+      code: DEMO_CODE,
+      sender: t.senders[0]?.name ?? "",
+      subject: t.subject,
+    });
+  };
 /** Made up, about the demo's Lisbon conversation: several lines tall. */
 const SUMMARY = [
   "- Maya suggests a long weekend in Lisbon in May and asks who can come.",
@@ -650,6 +674,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           threads: inbox().map((t, i) => ({
             ...t,
             ...(withLabels ? { labelIds: rowLabelIds[i] ?? [] } : {}),
+            ...(withCodes && isCodeEmail(t.subject) ? { signInCode: DEMO_CODE } : {}),
             ...shellChanges.get(t.id),
           })),
           nextCursor: null,
@@ -721,6 +746,9 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "text_copy":
       record(`text_copy:${(args as { text: string }).text}`);
+      return null;
+    case "code_copy":
+      record(`code_copy:${(args as { code: string }).code}`);
       return null;
     case "mailto_take":
       return [];
@@ -1292,7 +1320,7 @@ mockIPC(
     }
     return answer(cmd, args);
   },
-  { shouldMockEvents: summaryLive },
+  { shouldMockEvents: summaryLive || withCodes },
 );
 
 // Settings → List for the list mode, saved before the app first reads it.
