@@ -6604,7 +6604,7 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
       not fetched: each is fetched again when it's next opened or
       prefetched, and its search text is replaced then. Until then, a
       marked body still opens offline.
-- [ ] Translate selection is offered over selected text outside an email
+- [x] Translate selection is offered over selected text outside an email
       *(found 2026-11-29 in the second review round of branch
       `trim-webview-menu`, by reading the code; held back by the owner
       the same day)*. On macOS, the right-click hook (`email_menu.rs`)
@@ -6620,6 +6620,16 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
       word under the pointer while the menu is being built, so the flag
       can lag in that case. It's been this way since Translate was added
       (2026-10-24).
+      *(fixed 2026-12-06, branch `translate-menu`, as suggested: the
+      window tells Rust whether its own page has text selected
+      (`page_selection_set`, from `watchPageSelection` in
+      `src/shared/lib/pageSelection.ts`), at the start and on each
+      change, and the hook adds Translate only when it has none, the
+      same rule `selectedInMessage` uses. The lag on a right-click over
+      an unselected word stays, for that one menu. Text selected in the
+      compose preview's frame still counts as an email's.
+      `page-selection.spec.ts` checks what the page reports; the menu
+      hook itself is checked by hand on macOS.)*
 - [x] A `mailto:` link handed over in the moment the window starts
       listening can wait until the next one *(found 2026-11-27 in the
       review of branch `windows-jump-list`, by reading the code; not

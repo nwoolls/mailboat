@@ -9,8 +9,12 @@
 //! WebKit built it for an image or a link, it's emptied, Services included
 //! (an empty menu doesn't show), and the page is told where the click was, so it shows
 //! the app's menu instead. Over text the system menu stays (Copy, Look Up…),
-//! with the app's "Translate selection" added at the top while text is
-//! selected; choosing it runs the same command as the menu bar's.
+//! with the app's "Translate selection" added at the top while text in an
+//! email is selected; choosing it runs the same command as the menu bar's.
+//! Text selected in the app's own page (Show original's source, a summary)
+//! gets no Translate: the page tells Rust whether it has a selection
+//! (`set_page_selection`), since WebKit's menu doesn't say which frame the
+//! selection is in.
 //! A text field's menu (the composer, the search box: WebKit gives it
 //! Paste, which an email's frame never has) stays WebKit's, links included,
 //! since the app's menu only knows emails.
@@ -20,9 +24,31 @@
 //!
 //! Also the clipboard, for the menu's Copy Image and Copy Link.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::AppHandle;
+
+/// Whether the app's own page (not an email) has text selected, as the
+/// page last said.
+static PAGE_SELECTION: AtomicBool = AtomicBool::new(false);
+
+/// The page says whether it has text selected. A right-click on an unselected
+/// word selects it while the menu is built, before the page can say so, so
+/// that one menu goes by the selection before it.
+pub fn set_page_selection(selected: bool) {
+    PAGE_SELECTION.store(selected, Ordering::Relaxed);
+}
+
+/// Whether the text menu offers "Translate selection": WebKit's Copy is
+/// in it (text is selected), and the app's own page has no selection, so
+/// the selected text is in an email. The command reads the selection the
+/// same way (`selectedInMessage`), so the two agree.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn offers_translate(has_copy: bool, page_selected: bool) -> bool {
+    has_copy && !page_selected
+}
 
 /// A right-click on an image or link inside an email, at `x`, `y` in the
 /// window's page coordinates. `image` / `link`: what WebKit found there.
@@ -42,10 +68,11 @@ mod mac {
     use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
     use objc2::sel;
     use objc2_app_kit::{NSEvent, NSMenu, NSUserInterfaceItemIdentification, NSView};
+    use std::sync::atomic::Ordering;
     use tauri::{AppHandle, Manager};
     use tauri_specta::Event;
 
-    use super::EmailMenuEvent;
+    use super::{offers_translate, EmailMenuEvent, PAGE_SELECTION};
 
     /// WebKit's names for its image and link menu items.
     const IMAGE_ITEMS: [&str; 3] = [
@@ -107,7 +134,8 @@ mod mac {
         let image = ids.iter().any(|id| IMAGE_ITEMS.contains(&id.as_str()));
         let link = ids.iter().any(|id| LINK_ITEMS.contains(&id.as_str()));
         if !image && !link {
-            if ids.iter().any(|id| id == COPY_ITEM) {
+            let has_copy = ids.iter().any(|id| id == COPY_ITEM);
+            if offers_translate(has_copy, PAGE_SELECTION.load(Ordering::Relaxed)) {
                 add_translate(this, menu);
             }
             return;
@@ -412,5 +440,21 @@ pub fn copy_text(text: &str, keep_out_of_history: bool) -> Result<(), String> {
     {
         let _ = (text, keep_out_of_history);
         Err("copying isn't available on this system yet".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::offers_translate;
+
+    #[test]
+    fn translate_is_offered_only_for_text_selected_in_an_email() {
+        // Text selected in an email: the page has none.
+        assert!(offers_translate(true, false));
+        // Text selected in the app's own page (Show original, a summary).
+        assert!(!offers_translate(true, true));
+        // Nothing selected.
+        assert!(!offers_translate(false, false));
+        assert!(!offers_translate(false, true));
     }
 }

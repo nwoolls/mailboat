@@ -709,6 +709,15 @@ pub fn text_copy(text: String) -> CmdResult<()> {
     Ok(crate::email_menu::copy_text(&text, false).map_err(CoreError::Other)?)
 }
 
+/// The page says whether its own text (not an email's) is selected, so the
+/// right-click menu offers "Translate selection" only over an email (macOS).
+#[tauri::command]
+#[specta::specta]
+pub fn page_selection_set(selected: bool) -> CmdResult<()> {
+    crate::email_menu::set_page_selection(selected);
+    Ok(())
+}
+
 /// Copies a sign-in code (its Copy button), marked as sensitive: Windows
 /// leaves it out of its clipboard history, and Mac clipboard managers that
 /// honor the mark leave it out or hide it. Clipboard sync isn't turned off
