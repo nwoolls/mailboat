@@ -6412,7 +6412,7 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
       word under the pointer while the menu is being built, so the flag
       can lag in that case. It's been this way since Translate was added
       (2026-10-24).
-- [ ] A `mailto:` link handed over in the moment the window starts
+- [x] A `mailto:` link handed over in the moment the window starts
       listening can wait until the next one *(found 2026-11-27 in the
       review of branch `windows-jump-list`, by reading the code; not
       seen in use)*: `Shell.tsx` empties the link queue before its
@@ -6420,6 +6420,11 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
       fires an event nobody hears. The taskbar menu's folder requests
       listen first and then empty their queue (`listenThenDrain` in
       `src/shared/lib`); use it here too
+      *(fixed 2026-12-06, branch `mailto-race`: the links now go through
+      `listenThenDrain` as well. `mailto.spec.ts` makes the race happen
+      every run, with the harness's `&mailto=late`, which queues a link
+      and sends its event right after the app's first take; the test
+      fails without the fix)*
 
 - [x] A message body fetched while its row is deleted could be written to
       another account's message *(reported 2026-11-27 in the review of
