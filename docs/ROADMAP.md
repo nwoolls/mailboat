@@ -11093,12 +11093,30 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         so it shows the fix only on a slowed page (`bun run
         test:browser:slow`): there it failed 5 runs of 5 without the fix,
         the reply 182–432 px below as in CI, and passed 5 of 5 with it.
-- [ ] Find out why browser tests on 4 workers or more often crash macOS's
+- [x] Find out why browser tests on 4 workers or more often crash macOS's
       window server on the owner's Mac *(owner, 2026-12-06)*. Until then
       `bun run check` runs them on 2 workers, and repeated or slowed runs
       use 2 at most (`AGENTS.md` → Testing). Worth checking first: how
       many WebKit pages and windows each worker opens, and whether they
       are headless.
+      - Found and fixed 2026-12-06 (branch `trace-no-screenshots`). All
+        three crash reports (2026-11-30, 2026-12-05, 2026-12-06) are the
+        window server aborting in `WSIOSurfaceDebugTallyAndAbort` while it
+        made a capture surface for a window capture, and each names
+        Playwright as the program that asked. A library loaded into
+        Playwright's WebKit to log those captures found every one came from
+        `InspectorScreencastAgent::encodeFrame`: the screencast Playwright
+        starts for a trace's screenshots, up to 20 frames a second per
+        page. The config records a trace for every test
+        (`retain-on-failure` keeps it only when the test fails), so every
+        test ran the screencast. One test file (35 tests, 2 workers) made
+        1,662 captures with trace screenshots and none without. With
+        several workers or sessions at once, the window server fell behind
+        and kept a capture surface for each frame: one night, tens of
+        thousands of them built up and stayed until a logout. Trace
+        screenshots are now off outside CI (`PW_TRACE_SCREENSHOTS=1` turns
+        them on for one test); traces keep their DOM snapshots. The
+        2-worker limit stays until the owner says otherwise.
 
 ### Reading
 

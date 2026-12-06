@@ -254,6 +254,9 @@ tests:
    Each `*.trace` file in `trace.zip` is one JSON event per line, and the
    `after` events carry what each step returned (every value a poll read,
    for example). Read with the step times, they usually show what was late.
+   A trace from a run on a Mac has DOM snapshots but no screenshots: they
+   crashed macOS's window server (`playwright.config.ts`). To get them for
+   one test, run it alone on 1 worker with `PW_TRACE_SCREENSHOTS=1`.
 2. Work in a separate worktree (`git worktree add`), branched from `main`
    when the test and the code it covers are on `main`.
 3. Try to make it fail: `--repeat-each=20`, then the slowed page

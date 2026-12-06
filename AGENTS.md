@@ -573,7 +573,10 @@ stops:
   before running it. On the owner's Mac, never use more than 2 workers or
   load processes in total (owner, 2026-12-06: 4 or more often crash
   macOS's window server; on 2026-12-02 stress runs with more crashed the
-  machine).
+  machine). The crashes came from trace screenshots, which capture the
+  page's window up to 20 times a second through the window server: they
+  stay off outside CI (`playwright.config.ts`). Never turn them on for a
+  whole run here; `PW_TRACE_SCREENSHOTS=1` is for one test on 1 worker.
 - Web tests are written robust from the start (owner, 2026-12-02). Most
   flaky failures so far came from patterns the suite has since replaced,
   so a new or changed Vitest or browser test must not bring them back.
