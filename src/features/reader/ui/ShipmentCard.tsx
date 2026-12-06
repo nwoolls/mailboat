@@ -3,7 +3,14 @@ import { commands } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { showToast } from "../../../shared/lib/toast";
 import { PackageIcon } from "../../../shared/ui/icons";
-import { itemLine, orderTitle, shipmentHeadline, trackTitle } from "../model/shipment";
+import {
+  arrivingLine,
+  detailsLine,
+  itemLine,
+  orderTitle,
+  shipmentHeadline,
+  trackTitle,
+} from "../model/shipment";
 
 const BUTTON =
   "rounded-md bg-content/8 px-3 py-1 text-xs text-content/80 transition-colors duration-[120ms] hover:bg-content/12 hover:text-content";
@@ -16,22 +23,22 @@ const copy = (number: string) =>
 
 /**
  * A package the email says is on its way, at the top of the email: status,
- * carrier, tracking and order numbers, as far as the email gives them.
- * "Track package" opens a page the app built (the carrier's for the number,
- * or Amazon's tracker), never the email's link; "View order" may open the
- * email's own link to the order, and says which site. Nothing is asked of
- * the carrier or store until a click. The item's picture is there only when
- * the email's images load.
+ * carrier, store, expected day, tracking and order numbers, as far as the
+ * email (and the account's other emails about it) give them. "Track
+ * package" opens a page the app built (the carrier's for the number, or
+ * Amazon's tracker), or, when the carrier isn't known, the email's own
+ * tracking link, and then says which site; "View order" may open the
+ * email's own link to the order, and says which site too. Nothing is asked
+ * of the carrier or store until a click. The item's picture is there only
+ * when the email's images load.
  */
 export function ShipmentCard({ shipment }: { shipment: Shipment }) {
   const track = trackTitle(shipment);
   const number = shipment.trackingNumber;
   const item = itemLine(shipment);
   const orderUrl = shipment.orderUrl;
-  const details = [
-    number && `Tracking number ${number}`,
-    shipment.orderNumber && `Order ${shipment.orderNumber}`,
-  ].filter(Boolean);
+  const arriving = arrivingLine(shipment);
+  const details = detailsLine(shipment);
   return (
     <div className="message-notice-strong mb-3 rounded-lg px-3 py-2.5 text-[13px]">
       <div className="flex items-start gap-2.5">
@@ -49,10 +56,9 @@ export function ShipmentCard({ shipment }: { shipment: Shipment }) {
         )}
         <div className="min-w-0 flex-1">
           <div className="font-medium">{shipmentHeadline(shipment)}</div>
+          {arriving && <div className="mt-0.5">{arriving}</div>}
           {item && <div className="selectable mt-0.5 truncate">{item}</div>}
-          {details.length > 0 && (
-            <div className="selectable mt-0.5 text-xs text-content/60">{details.join(" · ")}</div>
-          )}
+          {details && <div className="selectable mt-0.5 text-xs text-content/60">{details}</div>}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {track && shipment.trackUrl && (
               <button

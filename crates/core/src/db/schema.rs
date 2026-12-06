@@ -598,3 +598,9 @@ CREATE TABLE IF NOT EXISTS saved_searches (
   created_at INTEGER NOT NULL
 );
 "#;
+
+/// Messages by account and date, for reading an account's mail near a
+/// given day (the shipment card's other emails, `mail::shipment::join`).
+pub const MIGRATION_V30: &str = r#"
+CREATE INDEX IF NOT EXISTS messages_by_account_date ON messages (account_id, internal_date);
+"#;

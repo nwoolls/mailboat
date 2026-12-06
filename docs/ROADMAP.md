@@ -9590,32 +9590,105 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
           line shows only its own emails, and n / p skip folded lines; a
           label added to a conversation reaches each of its emails.
 
-- [ ] More for the shipment card *(owner idea, 2026-11-29, from how Gmail
+- [x] More for the shipment card *(owner idea, 2026-11-29, from how Gmail
       shows one; a first version, the card with the tracking number and
       "Track package", went into 0.4.0, 2026-11-29)*. Gmail's card also
       shows the store, an "Ordered" status, the expected delivery date,
       joins the emails about one package, says how many emails the card was
       built from, and asks whether it is correct. The item, its picture and
-      "View order" went into 0.4.0 too. To decide:
-      - More ways to find the facts: microdata as well as JSON-LD, more
-        carriers and stores' own trackers (only Amazon's so far), and AI to
-        fill the gaps, but only with the provider the owner chose for it.
-      - An "Ordered" status for order confirmations.
-      - "Track package" through the email's own tracking link when the
-        carrier isn't known (some stores give no number, only their own
-        tracking page), with the site shown, as "View order" does.
-      - The carrier's status, fetched in the background, stays in
-        "Later / unscheduled" (owner, 2026-11-30): it sends tracking
-        numbers to the carriers, and the privacy policy Google is
-        reviewing doesn't cover that.
-      - Joining emails: "shipped" and "delivered" often arrive as separate
-        conversations. Matching them by tracking or order number, within
-        one account, would let the card show the latest status.
-      - Whether packages also get a place of their own (a list of what's on
-        the way), and how the card sits with the summary shown above a
-        conversation.
-      - Tests use made-up stores, items and numbers only.
+      "View order" went into 0.4.0 too.
       *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      Decided with the owner from a mockup (2026-12-05) and built the same
+      day, branch `shipment-card-more`:
+      - The store's markup is read for more: the store (the order's
+        seller, merchant or broker) and the expected delivery day
+        (`expectedArrivalUntil`, or `expectedArrivalFrom`), in schema.org
+        microdata as well as JSON-LD. The headline is one line: status,
+        carrier, store ("Shipped · UPS · Fernhill Paper Co."), and
+        "Arriving Tue, Dec 9" goes under it until the day has passed or the
+        package is delivered.
+      - "Ordered": an order confirmation gets a card only when the store's
+        markup says the order is being processed (`OrderProcessing`), so a
+        receipt without markup doesn't turn into one.
+      - Four more carriers: Canada Post, Royal Mail, OnTrac and Australia
+        Post, known by name in the email, and the three postal services
+        also by the Universal Postal Union's number shape (two letters,
+        nine digits, the country's two letters). DPD and Evri were left
+        out: their numbers share shapes with others'.
+      - "Track package" when the carrier isn't known opens the email's own
+        link labeled as tracking ("Track your package" and the like, web
+        links only, without its tracking codes), and its tooltip names the
+        site, as "View order" does. When the carrier is known, the app
+        still builds the carrier's page, even if the email links to the
+        store's own tracker.
+      - Joining emails: opening an email with a card also reads the cached
+        emails in the same account, within 120 days either side, whose
+        subject reads as about an order or a package (the 200 nearest such
+        with a cached body, at most 20 joined in each round) and that hold
+        the same tracking number (in capitals or small letters, with or
+        without spaces), or the same order number written the same way (six
+        characters or more, from the same store when both name one) where
+        one of the two doesn't name its package yet (an order can ship as
+        several packages; Amazon's are told apart by their tracker links).
+        The card shows the furthest status any of them gives, the newest
+        expected day, what the opened email lacks (tracking number,
+        carrier, store, order, item; never another email's picture), the
+        carrier's own page over the email's link when another email names
+        the carrier, and "From 3 emails". An order confirmation whose order
+        shipped as more than one package keeps its own card, since it can't
+        say which is its own. Two rounds, so an order confirmation finds the
+        shipping email by its order and then the delivery email by its
+        tracking number. Spam, Trash, Drafts and Sent take no part, and
+        neither do emails whose bodies aren't cached. A new index,
+        `messages_by_account_date`, keeps the lookup to those days.
+      - Review, round 1 (2026-12-05, one reviewer), fixed: microdata is read
+        within limits (one name per property, bounded depth, size and
+        text) and a property's text stops at the next tag where HTML lets
+        the end tag be left out; an order confirmation joined to two
+        packages no longer takes one's status; a parcel takes only its own
+        order's number and store; an unknown carrier name no longer hides a
+        known one; an order with a tracking number in its text isn't
+        "Ordered"; JSON-LD that makes no card leaves microdata its turn; an
+        impossible day (February 30) is dropped; the lookup reads a bounded
+        number of bodies. Left as it is: the email's own tracking link names
+        its site in the button's tooltip only, as "View order" does.
+      - Review, round 2 (2026-12-05, one reviewer). The owner chose to fix
+        everything and review again (a third round) over dropping
+        microdata. Fixed: microdata now follows HTML's own rules for the
+        end tags an email may leave out (a new `<li>` ends the last one, a
+        `<div>` ends a `<p>`), keeps text across inline tags such as
+        `<strong>`, and an item past the limits gives nothing to the item
+        around it; names and types are cut to a length; "View order" opens
+        only the order the card names; the carrier's page wins over a newer
+        email's own link; an email that didn't match in the first round is
+        compared again once the card knows its tracking number; the
+        tracking number is found however its case and spaces are written;
+        emails without a cached body no longer use up the 200; an Amazon
+        package isn't "Ordered" whatever its markup says; and an email with
+        a card is read again each time it's shown, so the card picks up
+        emails downloaded since. Left as it is: the email's row ID can't
+        pass to another account while it's open, since row IDs are never
+        given out again (Architecture decisions, 2026-11-27).
+      - Review, round 3 (2026-12-05, one reviewer). The owner: good enough
+        is good, so no fourth round. Fixed: an order confirmation whose
+        order shipped as two packages took the first package it met and
+        then missed the second; it now checks every email about its order
+        first, and keeps its own card when they name more than one
+        package. An Amazon email's card names the order its tracker opens,
+        even when its markup names another. Microdata: a new `<optgroup>`
+        ends the last group, `<search>` ends a `<p>`, and an email nested
+        more than 256 elements deep gives no microdata, so its cost stays
+        bounded. A refresh that fails keeps the email on screen. Settings →
+        Privacy now names the tracking site an email links to. Left as they
+        are: a card in a folded email refreshes when the conversation is
+        opened again, not when the email is unfolded; and a tracking number
+        written with spaces in the opened email is read only up to the
+        first space, as in 0.4.0 (moved to Later).
+      - Tests use made-up stores, items and numbers only.
+      - Moved to "Later / unscheduled" (owner, 2026-12-05): AI filling the
+        gaps, a place of its own for packages on the way, and asking
+        whether the card is correct. The carrier's status, fetched in the
+        background, was already there (owner, 2026-11-30).
 
 - [x] Images inline in the email being written, as Gmail does *(owner
       request, 2026-10-22; built 2026-12-03, branch `inline-images`)*:
@@ -10249,6 +10322,18 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         Delete this email, and a deleted email folds into a "1 deleted
         email · Show" line. The policy doesn't change: the app uses the same
         Gmail permission, and nothing new leaves the computer.
+      - [ ] More for the shipment card: the website's card and FEATURES.md
+        say the card also shows the store and the expected delivery day, an
+        "Ordered" card for an order confirmation, Canada Post, Royal Mail,
+        OnTrac and Australia Post, "Track package" through the email's own
+        link when the carrier isn't known (the site shown first), and that
+        it joins the account's emails about one package ("From 3 emails").
+        A new picture needs demo mail with markup for the store and the
+        day. The policy's "A package's tracking number or order goes to its
+        carrier or store only when you click Track package or View order"
+        adds the tracking site the email links to, as Settings → Privacy's
+        line now does: an unknown carrier's Track package opens the email's
+        own link, which may lead to neither.
 
 - [x] The compose card shrinks into its tab when minimized, and grows back
       out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch
@@ -10998,7 +11083,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
 
 - A card on hover for each person in an email's Details: *moved to 0.5.0 (owner, 2026-11-30)*
 
-- More for the shipment card: *moved to 0.5.0 (owner, 2026-11-30), except the carrier's status, which stays below*
+- More for the shipment card: *moved to 0.5.0 (owner, 2026-11-30), except the carrier's status, which stays below; built in 0.5.0, and three of its ideas came back here (owner, 2026-12-05), the item after the carrier's status*
 
 - [ ] The shipment card shows the carrier's status, fetched in the
       background *(owner request, 2026-11-29; not built in 0.4.0; kept here
@@ -11011,6 +11096,24 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       schedule within their limits. A service that tracks every carrier
       would see every number instead. Reading the carriers' web pages
       instead of their APIs breaks when the pages change.
+
+- [ ] More for the shipment card, left out of 0.5.0 *(owner, 2026-12-05,
+      when the rest was built)*:
+      - AI to fill the gaps in a card (the store, the item, a status the
+        email gives only in words), with only the provider the owner chose
+        for it. It would send shipping emails to that provider for a new
+        purpose, so it needs its own setting and lines in Settings → Privacy
+        and the policy.
+      - A place of its own for packages on the way (a list built from the
+        cards), and how the card sits with the summary above a
+        conversation. A new view, so it needs its own design.
+      - Asking whether the card is correct, as Gmail does. The app has no
+        server to send the answer to; it could only hide the card for that
+        email.
+      - A tracking number written in groups with spaces ("Tracking number:
+        9400 1118 …") is read only up to the first space, as in 0.4.0, so
+        the card shows part of it. Reading the whole number needs to know
+        where it ends (review, round 3, 2026-12-05).
 
 ### Writing (was Milestone 9; moved here, owner, 2026-10-24: "fairly
 niche or extra", so Windows and the Release Spike come first)
