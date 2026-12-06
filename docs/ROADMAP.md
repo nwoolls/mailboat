@@ -5763,7 +5763,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         the sky painted light instead, it still fails (183 and 184). With
         the fix, 120 of 120 for the file on 8 workers.
 
-- [ ] `reader-keyboard.spec.ts`: "a stall while ↑ is held doesn't send the
+- [x] `reader-keyboard.spec.ts`: "a stall while ↑ is held doesn't send the
       outline back down" (line 280) and "an arrow straight after n scrolls
       from where n put the reader" (line 677).
       - 2026-11-28, CI on #275 (branch `reader-layout-moved-flaky`, a
@@ -5824,6 +5824,17 @@ the way, and one bug in the app caused flaky failures; all three are in
         long email" and the five sharing the setup) passed 180 of 180,
         120 of 120 slowed and 120 of 120 under load, on 8 workers, and the
         whole file 75 of 75.
+      - Closed 2026-12-06 (branch `flaky-sweep-2026-12-06b`), with no
+        change: no failure of either test has been recorded in this
+        entry since 2026-11-30. Since the
+        2026-11-29 note above, the setup the stall test uses (`preview`)
+        waits for every email's text to load and show before any key
+        (#290), and the reader scrolls again when WebKit loses its smooth
+        scroll (#317), the other way the ↑ before the stall could leave
+        the first email in view. With the smooth scrolls of the two ↑
+        before the stall lost, or started 400 ms late, the stall test
+        passed 8 of 8. Both tests passed 80 of 80 (4 workers) and 40 of 40
+        on the slowed page.
 
 - [x] `templates.spec.ts`: "Send anyway asks again when the subject's
       field comes back" (line 500).
