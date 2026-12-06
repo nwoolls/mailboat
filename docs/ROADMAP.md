@@ -5534,7 +5534,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         it, the test passed 20 of 20, 5 of 5 on a slowed page, and the file
         93 of 93 on 8 workers. Not run with every core busy (`gitleaks`
         needs the owner's OK).
-- [ ] `labels.spec.ts`: "hidden labels sit in a closed Hidden fold, with
+- [x] `labels.spec.ts`: "hidden labels sit in a closed Hidden fold, with
       their menu" *(seen 2026-11-28, local `bun run check` on the branch
       `inbox-categories`, with `BROWSER_TESTS_PORT=1447`)*. The log:
       `expect.poll(() => folded("Archive box")).toBe(false)` timed out
@@ -5577,6 +5577,9 @@ the way, and one bug in the app caused flaky failures; all three are in
         already waits for the Labels fold to stop moving before the click
         and checks each step on its own, so a next failure says whether
         the click took. Open until it fails again with its trace kept.
+      - Closed 2026-12-06 on the owner's word, during the flaky sweep:
+        no failure recorded since 2026-11-28, and `open` now waits for
+        the Labels fold to finish opening (#364).
 
 - [x] `templates.spec.ts`: "Settings: a new template with a field, changed
       again from the keyboard" (line 269, new on branch `templates`).
@@ -5640,7 +5643,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         pulls the scroll back and both fail. With the fix it passed 60 of
         60 (the three keys, 15 each), 12 of 12 slowed, 120 of 120 on 8
         workers, and the whole file 75 of 75 on 8 workers.
-- [ ] `website-zoom.spec.ts`: "website zoom (WebKit): stepping doesn't pop
+- [x] `website-zoom.spec.ts`: "website zoom (WebKit): stepping doesn't pop
       the next picture in" (line 177).
       - 2026-11-27, local `bun run check` on branch `templates-subject`,
         which changes nothing on the website or in this test: "frames with
@@ -5701,6 +5704,8 @@ the way, and one bug in the app caused flaky failures; all three are in
         (line 75) in the same file; 467 others passed. The error was lost:
         the file was run again into the same folder before it was read. Run
         again on its own on 4 workers, the file passed 6 of 6.
+      - Closed 2026-12-06 on the owner's word, during the flaky sweep:
+        fixed twice, and the last failure's error was lost.
 - [x] `reader-keyboard.spec.ts`: "an arrow after the layout moved the
       reader goes on from where it is" (line 434).
       - 2026-11-28, CI on #265 (branch `website-templates`, which changes
@@ -5852,7 +5857,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         text goes in as one insertion (`keyboard.insertText`), one undo
         step whatever the runner's speed. Passed 30 of 30 and 20 of 20
         slowed, on 8 workers.
-- [ ] CI's "Build (macos-latest)" job (`.github/workflows/build.yml`,
+- [x] CI's "Build (macos-latest)" job (`.github/workflows/build.yml`,
       `bun tauri build --ci`): making the disk image failed after the app
       had built.
       - 2026-11-29, CI on #283 (branch `template-from-sent`),
@@ -5867,6 +5872,9 @@ the way, and one bug in the app caused flaky failures; all three are in
         volume. Not fixed: if it happens again, retrying `hdiutil
         create` or the build step is the usual workaround; the release workflow
         (`.github/workflows/release.yml`) makes a `.dmg` the same way.
+      - Closed 2026-12-06 on the owner's word, during the flaky sweep:
+        seen once, and a rerun passed. If `hdiutil` fails again, a retry
+        of the step goes in with a new entry.
 - [x] `reader-keyboard.spec.ts`: "another conversation opened mid-scroll
       lets go of the arrow's aim" and "a stopped arrow scroll keeps its aim
       until the reader has stood still".
@@ -5897,7 +5905,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         `scrollSettled` ran into the test's time limit twice, which didn't
         happen in the runs after it; it now gives up after 600 frames and
         reports the reader's last positions, so a failure there says why.
-- [ ] `send-again.spec.ts`: "a message written while Send again is on
+- [x] `send-again.spec.ts`: "a message written while Send again is on
       its way is kept".
       - 2026-11-29, local `bun run check` on branch `saved-searches`
         (which doesn't touch Send again), WebKit: `locator.click: Test
@@ -5913,6 +5921,8 @@ the way, and one bug in the app caused flaky failures; all three are in
         the test pages with the GPU. The test waits for no timer before
         the step that failed, so there was nothing in it to fix: left
         open, to fix if it fails again with the machine at rest.
+      - Closed 2026-12-06 on the owner's word, during the flaky sweep:
+        seen once, on a Mac near its limit, and none recorded since.
 - [x] `crates/core/tests/demo.rs`: `sending_lands_in_sent_and_the_other_person_answers`.
       - 2026-11-30, local `bun run check` on branch `third-party-notices`
         (which changes no Rust): `assertion left == right failed: the sent
@@ -5941,7 +5951,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         Vitest's time limit failed.
       - Fixed 2026-11-30 (same branch), in the test: a 30 s limit, as
         `catalog.test.ts` gives its scenes.
-- [ ] Vitest's CPU-heavy tests time out on a loaded Mac.
+- [x] Vitest's CPU-heavy tests time out on a loaded Mac.
       - 2026-11-30, local `bun run check` on branch
         `fix-demo-reply-timing` (a Rust test, `koi.test.ts`'s limit and
         this file only), while other sessions built and ran browser tests
@@ -5963,6 +5973,9 @@ the way, and one bug in the app caused flaky failures; all three are in
         test check once per draw or once at the end instead of calling
         `expect` on every cell or frame, which took most of their time.
         Left open for a Flaky Test Spike to close.
+      - Closed 2026-12-06 on the owner's word, during the flaky sweep:
+        every Vitest test has had 30 s since #316, and two of the
+        heaviest tests were made faster.
 - [x] `reader-keyboard.spec.ts`: "Esc in a reply's text outlines the
       reply; ↑ / ↓ move from it and Enter goes back in".
       - 2026-12-01, CI on #304 (branch `policy-behavior-claims`, which
@@ -6030,7 +6043,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         moment after it was dropped.
       - Fixed 2026-12-06 with the entry above: the same cause.
 
-- [ ] `windows-select.spec.ts`: "a dropdown's group headings take the
+- [x] `windows-select.spec.ts`: "a dropdown's group headings take the
       same colors as its choices" (line 11).
       - 2026-12-01, local `bun run check` on branch `reader-outline-focus`
         (which changes the reader's focus, not dropdowns), Chromium:
@@ -6049,6 +6062,8 @@ the way, and one bug in the app caused flaky failures; all three are in
         8 s, while three such reloads were logged, still had it. The
         app reloads itself only from "Delete all data", which the card
         mode never shows. Still open: the next failure's trace is needed.
+      - Closed 2026-12-06 on the owner's word, during the flaky sweep:
+        seen once, and none recorded since.
 
 - [x] `templates.spec.ts`: "the picker works from the keyboard, and Esc
       goes back to the text" (line 61), on the slowed page only.
@@ -6384,7 +6399,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         20 of 20 on its own (2 workers), and the file passed 26 of 26, and
         26 of 26 on the slowed page. It was not run under load (`gitleaks`).
 
-- [ ] `compose-no-ai.spec.ts`: "a new message has no AI button when no AI
+- [x] `compose-no-ai.spec.ts`: "a new message has no AI button when no AI
       is set up" (line 14).
       - 2026-12-06, local, branch `changeset-release/0.5.0-beta.3` (the
         version and the changelog only), a full `bun run check` on a
@@ -6408,8 +6423,11 @@ the way, and one bug in the app caused flaky failures; all three are in
         page. The failure itself, a page not drawn within 15 s on a
         heavily loaded Mac, is left open, as `send-again.spec.ts`'s is:
         to look at again if it fails with the machine at rest.
+      - Closed 2026-12-06 on the owner's word, during the flaky sweep:
+        the test no longer waits a set time, and the failure was a page
+        not drawn on a heavily loaded Mac.
 
-- [ ] `settings-narrow.spec.ts`: "Settings → keyboard at 400px: controls
+- [x] `settings-narrow.spec.ts`: "Settings → keyboard at 400px: controls
       never cover their text" (line 34).
       - 2026-12-06, local, the same branch, the second full
         `bun run check` on the same loaded Mac: the first check, the
@@ -6421,6 +6439,9 @@ the way, and one bug in the app caused flaky failures; all three are in
         own, it passed 20 of 20 (4 workers), and the whole file 45 of 45
         on the slowed page. Nothing in the test waits on a timer before
         the check that failed. Left open, like the one above.
+      - Closed 2026-12-06 on the owner's word, during the flaky sweep:
+        seen once, on the same loaded Mac, and it passed 20 of 20 on its
+        own since.
 
 - [x] `quote-images.spec.ts`: "a reopened draft fetches none of its images
       when the rule blocks them" (line 150).
@@ -6447,7 +6468,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         same hold, 20 of 20 on its own (2 workers), and the file passed 7
         of 7, and 7 of 7 on the slowed page.
 
-- [ ] `labels.spec.ts`: "a selected label keeps its count; the ⋮ shows
+- [x] `labels.spec.ts`: "a selected label keeps its count; the ⋮ shows
       only under the pointer" (line 76).
       - 2026-12-06, CI on #358 (branch `subject-drag-flaky`, a reader
         test only), browser tests part 1 of 3
@@ -6467,6 +6488,9 @@ the way, and one bug in the app caused flaky failures; all three are in
         before returning, as the Hidden fold test above already did on
         its own. Left open, as that entry is: if it fails again, its
         trace is the next thing to read.
+      - Closed 2026-12-06 on the owner's word, during the flaky sweep:
+        `open` now waits for the Labels fold to finish opening (#364),
+        and no failure has been recorded since.
 
 - [x] `email-actions.spec.ts`: "the arrow keys stop on a folded line, and
       Enter shows its emails" (line 555).
