@@ -9619,6 +9619,10 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         snippet gives up its room as the buttons start to show, and gets
         it back only once they've faded, so they never fade over text.
         Reduce motion keeps the wait and drops the fades.
+        Each button grows from its own center, not the row from its edge,
+        so a button stays under the pointer as it grows: in the first CI run
+        a click aimed at Reply as it appeared landed beside it once the row
+        had grown, and the reply never opened.
 
 - [x] More for the shipment card *(owner idea, 2026-11-29, from how Gmail
       shows one; a first version, the card with the tracking number and
@@ -10555,6 +10559,19 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         draft use the same words. Left as it is: in a reopened draft, a
         tracker is known by its address or its size only, since the editor
         keeps no style on images.
+
+- [ ] Browser tests can't move the pointer over the reader while the test
+      holds the page's clock *(found 2026-12-06 on branch
+      `email-buttons-fade`; owner: for 0.5.0)*. After `driveTime` and
+      `holdTime` (`tests/browser/time.ts`), `page.mouse.move` onto an
+      email's header in the reader hangs until the test times out, and so
+      does the page's next `advance`. The same happens on main, and away from the
+      email's name, so it isn't the person card's hover. A test of motion on
+      hover in the reader (the email buttons' cross-fade) has to hold its
+      CSS transitions on `transitionrun` instead. To do: find what the page
+      waits on (a loop on `performance.now`, a scroll, WebKit waiting for a
+      frame), fix it in the page or in `time.ts`, and note in
+      `docs/DEVELOPMENT.md` how to test hover with the clock held.
 
 ## Later / unscheduled
 

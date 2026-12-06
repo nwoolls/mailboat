@@ -70,6 +70,42 @@ test("hovering an email's header swaps its date for its buttons, and only then s
   await expect.poll(() => width(snippet)).toBe(atRest);
 });
 
+/**
+ * From here on, each CSS transition in an email's header is held where it
+ * starts, so a test can look at it at any moment (`currentTime` on each
+ * held one): the same every run, however slow the machine. Only the
+ * header's: an email's body fades in on its own.
+ */
+async function holdHeaderTransitions(page: Page) {
+  await page.evaluate(() => {
+    const held: Animation[] = [];
+    (window as unknown as { __held: Animation[] }).__held = held;
+    document.addEventListener(
+      "transitionrun",
+      (e) => {
+        if (!(e.target as Element).closest(".email-head")) return;
+        for (const a of (e.target as Element).getAnimations())
+          if ((a as CSSTransition).transitionProperty === e.propertyName && !held.includes(a)) {
+            a.pause();
+            a.currentTime = 0;
+            held.push(a);
+          }
+      },
+      true,
+    );
+  });
+}
+
+const heldCount = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __held: unknown[] }).__held.length);
+
+/** Lets the held transitions end, ready for the next change. */
+const releaseHeld = (page: Page) =>
+  page.evaluate(() => {
+    const held = (window as unknown as { __held: Animation[] }).__held;
+    for (const a of held.splice(0)) a.finish();
+  });
+
 test("the buttons wait a moment on hover, then cross-fade with the date where it was", async ({
   page,
 }) => {
@@ -92,27 +128,7 @@ test("the buttons wait a moment on hover, then cross-fade with the date where it
   const dateX = await date.evaluate((e) => (e as HTMLElement).offsetLeft);
   const box = (await header.boundingBox())!;
 
-  // From here each CSS transition in an email's header is held where it
-  // starts, so the test can look at it at any moment: the same every run,
-  // however slow the machine.
-  await page.evaluate(() => {
-    const held: Animation[] = [];
-    (window as unknown as { __held: Animation[] }).__held = held;
-    document.addEventListener(
-      "transitionrun",
-      (e) => {
-        // Only the header's: an email's body fades in on its own.
-        if (!(e.target as Element).closest(".email-head")) return;
-        for (const a of (e.target as Element).getAnimations())
-          if ((a as CSSTransition).transitionProperty === e.propertyName && !held.includes(a)) {
-            a.pause();
-            a.currentTime = 0;
-            held.push(a);
-          }
-      },
-      true,
-    );
-  });
+  await holdHeaderTransitions(page);
 
   // How the header looks `ms` into the change: the buttons' and the date's
   // opacity, whether the buttons can be seen at all, where the date is,
@@ -134,19 +150,11 @@ test("the buttons wait a moment on hover, then cross-fade with the date where it
         snippet: snippetEl.getBoundingClientRect().width,
       };
     }, ms);
-  // Lets the held transitions end, ready for the next change.
-  const release = () =>
-    page.evaluate(() => {
-      const held = (window as unknown as { __held: Animation[] }).__held;
-      for (const a of held.splice(0)) a.finish();
-    });
   const partly = (o: number) => o > 0.05 && o < 0.95;
   const times = [0, 40, 70, 100, 130, 160, 200, 240, 300];
 
   await page.mouse.move(box.x + box.width - 250, box.y + 12);
-  await expect
-    .poll(() => page.evaluate(() => (window as unknown as { __held: unknown[] }).__held.length))
-    .toBeGreaterThan(0);
+  await expect.poll(() => heldCount(page)).toBeGreaterThan(0);
   type Frame = Awaited<ReturnType<typeof at>>;
   const showing: Frame[] = [];
   for (const t of times) showing.push(await at(t));
@@ -162,19 +170,55 @@ test("the buttons wait a moment on hover, then cross-fade with the date where it
     expect(f.dateX).toBe(dateX);
   }
   expect(showing.at(-1)).toMatchObject({ buttons: 1, shown: true, date: 0 });
-  await release();
+  await releaseHeld(page);
 
   await away(page);
-  await expect
-    .poll(() => page.evaluate(() => (window as unknown as { __held: unknown[] }).__held.length))
-    .toBeGreaterThan(0);
+  await expect.poll(() => heldCount(page)).toBeGreaterThan(0);
   const hiding: Frame[] = [];
   for (const t of times) hiding.push(await at(t));
   expect(hiding.some(both)).toBe(true);
   // The snippet gets its room back only once the buttons are gone.
   for (const f of hiding) if (f.shown || f.buttons > 0) expect(f.snippet).toBeLessThan(atRest);
   expect(hiding.at(-1)).toMatchObject({ shown: false, date: 1, snippet: atRest });
-  await release();
+  await releaseHeld(page);
+});
+
+test("each button grows where it stands, so a quick click lands on it", async ({ page }) => {
+  const { card, header } = await closedEmail(page);
+  // Brought into view (the reader lands on a later email), then left.
+  await header.hover();
+  await away(page);
+  await expect(card.getByRole("button", { name: /^Reply: / })).toBeHidden();
+  await scrollSettled(page);
+  const box = (await header.boundingBox())!;
+  await holdHeaderTransitions(page);
+  await page.mouse.move(box.x + box.width - 250, box.y + 12);
+  await expect.poll(() => heldCount(page)).toBeGreaterThan(0);
+
+  // Each button's center the moment they can first be clicked (the wait
+  // just over, still small), and what is under that point once they've grown.
+  const early = await card.evaluate((el) => {
+    for (const a of (window as unknown as { __held: Animation[] }).__held) a.currentTime = 81;
+    const row = el.querySelector<HTMLElement>(".email-buttons")!;
+    return {
+      shown: getComputedStyle(row).visibility === "visible",
+      centers: [...row.querySelectorAll("button")].map((b) => {
+        const r = b.getBoundingClientRect();
+        return { label: b.getAttribute("aria-label"), x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      }),
+    };
+  });
+  expect(early.shown).toBe(true);
+  expect(early.centers).toHaveLength(4);
+  const under = await page.evaluate((centers) => {
+    for (const a of (window as unknown as { __held: Animation[] }).__held) a.currentTime = 400;
+    return centers.map(
+      (c) =>
+        document.elementFromPoint(c.x, c.y)?.closest("button")?.getAttribute("aria-label") ?? null,
+    );
+  }, early.centers);
+  expect(under).toEqual(early.centers.map((c) => c.label));
+  await releaseHeld(page);
 });
 
 test("a button acts on its own email, and ⋯ opens the email's menu, kept while it's open", async ({
