@@ -960,7 +960,7 @@ link: string | null } |
  */
 { kind: "repliedByEmail"; yourAnswer: Answer };
 
-export type Carrier = "ups" | "usps" | "fedex" | "dhl" | 
+export type Carrier = "ups" | "usps" | "fedex" | "dhl" | "canadaPost" | "royalMail" | "ontrac" | "australiaPost" | 
 /**  Amazon's own tracker, found only by its link in the email. */
 "amazon";
 
@@ -2052,8 +2052,17 @@ export type Shipment = {
 	/**  None for an Amazon email, which gives only its tracker link. */
 	trackingNumber: string | null,
 	carrier: Carrier | null,
-	/**  The page "Track package" opens; none when the carrier isn't known. */
+	/**
+	 *  The page "Track package" opens: the carrier's, built from the
+	 *  number, or, when the carrier isn't known, the email's own tracking
+	 *  link (`track_from_email`).
+	 */
 	trackUrl: string | null,
+	/**
+	 *  Whether `track_url` is the email's own link, so the button says
+	 *  which site it opens, as "View order" does.
+	 */
+	trackFromEmail: boolean,
 	status: ShipmentStatus | null,
 	orderNumber: string | null,
 	/**
@@ -2065,6 +2074,19 @@ export type Shipment = {
 	item: string | null,
 	/**  How many more items the email lists. */
 	moreItems: number,
+	/**  The store, as its markup names it (the seller or merchant). */
+	store: string | null,
+	/**
+	 *  The latest expected delivery day the store's markup gives, as
+	 *  `YYYY-MM-DD`; the reader leaves it out once it has passed or the
+	 *  package is delivered.
+	 */
+	expected: string | null,
+	/**
+	 *  How many emails the card was built from: this one, and those in the
+	 *  same account about the same package or order (`join`).
+	 */
+	emails: number,
 	/**
 	 *  The item's picture, as the reader may show it: set by the app
 	 *  (`message_open`) from `image_source` only when the email's images
@@ -2073,7 +2095,12 @@ export type Shipment = {
 	image: string | null,
 };
 
-export type ShipmentStatus = "shipped" | "outForDelivery" | "delivered";
+export type ShipmentStatus = 
+/**
+ *  An order confirmed but not yet shipped: only from the store's
+ *  markup, so a receipt without it gets no card.
+ */
+"ordered" | "shipped" | "outForDelivery" | "delivered";
 
 /**  A sign-in code arrived in new mail. */
 export type SignInCodeEvent = ArrivedCode;

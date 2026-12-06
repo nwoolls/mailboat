@@ -189,7 +189,7 @@ describe("what stays on the computer", () => {
     // `mail::shipment`: found when an email opens; Track package and View
     // order open the carrier's or store's page only when clicked.
     expect(STAYS_ON_THIS_COMPUTER).toContain(
-      "Searching the mail stored here, and finding the sign-in codes and package tracking numbers in it. A package's number or order goes to its carrier or store only when you click Track package or View order, which open their page in your browser.",
+      "Searching the mail stored here, and finding the sign-in codes and package tracking numbers in it. A package's number or order goes to its carrier, its store or the tracking site its email links to only when you click Track package or View order, which open that page in your browser.",
     );
   });
 

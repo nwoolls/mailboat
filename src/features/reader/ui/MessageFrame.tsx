@@ -165,10 +165,11 @@ export function MessageFrame({ messageId }: { messageId: MessageId }) {
         className="h-32 animate-pulse rounded-lg bg-selection-subtle motion-reduce:animate-none"
       />
     );
-  if (message.error)
+  // A refresh that fails keeps the email already shown.
+  if (message.data === undefined)
     return (
       <div className="selectable px-6 py-4 text-danger">
-        Couldn't load this message: {message.error.message}
+        Couldn't load this message: {message.error?.message}
       </div>
     );
   const m = message.data;

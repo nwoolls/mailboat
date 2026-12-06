@@ -1345,3 +1345,226 @@ fn shipment_cards_are_left_out_of_spam_and_trash_per_account() {
     assert_eq!(inbox.carrier, Some(shipment::Carrier::Ups));
     assert_eq!(inbox.status, Some(shipment::ShipmentStatus::Shipped));
 }
+
+#[test]
+fn shipment_cards_join_emails_about_one_package_within_one_account() {
+    use mail_core::db::store::StoredBody;
+    use mail_core::mail::shipment::{self, ShipmentStatus};
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "sub-a", "a@x.example");
+    let b = add_account(&db, "sub-b", "b@x.example");
+    const DAY: i64 = 24 * 60 * 60 * 1000;
+    let start = 1_800_000_000_000;
+    let ordered = r#"<script type="application/ld+json">{"@type":"Order",
+        "orderNumber":"FP-77120","orderStatus":"http://schema.org/OrderProcessing",
+        "seller":{"@type":"Organization","name":"Fernhill Paper Co."},
+        "acceptedOffer":{"itemOffered":{"name":"Linen planner"}}}</script>"#;
+    let shipped = "Shipped with UPS. Tracking number: 1Z999AA10123456784. Order FP-77120.";
+    // The delivery email writes the number in small letters and names the
+    // order only as a reference beside another number, so it joins by the
+    // tracking number learned from the shipping email.
+    let delivered = "Delivered. Tracking number: 1z999aa10123456784. Order 5550199 (ref FP-77120).";
+    // Same Gmail IDs in both accounts; B also has the delivery email, and
+    // A has a copy of it in Spam. Neither may join A's order.
+    for (account, t, m, subject, date, label, html, text) in [
+        (
+            a.id,
+            "t1",
+            "m1",
+            "Thanks for your order",
+            start,
+            "INBOX",
+            Some(ordered),
+            "",
+        ),
+        (
+            a.id,
+            "t2",
+            "m2",
+            "Your order has shipped",
+            start + DAY,
+            "INBOX",
+            None,
+            shipped,
+        ),
+        (
+            b.id,
+            "t1",
+            "m1",
+            "Delivered",
+            start + 3 * DAY,
+            "INBOX",
+            None,
+            delivered,
+        ),
+        (
+            a.id,
+            "t4",
+            "m4",
+            "Delivered",
+            start + 3 * DAY,
+            "SPAM",
+            None,
+            delivered,
+        ),
+    ] {
+        store::upsert_thread(
+            &mut db.conn(),
+            account,
+            &thread(t, m, "store@x.example", subject, date, &[label]),
+        )
+        .unwrap();
+        let id = message_id(&db, account, m);
+        let body = StoredBody {
+            html: html.map(str::to_string),
+            text: Some(text.to_string()).filter(|t| !t.is_empty()),
+        };
+        store::set_body(&mut db.conn(), id, &body, &[]).unwrap();
+    }
+    let open = |account: AccountId, m: &str| {
+        let id = message_id(&db, account, m);
+        let body = store::get_body(&db.conn(), id).unwrap().unwrap();
+        let card = shipment::for_message(&db.conn(), id, &body)
+            .unwrap()
+            .unwrap();
+        shipment::join(&db, id, card).unwrap()
+    };
+    // Without the delivery email, A's order reaches the shipping email by
+    // its order number, and takes its tracking number and carrier.
+    let card = open(a.id, "m1");
+    assert_eq!(card.status, Some(ShipmentStatus::Shipped));
+    assert_eq!(card.emails, 2);
+    assert_eq!(card.tracking_number.as_deref(), Some("1Z999AA10123456784"));
+    assert_eq!(card.carrier, Some(shipment::Carrier::Ups));
+    assert_eq!(card.store.as_deref(), Some("Fernhill Paper Co."));
+
+    // A delivery email in A's inbox is found by the tracking number the
+    // shipping email gave, in the second round.
+    store::upsert_thread(
+        &mut db.conn(),
+        a.id,
+        &thread(
+            "t3",
+            "m3",
+            "store@x.example",
+            "Delivered",
+            start + 3 * DAY,
+            &["INBOX"],
+        ),
+    )
+    .unwrap();
+    let id = message_id(&db, a.id, "m3");
+    let body = StoredBody {
+        html: None,
+        text: Some(delivered.into()),
+    };
+    store::set_body(&mut db.conn(), id, &body, &[]).unwrap();
+    let card = open(a.id, "m1");
+    assert_eq!(card.status, Some(ShipmentStatus::Delivered));
+    assert_eq!(card.emails, 3);
+    assert_eq!(card.item.as_deref(), Some("Linen planner"));
+
+    // B's delivery email stands alone.
+    let card = open(b.id, "m1");
+    assert_eq!(card.emails, 1);
+
+    // In A, emails with the same number join only from outside Sent, Trash
+    // and Drafts, with a subject about an order or a package, and within
+    // 120 days.
+    for (m, subject, date, label) in [
+        ("m5", "Fwd: Delivered", start + 2 * DAY, "SENT"),
+        ("m6", "Delivered", start + 2 * DAY, "TRASH"),
+        ("m7", "Delivered", start + 2 * DAY, "DRAFT"),
+        ("m8", "Hello again", start + 2 * DAY, "INBOX"),
+        ("m9", "Delivered", start + 200 * DAY, "INBOX"),
+    ] {
+        store::upsert_thread(
+            &mut db.conn(),
+            a.id,
+            &thread(m, m, "store@x.example", subject, date, &[label]),
+        )
+        .unwrap();
+        let id = message_id(&db, a.id, m);
+        let body = StoredBody {
+            html: None,
+            text: Some(delivered.into()),
+        };
+        store::set_body(&mut db.conn(), id, &body, &[]).unwrap();
+    }
+    assert_eq!(open(a.id, "m1").emails, 3);
+
+    // An email found only by its tracking number, written in small letters.
+    store::upsert_thread(
+        &mut db.conn(),
+        a.id,
+        &thread(
+            "t11",
+            "m11",
+            "store@x.example",
+            "Out for delivery",
+            start + 2 * DAY,
+            &["INBOX"],
+        ),
+    )
+    .unwrap();
+    let id = message_id(&db, a.id, "m11");
+    let body = StoredBody {
+        html: None,
+        text: Some("Out for delivery today. Tracking number: 1z999aa10123456784.".into()),
+    };
+    store::set_body(&mut db.conn(), id, &body, &[]).unwrap();
+    assert_eq!(open(a.id, "m1").emails, 4);
+
+    // Many nearer emails about orders whose bodies aren't cached don't
+    // crowd out the ones that are.
+    for i in 0..250 {
+        let m = format!("n{i}");
+        store::upsert_thread(
+            &mut db.conn(),
+            a.id,
+            &thread(&m, &m, "store@x.example", "Order update", start, &["INBOX"]),
+        )
+        .unwrap();
+    }
+    assert_eq!(open(a.id, "m1").emails, 4);
+
+    // The order ships as a second package too: the order confirmation
+    // can't tell which is its own, so it keeps its own card.
+    store::upsert_thread(
+        &mut db.conn(),
+        a.id,
+        &thread(
+            "t12",
+            "m12",
+            "store@x.example",
+            "Your order has shipped",
+            start + 2 * DAY,
+            &["INBOX"],
+        ),
+    )
+    .unwrap();
+    let id = message_id(&db, a.id, "m12");
+    let body = StoredBody {
+        html: None,
+        text: Some("Shipped. Tracking number: TRK55501234567. Order FP-77120.".into()),
+    };
+    store::set_body(&mut db.conn(), id, &body, &[]).unwrap();
+    let card = open(a.id, "m1");
+    assert_eq!(card.emails, 1);
+    assert_eq!(card.status, Some(ShipmentStatus::Ordered));
+    assert_eq!(card.tracking_number, None);
+    // The shipping email still joins its own package's emails.
+    assert_eq!(open(a.id, "m2").emails, 4);
+}
+
+fn message_id(db: &Db, account: AccountId, gmail: &str) -> MessageId {
+    MessageId(
+        db.conn()
+            .query_row(
+                "SELECT id FROM messages WHERE account_id = ?1 AND gmail_message_id = ?2",
+                (account.0, gmail),
+                |r| r.get(0),
+            )
+            .unwrap(),
+    )
+}

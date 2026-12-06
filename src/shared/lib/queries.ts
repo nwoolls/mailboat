@@ -243,7 +243,11 @@ export function useOpenedMessage(id: MessageId) {
     queryKey: keys.message(id),
     queryFn: () => unwrap(commands.messageOpen(id)),
     enabled: IS_TAURI,
-    staleTime: Infinity,
+    // An email with a shipment card is read again each time it's shown,
+    // since the account's other emails about the package (`join`) may
+    // have arrived or been downloaded since; the card shown stays until
+    // the new one comes.
+    staleTime: (query) => (query.state.data?.shipment ? 0 : Infinity),
     placeholderData: keepPreviousData,
   });
 }

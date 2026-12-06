@@ -668,7 +668,11 @@ async fn open_message(
     let attachments = store::attachments_for(&state.db.conn(), message_id)?;
     // The database is let go before the email is read for a shipment.
     let subject = mail::shipment::subject_if_shown(&state.db.conn(), message_id)?;
-    let mut shipment = subject.and_then(|subject| mail::shipment::from_body(&subject, &body));
+    // Other emails about the same package fill in its latest status; if
+    // reading them fails, the email's own card still shows.
+    let mut shipment = subject
+        .and_then(|subject| mail::shipment::from_body(&subject, &body))
+        .map(|found| mail::shipment::join(&state.db, message_id, found.clone()).unwrap_or(found));
     // The item's picture shows only as the email's own images do: when they
     // load, and only one the email itself would load (no tracker), from its
     // cached copy when there is one.
