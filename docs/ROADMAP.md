@@ -6005,6 +6005,16 @@ the way, and one bug in the app caused flaky failures; all three are in
         after `goto`; 375 others passed. Run again on its own, it passed 5
         of 5. The trace was lost when the test was run again, so what
         navigated the page is not known yet.
+      - 2026-12-06, branch `templates-picker-flaky`, looking for what
+        navigates: Vite reloading the page is ruled out. With Vite's
+        cache of dependencies cleared, a whole suite on 2 workers, its
+        server's log on, showed no dependency optimized late. The only reloads it
+        logged came from a test's trace writing an `.html` file under
+        `test-results-<port>/`, and Vite's client reloads only a page at
+        that file's own address: a test that kept a mark on its page for
+        8 s, while three such reloads were logged, still had it. The
+        app reloads itself only from "Delete all data", which the card
+        mode never shows. Still open: the next failure's trace is needed.
 
 - [x] `templates.spec.ts`: "the picker works from the keyboard, and Esc
       goes back to the text" (line 61), on the slowed page only.
@@ -6291,6 +6301,29 @@ the way, and one bug in the app caused flaky failures; all three are in
         bug the test is for), the new test still fails at 80 px. It passed
         20 of 20 on its own (2 workers), and the file passed 26 of 26, and
         26 of 26 on the slowed page. It was not run under load (`gitleaks`).
+
+- [ ] `compose-no-ai.spec.ts`: "a new message has no AI button when no AI
+      is set up" (line 14).
+      - 2026-12-06, local, branch `changeset-release/0.5.0-beta.3` (the
+        version and the changelog only), a full `bun run check` on a
+        heavily loaded Mac (a virtual machine running beside it): the
+        first check, `getByRole('button', { name: 'Attach files' })
+        .or(getByText('New message'))` to be visible, found no element
+        within 15 s. 464 others passed. The snapshot taken after the
+        failure shows the whole new message form drawn, so the page most
+        likely drew after the wait ran out. It then passed 20 of 20 on its
+        own (`--repeat-each=5`, 2 workers). The test also waits a fixed
+        800 ms (`waitForTimeout`) before its last check, a pattern the
+        suite has replaced elsewhere.
+
+- [ ] `settings-narrow.spec.ts`: "Settings → keyboard at 400px: controls
+      never cover their text" (line 34).
+      - 2026-12-06, local, the same branch, the second full
+        `bun run check` on the same loaded Mac: the first check, the
+        page's level-1 heading to be visible, found no element within
+        15 s. 464 others passed, the other 44 tests of this file among
+        them. Like the one above, the page hadn't drawn when the wait ran
+        out. It hasn't been run again on its own yet.
 
 ## Bug backlog
 
