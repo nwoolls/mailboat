@@ -5977,7 +5977,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         100 of 100 on 8 workers and 40 of 40 slowed on 8 workers (before
         review), then 60 of 60 on 4 workers and 30 of 30 slowed on 4
         workers (after it). The whole file passed 78 of 78 over three runs.
-- [ ] `crates/core/src/db/cache.rs`: `the_files_key_follows_the_cache_key`.
+- [x] `crates/core/src/db/cache.rs`: `the_files_key_follows_the_cache_key`.
       - 2026-12-03, local `bun run check` on branch `inline-images` (which
         changes compose, not the cache), `cargo test --workspace`:
         `called Result::unwrap() on an Err value: InUse` at line 1015, the
@@ -5985,8 +5985,30 @@ the way, and one bug in the app caused flaky failures; all three are in
         Run again on its own, it passed 5 of 5. The earlier opens' caches
         are dropped before it, so something still held the cache's lock
         for a moment; not looked into yet.
+      - 2026-12-06, the same error in
+        `a_lost_key_sets_the_cache_aside_and_starts_a_new_one` (line 847,
+        the second `open_cache`, after the key is deleted), local `bun run
+        check` on branch `quote-images-flaky` (which changes a browser
+        test, not the cache); 501 others passed.
+      - Fixed 2026-12-06 (branch `cache-lock-fork`), in the app. The lock
+        is a `flock` on a file, and it belongs to the open file, not to the
+        descriptor: a process forked while the file is open holds a copy of
+        it, and with that the lock, until it closes the copy. `relaunch`'s
+        tests fork in the same test binary, and their child closes every
+        descriptor only after a few other calls, so a cache test that
+        dropped its cache in that moment and then needed the lock to
+        itself found "another copy" (`InUse`). Dropping the lock now
+        unlocks it, which frees it whatever copies are left. Forking a child
+        that kept its copy, then dropping the cache and opening it again
+        without its key, failed with `InUse` without the fix and passed with
+        it. The new test,
+        `a_copy_of_the_lock_file_does_not_keep_the_lock_after_a_drop`, does
+        the same with a clone of the file (the same kind of copy, with no
+        `unsafe`), and fails the same way without the fix. With the fix,
+        `mail-core`'s library tests, the forking ones among them, passed 20
+        runs of 20.
 
-- [ ] `crates/core/src/db/cache.rs`:
+- [x] `crates/core/src/db/cache.rs`:
       `with_another_copy_open_the_plain_cache_waits_for_a_later_start`.
       - 2026-12-05, local `bun run check` on branch `message-actions`
         (which changes per-email actions, not the cache), `cargo test
@@ -5995,6 +6017,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         473 others passed. Run again on its own, it passed 30 of 30. Likely
         the same cause as the entry above: the lock looked held for a
         moment after it was dropped.
+      - Fixed 2026-12-06 with the entry above: the same cause.
 
 - [ ] `windows-select.spec.ts`: "a dropdown's group headings take the
       same colors as its choices" (line 11).
