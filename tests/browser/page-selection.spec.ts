@@ -30,9 +30,14 @@ test("the page says whether it has text selected, and an email's selection isn't
   expect(new Set(start)).toEqual(new Set(["page_selection_set:false"]));
   const after = async () => (await sent(page)).slice(start.length);
 
-  // Text in the app's own page (the conversation's heading), selected
-  // twice over, then cleared: said once each. Waiting for the clear's
-  // report shows nothing came in between.
+  // Makes the watcher check now, rather than when WebKit's queued (and
+  // possibly merged) selectionchange arrives; the harness records a report
+  // as it's sent, so after a turn of the page's tasks it's in the log.
+  const checkNow = () =>
+    page.evaluate(async () => {
+      document.dispatchEvent(new Event("selectionchange"));
+      await new Promise((done) => setTimeout(done, 0));
+    });
   const selectIn = (selector: string) =>
     page.evaluate((sel) => {
       const node = document.querySelector(sel);
@@ -44,8 +49,14 @@ test("the page says whether it has text selected, and an email's selection isn't
       selection.addRange(range);
     }, selector);
   const heading = ".reader-scroll :is(h1, h2)";
+
+  // Text in the app's own page (the conversation's heading) is said once,
+  // however often the watcher checks while it stays selected; clearing it
+  // is said once more.
   await selectIn(heading);
-  await selectIn(heading);
+  await expect.poll(after).toEqual(["page_selection_set:true"]);
+  await checkNow();
+  expect(await after()).toEqual(["page_selection_set:true"]);
   await page.evaluate(() => document.getSelection()!.removeAllRanges());
   await expect.poll(after).toEqual(["page_selection_set:true", "page_selection_set:false"]);
 
@@ -69,9 +80,8 @@ test("the page says whether it has text selected, and an email's selection isn't
       "page_selection_set:false",
     ]);
 
-  // Text selected inside an email: the page still has none. Selecting the
-  // heading afterwards is said, and its report is queued after anything the
-  // email's selection could have caused, so a stray one would show first.
+  // Text selected inside an email: the page's own selection stays
+  // collapsed, and a check then sends nothing.
   await email.evaluate((frame: HTMLIFrameElement) => {
     const doc = frame.contentDocument!;
     const range = doc.createRange();
@@ -81,14 +91,7 @@ test("the page says whether it has text selected, and an email's selection isn't
     selection.addRange(range);
     if (!selection.toString().trim()) throw new Error("nothing selected in the email");
   });
-  await selectIn(heading);
-  await expect
-    .poll(after)
-    .toEqual([
-      "page_selection_set:true",
-      "page_selection_set:false",
-      "page_selection_set:true",
-      "page_selection_set:false",
-      "page_selection_set:true",
-    ]);
+  expect(await page.evaluate(() => document.getSelection()!.isCollapsed)).toBe(true);
+  await checkNow();
+  expect(await after()).toHaveLength(4);
 });
