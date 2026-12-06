@@ -6075,6 +6075,14 @@ the way, and one bug in the app caused flaky failures; all three are in
         own (`--repeat-each=8`, 2 workers). That rerun used the same port
         and replaced the trace, so it still isn't known what the drag
         landed on.
+      - 2026-12-05, local, branch `quote-images-rule` (images in quotes
+        and reopened drafts; the reader's image notice, nothing in the
+        subject or the list), a full `bun run check` on 4 workers: the
+        same error, the selection still empty after the 15 s wait. 463
+        others passed. It then passed 16 of 16 on its own
+        (`--repeat-each=8`, 4 workers). That rerun again used the same
+        port and replaced the trace: next time, copy
+        `test-results-<port>/` aside before running anything.
 
 - [x] `reply-scroll.spec.ts`: "Reply with AI: scrolling up during the
       slide ends the opening" (line 741).
@@ -10349,7 +10357,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       hasn't moved at all 1.5 s after ↑ and the keyboard is still in the
       reader, the app scrolls there again, at once.
 
-- [ ] The quote in a reply or forward loads its remote images whatever
+- [x] The quote in a reply or forward loads its remote images whatever
       the image rule says: from Spam, from Trash, from a blocked sender,
       and with Settings → Viewing set to block them *(found 2026-11-30 in
       the review of branch `policy-behavior-claims`)*. The quote is shown
@@ -10384,6 +10392,54 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         allows only embedded `cid:` and `data:` images when the replied-to
         email blocks them, checking each address after the browser has
         decoded it.
+      - Built 2026-12-05, branch `quote-images-rule`, after a redesign with
+        the owner (mockups agreed the same day; the owner asked for it done
+        properly, not by blocking every image). The quote follows the image
+        rule of the email it quotes (`quote_preview`, `images::rule_for`) and
+        shows the reader's notice above it. A reopened draft is no longer
+        changed in Rust: the editor's image node view shows a remote image
+        only after Rust has sorted its address as the web view decoded it
+        (`editor_images`: embedded, remote, tracker, local) and the rule
+        allows it. A hidden image is a dashed box with its alt text and is
+        still saved and sent with the draft; a tracker shows nothing. The
+        notice above the draft says why, with Load images (remembered for the
+        sender, as in the reader) or, with no sender, Show here.
+
+        A reopened draft's rule is that of the email its `In-Reply-To` names,
+        read afresh each time in every account (`images::draft_rule`): a draft
+        can be saved from another account than the email's, and the same email
+        can be in several accounts. The strictest copy wins, Spam first. When
+        no copy is here, or the draft has no `In-Reply-To` (started elsewhere,
+        or a save from another account dropped it), its images wait for Show
+        here whatever Settings says (the owner chose to fail closed,
+        2026-12-05, after the second review round found two ways the earlier
+        fallback to Settings could load them).
+
+        Other ways a draft's images could load were closed: TipTap's `getHTML`
+        built them in the page's own document on every change, and when the
+        editor leaves the page TipTap takes its node views away, so
+        ProseMirror drew the images again with their addresses. Outside the
+        node view a reopened draft's image keeps its address as
+        `data-image-src`, and the HTML that's saved, sent, copied or dragged
+        out is built in a document of its own (`htmlOf`, the clipboard
+        serializer). A signature that ends a reopened draft is taken out of
+        the text only when it is the From address's own; anything else ending
+        with Gmail's mark (a forwarded email's signature, say) stays in the
+        text, under the gate. While a quote or draft is open, the rule only
+        follows what the email does: a quote whose email is deleted for good
+        keeps its images hidden ("this email is no longer on this computer");
+        Show here lifts only the hold on a draft whose email wasn't found, and
+        is undone once a rule about that email arrives (it synced in Spam,
+        say); the draft's gate holds new images from the moment its rule is
+        read again until an answer comes (TanStack's query cache events, not a
+        render later), and a failed read leaves it held. A read still on its
+        way when the rule changes is canceled and read again
+        (`refreshImageRules`). Local and unknown addresses never load, so the
+        notice leaves them out of its count. The reader's notice now says why
+        too ("2 images hidden: this email is in Trash"), and the quote and the
+        draft use the same words. Left as it is: in a reopened draft, a
+        tracker is known by its address or its size only, since the editor
+        keeps no style on images.
 
 ## Later / unscheduled
 

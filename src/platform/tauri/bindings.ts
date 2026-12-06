@@ -331,12 +331,27 @@ export const commands = {
 	 */
 	linkOpen: (url: string) => typedError<null, AppError>(__TAURI_INVOKE("link_open", { url })),
 	/**
-	 *  Mail HTML (a signature, a quote) prepared for showing in the app the
-	 *  way the reader shows email: sanitized, and "adaptive" where possible,
-	 *  so it sits on the glass with colours adjusted for dark mode instead of
-	 *  on a white card.
+	 *  Mail HTML (a signature) prepared for showing in the app the way the
+	 *  reader shows email: sanitized, and "adaptive" where possible, so it
+	 *  sits on the glass with colours adjusted for dark mode instead of on a
+	 *  white card. A signature is the person's own, so its remote images load
+	 *  (known trackers and local addresses are still left out).
 	 */
 	htmlPreview: (html: string) => __TAURI_INVOKE<SafeMessage>("html_preview", { html }),
+	quotePreview: (html: string, messageId: number | null) => typedError<QuotePreview, AppError>(__TAURI_INVOKE("quote_preview", { html, messageId })),
+	/**
+	 *  The image rule for a reopened draft (`images::draft_rule`): that of the
+	 *  email its `In-Reply-To` names, in whichever account blocks most, or held
+	 *  until Show here when it isn't here.
+	 */
+	draftImageRule: (accountId: AccountId, inReplyTo: string | null) => typedError<ImageRule, AppError>(__TAURI_INVOKE("draft_image_rule", { accountId, inReplyTo })),
+	/**
+	 *  Sorts the editor's images as the reader would (`sanitize::editor_image`):
+	 *  embedded, remote (and the address to load), tracker, local or other.
+	 *  The editor shows a remote image only after this, and only when the
+	 *  rule allows it.
+	 */
+	editorImages: (images: EditorImageQuery[]) => __TAURI_INVOKE<EditorImage[]>("editor_images", { images }),
 	/**  Wakes sync workers now. `None` means every account. */
 	syncNow: (accountIds: AccountId[] | null) => __TAURI_INVOKE<void>("sync_now", { accountIds }),
 	syncStatusList: () => typedError<AccountSyncState[], AppError>(__TAURI_INVOKE("sync_status_list")),
@@ -1114,6 +1129,34 @@ export type DockBadge_Serialize = "inbox" |
 export type DraftId = number;
 
 /**
+ *  What an image in the editor is, from its address as the web view
+ *  decoded it (the editor parses a reopened draft itself, so this is the
+ *  address it would fetch), its width and height. The editor fetches only
+ *  a `Remote` image, from `url`, and only when the image rule allows it.
+ */
+export type EditorImage = 
+/**  Carried in the email itself (`data:`, `cid:`): nothing is fetched. */
+{ kind: "embedded" } | 
+/**  On the web, loaded from `url` (HTTPS, as the reader loads it). */
+{ kind: "remote"; url: string } | 
+/**  A known tracker: never loaded, and nothing shown in its place. */
+{ kind: "tracker" } | 
+/**  On the reader's own computer or network: never loaded. */
+{ kind: "local" } | 
+/**
+ *  Anything else (a relative address would resolve against the app):
+ *  never loaded.
+ */
+{ kind: "other" };
+
+/**  An image in the editor, as the editor read it. */
+export type EditorImageQuery = {
+	src: string,
+	width: string | null,
+	height: string | null,
+};
+
+/**
  *  A right-click on an image or link inside an email, at `x`, `y` in the
  *  window's page coordinates. `image` / `link`: what WebKit found there.
  */
@@ -1190,7 +1233,34 @@ export type ImagePolicy =
  *  The default loads only for people you've written to, and you
  *  haven't written to this sender.
  */
-"blockedNotWrittenTo";
+"blockedNotWrittenTo" | 
+/**
+ *  The email they come from isn't here (`draft_rule`, `rule_for`): a
+ *  reopened draft's images wait for Show here, a quote's stay hidden.
+ *  Never a message's own rule.
+ */
+"blockedUntilShown";
+
+/**
+ *  Whether remote images load for mail HTML shown outside the reader (the
+ *  quote in a reply or forward, a reopened draft), and why.
+ */
+export type ImageRule = {
+	policy: ImagePolicy,
+	/**
+	 *  The sender of the message the rule comes from; `None` when there is
+	 *  no such message here (the default in Settings decided, or the
+	 *  images wait: `BlockedUntilShown`).
+	 */
+	sender: ImageSender | null,
+};
+
+/**  The sender a message's image rule is about, for the notice's wording. */
+export type ImageSender = {
+	email: string,
+	/**  Their display name, when the message gives one. */
+	name: string | null,
+};
 
 export type Importance = "leave" | "always" | "never";
 
@@ -1581,6 +1651,11 @@ export type OpenedDraft = {
 	text: string,
 	/**  The message it answers, when it's a reply in its conversation. */
 	replyingTo: MessageId | null,
+	/**
+	 *  Its `In-Reply-To` header, if any: the email its images follow
+	 *  ([`crate::mail::images::draft_rule`], read in every account).
+	 */
+	inReplyTo: string | null,
 	/**  Its attached files, downloaded, ready to go with it again. */
 	files: OutgoingAttachment[],
 };
@@ -1590,6 +1665,11 @@ export type OpenedMessage = {
 	/**  The account it belongs to (e.g. to sign it in again). */
 	accountId: AccountId,
 	senderEmail: string,
+	/**
+	 *  The sender's display name, when the email gives one (for the image
+	 *  notice's wording).
+	 */
+	senderName: string | null,
 	imagesAllowed: boolean,
 	/**  Why images did or didn't load, so the reader can offer the opposite. */
 	imagePolicy: ImagePolicy,
@@ -1748,6 +1828,16 @@ export type QuietHours = {
 	start?: number,
 	end?: number,
 };
+
+/**
+ *  A reply's or forward's quote, shown as `html_preview` shows a signature
+ *  but under the image rule of the message it quotes, so a quote from
+ *  Spam, say, loads none (`images::rule_for`). The rule comes back too,
+ *  for the notice above the quote.
+ */
+export type QuotePreview = {
+	rule: ImageRule,
+} & SafeMessage;
 
 /**  When the summary above an opened conversation appears. */
 export type ReaderSummary = "off" | 

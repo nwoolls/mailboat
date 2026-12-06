@@ -785,6 +785,9 @@ pub struct OpenedDraft {
     pub text: String,
     /// The message it answers, when it's a reply in its conversation.
     pub replying_to: Option<MessageId>,
+    /// Its `In-Reply-To` header, if any: the email its images follow
+    /// ([`crate::mail::images::draft_rule`], read in every account).
+    pub in_reply_to: Option<String>,
     /// Its attached files, downloaded, ready to go with it again.
     pub files: Vec<OutgoingAttachment>,
 }
@@ -1013,6 +1016,7 @@ async fn open_cached_draft(
         html: embedded::from_parts(&html, &inline),
         text: body.text.unwrap_or_default(),
         replying_to,
+        in_reply_to: Some(in_reply_to.trim().to_string()).filter(|id| !id.is_empty()),
         files,
     })
 }

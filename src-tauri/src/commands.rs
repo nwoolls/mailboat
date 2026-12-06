@@ -34,7 +34,7 @@ use mail_core::sync::{load_older, open_body, OLDER_BATCH};
 use mail_core::templates::{self, Template, TemplateInput};
 use mail_core::vacation::{self, AccountVacation, VacationSettings, VacationState};
 use mail_core::CoreError;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, State};
 use tauri_specta::Event;
@@ -567,6 +567,9 @@ pub struct OpenedMessage {
     /// The account it belongs to (e.g. to sign it in again).
     pub account_id: AccountId,
     pub sender_email: String,
+    /// The sender's display name, when the email gives one (for the image
+    /// notice's wording).
+    pub sender_name: Option<String>,
     pub images_allowed: bool,
     /// Why images did or didn't load, so the reader can offer the opposite.
     pub image_policy: ImagePolicy,
@@ -638,6 +641,7 @@ async fn open_message(
     };
     let (image_policy, sender_email) = images::policy_for_message(&state.db.conn(), message_id)?;
     let images_allowed = image_policy.allows();
+    let sender_name = images::sender_name(&state.db.conn(), message_id)?;
     let original_colors = store::sender_wants_original_colors(&state.db.conn(), &sender_email)?;
     // Inline images are part of the email, not remote content, so they're
     // fetched (once, then cached) whatever the remote-image choice.
@@ -680,6 +684,7 @@ async fn open_message(
         message_id,
         account_id: account,
         sender_email,
+        sender_name,
         images_allowed,
         image_policy,
         attachments,
@@ -1616,14 +1621,77 @@ pub async fn draft_discard(
     Ok(())
 }
 
-/// Mail HTML (a signature, a quote) prepared for showing in the app the
-/// way the reader shows email: sanitized, and "adaptive" where possible,
-/// so it sits on the glass with colours adjusted for dark mode instead of
-/// on a white card.
+/// Mail HTML (a signature) prepared for showing in the app the way the
+/// reader shows email: sanitized, and "adaptive" where possible, so it
+/// sits on the glass with colours adjusted for dark mode instead of on a
+/// white card. A signature is the person's own, so its remote images load
+/// (known trackers and local addresses are still left out).
 #[tauri::command]
 #[specta::specta]
 pub fn html_preview(html: String) -> SafeMessage {
     mail::sanitize::sanitize_html(&html, true)
+}
+
+/// A reply's or forward's quote, shown as `html_preview` shows a signature
+/// but under the image rule of the message it quotes, so a quote from
+/// Spam, say, loads none (`images::rule_for`). The rule comes back too,
+/// for the notice above the quote.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotePreview {
+    pub rule: mail::images::ImageRule,
+    #[serde(flatten)]
+    pub content: SafeMessage,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn quote_preview(
+    state: State<'_, AppState>,
+    html: String,
+    message_id: Option<MessageId>,
+) -> CmdResult<QuotePreview> {
+    let (rule, content) = mail::images::preview(&state.db, &html, message_id)?;
+    Ok(QuotePreview { rule, content })
+}
+
+/// The image rule for a reopened draft (`images::draft_rule`): that of the
+/// email its `In-Reply-To` names, in whichever account blocks most, or held
+/// until Show here when it isn't here.
+#[tauri::command]
+#[specta::specta]
+pub fn draft_image_rule(
+    state: State<'_, AppState>,
+    account_id: AccountId,
+    in_reply_to: Option<String>,
+) -> CmdResult<mail::images::ImageRule> {
+    Ok(mail::images::draft_rule(
+        &state.db.conn(),
+        account_id,
+        in_reply_to.as_deref(),
+    )?)
+}
+
+/// An image in the editor, as the editor read it.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorImageQuery {
+    pub src: String,
+    pub width: Option<String>,
+    pub height: Option<String>,
+}
+
+/// Sorts the editor's images as the reader would (`sanitize::editor_image`):
+/// embedded, remote (and the address to load), tracker, local or other.
+/// The editor shows a remote image only after this, and only when the
+/// rule allows it.
+#[tauri::command]
+#[specta::specta]
+pub fn editor_images(images: Vec<EditorImageQuery>) -> Vec<mail::sanitize::EditorImage> {
+    images
+        .into_iter()
+        .map(|i| mail::sanitize::editor_image(&i.src, i.width, i.height))
+        .collect()
 }
 
 /// Opens a link from the message being written in the default browser

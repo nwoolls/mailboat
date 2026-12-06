@@ -81,6 +81,12 @@ export function leavesRows(
       ? "As recent mail arrives (the last two weeks), so opening it normally makes no request. Older mail, and an image that failed to download, load when you open the email."
       : "When you open an email.";
   }
+  // The quote under a reply or forward, and a reopened draft, follow the
+  // rule of the email they come from (`quote_preview`, `draft_rule`); a
+  // reopened draft whose email isn't here waits for Show here
+  // (`DraftImages.tsx`), whatever the setting.
+  imagesWhen +=
+    " A reply, forward or reopened draft loads the images of the email it comes from as that email would. A reopened draft whose email isn't on this computer loads them only when you choose Show here.";
 
   const uses = cloudUses(settings.ai);
   const exists = new Set(accountIds);

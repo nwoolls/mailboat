@@ -95,16 +95,29 @@ describe("what leaves the computer", () => {
     const load = row(settings(), "images");
     expect(load.when).toContain("As recent mail arrives (the last two weeks)");
     expect(load.when).toContain("Older mail, and an image that failed to download");
-    expect(row(settings({ imagePrefetch: false }), "images").when).toBe("When you open an email.");
+    expect(row(settings({ imagePrefetch: false }), "images").when).toMatch(
+      /^When you open an email\. /,
+    );
   });
 
   it("says a blocked setting loads only for senders you've allowed", () => {
     const held = row(settings({ remoteImages: "block" }), "images");
     expect(held.when).toContain("Only for senders you've allowed");
-    expect(held.when).not.toBe("When you open an email.");
+    expect(held.when).not.toMatch(/^When you open an email/);
     expect(held.now).toContain("Images are blocked until you allow a sender.");
     const later = row(settings({ remoteImages: "block", imagePrefetch: false }), "images");
-    expect(later.when).toBe("Only when you open an email from a sender you've allowed.");
+    expect(later.when).toMatch(/^Only when you open an email from a sender you've allowed\. /);
+  });
+
+  it("says replies, forwards and reopened drafts follow their email, and Show here, under every setting", () => {
+    for (const remoteImages of ["load", "correspondents", "block"] as const)
+      for (const imagePrefetch of [true, false]) {
+        const { when } = row(settings({ remoteImages, imagePrefetch }), "images");
+        expect(when).toContain(
+          "A reply, forward or reopened draft loads the images of the email it comes from as that email would.",
+        );
+        expect(when).toContain("only when you choose Show here");
+      }
   });
 
   it("says how much of the downloaded images is kept, and what happens beyond it", () => {

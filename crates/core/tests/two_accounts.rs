@@ -552,6 +552,197 @@ fn spam_and_trash_for_images_are_decided_per_account() {
     assert_eq!(spam_trash(id(b.id, "m2")), (false, true));
 }
 
+/// A reply's or forward's quote, and a reopened draft, follow the image
+/// rule of the message they come from, per account: never from Spam, from
+/// Trash only for an allowed sender, and not for a blocked sender. With no
+/// such message here, the default in Settings decides.
+#[test]
+fn a_quote_loads_images_only_as_its_message_would() {
+    use mail_core::mail::images::{preview, rule_for, ImagePolicy};
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "sub-a", "a@x.example");
+    let b = add_account(&db, "sub-b", "b@x.example");
+    // Same Gmail IDs: spam in account A, inbox in account B.
+    for (account, thread_id, message_id, sender, labels) in [
+        (a.id, "t1", "m1", "x@x.example", "SPAM"),
+        (b.id, "t1", "m1", "x@x.example", "INBOX"),
+        (b.id, "t2", "m2", "y@y.example", "TRASH"),
+        (b.id, "t3", "m3", "z@z.example", "INBOX"),
+    ] {
+        store::upsert_thread(
+            &mut db.conn(),
+            account,
+            &thread(thread_id, message_id, sender, "Plans", 1, &[labels]),
+        )
+        .unwrap();
+    }
+    let id = |account: AccountId, gmail: &str| -> MessageId {
+        MessageId(
+            db.conn()
+                .query_row(
+                    "SELECT id FROM messages WHERE account_id = ?1 AND gmail_message_id = ?2",
+                    (account.0, gmail),
+                    |r| r.get(0),
+                )
+                .unwrap(),
+        )
+    };
+    let (spam, inbox, trash, blocked) = (
+        id(a.id, "m1"),
+        id(b.id, "m1"),
+        id(b.id, "m2"),
+        id(b.id, "m3"),
+    );
+    let allowed = |m: Option<MessageId>| rule_for(&db.conn(), m).unwrap().allows();
+
+    assert!(!allowed(Some(spam)), "never from Spam");
+    assert!(
+        allowed(Some(inbox)),
+        "the same Gmail ID in the other account loads"
+    );
+    assert!(!allowed(Some(trash)), "not from Trash");
+    assert!(allowed(Some(blocked)));
+    store::set_sender_allows_images(&db.conn(), "y@y.example", true).unwrap();
+    store::set_sender_allows_images(&db.conn(), "z@z.example", false).unwrap();
+    store::set_sender_allows_images(&db.conn(), "x@x.example", true).unwrap();
+    assert!(allowed(Some(trash)), "Trash, for an allowed sender");
+    assert!(!allowed(Some(blocked)), "not for a blocked sender");
+    assert!(
+        !allowed(Some(spam)),
+        "Spam stays blocked for an allowed sender"
+    );
+    // The notice names the sender the rule is about.
+    let rule = rule_for(&db.conn(), Some(blocked)).unwrap();
+    assert_eq!(rule.policy, ImagePolicy::BlockedForSender);
+    assert_eq!(rule.sender.unwrap().email, "z@z.example");
+
+    // No message named: no sender, and the default in Settings decides.
+    let rule = rule_for(&db.conn(), None).unwrap();
+    assert_eq!(rule.policy, ImagePolicy::LoadedByDefault);
+    assert_eq!(rule.sender, None);
+    // One named but gone (deleted for good while the reply is open): held,
+    // though Settings loads images for everyone.
+    let rule = rule_for(&db.conn(), Some(MessageId(999_999))).unwrap();
+    assert_eq!(rule.policy, ImagePolicy::BlockedUntilShown);
+    assert_eq!(rule.sender, None);
+    assert!(!preview(
+        &db,
+        "<img src=\"https://img.x.example/a.png\">",
+        Some(MessageId(999_999))
+    )
+    .unwrap()
+    .1
+    .document
+    .contains("img.x.example"));
+    let mut settings = mail_core::settings::load(&db.conn()).unwrap();
+    settings.remote_images = mail_core::mail::images::RemoteImages::Block;
+    mail_core::settings::save(&db.conn(), &settings).unwrap();
+    assert_eq!(
+        rule_for(&db.conn(), None).unwrap().policy,
+        ImagePolicy::BlockedByDefault
+    );
+    settings.remote_images = mail_core::mail::images::RemoteImages::Correspondents;
+    mail_core::settings::save(&db.conn(), &settings).unwrap();
+    assert_eq!(
+        rule_for(&db.conn(), None).unwrap().policy,
+        ImagePolicy::BlockedNotWrittenTo
+    );
+    settings.remote_images = mail_core::mail::images::RemoteImages::Load;
+    mail_core::settings::save(&db.conn(), &settings).unwrap();
+
+    // What the quote shows: its remote image is in the preview only when
+    // its message would load it (`images::preview`, quote_preview's work).
+    let html = r#"<p>Hi</p><img src="https://img.x.example/photo.png" width="200" height="100">"#;
+    let shows_image = |m: Option<MessageId>| {
+        preview(&db, html, m)
+            .unwrap()
+            .1
+            .document
+            .contains("img.x.example")
+    };
+    assert!(!shows_image(Some(spam)));
+    assert!(!shows_image(Some(blocked)));
+    assert!(shows_image(Some(inbox)));
+    assert!(shows_image(Some(trash)), "Trash, for the allowed sender");
+}
+
+#[test]
+fn a_reopened_draft_follows_the_strictest_copy_of_its_email() {
+    use mail_core::mail::images::{draft_rule, ImagePolicy};
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "sub-a", "a@x.example");
+    let b = add_account(&db, "sub-b", "b@x.example");
+    let put = |account: AccountId, gmail_id: &str, rfc_id: &str, label: &str| {
+        store::upsert_thread(
+            &mut db.conn(),
+            account,
+            &thread(gmail_id, gmail_id, "x@x.example", "Plans", 1, &[label]),
+        )
+        .unwrap();
+        db.conn()
+            .execute(
+                "UPDATE messages SET rfc822_message_id = ?1
+                 WHERE account_id = ?2 AND gmail_message_id = ?3",
+                (rfc_id, account.0, gmail_id),
+            )
+            .unwrap();
+    };
+    let policy = |account: AccountId, rfc: Option<&str>| {
+        draft_rule(&db.conn(), account, rfc).unwrap().policy
+    };
+    let one = Some("<one@x.example>");
+
+    // In A's Inbox only: a draft saved in B (From changed) finds it.
+    put(a.id, "m1", "<one@x.example>", "INBOX");
+    assert_eq!(policy(b.id, one), ImagePolicy::LoadedByDefault);
+    // A copy in B's Trash blocks, over A's Inbox.
+    put(b.id, "m1", "<one@x.example>", "TRASH");
+    assert_eq!(policy(a.id, one), ImagePolicy::BlockedInTrash);
+    // A's copy moves to Spam later: read again, Spam wins, even over the
+    // draft's own account's Trash copy, and even once the sender is
+    // allowed (which opens Trash, never Spam).
+    put(a.id, "m1", "<one@x.example>", "SPAM");
+    assert_eq!(policy(b.id, one), ImagePolicy::BlockedInSpam);
+    store::set_sender_allows_images(&db.conn(), "x@x.example", true).unwrap();
+    assert_eq!(policy(b.id, one), ImagePolicy::BlockedInSpam);
+    let rule = draft_rule(&db.conn(), b.id, one).unwrap();
+    assert_eq!(rule.sender.unwrap().email, "x@x.example");
+
+    // Equal ranks: the draft's own account's copy, told by its sender.
+    for (account, sender) in [(a.id, "own-a@x.example"), (b.id, "own-b@x.example")] {
+        store::upsert_thread(
+            &mut db.conn(),
+            account,
+            &thread("m2", "m2", sender, "Plans", 1, &["INBOX"]),
+        )
+        .unwrap();
+        db.conn()
+            .execute(
+                "UPDATE messages SET rfc822_message_id = '<two@x.example>'
+                 WHERE account_id = ?1 AND gmail_message_id = 'm2'",
+                [account.0],
+            )
+            .unwrap();
+    }
+    let sender = |account: AccountId| {
+        draft_rule(&db.conn(), account, Some("<two@x.example>"))
+            .unwrap()
+            .sender
+            .unwrap()
+            .email
+    };
+    assert_eq!(sender(a.id), "own-a@x.example");
+    assert_eq!(sender(b.id), "own-b@x.example");
+
+    // Not here, no header, or an empty one: held until Show here, though
+    // Settings loads images for everyone.
+    for rfc in [Some("<gone@x.example>"), None, Some("  ")] {
+        let rule = draft_rule(&db.conn(), a.id, rfc).unwrap();
+        assert_eq!(rule.policy, ImagePolicy::BlockedUntilShown);
+        assert_eq!(rule.sender, None);
+    }
+}
+
 #[test]
 fn unread_counts_stay_per_account() {
     let db = Db::open_in_memory().unwrap();
