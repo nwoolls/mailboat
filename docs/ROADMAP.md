@@ -6006,7 +6006,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         of 5. The trace was lost when the test was run again, so what
         navigated the page is not known yet.
 
-- [ ] `templates.spec.ts`: "the picker works from the keyboard, and Esc
+- [x] `templates.spec.ts`: "the picker works from the keyboard, and Esc
       goes back to the text" (line 61), on the slowed page only.
       - 2026-12-02, local `bun run test:browser:slow` on
         `templates.spec.ts`, branch `template-focus` (which changes only
@@ -6021,6 +6021,21 @@ the way, and one bug in the app caused flaky failures; all three are in
         page with 4 workers: the same wait, the selected row still on a
         template after 15 s; 438 others passed, with one other failure
         (`compose-minimize.spec.ts`, its own entry).
+      - Fixed 2026-12-06 (branch `templates-picker-flaky`), in the test.
+        The pointer was the cause: the test clicks the message to type, and
+        the picker opens over that spot, so the pointer rests on its list.
+        Wrapping to the last row scrolls the list by a few pixels; WebKit
+        then sends a mouse move for the row that slid under the still
+        pointer, and the picker (cmdk) selects the row under the mouse, a
+        template. On a regular page the check usually saw "Manage
+        templates…" before that mouse move arrived. The test now moves the
+        pointer away before opening the picker. Without the change it
+        failed 13 of 13 on the slowed page, and 1 of 5 at full speed (the
+        file repeated 5 times, 2 workers). With it, the test passed 10 of
+        10 on the slowed page and the file 105 of 105 at full speed (2
+        workers). A person who keeps the mouse over the list while using
+        ↑ ↓ can see the same jump; that's how cmdk menus behave (the ⌘K
+        palette too), so the app is left as it is.
 
 - [x] `compose-minimize.spec.ts`: "the card shrinks into its tab and grows
       back out of it" (line 37), on the slowed page.
