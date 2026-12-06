@@ -1267,7 +1267,9 @@ export function Shell() {
   // `mailto:` links (another app's, with the app the default email reader,
   // or one clicked in an email) open a new message, from the open
   // conversation's account if there is one. Links wait in Rust until the
-  // accounts have loaded, so one that launched the app isn't lost.
+  // accounts have loaded, so one that launched the app isn't lost. The
+  // app listens first and then takes, so a link queued in between isn't
+  // left waiting for the next one.
   const { startFromMailto } = compose;
   const mailtoAccount =
     threads.find((t) => t.id === chosenId)?.accountId ??
@@ -1277,13 +1279,13 @@ export function Shell() {
     );
   useEffect(() => {
     if (!IS_TAURI || mailtoAccount === undefined) return;
-    const take = () =>
-      void commands.mailtoTake().then((links) => {
-        for (const link of links) void startFromMailto(mailtoAccount, link);
-      });
-    take();
-    const unlisten = events.mailtoEvent.listen(take);
-    return () => void unlisten.then((fn) => fn());
+    return listenThenDrain(
+      (handler) => events.mailtoEvent.listen(handler),
+      () =>
+        void commands.mailtoTake().then((links) => {
+          for (const link of links) void startFromMailto(mailtoAccount, link);
+        }),
+    );
   }, [mailtoAccount, startFromMailto]);
   // A clicked new-mail notification opens its conversation, as in Mail:
   // in the list if it's there, otherwise from the Inbox (Settings, if

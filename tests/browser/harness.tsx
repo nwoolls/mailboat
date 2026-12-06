@@ -319,6 +319,7 @@ function record(name: string) {
 
 /** `&summary=live`: the AI summary and mail events behave as in the app. */
 const summaryLive = new URLSearchParams(location.search).get("summary") === "live";
+const mailtoLate = new URLSearchParams(location.search).get("mailto") === "late";
 
 /**
  * `&codes`: the demo's sign-in code email shows its code in the list, and
@@ -750,8 +751,21 @@ const answer = (cmd: string, args: unknown): unknown => {
     case "code_copy":
       record(`code_copy:${(args as { code: string }).code}`);
       return null;
-    case "mailto_take":
-      return [];
+    case "mailto_take": {
+      // `&mailto=late`: a link arrives just after the app's first take,
+      // its event sent at once, before the app may be listening (Rust's
+      // queue and event, as when a link comes in while the window starts).
+      // Later takes hand it over.
+      const w = window as unknown as { __mailtoQueue?: unknown[] };
+      if (mailtoLate && !w.__mailtoQueue) {
+        w.__mailtoQueue = [
+          { to: ["maya@x.example"], cc: [], bcc: [], subject: "Sent from a link", body: "" },
+        ];
+        void emit("mailto-event", null);
+        return [];
+      }
+      return w.__mailtoQueue?.splice(0) ?? [];
+    }
     case "labels_list":
       return withLabels ? harnessLabels : [];
     case "label_palette":
@@ -1320,7 +1334,7 @@ mockIPC(
     }
     return answer(cmd, args);
   },
-  { shouldMockEvents: summaryLive || withCodes },
+  { shouldMockEvents: summaryLive || withCodes || mailtoLate },
 );
 
 // Settings → List for the list mode, saved before the app first reads it.
