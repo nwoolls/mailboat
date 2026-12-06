@@ -6325,6 +6325,31 @@ the way, and one bug in the app caused flaky failures; all three are in
         them. Like the one above, the page hadn't drawn when the wait ran
         out. It hasn't been run again on its own yet.
 
+- [x] `quote-images.spec.ts`: "a reopened draft fetches none of its images
+      when the rule blocks them" (line 150).
+      - 2026-12-06, local `bun run check` on the branch `subject-drag-flaky`
+        (which changes neither the composer nor this test), WebKit, 4
+        workers: the text went in after the first image, not at the start
+        (`toContainText("Hello. Thanks")` received the draft with "Hello. "
+        before the second image); 464 others passed. On its own, 15 runs on
+        the slowed page passed.
+      - 2026-12-06 again, local, branch `templates-picker-flaky` (a
+        templates test only), the browser suite on 2 workers: the same
+        error; 465 others passed, with one other failure (the subject drag
+        in `reader-keyboard.spec.ts`, fixed on its own branch).
+      - Fixed 2026-12-06 (branch `quote-images-flaky`), in the test. It
+        clicked the middle of the editor and pressed ⌘↑ to go to the start.
+        20 ms after the editor takes focus, ProseMirror puts the page's
+        cursor back where its own state has it; on a busy machine that came
+        after ⌘↑ but before ProseMirror had read the move, so the cursor went
+        back to where the click had left it. With that timer held until
+        after ⌘↑ and the page's selection events held past it, the old
+        steps failed with the same text every run. The test now clicks
+        into the first line's text and types there, with no key moving the
+        cursor first, and checks for "Hello. " only. It passes under the
+        same hold, 20 of 20 on its own (2 workers), and the file passed 7
+        of 7, and 7 of 7 on the slowed page.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
