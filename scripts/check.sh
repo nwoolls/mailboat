@@ -4,7 +4,8 @@
 # tests on 2 workers. The browser tests never run beside a Rust build: their
 # timing tests fail more often on a busy Mac (docs/ROADMAP.md → Flaky
 # tests), and 4 workers or more often crashed the owner's Mac's window
-# server (owner, 2026-12-06; AGENTS.md → Testing).
+# server (owner, 2026-12-06; AGENTS.md → Testing). The crashes came from the
+# traces' screenshots, now off outside CI (playwright.config.ts).
 #
 # On macOS, Rust keeps every build's object files in target/debug/deps for
 # debug info and never removes the old ones, a few thousand per rebuild.
