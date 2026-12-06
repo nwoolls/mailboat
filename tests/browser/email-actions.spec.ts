@@ -548,6 +548,11 @@ test("Delete this email folds it into a line, Show brings it back, and Undo rest
   expect(
     (await order(page)).filter((c) => c === `messages_set_trashed:${id}:trashed=false,inbox=true`),
   ).toHaveLength(2);
+
+  // Deleted once more in the same visit: it folds again, as at first.
+  await (await emailMenu(page, shown)).getByRole("menuitem", { name: "Delete this email" }).click();
+  await expect(shownEmails(page)).toHaveCount(4);
+  await expect(line).toBeVisible();
 });
 
 test("Undo waits for the email's Delete to go through", async ({ page }) => {

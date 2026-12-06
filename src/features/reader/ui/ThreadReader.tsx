@@ -232,9 +232,12 @@ function ThreadBody({
   // Gmail, until it's clicked (owner, 2026-12-05). Each line shows only
   // its own emails, and one deleted later folds again (code review).
   const [revealed, setRevealed] = useState<ReadonlySet<MessageId>>(new Set());
-  const folded = new Set(
-    [...foldedEmails(data.messages, inTrashView)].filter((id) => !revealed.has(id)),
-  );
+  const foldable = foldedEmails(data.messages, inTrashView);
+  // An email shown from its line and then moved out of what folds (back
+  // to the Inbox) is forgotten, so deleting it again folds it again.
+  if ([...revealed].some((id) => !foldable.has(id)))
+    setRevealed(new Set([...revealed].filter((id) => foldable.has(id))));
+  const folded = new Set([...foldable].filter((id) => !revealed.has(id)));
   const reveal = (ids: MessageId[]) => setRevealed((prev) => new Set([...prev, ...ids]));
   const [expanded, setExpanded] = useState<Set<MessageId>>(() =>
     initiallyExpanded(data.messages.filter((m) => !folded.has(m.id))),

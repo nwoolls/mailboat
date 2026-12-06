@@ -6610,7 +6610,12 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
         default email (`newestToAnswer` in `compose/model/replyTarget.ts`, with a unit
         test and a browser test in `email-actions.spec.ts`).)*
       - An email shown from its folded line, moved back to the Inbox and
-        deleted again in the same visit stays shown.
+        deleted again in the same visit stays shown. *(Fixed 2026-12-06,
+        branch `refold-email`: the reader forgets that an email was shown
+        from its line once it no longer folds, so deleting it again folds
+        it again (`ThreadReader.tsx`; the browser test "Delete this email
+        folds it into a line…" in `email-actions.spec.ts` now deletes it
+        a second time).)*
       - When every email of an account's part vanishes after the change
         is planned, the account can still count as changed.
       - Browser tests still to add: Undo of the Delete that takes the
