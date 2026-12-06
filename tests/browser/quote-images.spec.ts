@@ -170,10 +170,14 @@ test("a reopened draft fetches none of its images when the rule blocks them", as
   await expect(editor.getByRole("img", { name: "Camera (image not loaded)" })).toBeVisible();
 
   // Typing writes the message's HTML on every change; that mustn't fetch them either.
-  await editor.click();
-  await page.keyboard.press("Meta+ArrowUp");
+  // Into the first line's text, by a click alone: 20 ms after the editor
+  // takes focus, ProseMirror puts the page's cursor back where its own
+  // state has it. A key that moved the cursor before that state caught up
+  // was undone on a busy machine, and the text went in where the click
+  // had left it (local check, 2026-12-06).
+  await editor.getByText("Thanks, I'll check.").click();
   await page.keyboard.insertText("Hello. ");
-  await expect(editor).toContainText("Hello. Thanks");
+  await expect(editor).toContainText("Hello. ");
   await expect.poll(() => imageSrcs(page)).toEqual([]);
   expect(watch.hosts).toEqual([]);
   // Hidden only on screen: the draft saved (and sent) keeps every image as written.
