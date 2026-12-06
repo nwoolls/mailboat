@@ -432,6 +432,17 @@ test("a reply that has to wait on Gmail doesn't replace one asked for after it",
   const first = cards(page).first();
   await first.locator("[data-email-header]").hover();
   await first.getByRole("button", { name: /^Reply: / }).click();
+  // The reply asks for its email only once its conversation has answered;
+  // a Forward asked before that takes the reply's place before it asks, so
+  // the hold would catch the forward's email instead (found in CI).
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          typeof (window as unknown as { __releaseReplySource?: () => void }).__releaseReplySource,
+      ),
+    )
+    .toBe("function");
   const last = cards(page).last();
   await last.locator("[data-email-header]").hover();
   await last.getByRole("button", { name: /^Forward: / }).click();

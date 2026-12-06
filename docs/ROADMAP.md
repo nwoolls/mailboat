@@ -6167,6 +6167,12 @@ the way, and one bug in the app caused flaky failures; all three are in
         error; 465 others passed, with one other failure
         (`quote-images.spec.ts`, fixed on its own branch). Its trace shows
         the same: the drag at y = −140.
+      - 2026-12-06 again, CI on `main` after #349 (a reply-scroll test and
+        the worker count), browser tests part 2 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47606555572/job/145946402220)):
+        the same error ("from the list", line 271); 151 others passed.
+        Recorded later, during the flaky sweep; the fix below came after
+        it.
       - Fixed 2026-12-06 (branch `subject-drag-flaky`), in the test. After
         opening a conversation, the reader keeps the first unread email at
         the top for a moment (`useLandOn`, `ThreadReader.tsx`), and a scroll
@@ -6492,6 +6498,35 @@ the way, and one bug in the app caused flaky failures; all three are in
         (2 workers) and 6 of 6 on the slowed page. The old test passed 6
         of 6 on the slowed page this time, so the CI failure wasn't
         reproduced locally.
+
+- [x] `email-actions.spec.ts`: "a reply that has to wait on Gmail
+      doesn't replace one asked for after it" (line 424).
+      - 2026-12-06, CI on #351 (branch `email-buttons-fade`, the email
+        buttons' fade), browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47676287070/job/146166825838)):
+        after Reply on the first email and Forward on the last, no reply
+        opened (`expect.poll(() => reply.innerText())`, line 394, timed out
+        waiting for the Reply region); 161 others passed. Recorded later,
+        during the flaky sweep; the branch's next push passed. The trace
+        shows both clicks landing on their buttons.
+      - Fixed 2026-12-06 (branch `flaky-sweep-2026-12-06b`), in the test.
+        The test holds the next reply's email (`__holdReplySource`) so
+        that the Reply has to wait, then asks for a Forward. But a reply
+        asks for its email only once its conversation has answered
+        (`startReply`, `useCompose.ts`), and the harness asks again each
+        time (its queries have no stale time). On a slow runner the
+        Forward came first: it took the reply's place before the reply had
+        asked, the reply then never asked, and the hold caught the
+        forward's email instead, so nothing opened. That is what the app
+        should do (the later one wins); the test assumed the reply had
+        asked. With the reply's conversation held (`__holdThreads`) until
+        after the Forward, the old steps failed 5 of 5, and with it
+        answering 1 s late, 5 of 5 again. The test now waits until the
+        reply's email is held before asking for the Forward; with the
+        conversation 1 s late it passed 5 of 5. Without the app's check
+        that drops a reply asked for before another, it still fails (3 of
+        3). With the fix it passed 20 of 20 (2 workers), 6 of 6 on the
+        slowed page, and the file 19 of 19.
 
 ## Bug backlog
 
