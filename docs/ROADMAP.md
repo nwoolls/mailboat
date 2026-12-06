@@ -6424,6 +6424,9 @@ the way, and one bug in the app caused flaky failures; all three are in
         lock only), browser tests part 1 of 3
         ([run](https://github.com/nwoolls/mailboat/actions/runs/47697961542/job/146235290413)):
         the same error, line 573. The fix below wasn't on `main` yet.
+        It failed the same way again on that branch's next run, after a
+        rebase
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47704477682/job/146256129208)).
       - Fixed 2026-12-06 (branch `folded-line-keys-flaky`), in the test.
         The test deletes the second email from its ⋯ menu, and that click
         stops the reader's landing on the first unread wherever it has
