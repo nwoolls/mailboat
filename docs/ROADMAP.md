@@ -6420,6 +6420,10 @@ the way, and one bug in the app caused flaky failures; all three are in
         email wasn't outlined (`toHaveAttribute("data-outlined", "true")`,
         line 573); 468 others passed. On its own it then failed 2 of 20
         (2 workers) and passed 6 of 6 on the slowed page.
+      - 2026-12-06, CI on #363 (branch `cache-lock-fork`, the Rust cache
+        lock only), browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47697961542/job/146235290413)):
+        the same error, line 573. The fix below wasn't on `main` yet.
       - Fixed 2026-12-06 (branch `folded-line-keys-flaky`), in the test.
         The test deletes the second email from its ⋯ menu, and that click
         stops the reader's landing on the first unread wherever it has
