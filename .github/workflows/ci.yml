@@ -59,7 +59,10 @@ jobs:
     needs: changes
     # Runs even if "What changed" failed (then every step runs).
     if: ${{ !cancelled() }}
-    runs-on: macos-latest
+    # Nothing here needs a Mac (the one test that does, make-notices, skips
+    # itself in CI), so it leaves the account's few macOS slots to the jobs
+    # that do: the Rust checks, the browser tests and the builds.
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -177,8 +180,8 @@ jobs:
   # worker (browser-tests.yml; on one runner the suite took 15 to 23
   # minutes). Three named jobs rather than a matrix, so the job below reads
   # each part's own result. Three, not more: GitHub runs at most five macOS
-  # jobs at a time for the account, and the web, Rust and build jobs use
-  # Macs too.
+  # jobs at a time for the account, and the Rust and build jobs use Macs
+  # too.
   browser-1:
     name: Browser tests (part 1 of 3)
     needs: changes
