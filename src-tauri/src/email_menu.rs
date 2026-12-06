@@ -280,7 +280,7 @@ mod mac {
         }
     }
 
-    pub fn copy_text(text: &str) -> Result<(), String> {
+    pub fn copy_text(text: &str, keep_out_of_history: bool) -> Result<(), String> {
         use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
         use objc2_foundation::NSString;
 
@@ -288,11 +288,22 @@ mod mac {
         board.clearContents();
         // SAFETY: a constant AppKit defines.
         let kind = unsafe { NSPasteboardTypeString };
-        if board.setString_forType(&NSString::from_str(text), kind) {
-            Ok(())
-        } else {
-            Err("couldn't put the text on the clipboard".into())
+        if !board.setString_forType(&NSString::from_str(text), kind) {
+            return Err("couldn't put the text on the clipboard".into());
         }
+        if keep_out_of_history {
+            // The community marker (nspasteboard.org) that password
+            // managers set and arboard uses: clipboard managers that follow
+            // it leave the item out of their history. It is no sync switch,
+            // so Universal Clipboard is meant to carry the code as before.
+            // A marker that fails to stick only means the item may be kept,
+            // so the copy still counts as done.
+            board.setString_forType(
+                &NSString::from_str(""),
+                &NSString::from_str("org.nspasteboard.ConcealedType"),
+            );
+        }
+        Ok(())
     }
 }
 
@@ -317,22 +328,35 @@ pub fn copy_image(bytes: &[u8]) -> Result<(), String> {
     }
 }
 
-/// Puts plain text on the clipboard.
-pub fn copy_text(text: &str) -> Result<(), String> {
+/// Puts plain text on the clipboard. With `keep_out_of_history` (a sign-in
+/// code), the system's clipboard history and clipboard managers are asked to
+/// leave it out, but syncing to the person's other devices is left on, so a
+/// code can still be pasted on their phone.
+pub fn copy_text(text: &str, keep_out_of_history: bool) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    return mac::copy_text(text);
+    return mac::copy_text(text, keep_out_of_history);
     // Windows' clipboard keeps the text after `arboard::Clipboard` is
     // dropped. On Linux it wouldn't (the text lasts only while it's
     // served), which is why Linux isn't here yet.
     // Another app holding the clipboard open makes `set_text` fail; arboard
     // retries for a moment before giving up.
+    // `exclude_from_history` only: `exclude_from_cloud` would stop the
+    // cloud clipboard, and `exclude_from_monitoring` stops both.
     #[cfg(windows)]
     return arboard::Clipboard::new()
-        .and_then(|mut board| board.set_text(text))
+        .and_then(|mut board| {
+            use arboard::SetExtWindows;
+            let set = board.set();
+            if keep_out_of_history {
+                set.exclude_from_history().text(text)
+            } else {
+                set.text(text)
+            }
+        })
         .map_err(|_| "couldn't put the text on the clipboard".to_string());
     #[cfg(not(any(target_os = "macos", windows)))]
     {
-        let _ = text;
+        let _ = (text, keep_out_of_history);
         Err("copying isn't available on this system yet".into())
     }
 }

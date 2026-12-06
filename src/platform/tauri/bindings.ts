@@ -165,8 +165,14 @@ export const commands = {
 	 *  colors on the white card, for every account.
 	 */
 	senderOriginalColors: (senderEmail: string, original: boolean) => typedError<null, AppError>(__TAURI_INVOKE("sender_original_colors", { senderEmail, original })),
-	/**  Copies text to the clipboard (a sign-in code, say). */
+	/**  Copies text to the clipboard (a tracking number, an address). */
 	textCopy: (text: string) => typedError<null, AppError>(__TAURI_INVOKE("text_copy", { text })),
+	/**
+	 *  Copies a sign-in code, kept out of the system's clipboard history and
+	 *  clipboard managers but not out of syncing to the person's other devices
+	 *  (owner, 2026-12-06: a code is often pasted on a phone).
+	 */
+	codeCopy: (code: string) => typedError<null, AppError>(__TAURI_INVOKE("code_copy", { code })),
 	/**  Opens an attachment with its default app. */
 	attachmentOpen: (attachmentId: AttachmentId) => typedError<null, AppError>(__TAURI_INVOKE("attachment_open", { attachmentId })),
 	/**  Shows an attachment in Quick Look (macOS). */

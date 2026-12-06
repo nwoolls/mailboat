@@ -722,6 +722,9 @@ const answer = (cmd: string, args: unknown): unknown => {
     case "text_copy":
       record(`text_copy:${(args as { text: string }).text}`);
       return null;
+    case "code_copy":
+      record(`code_copy:${(args as { code: string }).code}`);
+      return null;
     case "mailto_take":
       return [];
     case "labels_list":

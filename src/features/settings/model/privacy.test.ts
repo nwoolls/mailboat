@@ -193,6 +193,14 @@ describe("what stays on the computer", () => {
     );
   });
 
+  it("says a copied sign-in code stays out of clipboard history, not out of sync", () => {
+    // `code_copy`: arboard's `exclude_from_history` on Windows (not
+    // `exclude_from_cloud`), `org.nspasteboard.ConcealedType` on the Mac.
+    expect(STAYS_ON_THIS_COMPUTER).toContain(
+      "A sign-in code you copy is marked so that Windows' clipboard history, and clipboard managers that honor the mark, leave it out. If your computer syncs its clipboard to your other devices, the code still goes to them, as anything you copy does.",
+    );
+  });
+
   it("says how long addresses removed from suggestions are kept", () => {
     expect(STAYS_ON_THIS_COMPUTER).toContain(
       "Addresses you removed from compose suggestions, for all your accounts, until you restore them or delete all data. Removing an account keeps them.",

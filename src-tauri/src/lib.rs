@@ -84,6 +84,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::sender_allow_images,
             commands::sender_original_colors,
             commands::text_copy,
+            commands::code_copy,
             commands::attachment_open,
             commands::attachment_preview,
             commands::attachment_save,
