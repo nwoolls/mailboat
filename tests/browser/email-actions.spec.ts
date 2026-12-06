@@ -55,6 +55,14 @@ test("hovering an email's header swaps its date for its buttons, and only then s
   await expect(more).toBeVisible();
   await expect(date).toBeHidden();
   expect(await width(snippet)).toBeLessThan(atRest);
+  // It gives up only the buttons' width: it runs up to them as it ran up
+  // to the date (the header's padding, less the buttons' overlap of it).
+  await expect
+    .poll(async () => {
+      const [sn, r] = await Promise.all([snippet.boundingBox(), reply.boundingBox()]);
+      return r!.x - (sn!.x + sn!.width);
+    })
+    .toBeLessThanOrEqual(4.5);
 
   await away(page);
   await expect(reply).toBeHidden();
@@ -121,6 +129,7 @@ test("the buttons wait a moment on hover, then cross-fade with the date where it
         buttons: Number(getComputedStyle(buttonsEl).opacity),
         shown: getComputedStyle(buttonsEl).visibility === "visible",
         date: Number(getComputedStyle(dateEl).opacity),
+        dateShown: getComputedStyle(dateEl).visibility === "visible",
         dateX: dateEl.offsetLeft,
         snippet: snippetEl.getBoundingClientRect().width,
       };
@@ -138,16 +147,18 @@ test("the buttons wait a moment on hover, then cross-fade with the date where it
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __held: unknown[] }).__held.length))
     .toBeGreaterThan(0);
-  const showing = [];
+  type Frame = Awaited<ReturnType<typeof at>>;
+  const showing: Frame[] = [];
   for (const t of times) showing.push(await at(t));
   // The wait: a pointer passing over doesn't show the buttons at once.
   for (const f of showing.slice(0, 3))
     expect(f).toMatchObject({ shown: false, date: 1, snippet: atRest });
   // Then a cross-fade: a moment with both partly there.
-  expect(showing.some((f) => partly(f.buttons) && partly(f.date))).toBe(true);
+  const both = (f: Frame) => f.shown && f.dateShown && partly(f.buttons) && partly(f.date);
+  expect(showing.some(both)).toBe(true);
   // The buttons have their room before they show, and the date fades where it was.
   for (const f of showing) {
-    if (f.shown) expect(f.snippet).toBeLessThan(atRest);
+    if (f.shown || f.buttons > 0) expect(f.snippet).toBeLessThan(atRest);
     expect(f.dateX).toBe(dateX);
   }
   expect(showing.at(-1)).toMatchObject({ buttons: 1, shown: true, date: 0 });
@@ -157,11 +168,11 @@ test("the buttons wait a moment on hover, then cross-fade with the date where it
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __held: unknown[] }).__held.length))
     .toBeGreaterThan(0);
-  const hiding = [];
+  const hiding: Frame[] = [];
   for (const t of times) hiding.push(await at(t));
-  expect(hiding.some((f) => partly(f.buttons) && partly(f.date))).toBe(true);
+  expect(hiding.some(both)).toBe(true);
   // The snippet gets its room back only once the buttons are gone.
-  for (const f of hiding) if (f.shown) expect(f.snippet).toBeLessThan(atRest);
+  for (const f of hiding) if (f.shown || f.buttons > 0) expect(f.snippet).toBeLessThan(atRest);
   expect(hiding.at(-1)).toMatchObject({ shown: false, date: 1, snippet: atRest });
   await release();
 });

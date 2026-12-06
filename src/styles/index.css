@@ -1355,9 +1355,15 @@ html[data-platform="windows"] [class*="overflow-x-auto"] {
     transform 150ms ease-out,
     visibility 0s;
 }
+/* Its padding, and the line's gap before it (`gap-3`), go with it, so the snippet
+   gives up only the buttons' width. */
 .email-date-room {
   max-width: 10rem;
-  transition: max-width 0s linear 150ms;
+  padding-left: 0.5rem;
+  transition:
+    max-width 0s linear 150ms,
+    padding-left 0s linear 150ms,
+    margin-left 0s linear 150ms;
 }
 .email-head:hover .email-buttons {
   max-width: 12rem;
@@ -1382,7 +1388,12 @@ html[data-platform="windows"] [class*="overflow-x-auto"] {
 }
 .email-head:hover .email-date-room {
   max-width: 0;
-  transition: max-width 0s linear 80ms;
+  padding-left: 0;
+  margin-left: -0.75rem;
+  transition:
+    max-width 0s linear 80ms,
+    padding-left 0s linear 80ms,
+    margin-left 0s linear 80ms;
 }
 .email-head:is(:has(:focus-visible), [data-menu-open]) .email-buttons {
   max-width: 12rem;
@@ -1407,7 +1418,9 @@ html[data-platform="windows"] [class*="overflow-x-auto"] {
 }
 .email-head:is(:has(:focus-visible), [data-menu-open]) .email-date-room {
   max-width: 0;
-  transition: max-width 0s;
+  padding-left: 0;
+  margin-left: -0.75rem;
+  transition: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .email-buttons,
@@ -1419,7 +1432,7 @@ html[data-platform="windows"] [class*="overflow-x-auto"] {
   .email-head:hover .email-buttons,
   .email-head:hover .email-date,
   .email-head:hover .email-date-room {
-    transition-property: opacity, visibility, max-width;
+    transition-property: opacity, visibility, max-width, padding-left, margin-left;
     transition-duration: 0s;
     transition-delay: 80ms;
     transform: none;

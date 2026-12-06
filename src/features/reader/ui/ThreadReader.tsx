@@ -522,7 +522,7 @@ function ThreadBody({
                             the buttons fade in (index.css, `.email-head`). */}
                           <span
                             aria-hidden
-                            className="email-date-room invisible shrink-0 overflow-hidden pl-2 text-xs whitespace-nowrap"
+                            className="email-date-room invisible shrink-0 overflow-hidden text-xs whitespace-nowrap"
                           >
                             {formatListDate(m.internalDate)}
                           </span>
