@@ -6465,6 +6465,34 @@ the way, and one bug in the app caused flaky failures; all three are in
         test passed 30 of 30 (2 workers) and 5 of 5 on the slowed page,
         and the file 19 of 19.
 
+- [x] `inbox-categories.spec.ts`: "the open pill slides from the tab it
+      was on, never in from the left" (line 64).
+      - 2026-12-06, local, the whole suite on the slowed page with 4
+        workers on a heavily loaded Mac (overnight, while the window
+        server's crashes were being looked into): no frame showed the
+        pill between the two tabs (`expect(xs.some(...)).toBe(true)`,
+        line 87). It is recorded here from that session's notes.
+      - 2026-12-06, CI on #358 (branch `subject-drag-flaky`, a reader
+        test only), browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47696505404/job/146230641265)):
+        the same error, line 87.
+      - Fixed 2026-12-06 (branch `category-pill-flaky`), in the test. It
+        waited a set 400 ms for the first slide, then sampled the pill on
+        real frames for 450 ms; the slide is a 260 ms CSS transition, so a
+        runner that drew few frames could show it only at its two ends.
+        Driving the page's clock (`driveTime`) didn't help: it takes a CSS
+        transition over only on the frame after it starts, and on the
+        slowed page the whole slide ran on real time before that (6 of 6
+        failed). The test now waits until the first slide has no running
+        transitions, then, as soon as the click moves the pill (a
+        `MutationObserver` on its `style`), pauses its transitions and
+        steps them from start to end by hand, reading the pill at each
+        step. With the pill made to jump to the left edge before each
+        slide (the bug the test is for), it fails. It passed 10 of 10
+        (2 workers) and 6 of 6 on the slowed page. The old test passed 6
+        of 6 on the slowed page this time, so the CI failure wasn't
+        reproduced locally.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
