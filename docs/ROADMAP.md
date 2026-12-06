@@ -5763,7 +5763,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         the sky painted light instead, it still fails (183 and 184). With
         the fix, 120 of 120 for the file on 8 workers.
 
-- [ ] `reader-keyboard.spec.ts`: "a stall while ↑ is held doesn't send the
+- [x] `reader-keyboard.spec.ts`: "a stall while ↑ is held doesn't send the
       outline back down" (line 280) and "an arrow straight after n scrolls
       from where n put the reader" (line 677).
       - 2026-11-28, CI on #275 (branch `reader-layout-moved-flaky`, a
@@ -5824,6 +5824,17 @@ the way, and one bug in the app caused flaky failures; all three are in
         long email" and the five sharing the setup) passed 180 of 180,
         120 of 120 slowed and 120 of 120 under load, on 8 workers, and the
         whole file 75 of 75.
+      - Closed 2026-12-06 (branch `flaky-sweep-2026-12-06b`), with no
+        change: no failure of either test has been recorded in this
+        entry since 2026-11-30. Since the
+        2026-11-29 note above, the setup the stall test uses (`preview`)
+        waits for every email's text to load and show before any key
+        (#290), and the reader scrolls again when WebKit loses its smooth
+        scroll (#317), the other way the ↑ before the stall could leave
+        the first email in view. With the smooth scrolls of the two ↑
+        before the stall lost, or started 400 ms late, the stall test
+        passed 8 of 8. Both tests passed 80 of 80 (4 workers) and 40 of 40
+        on the slowed page.
 
 - [x] `templates.spec.ts`: "Send anyway asks again when the subject's
       field comes back" (line 500).
@@ -6167,6 +6178,12 @@ the way, and one bug in the app caused flaky failures; all three are in
         error; 465 others passed, with one other failure
         (`quote-images.spec.ts`, fixed on its own branch). Its trace shows
         the same: the drag at y = −140.
+      - 2026-12-06 again, CI on `main` after #349 (a reply-scroll test and
+        the worker count), browser tests part 2 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47606555572/job/145946402220)):
+        the same error ("from the list", line 271); 151 others passed.
+        Recorded later, during the flaky sweep; the fix below came after
+        it.
       - Fixed 2026-12-06 (branch `subject-drag-flaky`), in the test. After
         opening a conversation, the reader keeps the first unread email at
         the top for a moment (`useLandOn`, `ThreadReader.tsx`), and a scroll
@@ -6380,6 +6397,17 @@ the way, and one bug in the app caused flaky failures; all three are in
         own (`--repeat-each=5`, 2 workers). The test also waits a fixed
         800 ms (`waitForTimeout`) before its last check, a pattern the
         suite has replaced elsewhere.
+      - 2026-12-06 (branch `flaky-sweep-2026-12-06b`): the fixed 800 ms
+        is gone from this test and its inline-reply twin. The harness now
+        records each command it's asked for (`window.__asked`), and both
+        tests wait until the AI status and the settings, which decide the
+        button, have been asked for (the harness answers them at once),
+        then three frames, before checking the button isn't there. With
+        the harness ignoring `&ai=none`, so the button shows, both fail.
+        The file passed 40 of 40 (4 workers) and 20 of 20 on the slowed
+        page. The failure itself, a page not drawn within 15 s on a
+        heavily loaded Mac, is left open, as `send-again.spec.ts`'s is:
+        to look at again if it fails with the machine at rest.
 
 - [ ] `settings-narrow.spec.ts`: "Settings → keyboard at 400px: controls
       never cover their text" (line 34).
@@ -6389,6 +6417,10 @@ the way, and one bug in the app caused flaky failures; all three are in
         15 s. 464 others passed, the other 44 tests of this file among
         them. Like the one above, the page hadn't drawn when the wait ran
         out. It hasn't been run again on its own yet.
+      - 2026-12-06 (branch `flaky-sweep-2026-12-06b`): run again on its
+        own, it passed 20 of 20 (4 workers), and the whole file 45 of 45
+        on the slowed page. Nothing in the test waits on a timer before
+        the check that failed. Left open, like the one above.
 
 - [x] `quote-images.spec.ts`: "a reopened draft fetches none of its images
       when the rule blocks them" (line 150).
@@ -6492,6 +6524,35 @@ the way, and one bug in the app caused flaky failures; all three are in
         (2 workers) and 6 of 6 on the slowed page. The old test passed 6
         of 6 on the slowed page this time, so the CI failure wasn't
         reproduced locally.
+
+- [x] `email-actions.spec.ts`: "a reply that has to wait on Gmail
+      doesn't replace one asked for after it" (line 424).
+      - 2026-12-06, CI on #351 (branch `email-buttons-fade`, the email
+        buttons' fade), browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47676287070/job/146166825838)):
+        after Reply on the first email and Forward on the last, no reply
+        opened (`expect.poll(() => reply.innerText())`, line 394, timed out
+        waiting for the Reply region); 161 others passed. Recorded later,
+        during the flaky sweep; the branch's next push passed. The trace
+        shows both clicks landing on their buttons.
+      - Fixed 2026-12-06 (branch `flaky-sweep-2026-12-06b`), in the test.
+        The test holds the next reply's email (`__holdReplySource`) so
+        that the Reply has to wait, then asks for a Forward. But a reply
+        asks for its email only once its conversation has answered
+        (`startReply`, `useCompose.ts`), and the harness asks again each
+        time (its queries have no stale time). On a slow runner the
+        Forward came first: it took the reply's place before the reply had
+        asked, the reply then never asked, and the hold caught the
+        forward's email instead, so nothing opened. That is what the app
+        should do (the later one wins); the test assumed the reply had
+        asked. With the reply's conversation held (`__holdThreads`) until
+        after the Forward, the old steps failed 5 of 5, and with it
+        answering 1 s late, 5 of 5 again. The test now waits until the
+        reply's email is held before asking for the Forward; with the
+        conversation 1 s late it passed 5 of 5. Without the app's check
+        that drops a reply asked for before another, it still fails (3 of
+        3). With the fix it passed 20 of 20 (2 workers), 6 of 6 on the
+        slowed page, and the file 19 of 19.
 
 ## Bug backlog
 
