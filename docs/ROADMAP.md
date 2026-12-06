@@ -6387,7 +6387,7 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
       in `AGENTS.md` if they change. Only `drafts.get` (new on that branch)
       uses the current figure so far.
 
-- [ ] The segmented controls in Settings don't move with the arrow keys
+- [x] The segmented controls in Settings don't move with the arrow keys
       *(found 2026-12-01 in the review of branch `settings-licenses`)*:
       `Segmented` (`src/features/settings/ui/controls.tsx`) marks its
       buttons as a radio group, but the arrow keys don't move the choice,
@@ -6396,6 +6396,19 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
       pattern). It is shared by many Settings rows and the Open-source
       licenses sheet, so the fix belongs in that one control, with a
       browser test.
+      *(fixed 2026-12-06, branch `segmented-arrows`: the grid of choices
+      (`ChoiceGrid`), the color swatches and the app icon picker had the
+      same gap, so all four share `useRadioGroup`
+      (`src/shared/lib/radioGroup.ts`). The group is one Tab stop, on the
+      chosen choice (or the first when none is); ← → ↑ ↓ move the focus to
+      the previous or next choice, wrapping around, and Space or Enter
+      chooses it. Moving doesn't choose, unlike the pattern: the review
+      found that choosing on each arrow applied every setting passed on the
+      way, which could ask a cloud provider for a summary of the open
+      conversation or trim the image cache (see the ARCHITECTURE decision).
+      `radio-keys.spec.ts` checks a segmented control, a grid and the
+      swatches; it fails on the old controls and on a version that chooses
+      as it moves)*
 
 - [ ] Muted text in Settings may be too faint to read easily *(found
       2026-12-01 in the review of branch `settings-licenses`)*: the
