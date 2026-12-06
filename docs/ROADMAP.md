@@ -5640,7 +5640,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         pulls the scroll back and both fail. With the fix it passed 60 of
         60 (the three keys, 15 each), 12 of 12 slowed, 120 of 120 on 8
         workers, and the whole file 75 of 75 on 8 workers.
-- [x] `website-zoom.spec.ts`: "website zoom (WebKit): stepping doesn't pop
+- [ ] `website-zoom.spec.ts`: "website zoom (WebKit): stepping doesn't pop
       the next picture in" (line 177).
       - 2026-11-27, local `bun run check` on branch `templates-subject`,
         which changes nothing on the website or in this test: "frames with
@@ -5694,6 +5694,13 @@ the way, and one bug in the app caused flaky failures; all three are in
         It still catches the old bug: with the fades started apart again
         in `site.js`, 4 of 8 runs failed (WebKit and Chromium; the old
         reading failed 3 of 8).
+      - 2026-12-06, a local full run on 4 workers on branch
+        `browser-workers-4` (nothing on the website or in this test), with
+        another session's browser tests running beside it: failed (now at
+        line 214), together with "no full-size flash before the animation"
+        (line 75) in the same file; 467 others passed. The error was lost:
+        the file was run again into the same folder before it was read. Run
+        again on its own on 4 workers, the file passed 6 of 6.
 - [x] `reader-keyboard.spec.ts`: "an arrow after the layout moved the
       reader goes on from where it is" (line 434).
       - 2026-11-28, CI on #265 (branch `website-templates`, which changes
@@ -11188,8 +11195,12 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         and kept a capture surface for each frame: one night, tens of
         thousands of them built up and stayed until a logout. Trace
         screenshots are now off outside CI (`PW_TRACE_SCREENSHOTS=1` turns
-        them on for one test); traces keep their DOM snapshots. The
-        2-worker limit stays until the owner says otherwise.
+        them on for one test); traces keep their DOM snapshots.
+      - Back to 4 workers 2026-12-06 (owner; branch `browser-workers-4`).
+        Checked first on `main` with the same library: a full run on 4
+        workers, beside another session's browser tests, made no captures
+        in any of its 8 browser processes, and the system's IOSurfaces
+        went back down after it.
 
 ### Reading
 
