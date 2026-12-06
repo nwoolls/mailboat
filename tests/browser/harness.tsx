@@ -1263,6 +1263,9 @@ const answer = (cmd: string, args: unknown): unknown => {
 
 mockIPC(
   (cmd, args) => {
+    // `window.__asked`: every command asked for, in order, so a test can
+    // wait until one has been asked for rather than for a set time.
+    ((window as unknown as { __asked?: string[] }).__asked ??= []).push(cmd);
     // `window.__listDelay = ms`: the next list answers late, as the real
     // app's query takes a moment (the instant mock never painted a stale
     // list in between).

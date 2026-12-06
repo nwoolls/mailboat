@@ -6397,6 +6397,17 @@ the way, and one bug in the app caused flaky failures; all three are in
         own (`--repeat-each=5`, 2 workers). The test also waits a fixed
         800 ms (`waitForTimeout`) before its last check, a pattern the
         suite has replaced elsewhere.
+      - 2026-12-06 (branch `flaky-sweep-2026-12-06b`): the fixed 800 ms
+        is gone from this test and its inline-reply twin. The harness now
+        records each command it's asked for (`window.__asked`), and both
+        tests wait until the AI status and the settings, which decide the
+        button, have been asked for (the harness answers them at once),
+        then three frames, before checking the button isn't there. With
+        the harness ignoring `&ai=none`, so the button shows, both fail.
+        The file passed 40 of 40 (4 workers) and 20 of 20 on the slowed
+        page. The failure itself, a page not drawn within 15 s on a
+        heavily loaded Mac, is left open, as `send-again.spec.ts`'s is:
+        to look at again if it fails with the machine at rest.
 
 - [ ] `settings-narrow.spec.ts`: "Settings → keyboard at 400px: controls
       never cover their text" (line 34).
@@ -6406,6 +6417,10 @@ the way, and one bug in the app caused flaky failures; all three are in
         15 s. 464 others passed, the other 44 tests of this file among
         them. Like the one above, the page hadn't drawn when the wait ran
         out. It hasn't been run again on its own yet.
+      - 2026-12-06 (branch `flaky-sweep-2026-12-06b`): run again on its
+        own, it passed 20 of 20 (4 workers), and the whole file 45 of 45
+        on the slowed page. Nothing in the test waits on a timer before
+        the check that failed. Left open, like the one above.
 
 - [x] `quote-images.spec.ts`: "a reopened draft fetches none of its images
       when the rule blocks them" (line 150).
