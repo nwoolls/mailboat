@@ -530,10 +530,17 @@ export function Shell() {
   const keepsReadHere = keepsReadRowsOf(selection.view, savedSearches);
   const threadsQuery = useThreads(selection, settingsKnown || !inboxShown, keepsReadHere);
   // In the Trash, a conversation only partly there gets no Trash action
-  // (`markPartlyTrashed`).
+  // (`markPartlyTrashed`). While the list still shows the previous view's
+  // rows, that view isn't known (it may be the Trash), so none of them
+  // that isn't wholly in the Trash gets one until the view's own rows come.
+  const standingIn = threadsQuery.isPlaceholderData;
   const threads = useMemo(
-    () => markPartlyTrashed(threadsQuery.data?.pages.flatMap((p) => p.threads) ?? [], inTrashView),
-    [threadsQuery.data, inTrashView],
+    () =>
+      markPartlyTrashed(
+        threadsQuery.data?.pages.flatMap((p) => p.threads) ?? [],
+        inTrashView || standingIn,
+      ),
+    [threadsQuery.data, inTrashView, standingIn],
   );
   // Past the last cached page, ask Gmail for older mail. Not while the
   // list is refreshing or standing in for the previous view.

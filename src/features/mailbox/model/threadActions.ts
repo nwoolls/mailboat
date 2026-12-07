@@ -26,13 +26,15 @@ type Flags = Pick<ThreadSummary, "unread" | "starred" | "inInbox" | "inTrash" | 
  * are in the Trash marked `partlyTrashed`: it gets no Trash action there.
  * Move to Trash would send the rest of it to the Trash, and a Restore's
  * Undo would send them all; its emails are restored one by one from their
- * own menu. Other views' rows are as they are.
+ * own menu. `mayBeTrash` is also true while the list still shows another
+ * view's rows on the way to or from the Trash, when there's no telling
+ * which are only partly there. Other views' rows are as they are.
  */
 export function markPartlyTrashed<T extends Pick<ThreadSummary, "inTrash">>(
   rows: T[],
-  inTrashView: boolean,
+  mayBeTrash: boolean,
 ): (T & { partlyTrashed?: true })[] {
-  if (!inTrashView || rows.every((t) => t.inTrash)) return rows;
+  if (!mayBeTrash || rows.every((t) => t.inTrash)) return rows;
   return rows.map((t) => (t.inTrash ? t : { ...t, partlyTrashed: true as const }));
 }
 
