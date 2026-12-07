@@ -6636,7 +6636,11 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
         in `email-actions.spec.ts` now has a refused move and a second
         delete.)*
       - When every email of an account's part vanishes after the change
-        is planned, the account can still count as changed.
+        is planned, the account can still count as changed. *(Fixed
+        2026-12-06, branch `changed-accounts`: only accounts with an email
+        changed are returned (`changed_accounts` in
+        `crates/core/src/actions.rs`, with a unit test). Nothing in the
+        app reads that list yet, so nothing it does changes.)*
       - Browser tests still to add: Undo of the Delete that takes the
         whole conversation while it's held, two queued email changes where
         the first fails, and n / p over folded lines.
