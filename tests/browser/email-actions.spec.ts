@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { openMoreView } from "./sidebar";
 import { scrollSettled } from "./reader";
 import { MARK_READ_DELAY_MS } from "../../src/features/mailbox/model/viewingPrefs";
 import { advance, driveTime, holdTime } from "./time";
@@ -491,9 +492,7 @@ test("opened from the Trash, Reply answers the deleted email shown, not one fold
   await expect(shownEmails(page)).toHaveCount(4);
 
   // In the Trash, the deleted email is the one shown and the rest fold away.
-  const nav = page.locator("nav").first();
-  await nav.getByRole("button", { name: "More", exact: true }).click();
-  await nav.getByRole("button", { name: "Trash", exact: true }).click();
+  await openMoreView(page, "Trash");
   await page.getByRole("option").first().click();
   await expect(shownEmails(page)).toHaveCount(1);
   await expect(shownEmails(page)).toHaveAttribute("data-message-id", id!);

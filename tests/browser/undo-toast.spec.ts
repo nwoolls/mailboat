@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openMoreView } from "./sidebar";
 
 /**
  * The toast after an archive shows the undo key (⌘Z, Ctrl+Z on Windows) in
@@ -9,9 +10,7 @@ test("the Undo button shows the undo key, and z undoes the archive", async ({ pa
   await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
   // In All Mail an archived conversation stays listed, and its toolbar
   // button turns into Move to Inbox, so the undo shows on the same row.
-  const nav = page.locator("nav").first();
-  await nav.getByRole("button", { name: "More", exact: true }).click();
-  await nav.getByRole("button", { name: "All Mail", exact: true }).click();
+  await openMoreView(page, "All Mail");
   await page.getByRole("option").first().click();
   const archive = page.locator("[data-toolbar-end] button").first();
   await expect(archive).toHaveAttribute("aria-label", /^Archive/);
