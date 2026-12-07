@@ -1,6 +1,7 @@
 //! Text parts Gmail sends in UTF-8 under an older charset's header, and the
 //! bodies cached before the app read them as UTF-8 (marked by
-//! `MIGRATION_V28` to be fetched again).
+//! `MIGRATION_V28`, and `MIGRATION_V31` for the multi-byte charsets, to be
+//! fetched again).
 
 mod common;
 
@@ -20,6 +21,14 @@ const TEXT: &str = "Zircon pen\u{a0}× 1";
 const TWICE: &str = "Zircon pen\u{c2}\u{a0}\u{c3}\u{2014} 1";
 
 fn setup() -> (Db, MessageId) {
+    setup_with(TWICE)
+}
+
+/// A meeting note in Japanese, made up.
+const JAPANESE: &str = "会議は木曜 3 時から";
+
+/// `stored`: the body as an older version cached it.
+fn setup_with(stored: &str) -> (Db, MessageId) {
     let db = Db::open_in_memory().unwrap();
     let account = accounts::upsert(
         &db.conn(),
@@ -49,13 +58,13 @@ fn setup() -> (Db, MessageId) {
         .execute(
             "INSERT INTO message_bodies (message_id, account_id, html, text, fetched_at, parts_version)
              VALUES (?1, ?2, NULL, ?3, 0, 0)",
-            rusqlite::params![m2, account, TWICE],
+            rusqlite::params![m2, account, stored],
         )
         .unwrap();
     db.conn()
         .execute(
             "UPDATE messages_fts SET body = ?2 WHERE rowid = ?1",
-            rusqlite::params![m2, TWICE],
+            rusqlite::params![m2, stored],
         )
         .unwrap();
     (db, m2)
@@ -64,7 +73,12 @@ fn setup() -> (Db, MessageId) {
 /// Gmail's answer: the text part already in UTF-8, its header still
 /// naming Latin-1.
 fn message() -> serde_json::Value {
-    let data = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(TEXT.as_bytes());
+    message_in(TEXT, "iso-8859-1")
+}
+
+/// `text` in UTF-8, its header naming `charset`.
+fn message_in(text: &str, charset: &str) -> serde_json::Value {
+    let data = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(text.as_bytes());
     serde_json::json!({
         "id": "m2",
         "threadId": "t1",
@@ -75,8 +89,8 @@ fn message() -> serde_json::Value {
             "partId": "",
             "mimeType": "text/plain",
             "filename": "",
-            "headers": [{ "name": "Content-Type", "value": "text/plain; charset=iso-8859-1" }],
-            "body": { "size": TEXT.len(), "data": data }
+            "headers": [{ "name": "Content-Type", "value": format!("text/plain; charset={charset}") }],
+            "body": { "size": text.len(), "data": data }
         }
     })
 }
@@ -111,6 +125,31 @@ async fn a_body_decoded_twice_is_fetched_again_once_and_read_as_utf8() {
     // Cached now: no second request (the mock expects one).
     let again = fetch_body(&db, &gmail, m2).await.unwrap();
     assert_eq!(again.text.as_deref(), Some(TEXT));
+}
+
+/// #380: Japanese in UTF-8 under a `Windows-31J` header, cached by an
+/// older version decoded as Shift_JIS, reads right once fetched again.
+#[tokio::test]
+async fn japanese_in_utf8_under_a_shift_jis_header_is_fetched_again_and_read_as_utf8() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages/m2"))
+        .and(query_param("format", "full"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(message_in(JAPANESE, "Windows-31J")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let misread = encoding_rs::SHIFT_JIS
+        .decode(JAPANESE.as_bytes())
+        .0
+        .into_owned();
+    assert_ne!(misread, JAPANESE);
+    let (db, m2) = setup_with(&misread);
+    let gmail = client(&server.uri()).0;
+
+    let body = fetch_body(&db, &gmail, m2).await.unwrap();
+    assert_eq!(body.text.as_deref(), Some(JAPANESE));
+    assert_eq!(search_text(&db, m2), JAPANESE);
 }
 
 async fn unreachable(server: &MockServer) {
