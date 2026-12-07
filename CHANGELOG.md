@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.0-beta.5
+
+### Conversations
+
+- On a busy computer, a conversation whose emails take a while to show now still opens at its first unread email instead of at the top.
+- When Gmail refuses a change to a conversation, a change made right after to another one no longer comes undone, and a conversation kept as read in Unread or in a saved search for unread mail now shows the change put back, or leaves once it is gone.
+- In the Trash, a conversation with only some of its emails there no longer offers Move to Trash, which would have sent the rest of it to the Trash too.
+
+### Japanese, Chinese and Korean
+
+- Return and Esc while an input method converts text only confirm or cancel the conversion, and no longer send a Write with AI request, add or clear an address, or close the panel or message.
+- Emails that Gmail hands over in UTF-8 under an older charset's label (such as Windows-31J) now show their text instead of garbled characters. Ones already downloaded with Chinese, Japanese or Korean text are downloaded again when next opened or in the background.
+
+### Security and privacy
+
+- The library the app uses to read JSON is updated with two security fixes for the way it reads untrusted input.
+
+### Libraries
+
+- The libraries that run the app's window and web view are updated to Tauri 2.13, and the ones the app uses for dates, reading email, AI apps and Windows to their latest versions.
+
 ## 0.5.0-beta.4
 
 ### Conversations
