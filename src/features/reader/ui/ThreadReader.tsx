@@ -182,9 +182,9 @@ export function ThreadReader({
   threadId: ThreadId;
   accounts: AccountIndex;
   /**
-   * Counts the times the reader was shown again for this conversation
-   * after being hidden: each is a new visit, which marks it read again as
-   * opening does (Settings → Viewing).
+   * Counts the visits: each time a conversation is opened, or shown again
+   * after the reader was hidden. Each marks it read (Settings → Viewing),
+   * though `u` kept it unread on the last one.
    */
   visit?: number;
   /**
@@ -295,14 +295,15 @@ function ThreadBody({
     () => new Set(data.messages.map((m) => m.id)),
   );
   const [readRequests, setReadRequests] = useState(data.thread.unread ? 1 : 0);
-  // Shown again after the reader was hidden (it stays drawn while hidden):
-  // a new visit asks again, though `u` kept it unread on the last one. Not
-  // while this is the last conversation, still up while the next loads:
-  // the visit is the next one's, which asks for itself once it's drawn.
+  // A new visit asks again, though `u` kept it unread on the last one: the
+  // same conversation can stay drawn across visits (while the reader is
+  // hidden, or as the last one, dimmed, while the next loads, and then
+  // opened again). Not while it's that last one: the visit isn't its own
+  // until it's the conversation opened again.
   const [visitSeen, setVisitSeen] = useState(visit);
-  if (visit !== visitSeen) {
+  if (visit !== visitSeen && !leaving) {
     setVisitSeen(visit);
-    if (data.thread.unread && !leaving) setReadRequests((r) => r + 1);
+    if (data.thread.unread) setReadRequests((r) => r + 1);
   }
   if (data.messages.some((m) => !seen.has(m.id))) {
     const arrived = unreadArrivals(seen, data.messages);
@@ -328,8 +329,16 @@ function ThreadBody({
   // The last request sent, so showing the reader again doesn't send it
   // twice; a request hiding cancelled is still to send.
   const sent = useRef(0);
+  // Only while it's the conversation shown: not while hidden, nor as the
+  // last one while the next loads (a wait running then is cancelled).
   useEffect(() => {
-    if (!visible || readRequests <= Math.max(keptAt, sent.current) || markRead === "never") return;
+    if (
+      !visible ||
+      leaving ||
+      readRequests <= Math.max(keptAt, sent.current) ||
+      markRead === "never"
+    )
+      return;
     const read = () => {
       sent.current = readRequests;
       act({ ids: [threadId], action: { kind: "read", read: true } });
@@ -337,7 +346,7 @@ function ThreadBody({
     if (markRead === "open") return read();
     const timer = window.setTimeout(read, MARK_READ_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [threadId, readRequests, keptAt, markRead, act, visible]);
+  }, [threadId, readRequests, keptAt, markRead, act, visible, leaving]);
   // A draft reply opens as the reply being written at the foot (as in
   // Gmail), so it isn't listed as a message too. A conversation that's
   // only a draft still shows it.

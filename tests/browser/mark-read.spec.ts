@@ -149,3 +149,88 @@ test("after a few seconds: hiding the reader first leaves it unread, and reopeni
   await advance(page, 1000);
   await expect.poll(() => reads(page)).toEqual([`threads_set_read:${id}:true`]);
 });
+
+/** Holds the next conversation asked for until `releaseThread`. */
+async function holdThread(page: Page) {
+  await page.evaluate(() => {
+    (window as unknown as { __holdThreads: boolean }).__holdThreads = true;
+  });
+}
+const threadHeld = (page: Page) =>
+  expect
+    .poll(() =>
+      page.evaluate(
+        () => typeof (window as unknown as { __releaseThreads?: () => void }).__releaseThreads,
+      ),
+    )
+    .toBe("function");
+const releaseThread = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __releaseThreads: () => void }).__releaseThreads());
+
+test("back to a conversation left unread with u before the next one loaded marks it read again", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto(URL);
+  const [first, second] = await unreadRows(page);
+  const a = await first!.getAttribute("data-thread-id");
+  await first!.click();
+  await page.keyboard.press("u");
+  await expect
+    .poll(() => reads(page))
+    .toEqual([`threads_set_read:${a}:true`, `threads_set_read:${a}:false`]);
+
+  // The next one is on its way, A still up, dimmed; opening A again is a
+  // new visit, though A never left the screen.
+  await holdThread(page);
+  await second!.click();
+  await threadHeld(page);
+  await first!.click();
+  await expect
+    .poll(() => reads(page))
+    .toEqual([
+      `threads_set_read:${a}:true`,
+      `threads_set_read:${a}:false`,
+      `threads_set_read:${a}:true`,
+    ]);
+  await releaseThread(page);
+});
+
+test("after a few seconds: the wait for a conversation hidden early doesn't run while the next one loads", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "delay" })),
+  );
+  await page.clock.install();
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto(URL);
+  const [first, second] = await unreadRows(page);
+  const b = await second!.getAttribute("data-thread-id");
+  await holdTime(page);
+  await first!.dispatchEvent("click");
+  await advance(page, MARK_READ_DELAY_MS / 2);
+  await page.keyboard.press("Escape");
+  await expect(reader(page)).toHaveAttribute("data-open", "false");
+
+  // B is held well past the delay, A up, dimmed, meanwhile: A stays unread.
+  await holdThread(page);
+  await second!.dispatchEvent("click");
+  await threadHeld(page);
+  await expect(reader(page)).toHaveAttribute("data-open", "true");
+  await expect(page.locator(".reader-scroll")).toHaveClass(/opacity-50/);
+  await advance(page, MARK_READ_DELAY_MS * 2);
+  expect(await reads(page)).toEqual([]);
+
+  // Once B is in (no longer dimmed), only B is marked read, after its own
+  // wait.
+  await releaseThread(page);
+  // The answer reaches the page on a timer (TanStack Query's), so the held
+  // clock moves on a little for it.
+  await advance(page, 50);
+  await expect(page.locator(".reader-scroll")).not.toHaveClass(/opacity-50/);
+  await advance(page, MARK_READ_DELAY_MS - 500);
+  expect(await reads(page)).toEqual([]);
+  await advance(page, 1000);
+  await expect.poll(() => reads(page)).toEqual([`threads_set_read:${b}:true`]);
+});

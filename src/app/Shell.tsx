@@ -925,17 +925,18 @@ export function Shell() {
     setShownId(openedNow);
     setReaderOpen(true);
   }
-  // The same conversation shown again after the reader was hidden (it
-  // stays drawn meanwhile) is a new visit too: opening marks it read
-  // again, though `u` kept it unread last time.
-  // Opening one while the reader is hidden shows it in this same render.
+  // Each time a conversation is opened is a visit, which marks it read
+  // (Settings → Viewing), though `u` kept it unread on the last one: a
+  // different conversation, or the same one shown again after the reader
+  // was hidden (it stays drawn meanwhile). Counted here, as the reader
+  // keeps one conversation drawn across visits: while hidden, and as the
+  // last one, dimmed, while the next loads. Opening one while the reader is
+  // hidden shows it in this same render.
   const visibleNow = selectedId !== null && (readerOpen || openedNow !== null);
   const [wasVisible, setWasVisible] = useState(visibleNow);
   const [visit, setVisit] = useState(0);
-  if (visibleNow !== wasVisible) {
-    setWasVisible(visibleNow);
-    if (visibleNow && openedNow === null) setVisit(visit + 1);
-  }
+  if (visibleNow !== wasVisible) setWasVisible(visibleNow);
+  if (openedNow !== null || (visibleNow && !wasVisible)) setVisit(visit + 1);
   const openedNext = nextOpened(opened, openedNow, threads);
   if (openedNext !== opened) setOpened(openedNext);
   const openedUnread = opened?.unread ? opened.id : null;

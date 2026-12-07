@@ -6709,13 +6709,14 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
         mark-read already sent can land after a manual mark-unread; closing
         and reopening the same conversation doesn't mark it read again
         after `u` *(fixed 2026-12-06, branch `reopen-marks-read`: the reader
-        stays drawn while hidden, so showing it again for the same
-        conversation now counts as a new visit, which marks it read. A
-        conversation is only marked read while the reader shows, so hiding
-        it also cancels a mark-read still waiting ("after a few seconds"),
-        which happened on a first visit too (`visit` and `visible` in
-        `Shell.tsx` and `ThreadReader.tsx`, with browser tests in
-        `mark-read.spec.ts`))*;
+        keeps one conversation drawn across visits (while hidden, and as
+        the last one, dimmed, while the next loads), so Shell now counts
+        each visit, a conversation opened or shown again, and each marks it
+        read. A conversation is only marked read while the reader shows it
+        (not hidden, not dimmed), so hiding it also cancels a mark-read
+        still waiting ("after a few seconds"), which happened on a first
+        visit too (`visit` and `visible` in `Shell.tsx` and
+        `ThreadReader.tsx`, with browser tests in `mark-read.spec.ts`))*;
         the label picker doesn't move when the window is resized
         while it's open *(fixed 2026-12-06, branch `label-picker-resize`:
         opened from a button (the toolbar's Labels, or More and its menu
