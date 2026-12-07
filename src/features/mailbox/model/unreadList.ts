@@ -1,5 +1,5 @@
 import { type InfiniteData, replaceEqualDeep } from "@tanstack/react-query";
-import type { ThreadPage, ThreadSummary } from "../../../platform/tauri/bindings";
+import type { ThreadId, ThreadPage, ThreadSummary } from "../../../platform/tauri/bindings";
 import { updateSummary } from "./threadActions";
 
 /**
@@ -23,6 +23,45 @@ import { updateSummary } from "./threadActions";
  */
 export type ListData = InfiniteData<ThreadPage> & { local?: true };
 
+/**
+ * The rows a list holds, read again with its first page (`withKept`): the
+ * ids asked for, and those the view can still hold as the cache has them
+ * now (not gone; not wholly in Spam or Trash unless the view takes them
+ * in).
+ * Listing the view again leaves kept rows out, so without this a kept row
+ * never changed again: a refused change on it, which the cache puts back,
+ * stayed for the rest of the visit (code review).
+ */
+export type Kept = { asked: ThreadId[]; rows: ThreadSummary[] };
+export type KeptPage = ThreadPage & { kept?: Kept };
+
+/**
+ * A first page of such a list, with every row its cached list holds read
+ * again (`ask`, the `threads_kept` command): asking only the rows read
+ * left out one marked unread whose change Gmail refused, and a saved
+ * search for unread mail then dropped it (code review).
+ */
+export async function withKept(
+  page: ThreadPage,
+  cached: ListData | undefined,
+  ask: (ids: ThreadId[]) => Promise<ThreadSummary[]>,
+): Promise<KeptPage> {
+  const asked = (cached?.pages ?? []).flatMap((p) => p.threads.map((t) => t.id));
+  if (asked.length === 0) return page;
+  return { ...page, kept: { asked, rows: await ask(asked) } };
+}
+
+/** The kept rows read again, from whichever page carries them. */
+function keptOf(data: ListData): Kept | undefined {
+  return (data.pages as KeptPage[]).find((p) => p.kept)?.kept;
+}
+
+/** `data` without the kept rows read again: never stored, so never reused. */
+function withoutKept(data: ListData): ListData {
+  if (!keptOf(data)) return data;
+  return { ...data, pages: (data.pages as KeptPage[]).map(({ kept: _kept, ...p }) => p) };
+}
+
 /** Whether `a` comes before `b` in the list: newest first, then the higher id. */
 function before(a: ThreadSummary, b: ThreadSummary): boolean {
   return a.lastMessageAt !== b.lastMessageAt ? a.lastMessageAt > b.lastMessageAt : a.id > b.id;
@@ -30,14 +69,16 @@ function before(a: ThreadSummary, b: ThreadSummary): boolean {
 
 /**
  * The Unread list's new data, with what the previous data had and the new
- * one left out kept, marked read, in its place. A local update is taken as
- * it is. Unchanged rows keep their identity (`replaceEqualDeep`), as the
- * query's default does.
+ * one left out kept, marked read, in its place. A row read again with the
+ * first page (`Kept`) is kept as the cache has it, or goes if it wasn't
+ * returned; a row not asked for keeps its cached copy. A local update is
+ * taken as it is. Unchanged rows keep their identity (`replaceEqualDeep`),
+ * as the query's default does.
  *
- * `onlyRead`: keep only rows already read in the previous data (read during
- * the visit), as a saved search that asks for unread mail does: one it
- * leaves out while still unread left for another reason (archived, say),
- * and goes, as the point of a saved search is (owner, 2026-12-04).
+ * `onlyRead`: keep only rows read (as read again, when they were), as a
+ * saved search that asks for unread mail does: one it leaves out while
+ * still unread left for another reason (archived, say), and goes, as the
+ * point of a saved search is (owner, 2026-12-04).
  */
 export function keepReadRows(
   prev: ListData | undefined,
@@ -48,8 +89,11 @@ export function keepReadRows(
     const { local: _local, ...data } = next;
     return replaceEqualDeep(prev, data);
   }
-  if (!prev) return next;
-  const fresh = dropRepeats(next);
+  if (!prev) return withoutKept(next);
+  const kept = keptOf(next);
+  const asked = new Set(kept?.asked);
+  const now = new Map(kept?.rows.map((t) => [t.id, t]));
+  const fresh = dropRepeats(withoutKept(next));
   const present = new Set(fresh.pages.flatMap((p) => p.threads.map((t) => t.id)));
   // A row still unread only if the refresh covered it: with more pages to
   // come, one past the last row it brought was pushed down a page (a newer
@@ -61,7 +105,24 @@ export function keepReadRows(
   const covered = (t: ThreadSummary) => !lastPage?.nextCursor || !lastRow || !before(lastRow, t);
   const missing = prev.pages
     .flatMap((p) => p.threads)
-    .filter((t) => !present.has(t.id) && (!t.unread || (!onlyRead && covered(t))))
+    .filter((t) => !present.has(t.id))
+    // A kept row read again is as the cache has it now; one asked for and
+    // not returned is gone, or in Spam or Trash. A row read since it was
+    // asked for keeps its copy here.
+    .flatMap((t) => {
+      if (!asked.has(t.id)) return [t];
+      const copy = now.get(t.id);
+      // Codes aren't looked for there: the one shown stays while the
+      // conversation has the same emails (count and newest date; a code is
+      // never shown in Spam).
+      if (!copy) return [];
+      const same =
+        !copy.inSpam &&
+        copy.lastMessageAt === t.lastMessageAt &&
+        copy.messageCount === t.messageCount;
+      return [same ? { ...copy, signInCode: t.signInCode } : copy];
+    })
+    .filter((t) => !t.unread || (!onlyRead && covered(t)))
     // Read, as the app marks one read (its senders too).
     .map((t) => (t.unread ? updateSummary({ kind: "read", read: true }, t) : t))
     .toSorted((a, b) => (before(a, b) ? -1 : 1));

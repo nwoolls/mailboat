@@ -681,6 +681,15 @@ const answer = (cmd: string, args: unknown): unknown => {
           nextCursor: null,
         };
       return { threads: [], nextCursor: null };
+    case "threads_kept": {
+      // The rows a list kept after they were read, as they are now: the
+      // demo's Inbox with what the app changed, not those in the Trash.
+      const ids = new Set((args as { ids: number[] }).ids);
+      return inbox()
+        .filter((t) => ids.has(t.id))
+        .map((t) => ({ ...t, ...shellChanges.get(t.id) }))
+        .filter((t) => !t.inTrash);
+    }
     case "threads_set_starred":
     case "threads_set_archived":
     case "threads_set_read": {
@@ -692,6 +701,13 @@ const answer = (cmd: string, args: unknown): unknown => {
         archived?: boolean;
       };
       if (a.read !== undefined) record(`threads_set_read:${a.threadIds.join(",")}:${a.read}`);
+      // `window.__refuseThreadChange = true`: Gmail refuses the next change
+      // to conversations, and nothing changes (Rust has put its cache back).
+      const refuse = window as unknown as { __refuseThreadChange?: boolean };
+      if (refuse.__refuseThreadChange) {
+        refuse.__refuseThreadChange = false;
+        throw { kind: "network", message: "Gmail refused the change" };
+      }
       for (const id of a.threadIds) {
         const now = shellChanges.get(id) ?? {};
         if (a.starred !== undefined) now.starred = a.starred;
@@ -1308,8 +1324,8 @@ mockIPC(
           .map(([k, v]) => `${k}=${String(v)}`)
           .join(",");
         g.__changesWaiting!.push(`${cmd}:${flag}`);
-        // A refusal (`__refuseEmailChange`) fails the held change, not the
-        // release.
+        // A refusal (`__refuseEmailChange`, `__refuseThreadChange`) fails
+        // the held change, not the release.
         return new Promise((done, fail) =>
           held.push(() => {
             try {
