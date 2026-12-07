@@ -2,6 +2,7 @@ import { type Editor, Node, useEditor } from "@tiptap/react";
 import type { EditorView } from "@tiptap/pm/view";
 import { StarterKit } from "@tiptap/starter-kit";
 import { useEffect, useRef } from "react";
+import { imeKey } from "../../../shared/lib/platform";
 import { oneLine } from "../model/fields";
 import { fieldPositions, TemplateFieldNode } from "./fieldNode";
 
@@ -74,7 +75,10 @@ export function useOneLineEditor(
         // The page turns it off; a subject is checked as typed.
         spellcheck: "true",
       },
-      handleKeyDown: (view, event) => latest.current.onKey?.(view, event) ?? false,
+      // Not an input method's key: Return in the subject would send (#381).
+      // ProseMirror already skips these itself; this makes sure.
+      handleKeyDown: (view, event) =>
+        !imeKey(event) && (latest.current.onKey?.(view, event) ?? false),
       transformPastedText: (text) => text.replace(/\s*[\r\n]+\s*/g, " "),
       transformPastedHTML: (pasted) => oneLine(pasted),
     },

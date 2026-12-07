@@ -546,8 +546,11 @@ export function useRichEditor(
       },
       // ⌘↩ sends (the form handles it); the editor mustn't also insert a
       // line break, which is what it would otherwise do.
+      // ProseMirror already skips an input method's keys itself; this
+      // makes sure none reaches a key of ours (#381).
       handleKeyDown: (view, event) =>
-        (event.key === "Enter" && primaryKey(event)) || (options?.onKey?.(view, event) ?? false),
+        !imeKey(event) &&
+        ((event.key === "Enter" && primaryKey(event)) || (options?.onKey?.(view, event) ?? false)),
       handleDOMEvents: {
         ...clickCaretGuard(),
         // A click on an image selects it, for its size bar. ProseMirror's

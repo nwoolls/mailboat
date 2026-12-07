@@ -11274,10 +11274,13 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       first step, before anything blurs, and the AI panel, the address
       fields, the compose form and card, the editor's own fields, the
       label picker, menus, templates, rules, signatures, Settings, the
-      person card and an open swipe. ProseMirror (the editors) and cmdk
-      (the command palette, the template list) already skip these keys.
-      Browser tests in `ime-keys.spec.ts` send both kinds of keydown to
-      To, Write with AI and a reply's text, and fail without the fix.*
+      person card and an open swipe. The editors (the message, the subject,
+      the template fields) check it in their `handleKeyDown` too, though
+      ProseMirror skips a real conversion's keys itself, and cmdk (the
+      command palette, the template list) already does. Browser tests in
+      `ime-keys.spec.ts` send both kinds of keydown to To, Write with AI,
+      a reply's text and its To line (with the window's handler mounted),
+      the subject and ⌘Return, and fail without the fix.*
 
 - [ ] Mojibake when Gmail hands over a text part already converted to
       UTF-8 under a legacy multi-byte charset
