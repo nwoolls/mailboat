@@ -9,7 +9,7 @@ import type {
   Template,
   TemplateField,
 } from "../../../platform/tauri/bindings";
-import { accelLabel, primaryKey } from "../../../shared/lib/platform";
+import { accelLabel, imeKey, primaryKey } from "../../../shared/lib/platform";
 import { useIdentities, useSaveTemplate } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
 import type { AddressLine } from "../../compose/model/addresses";
@@ -201,7 +201,7 @@ export function TemplateEditor({
         if (!save.isPending && !fieldEdit) onClose();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && primaryKey(e) && !save.isPending && !fieldEdit) {
+        if (e.key === "Enter" && primaryKey(e) && !save.isPending && !fieldEdit && !imeKey(e)) {
           e.preventDefault();
           submit();
         }
@@ -461,7 +461,7 @@ function FieldDialog({
         onCancel();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && primaryKey(e)) {
+        if (e.key === "Enter" && primaryKey(e) && !imeKey(e)) {
           e.preventDefault();
           e.stopPropagation();
           done();

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Address, Template, TemplateField } from "../../../platform/tauri/bindings";
-import { accelLabel, primaryKey } from "../../../shared/lib/platform";
+import { accelLabel, imeKey, primaryKey } from "../../../shared/lib/platform";
 import { type FieldValue, type FieldValues, fieldsInOrder } from "../model/fields";
 
 const KIND_LABELS: Record<TemplateField["kind"], string> = {
@@ -73,7 +73,7 @@ export function FillInDialog({
       onKeyDown={(e) => {
         // React passes keys up its own tree, portal or not: none reach the message.
         e.stopPropagation();
-        if (e.key === "Enter" && primaryKey(e)) {
+        if (e.key === "Enter" && primaryKey(e) && !imeKey(e)) {
           e.preventDefault();
           onInsert(values);
         }

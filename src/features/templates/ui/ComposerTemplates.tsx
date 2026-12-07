@@ -2,7 +2,7 @@ import type { Editor } from "@tiptap/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import type { Identity, Template } from "../../../platform/tauri/bindings";
-import { accelLabel, primaryKey } from "../../../shared/lib/platform";
+import { accelLabel, imeKey, primaryKey } from "../../../shared/lib/platform";
 import { useSaveTemplate, useTemplateAction, useTemplates } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
 import { TemplateIcon } from "../../../shared/ui/icons";
@@ -293,7 +293,7 @@ export function SaveAsTemplateDialog({ draft, onClose }: { draft: Draft; onClose
       onKeyDown={(e) => {
         // React passes keys up its own tree, portal or not: none reach the message.
         e.stopPropagation();
-        if (e.key === "Enter" && primaryKey(e) && !save.isPending) {
+        if (e.key === "Enter" && primaryKey(e) && !save.isPending && !imeKey(e)) {
           e.preventDefault();
           submit(false);
         }

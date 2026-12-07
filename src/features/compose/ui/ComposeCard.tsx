@@ -23,6 +23,7 @@ import {
   useCardSpot,
   useViewport,
 } from "./useCompose";
+import { imeKey } from "../../../shared/lib/platform";
 
 /**
  * A new message, in a card floating over the lower right of the window
@@ -138,7 +139,7 @@ export function ComposeCard({
         // Esc minimises, never discards. Fields that use Esc first (the
         // suggestion list) stop it before it gets here.
         // (A dialog inside, like Discard's, handles its own Escape.)
-        if (e.key === "Escape" && !(e.target as Element).closest("dialog")) {
+        if (e.key === "Escape" && !imeKey(e) && !(e.target as Element).closest("dialog")) {
           e.preventDefault();
           e.stopPropagation();
           minimizeCard(draft.id);

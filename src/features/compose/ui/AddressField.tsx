@@ -12,6 +12,7 @@ import {
   sameEmail,
   uniqueAddresses,
 } from "../model/addresses";
+import { imeKey } from "../../../shared/lib/platform";
 
 type Anchor = { left: number; top: number; width: number };
 
@@ -196,6 +197,9 @@ export function AddressField({
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // The input method's keys: Return confirms its text, not the address,
+    // and Esc cancels it without clearing the field (#381).
+    if (imeKey(e)) return;
     if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;

@@ -6,6 +6,7 @@ import { showToast } from "../../../shared/lib/toast";
 import { ComposeIcon, CopyIcon, SearchIcon } from "../../../shared/ui/icons";
 import { Menu, type MenuAnchor } from "../../../shared/ui/Menu";
 import { personName, personSearch } from "../model/personCard";
+import { imeKey } from "../../../shared/lib/platform";
 
 /** What a person's card can do outside the reader. */
 export type PersonActions = {
@@ -184,7 +185,7 @@ export function usePersonCard() {
       if (Math.abs(now.x - open.anchor.x) > 1 || Math.abs(now.y - open.anchor.y) > 1) close();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || !open.hovered) return;
+      if (e.key !== "Escape" || !open.hovered || imeKey(e)) return;
       const inCard = e.target instanceof Element && e.target.closest(CARD);
       if (inCard) return;
       e.preventDefault();

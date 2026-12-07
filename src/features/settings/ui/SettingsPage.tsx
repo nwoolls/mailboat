@@ -21,6 +21,7 @@ import {
   AdvancedSection,
   ViewingSection,
 } from "./SettingsSections";
+import { imeKey } from "../../../shared/lib/platform";
 
 const NO_TEMPLATE_TARGET: TemplateSettingsTarget = { edit: null };
 const ignore = () => {};
@@ -56,7 +57,7 @@ export function SettingsPage({
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || imeKey(e)) return;
       if (e.target instanceof Element && e.target.closest("[role=menu], [role=dialog], dialog"))
         return;
       // A modal dialog is open (its own Esc closes it), even if focus was

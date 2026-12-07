@@ -8,7 +8,7 @@ import { HtmlPreview } from "../../compose/ui/HtmlPreview";
 import { EditorBody, FormatBar, useRichEditor } from "../../compose/ui/RichEditor";
 import { Button, Group, Row } from "../../settings/ui/controls";
 import { editorWouldSimplify, signatureToSave } from "../model/signature";
-import { accelLabel, primaryKey } from "../../../shared/lib/platform";
+import { accelLabel, imeKey, primaryKey } from "../../../shared/lib/platform";
 import { APP_NAME } from "../../../shared/lib/brand";
 
 /**
@@ -133,7 +133,7 @@ function SignatureEditor({ identity, onClose }: { identity: Identity; onClose: (
         if (!save.isPending) onClose();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && primaryKey(e) && !save.isPending) {
+        if (e.key === "Enter" && primaryKey(e) && !save.isPending && !imeKey(e)) {
           e.preventDefault();
           saveEdits();
         }

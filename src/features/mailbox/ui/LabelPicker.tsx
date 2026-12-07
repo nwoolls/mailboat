@@ -4,6 +4,7 @@ import { nextMenuIndex } from "../../../shared/lib/menuNavigation";
 import type { MenuAnchor } from "../../../shared/ui/Menu";
 import { filterLabels, newLabelName, pickerName, pickerPlace } from "../model/labelPicker";
 import { labelState } from "../model/threadActions";
+import { imeKey } from "../../../shared/lib/platform";
 
 /**
  * Adds and removes user labels (`l`). Type to filter; ↑/↓ and Enter, or
@@ -108,6 +109,7 @@ export function LabelPicker({
   }, [anchor]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (imeKey(e)) return;
     if (e.key === "Escape") {
       e.preventDefault();
       onClose();
