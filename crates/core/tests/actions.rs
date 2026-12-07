@@ -1142,3 +1142,44 @@ async fn an_email_already_gone_does_not_stop_the_others() {
         .unwrap_err();
     assert!(matches!(err, CoreError::NotFound(_)), "{err}");
 }
+
+/// A list's rows kept after they were read (the Unread view) are read again
+/// as the cache has them: a refused star shows put back, and a conversation
+/// gone or moved to the Trash is left out. Thread IDs collide across the
+/// two accounts; each row is asked for by its own surrogate id.
+#[tokio::test]
+async fn kept_rows_read_again_show_the_cache_as_it_is() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(400).set_body_raw(fixture("error_404.json"), "application/json"),
+        )
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let b = add_account(&db, "b");
+    let in_a = load_t1(&db, a);
+    let in_b = load_t1(&db, b);
+    let gone = ThreadId(in_a.0.max(in_b.0) + 100);
+
+    let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+    assert!(actions::set_starred(&db, gmail_for, &[in_a], true)
+        .await
+        .is_err());
+    let kept = query::threads_still_there(&db.conn(), &[in_a, in_b, gone], false).unwrap();
+    let mut ids: Vec<ThreadId> = kept.iter().map(|t| t.id).collect();
+    ids.sort_by_key(|t| t.0);
+    assert_eq!(ids, vec![in_a, in_b]);
+    assert!(kept.iter().all(|t| !t.starred));
+
+    store::set_thread_label(&mut db.conn(), in_b, "TRASH", true).unwrap();
+    let kept = query::threads_still_there(&db.conn(), &[in_a, in_b], false).unwrap();
+    assert_eq!(kept.iter().map(|t| t.id).collect::<Vec<_>>(), vec![in_a]);
+    // A saved search that takes in the Trash keeps it.
+    let kept = query::threads_still_there(&db.conn(), &[in_a, in_b], true).unwrap();
+    assert_eq!(kept.len(), 2);
+    assert!(query::threads_still_there(&db.conn(), &[], false)
+        .unwrap()
+        .is_empty());
+}

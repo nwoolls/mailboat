@@ -6662,6 +6662,56 @@ the way, and one bug in the app caused flaky failures; all three are in
         slowed page. The file's other pixel checks could meet the same
         loss; they haven't failed, so they stay as they are.
 
+- [x] `email-actions.spec.ts`: "n and p step over a folded line, from
+      email to email" (line 877).
+      - 2026-12-07, CI on Dependabot's #384 (GitHub Actions versions only),
+        browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47894975588/job/146895381487)):
+        the email at the top after the n presses was the fifth, not the
+        third (`toBe`, line 896). The trace shows the reader standing on no
+        email's top after the delete, at 149 px with the third's top a
+        little above it, so the first n went to the fourth and the rest
+        stayed on the last. Locally it failed once in 80 runs (2 workers)
+        with the same error.
+      - Fixed 2026-12-07 (branch `flaky-email-actions`), in the test. Where
+        the reader stands after the delete depends on the ⋯ click's scroll
+        and on the fold, and the test pressed n from there. It now puts the
+        reader at its top, as `shell()` does, presses n to stand on the
+        first email, then n to the third (past the line), p back and n
+        again. With the reader put at 149 px after the delete, the old test
+        failed 5 of 5. With n and p let onto the folded line
+        (`readerKeys.ts`), the new test fails 3 of 3. With the fix it
+        passed 60 of 60 (2 workers), 40 of 40 (4 workers) and 6 of 6 on
+        the slowed page.
+
+- [x] `email-actions.spec.ts`: "Delete this email folds it into a line,
+      Show brings it back, and Undo restores it" (line 522).
+      - 2026-12-07, CI on Dependabot's #385 (Rust crate versions only),
+        browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47894841191/job/146894601285)):
+        the last click on an email's ⋯ timed out (`locator.click`, line
+        512, from line 601). The log shows the button not stable twice,
+        then another header's date intercepting the click, then the button
+        not visible until the timeout. The trace has the reader at 109 px
+        after the hover and at 0 just after the click's "scrolling into
+        view".
+      - Fixed 2026-12-07 (branch `flaky-email-actions`), in the test. The
+        buttons grow in after the hover, so a click while they grow isn't
+        stable and Playwright tries again; each try after the first
+        scrolls the button into view with its own alignment (end, center,
+        start). The third try's scroll put the reader at its top, the
+        header left the pointer and its buttons hid. `emailMenu` now waits,
+        by frames with a cap of 300, until ⋯ shows and nothing in the
+        header is still moving, then clicks once. With the buttons made to
+        grow for 1.5 s, the old helper's clicks scrolled the reader 14 or
+        15 times per test and the new one's none, in 4 runs each. The lost
+        hover itself couldn't be forced here: this WebKit runs the click's
+        hit test before it moves the hover after a scroll, so the old test
+        still passed. The test passed 60 of 60 (4 workers) and 8 of 8 on
+        the slowed page before the fix too. With the fix the file passed
+        115 of 115 (2 workers), 115 of 115 (4 workers) and 23 of 23 on the
+        slowed page.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
@@ -6737,8 +6787,38 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
         release.)*
       - Earlier, before this branch: conversation actions don't queue
         behind email changes; a failed conversation action writes saved
-        list pages back; the toolbar offers Move to Trash in the Trash view
-        for a conversation only partly there; with "mark read: On open", a
+        list pages back *(fixed 2026-12-07, branch `rollback-only-own`: a
+        refused action puts a list back only while it still holds what
+        that action wrote, so a later action's change, or pages loaded
+        since, stay; the list read again right after brings the refused
+        conversations back, as the cache had already put them back. The
+        Unread list, and a saved search for unread mail, keep rows read
+        during the visit, which listing them again leaves out; every row
+        such a list holds is now read again from the cache with its first
+        page (`threads_kept`), and any gone, or in Spam or Trash when the
+        view leaves those out, drop, so a refused change on one goes too.
+        Accepted as edge cases after four review rounds (owner): a read
+        row a refused move to the Trash or Spam took out of the list stays
+        out for the visit when the list was changed or read again before
+        the refusal; and loading the next page cancels a read of the list
+        in progress, so a refused change waits for the next read
+        (`rollback` in `mailbox/ui/useThreadAction.ts`, `keepReadRows` and
+        `withKept` in `mailbox/model/unreadList.ts`, with unit tests, a
+        Rust test in `crates/core/tests/actions.rs`, and a browser test in
+        `undo-toast.spec.ts` where a refused archive no longer brings back
+        one archived after it))*; the toolbar offers Move to Trash in the
+        Trash view for a conversation only partly there *(fixed 2026-12-07,
+        branch `trash-view-partly`: in the Trash view, a conversation only
+        some of whose emails are in the Trash gets no Trash action, from
+        the toolbar, the menus, the keys or a swipe. Move to Trash would
+        send the rest of it to the Trash, and Restore's Undo would send all
+        of it, so its emails are restored one at a time from their own
+        menu. While the list still shows the last view's rows on the way
+        to another view, none of them that isn't wholly in the Trash gets
+        Move to Trash until the view's own rows come, and the list is
+        marked busy meanwhile (`markPartlyTrashed` in
+        `mailbox/model/threadActions.ts`, used in `Shell.tsx`, with unit
+        tests and browser tests in `email-actions.spec.ts`))*; with "mark read: On open", a
         mark-read already sent can land after a manual mark-unread; closing
         and reopening the same conversation doesn't mark it read again
         after `u` *(fixed 2026-12-06, branch `reopen-marks-read`: the reader

@@ -26,20 +26,27 @@ import {
 export type ActionVars = { ids: ThreadId[]; action: ThreadAction };
 /**
  * What an action changed, to put back if Gmail refuses: each query's key,
- * its data before, and the query itself, so a rollback only writes into the
- * query it came from.
+ * its data before, the query itself, so a rollback only writes into the
+ * query it came from, and the data the action wrote there.
  */
-type Snapshot = [QueryKey, unknown, Query | undefined][];
+type Snapshot = [QueryKey, unknown, Query | undefined, unknown][];
 
 /**
  * Puts a failed action's snapshot back, into the queries it came from only:
  * one removed meanwhile (the Unread list, forgotten when the person left
  * it) stays gone rather than coming back with the old rows, even if a new
- * visit has since made a query with the same key (code review).
+ * visit has since made a query with the same key (code review). And only
+ * where the data is still what the action wrote: a list another action has
+ * changed since, or that has loaded more pages, keeps that, as the old copy
+ * would undo it. Reading the lists again (`onSettled`) brings the failed
+ * conversations back there, as the cache put them back when Gmail refused.
  */
 export function rollback(qc: QueryClient, snapshot: Snapshot) {
-  for (const [key, data, query] of snapshot) {
-    if (qc.getQueryCache().find({ queryKey: key, exact: true }) === query) {
+  for (const [key, data, query, written] of snapshot) {
+    if (
+      qc.getQueryCache().find({ queryKey: key, exact: true }) === query &&
+      qc.getQueryData(key) === written
+    ) {
       qc.setQueryData(key, data);
     }
   }
@@ -82,9 +89,13 @@ export function useThreadAction() {
       const lists = qc.getQueriesData<InfiniteData<ThreadPage>>({ queryKey: ["threads"] });
       const cache = qc.getQueryCache();
       const query = (key: QueryKey) => cache.find({ queryKey: key, exact: true });
-      const snapshot: Snapshot = [
-        ...lists.map(([key, data]): Snapshot[number] => [key, data, query(key)]),
-        ...ids.map((id): Snapshot[number] => [
+      const before: [QueryKey, unknown, Query | undefined][] = [
+        ...lists.map(([key, data]): [QueryKey, unknown, Query | undefined] => [
+          key,
+          data,
+          query(key),
+        ]),
+        ...ids.map((id): [QueryKey, unknown, Query | undefined] => [
           keys.thread(id),
           qc.getQueryData(keys.thread(id)),
           query(keys.thread(id)),
@@ -108,7 +119,9 @@ export function useThreadAction() {
             );
         qc.setQueryData<ThreadDetail>(keys.thread(id), (d) => withDetailAction(d, action));
       }
-      return snapshot;
+      // What each query holds now, to tell later whether anything else has
+      // changed it.
+      return before.map(([key, data, q]): Snapshot[number] => [key, data, q, qc.getQueryData(key)]);
     },
     onError: (_error, _vars, snapshot) => rollback(qc, snapshot ?? []),
     onSettled: (_data, _error, { action }) => {

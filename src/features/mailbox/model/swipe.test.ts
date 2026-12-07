@@ -133,6 +133,22 @@ describe("what each side does", () => {
     expect(swipeActions({ ...inbox, unread: false }).right).toEqual({ kind: "read", read: false });
   });
 
+  it("gives a conversation only partly in the Trash no Trash swipe", () => {
+    const partly = {
+      unread: false,
+      inInbox: false,
+      inTrash: false,
+      starred: false,
+      inSpam: false,
+      partlyTrashed: true as const,
+    };
+    expect(swipeActions(partly).left).toBeNull();
+    expect(swipeActions(partly, { swipeLeft: "trash", swipeRight: "star" })).toEqual({
+      left: null,
+      right: { kind: "star", starred: true },
+    });
+  });
+
   it("does what each side was set to, toggling like its key", () => {
     const row = { unread: false, inInbox: true, inTrash: true, starred: true, inSpam: true };
     expect(swipeActions(row, { swipeLeft: "star", swipeRight: "none" })).toEqual({

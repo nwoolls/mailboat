@@ -14,6 +14,7 @@ import {
   labelState,
   labelToggle,
   leavesView,
+  markPartlyTrashed,
   moveAfterRemoval,
   nextAfterRemoval,
   selectionAfterUndo,
@@ -100,6 +101,32 @@ describe("deleteKeyAction", () => {
     expect(deleteKeyAction("archive", [thread(1)])).toEqual({ kind: "archive", archived: true });
     expect(deleteKeyAction("archive", [thread(1, { inInbox: false })])).toBeNull();
     expect(deleteKeyAction("trash", [])).toBeNull();
+  });
+});
+
+describe("a conversation only partly in the Trash", () => {
+  // The Trash view lists a conversation when any of its emails is there,
+  // but its summary says inTrash only when all of them are.
+  const whole = thread(1, { inInbox: false, inTrash: true });
+  const partly = thread(2, { inTrash: false });
+
+  it("is marked in the Trash view only", () => {
+    const rows = markPartlyTrashed([whole, partly], true);
+    expect(rows.map((t) => t.partlyTrashed)).toEqual([undefined, true]);
+    expect(rows[0]).toBe(whole);
+    expect(markPartlyTrashed([whole, partly], false)).toEqual([whole, partly]);
+  });
+
+  it("gets no Trash action there, alone or selected with others", () => {
+    const [w, p] = markPartlyTrashed([whole, partly], true) as [ThreadSummary, ThreadSummary];
+    expect(toggleFor("trash", [p])).toBeNull();
+    expect(toggleFor("trash", [w, p])).toBeNull();
+    expect(toggleFor("trash", [w])).toEqual({ kind: "trash", trashed: false });
+    expect(deleteKeyAction("trash", [p])).toBeNull();
+    expect(deleteKeyAction("trash", [w, p])).toBeNull();
+    // Other actions stay.
+    expect(toggleFor("star", [p])).toEqual({ kind: "star", starred: true });
+    expect(deleteKeyAction("archive", [p])).toEqual({ kind: "archive", archived: true });
   });
 });
 
