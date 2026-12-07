@@ -1308,7 +1308,17 @@ mockIPC(
           .map(([k, v]) => `${k}=${String(v)}`)
           .join(",");
         g.__changesWaiting!.push(`${cmd}:${flag}`);
-        return new Promise((done) => held.push(() => done(answer(cmd, args))));
+        // A refusal (`__refuseEmailChange`) fails the held change, not the
+        // release.
+        return new Promise((done, fail) =>
+          held.push(() => {
+            try {
+              done(answer(cmd, args));
+            } catch (e) {
+              fail(e);
+            }
+          }),
+        );
       }
     }
     // `window.__holdIdentities()`: from then on, every list of From

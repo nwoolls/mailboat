@@ -114,16 +114,67 @@ test("a still picture stays as it is when the page is resized, without starting 
   expect(await tilePixels(page, "Koi pond")).toBe(before);
 });
 
+/**
+ * Counts each canvas's paints on the canvas itself, as `data-paints`: a
+ * pixel-art scene paints each frame with one `putImageData`, and a scene
+ * that has stopped paints no more. Its pixels aren't a safe witness of
+ * that: on a loaded CI runner WebKit once emptied every still canvas on the
+ * page at once, while the live one drew on (docs/ROADMAP.md → Flaky tests).
+ */
+const countPaints = (page: import("@playwright/test").Page) =>
+  page.addInitScript(() => {
+    const put = CanvasRenderingContext2D.prototype.putImageData;
+    CanvasRenderingContext2D.prototype.putImageData = function (
+      this: CanvasRenderingContext2D,
+      ...args: unknown[]
+    ) {
+      const c = this.canvas;
+      c.dataset.paints = String(Number(c.dataset.paints ?? 0) + 1);
+      return (put as (...a: unknown[]) => void).apply(this, args);
+    } as typeof put;
+  });
+const paints = async (page: import("@playwright/test").Page, name: string) =>
+  Number(
+    await page
+      .getByRole("radio", { name })
+      .locator("canvas")
+      .evaluate((c: HTMLCanvasElement) => c.dataset.paints ?? 0),
+  );
+/** Waits for `n` of the page's frames (capped, so a stalled page fails here). */
+const frames = (page: import("@playwright/test").Page, n: number) =>
+  page.evaluate(
+    (count) =>
+      new Promise<void>((done, fail) => {
+        const cap = setTimeout(() => fail(new Error(`${count} frames didn't come`)), 20_000);
+        let left = count;
+        const step = () => {
+          if (--left <= 0) {
+            clearTimeout(cap);
+            done();
+          } else requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }),
+    n,
+  );
+
 test("a scene left before its picture's moment stops at once, not later", async ({ page }) => {
+  await countPaints(page);
   await page.goto(open);
-  // The sandscape's still waits eight seconds; leave it after one.
+  // The sandscape's still waits eight seconds of its clock; leave it well
+  // before, by its own count of frames played live.
   await page.getByRole("radio", { name: "Sandscape" }).click();
-  await page.waitForTimeout(1000);
+  const start = await paints(page, "Sandscape");
+  await expect.poll(() => paints(page, "Sandscape")).toBeGreaterThan(start + 30);
   await page.getByRole("radio", { name: "Flock" }).click();
-  await page.waitForTimeout(150);
-  const before = await tilePixels(page, "Sandscape");
-  await page.waitForTimeout(700);
-  expect(await tilePixels(page, "Sandscape")).toBe(before);
+  await expect(page.getByRole("radio", { name: "Flock" })).toHaveAttribute("aria-checked", "true");
+  // Shown where it stopped, not hidden to play on to its moment out of sight.
+  const sand = page.getByRole("radio", { name: "Sandscape" }).locator("canvas");
+  await expect(sand).toHaveCSS("visibility", "visible");
+  const stopped = await paints(page, "Sandscape");
+  // Over the next many frames (the flock playing on), the sand paints none.
+  await frames(page, 60);
+  expect(await paints(page, "Sandscape")).toBe(stopped);
 });
 
 test("with less motion asked for, even the chosen scene's picture holds still", async ({

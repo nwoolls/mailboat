@@ -6636,6 +6636,32 @@ the way, and one bug in the app caused flaky failures; all three are in
         and on the slowed page the Trash test 10 of 10 and the other files'
         tests 13 of 13.
 
+- [x] `settings-toybox.spec.ts`: "a scene left before its picture's moment
+      stops at once, not later" (line 117).
+      - 2026-12-07, CI on #378 (tests of the per-email actions only),
+        browser tests part 3 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47755246149/job/146417106766)):
+        the Sandscape tile's picture 700 ms after leaving it wasn't the one
+        before (`toBe`, line 126). Decoded, the first held the sand and the
+        second was fully transparent. The trace's screencast shows the page
+        half painted for a frame, then every still picture on it empty (the
+        Style tiles too, which the test never touches), while the live
+        Flock tile drew on. No request, reload or log came in between.
+        WebKit dropped the canvases' contents on a loaded runner, and this
+        WebKit has no context-lost event the app could repaint on. The sand
+        didn't move on.
+      - Fixed 2026-12-07 (branch `email-actions-tests`), in the test. It now
+        counts the tile's paints (each frame of a pixel-art scene is one
+        `putImageData`) instead of comparing pixels, and waits by the page's
+        frames, not a set time: the sand plays at least 30 frames live, and
+        after Flock is chosen it is shown at once and paints nothing over
+        the next 60 frames. Without the app's stop (`freezeRef`,
+        `ScreensaverCanvas.tsx`) it fails 4 of 4, and with the tile's
+        canvas emptied mid-check, as CI's was, it passes. With the fix it
+        passed 8 of 8 (4 workers), the file 44 of 44, and 1 of 1 on the
+        slowed page. The file's other pixel checks could meet the same
+        loss; they haven't failed, so they stay as they are.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
@@ -6701,7 +6727,14 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
         app reads that list yet, so nothing it does changes.)*
       - Browser tests still to add: Undo of the Delete that takes the
         whole conversation while it's held, two queued email changes where
-        the first fails, and n / p over folded lines.
+        the first fails, and n / p over folded lines. *(Added 2026-12-07,
+        branch `email-actions-tests`, in `email-actions.spec.ts`: Undo waits
+        for the conversation's move to the Trash and then puts back only
+        that email; a refused first change comes back and the second still
+        goes through; n and p step over a folded line. The app already did
+        each; every test fails with that behavior taken out. The harness's
+        held changes now fail on a refusal instead of throwing out of the
+        release.)*
       - Earlier, before this branch: conversation actions don't queue
         behind email changes; a failed conversation action writes saved
         list pages back; the toolbar offers Move to Trash in the Trash view
