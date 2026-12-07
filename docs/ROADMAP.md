@@ -11008,6 +11008,17 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         goes only when sync is automatic). No picture, website card or policy change: the
         policy doesn't mention the clipboard, and nothing new leaves the
         computer.
+      - [ ] Uninstalling on Windows (found in review of Dependabot's #386,
+        2026-12-07): the uninstaller's "Delete app data" check box deletes
+        the app's folders in `%APPDATA%` and `%LOCALAPPDATA%` (the cache,
+        settings and a saved Google credentials file), and since Tauri 2.13
+        the `/DELETEAPPDATA` flag does the same for an uninstall run
+        without the window. The policy's retention line names only
+        removing the account and Delete all data, so it should say this
+        too; check Settings → Privacy's wording at the same time. The
+        sign-in kept in Windows Credential Manager stays after uninstall
+        (the installer hook doesn't remove it). Try both in the Windows VM
+        with demo data first, and say only what that shows.
 
 - [x] The compose card shrinks into its tab when minimized, and grows back
       out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch
