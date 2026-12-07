@@ -17,7 +17,24 @@ export type ThreadAction =
   | { kind: "spam"; spam: boolean }
   | { kind: "labels"; add: Label[]; remove: Label[] };
 
-type Flags = Pick<ThreadSummary, "unread" | "starred" | "inInbox" | "inTrash" | "inSpam">;
+type Flags = Pick<ThreadSummary, "unread" | "starred" | "inInbox" | "inTrash" | "inSpam"> & {
+  partlyTrashed?: true;
+};
+
+/**
+ * The Trash view's rows, with each conversation only some of whose emails
+ * are in the Trash marked `partlyTrashed`: it gets no Trash action there.
+ * Move to Trash would send the rest of it to the Trash, and a Restore's
+ * Undo would send them all; its emails are restored one by one from their
+ * own menu. Other views' rows are as they are.
+ */
+export function markPartlyTrashed<T extends Pick<ThreadSummary, "inTrash">>(
+  rows: T[],
+  inTrashView: boolean,
+): (T & { partlyTrashed?: true })[] {
+  if (!inTrashView || rows.every((t) => t.inTrash)) return rows;
+  return rows.map((t) => (t.inTrash ? t : { ...t, partlyTrashed: true as const }));
+}
 
 /**
  * Whether an action changes how an opened email shows: in Spam and Trash
@@ -66,6 +83,7 @@ export function toggleFor(
     case "star":
       return { kind, starred: threads.some((t) => !t.starred) };
     case "trash":
+      if (threads.some((t) => t.partlyTrashed)) return null;
       return { kind, trashed: threads.some((t) => !t.inTrash) };
     case "spam":
       return { kind, spam: threads.some((t) => !t.inSpam) };
@@ -82,7 +100,9 @@ export function deleteKeyAction(
   threads: Flags[],
 ): ThreadAction | null {
   if (choice === "trash")
-    return threads.some((t) => !t.inTrash) ? { kind: "trash", trashed: true } : null;
+    return threads.some((t) => !t.inTrash) && !threads.some((t) => t.partlyTrashed)
+      ? { kind: "trash", trashed: true }
+      : null;
   return threads.some((t) => t.inInbox) ? { kind: "archive", archived: true } : null;
 }
 

@@ -106,6 +106,7 @@ import {
   selectionAfterUndo,
   type ThreadAction,
   deleteKeyAction,
+  markPartlyTrashed,
   toggleFor,
 } from "../features/mailbox/model/threadActions";
 import { LabelPicker } from "../features/mailbox/ui/LabelPicker";
@@ -528,9 +529,11 @@ export function Shell() {
   // Unread does (the text being edited too).
   const keepsReadHere = keepsReadRowsOf(selection.view, savedSearches);
   const threadsQuery = useThreads(selection, settingsKnown || !inboxShown, keepsReadHere);
+  // In the Trash, a conversation only partly there gets no Trash action
+  // (`markPartlyTrashed`).
   const threads = useMemo(
-    () => threadsQuery.data?.pages.flatMap((p) => p.threads) ?? [],
-    [threadsQuery.data],
+    () => markPartlyTrashed(threadsQuery.data?.pages.flatMap((p) => p.threads) ?? [], inTrashView),
+    [threadsQuery.data, inTrashView],
   );
   // Past the last cached page, ask Gmail for older mail. Not while the
   // list is refreshing or standing in for the previous view.

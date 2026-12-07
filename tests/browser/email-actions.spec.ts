@@ -506,6 +506,24 @@ test("opened from the Trash, Reply answers the deleted email shown, not one fold
     .toEqual([`reply_source:${id}`]);
 });
 
+test("in the Trash, a conversation only partly there gets no Move to Trash", async ({ page }) => {
+  await shell(page);
+  await expect(shownEmails(page)).toHaveCount(5);
+  const second = shownEmails(page).nth(1);
+  await (
+    await emailMenu(page, second)
+  )
+    .getByRole("menuitem", { name: "Delete this email" })
+    .click();
+  await expect(shownEmails(page)).toHaveCount(4);
+
+  await openMoreView(page, "Trash");
+  await page.getByRole("option").first().click();
+  await expect(shownEmails(page)).toHaveCount(1);
+  const trash = page.locator('[data-toolbar-end] [data-overflow="trash"]');
+  await expect(trash).toBeDisabled();
+});
+
 /** Opens an email's menu from its ⋯, the pointer on its header first. */
 async function emailMenu(page: Page, card: Locator) {
   await card.locator("[data-email-header]").hover();
