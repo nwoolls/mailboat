@@ -177,6 +177,7 @@ export function ThreadReader({
   onEmailAction,
   inTrashView = false,
   visit = 0,
+  visible = true,
 }: {
   threadId: ThreadId;
   accounts: AccountIndex;
@@ -186,6 +187,12 @@ export function ThreadReader({
    * opening does (Settings → Viewing).
    */
   visit?: number;
+  /**
+   * Whether the reader shows (it stays drawn while hidden): a conversation
+   * is only marked read while it does, and hiding it cancels a mark-read
+   * still waiting (Settings → Viewing → after a few seconds).
+   */
+  visible?: boolean;
   /**
    * Opened from the Trash: its emails outside the Trash fold into a line,
    * where elsewhere the ones in it do (`foldedEmails`).
@@ -229,6 +236,7 @@ export function ThreadReader({
       onEmailAction={onEmailAction}
       inTrashView={inTrashView}
       visit={visit}
+      visible={visible}
     />
   );
 }
@@ -243,12 +251,14 @@ function ThreadBody({
   onEmailAction,
   inTrashView,
   visit,
+  visible,
 }: {
   detail: ThreadDetail;
   accounts: AccountIndex;
   leaving: boolean;
   inTrashView: boolean;
   visit: number;
+  visible: boolean;
   renderFooter?: (detail: ThreadDetail) => React.ReactNode;
   back?: ReaderBack;
   people?: PersonActions;
@@ -286,11 +296,13 @@ function ThreadBody({
   );
   const [readRequests, setReadRequests] = useState(data.thread.unread ? 1 : 0);
   // Shown again after the reader was hidden (it stays drawn while hidden):
-  // a new visit asks again, though `u` kept it unread on the last one.
+  // a new visit asks again, though `u` kept it unread on the last one. Not
+  // while this is the last conversation, still up while the next loads:
+  // the visit is the next one's, which asks for itself once it's drawn.
   const [visitSeen, setVisitSeen] = useState(visit);
   if (visit !== visitSeen) {
     setVisitSeen(visit);
-    if (data.thread.unread) setReadRequests((r) => r + 1);
+    if (data.thread.unread && !leaving) setReadRequests((r) => r + 1);
   }
   if (data.messages.some((m) => !seen.has(m.id))) {
     const arrived = unreadArrivals(seen, data.messages);
@@ -313,13 +325,19 @@ function ThreadBody({
     window.addEventListener(KEEP_UNREAD_EVENT, keep);
     return () => window.removeEventListener(KEEP_UNREAD_EVENT, keep);
   }, [threadId, readRequests]);
+  // The last request sent, so showing the reader again doesn't send it
+  // twice; a request hiding cancelled is still to send.
+  const sent = useRef(0);
   useEffect(() => {
-    if (readRequests <= keptAt || markRead === "never") return;
-    const read = () => act({ ids: [threadId], action: { kind: "read", read: true } });
+    if (!visible || readRequests <= Math.max(keptAt, sent.current) || markRead === "never") return;
+    const read = () => {
+      sent.current = readRequests;
+      act({ ids: [threadId], action: { kind: "read", read: true } });
+    };
     if (markRead === "open") return read();
     const timer = window.setTimeout(read, MARK_READ_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [threadId, readRequests, keptAt, markRead, act]);
+  }, [threadId, readRequests, keptAt, markRead, act, visible]);
   // A draft reply opens as the reply being written at the foot (as in
   // Gmail), so it isn't listed as a message too. A conversation that's
   // only a draft still shows it.
