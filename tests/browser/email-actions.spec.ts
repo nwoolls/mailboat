@@ -502,7 +502,9 @@ const shownEmails = (page: Page) =>
 test("Delete this email folds it into a line, Show brings it back, and Undo restores it", async ({
   page,
 }) => {
-  await shell(page);
+  // Answered with the conversation's own ID, as in the app, so a change
+  // shows in the reader before Gmail answers.
+  await shell(page, "&threads=distinct");
   await expect(shownEmails(page)).toHaveCount(5);
   const second = shownEmails(page).nth(1);
   const id = await second.getAttribute("data-message-id");
@@ -548,6 +550,37 @@ test("Delete this email folds it into a line, Show brings it back, and Undo rest
   expect(
     (await order(page)).filter((c) => c === `messages_set_trashed:${id}:trashed=false,inbox=true`),
   ).toHaveLength(2);
+
+  // Shown again from its line, then a move to the Inbox Gmail refuses: it
+  // goes back to the Trash and stays shown, as it was. The error comes
+  // after the move has shown, and the email shows in the Trash again once
+  // the conversation is read again.
+  await (await emailMenu(page, shown)).getByRole("menuitem", { name: "Delete this email" }).click();
+  await line.click();
+  await expect(shown.getByText("In Trash")).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as { __refuseEmailChange?: boolean }).__refuseEmailChange = true;
+  });
+  await (
+    await emailMenu(page, shown)
+  )
+    .getByRole("menuitem", { name: "Move this email to Inbox" })
+    .click();
+  await expect(page.getByText(/^Couldn’t /)).toBeVisible();
+  await expect(shown.getByText("In Trash")).toBeVisible();
+  await expect(shownEmails(page)).toHaveCount(5);
+
+  // Moved to the Inbox (accepted this time), then deleted once more in the
+  // same visit: it folds again, as at first.
+  await (
+    await emailMenu(page, shown)
+  )
+    .getByRole("menuitem", { name: "Move this email to Inbox" })
+    .click();
+  await expect(shown.getByText("In Trash")).toHaveCount(0);
+  await (await emailMenu(page, shown)).getByRole("menuitem", { name: "Delete this email" }).click();
+  await expect(shownEmails(page)).toHaveCount(4);
+  await expect(line).toBeVisible();
 });
 
 test("Undo waits for the email's Delete to go through", async ({ page }) => {

@@ -141,6 +141,7 @@ import {
   emailAnchor,
   keepUnread,
   openEmail,
+  refoldEmail,
   outlinedEmail,
   ThreadReader,
 } from "../features/reader/ui/ThreadReader";
@@ -1214,6 +1215,8 @@ export function Shell() {
         );
         return;
       case "toInbox":
+        // Opened from the Trash, emails outside it fold.
+        if (inTrashView) refoldEmail(messageId);
         changeEmails(
           threadId,
           { kind: "trash", ids: [messageId], trashed: false, toInbox: true },
@@ -1225,6 +1228,7 @@ export function Shell() {
         setEmailLabels({ email, anchor: emailAnchor(email) });
         return;
       case "delete":
+        if (!inTrashView) refoldEmail(messageId);
         // The last email outside the Trash takes its conversation with it,
         // which moves on to the next as Move to Trash does.
         if (deleteTakesConversation(open.messages, messageId)) {

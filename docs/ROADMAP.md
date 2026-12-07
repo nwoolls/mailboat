@@ -6588,6 +6588,23 @@ items it covers without moving them: they stay here with their full text,
 and new bugs still come here. The open bugs left after it moved to "Later /
 unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
 
+- [ ] The browser test harness answers every conversation as the same one
+      *(found 2026-12-06 on branch `refold-email`; filed at the owner's
+      request)*. By default `thread_get` in `tests/browser/harness.tsx`
+      returns the demo conversation with its own ID, whatever ID the
+      reader asked for, while the app updates the conversation it shows
+      by that conversation's own ID before Gmail answers
+      (`useEmailChange`). So in the shell setup, a change to an email shows
+      only after the faked Rust side answers and the conversation is read
+      again, and a test can't see what the reader shows in between (a
+      change still waiting, one Gmail refuses). `&threads=distinct`
+      answers with the ID asked for; `email-actions.spec.ts`'s "Delete
+      this email folds it into a line…" uses it for that reason. Making it
+      the default would touch every shell test (the fake reply belongs to
+      conversation 7), so it's its own piece of work: switch the default,
+      fix the tests that lean on the old one, and check which tests then
+      cover the in-between state they meant to.
+
 - [ ] Edge cases left in the per-email actions and Undo *(found
       2026-12-05 in the third review of branch `message-actions`; the owner
       judged them edge cases and shipped without them)*. Most come from
@@ -6610,7 +6627,14 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
         default email (`newestToAnswer` in `compose/model/replyTarget.ts`, with a unit
         test and a browser test in `email-actions.spec.ts`).)*
       - An email shown from its folded line, moved back to the Inbox and
-        deleted again in the same visit stays shown.
+        deleted again in the same visit stays shown. *(Fixed 2026-12-06,
+        branch `refold-email`: deleting it again (opened from the Trash,
+        moving it to the Inbox) lets it fold again, from its menu or ⌘K
+        (`refoldEmail` in `ThreadReader.tsx`, called by `Shell.tsx`). Only
+        that action does: a move Gmail refuses puts it back and it stays
+        shown. The browser test "Delete this email folds it into a line…"
+        in `email-actions.spec.ts` now has a refused move and a second
+        delete.)*
       - When every email of an account's part vanishes after the change
         is planned, the account can still count as changed.
       - Browser tests still to add: Undo of the Delete that takes the

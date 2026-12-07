@@ -94,6 +94,19 @@ export function openEmail(id: MessageId) {
   window.dispatchEvent(new CustomEvent<MessageId>(OPEN_EMAIL_EVENT, { detail: id }));
 }
 
+/** Asks the reader to fold an email again (`refoldEmail`). */
+const REFOLD_EMAIL_EVENT = "reader:refold-email";
+
+/**
+ * Lets an email shown from its folded line fold again: called as it's
+ * sent back where emails fold (deleted again; opened from the Trash, moved
+ * to the Inbox), from its menu or ⌘K. Only then: a move that Gmail
+ * refuses puts it back where it was, and it stays shown.
+ */
+export function refoldEmail(id: MessageId) {
+  window.dispatchEvent(new CustomEvent<MessageId>(REFOLD_EMAIL_EVENT, { detail: id }));
+}
+
 /** Tells the reader a conversation was marked unread by hand (`keepUnread`). */
 const KEEP_UNREAD_EVENT = "reader:keep-unread";
 
@@ -312,6 +325,14 @@ function ThreadBody({
     };
     window.addEventListener(OPEN_EMAIL_EVENT, open);
     return () => window.removeEventListener(OPEN_EMAIL_EVENT, open);
+  }, []);
+  useEffect(() => {
+    const refold = (e: Event) => {
+      const id = (e as CustomEvent<MessageId>).detail;
+      setRevealed((prev) => (prev.has(id) ? new Set([...prev].filter((r) => r !== id)) : prev));
+    };
+    window.addEventListener(REFOLD_EMAIL_EVENT, refold);
+    return () => window.removeEventListener(REFOLD_EMAIL_EVENT, refold);
   }, []);
   const onEmail = (action: EmailAction, id: MessageId) =>
     onEmailAction?.(action, { threadId: data.thread.id, messageId: id });
