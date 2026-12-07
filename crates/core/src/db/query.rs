@@ -527,6 +527,31 @@ pub fn thread_summary(conn: &Connection, id: ThreadId) -> Result<ThreadSummary> 
     Ok(summary)
 }
 
+/// The conversations `ids` as the cache has them now, in no set order,
+/// leaving out any no longer there or wholly in Spam or Trash (outside All
+/// Mail, as the Unread view and saved searches leave them out). For the
+/// rows a list keeps after they were read (`keepReadRows` in the UI):
+/// listing the view again doesn't bring them, so they're read again here,
+/// and a refused change on one, put back by the cache, shows.
+pub fn threads_in_all_mail(conn: &Connection, ids: &[ThreadId]) -> Result<Vec<ThreadSummary>> {
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let sql = format!(
+        "SELECT {THREAD_COLUMNS} FROM threads t WHERE t.id IN ({}) AND {IN_ALL_MAIL}",
+        crate::db::placeholders(ids.len())
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let mut threads: Vec<ThreadSummary> = stmt
+        .query_map(params_from_iter(ids.iter().map(|id| id.0)), thread_from_row)?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut body_reads = MAX_BODY_READS;
+    for t in &mut threads {
+        add_code(conn, t, &mut body_reads);
+    }
+    Ok(threads)
+}
+
 /// A conversation as it is outside Spam and Trash: its subject, snippet,
 /// senders, date, counts and labels from those emails only, or None if
 /// every email is in Spam or Trash. For AI apps, which never see Spam or

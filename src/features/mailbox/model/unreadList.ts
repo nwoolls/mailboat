@@ -1,5 +1,5 @@
 import { type InfiniteData, replaceEqualDeep } from "@tanstack/react-query";
-import type { ThreadPage, ThreadSummary } from "../../../platform/tauri/bindings";
+import type { ThreadId, ThreadPage, ThreadSummary } from "../../../platform/tauri/bindings";
 import { updateSummary } from "./threadActions";
 
 /**
@@ -22,6 +22,27 @@ import { updateSummary } from "./threadActions";
  * goes. Fetched lists don't carry it.
  */
 export type ListData = InfiniteData<ThreadPage> & { local?: true };
+
+/**
+ * The read rows a list kept, read again with its first page (`useThreads`):
+ * the ids asked for, and those still in All Mail as the cache has them now.
+ * Listing the view again leaves kept rows out, so without this a kept row
+ * never changed again: a refused change on it, which the cache puts back,
+ * stayed for the rest of the visit (code review).
+ */
+export type Kept = { asked: ThreadId[]; rows: ThreadSummary[] };
+export type KeptPage = ThreadPage & { kept?: Kept };
+
+/** The kept rows read again, from whichever page carries them. */
+function keptOf(data: ListData): Kept | undefined {
+  return (data.pages as KeptPage[]).find((p) => p.kept)?.kept;
+}
+
+/** `data` without the kept rows read again: never stored, so never reused. */
+function withoutKept(data: ListData): ListData {
+  if (!keptOf(data)) return data;
+  return { ...data, pages: (data.pages as KeptPage[]).map(({ kept: _kept, ...p }) => p) };
+}
 
 /** Whether `a` comes before `b` in the list: newest first, then the higher id. */
 function before(a: ThreadSummary, b: ThreadSummary): boolean {
@@ -48,8 +69,11 @@ export function keepReadRows(
     const { local: _local, ...data } = next;
     return replaceEqualDeep(prev, data);
   }
-  if (!prev) return next;
-  const fresh = dropRepeats(next);
+  if (!prev) return withoutKept(next);
+  const kept = keptOf(next);
+  const asked = new Set(kept?.asked);
+  const now = new Map(kept?.rows.map((t) => [t.id, t]));
+  const fresh = dropRepeats(withoutKept(next));
   const present = new Set(fresh.pages.flatMap((p) => p.threads.map((t) => t.id)));
   // A row still unread only if the refresh covered it: with more pages to
   // come, one past the last row it brought was pushed down a page (a newer
@@ -61,36 +85,33 @@ export function keepReadRows(
   const covered = (t: ThreadSummary) => !lastPage?.nextCursor || !lastRow || !before(lastRow, t);
   const missing = prev.pages
     .flatMap((p) => p.threads)
-    .filter((t) => !present.has(t.id) && (!t.unread || (!onlyRead && covered(t))))
+    .filter((t) => !present.has(t.id))
+    // A kept row read again is as the cache has it now; one asked for and
+    // not returned is gone, or in Spam or Trash. A row read since it was
+    // asked for keeps its copy here.
+    .flatMap((t) => (asked.has(t.id) ? (now.has(t.id) ? [now.get(t.id)!] : []) : [t]))
+    .filter((t) => !t.unread || (!onlyRead && covered(t)))
     // Read, as the app marks one read (its senders too).
     .map((t) => (t.unread ? updateSummary({ kind: "read", read: true }, t) : t))
     .toSorted((a, b) => (before(a, b) ? -1 : 1));
   if (missing.length === 0 || fresh.pages.length === 0) return replaceEqualDeep(prev, fresh);
-  return replaceEqualDeep(prev, { ...fresh, pages: placeRows(fresh.pages, missing) });
-}
-
-/**
- * `pages` with `rows` put in their places (newest first), as new arrays.
- * Each goes before the first row it comes before; when that's the first row
- * of a page, at the end of the page before it. At the very end when it
- * comes after them all.
- */
-export function placeRows(pages: ThreadPage[], rows: ThreadSummary[]): ThreadPage[] {
-  const out = pages.map((p) => ({ ...p, threads: [...p.threads] }));
-  if (out.length === 0) return out;
-  for (const row of rows) {
+  const pages = fresh.pages.map((p) => ({ ...p, threads: [...p.threads] }));
+  for (const row of missing) {
+    // Before the first row it comes before; when that's the first row of a
+    // page, at the end of the page before it. At the very end when it comes
+    // after them all.
     let placed = false;
-    for (const [i, page] of out.entries()) {
+    for (const [i, page] of pages.entries()) {
       const at = page.threads.findIndex((t) => before(row, t));
       if (at < 0) continue;
-      if (at === 0 && i > 0) out[i - 1]!.threads.push(row);
+      if (at === 0 && i > 0) pages[i - 1]!.threads.push(row);
       else page.threads.splice(at, 0, row);
       placed = true;
       break;
     }
-    if (!placed) out.at(-1)!.threads.push(row);
+    if (!placed) pages.at(-1)!.threads.push(row);
   }
-  return out;
+  return replaceEqualDeep(prev, { ...fresh, pages });
 }
 
 /**

@@ -681,6 +681,15 @@ const answer = (cmd: string, args: unknown): unknown => {
           nextCursor: null,
         };
       return { threads: [], nextCursor: null };
+    case "threads_kept": {
+      // The rows a list kept after they were read, as they are now: the
+      // demo's Inbox with what the app changed, not those in the Trash.
+      const ids = new Set((args as { ids: number[] }).ids);
+      return inbox()
+        .filter((t) => ids.has(t.id))
+        .map((t) => ({ ...t, ...shellChanges.get(t.id) }))
+        .filter((t) => !t.inTrash);
+    }
     case "threads_set_starred":
     case "threads_set_archived":
     case "threads_set_read": {

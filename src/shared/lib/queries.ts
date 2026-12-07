@@ -32,7 +32,12 @@ import { showToast } from "./toast";
 import { newRequestId } from "../../features/ai/ui/stream";
 import { upsertSyncState } from "../../features/accounts/model/accounts";
 import { type Selection, selectionKey, toListQuery } from "../../features/mailbox/model/views";
-import { keepReadRows, type ListData } from "../../features/mailbox/model/unreadList";
+import {
+  type Kept,
+  type KeptPage,
+  keepReadRows,
+  type ListData,
+} from "../../features/mailbox/model/unreadList";
 
 /**
  * What a reply's quote and a reopened draft show hang on the image rule
@@ -180,9 +185,23 @@ export function useCategoryCounts(enabled: boolean) {
  * keeps the rows read during the visit, as Unread does (`keepReadRows`).
  */
 export function useThreads(selection: Selection, ready = true, keepRead = false) {
+  const qc = useQueryClient();
+  const keeps = keepRead || (selection.view.kind === "system" && selection.view.label === "unread");
   return useInfiniteQuery({
     queryKey: keys.threads(selection),
-    queryFn: ({ pageParam }) => unwrap(commands.threadsList(toListQuery(selection, pageParam))),
+    queryFn: async ({ pageParam, queryKey }) => {
+      const page = await unwrap(commands.threadsList(toListQuery(selection, pageParam)));
+      // A list that keeps rows after they're read reads those rows again
+      // with its first page, as listing it leaves them out (`KeptPage`).
+      if (!keeps || pageParam !== null) return page;
+      const asked = (qc.getQueryData<ListData>(queryKey)?.pages ?? [])
+        .flatMap((p) => p.threads)
+        .filter((t) => !t.unread)
+        .map((t) => t.id);
+      if (asked.length === 0) return page;
+      const kept: Kept = { asked, rows: await unwrap(commands.threadsKept(asked)) };
+      return { ...page, kept } as KeptPage;
+    },
     initialPageParam: null as Parameters<typeof toListQuery>[1],
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     enabled: IS_TAURI && ready,

@@ -6738,17 +6738,20 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
       - Earlier, before this branch: conversation actions don't queue
         behind email changes; a failed conversation action writes saved
         list pages back *(fixed 2026-12-07, branch `rollback-only-own`: a
-        refused action puts a whole list back only while it still holds
-        what that action wrote. In a list changed since (a later action,
-        pages loaded), only the refused conversations' rows go back: a row
-        still as the action left it gets its old copy, and a row it took
-        out goes back in its place, so the later change and the pages stay.
-        This matters most in the Unread list, whose rows read during the
-        visit come from its own copy, not from reading it again
-        (`rollback` in `mailbox/ui/useThreadAction.ts`, `withRowsBack` in
-        `mailbox/model/rollback.ts`, with unit tests, and a browser test in
-        `undo-toast.spec.ts`: a refused archive comes back at once without
-        bringing back one archived after it))*; the toolbar offers Move to Trash in the Trash view
+        refused action puts a list back only while it still holds what
+        that action wrote, so a later action's change, or pages loaded
+        since, stay; the list read again right after brings the refused
+        conversations back, as the cache had already put them back. The
+        Unread list, and a saved search for unread mail, keep rows read
+        during the visit, which listing them again leaves out; those rows
+        are now read again from the cache with the list's first page
+        (`threads_kept`), and any gone or in Spam or Trash drop out, so a
+        refused change on one goes too (`rollback` in
+        `mailbox/ui/useThreadAction.ts`, `keepReadRows` in
+        `mailbox/model/unreadList.ts`, with unit tests, a Rust test in
+        `crates/core/tests/actions.rs`, and a browser test in
+        `undo-toast.spec.ts` where a refused archive no longer brings back
+        one archived after it))*; the toolbar offers Move to Trash in the Trash view
         for a conversation only partly there; with "mark read: On open", a
         mark-read already sent can land after a manual mark-unread; closing
         and reopening the same conversation doesn't mark it read again

@@ -21,7 +21,7 @@ use mail_core::mail::{self, prefetch, SafeMessage};
 use mail_core::model::{
     Account, AccountFilter, AccountId, AccountSyncState, Attachment, AttachmentId, DraftId, Label,
     LabelId, LabelUnread, ListQuery, MailView, MessageId, SavedSearchId, TemplateId, ThreadDetail,
-    ThreadId, ThreadPage,
+    ThreadId, ThreadPage, ThreadSummary,
 };
 use mail_core::rules::{
     self, AccountRules, MatchCount, RuleActions, RuleCriteria, RulesState, SavedRule,
@@ -381,6 +381,20 @@ pub fn threads_list(state: State<'_, AppState>, query: ListQuery) -> CmdResult<T
     let conn = state.db.conn();
     let split = mail_core::settings::load(&conn)?.category_split();
     Ok(query::list_threads_split(&conn, &query, &split)?)
+}
+
+/// Conversations a list keeps after they were read (the Unread view, a
+/// saved search for unread mail), as they are now: listing the view again
+/// leaves them out, so it asks for them here. Those gone, or wholly in
+/// Spam or Trash, aren't returned.
+#[tauri::command]
+#[specta::specta]
+pub fn threads_kept(
+    state: State<'_, AppState>,
+    ids: Vec<ThreadId>,
+) -> CmdResult<Vec<ThreadSummary>> {
+    let conn = state.db.conn();
+    Ok(query::threads_in_all_mail(&conn, &ids)?)
 }
 
 #[derive(Debug, Clone, Serialize, Type)]

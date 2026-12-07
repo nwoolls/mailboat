@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ThreadPage, ThreadSummary } from "../../../platform/tauri/bindings";
 import { withAction } from "./threadActions";
-import { keepReadRows, type ListData } from "./unreadList";
+import { keepReadRows, type KeptPage, type ListData } from "./unreadList";
 
 // Made-up rows: ids and times only matter here.
 const row = (id: number, at: number, unread = true): ThreadSummary =>
@@ -170,5 +170,29 @@ describe("a saved search for unread mail keeps only what was read", () => {
     expect(ids(keepReadRows(prev, next, true))).toEqual([1, 2]);
     // Unread itself keeps both, as before.
     expect(ids(keepReadRows(prev, next))).toEqual([1, 2, 3]);
+  });
+});
+
+describe("the kept rows read again with the list", () => {
+  const withKept = (data: ListData, asked: number[], rows: ThreadSummary[]): ListData => ({
+    ...data,
+    pages: data.pages.map((p, i) => (i === 0 ? ({ ...p, kept: { asked, rows } } as KeptPage) : p)),
+  });
+
+  it("take the cache's copy, drop one not returned, and keep a row read since as it is", () => {
+    const prev = list([row(4, 400, false), row(3, 300, false), row(2, 200, false), row(1, 100)]);
+    const starred = { ...row(4, 400, false), starred: true };
+    // 4 and 3 were asked for; 2 was read after the list asked.
+    const next = keepReadRows(prev, withKept(list([row(1, 100)]), [4, 3], [starred]));
+    expect(shown(next).map((t) => [t.id, t.starred])).toEqual([
+      [4, true],
+      [2, false],
+      [1, false],
+    ]);
+  });
+
+  it("aren't stored, on a first load either", () => {
+    const first = keepReadRows(undefined, withKept(list([row(1, 100)]), [], []));
+    expect(first.pages.some((p) => "kept" in p)).toBe(false);
   });
 });
