@@ -222,3 +222,34 @@ test("the pointer can cross other items on its way into a submenu", async ({ pag
   await advance(page, 400);
   await expect(colors).toHaveCount(0);
 });
+
+test("the label picker moves with its button when the window is resized", async ({ page }) => {
+  await open(page);
+  await page.getByRole("option").first().click();
+  const picker = page.getByRole("dialog", { name: "Labels" });
+  const button = page.locator("#toolbar-label");
+  await page.keyboard.press("l");
+  await expect(picker).toBeVisible();
+  // Right edges lined up under the button, as it opened.
+  const rightEdges = async () => {
+    const [p, b] = await Promise.all([picker.boundingBox(), button.boundingBox()]);
+    return Math.abs(Math.round(p!.x + p!.width - (b!.x + b!.width)));
+  };
+  expect(await rightEdges()).toBe(0);
+  const before = (await button.boundingBox())!.x;
+
+  // Narrower: the toolbar's button moves left, and the picker with it.
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await expect.poll(async () => (await button.boundingBox())!.x).toBeLessThan(before);
+  await expect.poll(rightEdges).toBe(0);
+
+  // Shorter than the picker's place: it stays inside the window.
+  await page.setViewportSize({ width: 1000, height: 300 });
+  await expect
+    .poll(async () => {
+      const p = (await picker.boundingBox())!;
+      return p.y >= 0 && p.y + p.height <= 300;
+    })
+    .toBe(true);
+  await expect(picker).toBeVisible();
+});

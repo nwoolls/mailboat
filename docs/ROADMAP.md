@@ -6709,7 +6709,12 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
         mark-read already sent can land after a manual mark-unread; closing
         and reopening the same conversation doesn't mark it read again
         after `u`; the label picker doesn't move when the window is resized
-        while it's open.
+        while it's open *(fixed 2026-12-06, branch `label-picker-resize`:
+        opened from a button (the toolbar's Labels or More, or an email's
+        ⋯), it moves with that button; opened at a right-click, it stays
+        there. Either way it's kept inside the window (`follow` in
+        `mailbox/ui/LabelPicker.tsx`, with a browser test in
+        `labels.spec.ts`))*.
 
 - [x] The fireflies screensaver never spreads out again after forming the
       boat *(found 2026-12-02 by the owner, in ASCII art; pixel art shares the

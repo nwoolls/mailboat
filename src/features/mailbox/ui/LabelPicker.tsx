@@ -12,10 +12,13 @@ import { labelState } from "../model/threadActions";
  * to one account, so a choice spanning accounts gets a note instead.
  *
  * Positioned and dismissed like `Menu` (a manual popover in the top layer),
- * but it keeps focus in its search field.
+ * but it keeps focus in its search field. It stays open while the window is
+ * resized, so it moves then: with the button it opened from (`follow`), and
+ * always back inside the window.
  */
 export function LabelPicker({
   anchor,
+  follow,
   labels,
   targets,
   onToggle,
@@ -23,6 +26,12 @@ export function LabelPicker({
   onClose,
 }: {
   anchor: MenuAnchor;
+  /**
+   * Where the button it opened from is now, measured again when the window
+   * is resized; null once that button is gone. Left out for a point (a
+   * right-click), where it stays.
+   */
+  follow?: () => MenuAnchor | null;
   /** The user labels of the conversations' account. */
   labels: Label[];
   targets: Pick<ThreadSummary, "accountId" | "labelIds">[];
@@ -33,8 +42,10 @@ export function LabelPicker({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
+  const followNow = useRef(follow);
   useEffect(() => {
     close.current = onClose;
+    followNow.current = follow;
   });
   const [text, setText] = useState("");
   const [at, setAt] = useState(-1);
@@ -49,23 +60,33 @@ export function LabelPicker({
     const el = ref.current;
     if (!el) return;
     el.showPopover();
-    const width = el.offsetWidth;
-    let left = anchor.align === "end" ? anchor.x - width : anchor.x;
-    if (left + width > window.innerWidth - 8) left = anchor.x - width;
-    el.style.left = `${Math.max(8, left)}px`;
-    // Opened from an email low in the reader, it moves up until it fits
-    // (its height is at most 70% of the window).
-    const height = el.offsetHeight;
-    el.style.top = `${Math.max(8, Math.min(anchor.y, window.innerHeight - 8 - height))}px`;
+    const place = (to: MenuAnchor) => {
+      const width = el.offsetWidth;
+      let left = to.align === "end" ? to.x - width : to.x;
+      if (left + width > window.innerWidth - 8) left = to.x - width;
+      el.style.left = `${Math.max(8, left)}px`;
+      // Opened from an email low in the reader, it moves up until it fits
+      // (its height is at most 70% of the window).
+      const height = el.offsetHeight;
+      el.style.top = `${Math.max(8, Math.min(to.y, window.innerHeight - 8 - height))}px`;
+    };
+    place(anchor);
+    let last = anchor;
+    const onResize = () => {
+      last = followNow.current?.() ?? last;
+      place(last);
+    };
     const onPointerDown = (e: PointerEvent) => {
       if (!(e.target instanceof Node && el.contains(e.target))) close.current();
     };
     const onBlur = () => close.current();
     document.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("blur", onBlur);
+    window.addEventListener("resize", onResize);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("resize", onResize);
       if (el.matches(":popover-open")) el.hidePopover();
     };
   }, [anchor]);

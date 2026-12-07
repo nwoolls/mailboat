@@ -2395,6 +2395,14 @@ export function Shell() {
       {labelAnchor && pickerRows.length > 0 && (
         <LabelPicker
           anchor={labelAnchor}
+          follow={
+            labelFor
+              ? undefined
+              : () => {
+                  const button = labelPickerButton();
+                  return button ? anchorBelow(button) : null;
+                }
+          }
           labels={pickerLabels}
           targets={pickerRows}
           onToggle={(label) => {
@@ -2426,6 +2434,7 @@ export function Shell() {
       {emailLabels && emailLabelsThread && emailLabelsOf && (
         <LabelPicker
           anchor={emailLabels.anchor}
+          follow={() => emailAnchor(emailLabels.email)}
           labels={labels.filter((l) => l.accountId === emailLabelsOf.accountId)}
           targets={[emailLabelsOf]}
           onToggle={(label) => {
