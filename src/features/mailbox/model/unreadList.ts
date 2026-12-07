@@ -33,6 +33,22 @@ export type ListData = InfiniteData<ThreadPage> & { local?: true };
 export type Kept = { asked: ThreadId[]; rows: ThreadSummary[] };
 export type KeptPage = ThreadPage & { kept?: Kept };
 
+/**
+ * A first page of such a list, with every row its cached list holds read
+ * again (`ask`, the `threads_kept` command): asking only the rows read
+ * left out one marked unread whose change Gmail refused, and a saved
+ * search for unread mail then dropped it (code review).
+ */
+export async function withKept(
+  page: ThreadPage,
+  cached: ListData | undefined,
+  ask: (ids: ThreadId[]) => Promise<ThreadSummary[]>,
+): Promise<KeptPage> {
+  const asked = (cached?.pages ?? []).flatMap((p) => p.threads.map((t) => t.id));
+  if (asked.length === 0) return page;
+  return { ...page, kept: { asked, rows: await ask(asked) } };
+}
+
 /** The kept rows read again, from whichever page carries them. */
 function keptOf(data: ListData): Kept | undefined {
   return (data.pages as KeptPage[]).find((p) => p.kept)?.kept;
@@ -89,7 +105,16 @@ export function keepReadRows(
     // A kept row read again is as the cache has it now; one asked for and
     // not returned is gone, or in Spam or Trash. A row read since it was
     // asked for keeps its copy here.
-    .flatMap((t) => (asked.has(t.id) ? (now.has(t.id) ? [now.get(t.id)!] : []) : [t]))
+    .flatMap((t) => {
+      if (!asked.has(t.id)) return [t];
+      const copy = now.get(t.id);
+      // Codes aren't looked for there: the one shown stays while the
+      // newest email is the same.
+      if (!copy) return [];
+      return [
+        copy.lastMessageAt === t.lastMessageAt ? { ...copy, signInCode: t.signInCode } : copy,
+      ];
+    })
     .filter((t) => !t.unread || (!onlyRead && covered(t)))
     // Read, as the app marks one read (its senders too).
     .map((t) => (t.unread ? updateSummary({ kind: "read", read: true }, t) : t))

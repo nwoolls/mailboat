@@ -528,27 +528,35 @@ pub fn thread_summary(conn: &Connection, id: ThreadId) -> Result<ThreadSummary> 
 }
 
 /// The conversations `ids` as the cache has them now, in no set order,
-/// leaving out any no longer there or wholly in Spam or Trash (outside All
-/// Mail, as the Unread view and saved searches leave them out). For the
-/// rows a list keeps after they were read (`keepReadRows` in the UI):
-/// listing the view again doesn't bring them, so they're read again here,
-/// and a refused change on one, put back by the cache, shows.
-pub fn threads_in_all_mail(conn: &Connection, ids: &[ThreadId]) -> Result<Vec<ThreadSummary>> {
+/// leaving out any no longer there and, unless `with_spam_trash`, any
+/// wholly in Spam or Trash (outside All Mail, as the Unread view and most
+/// saved searches leave them out). For the rows a list keeps after they
+/// were read (`keepReadRows` in the UI): listing the view again doesn't
+/// bring them, so they're read again here, and a refused change on one,
+/// put back by the cache, shows. Sign-in codes aren't looked for: the list
+/// keeps the one a row showed (code review: a budget shared by every kept
+/// row dropped some).
+pub fn threads_still_there(
+    conn: &Connection,
+    ids: &[ThreadId],
+    with_spam_trash: bool,
+) -> Result<Vec<ThreadSummary>> {
     if ids.is_empty() {
         return Ok(vec![]);
     }
+    let all_mail = if with_spam_trash {
+        String::new()
+    } else {
+        format!(" AND {IN_ALL_MAIL}")
+    };
     let sql = format!(
-        "SELECT {THREAD_COLUMNS} FROM threads t WHERE t.id IN ({}) AND {IN_ALL_MAIL}",
+        "SELECT {THREAD_COLUMNS} FROM threads t WHERE t.id IN ({}){all_mail}",
         crate::db::placeholders(ids.len())
     );
     let mut stmt = conn.prepare(&sql)?;
-    let mut threads: Vec<ThreadSummary> = stmt
+    let threads = stmt
         .query_map(params_from_iter(ids.iter().map(|id| id.0)), thread_from_row)?
         .collect::<rusqlite::Result<_>>()?;
-    let mut body_reads = MAX_BODY_READS;
-    for t in &mut threads {
-        add_code(conn, t, &mut body_reads);
-    }
     Ok(threads)
 }
 

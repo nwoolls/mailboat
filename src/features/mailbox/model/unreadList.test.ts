@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ThreadPage, ThreadSummary } from "../../../platform/tauri/bindings";
 import { withAction } from "./threadActions";
-import { keepReadRows, type KeptPage, type ListData } from "./unreadList";
+import { keepReadRows, type KeptPage, type ListData, withKept } from "./unreadList";
 
 // Made-up rows: ids and times only matter here.
 const row = (id: number, at: number, unread = true): ThreadSummary =>
@@ -174,7 +174,7 @@ describe("a saved search for unread mail keeps only what was read", () => {
 });
 
 describe("the kept rows read again with the list", () => {
-  const withKept = (data: ListData, asked: number[], rows: ThreadSummary[]): ListData => ({
+  const carrying = (data: ListData, asked: number[], rows: ThreadSummary[]): ListData => ({
     ...data,
     pages: data.pages.map((p, i) => (i === 0 ? ({ ...p, kept: { asked, rows } } as KeptPage) : p)),
   });
@@ -183,7 +183,7 @@ describe("the kept rows read again with the list", () => {
     const prev = list([row(4, 400, false), row(3, 300, false), row(2, 200, false), row(1, 100)]);
     const starred = { ...row(4, 400, false), starred: true };
     // 4 and 3 were asked for; 2 was read after the list asked.
-    const next = keepReadRows(prev, withKept(list([row(1, 100)]), [4, 3], [starred]));
+    const next = keepReadRows(prev, carrying(list([row(1, 100)]), [4, 3], [starred]));
     expect(shown(next).map((t) => [t.id, t.starred])).toEqual([
       [4, true],
       [2, false],
@@ -192,7 +192,65 @@ describe("the kept rows read again with the list", () => {
   });
 
   it("aren't stored, on a first load either", () => {
-    const first = keepReadRows(undefined, withKept(list([row(1, 100)]), [], []));
+    const first = keepReadRows(undefined, carrying(list([row(1, 100)]), [], []));
     expect(first.pages.some((p) => "kept" in p)).toBe(false);
+  });
+
+  it("keep the sign-in code a row showed while its newest email is the same", () => {
+    const coded = { ...row(3, 300, false), signInCode: "123456" } as ThreadSummary;
+    const prev = list([coded, row(2, 200, false), row(1, 100)]);
+    const replied = { ...row(2, 250, false), signInCode: null } as ThreadSummary;
+    const next = keepReadRows(
+      prev,
+      carrying(list([row(1, 100)]), [3, 2], [{ ...coded, signInCode: null }, replied]),
+    );
+    expect(shown(next).map((t) => [t.id, t.signInCode])).toEqual([
+      [3, "123456"],
+      [2, null],
+      [1, null],
+    ]);
+  });
+});
+
+describe("a refused Mark unread on a kept row, in a saved search for unread mail", () => {
+  // Code review: the cached row still looked unread, so it wasn't asked
+  // for; the cache had put it back to read, so the search didn't list it,
+  // and the saved search dropped it as one that left while unread.
+  it("keeps the row, read, once the list is read again", async () => {
+    const prev = list([row(2, 200), row(1, 100)]);
+    const cache = new Map([[2, row(2, 200, false)]]);
+    const first = await withKept({ threads: [], nextCursor: null }, prev, (wanted) =>
+      Promise.resolve(wanted.flatMap((id) => (cache.has(id) ? [cache.get(id)!] : []))),
+    );
+    const next = keepReadRows(
+      prev,
+      { pages: [{ ...first, threads: [row(1, 100)] }], pageParams: [null] },
+      true,
+    );
+    expect(shown(next).map((t) => [t.id, t.unread])).toEqual([
+      [2, false],
+      [1, true],
+    ]);
+  });
+});
+
+describe("a first page asks for every row its cached list holds", () => {
+  const page: ThreadPage = { threads: [row(1, 100)], nextCursor: null };
+
+  it("read or unread, and carries what comes back", async () => {
+    const asked: number[][] = [];
+    const ask = (wanted: number[]) => {
+      asked.push(wanted);
+      return Promise.resolve([row(3, 300, false)]);
+    };
+    const cached = list([row(3, 300, false), row(2, 200)], [row(1, 100)]);
+    const first = await withKept(page, cached, ask as never);
+    expect(asked).toEqual([[3, 2, 1]]);
+    expect(first.kept).toEqual({ asked: [3, 2, 1], rows: [row(3, 300, false)] });
+  });
+
+  it("asks nothing on a first load", async () => {
+    const ask = () => Promise.reject(new Error("asked"));
+    expect(await withKept(page, undefined, ask)).toBe(page);
   });
 });

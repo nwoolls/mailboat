@@ -6743,12 +6743,16 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
         since, stay; the list read again right after brings the refused
         conversations back, as the cache had already put them back. The
         Unread list, and a saved search for unread mail, keep rows read
-        during the visit, which listing them again leaves out; those rows
-        are now read again from the cache with the list's first page
-        (`threads_kept`), and any gone or in Spam or Trash drop out, so a
-        refused change on one goes too (`rollback` in
-        `mailbox/ui/useThreadAction.ts`, `keepReadRows` in
-        `mailbox/model/unreadList.ts`, with unit tests, a Rust test in
+        during the visit, which listing them again leaves out; every row
+        such a list holds is now read again from the cache with its first
+        page (`threads_kept`), and any gone, or in Spam or Trash when the
+        view leaves those out, drop, so a refused change on one goes too.
+        The next page waits while a list is read again, which it used to
+        cancel. Left: a read row a refused move to the Trash took out of
+        Unread, with the list changed by something else first, stays out
+        for the visit (`rollback` in `mailbox/ui/useThreadAction.ts`,
+        `keepReadRows` and `withKept` in `mailbox/model/unreadList.ts`,
+        `loadMore` in `Shell.tsx`, with unit tests, a Rust test in
         `crates/core/tests/actions.rs`, and a browser test in
         `undo-toast.spec.ts` where a refused archive no longer brings back
         one archived after it))*; the toolbar offers Move to Trash in the Trash view

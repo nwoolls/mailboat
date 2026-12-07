@@ -1167,16 +1167,19 @@ async fn kept_rows_read_again_show_the_cache_as_it_is() {
     assert!(actions::set_starred(&db, gmail_for, &[in_a], true)
         .await
         .is_err());
-    let kept = query::threads_in_all_mail(&db.conn(), &[in_a, in_b, gone]).unwrap();
+    let kept = query::threads_still_there(&db.conn(), &[in_a, in_b, gone], false).unwrap();
     let mut ids: Vec<ThreadId> = kept.iter().map(|t| t.id).collect();
     ids.sort_by_key(|t| t.0);
     assert_eq!(ids, vec![in_a, in_b]);
     assert!(kept.iter().all(|t| !t.starred));
 
     store::set_thread_label(&mut db.conn(), in_b, "TRASH", true).unwrap();
-    let kept = query::threads_in_all_mail(&db.conn(), &[in_a, in_b]).unwrap();
+    let kept = query::threads_still_there(&db.conn(), &[in_a, in_b], false).unwrap();
     assert_eq!(kept.iter().map(|t| t.id).collect::<Vec<_>>(), vec![in_a]);
-    assert!(query::threads_in_all_mail(&db.conn(), &[])
+    // A saved search that takes in the Trash keeps it.
+    let kept = query::threads_still_there(&db.conn(), &[in_a, in_b], true).unwrap();
+    assert_eq!(kept.len(), 2);
+    assert!(query::threads_still_there(&db.conn(), &[], false)
         .unwrap()
         .is_empty());
 }
