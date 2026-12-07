@@ -10889,6 +10889,17 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         scan everything. The JavaScript scan
         moved to Linux too, which leaves the account's Macs to the builds
         and the browser tests.
+      - [x] Web checks on Linux *(owner, 2026-12-06, branch
+        `web-checks-linux`)*. GitHub runs at most five macOS jobs at a time
+        for the account, and a pull request that changes the app starts
+        six: Web checks, the macOS Rust checks, three browser test parts
+        and the macOS build, so the last one waited for a free Mac. Web
+        checks (formatting, lint, types, the brand, README, website,
+        privacy and security checks, Vitest and the changeset) need no Mac,
+        so the job now runs on Linux. The Rust checks stay on a Mac, since
+        clippy and the tests only compile the macOS-only code there, and so
+        do the browser tests (WebKit as macOS ships it), the builds and the
+        release's jobs.
 
 ### Bugs
 
