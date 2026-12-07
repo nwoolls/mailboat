@@ -13,8 +13,11 @@ import { useTextZoom } from "../../settings/ui/textSize";
 import { TranslationCard } from "../../ai/ui/TranslationCard";
 
 /**
- * On an email's placeholder while its text loads: the reader keeps landing
- * on the first unread email until none is left (`useLandOn`).
+ * On an email's placeholder while its text loads, and on its frame until
+ * the frame has measured it: the reader keeps landing on the first unread
+ * email until none is left (`useLandOn`). Until it's measured, a frame
+ * holds a short place, so on a busy machine the whole conversation could
+ * still fit when the landing stopped (CI, 2026-12-07).
  */
 export const EMAIL_LOADING_ATTR = "data-email-loading";
 
@@ -222,7 +225,7 @@ export function MessageFrame({ messageId }: { messageId: MessageId }) {
       {/* Above the email, not under it, where a long email hid it (owner,
           2026-10-26). */}
       <TranslationCard messageId={messageId} />
-      <div>
+      <div {...(ready ? {} : { [EMAIL_LOADING_ATTR]: "" })}>
         <iframe
           ref={frameRef}
           title="Message content"
