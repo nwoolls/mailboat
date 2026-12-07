@@ -220,7 +220,7 @@ describe("the CI's skips, evaluated", () => {
     expect(job("browsers").cond).toBe("${{ always() }}");
   });
 
-  it("runs the browser tests' parts only for an app change, each with its own part number and report", () => {
+  it("runs the browser tests' parts for every change but docs and the site (web, app, or no answer), each with its own part number and report", () => {
     for (const kind of KINDS)
       for (const name of PARTS)
         expect(runs(job(name).cond, kind, "macOS"), `${name}, ${kind}`).toBe(

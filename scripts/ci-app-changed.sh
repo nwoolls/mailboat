@@ -33,8 +33,8 @@ web='^(src|tests)/'
 # Files under src/ and tests/ that the Rust checks do read, so a change to
 # one is an app change: the bindings the Rust types generate, the browser
 # tests' fixtures and the Settings defaults Rust writes for them, and any
-# Rust file. scripts/ciAppChanged.test.ts finds every such path the Rust
-# code names and fails if this list misses one.
+# Rust file there. scripts/ciAppChanged.test.ts tries each such path the
+# Rust code writes as a literal and fails if this list misses one.
 rust_reads='^(src/platform/tauri/bindings\.ts$|tests/browser/fixtures/|tests/browser/settingsDefaults\.json$)|\.rs$'
 # Anything that is neither docs, site nor web makes it an app change.
 rest=$(printf '%s\n' "$files" | grep -vE "$not_docs" | grep -vE "$not_site" || true)

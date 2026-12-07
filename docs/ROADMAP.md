@@ -10908,8 +10908,8 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         steps; the web checks and the browser tests still run. The few
         files under `src/` and `tests/` that the Rust checks read (the
         generated bindings, the browser tests' fixtures and the Settings
-        defaults) still count as `app`, and a test finds every such path
-        the Rust code names, so a new one can't be missed.
+        defaults) still count as `app`, and a test tries each such path the
+        Rust code writes as a literal, so a new one fails the check.
 
 ### Bugs
 
