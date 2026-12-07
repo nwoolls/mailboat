@@ -10900,6 +10900,16 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         clippy and the tests only compile the macOS-only code there, and so
         do the browser tests (WebKit as macOS ships it), the builds and the
         release's jobs.
+      - [x] No Rust checks for a web-only change *(owner, 2026-12-06,
+        branch `ci-web-kind`)*. A pull request that changes only the web
+        view's code and tests (`src/`, `tests/`) ran the Rust checks on a
+        Mac and a Windows runner, four to six minutes each, for code they
+        don't read. CI now sorts it as `web` and skips the Rust checks'
+        steps; the web checks and the browser tests still run. The few
+        files under `src/` and `tests/` that the Rust checks read (the
+        generated bindings, the browser tests' fixtures and the Settings
+        defaults) still count as `app`, and a test tries each such path the
+        Rust code writes as a literal, so a new one fails the check.
 
 ### Bugs
 

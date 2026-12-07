@@ -23,9 +23,12 @@ jobs:
   #   site  also the website or its own checks (scripts/website.ts,
   #         check-website.ts, policy.ts and their tests): those, plus lint,
   #         the website check and those scripts' tests.
+  #   web   also the web view's code and tests (src/, tests/), but no file
+  #         the Rust checks read: everything but the Rust checks' steps.
   #   app   anything else: everything.
-  # Every gate below is written "kind is not docs/site", so if this job fails
-  # or says nothing, everything runs rather than nothing.
+  # Every gate below is written "kind is not docs/site" (and "not web" for
+  # the Rust checks), so if this job fails or says nothing, everything runs
+  # rather than nothing.
   changes:
     name: What changed
     runs-on: ubuntu-latest
@@ -135,45 +138,45 @@ jobs:
     # Each step is gated, not the job: a matrix job skipped whole never
     # reports the check names the ruleset requires.
     steps:
-      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site'
+      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site'
+      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
-      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site'
+      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web'
         run: bun install --frozen-lockfile
-      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site'
+      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web'
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           components: clippy, rustfmt
-      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site'
+      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site'
+      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web'
         run: cargo fmt --all --check
-      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site'
+      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web'
         run: cargo clippy --workspace --all-targets -- -D warnings
       # Includes the test that fails when src/platform/tauri/bindings.ts is
       # out of date (it doesn't depend on the platform, so macOS covers it).
-      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && runner.os != 'Windows'
+      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web' && runner.os != 'Windows'
         run: cargo test --workspace
       # The release's software bill of materials, made as the release makes
       # it: a dependency that ships without a license fails here, on the pull
       # request that adds it, not on release day. Not kept (the version is a
       # placeholder).
-      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && runner.os != 'Windows'
+      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web' && runner.os != 'Windows'
         run: bun scripts/make-sbom.ts --version 0.0.0 --out "$RUNNER_TEMP/sbom"
       # The third-party notices the builds bundle, for every download, made
       # and thrown away: a dependency with no license text the notices can
       # use fails here too (scripts/make-notices.ts).
-      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && runner.os != 'Windows'
+      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web' && runner.os != 'Windows'
         run: bun scripts/make-notices.ts --check
       # On Windows the app crate's test program can't start
       # (STATUS_ENTRYPOINT_NOT_FOUND): Tauri's test executables need an
       # application manifest there. The core crate holds the logic.
-      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && runner.os == 'Windows'
+      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web' && runner.os == 'Windows'
         run: cargo test --workspace --exclude desktop --no-fail-fast
 
   # The browser tests in three parts, each on its own Mac runner with one
