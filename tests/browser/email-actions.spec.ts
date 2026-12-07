@@ -279,6 +279,27 @@ async function shell(page: Page, extra = "") {
   await page.getByRole("option").first().click();
   await expect(cards(page).first()).toBeVisible();
   await expect(page.getByRole("status", { name: "Loading message" })).toHaveCount(0);
+  // Still before the tests point at an email. The reader slides in and
+  // lands on the newest email, pulling back any scroll that isn't a hand's,
+  // and an email's buttons show only while the pointer is on its header.
+  // On a slow runner the hover's scroll was pulled back, the click's own
+  // scroll then moved the header from under the pointer, and the buttons
+  // hid before the click (found in CI). So the landing is ended as a
+  // person's scroll ends it (a wheel, the pointer away), the reader put at
+  // its top with the first header in full view, and its slide-in finished.
+  await away(page);
+  await page.evaluate(() => {
+    window.dispatchEvent(new WheelEvent("wheel", { deltaY: 0 }));
+    document.querySelector(".reader-scroll")!.scrollTo({ top: 0, behavior: "instant" });
+  });
+  await expect
+    .poll(() =>
+      page
+        .locator(".reader-scroll")
+        .evaluate((e) => e.getAnimations().filter((a) => a.playState === "running").length),
+    )
+    .toBe(0);
+  await scrollSettled(page);
 }
 
 const THIS_EMAIL = [

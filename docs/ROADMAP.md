@@ -6578,6 +6578,35 @@ the way, and one bug in the app caused flaky failures; all three are in
         3). With the fix it passed 20 of 20 (2 workers), 6 of 6 on the
         slowed page, and the file 19 of 19.
 
+- [x] `email-actions.spec.ts`: "an email's open menu closes when a sync
+      takes the email away" (line 433).
+      - 2026-12-06, CI on `main` after #370 (Web checks on Linux), browser
+        tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47720140655/job/146305702112)):
+        the click on the first email's ⋯ timed out (`locator.click`,
+        line 417, 30 s). The flaky sweep's fixes (#367, #369) were already
+        on `main`. The trace: the hover's scroll into view was pulled back
+        three times before it held, at the click the ⋯ was "not stable",
+        then covered by the email's date, and from then on hidden. The
+        trace's snapshots show the reader at 57 px with the first header at
+        its top edge as the click began, and at 0 a moment later, which
+        moved the header from under the pointer, so its buttons (shown only
+        on hover) hid.
+      - Fixed 2026-12-06 (branch `flaky-email-menu-sync`), in the test.
+        Opening a conversation slides the reader in and lands it on the
+        newest email, and the landing pulls back any scroll that isn't a
+        hand's until the emails have finished laying out (`useLandOn`,
+        `ThreadReader.tsx`). The file's `shell()` set-up, used by most of
+        its tests, now waits for a still page before a test points at an
+        email: it ends the landing as a person's scroll does (a wheel, the
+        pointer away), puts the reader at its top with the first header in
+        full view, and waits for the reader's slide-in to finish and its
+        scroll to settle. The failure wasn't reproduced locally: the old
+        test passed 12 of 12 on the slowed page, and with the reader
+        placed at 57 px before the hover, 3 of 3. With the fix the file
+        passed 60 of 60 on the slowed page and 100 of 100 at normal speed
+        (4 workers).
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
