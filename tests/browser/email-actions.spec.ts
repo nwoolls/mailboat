@@ -551,10 +551,31 @@ test("leaving the Trash, its rows get no Move to Trash until the next list comes
   await expect(trashButton(page)).toBeEnabled();
 });
 
-/** Opens an email's menu from its ⋯, the pointer on its header first. */
+/**
+ * Opens an email's menu from its ⋯, the pointer on its header first. The
+ * buttons grow in after the hover, and a click on a button still growing
+ * isn't stable, so Playwright tries again, and each try after the first
+ * scrolls the button into view its own way (end, center, start). That
+ * scroll moved the header from under the pointer, its buttons hid, and
+ * the click waited for a hidden ⋯ until the test timed out (found in CI).
+ * So the click waits until ⋯ shows and nothing in the header is still
+ * moving: at most 300 frames, then it fails here, saying so.
+ */
 async function emailMenu(page: Page, card: Locator) {
   await card.locator("[data-email-header]").hover();
-  await card.getByRole("button", { name: /^More actions for / }).click();
+  const more = card.getByRole("button", { name: /^More actions for / });
+  await more.evaluate(async (button) => {
+    const head = button.closest(".email-head")!;
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    for (let n = 0, still = 0; still < 2; n++) {
+      if (n >= 300) throw new Error("the email's buttons were still moving after 300 frames");
+      await frame();
+      const shown = getComputedStyle(button).visibility === "visible";
+      const moving = head.getAnimations({ subtree: true }).some((a) => a.playState === "running");
+      still = shown && !moving ? still + 1 : 0;
+    }
+  });
+  await more.click();
   const menu = page.getByRole("menu", { name: "This email" });
   await expect(menu).toBeVisible();
   return menu;

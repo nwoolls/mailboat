@@ -6684,6 +6684,33 @@ the way, and one bug in the app caused flaky failures; all three are in
         passed 60 of 60 (2 workers), 40 of 40 (4 workers) and 6 of 6 on
         the slowed page.
 
+- [x] `email-actions.spec.ts`: "Delete this email folds it into a line,
+      Show brings it back, and Undo restores it" (line 522).
+      - 2026-12-07, CI on Dependabot's #385 (Rust crate versions only),
+        browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47894841191/job/146894601285)):
+        the last click on an email's ⋯ timed out (`locator.click`, line
+        512, from line 601). The log shows the button not stable twice,
+        then another header's date intercepting the click, then the button
+        not visible until the timeout. The trace has the reader at 109 px
+        after the hover and at 0 just after the click's "scrolling into
+        view".
+      - Fixed 2026-12-07 (branch `flaky-email-actions`), in the test. The
+        buttons grow in after the hover, so a click while they grow isn't
+        stable and Playwright tries again; each try after the first
+        scrolls the button into view with its own alignment (end, center,
+        start). The third try's scroll put the reader at its top, the
+        header left the pointer and its buttons hid. `emailMenu` now waits,
+        by frames with a cap of 300, until ⋯ shows and nothing in the
+        header is still moving, then clicks once. With the buttons made to
+        grow for 1.5 s, the old helper's clicks scrolled the reader 14 or
+        15 times per test and the new one's none, in 4 runs each. The lost
+        hover itself couldn't be forced here: this WebKit runs the click's
+        hit test before it moves the hover after a scroll, so the old test
+        still passed. The test passed 60 of 60 (4 workers) and 8 of 8 on
+        the slowed page before the fix too. With the fix the file passed
+        115 of 115 (2 workers), 115 of 115 (4 workers) and 23 of 23 on the
+        slowed page.
 
 ## Bug backlog
 
