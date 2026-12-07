@@ -11248,6 +11248,45 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       Changing it changes the look of every Settings page, so the owner
       decides the new strength after seeing a mockup.
 
+- [ ] Return and Escape during an input method's conversion act on the app
+      *(reported in [#381](https://github.com/nwoolls/mailboat/issues/381),
+      2026-12-07, on 0.5.0-beta.1; owner: for 0.5.0)*. With Japanese,
+      Chinese or Korean input, Return confirms a conversion and Escape
+      cancels it, but the app reads the same keys first: Return in Write
+      with AI's "Ask the AI" sends the prompt, Return in To, Cc or Bcc
+      commits the address, and Escape clears the field, closes the AI
+      panel or minimizes the compose card. Shell's window-level Escape
+      checks for a conversion only after it has blurred the field, and a
+      blur commits a half-typed address. Only the title search box
+      (`TitleSearch.tsx`) and that window-level check look at
+      `isComposing` or key code 229. To do: ignore Return and Escape
+      during a conversion in the AI panel, the address fields, the
+      compose form and card, and the window-level handler before it
+      blurs anything; check the other Enter handlers (`grep` for
+      `"Enter"`: label picker, templates, rules, signatures, menus) and
+      share one helper; tests that fire the keys with `isComposing` set.
+
+- [ ] Mojibake when Gmail hands over a text part already converted to
+      UTF-8 under a legacy multi-byte charset
+      *(reported in [#380](https://github.com/nwoolls/mailboat/issues/380),
+      2026-12-07, on 0.5.0-beta.1; owner: for 0.5.0)*. Gmail can send a
+      part's bytes as UTF-8 while its header still names the original
+      charset (such as `Windows-31J`). `decode_charset` in
+      `crates/core/src/gmail/parse.rs` reads valid UTF-8 as UTF-8 only
+      when the header names a single-byte charset (branch
+      `latin1-utf8-bodies`), so these bodies are decoded as Shift_JIS and
+      come out garbled. The same goes for EUC-JP, GBK/GB2312, Big5 and
+      EUC-KR/Windows-949, and for ISO-2022-JP, which encoding_rs doesn't
+      count as ASCII-compatible. To do: read valid, non-ASCII UTF-8 as
+      UTF-8 under every ASCII-compatible charset and ISO-2022-JP, leaving
+      UTF-16 on its header (BOM-less UTF-16 can be valid UTF-8); HTML and
+      calendar parts go through the same function. Real legacy-charset
+      text is almost never valid UTF-8. Bodies cached before the fix stay
+      garbled until fetched again: decide between bumping `PARTS_VERSION`
+      (one request for every cached body) and a narrower refetch, such as
+      only parts whose header names an affected charset. Tests with
+      made-up text.
+
 - [ ] In the Trash view, Move to Inbox on a conversation only partly in the
       Trash takes its row out of the list for a moment *(found 2026-12-07
       on branch `trash-view-partly`; owner: for 0.5.0)*. Rust adds the
