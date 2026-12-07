@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.5.0-beta.4
+
+### Conversations
+
+- An email's Reply, Reply all, Forward and ⋯ buttons now fade in over its date, after a short wait, instead of appearing at once.
+- Opening a conversation again after marking it unread with `u` now marks it read again, as the first opening did. With "after a few seconds", closing the conversation before then leaves it unread.
+- In the Trash, Reply and Forward now answer the deleted email shown, not another email of the conversation that's folded away there.
+- An email shown from its folded line, moved back to the Inbox and deleted again now folds away again, instead of staying shown.
+
+### Keyboard and menus
+
+- The arrow keys now move between the choices of a setting, in Settings and when setting up the app, and Space or Enter chooses; each group of choices is a single Tab stop.
+- The label picker now moves with its button when the window is resized, and stays inside the window.
+- On a Mac, the right-click menu no longer offers Translate selection for text selected in the app's own views, such as Show original or a summary card.
+
+### Fixes
+
+- A `mailto:` link opened in the moment the app starts now opens a new message, instead of waiting until another link arrives.
+- Closing the mail cache now releases its lock at once, even if a helper process the app started still has the lock file open.
+
+### Security and privacy
+
+- A sign-in code's Copy button now keeps the code out of Windows' clipboard history and marks it as sensitive for clipboard managers. Clipboard sync to your other devices is left on (on Windows, a code goes only when sync is automatic).
+
 ## 0.5.0-beta.3
 
 ### New
