@@ -191,7 +191,7 @@ import {
   minimizeOpenCard,
 } from "../features/compose/ui/useCompose";
 import { useFeatureFlags } from "../shared/lib/featureFlags";
-import { accelMatches, IS_MAC, primaryKey } from "../shared/lib/platform";
+import { accelMatches, imeKey, IS_MAC, primaryKey } from "../shared/lib/platform";
 import { focusSearch, SEARCH_INPUT_ID } from "./TitleSearch";
 import { rememberSearch } from "../features/search/ui/history";
 import { LABEL_BUTTON_ID, MORE_BUTTON_ID, Toolbar, type ToolbarActions } from "./Toolbar";
@@ -1584,6 +1584,9 @@ export function Shell() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // An input method's keys are its own: Esc mustn't blur the field
+      // (which commits a half-typed address) or Return act (#381).
+      if (imeKey(e)) return;
       // Settings handles its own keys (Esc closes it).
       if (settings) return;
       // A menu or dialog handles its own keys.
@@ -1651,9 +1654,6 @@ export function Shell() {
         // keyboard (without one on screen, nothing does, as before).
         if ((e.target as HTMLElement).id === SEARCH_INPUT_ID)
           document.querySelector<HTMLElement>(CONVERSATION_LIST)?.focus();
-        // Not during an input method's conversion, which Esc cancels (229:
-        // the key code some engines give a key the input method used).
-        if (e.isComposing || e.keyCode === 229) return;
         // In a reply's text, Esc hands the keyboard to the conversation,
         // with the reply outlined (owner, 2026-11-23), so ↑ / ↓ read on;
         // the next Esc goes back to the list and the one after hides the
@@ -2095,7 +2095,7 @@ export function Shell() {
             }}
             onPointerLeave={() => hoverSidebar(false)}
             onKeyDown={(e) => {
-              if (e.key !== "Escape") return;
+              if (e.key !== "Escape" || imeKey(e)) return;
               // Handled here, and not again by the window's own Esc.
               e.stopPropagation();
               closePeek();

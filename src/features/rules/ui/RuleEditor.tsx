@@ -31,7 +31,7 @@ import {
   toCriteria,
 } from "../model/ruleForm";
 import { applyText, CATEGORY_NAMES, matchText, savedMessage } from "../model/summary";
-import { accelLabel, primaryKey } from "../../../shared/lib/platform";
+import { accelLabel, imeKey, primaryKey } from "../../../shared/lib/platform";
 
 /** What the editor opens on: a new rule (maybe filled in from mail) or one to change. */
 export type RuleEditorTarget =
@@ -162,7 +162,7 @@ export function RuleEditor({
         else if (!save.isPending) onClose();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && primaryKey(e)) {
+        if (e.key === "Enter" && primaryKey(e) && !imeKey(e)) {
           e.preventDefault();
           submit();
         }

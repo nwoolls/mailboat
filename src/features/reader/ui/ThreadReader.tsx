@@ -752,11 +752,12 @@ function useLandOn(messageId: MessageId | null) {
       };
     };
     land();
-    // Kept until no email's text is still loading, and counted from the
-    // last time the emails grew, not from opening: text that arrived later
+    // Kept until no email is still loading (its text, or its frame's
+    // first measure: EMAIL_LOADING_ATTR), and counted from the last time
+    // the emails grew, not from opening: text or frames that arrived later
     // than that (a slow machine, a slow fetch) left the reader at the top
-    // (found in CI). Once the last one has loaded, a full wait more, so the
-    // frame it put in has time to be measured.
+    // (found in CI). Once the last one is in, a full wait more, for growth
+    // the resize observer reports after.
     let settled = 0;
     let loading = false;
     const later = () => {

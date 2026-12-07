@@ -5840,6 +5840,33 @@ the way, and one bug in the app caused flaky failures; all three are in
         before the stall lost, or started 400 ms late, the stall test
         passed 8 of 8. Both tests passed 80 of 80 (4 workers) and 40 of 40
         on the slowed page.
+      - 2026-12-07, CI on Dependabot's #384 (GitHub Actions versions only,
+        after `main` was merged in), browser tests part 2 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47919540979/job/146978618077)):
+        "an arrow straight after n", `lateScrollsRan` 0 in
+        `longEmailsFromTheTop` (line 1013); 169 others passed. The trace
+        shows the reader at the top through the five ↑. When the emails'
+        text had come in, their frames were still at their 120 px
+        placeholder height, not yet measured, so the whole conversation
+        fit and the landing had nothing to scroll; the frames measured
+        their emails after the landing had stopped. It passed 75 of 75
+        (4 workers) and 15 of 15 on the slowed page locally.
+      - Fixed 2026-12-07 (branch `flaky-arrow-after-n`), in the app. The
+        landing waits while any email is loading (`EMAIL_LOADING_ATTR`),
+        which marked only the placeholder shown while its text loads. The
+        frame now carries the mark too until it has measured its email
+        (`MessageFrame`, `ready`), so the landing keeps going until every
+        frame has had its first measure; later growth (images) is the
+        resize observer's. A new test in `land-on-unread.spec.ts`, "a
+        conversation whose emails are measured late still lands on its
+        first unread", holds each frame's `load` until it releases it,
+        after moving the page's clock on 3.5 s (past two settle times): it
+        fails 5 of 5 without the fix (the first
+        unread 213 px down, the reader at the top) and passes 5 of 5 with
+        it. With the fix, `land-on-unread.spec.ts`,
+        `reader-keyboard.spec.ts` and `email-actions.spec.ts` passed 195
+        of 195 (3 runs, 4 workers), and the first two 40 of 40 on the
+        slowed page.
 
 - [x] `templates.spec.ts`: "Send anyway asks again when the subject's
       field comes back" (line 500).
@@ -6720,125 +6747,10 @@ Open ones moved to Bug Spike 1 (2026-10-19) and Bug Spike 2
 again until the next spike. Bug Spike 3 (started 2026-11-12) lists the
 items it covers without moving them: they stay here with their full text,
 and new bugs still come here. The open bugs left after it moved to "Later /
-unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
-
-- [ ] The browser test harness answers every conversation as the same one
-      *(found 2026-12-06 on branch `refold-email`; filed at the owner's
-      request)*. By default `thread_get` in `tests/browser/harness.tsx`
-      returns the demo conversation with its own ID, whatever ID the
-      reader asked for, while the app updates the conversation it shows
-      by that conversation's own ID before Gmail answers
-      (`useEmailChange`). So in the shell setup, a change to an email shows
-      only after the faked Rust side answers and the conversation is read
-      again, and a test can't see what the reader shows in between (a
-      change still waiting, one Gmail refuses). `&threads=distinct`
-      answers with the ID asked for; `email-actions.spec.ts`'s "Delete
-      this email folds it into a line…" uses it for that reason. Making it
-      the default would touch every shell test (the fake reply belongs to
-      conversation 7), so it's its own piece of work: switch the default,
-      fix the tests that lean on the old one, and check which tests then
-      cover the in-between state they meant to.
-
-- [ ] Edge cases left in the per-email actions and Undo *(found
-      2026-12-05 in the third review of branch `message-actions`; the owner
-      judged them edge cases and shipped without them)*. Most come from
-      one pattern: the screen changes at once, each action has its own
-      Undo, and Gmail catches up per account. If they start to matter, one
-      ordered queue of actions per account, with Undo built from what
-      went through, would cover the first three together.
-      - When a bulk action half fails (one conversation changed, another
-        refused), Undo does nothing, even for the one that changed.
-      - Undo of a label added to several conversations also removes it
-        from an email that had it before.
-      - A sync that reloads the conversation while an email's second
-        change waits shows the first change alone for a moment; and
-        email changes wait in one queue for every account.
-      - In the Trash view, Reply and Forward default to the newest email
-        outside the Trash, which is folded there. *(Fixed 2026-12-06,
-        branch `trash-reply`: opened from the Trash, they answer the
-        newest email in it, the one the reader shows; elsewhere still the
-        newest outside it. Whether Reply all is offered follows that
-        default email (`newestToAnswer` in `compose/model/replyTarget.ts`, with a unit
-        test and a browser test in `email-actions.spec.ts`).)*
-      - An email shown from its folded line, moved back to the Inbox and
-        deleted again in the same visit stays shown. *(Fixed 2026-12-06,
-        branch `refold-email`: deleting it again (opened from the Trash,
-        moving it to the Inbox) lets it fold again, from its menu or ⌘K
-        (`refoldEmail` in `ThreadReader.tsx`, called by `Shell.tsx`). Only
-        that action does: a move Gmail refuses puts it back and it stays
-        shown. The browser test "Delete this email folds it into a line…"
-        in `email-actions.spec.ts` now has a refused move and a second
-        delete.)*
-      - When every email of an account's part vanishes after the change
-        is planned, the account can still count as changed. *(Fixed
-        2026-12-06, branch `changed-accounts`: only accounts with an email
-        changed are returned (`changed_accounts` in
-        `crates/core/src/actions.rs`, with a unit test). Nothing in the
-        app reads that list yet, so nothing it does changes.)*
-      - Browser tests still to add: Undo of the Delete that takes the
-        whole conversation while it's held, two queued email changes where
-        the first fails, and n / p over folded lines. *(Added 2026-12-07,
-        branch `email-actions-tests`, in `email-actions.spec.ts`: Undo waits
-        for the conversation's move to the Trash and then puts back only
-        that email; a refused first change comes back and the second still
-        goes through; n and p step over a folded line. The app already did
-        each; every test fails with that behavior taken out. The harness's
-        held changes now fail on a refusal instead of throwing out of the
-        release.)*
-      - Earlier, before this branch: conversation actions don't queue
-        behind email changes; a failed conversation action writes saved
-        list pages back *(fixed 2026-12-07, branch `rollback-only-own`: a
-        refused action puts a list back only while it still holds what
-        that action wrote, so a later action's change, or pages loaded
-        since, stay; the list read again right after brings the refused
-        conversations back, as the cache had already put them back. The
-        Unread list, and a saved search for unread mail, keep rows read
-        during the visit, which listing them again leaves out; every row
-        such a list holds is now read again from the cache with its first
-        page (`threads_kept`), and any gone, or in Spam or Trash when the
-        view leaves those out, drop, so a refused change on one goes too.
-        Accepted as edge cases after four review rounds (owner): a read
-        row a refused move to the Trash or Spam took out of the list stays
-        out for the visit when the list was changed or read again before
-        the refusal; and loading the next page cancels a read of the list
-        in progress, so a refused change waits for the next read
-        (`rollback` in `mailbox/ui/useThreadAction.ts`, `keepReadRows` and
-        `withKept` in `mailbox/model/unreadList.ts`, with unit tests, a
-        Rust test in `crates/core/tests/actions.rs`, and a browser test in
-        `undo-toast.spec.ts` where a refused archive no longer brings back
-        one archived after it))*; the toolbar offers Move to Trash in the
-        Trash view for a conversation only partly there *(fixed 2026-12-07,
-        branch `trash-view-partly`: in the Trash view, a conversation only
-        some of whose emails are in the Trash gets no Trash action, from
-        the toolbar, the menus, the keys or a swipe. Move to Trash would
-        send the rest of it to the Trash, and Restore's Undo would send all
-        of it, so its emails are restored one at a time from their own
-        menu. While the list still shows the last view's rows on the way
-        to another view, none of them that isn't wholly in the Trash gets
-        Move to Trash until the view's own rows come, and the list is
-        marked busy meanwhile (`markPartlyTrashed` in
-        `mailbox/model/threadActions.ts`, used in `Shell.tsx`, with unit
-        tests and browser tests in `email-actions.spec.ts`))*; with "mark read: On open", a
-        mark-read already sent can land after a manual mark-unread; closing
-        and reopening the same conversation doesn't mark it read again
-        after `u` *(fixed 2026-12-06, branch `reopen-marks-read`: the reader
-        keeps one conversation drawn across visits (while hidden, and as
-        the last one, dimmed, while the next loads), so Shell now counts
-        each visit, a conversation opened or shown again, and each marks it
-        read. A conversation is only marked read while the reader shows it
-        (not hidden, not dimmed), so hiding it also cancels a mark-read
-        still waiting ("after a few seconds"), which happened on a first
-        visit too (`visit` and `visible` in `Shell.tsx` and
-        `ThreadReader.tsx`, with browser tests in `mark-read.spec.ts`))*;
-        the label picker doesn't move when the window is resized
-        while it's open *(fixed 2026-12-06, branch `label-picker-resize`:
-        opened from a button (the toolbar's Labels, or More and its menu
-        once Labels has moved there, or an email's ⋯), it moves with that
-        button, also when the resize moves Labels into More or back out;
-        opened at a right-click, it stays at that point. Either way it's
-        kept inside the window (`follow` in `mailbox/ui/LabelPicker.tsx`,
-        `pickerPlace` in `mailbox/model/labelPicker.ts` with unit tests, and
-        three browser tests in `labels.spec.ts`))*.
+unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.
+While the repository waits in beta mode for the CASA assessment, bugs go
+in the open release's Bugs list instead, and the open ones here moved to
+0.5.0 → Bugs *(owner, 2026-12-07)*.*
 
 - [x] The fireflies screensaver never spreads out again after forming the
       boat *(found 2026-12-02 by the owner, in ASCII art; pixel art shares the
@@ -6881,18 +6793,6 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
         message the first had already removed (`draft_discard` in
         `src-tauri/src/commands.rs`).
 
-- [ ] The Gmail quota costs the pacer charges are older than Google's
-      current table *(found 2026-12-04 in the review of branch
-      `draft-reopen`)*: `cost` in `crates/core/src/gmail/pacer.rs` has
-      `threads.get` at 10 and `messages.get` at 5, where Google's quota page
-      now lists 40 and 20 (more for `format=full`), and other rows may
-      differ too. If the project is charged by the new table, sync spends
-      quota faster than the pacer thinks, and Google refuses calls sooner.
-      Check every row against the page, decide with the owner what the
-      defaults (60 units/s, 60-unit bursts) become, and update the limits
-      in `AGENTS.md` if they change. Only `drafts.get` (new on that branch)
-      uses the current figure so far.
-
 - [x] The segmented controls in Settings don't move with the arrow keys
       *(found 2026-12-01 in the review of branch `settings-licenses`)*:
       `Segmented` (`src/features/settings/ui/controls.tsx`) marks its
@@ -6915,15 +6815,6 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
       `radio-keys.spec.ts` checks a segmented control, a grid and the
       swatches; it fails on the old controls and on a version that chooses
       as it moves)*
-
-- [ ] Muted text in Settings may be too faint to read easily *(found
-      2026-12-01 in the review of branch `settings-licenses`)*: the
-      descriptions under Settings rows, and the small lines in the
-      Open-source licenses sheet, use the content color at 45% (`/45`).
-      By the theme's values, small text at that strength falls below
-      WCAG's 4.5:1 contrast for normal text, in the light and dark themes.
-      Changing it changes the look of every Settings page, so the owner
-      decides the new strength after seeing a mockup.
 
 - [x] Stray characters in emails that declare an older character set
       *(found 2026-11-29 by the owner, in order and shipping emails from
@@ -11008,6 +10899,17 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         goes only when sync is automatic). No picture, website card or policy change: the
         policy doesn't mention the clipboard, and nothing new leaves the
         computer.
+      - [ ] Uninstalling on Windows (found in review of Dependabot's #386,
+        2026-12-07): the uninstaller's "Delete app data" check box deletes
+        the app's folders in `%APPDATA%` and `%LOCALAPPDATA%` (the cache,
+        settings and a saved Google credentials file), and since Tauri 2.13
+        the `/DELETEAPPDATA` flag does the same for an uninstall run
+        without the window. The policy's retention line names only
+        removing the account and Delete all data, so it should say this
+        too; check Settings → Privacy's wording at the same time. The
+        sign-in kept in Windows Credential Manager stays after uninstall
+        (the installer hook doesn't remove it). Try both in the Windows VM
+        with demo data first, and say only what that shows.
 
 - [x] The compose card shrinks into its tab when minimized, and grows back
       out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch
@@ -11233,6 +11135,210 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       waits on (a loop on `performance.now`, a scroll, WebKit waiting for a
       frame), fix it in the page or in `time.ts`, and note in
       `docs/DEVELOPMENT.md` how to test hover with the clock held.
+
+- [ ] The browser test harness answers every conversation as the same one
+      *(found 2026-12-06 on branch `refold-email`; filed at the owner's
+      request; moved from the Bug backlog into 0.5.0, owner, 2026-12-07)*. By default `thread_get` in `tests/browser/harness.tsx`
+      returns the demo conversation with its own ID, whatever ID the
+      reader asked for, while the app updates the conversation it shows
+      by that conversation's own ID before Gmail answers
+      (`useEmailChange`). So in the shell setup, a change to an email shows
+      only after the faked Rust side answers and the conversation is read
+      again, and a test can't see what the reader shows in between (a
+      change still waiting, one Gmail refuses). `&threads=distinct`
+      answers with the ID asked for; `email-actions.spec.ts`'s "Delete
+      this email folds it into a line…" uses it for that reason. Making it
+      the default would touch every shell test (the fake reply belongs to
+      conversation 7), so it's its own piece of work: switch the default,
+      fix the tests that lean on the old one, and check which tests then
+      cover the in-between state they meant to.
+
+- [ ] Edge cases left in the per-email actions and Undo *(found
+      2026-12-05 in the third review of branch `message-actions`; the owner
+      judged them edge cases and shipped without them; moved from the Bug backlog into 0.5.0, owner, 2026-12-07)*. Most come from
+      one pattern: the screen changes at once, each action has its own
+      Undo, and Gmail catches up per account. If they start to matter, one
+      ordered queue of actions per account, with Undo built from what
+      went through, would cover the first three together.
+      - When a bulk action half fails (one conversation changed, another
+        refused), Undo does nothing, even for the one that changed.
+      - Undo of a label added to several conversations also removes it
+        from an email that had it before.
+      - A sync that reloads the conversation while an email's second
+        change waits shows the first change alone for a moment; and
+        email changes wait in one queue for every account.
+      - In the Trash view, Reply and Forward default to the newest email
+        outside the Trash, which is folded there. *(Fixed 2026-12-06,
+        branch `trash-reply`: opened from the Trash, they answer the
+        newest email in it, the one the reader shows; elsewhere still the
+        newest outside it. Whether Reply all is offered follows that
+        default email (`newestToAnswer` in `compose/model/replyTarget.ts`, with a unit
+        test and a browser test in `email-actions.spec.ts`).)*
+      - An email shown from its folded line, moved back to the Inbox and
+        deleted again in the same visit stays shown. *(Fixed 2026-12-06,
+        branch `refold-email`: deleting it again (opened from the Trash,
+        moving it to the Inbox) lets it fold again, from its menu or ⌘K
+        (`refoldEmail` in `ThreadReader.tsx`, called by `Shell.tsx`). Only
+        that action does: a move Gmail refuses puts it back and it stays
+        shown. The browser test "Delete this email folds it into a line…"
+        in `email-actions.spec.ts` now has a refused move and a second
+        delete.)*
+      - When every email of an account's part vanishes after the change
+        is planned, the account can still count as changed. *(Fixed
+        2026-12-06, branch `changed-accounts`: only accounts with an email
+        changed are returned (`changed_accounts` in
+        `crates/core/src/actions.rs`, with a unit test). Nothing in the
+        app reads that list yet, so nothing it does changes.)*
+      - Browser tests still to add: Undo of the Delete that takes the
+        whole conversation while it's held, two queued email changes where
+        the first fails, and n / p over folded lines. *(Added 2026-12-07,
+        branch `email-actions-tests`, in `email-actions.spec.ts`: Undo waits
+        for the conversation's move to the Trash and then puts back only
+        that email; a refused first change comes back and the second still
+        goes through; n and p step over a folded line. The app already did
+        each; every test fails with that behavior taken out. The harness's
+        held changes now fail on a refusal instead of throwing out of the
+        release.)*
+      - Earlier, before this branch: conversation actions don't queue
+        behind email changes; a failed conversation action writes saved
+        list pages back *(fixed 2026-12-07, branch `rollback-only-own`: a
+        refused action puts a list back only while it still holds what
+        that action wrote, so a later action's change, or pages loaded
+        since, stay; the list read again right after brings the refused
+        conversations back, as the cache had already put them back. The
+        Unread list, and a saved search for unread mail, keep rows read
+        during the visit, which listing them again leaves out; every row
+        such a list holds is now read again from the cache with its first
+        page (`threads_kept`), and any gone, or in Spam or Trash when the
+        view leaves those out, drop, so a refused change on one goes too.
+        Accepted as edge cases after four review rounds (owner): a read
+        row a refused move to the Trash or Spam took out of the list stays
+        out for the visit when the list was changed or read again before
+        the refusal; and loading the next page cancels a read of the list
+        in progress, so a refused change waits for the next read
+        (`rollback` in `mailbox/ui/useThreadAction.ts`, `keepReadRows` and
+        `withKept` in `mailbox/model/unreadList.ts`, with unit tests, a
+        Rust test in `crates/core/tests/actions.rs`, and a browser test in
+        `undo-toast.spec.ts` where a refused archive no longer brings back
+        one archived after it))*; the toolbar offers Move to Trash in the
+        Trash view for a conversation only partly there *(fixed 2026-12-07,
+        branch `trash-view-partly`: in the Trash view, a conversation only
+        some of whose emails are in the Trash gets no Trash action, from
+        the toolbar, the menus, the keys or a swipe. Move to Trash would
+        send the rest of it to the Trash, and Restore's Undo would send all
+        of it, so its emails are restored one at a time from their own
+        menu. While the list still shows the last view's rows on the way
+        to another view, none of them that isn't wholly in the Trash gets
+        Move to Trash until the view's own rows come, and the list is
+        marked busy meanwhile (`markPartlyTrashed` in
+        `mailbox/model/threadActions.ts`, used in `Shell.tsx`, with unit
+        tests and browser tests in `email-actions.spec.ts`))*; with "mark read: On open", a
+        mark-read already sent can land after a manual mark-unread; closing
+        and reopening the same conversation doesn't mark it read again
+        after `u` *(fixed 2026-12-06, branch `reopen-marks-read`: the reader
+        keeps one conversation drawn across visits (while hidden, and as
+        the last one, dimmed, while the next loads), so Shell now counts
+        each visit, a conversation opened or shown again, and each marks it
+        read. A conversation is only marked read while the reader shows it
+        (not hidden, not dimmed), so hiding it also cancels a mark-read
+        still waiting ("after a few seconds"), which happened on a first
+        visit too (`visit` and `visible` in `Shell.tsx` and
+        `ThreadReader.tsx`, with browser tests in `mark-read.spec.ts`))*;
+        the label picker doesn't move when the window is resized
+        while it's open *(fixed 2026-12-06, branch `label-picker-resize`:
+        opened from a button (the toolbar's Labels, or More and its menu
+        once Labels has moved there, or an email's ⋯), it moves with that
+        button, also when the resize moves Labels into More or back out;
+        opened at a right-click, it stays at that point. Either way it's
+        kept inside the window (`follow` in `mailbox/ui/LabelPicker.tsx`,
+        `pickerPlace` in `mailbox/model/labelPicker.ts` with unit tests, and
+        three browser tests in `labels.spec.ts`))*.
+
+- [ ] The Gmail quota costs the pacer charges are older than Google's
+      current table *(found 2026-12-04 in the review of branch
+      `draft-reopen`; moved from the Bug backlog into 0.5.0, owner, 2026-12-07)*: `cost` in `crates/core/src/gmail/pacer.rs` has
+      `threads.get` at 10 and `messages.get` at 5, where Google's quota page
+      now lists 40 and 20 (more for `format=full`), and other rows may
+      differ too. If the project is charged by the new table, sync spends
+      quota faster than the pacer thinks, and Google refuses calls sooner.
+      Check every row against the page, decide with the owner what the
+      defaults (60 units/s, 60-unit bursts) become, and update the limits
+      in `AGENTS.md` if they change. Only `drafts.get` (new on that branch)
+      uses the current figure so far.
+
+- [ ] Muted text in Settings may be too faint to read easily *(found
+      2026-12-01 in the review of branch `settings-licenses`; moved from the Bug backlog into 0.5.0, owner, 2026-12-07)*: the
+      descriptions under Settings rows, and the small lines in the
+      Open-source licenses sheet, use the content color at 45% (`/45`).
+      By the theme's values, small text at that strength falls below
+      WCAG's 4.5:1 contrast for normal text, in the light and dark themes.
+      Changing it changes the look of every Settings page, so the owner
+      decides the new strength after seeing a mockup.
+
+- [x] Return and Escape during an input method's conversion act on the app
+      *(reported in [#381](https://github.com/nwoolls/mailboat/issues/381),
+      2026-12-07, on 0.5.0-beta.1; owner: for 0.5.0; fixed 2026-12-07,
+      branch `ime-keys`)*. With Japanese,
+      Chinese or Korean input, Return confirms a conversion and Escape
+      cancels it, but the app reads the same keys first: Return in Write
+      with AI's "Ask the AI" sends the prompt, Return in To, Cc or Bcc
+      commits the address, and Escape clears the field, closes the AI
+      panel or minimizes the compose card. Shell's window-level Escape
+      checks for a conversion only after it has blurred the field, and a
+      blur commits a half-typed address. Only the title search box
+      (`TitleSearch.tsx`) and that window-level check look at
+      `isComposing` or key code 229. To do: ignore Return and Escape
+      during a conversion in the AI panel, the address fields, the
+      compose form and card, and the window-level handler before it
+      blurs anything; check the other Enter handlers (`grep` for
+      `"Enter"`: label picker, templates, rules, signatures, menus) and
+      share one helper; tests that fire the keys with `isComposing` set.
+      *Fixed: `imeKey` (`shared/lib/platform.ts`) tells a key an input
+      method used: `isComposing`, or key code 229, which WebKit gives the
+      Return that confirms a conversion just after the conversion ended.
+      Every Return and Escape handler that runs while a field has the
+      keyboard leaves such a key alone: Shell's window handler as its
+      first step, before anything blurs, and the AI panel, the address
+      fields, the compose form and card, the editor's own fields, the
+      label picker, menus, templates, rules, signatures, Settings, the
+      person card and an open swipe. The editors (the message, the subject,
+      the template fields) check it in their `handleKeyDown` too, though
+      ProseMirror skips a real conversion's keys itself, and cmdk (the
+      command palette, the template list) already does. Browser tests in
+      `ime-keys.spec.ts` send both kinds of keydown to To, Write with AI,
+      a reply's text and its To line (with the window's handler mounted),
+      the subject and ⌘Return, and fail without the fix.*
+
+- [ ] Mojibake when Gmail hands over a text part already converted to
+      UTF-8 under a legacy multi-byte charset
+      *(reported in [#380](https://github.com/nwoolls/mailboat/issues/380),
+      2026-12-07, on 0.5.0-beta.1; owner: for 0.5.0)*. Gmail can send a
+      part's bytes as UTF-8 while its header still names the original
+      charset (such as `Windows-31J`). `decode_charset` in
+      `crates/core/src/gmail/parse.rs` reads valid UTF-8 as UTF-8 only
+      when the header names a single-byte charset (branch
+      `latin1-utf8-bodies`), so these bodies are decoded as Shift_JIS and
+      come out garbled. The same goes for EUC-JP, GBK/GB2312, Big5 and
+      EUC-KR/Windows-949, and for ISO-2022-JP, which encoding_rs doesn't
+      count as ASCII-compatible. To do: read valid, non-ASCII UTF-8 as
+      UTF-8 under every ASCII-compatible charset and ISO-2022-JP, leaving
+      UTF-16 on its header (BOM-less UTF-16 can be valid UTF-8); HTML and
+      calendar parts go through the same function. Real legacy-charset
+      text is almost never valid UTF-8. Bodies cached before the fix stay
+      garbled until fetched again: decide between bumping `PARTS_VERSION`
+      (one request for every cached body) and a narrower refetch, such as
+      only parts whose header names an affected charset. Tests with
+      made-up text.
+
+- [ ] In the Trash view, Move to Inbox on a conversation only partly in the
+      Trash takes its row out of the list for a moment *(found 2026-12-07
+      on branch `trash-view-partly`; owner: for 0.5.0)*. Rust adds the
+      Inbox and leaves the emails in the Trash where they are
+      (`set_archived` in `crates/core/src/actions.rs`), but the list
+      treats Move to Inbox as leaving the Trash (`leavesView`,
+      `updateSummary`), so the row goes and comes back when the list is
+      read again. The person likely meant to restore the deleted email,
+      which Move to Inbox doesn't do.
 
 ## Later / unscheduled
 

@@ -49,7 +49,7 @@ import {
 } from "../../../shared/ui/icons";
 import { FONTS, SIZES } from "../model/fonts";
 import { TemplateFieldNode } from "../../templates/ui/fieldNode";
-import { accelLabel, primaryKey } from "../../../shared/lib/platform";
+import { accelLabel, imeKey, primaryKey } from "../../../shared/lib/platform";
 
 export type EditorChange = { html: string; text: string; edited: boolean };
 
@@ -546,8 +546,11 @@ export function useRichEditor(
       },
       // ⌘↩ sends (the form handles it); the editor mustn't also insert a
       // line break, which is what it would otherwise do.
+      // ProseMirror already skips an input method's keys itself; this
+      // makes sure none reaches a key of ours (#381).
       handleKeyDown: (view, event) =>
-        (event.key === "Enter" && primaryKey(event)) || (options?.onKey?.(view, event) ?? false),
+        !imeKey(event) &&
+        ((event.key === "Enter" && primaryKey(event)) || (options?.onKey?.(view, event) ?? false)),
       handleDOMEvents: {
         ...clickCaretGuard(),
         // A click on an image selects it, for its size bar. ProseMirror's
@@ -907,6 +910,7 @@ function LinkBubble({
             value={editing}
             onChange={(e) => onEdit(e.target.value)}
             onKeyDown={(e) => {
+              if (imeKey(e)) return;
               if (e.key === "Enter") {
                 e.preventDefault();
                 apply();
@@ -1037,6 +1041,7 @@ function ImageBubble({
   useEffect(() => {
     const dom = editor.view.dom;
     const onKey = (e: KeyboardEvent) => {
+      if (imeKey(e)) return;
       if (e.key === "Tab" && !e.shiftKey) {
         const first = ref.current?.querySelector("button");
         if (!first) return;
@@ -1092,7 +1097,7 @@ function ImageBubble({
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onFocusIn(false);
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape") {
+        if (e.key === "Escape" && !imeKey(e)) {
           e.preventDefault();
           e.stopPropagation();
           editor.view.focus();
