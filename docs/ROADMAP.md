@@ -11309,10 +11309,11 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       a reply's text and its To line (with the window's handler mounted),
       the subject and ⌘Return, and fail without the fix.*
 
-- [ ] Mojibake when Gmail hands over a text part already converted to
+- [x] Mojibake when Gmail hands over a text part already converted to
       UTF-8 under a legacy multi-byte charset
       *(reported in [#380](https://github.com/nwoolls/mailboat/issues/380),
-      2026-12-07, on 0.5.0-beta.1; owner: for 0.5.0)*. Gmail can send a
+      2026-12-07, on 0.5.0-beta.1; owner: for 0.5.0; fixed 2026-12-07,
+      branch `legacy-charset-utf8`)*. Gmail can send a
       part's bytes as UTF-8 while its header still names the original
       charset (such as `Windows-31J`). `decode_charset` in
       `crates/core/src/gmail/parse.rs` reads valid UTF-8 as UTF-8 only
@@ -11328,7 +11329,17 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       garbled until fetched again: decide between bumping `PARTS_VERSION`
       (one request for every cached body) and a narrower refetch, such as
       only parts whose header names an affected charset. Tests with
-      made-up text.
+      made-up text. *Fixed: `decode_charset` gives way to valid UTF-8
+      under any header whose encoding keeps ASCII as it is
+      (`is_ascii_compatible`) and under ISO-2022-JP; UTF-16 still goes by
+      its header. Cached bodies: the owner chose to fetch again only those
+      with Chinese, Japanese or Korean characters, or U+FFFD
+      (`MIGRATION_V31`, as V28 did for Latin-1), since the stored text
+      doesn't say which charset it came from. Not done: UTF-8 under an
+      `hz-gb-2312` header still decodes as encoding_rs's `replacement`
+      (as before), as there's no sign Gmail sends that. Tests: the decoder
+      under each label, both ways; the migration run as an upgrade; and a
+      cached Windows-31J body fetched again and indexed right.*
 
 - [ ] In the Trash view, Move to Inbox on a conversation only partly in the
       Trash takes its row out of the list for a moment *(found 2026-12-07
