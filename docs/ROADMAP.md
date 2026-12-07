@@ -11249,12 +11249,14 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       decides the new strength after seeing a mockup.
 
 - [ ] In the Trash view, Move to Inbox on a conversation only partly in the
-      Trash moves all of it *(found 2026-12-07 on branch
-      `trash-view-partly`; owner: for 0.5.0)*: the conversation leaves the
-      Trash with every email, and its Undo archives it (a summary's
-      `inTrash` is false when only some of its emails are there, so
-      `undoActions` doesn't put it back in the Trash). The email deleted
-      on its own doesn't go back to the Trash.
+      Trash takes its row out of the list for a moment *(found 2026-12-07
+      on branch `trash-view-partly`; owner: for 0.5.0)*. Rust adds the
+      Inbox and leaves the emails in the Trash where they are
+      (`set_archived` in `crates/core/src/actions.rs`), but the list
+      treats Move to Inbox as leaving the Trash (`leavesView`,
+      `updateSummary`), so the row goes and comes back when the list is
+      read again. The person likely meant to restore the deleted email,
+      which Move to Inbox doesn't do.
 
 ## Later / unscheduled
 
