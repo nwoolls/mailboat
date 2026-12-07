@@ -6588,6 +6588,23 @@ items it covers without moving them: they stay here with their full text,
 and new bugs still come here. The open bugs left after it moved to "Later /
 unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
 
+- [ ] The browser test harness answers every conversation as the same one
+      *(found 2026-12-06 on branch `refold-email`; filed at the owner's
+      request)*. By default `thread_get` in `tests/browser/harness.tsx`
+      returns the demo conversation with its own ID, whatever ID the
+      reader asked for, while the app updates the conversation it shows
+      by that conversation's own ID before Gmail answers
+      (`useEmailChange`). So in the shell setup, a change to an email shows
+      only after the faked Rust side answers and the conversation is read
+      again, and a test can't see what the reader shows in between (a
+      change still waiting, one Gmail refuses). `&threads=distinct`
+      answers with the ID asked for; `email-actions.spec.ts`'s "Delete
+      this email folds it into a line…" uses it for that reason. Making it
+      the default would touch every shell test (the fake reply belongs to
+      conversation 7), so it's its own piece of work: switch the default,
+      fix the tests that lean on the old one, and check which tests then
+      cover the in-between state they meant to.
+
 - [ ] Edge cases left in the per-email actions and Undo *(found
       2026-12-05 in the third review of branch `message-actions`; the owner
       judged them edge cases and shipped without them)*. Most come from
