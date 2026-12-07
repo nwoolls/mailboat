@@ -5840,6 +5840,33 @@ the way, and one bug in the app caused flaky failures; all three are in
         before the stall lost, or started 400 ms late, the stall test
         passed 8 of 8. Both tests passed 80 of 80 (4 workers) and 40 of 40
         on the slowed page.
+      - 2026-12-07, CI on Dependabot's #384 (GitHub Actions versions only,
+        after `main` was merged in), browser tests part 2 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47919540979/job/146978618077)):
+        "an arrow straight after n", `lateScrollsRan` 0 in
+        `longEmailsFromTheTop` (line 1013); 169 others passed. The trace
+        shows the reader at the top through the five ↑. When the emails'
+        text had come in, their frames were still at their 120 px
+        placeholder height, not yet measured, so the whole conversation
+        fit and the landing had nothing to scroll; the frames measured
+        their emails after the landing had stopped. It passed 75 of 75
+        (4 workers) and 15 of 15 on the slowed page locally.
+      - Fixed 2026-12-07 (branch `flaky-arrow-after-n`), in the app. The
+        landing waits while any email is loading (`EMAIL_LOADING_ATTR`),
+        which marked only the placeholder shown while its text loads. The
+        frame now carries the mark too until it has measured its email
+        (`MessageFrame`, `ready`), so the landing keeps going until every
+        frame has had its first measure; later growth (images) is the
+        resize observer's. A new test in `land-on-unread.spec.ts`, "a
+        conversation whose emails are measured late still lands on its
+        first unread", holds each frame's `load` until it releases it,
+        after moving the page's clock on 3.5 s (past two settle times): it
+        fails 5 of 5 without the fix (the first
+        unread 213 px down, the reader at the top) and passes 5 of 5 with
+        it. With the fix, `land-on-unread.spec.ts`,
+        `reader-keyboard.spec.ts` and `email-actions.spec.ts` passed 195
+        of 195 (3 runs, 4 workers), and the first two 40 of 40 on the
+        slowed page.
 
 - [x] `templates.spec.ts`: "Send anyway asks again when the subject's
       field comes back" (line 500).
