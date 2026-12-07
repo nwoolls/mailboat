@@ -57,6 +57,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::account_remove,
             commands::data_delete_all,
             commands::threads_list,
+            commands::threads_kept,
             commands::threads_load_older,
             commands::thread_get,
             commands::labels_list,

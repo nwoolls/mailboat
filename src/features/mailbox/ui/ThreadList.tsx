@@ -206,6 +206,8 @@ export function ThreadList({
       aria-activedescendant={activeRow}
       // Rows picked with ⌘-click or `x` are selected along with the open one.
       aria-multiselectable={checked.size > 0 || undefined}
+      // Busy while it still shows the previous view, until its own rows come.
+      aria-busy={placeholder || undefined}
       onScroll={(e) => {
         if (shownKey.current !== null)
           scrollPositions.set(shownKey.current, e.currentTarget.scrollTop);

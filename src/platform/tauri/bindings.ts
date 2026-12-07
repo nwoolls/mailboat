@@ -60,6 +60,14 @@ export const commands = {
 	dataDeleteAll: () => typedError<DataDeleted, AppError>(__TAURI_INVOKE("data_delete_all")),
 	threadsList: (query: ListQuery) => typedError<ThreadPage, AppError>(__TAURI_INVOKE("threads_list", { query })),
 	/**
+	 *  Conversations a list keeps after they were read (the Unread view, a
+	 *  saved search for unread mail), as they are now: listing the view again
+	 *  leaves them out, so it asks for them here. Those gone aren't returned,
+	 *  nor those wholly in Spam or Trash unless the view takes them in (a saved
+	 *  search with `in:trash`, say).
+	 */
+	threadsKept: (view: MailView, ids: ThreadId[]) => typedError<ThreadSummary[], AppError>(__TAURI_INVOKE("threads_kept", { view, ids })),
+	/**
 	 *  Fetches conversations older than the cache for a view, from each
 	 *  account in the filter at once (each has its own quota). Rows appear as
 	 *  they arrive (`MailChangedEvent`). One account failing doesn't stop the

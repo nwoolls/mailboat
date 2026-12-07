@@ -506,10 +506,76 @@ test("opened from the Trash, Reply answers the deleted email shown, not one fold
     .toEqual([`reply_source:${id}`]);
 });
 
-/** Opens an email's menu from its ⋯, the pointer on its header first. */
+/** The list shows its view's own rows, not the last view's while they come. */
+const listArrived = (page: Page) =>
+  expect(page.locator('[role="listbox"][aria-busy="true"]')).toHaveCount(0);
+const trashButton = (page: Page) => page.locator('[data-toolbar-end] [data-overflow="trash"]');
+type Lists = { __holdLists(): void; __releaseLists(): void };
+
+/** One email of the first conversation deleted, then the Trash's list shown. */
+async function partlyTrashed(page: Page) {
+  await shell(page);
+  await expect(shownEmails(page)).toHaveCount(5);
+  const second = shownEmails(page).nth(1);
+  await (
+    await emailMenu(page, second)
+  )
+    .getByRole("menuitem", { name: "Delete this email" })
+    .click();
+  await expect(shownEmails(page)).toHaveCount(4);
+  await openMoreView(page, "Trash");
+  await listArrived(page);
+}
+
+test("in the Trash, a conversation only partly there gets no Move to Trash", async ({ page }) => {
+  await partlyTrashed(page);
+  await page.getByRole("option").first().click();
+  await expect(shownEmails(page)).toHaveCount(1);
+  await expect(trashButton(page)).toBeDisabled();
+});
+
+test("leaving the Trash, its rows get no Move to Trash until the next list comes", async ({
+  page,
+}) => {
+  await partlyTrashed(page);
+  // All Mail's list (not asked for yet) waits, so the Trash's rows stand
+  // in for it. The More fold is still open.
+  await page.evaluate(() => (window as unknown as Lists).__holdLists());
+  await page.locator("nav").first().getByRole("button", { name: "All Mail", exact: true }).click();
+  await expect(page.locator('[role="listbox"][aria-busy="true"]')).toHaveCount(1);
+  await page.getByRole("option").first().click();
+  await expect(trashButton(page)).toBeDisabled();
+  // With All Mail's own rows in, it's offered again.
+  await page.evaluate(() => (window as unknown as Lists).__releaseLists());
+  await listArrived(page);
+  await expect(trashButton(page)).toBeEnabled();
+});
+
+/**
+ * Opens an email's menu from its ⋯, the pointer on its header first. The
+ * buttons grow in after the hover, and a click on a button still growing
+ * isn't stable, so Playwright tries again, and each try after the first
+ * scrolls the button into view its own way (end, center, start). That
+ * scroll moved the header from under the pointer, its buttons hid, and
+ * the click waited for a hidden ⋯ until the test timed out (found in CI).
+ * So the click waits until ⋯ shows and nothing in the header is still
+ * moving: at most 300 frames, then it fails here, saying so.
+ */
 async function emailMenu(page: Page, card: Locator) {
   await card.locator("[data-email-header]").hover();
-  await card.getByRole("button", { name: /^More actions for / }).click();
+  const more = card.getByRole("button", { name: /^More actions for / });
+  await more.evaluate(async (button) => {
+    const head = button.closest(".email-head")!;
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    for (let n = 0, still = 0; still < 2; n++) {
+      if (n >= 300) throw new Error("the email's buttons were still moving after 300 frames");
+      await frame();
+      const shown = getComputedStyle(button).visibility === "visible";
+      const moving = head.getAnimations({ subtree: true }).some((a) => a.playState === "running");
+      still = shown && !moving ? still + 1 : 0;
+    }
+  });
+  await more.click();
   const menu = page.getByRole("menu", { name: "This email" });
   await expect(menu).toBeVisible();
   return menu;
@@ -887,13 +953,21 @@ test("n and p step over a folded line, from email to email", async ({ page }) =>
     .getByRole("menuitem", { name: "Delete this email" })
     .click();
   await expect(page.locator(".reader-scroll section[data-folded]")).toHaveCount(1);
-  // n until the third is at the top (where the reader stands before
-  // depends on its landing), then p: the first, past the line, and n back.
-  for (let i = 0; i < 5 && (await topEmail(page)) !== ids[2]; i++) {
-    await page.keyboard.press("n");
-    await scrollSettled(page);
-  }
-  expect(await topEmail(page)).toBe(ids[2]);
+  // Where the reader stands now depends on the click's scroll and on the
+  // fold, and can be a little past the third's top, where n goes on to the
+  // fourth (found in CI). So the reader goes back to its top, as shell()
+  // leaves it, and n stops on the first; then n to the third, past the
+  // line, p back to the first and n again.
+  await page.evaluate(() =>
+    document.querySelector(".reader-scroll")!.scrollTo({ top: 0, behavior: "instant" }),
+  );
+  await scrollSettled(page);
+  await page.keyboard.press("n");
+  await expect.poll(() => topEmail(page)).toBe(ids[0]);
+  await scrollSettled(page);
+  await page.keyboard.press("n");
+  await expect.poll(() => topEmail(page)).toBe(ids[2]);
+  await scrollSettled(page);
   await page.keyboard.press("p");
   await expect.poll(() => topEmail(page)).toBe(ids[0]);
   await scrollSettled(page);
