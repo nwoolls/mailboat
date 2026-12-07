@@ -16,6 +16,7 @@ import type {
 } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { keys, refreshImageRules } from "../../../shared/lib/queries";
+import { withRowsBack } from "../model/rollback";
 import {
   changesOpenedEmails,
   type ThreadAction,
@@ -35,20 +36,28 @@ type Snapshot = [QueryKey, unknown, Query | undefined, unknown][];
  * Puts a failed action's snapshot back, into the queries it came from only:
  * one removed meanwhile (the Unread list, forgotten when the person left
  * it) stays gone rather than coming back with the old rows, even if a new
- * visit has since made a query with the same key (code review). And only
- * where the data is still what the action wrote: a list another action has
- * changed since, or that has loaded more pages, keeps that, as the old copy
- * would undo it. Reading the lists again (`onSettled`) brings the failed
- * conversations back there, as the cache put them back when Gmail refused.
+ * visit has since made a query with the same key (code review). Where the
+ * data is still what the action wrote, the old copy goes back whole. A list
+ * changed since (another action, a page loaded) gets back only the failed
+ * conversations' rows (`withRowsBack`), as the whole old copy would undo
+ * the rest; an open conversation changed since is left to the reading
+ * again in `onSettled`.
  */
-export function rollback(qc: QueryClient, snapshot: Snapshot) {
+export function rollback(qc: QueryClient, snapshot: Snapshot, ids: ReadonlySet<ThreadId>) {
   for (const [key, data, query, written] of snapshot) {
-    if (
-      qc.getQueryCache().find({ queryKey: key, exact: true }) === query &&
-      qc.getQueryData(key) === written
-    ) {
-      qc.setQueryData(key, data);
-    }
+    if (qc.getQueryCache().find({ queryKey: key, exact: true }) !== query) continue;
+    const now = qc.getQueryData(key);
+    if (now === written) qc.setQueryData(key, data);
+    else if (key[0] === "threads" && now)
+      qc.setQueryData(
+        key,
+        withRowsBack(
+          now as InfiniteData<ThreadPage>,
+          data as InfiniteData<ThreadPage> | undefined,
+          written as InfiniteData<ThreadPage> | undefined,
+          ids,
+        ),
+      );
   }
 }
 
@@ -123,7 +132,7 @@ export function useThreadAction() {
       // changed it.
       return before.map(([key, data, q]): Snapshot[number] => [key, data, q, qc.getQueryData(key)]);
     },
-    onError: (_error, _vars, snapshot) => rollback(qc, snapshot ?? []),
+    onError: (_error, { ids }, snapshot) => rollback(qc, snapshot ?? [], new Set(ids)),
     onSettled: (_data, _error, { action }) => {
       if (changesOpenedEmails(action)) void refreshImageRules(qc);
       void qc.invalidateQueries({ queryKey: ["threads"] });

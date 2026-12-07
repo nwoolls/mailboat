@@ -66,23 +66,31 @@ export function keepReadRows(
     .map((t) => (t.unread ? updateSummary({ kind: "read", read: true }, t) : t))
     .toSorted((a, b) => (before(a, b) ? -1 : 1));
   if (missing.length === 0 || fresh.pages.length === 0) return replaceEqualDeep(prev, fresh);
-  const pages = fresh.pages.map((p) => ({ ...p, threads: [...p.threads] }));
-  for (const row of missing) {
-    // Before the first row it comes before; when that's the first row of a
-    // page, at the end of the page before it. At the very end when it comes
-    // after them all.
+  return replaceEqualDeep(prev, { ...fresh, pages: placeRows(fresh.pages, missing) });
+}
+
+/**
+ * `pages` with `rows` put in their places (newest first), as new arrays.
+ * Each goes before the first row it comes before; when that's the first row
+ * of a page, at the end of the page before it. At the very end when it
+ * comes after them all.
+ */
+export function placeRows(pages: ThreadPage[], rows: ThreadSummary[]): ThreadPage[] {
+  const out = pages.map((p) => ({ ...p, threads: [...p.threads] }));
+  if (out.length === 0) return out;
+  for (const row of rows) {
     let placed = false;
-    for (const [i, page] of pages.entries()) {
+    for (const [i, page] of out.entries()) {
       const at = page.threads.findIndex((t) => before(row, t));
       if (at < 0) continue;
-      if (at === 0 && i > 0) pages[i - 1]!.threads.push(row);
+      if (at === 0 && i > 0) out[i - 1]!.threads.push(row);
       else page.threads.splice(at, 0, row);
       placed = true;
       break;
     }
-    if (!placed) pages.at(-1)!.threads.push(row);
+    if (!placed) out.at(-1)!.threads.push(row);
   }
-  return replaceEqualDeep(prev, { ...fresh, pages });
+  return out;
 }
 
 /**

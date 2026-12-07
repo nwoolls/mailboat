@@ -59,7 +59,6 @@ test("a refused archive leaves a later archive's change in the list", async ({ p
     __releaseChanges(): void;
     __changesWaiting: string[];
     __holdLists(): void;
-    __releaseLists(): void;
     __refuseThreadChange?: boolean;
   };
   const row = (id: string | null) => page.locator(`[role=option][data-thread-id="${id}"]`);
@@ -89,9 +88,7 @@ test("a refused archive leaves a later archive's change in the list", async ({ p
   await page.evaluate(
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   );
-  await expect(row(second)).toHaveCount(0);
-  // The list read again brings the refused one back (the harness's Inbox
-  // lists archived rows too, so the second isn't checked there).
-  await page.evaluate(() => (window as unknown as W).__releaseLists());
+  // The refused one is back at once, the one Gmail took stays out.
   await expect(row(first)).toHaveCount(1);
+  await expect(row(second)).toHaveCount(0);
 });
