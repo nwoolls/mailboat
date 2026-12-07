@@ -13,7 +13,7 @@ describe("rollback", () => {
     qc.setQueryData(key, "before");
     const query = qc.getQueryCache().find({ queryKey: key, exact: true });
     qc.setQueryData(key, "optimistic");
-    rollback(qc, [[key, "before", query]]);
+    rollback(qc, [[key, "before", query, "optimistic"]]);
     expect(qc.getQueryData(key)).toBe("before");
   });
 
@@ -22,11 +22,24 @@ describe("rollback", () => {
     qc.setQueryData(key, "before");
     const query = qc.getQueryCache().find({ queryKey: key, exact: true });
     qc.removeQueries({ queryKey: key });
-    rollback(qc, [[key, "before", query]]);
+    rollback(qc, [[key, "before", query, "before"]]);
     expect(qc.getQueryData(key)).toBeUndefined();
     // A new visit made a new query with the same key.
     qc.setQueryData(key, "new visit");
-    rollback(qc, [[key, "before", query]]);
+    rollback(qc, [[key, "before", query, "before"]]);
     expect(qc.getQueryData(key)).toBe("new visit");
+  });
+
+  // A failed action wrote back the whole list as it was before, taking
+  // back another action's change made since (a conversation archived after
+  // came back) or pages loaded since.
+  it("leaves a list changed since the action alone", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(key, "before");
+    const query = qc.getQueryCache().find({ queryKey: key, exact: true });
+    qc.setQueryData(key, "optimistic");
+    qc.setQueryData(key, "a later action's change");
+    rollback(qc, [[key, "before", query, "optimistic"]]);
+    expect(qc.getQueryData(key)).toBe("a later action's change");
   });
 });

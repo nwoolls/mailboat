@@ -692,6 +692,13 @@ const answer = (cmd: string, args: unknown): unknown => {
         archived?: boolean;
       };
       if (a.read !== undefined) record(`threads_set_read:${a.threadIds.join(",")}:${a.read}`);
+      // `window.__refuseThreadChange = true`: Gmail refuses the next change
+      // to conversations, and nothing changes (Rust has put its cache back).
+      const refuse = window as unknown as { __refuseThreadChange?: boolean };
+      if (refuse.__refuseThreadChange) {
+        refuse.__refuseThreadChange = false;
+        throw { kind: "network", message: "Gmail refused the change" };
+      }
       for (const id of a.threadIds) {
         const now = shellChanges.get(id) ?? {};
         if (a.starred !== undefined) now.starred = a.starred;
@@ -1308,8 +1315,8 @@ mockIPC(
           .map(([k, v]) => `${k}=${String(v)}`)
           .join(",");
         g.__changesWaiting!.push(`${cmd}:${flag}`);
-        // A refusal (`__refuseEmailChange`) fails the held change, not the
-        // release.
+        // A refusal (`__refuseEmailChange`, `__refuseThreadChange`) fails
+        // the held change, not the release.
         return new Promise((done, fail) =>
           held.push(() => {
             try {

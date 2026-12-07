@@ -50,3 +50,48 @@ test("Undo waits for the archive it undoes to go through", async ({ page }) => {
   await page.evaluate(() => (window as unknown as { __releaseChanges(): void }).__releaseChanges());
   await expect(page.locator(`[role=option][data-thread-id="${id}"]`)).toHaveCount(1);
 });
+
+test("a refused archive leaves a later archive's change in the list", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  type W = {
+    __holdChanges(): void;
+    __releaseChanges(): void;
+    __changesWaiting: string[];
+    __holdLists(): void;
+    __releaseLists(): void;
+    __refuseThreadChange?: boolean;
+  };
+  const row = (id: string | null) => page.locator(`[role=option][data-thread-id="${id}"]`);
+  const first = await page.getByRole("option").nth(0).getAttribute("data-thread-id");
+  const second = await page.getByRole("option").nth(1).getAttribute("data-thread-id");
+  await page.evaluate(() => (window as unknown as W).__holdChanges());
+  // Both archives leave at once and wait on their way to Gmail.
+  await row(first).click();
+  await page.keyboard.press("e");
+  await expect(row(first)).toHaveCount(0);
+  await row(second).click();
+  await page.keyboard.press("e");
+  await expect(row(second)).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as W).__changesWaiting.length))
+    .toBe(2);
+  // Gmail refuses the first and takes the second. The lists read again
+  // afterwards wait, so only what the failure itself writes shows.
+  await page.evaluate(() => {
+    const w = window as unknown as W;
+    w.__refuseThreadChange = true;
+    w.__holdLists();
+    w.__releaseChanges();
+  });
+  await expect(page.getByText("Gmail refused the change")).toBeVisible();
+  // Two frames for anything written after the failure to be drawn.
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  await expect(row(second)).toHaveCount(0);
+  // The list read again brings the refused one back (the harness's Inbox
+  // lists archived rows too, so the second isn't checked there).
+  await page.evaluate(() => (window as unknown as W).__releaseLists());
+  await expect(row(first)).toHaveCount(1);
+});

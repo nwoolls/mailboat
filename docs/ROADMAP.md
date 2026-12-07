@@ -6737,7 +6737,14 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
         release.)*
       - Earlier, before this branch: conversation actions don't queue
         behind email changes; a failed conversation action writes saved
-        list pages back; the toolbar offers Move to Trash in the Trash view
+        list pages back *(fixed 2026-12-07, branch `rollback-only-own`: a
+        refused action puts a list back only while it still holds what
+        that action wrote, so a later action's change, or pages loaded
+        since, stay; the list read again right after brings the refused
+        conversations back, as the cache had already put them back
+        (`rollback` in `mailbox/ui/useThreadAction.ts`, with a unit test,
+        and a browser test in `undo-toast.spec.ts` where a refused archive
+        no longer brings back one archived after it))*; the toolbar offers Move to Trash in the Trash view
         for a conversation only partly there; with "mark read: On open", a
         mark-read already sent can land after a manual mark-unread; closing
         and reopening the same conversation doesn't mark it read again
