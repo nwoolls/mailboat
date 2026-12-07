@@ -150,6 +150,9 @@ async fn japanese_in_utf8_under_a_shift_jis_header_is_fetched_again_and_read_as_
     let body = fetch_body(&db, &gmail, m2).await.unwrap();
     assert_eq!(body.text.as_deref(), Some(JAPANESE));
     assert_eq!(search_text(&db, m2), JAPANESE);
+    // Cached now: no second request (the mock expects one).
+    let again = fetch_body(&db, &gmail, m2).await.unwrap();
+    assert_eq!(again.text.as_deref(), Some(JAPANESE));
 }
 
 async fn unreachable(server: &MockServer) {

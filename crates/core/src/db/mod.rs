@@ -443,13 +443,14 @@ mod tests {
         );
     }
 
-    /// `MIGRATION_V31`: cached bodies with Chinese, Japanese or Korean
-    /// characters, or U+FFFD, are fetched again; others are kept. Made-up
-    /// text; the first is UTF-8 Japanese decoded as Shift_JIS.
+    /// `MIGRATION_V31`, run as an upgrade from version 30 runs it: cached
+    /// bodies with Chinese, Japanese or Korean characters, or U+FFFD, are
+    /// fetched again; others are kept. Made-up text; the first is UTF-8
+    /// Japanese decoded as Shift_JIS.
     #[test]
     fn upgrading_refetches_bodies_that_may_have_been_misread_as_multibyte() {
         let db = Db::open_in_memory().unwrap();
-        let conn = db.conn();
+        let mut conn = db.conn();
         conn.execute_batch(
             "INSERT INTO accounts (id, google_sub, email, color, oauth_client, created_at)
                VALUES (1, 's1', 'a@example.com', '#5b8def', 'default', 0);
@@ -505,7 +506,10 @@ mod tests {
             )
             .unwrap();
         }
-        conn.execute_batch(schema::MIGRATION_V31).unwrap();
+        // A database at version 30, upgraded.
+        conn.execute("DELETE FROM schema_migrations WHERE version = 31", [])
+            .unwrap();
+        migrate(&mut conn).unwrap();
         let ids = |sql: &str| -> Vec<i64> {
             conn.prepare(sql)
                 .unwrap()
