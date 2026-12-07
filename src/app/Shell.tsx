@@ -823,15 +823,10 @@ export function Shell() {
   const emptyDraft = editingSearch !== null && !search.trim();
   const fromGmail = !hasNextPage && settled && older.available && searchReady && !emptyDraft;
   const { load: loadOlder } = older;
-  // Not while the list is being read again: the next page would cancel
-  // that read (TanStack's default), and the read may be what puts back a
-  // change Gmail refused (code review). The list asks again once it ends,
-  // as this function changes then.
-  const rereading = threadsQuery.isFetching && !isFetchingNextPage;
-  const loadMore = useCallback(() => {
-    if (rereading) return;
-    void (hasNextPage ? fetchNextPage({ cancelRefetch: false }) : loadOlder());
-  }, [rereading, hasNextPage, fetchNextPage, loadOlder]);
+  const loadMore = useCallback(
+    () => void (hasNextPage ? fetchNextPage() : loadOlder()),
+    [hasNextPage, fetchNextPage, loadOlder],
+  );
 
   // Splitter positions, remembered between launches. The sidebar keeps its
   // pixel width; the list is a share of the space beside it, so the list

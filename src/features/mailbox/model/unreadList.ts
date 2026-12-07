@@ -24,8 +24,10 @@ import { updateSummary } from "./threadActions";
 export type ListData = InfiniteData<ThreadPage> & { local?: true };
 
 /**
- * The read rows a list kept, read again with its first page (`useThreads`):
- * the ids asked for, and those still in All Mail as the cache has them now.
+ * The rows a list holds, read again with its first page (`withKept`): the
+ * ids asked for, and those the view can still hold as the cache has them
+ * now (not gone; not wholly in Spam or Trash unless the view takes them
+ * in).
  * Listing the view again leaves kept rows out, so without this a kept row
  * never changed again: a refused change on it, which the cache puts back,
  * stayed for the rest of the visit (code review).
@@ -67,14 +69,16 @@ function before(a: ThreadSummary, b: ThreadSummary): boolean {
 
 /**
  * The Unread list's new data, with what the previous data had and the new
- * one left out kept, marked read, in its place. A local update is taken as
- * it is. Unchanged rows keep their identity (`replaceEqualDeep`), as the
- * query's default does.
+ * one left out kept, marked read, in its place. A row read again with the
+ * first page (`Kept`) is kept as the cache has it, or goes if it wasn't
+ * returned; a row not asked for keeps its cached copy. A local update is
+ * taken as it is. Unchanged rows keep their identity (`replaceEqualDeep`),
+ * as the query's default does.
  *
- * `onlyRead`: keep only rows already read in the previous data (read during
- * the visit), as a saved search that asks for unread mail does: one it
- * leaves out while still unread left for another reason (archived, say),
- * and goes, as the point of a saved search is (owner, 2026-12-04).
+ * `onlyRead`: keep only rows read (as read again, when they were), as a
+ * saved search that asks for unread mail does: one it leaves out while
+ * still unread left for another reason (archived, say), and goes, as the
+ * point of a saved search is (owner, 2026-12-04).
  */
 export function keepReadRows(
   prev: ListData | undefined,
@@ -109,11 +113,14 @@ export function keepReadRows(
       if (!asked.has(t.id)) return [t];
       const copy = now.get(t.id);
       // Codes aren't looked for there: the one shown stays while the
-      // newest email is the same.
+      // conversation has the same emails (count and newest date; a code is
+      // never shown in Spam).
       if (!copy) return [];
-      return [
-        copy.lastMessageAt === t.lastMessageAt ? { ...copy, signInCode: t.signInCode } : copy,
-      ];
+      const same =
+        !copy.inSpam &&
+        copy.lastMessageAt === t.lastMessageAt &&
+        copy.messageCount === t.messageCount;
+      return [same ? { ...copy, signInCode: t.signInCode } : copy];
     })
     .filter((t) => !t.unread || (!onlyRead && covered(t)))
     // Read, as the app marks one read (its senders too).

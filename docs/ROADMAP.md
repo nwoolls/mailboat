@@ -6747,16 +6747,17 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
         such a list holds is now read again from the cache with its first
         page (`threads_kept`), and any gone, or in Spam or Trash when the
         view leaves those out, drop, so a refused change on one goes too.
-        The next page waits while a list is read again, which it used to
-        cancel. Left: a read row a refused move to the Trash took out of
-        Unread, with the list changed by something else first, stays out
-        for the visit (`rollback` in `mailbox/ui/useThreadAction.ts`,
-        `keepReadRows` and `withKept` in `mailbox/model/unreadList.ts`,
-        `loadMore` in `Shell.tsx`, with unit tests, a Rust test in
-        `crates/core/tests/actions.rs`, and a browser test in
+        Accepted as edge cases after four review rounds (owner): a read
+        row a refused move to the Trash or Spam took out of the list stays
+        out for the visit when the list was changed or read again before
+        the refusal; and loading the next page cancels a read of the list
+        in progress, so a refused change waits for the next read
+        (`rollback` in `mailbox/ui/useThreadAction.ts`, `keepReadRows` and
+        `withKept` in `mailbox/model/unreadList.ts`, with unit tests, a
+        Rust test in `crates/core/tests/actions.rs`, and a browser test in
         `undo-toast.spec.ts` where a refused archive no longer brings back
-        one archived after it))*; the toolbar offers Move to Trash in the Trash view
-        for a conversation only partly there; with "mark read: On open", a
+        one archived after it))*; the toolbar offers Move to Trash in the
+        Trash view for a conversation only partly there; with "mark read: On open", a
         mark-read already sent can land after a manual mark-unread; closing
         and reopening the same conversation doesn't mark it read again
         after `u` *(fixed 2026-12-06, branch `reopen-marks-read`: the reader

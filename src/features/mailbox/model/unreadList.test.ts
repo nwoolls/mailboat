@@ -196,16 +196,21 @@ describe("the kept rows read again with the list", () => {
     expect(first.pages.some((p) => "kept" in p)).toBe(false);
   });
 
-  it("keep the sign-in code a row showed while its newest email is the same", () => {
-    const coded = { ...row(3, 300, false), signInCode: "123456" } as ThreadSummary;
-    const prev = list([coded, row(2, 200, false), row(1, 100)]);
-    const replied = { ...row(2, 250, false), signInCode: null } as ThreadSummary;
+  it("keep the sign-in code a row showed while it has the same emails, never in Spam", () => {
+    const coded = (id: number, at: number) =>
+      ({ ...row(id, at, false), signInCode: "123456" }) as ThreadSummary;
+    const prev = list([coded(4, 400), coded(3, 300), coded(2, 200), row(1, 100)]);
+    const asIs = { ...coded(4, 400), signInCode: null };
+    // A reply at the same moment as the newest email: one more email.
+    const replied = { ...coded(3, 300), signInCode: null, messageCount: 2 };
+    const spam = { ...coded(2, 200), signInCode: null, inSpam: true };
     const next = keepReadRows(
       prev,
-      carrying(list([row(1, 100)]), [3, 2], [{ ...coded, signInCode: null }, replied]),
+      carrying(list([row(1, 100)]), [4, 3, 2], [asIs, replied, spam]),
     );
     expect(shown(next).map((t) => [t.id, t.signInCode])).toEqual([
-      [3, "123456"],
+      [4, "123456"],
+      [3, null],
       [2, null],
       [1, null],
     ]);
