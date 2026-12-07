@@ -208,7 +208,9 @@ export function isCoasting(recent: number[]): boolean {
   return true;
 }
 
-type SwipeRow = Pick<ThreadSummary, "unread" | "inInbox" | "inTrash" | "starred" | "inSpam">;
+type SwipeRow = Pick<ThreadSummary, "unread" | "inInbox" | "inTrash" | "starred" | "inSpam"> & {
+  partlyTrashed?: true;
+};
 
 /**
  * What a swipe choice does to a conversation. Archive archives from the
@@ -223,7 +225,9 @@ export function swipeAction(choice: SwipeChoice, t: SwipeRow): ThreadAction | nu
         ? { kind: "archive", archived: true }
         : t.inTrash
           ? { kind: "archive", archived: false }
-          : { kind: "trash", trashed: true };
+          : t.partlyTrashed
+            ? null
+            : { kind: "trash", trashed: true };
     case "none":
       return null;
     default:

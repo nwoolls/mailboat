@@ -506,6 +506,51 @@ test("opened from the Trash, Reply answers the deleted email shown, not one fold
     .toEqual([`reply_source:${id}`]);
 });
 
+/** The list shows its view's own rows, not the last view's while they come. */
+const listArrived = (page: Page) =>
+  expect(page.locator('[role="listbox"][aria-busy="true"]')).toHaveCount(0);
+const trashButton = (page: Page) => page.locator('[data-toolbar-end] [data-overflow="trash"]');
+type Lists = { __holdLists(): void; __releaseLists(): void };
+
+/** One email of the first conversation deleted, then the Trash's list shown. */
+async function partlyTrashed(page: Page) {
+  await shell(page);
+  await expect(shownEmails(page)).toHaveCount(5);
+  const second = shownEmails(page).nth(1);
+  await (
+    await emailMenu(page, second)
+  )
+    .getByRole("menuitem", { name: "Delete this email" })
+    .click();
+  await expect(shownEmails(page)).toHaveCount(4);
+  await openMoreView(page, "Trash");
+  await listArrived(page);
+}
+
+test("in the Trash, a conversation only partly there gets no Move to Trash", async ({ page }) => {
+  await partlyTrashed(page);
+  await page.getByRole("option").first().click();
+  await expect(shownEmails(page)).toHaveCount(1);
+  await expect(trashButton(page)).toBeDisabled();
+});
+
+test("leaving the Trash, its rows get no Move to Trash until the next list comes", async ({
+  page,
+}) => {
+  await partlyTrashed(page);
+  // All Mail's list (not asked for yet) waits, so the Trash's rows stand
+  // in for it. The More fold is still open.
+  await page.evaluate(() => (window as unknown as Lists).__holdLists());
+  await page.locator("nav").first().getByRole("button", { name: "All Mail", exact: true }).click();
+  await expect(page.locator('[role="listbox"][aria-busy="true"]')).toHaveCount(1);
+  await page.getByRole("option").first().click();
+  await expect(trashButton(page)).toBeDisabled();
+  // With All Mail's own rows in, it's offered again.
+  await page.evaluate(() => (window as unknown as Lists).__releaseLists());
+  await listArrived(page);
+  await expect(trashButton(page)).toBeEnabled();
+});
+
 /** Opens an email's menu from its ⋯, the pointer on its header first. */
 async function emailMenu(page: Page, card: Locator) {
   await card.locator("[data-email-header]").hover();

@@ -6757,7 +6757,18 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
         Rust test in `crates/core/tests/actions.rs`, and a browser test in
         `undo-toast.spec.ts` where a refused archive no longer brings back
         one archived after it))*; the toolbar offers Move to Trash in the
-        Trash view for a conversation only partly there; with "mark read: On open", a
+        Trash view for a conversation only partly there *(fixed 2026-12-07,
+        branch `trash-view-partly`: in the Trash view, a conversation only
+        some of whose emails are in the Trash gets no Trash action, from
+        the toolbar, the menus, the keys or a swipe. Move to Trash would
+        send the rest of it to the Trash, and Restore's Undo would send all
+        of it, so its emails are restored one at a time from their own
+        menu. While the list still shows the last view's rows on the way
+        to another view, none of them that isn't wholly in the Trash gets
+        Move to Trash until the view's own rows come, and the list is
+        marked busy meanwhile (`markPartlyTrashed` in
+        `mailbox/model/threadActions.ts`, used in `Shell.tsx`, with unit
+        tests and browser tests in `email-actions.spec.ts`))*; with "mark read: On open", a
         mark-read already sent can land after a manual mark-unread; closing
         and reopening the same conversation doesn't mark it read again
         after `u` *(fixed 2026-12-06, branch `reopen-marks-read`: the reader
