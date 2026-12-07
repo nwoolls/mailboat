@@ -1,7 +1,15 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const script = resolve(__dirname, "ci-app-changed.sh");
@@ -66,6 +74,7 @@ describe("ci-app-changed.sh", () => {
   it("reads a non-ASCII file name as it is, so a docs change with one is still docs", () => {
     expect(answer(() => write("docs/café.md"))).toBe("docs");
     expect(answer(() => write("website/café.html"))).toBe("site");
+    expect(answer(() => write("src/café.ts"))).toBe("web");
     expect(answer(() => write("src/café.rs"))).toBe("app");
   });
 
@@ -85,6 +94,82 @@ describe("ci-app-changed.sh", () => {
         write(".changeset/x.md");
       }),
     ).toBe("site");
+  });
+
+  it("says web when only the web view's code and tests change, with or without docs and site files", () => {
+    expect(answer(() => write("src/features/a/model/x.ts"))).toBe("web");
+    expect(answer(() => write("src/app/App.tsx"))).toBe("web");
+    expect(answer(() => write("tests/browser/a.spec.ts"))).toBe("web");
+    expect(answer(() => write("tests/browser/harness.tsx"))).toBe("web");
+    expect(
+      answer(() => {
+        write("src/styles/index.css");
+        write("website/a.html", "changed\n");
+        write("docs/b.md");
+        write(".changeset/x.md");
+      }),
+    ).toBe("web");
+  });
+
+  it("says app for the files under src/ and tests/ that the Rust checks read, and for any Rust file there", () => {
+    expect(answer(() => write("src/platform/tauri/bindings.ts"))).toBe("app");
+    expect(answer(() => write("tests/browser/fixtures/trackers.json"))).toBe("app");
+    expect(answer(() => write("tests/browser/settingsDefaults.json"))).toBe("app");
+    expect(answer(() => write("tests/x.rs"))).toBe("app");
+    expect(
+      answer(() => {
+        write("src/app/App.tsx");
+        write("src/platform/tauri/bindings.ts");
+      }),
+    ).toBe("app");
+  });
+
+  // A Rust test that reads a file under src/ or tests/ (a fixture it writes,
+  // the bindings) must make a change to that file an app change, or a web
+  // run would skip the test that checks it. Every such path the Rust code
+  // names is found here and tried.
+  it("says app for every path under src/ or tests/ that the Rust code names", () => {
+    const root = resolve(__dirname, "..");
+    const rustFiles = (d: string): string[] =>
+      readdirSync(join(root, d), { withFileTypes: true }).flatMap((e) => {
+        const path = join(d, e.name);
+        if (e.isDirectory()) return e.name === "target" ? [] : rustFiles(path);
+        return e.name.endsWith(".rs") ? [path] : [];
+      });
+    // A path the Rust code names is relative to the file (`include_str!`) or
+    // to its crate's folder (`CARGO_MANIFEST_DIR`, and the folder tests run
+    // in): both are tried, and kept when one lands in src/ or tests/ at the
+    // root (not a crate's own tests/).
+    const crateOf = (file: string) => {
+      let d = dirname(file);
+      while (d !== "." && !existsSync(join(root, d, "Cargo.toml"))) d = dirname(d);
+      return d;
+    };
+    const named = new Set<string>();
+    for (const file of [...rustFiles("crates"), ...rustFiles("src-tauri")]) {
+      for (const m of readFileSync(join(root, file), "utf8").matchAll(/"((?:\.\.\/)+[^"]+)"/g)) {
+        for (const base of [dirname(file), crateOf(file)]) {
+          const path = relative(root, resolve(root, base, m[1]!));
+          if (/^(src|tests)\//.test(path)) named.add(path);
+        }
+      }
+    }
+    // The three the classifier lists today, so a regex that finds nothing fails too.
+    expect([...named].toSorted()).toEqual(
+      expect.arrayContaining([
+        "src/platform/tauri/bindings.ts",
+        "tests/browser/fixtures",
+        "tests/browser/settingsDefaults.json",
+      ]),
+    );
+    for (const path of named) {
+      // A folder (no extension): a file inside it.
+      const file = /\.[a-z]+$/.test(path) ? path : `${path}/new.json`;
+      expect(
+        answer(() => write(file)),
+        path,
+      ).toBe("app");
+    }
   });
 
   it("says app when an app file changes, alone or with site and docs files", () => {

@@ -6,6 +6,9 @@
 #   site  also website/, the website's image script, or the website's own
 #         checks (scripts/website.ts, check-website.ts, policy.ts and their
 #         tests), nothing else
+#   web   also the web view's code and its tests (src/, tests/), but none
+#         of the files the Rust checks read (below): everything runs but
+#         the Rust checks
 #   app   anything else: the app, its scripts, the workflows, the tooling
 #
 # It fails safe: if the changed files can't be listed, the answer is app.
@@ -25,10 +28,22 @@ not_docs='^(docs/|\.changeset/|[^/]+\.md$)'
 # The website's own checks count as the site: a site run tests them (CI, the
 # "Web checks" job runs their Vitest files).
 not_site='^(website/|scripts/build-website-images\.sh$|scripts/(website|website\.test|check-website|policy|policy\.test)\.ts$)'
-# Anything that is neither docs nor site makes it an app change.
-other=$(printf '%s\n' "$files" | grep -vE "$not_docs" | grep -vE "$not_site" || true)
-if [ -n "$other" ]; then
+# The web view's code and its tests, which the Rust checks don't read.
+web='^(src|tests)/'
+# Files under src/ and tests/ that the Rust checks do read, so a change to
+# one is an app change: the bindings the Rust types generate, the browser
+# tests' fixtures and the Settings defaults Rust writes for them, and any
+# Rust file. scripts/ciAppChanged.test.ts finds every such path the Rust
+# code names and fails if this list misses one.
+rust_reads='^(src/platform/tauri/bindings\.ts$|tests/browser/fixtures/|tests/browser/settingsDefaults\.json$)|\.rs$'
+# Anything that is neither docs, site nor web makes it an app change.
+rest=$(printf '%s\n' "$files" | grep -vE "$not_docs" | grep -vE "$not_site" || true)
+other=$(printf '%s\n' "$rest" | grep -vE "$web" || true)
+read_by_rust=$(printf '%s\n' "$rest" | grep -E "$rust_reads" || true)
+if [ -n "$other" ] || [ -n "$read_by_rust" ]; then
   echo app
+elif [ -n "$rest" ]; then
+  echo web
 elif printf '%s\n' "$files" | grep -qE "$not_site"; then
   echo site
 else

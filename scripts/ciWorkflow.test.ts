@@ -93,15 +93,17 @@ function runs(cond: string | undefined, kind: string, os: string): boolean {
   return Boolean(new Function("KIND", "OS", `return (${expression});`)(kind, os));
 }
 
-const KINDS = ["docs", "site", "app", ""] as const; // "" is the answer when "What changed" fails
+const KINDS = ["docs", "site", "web", "app", ""] as const; // "" is the answer when "What changed" fails
 type Rule = (kind: string, os: string) => boolean;
 const always: Rule = () => true;
 const unlessDocs: Rule = (kind) => kind !== "docs";
 const appOnly: Rule = (kind) => kind !== "docs" && kind !== "site";
-const appOnOs =
+// The Rust checks also skip a change to the web view's code and tests alone.
+const rustOnly: Rule = (kind) => kind !== "docs" && kind !== "site" && kind !== "web";
+const rustOnOs =
   (only: string): Rule =>
   (kind, os) =>
-    appOnly(kind, os) && os === only;
+    rustOnly(kind, os) && os === only;
 
 const EXPECTED: Record<string, { job: Rule; steps: Record<string, Rule> }> = {
   web: {
@@ -127,17 +129,17 @@ const EXPECTED: Record<string, { job: Rule; steps: Record<string, Rule> }> = {
   rust: {
     job: always,
     steps: {
-      "actions/checkout": appOnly,
-      "oven-sh/setup-bun": appOnly,
-      "bun install --frozen-lockfile": appOnly,
-      "dtolnay/rust-toolchain": appOnly,
-      "Swatinem/rust-cache": appOnly,
-      "cargo fmt --all --check": appOnly,
-      "cargo clippy --workspace --all-targets -- -D warnings": appOnly,
-      "cargo test --workspace": appOnOs("macOS"),
-      'bun scripts/make-sbom.ts --version 0.0.0 --out "$RUNNER_TEMP/sbom"': appOnOs("macOS"),
-      "bun scripts/make-notices.ts --check": appOnOs("macOS"),
-      "cargo test --workspace --exclude desktop --no-fail-fast": appOnOs("Windows"),
+      "actions/checkout": rustOnly,
+      "oven-sh/setup-bun": rustOnly,
+      "bun install --frozen-lockfile": rustOnly,
+      "dtolnay/rust-toolchain": rustOnly,
+      "Swatinem/rust-cache": rustOnly,
+      "cargo fmt --all --check": rustOnly,
+      "cargo clippy --workspace --all-targets -- -D warnings": rustOnly,
+      "cargo test --workspace": rustOnOs("macOS"),
+      'bun scripts/make-sbom.ts --version 0.0.0 --out "$RUNNER_TEMP/sbom"': rustOnOs("macOS"),
+      "bun scripts/make-notices.ts --check": rustOnOs("macOS"),
+      "cargo test --workspace --exclude desktop --no-fail-fast": rustOnOs("Windows"),
     },
   },
   // The required check's name, after the browser tests' parts: it runs
