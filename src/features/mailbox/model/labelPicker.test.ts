@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Label } from "../../../platform/tauri/bindings";
-import { filterLabels, newLabelName, pickerName } from "./labelPicker";
+import { filterLabels, newLabelName, pickerName, pickerPlace } from "./labelPicker";
 
 const label = (id: number, name: string): Label => ({
   id,
@@ -37,4 +37,33 @@ it("offers a new label only for a fresh, complete name", () => {
   expect(newLabelName(labels, "Work / Beta")).toBe("Work/Beta");
   expect(newLabelName(labels, "Work/")).toBeNull();
   expect(newLabelName(labels, "  ")).toBeNull();
+});
+
+describe("pickerPlace", () => {
+  const size = { width: 256, height: 300 };
+  const big = { width: 1200, height: 800 };
+
+  it("opens below its anchor, lined up on the anchor's side", () => {
+    expect(pickerPlace({ x: 100, y: 50 }, size, big)).toEqual({ left: 100, top: 50 });
+    expect(pickerPlace({ x: 900, y: 50, align: "end" }, size, big)).toEqual({
+      left: 644,
+      top: 50,
+    });
+  });
+
+  it("opens the other way when it doesn't fit on the right", () => {
+    expect(pickerPlace({ x: 1100, y: 50 }, size, big).left).toBe(844);
+  });
+
+  it("stays inside a window that shrank under the point it opened at", () => {
+    // Opened at x 1100 in a wide window, then the window was made 600 wide.
+    const { left } = pickerPlace({ x: 1100, y: 50 }, size, { width: 600, height: 800 });
+    expect(left + size.width).toBeLessThanOrEqual(600 - 8);
+    expect(left).toBeGreaterThanOrEqual(8);
+  });
+
+  it("moves up until it fits, and never above the top", () => {
+    expect(pickerPlace({ x: 100, y: 700 }, size, big).top).toBe(800 - 8 - 300);
+    expect(pickerPlace({ x: 100, y: 700 }, size, { width: 1200, height: 200 }).top).toBe(8);
+  });
 });
