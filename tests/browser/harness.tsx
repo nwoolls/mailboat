@@ -716,6 +716,13 @@ const answer = (cmd: string, args: unknown): unknown => {
         `${cmd}:${a.messageIds.join(",")}` +
           (a.trashed === undefined ? "" : `:trashed=${a.trashed},inbox=${a.toInbox}`),
       );
+      // `window.__refuseEmailChange = true`: Gmail refuses the next email
+      // change, and nothing changes (Rust has put its cache back).
+      const refuse = window as unknown as { __refuseEmailChange?: boolean };
+      if (refuse.__refuseEmailChange) {
+        refuse.__refuseEmailChange = false;
+        throw { kind: "network", message: "Gmail refused the change" };
+      }
       for (const id of a.messageIds) {
         const now = emailChanges.get(id) ?? {};
         if (a.read !== undefined) now.unread = !a.read;
