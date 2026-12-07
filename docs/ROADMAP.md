@@ -6636,6 +6636,32 @@ the way, and one bug in the app caused flaky failures; all three are in
         and on the slowed page the Trash test 10 of 10 and the other files'
         tests 13 of 13.
 
+- [x] `settings-toybox.spec.ts`: "a scene left before its picture's moment
+      stops at once, not later" (line 117).
+      - 2026-12-07, CI on #378 (tests of the per-email actions only),
+        browser tests part 3 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47755246149/job/146417106766)):
+        the Sandscape tile's picture 700 ms after leaving it wasn't the one
+        before (`toBe`, line 126). Decoded, the first held the sand and the
+        second was fully transparent. The trace's screencast shows the page
+        half painted for a frame, then every still picture on it empty (the
+        Style tiles too, which the test never touches), while the live
+        Flock tile drew on. No request, reload or log came in between.
+        WebKit dropped the canvases' contents on a loaded runner, and this
+        WebKit has no context-lost event the app could repaint on. The sand
+        didn't move on.
+      - Fixed 2026-12-07 (branch `email-actions-tests`), in the test. It now
+        counts the tile's paints (each frame of a pixel-art scene is one
+        `putImageData`) instead of comparing pixels, and waits by the page's
+        frames, not a set time: the sand plays at least 30 frames live, and
+        after Flock is chosen it is shown at once and paints nothing over
+        the next 60 frames. Without the app's stop (`freezeRef`,
+        `ScreensaverCanvas.tsx`) it fails 4 of 4, and with the tile's
+        canvas emptied mid-check, as CI's was, it passes. With the fix it
+        passed 8 of 8 (4 workers), the file 44 of 44, and 1 of 1 on the
+        slowed page. The file's other pixel checks could meet the same
+        loss; they haven't failed, so they stay as they are.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
