@@ -565,8 +565,21 @@ async fn apply_messages(
     }
     match first_error {
         Some(e) => Err(e),
-        None => Ok(plans.into_keys().collect()),
+        None => Ok(changed_accounts(&plans, &before)),
     }
+}
+
+/// The accounts with an email changed here: one whose every email a sync
+/// removed after the plan was made changed nothing.
+fn changed_accounts<T>(
+    plans: &BTreeMap<AccountId, MessagePlan>,
+    changed: &BTreeMap<MessageId, T>,
+) -> Vec<AccountId> {
+    plans
+        .iter()
+        .filter(|(_, plan)| plan.messages.iter().any(|(m, _)| changed.contains_key(m)))
+        .map(|(&account, _)| account)
+        .collect()
 }
 
 /// Marks emails read or unread ("Mark unread from here" names the email
@@ -647,4 +660,32 @@ pub async fn change_message_labels(
         }
     }
     apply_messages(db, gmail_for, plans, Remote::Modify).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_account_whose_emails_all_vanished_did_not_change() {
+        let plan = |ids: &[i64]| MessagePlan {
+            messages: ids
+                .iter()
+                .map(|&i| (MessageId(i), format!("g{i}")))
+                .collect(),
+            ..MessagePlan::default()
+        };
+        let plans = BTreeMap::from([
+            (AccountId(1), plan(&[1, 2])),
+            (AccountId(2), plan(&[3])),
+            (AccountId(3), plan(&[4, 5])),
+        ]);
+        // Account 2's only email and account 3's first were removed by a
+        // sync before they changed.
+        let changed = BTreeMap::from([(MessageId(1), ()), (MessageId(2), ()), (MessageId(5), ())]);
+        assert_eq!(
+            changed_accounts(&plans, &changed),
+            vec![AccountId(1), AccountId(3)]
+        );
+    }
 }
