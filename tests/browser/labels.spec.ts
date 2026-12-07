@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { foldsMoving } from "./sidebar";
 import { advance, driveTime, holdTime } from "./time";
 
 /**
@@ -8,20 +9,6 @@ import { advance, driveTime, holdTime } from "./time";
  * conversations; hidden labels sit in a closed Hidden fold; conversations'
  * rows show up to two label chips after the subject, then "+N".
  */
-/** Sidebar folds (`Fold`, a grid whose rows transition) still opening or closing. */
-const foldsMoving = (page: Page) =>
-  page.evaluate(
-    () =>
-      document
-        .getAnimations()
-        .filter(
-          (a) =>
-            a.playState === "running" &&
-            (a.effect as KeyframeEffect | null)?.target instanceof Element &&
-            ((a.effect as KeyframeEffect).target as Element).matches("nav .grid"),
-        ).length,
-  );
-
 /**
  * The sidebar with its Labels fold open and still. `toBeVisible` and a
  * click's own checks pass for a row still clipped by a fold that's opening,

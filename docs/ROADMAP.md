@@ -6606,6 +6606,35 @@ the way, and one bug in the app caused flaky failures; all three are in
         placed at 57 px before the hover, 3 of 3. With the fix the file
         passed 60 of 60 on the slowed page and 100 of 100 at normal speed
         (4 workers).
+      - 2026-12-06, CI on #373 (a Rust-only change), browser tests part 1
+        of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47727329219/job/146328561599)):
+        the same failure (the menu wasn't there after the hover, line 419).
+        The branch was made before this fix reached `main`.
+
+- [x] `email-actions.spec.ts`: "opened from the Trash, Reply answers the
+      deleted email shown, not one folded away" (line 480).
+      - 2026-12-06, CI on #373, the rerun of browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47727329219/job/146333326595)):
+        the reader showed 4 emails, not the 1 expected after opening the
+        conversation in the Trash (line 477). The trace: the list still said
+        Inbox, and its first row, the one clicked, was the conversation
+        already open. The click on Trash came while the More fold was still
+        opening: its screencast shows Spam and Trash first, then All Mail
+        and Important sliding in above them and pushing them down, and the
+        pointer left over Spam. The press landed on one row and the release
+        on another, so no click happened and the view stayed on the Inbox.
+      - Fixed 2026-12-06 (branch `trash-reply-flaky`), in the tests. A
+        shared helper (`openMoreView`, `tests/browser/sidebar.ts`) opens
+        More, waits for its fold to stop moving (`foldsMoving`, moved there
+        from `labels.spec.ts`), then clicks the view. `undo-toast.spec.ts`
+        and `icon-motion.spec.ts` opened All Mail the same way and use it
+        too. Forced locally with the test's clock held: a press on Trash
+        mid-fold, released after the fold had moved, left the view on the
+        Inbox, and the same press after the wait opened the Trash. With the
+        fix the four files' tests passed 160 of 160 (10 repeats, 4 workers),
+        and on the slowed page the Trash test 10 of 10 and the other files'
+        tests 13 of 13.
 
 ## Bug backlog
 
