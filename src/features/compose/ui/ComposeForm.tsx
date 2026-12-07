@@ -41,7 +41,7 @@ import { imagesPending } from "./pendingImages";
 import { composingPrefs } from "./composingPrefs";
 import { useStuck } from "../../../shared/ui/useStuck";
 import { stuckAfterScroll } from "../model/stickToEnd";
-import { accelLabel, primaryKey } from "../../../shared/lib/platform";
+import { accelLabel, imeKey, primaryKey } from "../../../shared/lib/platform";
 import { ComposerTemplates } from "../../templates/ui/ComposerTemplates";
 import { SubjectLine, useSubjectLine } from "./SubjectLine";
 import { selectFirstField } from "../../templates/ui/fieldNode";
@@ -498,7 +498,7 @@ export function ComposeForm({
         trySend();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && primaryKey(e)) {
+        if (e.key === "Enter" && primaryKey(e) && !imeKey(e)) {
           e.preventDefault();
           trySend();
         }

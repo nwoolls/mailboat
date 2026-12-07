@@ -1,0 +1,89 @@
+import { expect, type Locator, type Page, test } from "@playwright/test";
+
+/**
+ * Return and Esc during an input method's conversion (Japanese, Chinese,
+ * Korean…) belong to the input method: Return confirms the conversion and
+ * Esc cancels it, and the app leaves both alone (#381). A test can't drive
+ * a real input method, so it sends the keydowns one gives: Chromium's has
+ * `isComposing` set; WebKit's Return that confirms a conversion comes just
+ * after the conversion ended, with `isComposing` false and key code 229.
+ */
+const ways = ["isComposing", "key code 229"] as const;
+
+/** Sends `key` to `field` as an input method's keydown, the `way` an engine does. */
+const imePress = (field: Locator, key: "Enter" | "Escape", way: (typeof ways)[number]) =>
+  field.evaluate(
+    (el, [name, composing]) => {
+      const e = new KeyboardEvent("keydown", {
+        key: name,
+        bubbles: true,
+        cancelable: true,
+        isComposing: composing,
+      });
+      if (!composing) Object.defineProperty(e, "keyCode", { get: () => 229 });
+      el.dispatchEvent(e);
+    },
+    [key, way === "isComposing"] as const,
+  );
+
+/** Two frames, for anything the key changed to be drawn. */
+const frames = (page: Page) =>
+  page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+
+const card = "/tests/browser/harness.html?mode=card&contacts=demo";
+const form = (page: Page) => page.locator('section.compose-card form[aria-label="New message"]');
+
+for (const way of ways) {
+  test(`in To, the input method's Return and Esc (${way}) leave the typed text alone`, async ({
+    page,
+  }) => {
+    await page.goto(card);
+    const to = page.getByRole("combobox", { name: "To" });
+    await to.click();
+    await to.pressSequentially("maya");
+    await imePress(to, "Enter", way);
+    await imePress(to, "Escape", way);
+    await frames(page);
+    // Not made an address, not cleared, not left; the card stays open.
+    await expect(to).toHaveValue("maya");
+    await expect(to).toBeFocused();
+    await expect(form(page)).toBeVisible();
+    // A plain Return still makes it an address.
+    await page.keyboard.press("Enter");
+    await expect(to).toHaveValue("");
+  });
+
+  test(`in Write with AI, the input method's Return and Esc (${way}) neither ask nor close`, async ({
+    page,
+  }) => {
+    await page.goto(card);
+    await expect(form(page)).toBeVisible();
+    await page.getByRole("button", { name: "Write with AI" }).click();
+    const ask = page.getByRole("textbox", { name: "Ask the AI" });
+    await ask.click();
+    await ask.pressSequentially("thank them");
+    await imePress(ask, "Enter", way);
+    await imePress(ask, "Escape", way);
+    await frames(page);
+    await expect(ask).toHaveValue("thank them");
+    await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+    await expect(page.getByRole("complementary", { name: "Write with AI" })).toBeVisible();
+    await expect(form(page)).toBeVisible();
+  });
+
+  test(`in a reply's text, the input method's Esc (${way}) keeps the keyboard there`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1200, height: 700 });
+    await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+    await page.getByRole("option").first().click();
+    await page.getByRole("button", { name: "Reply", exact: true }).click();
+    const text = page.getByRole("region", { name: "Reply" }).locator(".ProseMirror");
+    await expect(text).toBeFocused();
+    await imePress(text, "Escape", way);
+    await frames(page);
+    await expect(text).toBeFocused();
+  });
+}

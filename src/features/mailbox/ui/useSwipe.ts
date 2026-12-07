@@ -16,6 +16,7 @@ import {
 } from "../model/swipe";
 import type { ThreadAction } from "../model/threadActions";
 import { listPrefs } from "./listPrefs";
+import { imeKey } from "../../../shared/lib/platform";
 
 /** The row being swiped (or left open), and how far. */
 export type SwipeState = {
@@ -254,7 +255,7 @@ export function useSwipe(
       if (!(e.target as Element).closest("[data-swipe-button]")) close();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && live.current.swipe?.mode === "open") close();
+      if (e.key === "Escape" && live.current.swipe?.mode === "open" && !imeKey(e)) close();
     };
     const lifted = IS_TAURI
       ? events.trackpadEvent.listen((e) => {

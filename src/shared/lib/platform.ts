@@ -44,6 +44,18 @@ export function revealLabel(platform: Platform = PLATFORM): string {
   }[platform];
 }
 
+/**
+ * Whether a key is an input method's (Japanese, Chinese, Korean…): Return
+ * confirms its conversion and Esc cancels it, so the app leaves the key
+ * alone. WebKit ends the conversion just before the keydown of the Return
+ * that confirms it, so that keydown has `isComposing` false and key code
+ * 229, the code engines give a key the input method used.
+ */
+export function imeKey(e: KeyboardEvent | { nativeEvent: KeyboardEvent }): boolean {
+  const key = "nativeEvent" in e ? e.nativeEvent : e;
+  return key.isComposing || key.keyCode === 229;
+}
+
 /** The key shortcuts are built on: ⌘ on the Mac, Ctrl elsewhere. */
 export function primaryKey(e: Pick<KeyboardEvent, "metaKey" | "ctrlKey">, mac = IS_MAC): boolean {
   return mac ? e.metaKey : e.ctrlKey;

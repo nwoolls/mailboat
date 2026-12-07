@@ -11248,9 +11248,10 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       Changing it changes the look of every Settings page, so the owner
       decides the new strength after seeing a mockup.
 
-- [ ] Return and Escape during an input method's conversion act on the app
+- [x] Return and Escape during an input method's conversion act on the app
       *(reported in [#381](https://github.com/nwoolls/mailboat/issues/381),
-      2026-12-07, on 0.5.0-beta.1; owner: for 0.5.0)*. With Japanese,
+      2026-12-07, on 0.5.0-beta.1; owner: for 0.5.0; fixed 2026-12-07,
+      branch `ime-keys`)*. With Japanese,
       Chinese or Korean input, Return confirms a conversion and Escape
       cancels it, but the app reads the same keys first: Return in Write
       with AI's "Ask the AI" sends the prompt, Return in To, Cc or Bcc
@@ -11265,6 +11266,18 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       blurs anything; check the other Enter handlers (`grep` for
       `"Enter"`: label picker, templates, rules, signatures, menus) and
       share one helper; tests that fire the keys with `isComposing` set.
+      *Fixed: `imeKey` (`shared/lib/platform.ts`) tells a key an input
+      method used: `isComposing`, or key code 229, which WebKit gives the
+      Return that confirms a conversion just after the conversion ended.
+      Every Return and Escape handler that runs while a field has the
+      keyboard leaves such a key alone: Shell's window handler as its
+      first step, before anything blurs, and the AI panel, the address
+      fields, the compose form and card, the editor's own fields, the
+      label picker, menus, templates, rules, signatures, Settings, the
+      person card and an open swipe. ProseMirror (the editors) and cmdk
+      (the command palette, the template list) already skip these keys.
+      Browser tests in `ime-keys.spec.ts` send both kinds of keydown to
+      To, Write with AI and a reply's text, and fail without the fix.*
 
 - [ ] Mojibake when Gmail hands over a text part already converted to
       UTF-8 under a legacy multi-byte charset

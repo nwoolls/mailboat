@@ -3,6 +3,7 @@ import type { SearchPlacement } from "../features/layout/model/titleSearch";
 import { forget, suggestions } from "../features/search/model/history";
 import { rememberSearch, searchHistory } from "../features/search/ui/history";
 import { ClearIcon, SearchIcon } from "../shared/ui/icons";
+import { imeKey } from "../shared/lib/platform";
 
 /** The search box's DOM id; `/` focuses it from anywhere. */
 export const SEARCH_INPUT_ID = "title-search";
@@ -74,7 +75,7 @@ export function TitleSearch({
     // Not during an input method's conversion, which Return confirms and Esc
     // cancels (229: the key code some engines give a key it used). Its Esc
     // stays in the box, rather than the window's handler blurring it.
-    if (e.nativeEvent.isComposing || e.keyCode === 229) {
+    if (imeKey(e)) {
       if (e.key === "Escape") e.stopPropagation();
       return;
     }

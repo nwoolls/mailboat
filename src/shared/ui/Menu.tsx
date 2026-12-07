@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { nextMenuIndex } from "../lib/menuNavigation";
 import { ChevronIcon, type IconProps } from "./icons";
+import { imeKey } from "../lib/platform";
 
 /** A menu's items, plain or checkable, that can be highlighted. */
 const ITEM = ":is([role=menuitem],[role=menuitemradio],[role=menuitemcheckbox]):not(:disabled)";
@@ -112,6 +113,7 @@ export function Menu({
 
   const items = () => ownItems(ref.current);
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (imeKey(e)) return;
     if (e.key === "Escape") {
       e.preventDefault();
       onClose();
