@@ -925,7 +925,18 @@ export function Shell() {
     setShownId(openedNow);
     setReaderOpen(true);
   }
-  const openedNext = nextOpened(opened, openedNow, threads);
+  // The same conversation shown again after the reader was hidden (it
+  // stays drawn meanwhile) is a new visit too: opening marks it read
+  // again, though `u` kept it unread last time.
+  const visibleNow = readerOpen && selectedId !== null;
+  const [wasVisible, setWasVisible] = useState(visibleNow);
+  const [visit, setVisit] = useState(0);
+  if (visibleNow !== wasVisible) {
+    setWasVisible(visibleNow);
+    if (visibleNow && openedNow === null) setVisit(visit + 1);
+  }
+  const reshown = visibleNow && !wasVisible && openedNow === null ? selectedId : null;
+  const openedNext = nextOpened(opened, openedNow ?? reshown, threads);
   if (openedNext !== opened) setOpened(openedNext);
   const openedUnread = opened?.unread ? opened.id : null;
   // While the sidebar is hidden, hovering its toolbar button floats it over
@@ -2346,6 +2357,7 @@ export function Shell() {
                       threadId={shownId}
                       accounts={accounts}
                       inTrashView={inTrashView}
+                      visit={visit}
                       back={
                         single
                           ? {

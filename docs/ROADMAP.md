@@ -6708,7 +6708,12 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
         for a conversation only partly there; with "mark read: On open", a
         mark-read already sent can land after a manual mark-unread; closing
         and reopening the same conversation doesn't mark it read again
-        after `u`; the label picker doesn't move when the window is resized
+        after `u` *(fixed 2026-12-06, branch `reopen-marks-read`: the reader
+        stays drawn while hidden, so showing it again for the same
+        conversation now counts as a new visit, which marks it read, and
+        the read button follows (`visit` in `Shell.tsx` and
+        `ThreadReader.tsx`, with a browser test in `mark-read.spec.ts`))*;
+        the label picker doesn't move when the window is resized
         while it's open *(fixed 2026-12-06, branch `label-picker-resize`:
         opened from a button (the toolbar's Labels, or More and its menu
         once Labels has moved there, or an email's ⋯), it moves with that

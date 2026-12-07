@@ -176,9 +176,16 @@ export function ThreadReader({
   people,
   onEmailAction,
   inTrashView = false,
+  visit = 0,
 }: {
   threadId: ThreadId;
   accounts: AccountIndex;
+  /**
+   * Counts the times the reader was shown again for this conversation
+   * after being hidden: each is a new visit, which marks it read again as
+   * opening does (Settings → Viewing).
+   */
+  visit?: number;
   /**
    * Opened from the Trash: its emails outside the Trash fold into a line,
    * where elsewhere the ones in it do (`foldedEmails`).
@@ -221,6 +228,7 @@ export function ThreadReader({
       people={people}
       onEmailAction={onEmailAction}
       inTrashView={inTrashView}
+      visit={visit}
     />
   );
 }
@@ -234,11 +242,13 @@ function ThreadBody({
   people,
   onEmailAction,
   inTrashView,
+  visit,
 }: {
   detail: ThreadDetail;
   accounts: AccountIndex;
   leaving: boolean;
   inTrashView: boolean;
+  visit: number;
   renderFooter?: (detail: ThreadDetail) => React.ReactNode;
   back?: ReaderBack;
   people?: PersonActions;
@@ -275,6 +285,13 @@ function ThreadBody({
     () => new Set(data.messages.map((m) => m.id)),
   );
   const [readRequests, setReadRequests] = useState(data.thread.unread ? 1 : 0);
+  // Shown again after the reader was hidden (it stays drawn while hidden):
+  // a new visit asks again, though `u` kept it unread on the last one.
+  const [visitSeen, setVisitSeen] = useState(visit);
+  if (visit !== visitSeen) {
+    setVisitSeen(visit);
+    if (data.thread.unread) setReadRequests((r) => r + 1);
+  }
   if (data.messages.some((m) => !seen.has(m.id))) {
     const arrived = unreadArrivals(seen, data.messages);
     setSeen(new Set(data.messages.map((m) => m.id)));
