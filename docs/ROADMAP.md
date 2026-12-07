@@ -6701,7 +6701,14 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
         app reads that list yet, so nothing it does changes.)*
       - Browser tests still to add: Undo of the Delete that takes the
         whole conversation while it's held, two queued email changes where
-        the first fails, and n / p over folded lines.
+        the first fails, and n / p over folded lines. *(Added 2026-12-07,
+        branch `email-actions-tests`, in `email-actions.spec.ts`: Undo waits
+        for the conversation's move to the Trash and then puts back only
+        that email; a refused first change comes back and the second still
+        goes through; n and p step over a folded line. The app already did
+        each; every test fails with that behavior taken out. The harness's
+        held changes now fail on a refusal instead of throwing out of the
+        release.)*
       - Earlier, before this branch: conversation actions don't queue
         behind email changes; a failed conversation action writes saved
         list pages back; the toolbar offers Move to Trash in the Trash view

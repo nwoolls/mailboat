@@ -776,3 +776,138 @@ test("the label picker for the last email stays inside the window", async ({ pag
   expect(box!.y).toBeGreaterThanOrEqual(0);
   expect(box!.y + box!.height).toBeLessThanOrEqual(height);
 });
+
+const hold = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __holdChanges(): void }).__holdChanges());
+const release = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __releaseChanges(): void }).__releaseChanges());
+const waiting = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __changesWaiting: string[] }).__changesWaiting);
+/** Two frames: a change sent at once has reached the faked Rust side. */
+const twoFrames = (page: Page) =>
+  page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+
+test("Undo of a Delete that took the whole conversation waits for it to go through", async ({
+  page,
+}) => {
+  await shell(page, "&threads=distinct");
+  const first = await shownEmails(page).first().getAttribute("data-message-id");
+  // Every email but the first deleted, the last each time: the first is
+  // then the only one outside the Trash, and deleting it takes the
+  // conversation (a conversation action, which moves on to the next).
+  for (let left = 4; left >= 1; left--) {
+    await (
+      await emailMenu(page, shownEmails(page).last())
+    )
+      .getByRole("menuitem", { name: "Delete this email" })
+      .click();
+    await expect(shownEmails(page)).toHaveCount(left);
+  }
+  await hold(page);
+  await (
+    await emailMenu(page, shownEmails(page).first())
+  )
+    .getByRole("menuitem", { name: "Delete this email" })
+    .click();
+  await page.getByRole("status").getByRole("button", { name: "Undo", exact: true }).click();
+  // Only the conversation's move to the Trash is on its way (and the next
+  // conversation's mark-read): Undo's change waits for it.
+  await twoFrames(page);
+  const held = await waiting(page);
+  expect(held).toContain("threads_set_trashed:trashed=true");
+  expect(held.filter((c) => c.startsWith("messages_"))).toEqual([]);
+  // Then Undo puts back only what the Delete moved: that email, into the
+  // Inbox, not the ones already in the Trash.
+  await release(page);
+  await expect
+    .poll(async () =>
+      (await order(page)).filter(
+        (c) => c.startsWith("messages_set_trashed:") && c.includes("trashed=false"),
+      ),
+    )
+    .toEqual([`messages_set_trashed:${first}:trashed=false,inbox=true`]);
+});
+
+test("of two email changes queued, a refused first one comes back and the second still goes through", async ({
+  page,
+}) => {
+  await shell(page, "&threads=distinct");
+  const [a, b] = await Promise.all([
+    shownEmails(page).nth(1).getAttribute("data-message-id"),
+    shownEmails(page).nth(3).getAttribute("data-message-id"),
+  ]);
+  await hold(page);
+  await page.evaluate(() => {
+    (window as unknown as { __refuseEmailChange: boolean }).__refuseEmailChange = true;
+  });
+  await (
+    await emailMenu(page, page.locator(`.reader-scroll section[data-message-id="${a}"]`))
+  )
+    .getByRole("menuitem", { name: "Delete this email" })
+    .click();
+  await expect(shownEmails(page)).toHaveCount(4);
+  await (
+    await emailMenu(
+      page,
+      page.locator(`.reader-scroll section[data-message-id="${b}"]:not([data-folded])`),
+    )
+  )
+    .getByRole("menuitem", { name: "Delete this email" })
+    .click();
+  await expect(shownEmails(page)).toHaveCount(3);
+  // The second waits behind the first.
+  await twoFrames(page);
+  expect(await waiting(page)).toEqual(["messages_set_trashed:trashed=true,toInbox=false"]);
+
+  // Gmail refuses the first: it comes back, and the second goes through.
+  await release(page);
+  await expect(page.getByText("Gmail refused the change")).toBeVisible();
+  await expect
+    .poll(() => order(page))
+    .toContain(`messages_set_trashed:${b}:trashed=true,inbox=false`);
+  await expect(
+    page.locator(`.reader-scroll section[data-message-id="${a}"]:not([data-folded])`),
+  ).toBeVisible();
+  await expect(shownEmails(page)).toHaveCount(4);
+  await expect(page.locator(".reader-scroll section[data-folded]")).toHaveCount(1);
+});
+
+test("n and p step over a folded line, from email to email", async ({ page }) => {
+  await shell(page);
+  const ids = await shownEmails(page).evaluateAll((els) =>
+    els.map((el) => (el as HTMLElement).dataset.messageId),
+  );
+  // The second folds into a line between the first and the third; the
+  // line carries the second's id.
+  await (
+    await emailMenu(page, shownEmails(page).nth(1))
+  )
+    .getByRole("menuitem", { name: "Delete this email" })
+    .click();
+  await expect(page.locator(".reader-scroll section[data-folded]")).toHaveCount(1);
+  // n until the third is at the top (where the reader stands before
+  // depends on its landing), then p: the first, past the line, and n back.
+  for (let i = 0; i < 5 && (await topEmail(page)) !== ids[2]; i++) {
+    await page.keyboard.press("n");
+    await scrollSettled(page);
+  }
+  expect(await topEmail(page)).toBe(ids[2]);
+  await page.keyboard.press("p");
+  await expect.poll(() => topEmail(page)).toBe(ids[0]);
+  await scrollSettled(page);
+  await page.keyboard.press("n");
+  await expect.poll(() => topEmail(page)).toBe(ids[2]);
+});
+
+/** The email (or line) at the top of the reader. */
+function topEmail(page: Page) {
+  return page.evaluate(() => {
+    const reader = document.querySelector(".reader-scroll")!;
+    const top = reader.getBoundingClientRect().top;
+    const sections = [...reader.querySelectorAll<HTMLElement>("section[data-message-id]")];
+    return sections.find((c) => Math.abs(c.getBoundingClientRect().top - top) <= 1)?.dataset
+      .messageId;
+  });
+}
