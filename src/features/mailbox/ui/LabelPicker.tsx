@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Label, ThreadSummary } from "../../../platform/tauri/bindings";
 import { nextMenuIndex } from "../../../shared/lib/menuNavigation";
 import type { MenuAnchor } from "../../../shared/ui/Menu";
-import { filterLabels, newLabelName, pickerName } from "../model/labelPicker";
+import { filterLabels, newLabelName, pickerName, pickerPlace } from "../model/labelPicker";
 import { labelState } from "../model/threadActions";
 
 /**
@@ -60,21 +60,36 @@ export function LabelPicker({
     const el = ref.current;
     if (!el) return;
     el.showPopover();
+    // Opened from an email low in the reader, it moves up until it fits
+    // (its height is at most 70% of the window).
     const place = (to: MenuAnchor) => {
-      const width = el.offsetWidth;
-      let left = to.align === "end" ? to.x - width : to.x;
-      if (left + width > window.innerWidth - 8) left = to.x - width;
-      el.style.left = `${Math.max(8, left)}px`;
-      // Opened from an email low in the reader, it moves up until it fits
-      // (its height is at most 70% of the window).
-      const height = el.offsetHeight;
-      el.style.top = `${Math.max(8, Math.min(to.y, window.innerHeight - 8 - height))}px`;
+      const { left, top } = pickerPlace(
+        to,
+        { width: el.offsetWidth, height: el.offsetHeight },
+        { width: window.innerWidth, height: window.innerHeight },
+      );
+      el.style.left = `${left}px`;
+      el.style.top = `${top}px`;
     };
     place(anchor);
     let last = anchor;
-    const onResize = () => {
+    const replace = () => {
       last = followNow.current?.() ?? last;
       place(last);
+    };
+    // A resize can move its button a frame or two later: the toolbar
+    // measures itself after the resize and may then move Labels into More.
+    // So it follows for a few frames after the last resize too.
+    let frame = 0;
+    let settling = 0;
+    const settle = () => {
+      replace();
+      frame = --settling > 0 ? requestAnimationFrame(settle) : 0;
+    };
+    const onResize = () => {
+      replace();
+      settling = 10;
+      if (!frame) frame = requestAnimationFrame(settle);
     };
     const onPointerDown = (e: PointerEvent) => {
       if (!(e.target instanceof Node && el.contains(e.target))) close.current();
@@ -87,6 +102,7 @@ export function LabelPicker({
       document.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("resize", onResize);
+      cancelAnimationFrame(frame);
       if (el.matches(":popover-open")) el.hidePopover();
     };
   }, [anchor]);

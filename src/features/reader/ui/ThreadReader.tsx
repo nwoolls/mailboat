@@ -147,14 +147,22 @@ export function outlinedEmail(): EmailRef | null {
  * its header otherwise (⌘K, or the pointer gone), or near the top of the
  * window if the email isn't drawn.
  */
-export function emailAnchor({ threadId, messageId }: EmailRef): MenuAnchor {
+export function emailAnchor(email: EmailRef): MenuAnchor {
+  return shownEmailAnchor(email) ?? { x: window.innerWidth / 2, y: window.innerHeight / 4 };
+}
+
+/**
+ * Below the email's ⋯ (or its header), or null when the email isn't shown
+ * in full (folded into a line, or gone).
+ */
+export function shownEmailAnchor({ threadId, messageId }: EmailRef): MenuAnchor | null {
   const card = document.querySelector(
     `section[data-message-id="${messageId}"][data-conversation-id="${threadId}"]`,
   );
   const more = card?.querySelector<HTMLElement>(`[${EMAIL_MORE_ATTR}]`);
   const header = card?.querySelector(`[${EMAIL_HEADER_ATTR}]`);
   const at = more?.checkVisibility() ? more : header;
-  return at ? anchorBelow(at) : { x: window.innerWidth / 2, y: window.innerHeight / 4 };
+  return at ? anchorBelow(at) : null;
 }
 
 /** A way back to the list, when the reader takes the whole window. */

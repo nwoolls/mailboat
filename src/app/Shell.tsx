@@ -139,6 +139,7 @@ import type { PersonActions } from "../features/reader/ui/PersonCard";
 import {
   type EmailRef,
   emailAnchor,
+  shownEmailAnchor,
   keepUnread,
   openEmail,
   refoldEmail,
@@ -2434,7 +2435,7 @@ export function Shell() {
       {emailLabels && emailLabelsThread && emailLabelsOf && (
         <LabelPicker
           anchor={emailLabels.anchor}
-          follow={() => emailAnchor(emailLabels.email)}
+          follow={() => shownEmailAnchor(emailLabels.email)}
           labels={labels.filter((l) => l.accountId === emailLabelsOf.accountId)}
           targets={[emailLabelsOf]}
           onToggle={(label) => {
@@ -2567,10 +2568,10 @@ export function Shell() {
                 disabled={!c.enabled}
                 hint={OVERFLOW_ORDER.some((o) => o === c.id) ? c.key : undefined}
                 onSelect={() => {
-                  const at = moreAnchor;
                   setMoreAnchor(null);
-                  // Labels opens its picker where the menu was.
-                  runCommand(c.id, targets, c.id === "labels" ? at : undefined);
+                  // Labels opens its picker under More, where the menu was,
+                  // as `l` does, so it follows that button too.
+                  runCommand(c.id, targets);
                 }}
               >
                 {c.title}

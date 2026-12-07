@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { foldsMoving } from "./sidebar";
 import { advance, driveTime, holdTime } from "./time";
 
@@ -223,33 +223,84 @@ test("the pointer can cross other items on its way into a submenu", async ({ pag
   await expect(colors).toHaveCount(0);
 });
 
+/** The picker's right edge against an element's, in whole pixels. */
+async function rightEdgesApart(page: Page, of: Locator) {
+  const [p, b] = await Promise.all([
+    page.getByRole("dialog", { name: "Labels" }).boundingBox(),
+    of.boundingBox(),
+  ]);
+  return Math.abs(Math.round(p!.x + p!.width - (b!.x + b!.width)));
+}
+
 test("the label picker moves with its button when the window is resized", async ({ page }) => {
   await open(page);
   await page.getByRole("option").first().click();
   const picker = page.getByRole("dialog", { name: "Labels" });
-  const button = page.locator("#toolbar-label");
+  const labels = page.locator("#toolbar-label");
+  const more = page.locator("#toolbar-more");
   await page.keyboard.press("l");
   await expect(picker).toBeVisible();
-  // Right edges lined up under the button, as it opened.
-  const rightEdges = async () => {
-    const [p, b] = await Promise.all([picker.boundingBox(), button.boundingBox()]);
-    return Math.abs(Math.round(p!.x + p!.width - (b!.x + b!.width)));
-  };
-  expect(await rightEdges()).toBe(0);
-  const before = (await button.boundingBox())!.x;
+  expect(await rightEdgesApart(page, labels)).toBe(0);
+  const before = (await labels.boundingBox())!.x;
 
   // Narrower: the toolbar's button moves left, and the picker with it.
   await page.setViewportSize({ width: 1000, height: 800 });
-  await expect.poll(async () => (await button.boundingBox())!.x).toBeLessThan(before);
-  await expect.poll(rightEdges).toBe(0);
+  await expect.poll(async () => (await labels.boundingBox())!.x).toBeLessThan(before);
+  await expect.poll(() => rightEdgesApart(page, labels)).toBe(0);
 
-  // Shorter than the picker's place: it stays inside the window.
-  await page.setViewportSize({ width: 1000, height: 300 });
+  // One step narrow enough that Labels moves into More: the toolbar does
+  // that after the resize, and the picker goes under More then.
+  await page.setViewportSize({ width: 480, height: 800 });
+  await expect(labels).toHaveCount(0);
+  await expect.poll(() => rightEdgesApart(page, more)).toBe(0);
+  await expect(picker).toBeVisible();
+});
+
+test("opened from More's menu, the label picker follows Labels back out", async ({ page }) => {
+  await open(page);
+  await page.getByRole("option").first().click();
+  await page.setViewportSize({ width: 480, height: 800 });
+  const labels = page.locator("#toolbar-label");
+  await expect(labels).toHaveCount(0);
+  await page.locator("#toolbar-more").click();
+  await page
+    .getByRole("menu", { name: "More" })
+    .getByRole("menuitem", { name: /^Labels…/ })
+    .click();
+  const picker = page.getByRole("dialog", { name: "Labels" });
+  await expect(picker).toBeVisible();
+  await expect.poll(() => rightEdgesApart(page, page.locator("#toolbar-more"))).toBe(0);
+
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await expect(labels).toHaveCount(1);
+  await expect.poll(() => rightEdgesApart(page, labels)).toBe(0);
+});
+
+test("opened at a right-click low in the list, the label picker stays inside a shorter window", async ({
+  page,
+}) => {
+  await open(page);
+  const row = page.getByRole("option").nth(10);
+  const rowBox = (await row.boundingBox())!;
+  await row.click({ button: "right", position: { x: 40, y: rowBox.height / 2 } });
+  await page
+    .getByRole("menu")
+    .getByRole("menuitem", { name: /^Labels…/ })
+    .click();
+  const picker = page.getByRole("dialog", { name: "Labels" });
+  await expect(picker).toBeVisible();
+  const opened = (await picker.boundingBox())!;
+
+  // Short enough that where it opened would now run past the bottom.
+  const height = Math.round(opened.y + opened.height / 2);
+  expect(opened.y + opened.height).toBeGreaterThan(height);
+  await page.setViewportSize({ width: 1200, height });
   await expect
     .poll(async () => {
       const p = (await picker.boundingBox())!;
-      return p.y >= 0 && p.y + p.height <= 300;
+      return p.y >= 0 && p.y + p.height <= height;
     })
     .toBe(true);
-  await expect(picker).toBeVisible();
+  // It stays at the point it opened at, across the window.
+  expect(Math.abs((await picker.boundingBox())!.x - opened.x)).toBeLessThan(2);
 });
