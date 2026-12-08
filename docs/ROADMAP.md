@@ -11976,7 +11976,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         notifications" just before. Alone it passed 8 runs of 8. Not fixed
         yet; the picker's `follow` (`mailbox/ui/LabelPicker.tsx`) may miss
         a last move when the toolbar settles after its last resize.
-- [ ] `crates/core/src/relaunch.rs`:
+- [x] `crates/core/src/relaunch.rs`:
       `runs_the_fallback_when_the_opener_is_missing` (and once a second
       relaunch test with it).
       - 2026-12-08, local full check on branch `account-queue` (a change
@@ -11991,6 +11991,38 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         the same assertion, the machine's load average near 105 from other
         work. `cargo test -p mail-core --lib relaunch` at once: all 6
         passed in 2.4 s.
+      - Fixed 2026-12-08 (#407): the checks that wait for the file now
+        wait up to 30 s, returning as soon as it appears, and the two
+        fallback tests give the waiter 1 s to see that the program has
+        ended, in case its process ID is in use again. Not reproduced on
+        demand (that needs more load than the four processes allowed here);
+        passed 5 runs of 5 and the full check.
+- [x] `scripts/ciAppChanged.test.ts`: "says site when the website, its
+      image script or its own checks change, with or without docs", and
+      `scripts/ciWorkflow.test.ts`: "keeps the required browser check's
+      name on the job that sums up the parts…".
+      - 2026-12-08, local full check on branch `account-queue` (no change
+        to CI or its scripts), the machine's load average far above its
+        cores from other work: both timed out at Vitest's 30 s
+        (`TestTimeoutError`). Alone, both files pass in seconds.
+      - Fixed 2026-12-08 (branch `flaky-zoom-step`): each test starts many
+        processes (git and the script, or a shell per case), so their
+        groups now have two minutes. A passing run is no slower. Passed
+        alone and in the full check.
+- [x] `website-zoom.spec.ts`: "website zoom: a step during a crossfade
+      doesn't snap the leaving picture back".
+      - 2026-12-08, CI (browser tests part 3 of 3, pull request #408, a
+        change to the app's label picker, nothing on the website),
+        https://github.com/nwoolls/mailboat/actions/runs/48138785628:
+        `expect(leaving.length).toBeGreaterThan(1)`, received 1. The test
+        read the leaving picture's opacity once per frame of real time,
+        and on a slow runner one frame outlasted the whole 240 ms fade.
+      - Fixed 2026-12-08 (branch `flaky-zoom-step`): the test catches the
+        fade as it starts (a `MutationObserver` on `aria-hidden`, set in
+        the same task that starts it), holds it, and reads the opacity
+        every 20 ms of the fade by hand. With the old snap back put into
+        `website/site.js`, it still fails. Passed 20 runs and the whole
+        file on the slowed page.
 - [x] `ai-panel.spec.ts`: "inline reply: opening and closing the panel many
       times never moves the reply". Back after the 2026-11-08 fix.
       - 2026-11-12, local full check on branch `trash-leaves-inbox` (a
