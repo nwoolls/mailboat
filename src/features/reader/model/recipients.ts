@@ -1,7 +1,7 @@
 import type { Address, MessageMeta } from "../../../platform/tauri/bindings";
 
-/** One line of an email's details: who, in full. */
-export type DetailLine = { label: "From" | "To" | "Cc"; people: string[] };
+/** One line of an email's details: who, each shown in full (`fullAddress`). */
+export type DetailLine = { label: "From" | "To" | "Cc"; people: Address[] };
 
 /** A person as written in a header: `Name <address>`, or just the address. */
 export function fullAddress(a: Address): string {
@@ -17,9 +17,9 @@ export function fullAddress(a: Address): string {
  */
 export function detailLines(m: Pick<MessageMeta, "from" | "to" | "cc">): DetailLine[] {
   const lines: DetailLine[] = [
-    { label: "From", people: [fullAddress(m.from)] },
-    { label: "To", people: m.to.map(fullAddress) },
-    { label: "Cc", people: m.cc.map(fullAddress) },
+    { label: "From", people: [m.from] },
+    { label: "To", people: m.to },
+    { label: "Cc", people: m.cc },
   ];
   return lines.filter((l) => l.people.length > 0);
 }

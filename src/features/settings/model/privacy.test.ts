@@ -96,16 +96,29 @@ describe("what leaves the computer", () => {
     const load = row(settings(), "images");
     expect(load.when).toContain("As recent mail arrives (the last two weeks)");
     expect(load.when).toContain("Older mail, and an image that failed to download");
-    expect(row(settings({ imagePrefetch: false }), "images").when).toBe("When you open an email.");
+    expect(row(settings({ imagePrefetch: false }), "images").when).toMatch(
+      /^When you open an email\. /,
+    );
   });
 
   it("says a blocked setting loads only for senders you've allowed", () => {
     const held = row(settings({ remoteImages: "block" }), "images");
     expect(held.when).toContain("Only for senders you've allowed");
-    expect(held.when).not.toBe("When you open an email.");
+    expect(held.when).not.toMatch(/^When you open an email/);
     expect(held.now).toContain("Images are blocked until you allow a sender.");
     const later = row(settings({ remoteImages: "block", imagePrefetch: false }), "images");
-    expect(later.when).toBe("Only when you open an email from a sender you've allowed.");
+    expect(later.when).toMatch(/^Only when you open an email from a sender you've allowed\. /);
+  });
+
+  it("says replies, forwards and reopened drafts follow their email, and Show here, under every setting", () => {
+    for (const remoteImages of ["load", "correspondents", "block"] as const)
+      for (const imagePrefetch of [true, false]) {
+        const { when } = row(settings({ remoteImages, imagePrefetch }), "images");
+        expect(when).toContain(
+          "A reply, forward or reopened draft loads the images of the email it comes from as that email would.",
+        );
+        expect(when).toContain("only when you choose Show here");
+      }
   });
 
   it("says how much of the downloaded images is kept, and what happens beyond it", () => {
@@ -189,7 +202,15 @@ describe("what stays on the computer", () => {
     // `mail::shipment`: found when an email opens; Track package and View
     // order open the carrier's or store's page only when clicked.
     expect(STAYS_ON_THIS_COMPUTER).toContain(
-      "Searching the mail stored here, and finding the sign-in codes and package tracking numbers in it. A package's number or order goes to its carrier or store only when you click Track package or View order, which open their page in your browser.",
+      "Searching the mail stored here, and finding the sign-in codes and package tracking numbers in it. A package's number or order goes to its carrier, its store or the tracking site its email links to only when you click Track package or View order, which open that page in your browser.",
+    );
+  });
+
+  it("says a copied sign-in code is marked for clipboard history, not for sync", () => {
+    // `code_copy`: arboard's `exclude_from_history` on Windows (not
+    // `exclude_from_cloud`), `org.nspasteboard.ConcealedType` on the Mac.
+    expect(STAYS_ON_THIS_COMPUTER).toContain(
+      "A sign-in code copied with its Copy button is marked as sensitive, so Windows leaves it out of its clipboard history, and clipboard managers that honor the mark leave it out or hide it. The mark doesn't turn off clipboard sync to your other devices, though on Windows the code goes only when sync is automatic, since manual sync sends what you pick from the history.",
     );
   });
 

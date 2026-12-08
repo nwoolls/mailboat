@@ -317,7 +317,7 @@ pub async fn translate(
     }
     if text.chars().count() > TRANSLATE_LIMIT {
         return Err(CoreError::Invalid(
-            "That's too much text to translate at once; select less.".into(),
+            "That's too much text to translate at once; select part of it.".into(),
         ));
     }
     let answer = |text: String, source: Option<String>, by: &str| TranslateAnswer {

@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { Label, ThreadSummary } from "../../../platform/tauri/bindings";
 import { nextMenuIndex } from "../../../shared/lib/menuNavigation";
 import type { MenuAnchor } from "../../../shared/ui/Menu";
-import { filterLabels, newLabelName, pickerName } from "../model/labelPicker";
+import { filterLabels, newLabelName, pickerName, pickerPlace } from "../model/labelPicker";
 import { labelState } from "../model/threadActions";
+import { imeKey } from "../../../shared/lib/platform";
 
 /**
  * Adds and removes user labels (`l`). Type to filter; ↑/↓ and Enter, or
@@ -12,10 +13,13 @@ import { labelState } from "../model/threadActions";
  * to one account, so a choice spanning accounts gets a note instead.
  *
  * Positioned and dismissed like `Menu` (a manual popover in the top layer),
- * but it keeps focus in its search field.
+ * but it keeps focus in its search field. It stays open while the window is
+ * resized, so it moves then: with the button it opened from (`follow`), and
+ * always back inside the window.
  */
 export function LabelPicker({
   anchor,
+  follow,
   labels,
   targets,
   onToggle,
@@ -23,6 +27,12 @@ export function LabelPicker({
   onClose,
 }: {
   anchor: MenuAnchor;
+  /**
+   * Where the button it opened from is now, measured again when the window
+   * is resized; null once that button is gone. Left out for a point (a
+   * right-click), where it stays.
+   */
+  follow?: () => MenuAnchor | null;
   /** The user labels of the conversations' account. */
   labels: Label[];
   targets: Pick<ThreadSummary, "accountId" | "labelIds">[];
@@ -33,8 +43,10 @@ export function LabelPicker({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
+  const followNow = useRef(follow);
   useEffect(() => {
     close.current = onClose;
+    followNow.current = follow;
   });
   const [text, setText] = useState("");
   const [at, setAt] = useState(-1);
@@ -49,24 +61,55 @@ export function LabelPicker({
     const el = ref.current;
     if (!el) return;
     el.showPopover();
-    const width = el.offsetWidth;
-    let left = anchor.align === "end" ? anchor.x - width : anchor.x;
-    if (left + width > window.innerWidth - 8) left = anchor.x - width;
-    el.style.left = `${Math.max(8, left)}px`;
+    // Opened from an email low in the reader, it moves up until it fits
+    // (its height is at most 70% of the window).
+    const place = (to: MenuAnchor) => {
+      const { left, top } = pickerPlace(
+        to,
+        { width: el.offsetWidth, height: el.offsetHeight },
+        { width: window.innerWidth, height: window.innerHeight },
+      );
+      el.style.left = `${left}px`;
+      el.style.top = `${top}px`;
+    };
+    place(anchor);
+    let last = anchor;
+    const replace = () => {
+      last = followNow.current?.() ?? last;
+      place(last);
+    };
+    // A resize can move its button a frame or two later: the toolbar
+    // measures itself after the resize and may then move Labels into More.
+    // So it follows for a few frames after the last resize too.
+    let frame = 0;
+    let settling = 0;
+    const settle = () => {
+      replace();
+      frame = --settling > 0 ? requestAnimationFrame(settle) : 0;
+    };
+    const onResize = () => {
+      replace();
+      settling = 10;
+      if (!frame) frame = requestAnimationFrame(settle);
+    };
     const onPointerDown = (e: PointerEvent) => {
       if (!(e.target instanceof Node && el.contains(e.target))) close.current();
     };
     const onBlur = () => close.current();
     document.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("blur", onBlur);
+    window.addEventListener("resize", onResize);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("resize", onResize);
+      cancelAnimationFrame(frame);
       if (el.matches(":popover-open")) el.hidePopover();
     };
   }, [anchor]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (imeKey(e)) return;
     if (e.key === "Escape") {
       e.preventDefault();
       onClose();

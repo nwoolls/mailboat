@@ -3,7 +3,14 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import type { MessageId } from "../../../platform/tauri/bindings";
 import { isEditable } from "../../../shared/lib/editable";
 import { REPLY_FOLLOW_EVENT } from "../../../shared/lib/replyFollow";
-import { type CardBox, firstOutlined, readerKeyFor, readerStep } from "../model/readerKeys";
+import {
+  type CardBox,
+  EMAIL_HEADER_ATTR,
+  firstOutlined,
+  readerKeyFor,
+  readerStep,
+} from "../model/readerKeys";
+import { PERSON_NAME_ATTR } from "./PersonCard";
 import { endHold, leaveReader } from "./readerKeys";
 
 /**
@@ -73,7 +80,7 @@ function isReply(card: HTMLElement): boolean {
 function onMouseDown(e: React.MouseEvent<HTMLElement>) {
   if (e.button !== 0 || !(e.target instanceof Element)) return;
   const card = e.target.closest<HTMLElement>("section[data-message-id]");
-  const header = card?.querySelector(":scope > button");
+  const header = card?.querySelector(`[${EMAIL_HEADER_ATTR}]`);
   if (!card || !header?.contains(e.target)) return;
   e.preventDefault();
   card.focus({ preventScroll: true });
@@ -124,7 +131,8 @@ function measure(
       return {
         top: box.top - top,
         bottom: box.bottom - top,
-        open: isReply(c) || c.querySelector(':scope > button[aria-expanded="true"]') !== null,
+        open:
+          isReply(c) || c.querySelector(`[${EMAIL_HEADER_ATTR}][aria-expanded="true"]`) !== null,
         reply: isReply(c),
       };
     }),
@@ -157,6 +165,16 @@ export function useReaderKeyboard({
   // to hand focus back to (below).
   const readerRef = useRef<HTMLElement | null>(null);
   const cardRef = useRef<HTMLElement | null>(null);
+  // A press on text to copy outside the emails (the subject, the summary)
+  // is under way:
+  // focus stays on the reader, since moving it on to a card mid-press ends
+  // the mouse's selection before it starts (`onFocus`).
+  const pressingText = useRef(false);
+  // The press is over (or the conversation lost focus during it): focus goes on
+  // to a card again the next time the reader takes it.
+  const endPress = () => {
+    pressingText.current = false;
+  };
   // A sync removed the card that had focus (the email deleted elsewhere):
   // focus fell to the page, and the conversation lost the keyboard. Back
   // to the reader, which passes it on to a stop that shows (`onFocus`).
@@ -349,11 +367,14 @@ export function useReaderKeyboard({
     if (ids[at] !== outlined) setOutlined(ids[at] ?? null);
     // None shows (the summary fills the reader): focus stays on the reader,
     // rather than on an email out of view; the arrows pick one as they go.
-    if (itself && shows(at)) focusStop(reader, ids[at]);
+    if (itself && shows(at) && !pressingText.current) focusStop(reader, ids[at]);
   };
 
   const onBlur = (e: React.FocusEvent<HTMLElement>) => {
     const to = e.relatedTarget;
+    // Only focus leaving the conversation ends the press: a card that had
+    // focus blurs as the press hands it to the reader (review).
+    if (!(to instanceof Node && e.currentTarget.contains(to))) endPress();
     setFocused(
       to instanceof Node && e.currentTarget.contains(to) && !isEditable(to) && !inReply(to),
     );
@@ -373,8 +394,10 @@ export function useReaderKeyboard({
 
   const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     forgetHeading();
-    if (inReply(e.target) || isEditable(e.target)) return;
     const card = e.target instanceof Element ? e.target.closest("section[data-message-id]") : null;
+    pressingText.current =
+      e.button === 0 && !card && e.target instanceof Element && !!e.target.closest(".selectable");
+    if (inReply(e.target) || isEditable(e.target)) return;
     if (card instanceof HTMLElement) setOutlined(Number(card.dataset.messageId) as MessageId);
     // Focus itself is the browser's: a press in an email focuses its card
     // (the nearest thing that takes focus) or the control pressed (a link,
@@ -410,6 +433,14 @@ export function useReaderKeyboard({
     }
     const key = readerKeyFor(e, isEditable(e.target));
     if (!key) return;
+    // On a person's name in Details: ← / → don't open or close the email
+    // (the name is a stop of its own), and Enter presses it (its card).
+    if (
+      (key === "open" || key === "close") &&
+      e.target instanceof Element &&
+      e.target.closest(`[${PERSON_NAME_ATTR}]`)
+    )
+      return;
     // Enter on a focused button presses it.
     if (
       key === "open" &&
@@ -441,10 +472,10 @@ export function useReaderKeyboard({
     const { ids, boxes, at, view, from, picked } = current(reader);
     e.preventDefault();
     e.stopPropagation();
-    if (ids[at] !== outlined) {
-      setOutlined(ids[at] ?? null);
-      focusStop(reader, ids[at]);
-    }
+    if (ids[at] !== outlined) setOutlined(ids[at] ?? null);
+    // Focus on the reader itself (after a press on the subject) goes on to
+    // the outlined email too, even when the key only scrolls it.
+    if (ids[at] !== outlined || document.activeElement === reader) focusStop(reader, ids[at]);
     // Picked afresh (the outline had scrolled away): ↑ / ↓ stop on the one
     // picked, rather than moving on past it at once. It's showing already
     // (that's how it was picked), so the reader stays where the person
@@ -492,6 +523,8 @@ export function useReaderKeyboard({
       onFocus,
       onBlur,
       onPointerDown,
+      onPointerUp: endPress,
+      onPointerCancel: endPress,
       onMouseDown,
       onKeyDown,
       onWheel,

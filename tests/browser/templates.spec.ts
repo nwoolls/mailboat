@@ -60,6 +60,10 @@ test("a template goes in at the cursor, as one undo step", async ({ page }) => {
 
 test("the picker works from the keyboard, and Esc goes back to the text", async ({ page }) => {
   await newMessageWith(page, "Hello");
+  // The pointer off the picker: it opens over the message's click, and
+  // wrapping to the last row scrolls the list, so WebKit's mouse move for
+  // the row that slid under a still pointer selects that row instead.
+  await page.mouse.move(0, 0);
   await page.keyboard.press("ControlOrMeta+Shift+T");
   const list = page.getByRole("listbox");
   await expect(list).toBeVisible();

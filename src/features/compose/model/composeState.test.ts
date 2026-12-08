@@ -16,6 +16,7 @@ import {
   setSaved,
   setSending,
   updateDraft,
+  waitingDrafts,
 } from "./composeState";
 import { type Draft, newDraft } from "./draft";
 import { IpcError } from "../../../platform/tauri/ipc";
@@ -180,5 +181,32 @@ describe("compose state", () => {
     s = reopen(close(s, id), entry);
     expect(openCardEntry(s)?.draft.id).toBe(id);
     expect(s.replies).toHaveLength(0);
+  });
+});
+
+describe("waiting drafts", () => {
+  const email = { id: 1, draft: false };
+  const none = () => false;
+
+  it("offers every draft in the conversation that isn't open or finished", () => {
+    const messages = [email, { id: 2, draft: true }, { id: 3, draft: true }];
+    expect(waitingDrafts(EMPTY, messages, none).map((m) => m.id)).toEqual([2, 3]);
+  });
+
+  it("leaves out the draft that's open, inline or popped out", () => {
+    const messages = [email, { id: 2, draft: true }, { id: 3, draft: true }];
+    const open = openReply(EMPTY, { ...reply(7), resumedFrom: 3 });
+    expect(waitingDrafts(open, messages, none).map((m) => m.id)).toEqual([2]);
+    const popped = popOut(open, open.replies[0]!.draft.id);
+    expect(waitingDrafts(popped, messages, none).map((m) => m.id)).toEqual([2]);
+  });
+
+  it("leaves out a draft finished this session, whose copy can linger", () => {
+    const messages = [email, { id: 2, draft: true }, { id: 3, draft: true }];
+    expect(waitingDrafts(EMPTY, messages, (id) => id === 3).map((m) => m.id)).toEqual([2]);
+  });
+
+  it("offers nothing in a conversation that's only a draft", () => {
+    expect(waitingDrafts(EMPTY, [{ id: 2, draft: true }], none)).toEqual([]);
   });
 });

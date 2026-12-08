@@ -571,8 +571,12 @@ stops:
   worktree, reproduce, force the timing, fail without the fix). Loading
   the machine with `gitleaks` is one of its steps: ask the owner each time
   before running it. On the owner's Mac, never use more than 4 workers or
-  load processes in total to slow it down (owner, 2026-12-02: stress runs
-  with more crashed the machine).
+  load processes in total (owner, 2026-12-06; on 2026-12-02 stress runs
+  with more crashed the machine). Browser tests also crashed macOS's
+  window server, through trace screenshots, which capture the page's
+  window up to 20 times a second: they stay off outside CI
+  (`playwright.config.ts`). Never turn them on for a whole run here;
+  `PW_TRACE_SCREENSHOTS=1` is for one test on 1 worker.
 - Web tests are written robust from the start (owner, 2026-12-02). Most
   flaky failures so far came from patterns the suite has since replaced,
   so a new or changed Vitest or browser test must not bring them back.

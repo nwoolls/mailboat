@@ -5,13 +5,14 @@ import { commands } from "../../../platform/tauri/bindings";
 import type {
   Account,
   AccountId,
+  Address,
   DraftId,
   Mailto,
   MessageId,
   Template,
   ThreadId,
 } from "../../../platform/tauri/bindings";
-import { unwrap } from "../../../platform/tauri/ipc";
+import { IpcError, unwrap } from "../../../platform/tauri/ipc";
 import { keys } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
 import * as S from "../model/composeState";
@@ -30,6 +31,7 @@ import {
   withIdentity,
   withSelection,
 } from "../model/draft";
+import { replyTarget } from "../model/replyTarget";
 import { selectedInMessage } from "../../reader/ui/MessageFrame";
 import { draftFromMailto } from "../model/mailto";
 import { composingPrefs } from "./composingPrefs";
@@ -53,6 +55,13 @@ function subscribe(listener: () => void) {
 export function useComposeState(): S.ComposeState {
   return useSyncExternalStore(subscribe, () => state);
 }
+
+/**
+ * The latest reply asked for in each conversation. Each waits on Gmail,
+ * so an earlier one can finish last; only the latest opens, or it would
+ * replace the newer reply (untouched, so replaceable) with the older.
+ */
+const replyAsked = new Map<ThreadId, number>();
 
 /**
  * Where the card rests (lower right at first). Shared, so the next new
@@ -218,8 +227,15 @@ export function closeKeepingDraft(id: number) {
   });
 }
 
+/**
+ * How reopening a draft went: opened, gone (Gmail no longer had that copy
+ * and the conversation was read again; nothing to tell the person), or
+ * failed (an error was shown).
+ */
+export type ResumeOutcome = "opened" | "gone" | "failed";
+
 /** Opens a saved draft (from its conversation) for editing. */
-export async function resumeDraft(messageId: MessageId): Promise<boolean> {
+export async function resumeDraft(messageId: MessageId): Promise<ResumeOutcome> {
   try {
     const opened = await unwrap(commands.draftOpen(messageId));
     const already = [...state.cards, ...state.replies].find(
@@ -231,34 +247,53 @@ export async function resumeDraft(messageId: MessageId): Promise<boolean> {
           ? S.expand(state, already.draft.id)
           : S.focus(state, already.draft.id),
       );
-      return true;
+      return "opened";
     }
-    const draft = resumedDraft(opened, messageId);
+    // The message that opened: the current copy when Gmail had replaced
+    // the one asked for.
+    // Its own signature is told apart from one it only ends with; without
+    // the list, none is (it stays in the text, under the image rule).
+    const identities = await unwrap(commands.identitiesList()).catch(() => []);
+    const draft = resumedDraft(opened, opened.message, identities);
     set(draft.kind === "new" ? S.openCard(state, draft) : S.openReply(state, draft));
-    return true;
+    return "opened";
   } catch (e) {
     // Not offered again this session (it may be gone from Gmail).
     finishedDrafts.add(messageId);
+    // Gmail no longer had this copy and Rust couldn't tell which draft
+    // replaced it (or the draft was deleted): the copy left the cache and
+    // the conversation refreshes, offering the current copy if there is
+    // one. Nothing failed that the person needs to hear about.
+    if (e instanceof IpcError && e.kind === "not_found") return "gone";
     showToast({
       tone: "error",
       message: `Couldn’t open the draft: ${e instanceof Error ? e.message : String(e)}`,
     });
-    return false;
+    return "failed";
   }
 }
 
 /** Opens a conversation that's only a draft straight into the composer. */
 export async function resumeThreadDraft(threadId: ThreadId) {
+  const newest = async () =>
+    (await unwrap(commands.threadGet(threadId))).messages.findLast((m) => m.draft);
+  let draft;
   try {
-    const detail = await unwrap(commands.threadGet(threadId));
-    const draft = detail.messages.findLast((m) => m.draft);
-    if (draft) await resumeDraft(draft.id);
+    draft = await newest();
   } catch (e) {
     showToast({
       tone: "error",
       message: `Couldn’t open the draft: ${e instanceof Error ? e.message : String(e)}`,
     });
+    return;
   }
+  // Only a copy Gmail had replaced is tried again (a failure was already
+  // shown), once, with what the conversation holds now if that's a
+  // different message: no reader is shown to offer it. The conversation
+  // may be gone with the draft, which is no error.
+  if (!draft || (await resumeDraft(draft.id)) !== "gone") return;
+  const next = await newest().catch(() => undefined);
+  if (next && next.id !== draft.id) await resumeDraft(next.id);
 }
 
 /** Moves an inline reply into the floating card. */
@@ -340,9 +375,11 @@ export function useComposeActions(accounts: Account[]) {
     [identities, emailOf],
   );
 
+  /** A new message, to `to` if given (a person's card in the reader). */
   const startNew = useCallback(
-    async (accountId: AccountId) => {
-      set(S.openCard(state, await blankDraft(accountId)));
+    async (accountId: AccountId, to: Address[] = []) => {
+      const draft = await blankDraft(accountId);
+      set(S.openCard(state, to.length > 0 ? { ...draft, to } : draft));
     },
     [blankDraft],
   );
@@ -368,32 +405,58 @@ export function useComposeActions(accounts: Account[]) {
     [blankDraft],
   );
 
-  /** Replies to (or forwards) the newest message of a conversation. */
+  /**
+   * Replies to (or forwards) the newest message of a conversation the
+   * reader shows (`inTrashView`: opened from the Trash), or the one given
+   * (an email's own menu).
+   */
   const startReply = useCallback(
-    async (kind: Exclude<ComposeKind, "new">, threadId: ThreadId) => {
+    async (
+      kind: Exclude<ComposeKind, "new">,
+      threadId: ThreadId,
+      { messageId, inTrashView = false }: { messageId?: MessageId; inTrashView?: boolean } = {},
+    ) => {
+      // As it was when asked: the wait for the conversation below can
+      // outlast a change of selection.
+      const selected = selectedInMessage();
+      const asked = (replyAsked.get(threadId) ?? 0) + 1;
+      replyAsked.set(threadId, asked);
+      const superseded = () => replyAsked.get(threadId) !== asked;
       try {
         const detail = await qc.fetchQuery({
           queryKey: keys.thread(threadId),
           queryFn: () => unwrap(commands.threadGet(threadId)),
         });
         // Text selected in one of its messages: answer that message,
-        // quoting just the selection. Otherwise the newest real message
-        // (drafts sit in conversations too), quoted whole.
-        const picked = selectedInMessage();
-        const selectedIn = picked
-          ? detail.messages.find((m) => m.id === picked.messageId && !m.draft)
-          : undefined;
-        const target = selectedIn ?? detail.messages.findLast((m) => !m.draft);
-        if (!target) return;
+        // quoting just the selection. Otherwise the newest real message,
+        // quoted whole; or the email chosen from its own menu.
+        if (superseded()) return;
+        const target = replyTarget(detail.messages, selected, messageId, inTrashView);
+        if (!target) {
+          if (messageId !== undefined)
+            showToast({ message: "That email is no longer in this conversation." });
+          return;
+        }
         const [original, list] = await Promise.all([
-          unwrap(commands.replySource(target.id)),
+          unwrap(commands.replySource(target.message.id)),
           identities(),
         ]);
-        const selection = selectedIn && picked ? picked.text : undefined;
+        if (superseded()) return;
+        const selection = target.selection;
         const source = selection ? withSelection(original, selection) : original;
         const draft = replyDraft(kind, source, list, emailOf(source.accountId));
-        set(S.openReply(state, { ...draft, quotedSelection: selection }));
+        const next = S.openReply(state, { ...draft, quotedSelection: selection });
+        set(next);
+        // A reply with writing in it, or one in its own window, is kept
+        // rather than replaced (as for r, a and f); asked for by an email's
+        // own buttons, say why that email's reply didn't open.
+        const opened = [...next.replies, ...next.cards].some((e) => e.draft.id === draft.id);
+        if (!opened && messageId !== undefined)
+          showToast({
+            message: "A reply in this conversation is already open. Send or discard it first.",
+          });
       } catch (e) {
+        if (superseded()) return;
         showToast({
           tone: "error",
           message: `Couldn’t start the ${kind === "forward" ? "forward" : "reply"}: ${
@@ -512,6 +575,7 @@ export function useComposeActions(accounts: Account[]) {
       ms: holdMs,
       action: {
         label: "Undo",
+        undo: true,
         run: () => {
           // Past the wait it's on its way; say so rather than
           // reopening a message that was sent.

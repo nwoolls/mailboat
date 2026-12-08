@@ -389,6 +389,12 @@ pub struct MessageMeta {
     pub has_attachments: bool,
     /// An unsent draft (Gmail lists drafts inside their conversation).
     pub draft: bool,
+    /// In the Trash on its own, or with its conversation.
+    pub trashed: bool,
+    /// In the Inbox (what Undo after moving it to the Trash puts back).
+    pub in_inbox: bool,
+    /// Its own user labels (the conversation's are all its emails' together).
+    pub label_ids: Vec<LabelId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

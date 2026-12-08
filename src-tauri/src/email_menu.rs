@@ -9,8 +9,12 @@
 //! WebKit built it for an image or a link, it's emptied, Services included
 //! (an empty menu doesn't show), and the page is told where the click was, so it shows
 //! the app's menu instead. Over text the system menu stays (Copy, Look Up…),
-//! with the app's "Translate selection" added at the top while text is
-//! selected; choosing it runs the same command as the menu bar's.
+//! with the app's "Translate selection" added at the top while text in an
+//! email is selected; choosing it runs the same command as the menu bar's.
+//! Text selected in the app's own page (Show original's source, a summary)
+//! gets no Translate: the page tells Rust whether it has a selection
+//! (`set_page_selection`), since WebKit's menu doesn't say which frame the
+//! selection is in.
 //! A text field's menu (the composer, the search box: WebKit gives it
 //! Paste, which an email's frame never has) stays WebKit's, links included,
 //! since the app's menu only knows emails.
@@ -20,9 +24,31 @@
 //!
 //! Also the clipboard, for the menu's Copy Image and Copy Link.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::AppHandle;
+
+/// Whether the app's own page (not an email) has text selected, as the
+/// page last said.
+static PAGE_SELECTION: AtomicBool = AtomicBool::new(false);
+
+/// The page says whether it has text selected. A right-click on an unselected
+/// word selects it while the menu is built, before the page can say so, so
+/// that one menu goes by the selection before it.
+pub fn set_page_selection(selected: bool) {
+    PAGE_SELECTION.store(selected, Ordering::Relaxed);
+}
+
+/// Whether the text menu offers "Translate selection": WebKit's Copy is
+/// in it (text is selected), and the app's own page has no selection, so
+/// the selected text is in an email. The command reads the selection the
+/// same way (`selectedInMessage`), so the two agree.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn offers_translate(has_copy: bool, page_selected: bool) -> bool {
+    has_copy && !page_selected
+}
 
 /// A right-click on an image or link inside an email, at `x`, `y` in the
 /// window's page coordinates. `image` / `link`: what WebKit found there.
@@ -42,10 +68,11 @@ mod mac {
     use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
     use objc2::sel;
     use objc2_app_kit::{NSEvent, NSMenu, NSUserInterfaceItemIdentification, NSView};
+    use std::sync::atomic::Ordering;
     use tauri::{AppHandle, Manager};
     use tauri_specta::Event;
 
-    use super::EmailMenuEvent;
+    use super::{offers_translate, EmailMenuEvent, PAGE_SELECTION};
 
     /// WebKit's names for its image and link menu items.
     const IMAGE_ITEMS: [&str; 3] = [
@@ -107,7 +134,8 @@ mod mac {
         let image = ids.iter().any(|id| IMAGE_ITEMS.contains(&id.as_str()));
         let link = ids.iter().any(|id| LINK_ITEMS.contains(&id.as_str()));
         if !image && !link {
-            if ids.iter().any(|id| id == COPY_ITEM) {
+            let has_copy = ids.iter().any(|id| id == COPY_ITEM);
+            if offers_translate(has_copy, PAGE_SELECTION.load(Ordering::Relaxed)) {
                 add_translate(this, menu);
             }
             return;
@@ -280,18 +308,83 @@ mod mac {
         }
     }
 
-    pub fn copy_text(text: &str) -> Result<(), String> {
-        use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
+    /// The community marker (nspasteboard.org) that password managers set
+    /// and arboard uses: a clipboard manager that follows it leaves the item
+    /// out of its history or keeps it hidden. It is no sync switch, so
+    /// Universal Clipboard is meant to carry the code as before.
+    const CONCEALED: &str = "org.nspasteboard.ConcealedType";
+
+    /// The plain-text clipboard type.
+    fn string_type() -> &'static objc2_app_kit::NSPasteboardType {
+        // SAFETY: a constant AppKit defines.
+        unsafe { objc2_app_kit::NSPasteboardTypeString }
+    }
+
+    /// One clipboard item with the text and, for a sign-in code, the marker.
+    /// Both go in before the item reaches the clipboard: written one after
+    /// the other, a manager could read the text before the marker arrived,
+    /// and adding the marker doesn't change `changeCount`, so it might never
+    /// look again (review, 2026-12-06).
+    fn text_item(
+        text: &str,
+        keep_out_of_history: bool,
+    ) -> Result<objc2::rc::Retained<objc2_app_kit::NSPasteboardItem>, String> {
+        use objc2_app_kit::NSPasteboardItem;
         use objc2_foundation::NSString;
 
+        let item = NSPasteboardItem::new();
+        let kind = string_type();
+        let marked = !keep_out_of_history
+            || item.setString_forType(&NSString::from_str(""), &NSString::from_str(CONCEALED));
+        if item.setString_forType(&NSString::from_str(text), kind) && marked {
+            Ok(item)
+        } else {
+            Err("couldn't put the text on the clipboard".into())
+        }
+    }
+
+    pub fn copy_text(text: &str, keep_out_of_history: bool) -> Result<(), String> {
+        use objc2::runtime::ProtocolObject;
+        use objc2_app_kit::{NSPasteboard, NSPasteboardWriting};
+        use objc2_foundation::NSArray;
+
+        let item = text_item(text, keep_out_of_history)?;
+        let writer: objc2::rc::Retained<ProtocolObject<dyn NSPasteboardWriting>> =
+            ProtocolObject::from_retained(item);
         let board = NSPasteboard::generalPasteboard();
         board.clearContents();
-        // SAFETY: a constant AppKit defines.
-        let kind = unsafe { NSPasteboardTypeString };
-        if board.setString_forType(&NSString::from_str(text), kind) {
+        if board.writeObjects(&NSArray::from_retained_slice(&[writer])) {
             Ok(())
         } else {
             Err("couldn't put the text on the clipboard".into())
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{string_type, text_item, CONCEALED};
+        use objc2_foundation::NSString;
+
+        // Built in memory: the system clipboard is never touched.
+        fn read(item: &objc2_app_kit::NSPasteboardItem, kind: &NSString) -> Option<String> {
+            item.stringForType(kind).map(|s| s.to_string())
+        }
+
+        #[test]
+        fn a_sign_in_code_carries_the_marker_with_its_text() {
+            let item = text_item("482913", true).unwrap();
+            let text = string_type();
+            assert_eq!(read(&item, text).as_deref(), Some("482913"));
+            assert!(read(&item, &NSString::from_str(CONCEALED)).is_some());
+        }
+
+        #[test]
+        fn other_text_carries_no_marker() {
+            let item = text_item("1Z999AA10123456784", false).unwrap();
+            let text = string_type();
+            assert_eq!(read(&item, text).as_deref(), Some("1Z999AA10123456784"));
+            assert!(read(&item, &NSString::from_str(CONCEALED)).is_none());
+            assert_eq!(item.types().count(), 1);
         }
     }
 }
@@ -317,13 +410,51 @@ pub fn copy_image(bytes: &[u8]) -> Result<(), String> {
     }
 }
 
-/// Puts plain text on the clipboard.
-pub fn copy_text(text: &str) -> Result<(), String> {
+/// Puts plain text on the clipboard. With `keep_out_of_history` (a sign-in
+/// code), it is marked as sensitive: Windows leaves it out of its clipboard
+/// history, and clipboard managers that honor the mark leave it out or hide
+/// it. Clipboard sync is left on, so a code can still be pasted on a phone.
+pub fn copy_text(text: &str, keep_out_of_history: bool) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    return mac::copy_text(text);
-    #[cfg(not(target_os = "macos"))]
+    return mac::copy_text(text, keep_out_of_history);
+    // Windows' clipboard keeps the text after `arboard::Clipboard` is
+    // dropped. On Linux it wouldn't (the text lasts only while it's
+    // served), which is why Linux isn't here yet.
+    // Another app holding the clipboard open makes `set_text` fail; arboard
+    // retries for a moment before giving up.
+    // `exclude_from_history` only: `exclude_from_cloud` would stop the
+    // cloud clipboard, and `exclude_from_monitoring` stops both.
+    #[cfg(windows)]
+    return arboard::Clipboard::new()
+        .and_then(|mut board| {
+            use arboard::SetExtWindows;
+            let set = board.set();
+            if keep_out_of_history {
+                set.exclude_from_history().text(text)
+            } else {
+                set.text(text)
+            }
+        })
+        .map_err(|_| "couldn't put the text on the clipboard".to_string());
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
-        let _ = text;
+        let _ = (text, keep_out_of_history);
         Err("copying isn't available on this system yet".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::offers_translate;
+
+    #[test]
+    fn translate_is_offered_only_for_text_selected_in_an_email() {
+        // Text selected in an email: the page has none.
+        assert!(offers_translate(true, false));
+        // Text selected in the app's own page (Show original, a summary).
+        assert!(!offers_translate(true, true));
+        // Nothing selected.
+        assert!(!offers_translate(false, false));
+        assert!(!offers_translate(false, true));
     }
 }

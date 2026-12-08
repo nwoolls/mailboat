@@ -335,6 +335,7 @@ describe("drafts", () => {
     const d = resumedDraft(
       {
         draft: 9,
+        message: 77,
         accountId: ME,
         from: { name: null, email: "me@x.example" },
         to: [],
@@ -345,9 +346,11 @@ describe("drafts", () => {
         text: "Hey\n\nJordan",
         files: [],
         replyingTo: null,
+        inReplyTo: null,
         threadId: 3,
       },
       44,
+      [{ ...identities[0]!, signature: "<p>Jordan</p>" }],
     );
     expect([d.html, d.text, d.signature]).toEqual(["<p>Hey</p>", "Hey", "<p>Jordan</p>"]);
     expect(d.signatureInBody).toBe(false);
@@ -359,6 +362,7 @@ describe("drafts", () => {
     const d = resumedDraft(
       {
         draft: 9,
+        message: 77,
         accountId: ME,
         from: { name: null, email: "me@x.example" },
         to: [{ name: "Jordan", email: "jordan@x.example" }],
@@ -369,6 +373,7 @@ describe("drafts", () => {
         text: "Hey",
         files: [file],
         replyingTo: null,
+        inReplyTo: null,
         threadId: 3,
       },
       44,
@@ -468,6 +473,7 @@ it("images in the message count toward Gmail's limit with the attachments", () =
 it("a resumed draft goes inline when it's a reply, in the card otherwise", () => {
   const opened = {
     draft: 9,
+    message: 77,
     accountId: ME,
     threadId: 5,
     from: a("me@x.example"),
@@ -478,6 +484,7 @@ it("a resumed draft goes inline when it's a reply, in the card otherwise", () =>
     html: "<p>Sure</p>",
     text: "Sure",
     replyingTo: 10,
+    inReplyTo: "<a@x.example>",
     files: [{ filename: "a.txt", mimeType: "text/plain", data: "aGk=" }],
   };
   const reply = resumedDraft(opened, 77);
@@ -666,5 +673,48 @@ describe("sendAgainDraft", () => {
     );
     expect(d.html).toContain("Hi");
     expect(d.text).toContain("there");
+  });
+});
+
+describe("a reopened draft's signature", () => {
+  const opened = (html: string) => ({
+    draft: 9,
+    message: 77,
+    accountId: ME,
+    from: { name: null, email: "me@x.example" },
+    to: [],
+    cc: [],
+    bcc: [],
+    subject: "Fwd: Notes",
+    html,
+    text: "",
+    files: [],
+    replyingTo: null,
+    inReplyTo: null,
+    threadId: 3,
+  });
+  const logo = '<div>Me<br/><img src="https://img.x.example/logo.png"></div><br>';
+  const signed: Identity[] = [{ ...identities[0]!, signature: logo }];
+
+  it("goes under the text when it's the From address's own, as written or parsed again", () => {
+    const own = '<div>Me<br><img src="https://img.x.example/logo.png"></div>';
+    const d = resumedDraft(
+      opened(`<p>Hey</p><div class="gmail_signature">${own}\n</div>`),
+      44,
+      signed,
+    );
+    expect(d.html).toBe("<p>Hey</p>");
+    expect(d.signature).toBe(own);
+  });
+
+  it("stays in the text, under the draft's image rule, when it isn't (a forwarded email's, say)", () => {
+    const html =
+      '<p>Hey</p><div class="gmail_signature"><div>Jordan<img src="https://img.x.example/j.png"></div></div>';
+    for (const list of [signed, identities, []]) {
+      const d = resumedDraft(opened(html), 44, list);
+      expect(d.signature).toBe("");
+      expect(d.html).toBe(html);
+      expect(d.signatureInBody).toBe(true);
+    }
   });
 });

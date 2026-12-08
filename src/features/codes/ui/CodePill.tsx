@@ -16,7 +16,7 @@ export function CodePill({ code }: { code: string }) {
       onClick={(e) => {
         // Not the row's click, which would open the conversation.
         e.stopPropagation();
-        void unwrap(commands.textCopy(code))
+        void unwrap(commands.codeCopy(code))
           .then(() => {
             setCopied(true);
             window.setTimeout(() => setCopied(false), 1200);

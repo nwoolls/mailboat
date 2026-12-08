@@ -17,7 +17,26 @@ export type ThreadAction =
   | { kind: "spam"; spam: boolean }
   | { kind: "labels"; add: Label[]; remove: Label[] };
 
-type Flags = Pick<ThreadSummary, "unread" | "starred" | "inInbox" | "inTrash" | "inSpam">;
+type Flags = Pick<ThreadSummary, "unread" | "starred" | "inInbox" | "inTrash" | "inSpam"> & {
+  partlyTrashed?: true;
+};
+
+/**
+ * The Trash view's rows, with each conversation only some of whose emails
+ * are in the Trash marked `partlyTrashed`: it gets no Trash action there.
+ * Move to Trash would send the rest of it to the Trash, and a Restore's
+ * Undo would send them all; its emails are restored one by one from their
+ * own menu. `mayBeTrash` is also true while the list still shows another
+ * view's rows on the way to or from the Trash, when there's no telling
+ * which are only partly there. Other views' rows are as they are.
+ */
+export function markPartlyTrashed<T extends Pick<ThreadSummary, "inTrash">>(
+  rows: T[],
+  mayBeTrash: boolean,
+): (T & { partlyTrashed?: true })[] {
+  if (!mayBeTrash || rows.every((t) => t.inTrash)) return rows;
+  return rows.map((t) => (t.inTrash ? t : { ...t, partlyTrashed: true as const }));
+}
 
 /**
  * Whether an action changes how an opened email shows: in Spam and Trash
@@ -66,6 +85,7 @@ export function toggleFor(
     case "star":
       return { kind, starred: threads.some((t) => !t.starred) };
     case "trash":
+      if (threads.some((t) => t.partlyTrashed)) return null;
       return { kind, trashed: threads.some((t) => !t.inTrash) };
     case "spam":
       return { kind, spam: threads.some((t) => !t.inSpam) };
@@ -82,7 +102,9 @@ export function deleteKeyAction(
   threads: Flags[],
 ): ThreadAction | null {
   if (choice === "trash")
-    return threads.some((t) => !t.inTrash) ? { kind: "trash", trashed: true } : null;
+    return threads.some((t) => !t.inTrash) && !threads.some((t) => t.partlyTrashed)
+      ? { kind: "trash", trashed: true }
+      : null;
   return threads.some((t) => t.inInbox) ? { kind: "archive", archived: true } : null;
 }
 
@@ -198,12 +220,50 @@ export function withDetailAction(
       const added = action.add.filter(
         (l) => l.accountId === detail.thread.accountId && !kept.some((k) => k.id === l.id),
       );
+      // Each email's own labels too, as `threads.modify` changes every one,
+      // including a label the conversation already has on some of its
+      // emails (code review).
+      const addIds = action.add
+        .filter((l) => l.accountId === detail.thread.accountId)
+        .map((l) => l.id);
       return {
         ...detail,
         thread,
         labels: [...kept, ...added].toSorted((a, b) => a.name.localeCompare(b.name)),
+        messages: detail.messages.map((m) => {
+          const own = m.labelIds.filter((l) => !removed.has(l));
+          return { ...m, labelIds: [...own, ...addIds.filter((l) => !own.includes(l))] };
+        }),
       };
     }
+    case "trash":
+      return {
+        ...detail,
+        thread,
+        messages: detail.messages.map((m) =>
+          action.trashed ? { ...m, trashed: true, inInbox: false } : { ...m, trashed: false },
+        ),
+      };
+    // Each email's Inbox too, which Undo of an email's Delete reads (code
+    // review). Move to Inbox takes a conversation wholly in the Trash out.
+    case "archive": {
+      const out = !action.archived && detail.thread.inTrash;
+      return {
+        ...detail,
+        thread,
+        messages: detail.messages.map((m) => ({
+          ...m,
+          inInbox: !action.archived,
+          trashed: out ? false : m.trashed,
+        })),
+      };
+    }
+    case "spam":
+      return {
+        ...detail,
+        thread,
+        messages: detail.messages.map((m) => ({ ...m, inInbox: !action.spam })),
+      };
     default:
       return { ...detail, thread };
   }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { REPLY_FOLLOW_EVENT, REPLY_HOLDS_ATTR } from "../../../shared/lib/replyFollow";
-import type { Account, Address, Identity } from "../../../platform/tauri/bindings";
+import type { Account, Address, Identity, MessageId } from "../../../platform/tauri/bindings";
 import { type AddressLine, moveAddress } from "../model/addresses";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { AccountDot } from "../../../shared/ui/AccountDot";
@@ -33,14 +33,15 @@ import { AssistantPanel, type UseMode } from "../../ai/ui/AssistantPanel";
 import { RewriteButton } from "../../ai/ui/RewriteButton";
 import { InlineReveal } from "../../ai/ui/InlineReveal";
 import { AddressField } from "./AddressField";
-import { HtmlPreview } from "./HtmlPreview";
+import { HtmlPreview, QuotePreview } from "./HtmlPreview";
+import { DraftImagesBar, useDraftImageGate } from "./DraftImages";
 import { EditorBody, FormatBar, insertImages, useRichEditor } from "./RichEditor";
 import { dropLabel, splitFiles } from "../model/inlineImages";
 import { imagesPending } from "./pendingImages";
 import { composingPrefs } from "./composingPrefs";
 import { useStuck } from "../../../shared/ui/useStuck";
 import { stuckAfterScroll } from "../model/stickToEnd";
-import { accelLabel, primaryKey } from "../../../shared/lib/platform";
+import { accelLabel, imeKey, primaryKey } from "../../../shared/lib/platform";
 import { ComposerTemplates } from "../../templates/ui/ComposerTemplates";
 import { SubjectLine, useSubjectLine } from "./SubjectLine";
 import { selectFirstField } from "../../templates/ui/fieldNode";
@@ -164,6 +165,8 @@ export function ComposeForm({
     },
     [inline],
   );
+  // A reopened draft's images show only as the image rule allows.
+  const draftImages = useDraftImageGate(draft);
   // Loaded once with the draft's opening HTML (the quote, for replies);
   // a different draft gets a fresh form (keyed by draft ID).
   const editor = useRichEditor(
@@ -172,7 +175,11 @@ export function ComposeForm({
     // Inline, the pinned Send bar covers the reader's bottom edge: keep
     // the line being typed above it.
     // Images dropped or pasted in go in the message itself.
-    { images: true, ...(inline && { keepClearBelow: footHeight + ABOVE_FOOT_GAP }) },
+    {
+      images: true,
+      imageGate: draftImages.gate,
+      ...(inline && { keepClearBelow: footHeight + ABOVE_FOOT_GAP }),
+    },
   );
 
   // Replies start in the text, above the quote (new messages and
@@ -491,7 +498,7 @@ export function ComposeForm({
         trySend();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && primaryKey(e)) {
+        if (e.key === "Enter" && primaryKey(e) && !imeKey(e)) {
           e.preventDefault();
           trySend();
         }
@@ -554,6 +561,9 @@ export function ComposeForm({
         )}
         <MaybeSentBanner message={entry.maybeSent} />
         <OutsideBanner banner={rule && outside.length > 0 ? outsideBanner(rule, outside) : null} />
+        {draftImages.gate && draftImages.rule && (
+          <DraftImagesBar gate={draftImages.gate} rule={draftImages.rule} subject={draft.subject} />
+        )}
         {/* Never squeezed below a few lines by what's under it (a long
           list of attachments, say); that scrolls instead. */}
         {/* With nothing under it, the editor fills the space, so a click
@@ -583,7 +593,13 @@ export function ComposeForm({
               <HtmlPreview key={draft.signature} title="Signature" html={draft.signature} />
             </div>
           )}
-          {draft.quoteText && <QuoteFold html={draft.quote} startOpen={draft.kind === "forward"} />}
+          {draft.quoteText && (
+            <QuoteFold
+              html={draft.quote}
+              fromMessage={draft.replyingTo}
+              startOpen={draft.kind === "forward"}
+            />
+          )}
         </div>
       </fieldset>
       {draft.sendAgainNote && (
@@ -979,7 +995,15 @@ function KindMenu({ kind, onSwitch }: { kind: ReplyKind; onSwitch: (kind: ReplyK
  * (forwards start open), shown as it will be sent: its own formatting,
  * in a sandboxed frame (cleaned in Rust; no scripts can run). Read-only.
  */
-function QuoteFold({ html, startOpen }: { html: string; startOpen: boolean }) {
+function QuoteFold({
+  html,
+  fromMessage,
+  startOpen,
+}: {
+  html: string;
+  fromMessage: MessageId | null;
+  startOpen: boolean;
+}) {
   const [open, setOpen] = useState(startOpen);
   return (
     <div className="pb-3">
@@ -994,7 +1018,7 @@ function QuoteFold({ html, startOpen }: { html: string; startOpen: boolean }) {
       </button>
       {open && (
         <div className="mt-2">
-          <HtmlPreview title="Quoted message" html={html} />
+          <QuotePreview html={html} fromMessage={fromMessage} />
         </div>
       )}
     </div>

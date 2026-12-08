@@ -1,4 +1,5 @@
 import { CheckIcon } from "../../../shared/ui/icons";
+import { useRadioGroup } from "../../../shared/lib/radioGroup";
 
 /**
  * The Settings page's building blocks, after MonoCode's `SettingsView`:
@@ -210,19 +211,27 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void;
   disabled?: boolean;
 }) {
+  const keys = useRadioGroup(
+    options.map((o) => o.value),
+    value,
+  );
   return (
     <div
       role="radiogroup"
       aria-label={label}
+      onKeyDown={keys.onKeyDown}
+      onFocus={keys.onFocus}
+      onBlur={keys.onBlur}
       className="inline-grid max-w-full gap-0.5 rounded-md border border-content/10 p-0.5 text-[12px]"
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
     >
-      {options.map((option) => (
+      {options.map((option, i) => (
         <button
           key={option.value}
           type="button"
           role="radio"
           aria-checked={value === option.value}
+          tabIndex={keys.tabIndex(i)}
           disabled={disabled}
           onClick={() => onChange(option.value)}
           className={`min-w-0 rounded-[5px] px-2.5 py-1 transition-colors duration-[120ms] disabled:opacity-40 ${
@@ -255,14 +264,21 @@ export function ChoiceGrid<T extends string>({
   onChange: (value: T) => void;
   columns?: number;
 }) {
+  const keys = useRadioGroup(
+    options.map((o) => o.value),
+    value,
+  );
   return (
     <div
       role="radiogroup"
       aria-label={label}
+      onKeyDown={keys.onKeyDown}
+      onFocus={keys.onFocus}
+      onBlur={keys.onBlur}
       className="grid w-full gap-1.5 text-[12px]"
       style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
     >
-      {options.map((option) => {
+      {options.map((option, i) => {
         const chosen = value === option.value;
         return (
           <button
@@ -270,6 +286,7 @@ export function ChoiceGrid<T extends string>({
             type="button"
             role="radio"
             aria-checked={chosen}
+            tabIndex={keys.tabIndex(i)}
             onClick={() => onChange(option.value)}
             className={`flex min-w-0 flex-col items-center gap-1.5 rounded-lg border px-2 py-2 transition-colors duration-[120ms] ${
               chosen
@@ -299,9 +316,20 @@ export function Swatches<T extends string>({
   options: readonly { value: T; label: string; color: string }[];
   onChange: (value: T) => void;
 }) {
+  const keys = useRadioGroup(
+    options.map((o) => o.value),
+    value,
+  );
   return (
-    <div role="radiogroup" aria-label={label} className="flex gap-1.5">
-      {options.map((o) => {
+    <div
+      role="radiogroup"
+      aria-label={label}
+      onKeyDown={keys.onKeyDown}
+      onFocus={keys.onFocus}
+      onBlur={keys.onBlur}
+      className="flex gap-1.5"
+    >
+      {options.map((o, i) => {
         const chosen = o.value === value;
         return (
           <button
@@ -309,6 +337,7 @@ export function Swatches<T extends string>({
             type="button"
             role="radio"
             aria-checked={chosen}
+            tabIndex={keys.tabIndex(i)}
             aria-label={o.label}
             title={o.label}
             onClick={() => onChange(o.value)}

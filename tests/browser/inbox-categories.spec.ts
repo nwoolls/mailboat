@@ -65,21 +65,41 @@ test("the open pill slides from the tab it was on, never in from the left", asyn
   await open(page);
   await tab(page, "Social").click();
   await expect(tab(page, "Social")).toHaveAttribute("aria-selected", "true");
-  // Let the first slide finish, then sample the next one every frame.
-  await page.waitForTimeout(400);
-  const xs = await page.evaluate(async () => {
-    const groove = document.querySelector("[data-category-tabs]")!;
-    const pill = groove.querySelector(".category-pill")!;
-    const at = () => pill.getBoundingClientRect().left - groove.getBoundingClientRect().left;
-    const seen = [at()];
-    groove.querySelector<HTMLElement>('[data-category="updates"]')!.click();
-    const until = performance.now() + 450;
-    while (performance.now() < until) {
-      await new Promise(requestAnimationFrame);
-      seen.push(at());
-    }
-    return seen;
-  });
+  // The first slide finished.
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.querySelector(".category-pill")!.getAnimations().length),
+    )
+    .toBe(0);
+  // The next slide, stepped by hand from its start to its end, as soon as
+  // the pill is moved: sampled on real frames, a busy runner drew none
+  // between the two ends (docs/ROADMAP.md → Flaky tests).
+  const xs = await page.evaluate(
+    () =>
+      new Promise<number[]>((done, fail) => {
+        const groove = document.querySelector("[data-category-tabs]")!;
+        const pill = groove.querySelector<HTMLElement>(".category-pill")!;
+        const at = () => pill.getBoundingClientRect().left - groove.getBoundingClientRect().left;
+        const seen = [at()];
+        const moved = new MutationObserver(() => {
+          const slides = pill.getAnimations();
+          if (slides.length === 0) return;
+          moved.disconnect();
+          for (const a of slides) a.pause();
+          const end = Math.max(...slides.map((a) => Number(a.effect!.getComputedTiming().endTime)));
+          for (let t = 0; t < end; t += 16) {
+            for (const a of slides) a.currentTime = t;
+            seen.push(at());
+          }
+          for (const a of slides) a.finish();
+          seen.push(at());
+          done(seen);
+        });
+        moved.observe(pill, { attributes: true, attributeFilter: ["style"] });
+        groove.querySelector<HTMLElement>('[data-category="updates"]')!.click();
+        setTimeout(() => fail(new Error("the pill never started a slide")), 5000);
+      }),
+  );
   const start = xs[0]!;
   const end = xs.at(-1)!;
   expect(end).toBeGreaterThan(start);

@@ -13,7 +13,10 @@ import type {
   AccountId,
   Category,
   MailView,
+  MessageId,
+  MessageMeta,
   Template,
+  ThreadDetail,
   ThreadId,
   ThreadSummary,
 } from "../platform/tauri/bindings";
@@ -80,6 +83,7 @@ import {
 } from "../features/reader/ui/readerKeys";
 import { isEditable } from "../shared/lib/editable";
 import { listenThenDrain } from "../shared/lib/listenThenDrain";
+import { watchPageSelection } from "../shared/lib/pageSelection";
 import {
   actionTargets,
   type Checked,
@@ -94,6 +98,7 @@ import {
   actionMessage,
   actionVerb,
   undoActions,
+  labelState,
   labelToggle,
   leavesView,
   moveAfterRemoval,
@@ -101,6 +106,7 @@ import {
   selectionAfterUndo,
   type ThreadAction,
   deleteKeyAction,
+  markPartlyTrashed,
   toggleFor,
 } from "../features/mailbox/model/threadActions";
 import { LabelPicker } from "../features/mailbox/ui/LabelPicker";
@@ -111,7 +117,7 @@ import { useThreadAction } from "../features/mailbox/ui/useThreadAction";
 import { anchorBelow, Menu, type MenuAnchor, MenuItem, MenuSeparator } from "../shared/ui/Menu";
 import { MoreIcon } from "../shared/ui/icons";
 import { commandIcon } from "./commandIcons";
-import { dismissToast, showToast, useToast } from "../shared/lib/toast";
+import { dismissToast, showToast, toastUndo, useToast } from "../shared/lib/toast";
 import { Toast } from "../shared/ui/Toast";
 import {
   ALL_INBOXES,
@@ -130,7 +136,17 @@ import { EmptySpamButton } from "../features/mailbox/ui/EmptySpamButton";
 import { SCREENSAVER_EVENT, SCREENSAVERS } from "../features/screensaver/model/catalog";
 import { viewingPrefs } from "../features/mailbox/ui/viewingPrefs";
 import { ThreadList } from "../features/mailbox/ui/ThreadList";
-import { ThreadReader } from "../features/reader/ui/ThreadReader";
+import type { PersonActions } from "../features/reader/ui/PersonCard";
+import {
+  type EmailRef,
+  emailAnchor,
+  shownEmailAnchor,
+  keepUnread,
+  openEmail,
+  refoldEmail,
+  outlinedEmail,
+  ThreadReader,
+} from "../features/reader/ui/ThreadReader";
 import { destinations } from "../features/palette/model/destinations";
 import { CommandPalette } from "../features/palette/ui/CommandPalette";
 import { paletteItems } from "./paletteItems";
@@ -175,12 +191,13 @@ import {
   minimizeOpenCard,
 } from "../features/compose/ui/useCompose";
 import { useFeatureFlags } from "../shared/lib/featureFlags";
-import { accelMatches, IS_MAC, primaryKey } from "../shared/lib/platform";
-import { SEARCH_INPUT_ID } from "./TitleSearch";
+import { accelMatches, imeKey, IS_MAC, primaryKey } from "../shared/lib/platform";
+import { focusSearch, SEARCH_INPUT_ID } from "./TitleSearch";
 import { rememberSearch } from "../features/search/ui/history";
 import { LABEL_BUTTON_ID, MORE_BUTTON_ID, Toolbar, type ToolbarActions } from "./Toolbar";
 
 import {
+  keys,
   useAccounts,
   useAiStatus,
   useAppSettings,
@@ -195,11 +212,14 @@ import {
   useSavedSearches,
   useSyncStates,
   useTemplates,
+  useThread,
   useThreads,
 } from "../shared/lib/queries";
 import type { SavedSearch } from "../platform/tauri/bindings";
 import {
   draftSelection,
+  keepsRead,
+  keepsReadRowsOf,
   savedTitle,
   defaultAccount,
   savedSearchFor,
@@ -219,7 +239,23 @@ import {
 import { aiChoices, canSummarize, canWrite } from "../features/ai/model/providers";
 import { openAssistantForNextReply } from "../features/ai/ui/assistantOpen";
 import { requestSummary } from "../features/ai/ui/summaryRequests";
-import { translateInMessage } from "../features/ai/ui/translations";
+import { translateInMessage, translateMessage } from "../features/ai/ui/translations";
+import {
+  EMAIL_ACTIONS,
+  type EmailAction,
+  emailActionApplies,
+  emailStillOpen,
+} from "../features/reader/model/emailActions";
+import {
+  type EmailChange,
+  deleteTakesConversation,
+  emailChangeMessage,
+  emailChangeVerb,
+  undoEmailChange,
+  unreadFromHere,
+} from "../features/reader/model/emailChanges";
+import { useEmailChange } from "../features/reader/ui/useEmailChange";
+import { EMAIL_ACTION_ICONS } from "../features/reader/ui/EmailActions";
 import { selectedInMessage } from "../features/reader/ui/MessageFrame";
 
 /**
@@ -236,11 +272,12 @@ function labelPickerButton(): HTMLElement | null {
  * going back from a conversation that filled the window). A focused button
  * or link keeps Return for itself.
  */
+/** The conversation list, which takes the keyboard. */
+const CONVERSATION_LIST = '[role="listbox"][aria-label="Conversations"]';
+
 function enterOpens(target: EventTarget | null): boolean {
   return (
-    target === document.body ||
-    (target instanceof HTMLElement &&
-      target.matches('[role="listbox"][aria-label="Conversations"]'))
+    target === document.body || (target instanceof HTMLElement && target.matches(CONVERSATION_LIST))
   );
 }
 
@@ -482,13 +519,28 @@ export function Shell() {
         : baseSelection;
 
   const showAccount = spansAccounts(selection, accountList.length);
+  // The reader folds a conversation's emails outside the Trash here, and
+  // a reply answers one it shows.
+  const inTrashView = selection.view.kind === "system" && selection.view.label === "trash";
 
   const inboxShown =
     !search.trim() && baseSelection.view.kind === "system" && baseSelection.view.label === "inbox";
-  const threadsQuery = useThreads(selection, settingsKnown || !inboxShown);
+  // A saved search for unread mail keeps what's read during a visit, as
+  // Unread does (the text being edited too).
+  const keepsReadHere = keepsReadRowsOf(selection.view, savedSearches);
+  const threadsQuery = useThreads(selection, settingsKnown || !inboxShown, keepsReadHere);
+  // In the Trash, a conversation only partly there gets no Trash action
+  // (`markPartlyTrashed`). While the list still shows the previous view's
+  // rows, that view isn't known (it may be the Trash), so none of them
+  // that isn't wholly in the Trash gets one until the view's own rows come.
+  const standingIn = threadsQuery.isPlaceholderData;
   const threads = useMemo(
-    () => threadsQuery.data?.pages.flatMap((p) => p.threads) ?? [],
-    [threadsQuery.data],
+    () =>
+      markPartlyTrashed(
+        threadsQuery.data?.pages.flatMap((p) => p.threads) ?? [],
+        inTrashView || standingIn,
+      ),
+    [threadsQuery.data, inTrashView, standingIn],
   );
   // Past the last cached page, ask Gmail for older mail. Not while the
   // list is refreshing or standing in for the previous view.
@@ -544,21 +596,23 @@ export function Shell() {
     goToTab && emptyState !== baseEmpty
       ? { label: `Show ${CATEGORY_TITLES[goToTab]}`, run: () => showCategory(goToTab) }
       : undefined;
-  // In Unread, conversations read during a visit stay, shown as read, until
-  // the view changes (unreadList.ts keeps them in the list's data). Leaving
-  // the view forgets its list, so the next visit lists only what is unread.
+  // In Unread, and in a saved search for unread mail, conversations read
+  // during a visit stay, shown as read, until the view changes
+  // (unreadList.ts keeps them in the list's data). Leaving the view forgets
+  // its list, so the next visit lists only what is unread.
   const inUnread = selection.view.kind === "system" && selection.view.label === "unread";
+  const keptKey = inUnread || keepsReadHere ? selectionKey(selection) : null;
   const queryClient = useQueryClient();
   useEffect(() => {
-    if (inUnread) return;
     queryClient.removeQueries({
       queryKey: ["threads"],
       predicate: ({ queryKey }) => {
+        if (queryKey[1] === keptKey) return false;
         const view = queryKey[2] as MailView | undefined;
-        return view?.kind === "system" && view.label === "unread";
+        return view !== undefined && keepsRead(view, savedSearchList ?? []);
       },
     });
-  }, [inUnread, queryClient]);
+  }, [keptKey, queryClient, savedSearchList]);
   const [selectedId, setSelectedId] = useState<ThreadId | null>(null);
   // The row selected without being previewed: closed with Esc, or moved
   // to with j/k while no preview shows. It stays highlighted, the buttons
@@ -608,12 +662,35 @@ export function Shell() {
   // Save as template from an email you sent: its copy, as Send again has
   // it, with its request's number (`templateRuns`).
   const [templateFrom, setTemplateFrom] = useState<{ run: number; draft: Draft } | null>(null);
-  const [originalFor, setOriginalFor] = useState<ThreadId | null>(null);
+  // The conversation whose original is shown, and the email to start on
+  // (an email's own menu; else its newest).
+  const [originalFor, setOriginalFor] = useState<{
+    threadId: ThreadId;
+    messageId?: MessageId;
+  } | null>(null);
   // The conversation being printed (`run` tells two prints of it apart).
-  const [printFor, setPrintFor] = useState<{ threadId: ThreadId; run: number } | null>(null);
+  const [printFor, setPrintFor] = useState<{
+    threadId: ThreadId;
+    messageId?: MessageId;
+    run: number;
+  } | null>(null);
   // A sender about to be blocked (a rule sending their mail to the Trash).
   const [blocking, setBlocking] = useState<{ accountId: AccountId; email: string } | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // The email outlined when ⌘K opened, for its "This email" actions. Kept
+  // until the palette closes: ⌘K is also the menu bar's key, and a second
+  // call once the palette has focus finds no outline.
+  const [paletteEmail, setPaletteEmail] = useState<EmailRef | null>(null);
+  // The email whose labels are being chosen ("Label this email…"), and
+  // where its picker opens.
+  const [emailLabels, setEmailLabels] = useState<{ email: EmailRef; anchor: MenuAnchor } | null>(
+    null,
+  );
+  const openPalette = useCallback(() => {
+    const outlined = outlinedEmail();
+    setPaletteEmail((kept) => outlined ?? kept);
+    setPaletteOpen(true);
+  }, [setPaletteOpen, setPaletteEmail]);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // The Settings page's section while it's open. The mail stays mounted
   // underneath (hidden), so closing returns to it exactly as it was.
@@ -742,7 +819,8 @@ export function Shell() {
     setEditingSearch(null);
     setSearch("");
   };
-  const { mutate: mutateThreads } = useThreadAction();
+  const { mutateAsync: mutateThreads } = useThreadAction();
+  const { mutateAsync: mutateEmails } = useEmailChange();
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = threadsQuery;
   const settled = !threadsQuery.isPlaceholderData && !threadsQuery.isFetching;
   // A search asks Gmail only once its text has stopped changing, not for
@@ -809,6 +887,43 @@ export function Shell() {
     return () => cancelAnimationFrame(frame);
   }, [single, listShowing]);
   useEffect(() => setSavedReaderOpen(readerOpen), [readerOpen]);
+  // Return in the search box: once the results for that text are in, the
+  // first is selected (unless one is open) and the list takes the keyboard,
+  // as Enter does in Mail's and Outlook's search; where the reader fills the
+  // window, the list comes back to show them. No results: the focus stays
+  // in the box. Editing the text or leaving the box meanwhile calls it off
+  // (the box says so), and so does any other change to the search.
+  const [toResults, setToResults] = useState<string | null>(null);
+  const [focusList, setFocusList] = useState(0);
+  if (toResults !== null && toResults !== search.trim()) setToResults(null);
+  else if (
+    toResults !== null &&
+    !threadsQuery.isPending &&
+    !threadsQuery.isPlaceholderData &&
+    !threadsQuery.isFetching
+  ) {
+    setToResults(null);
+    const first = threads[0];
+    if (first) {
+      // Where the list and the reader take turns, the reader goes, and a
+      // conversation that isn't among the results goes with it, so the
+      // list's keys act on a result. (Wider, the open one stays in view.)
+      const keepOpen = selectedId !== null && (!single || threads.some((t) => t.id === selectedId));
+      if (single && readerOpen && selectedId !== null) setReaderOpen(false);
+      if (!keepOpen) {
+        if (selectedId !== null) setSelectedId(null);
+        setCursorId(first.id);
+        // The list follows the new selection, not the end of an old ⇧ range
+        // (its picks stay picked), as ↓ does.
+        setRangeEnd(null);
+      }
+      setFocusList((n) => n + 1);
+    }
+  }
+  useEffect(() => {
+    if (focusList === 0 || document.activeElement?.id !== SEARCH_INPUT_ID) return;
+    document.querySelector<HTMLElement>(CONVERSATION_LIST)?.focus();
+  }, [focusList]);
   // Opening a different conversation (a click, or j/k while it shows)
   // brings a hidden reader back. Adjusted during render, not in an effect.
   // The conversation opened while unread, which opening is about to mark
@@ -820,6 +935,18 @@ export function Shell() {
     setShownId(openedNow);
     setReaderOpen(true);
   }
+  // Each time a conversation is opened is a visit, which marks it read
+  // (Settings → Viewing), though `u` kept it unread on the last one: a
+  // different conversation, or the same one shown again after the reader
+  // was hidden (it stays drawn meanwhile). Counted here, as the reader
+  // keeps one conversation drawn across visits: while hidden, and as the
+  // last one, dimmed, while the next loads. Opening one while the reader is
+  // hidden shows it in this same render.
+  const visibleNow = selectedId !== null && (readerOpen || openedNow !== null);
+  const [wasVisible, setWasVisible] = useState(visibleNow);
+  const [visit, setVisit] = useState(0);
+  if (visibleNow !== wasVisible) setWasVisible(visibleNow);
+  if (openedNow !== null || (visibleNow && !wasVisible)) setVisit(visit + 1);
   const openedNext = nextOpened(opened, openedNow, threads);
   if (openedNext !== opened) setOpened(openedNext);
   const openedUnread = opened?.unread ? opened.id : null;
@@ -912,10 +1039,18 @@ export function Shell() {
    */
   const act = useCallback(
     // Named, so Undo can call it again.
-    function run(action: ThreadAction, ids: ThreadId[], fromUndo = false) {
+    function run(
+      action: ThreadAction,
+      ids: ThreadId[],
+      fromUndo = false,
+      // What Undo runs in place of the action's inverse.
+      undoWith?: () => void,
+    ) {
       if (ids.length === 0) return;
-      // Marked read or unread by hand: the button follows that from now on.
+      // Marked read or unread by hand: the button follows that from now on,
+      // and a mark-read the opening scheduled doesn't come after it.
       if (action.kind === "read") setOpened(null);
+      if (action.kind === "read" && !action.read) for (const id of ids) keepUnread(id);
       const openBefore = openNow.current;
       if (leavesView(action, selection.view)) {
         const removed = new Set(ids);
@@ -943,6 +1078,19 @@ export function Shell() {
       const wasInTrash = new Set(
         threads.filter((t) => t.inTrash && ids.includes(t.id)).map((t) => t.id),
       );
+      // Whether it went through. Undo waits for it, so Gmail never gets
+      // the undo first, and does nothing to an action that failed (code
+      // review).
+      const done = mutateThreads({ ids, action }).then(
+        () => true,
+        (error: Error) => {
+          showToast({
+            tone: "error",
+            message: `Couldn’t ${actionVerb(action)}: ${error.message}`,
+          });
+          return false;
+        },
+      );
       const message = actionMessage(action, ids.length);
       if (message)
         showToast({
@@ -950,9 +1098,15 @@ export function Shell() {
           action: !fromUndo
             ? {
                 label: "Undo",
+                undo: true,
                 run: () => {
-                  for (const undo of undoActions(action, ids, wasInTrash))
-                    run(undo.action, undo.ids, true);
+                  void done.then((ok) => {
+                    if (!ok) return;
+                    if (undoWith) undoWith();
+                    else
+                      for (const undo of undoActions(action, ids, wasInTrash))
+                        run(undo.action, undo.ids, true);
+                  });
                   // Back to the conversation that was open, if this moved
                   // on from it; one that wasn't open (a swipe) stays closed.
                   if (leavesView(action, selection.view))
@@ -961,20 +1115,10 @@ export function Shell() {
               }
             : undefined,
         });
-      mutateThreads(
-        { ids, action },
-        {
-          onError: (error) =>
-            showToast({
-              tone: "error",
-              message: `Couldn’t ${actionVerb(action)}: ${error.message}`,
-            }),
-        },
-      );
     },
     [mutateThreads, selection.view, threads, selectedId, cursorId, readerOpen],
   );
-  const lastUndo = toast?.action;
+  const lastUndo = toastUndo(toast);
   const { startNew: openNew, startFromTemplate: openFromTemplate } = compose;
   const startNew = useCallback(() => {
     const account = accountForNew(
@@ -993,10 +1137,170 @@ export function Shell() {
     },
     [openFromTemplate, baseSelection.accounts, accountList],
   );
+  // A person's card in the reader: a new message to them from the
+  // conversation's account, or their emails in the search box (ending an
+  // edit of a saved search, and back to the list when the reader fills the
+  // window, so the results show).
+  const people: PersonActions = {
+    write: (account, to) => void openNew(account, [to]),
+    search: (text) => {
+      if (editingSearch) setEditingSearch(null);
+      setSearch(text);
+      if (single) setReaderOpen(false);
+    },
+  };
+  /**
+   * Changes some emails of a conversation, each alone, saying what
+   * happened with Undo as `act` does for conversations. `before` is the
+   * conversation's emails as they were, for what Undo puts back.
+   */
+  const changeEmails = (
+    threadId: ThreadId,
+    change: EmailChange,
+    before: MessageMeta[],
+    fromUndo = false,
+  ) => {
+    if (change.ids.length === 0) return;
+    // Undo goes to Gmail only once this has finished, so the two can't
+    // arrive in the wrong order (code review).
+    const done = mutateEmails({ threadId, change }).then(
+      () => true,
+      (error: Error) => {
+        showToast({
+          tone: "error",
+          message: `Couldn’t ${emailChangeVerb(change)}: ${error.message}`,
+        });
+        return false;
+      },
+    );
+    const message = emailChangeMessage(change);
+    if (message)
+      showToast({
+        message,
+        action: !fromUndo
+          ? {
+              label: "Undo",
+              undo: true,
+              run: () =>
+                void done.then((ok) => {
+                  if (ok) changeEmails(threadId, undoEmailChange(change, before), before, true);
+                }),
+            }
+          : undefined,
+      });
+  };
+  // One email's own actions (its buttons and menu in the reader, and ⌘K's
+  // "This email"), each as the conversation's command does it, for that
+  // email alone.
+  const onEmailAction = (action: EmailAction, email: EmailRef) => {
+    const { threadId, messageId } = email;
+    // The open conversation as loaded (the previous one, still shown
+    // dimmed while it loads, isn't stored under its key), and only while
+    // it's still chosen and showing it (a failed refresh shows an error).
+    const query =
+      shownId !== null && selectedId === shownId
+        ? queryClient.getQueryState<ThreadDetail>(keys.thread(shownId))
+        : undefined;
+    const open = query?.status === "success" ? query.data : undefined;
+    if (!emailStillOpen(open, email)) {
+      showToast({ message: "That email is no longer in this conversation." });
+      return;
+    }
+    switch (action) {
+      case "reply":
+      case "replyAll":
+      case "forward":
+        // Written in the conversation, so it's shown (as r, a and f).
+        setReaderOpen(true);
+        void compose.startReply(action, threadId, { messageId, inTrashView });
+        return;
+      case "print":
+        setPrintFor((p) => ({ threadId, messageId, run: (p?.run ?? 0) + 1 }));
+        return;
+      case "translate":
+        // It shows inside the email, so a closed one opens for it.
+        setReaderOpen(true);
+        openEmail(messageId);
+        void translateMessage(messageId);
+        return;
+      case "original":
+        setOriginalFor({ threadId, messageId });
+        return;
+      case "unreadFromHere":
+        // Marked unread by hand: the read button follows that from now
+        // on, and the conversation stays open (owner, 2026-12-05).
+        setOpened(null);
+        keepUnread(threadId);
+        changeEmails(
+          threadId,
+          { kind: "read", ids: unreadFromHere(open.messages, messageId), read: false },
+          open.messages,
+        );
+        return;
+      case "toInbox":
+        // Opened from the Trash, emails outside it fold.
+        if (inTrashView) refoldEmail(messageId);
+        changeEmails(
+          threadId,
+          { kind: "trash", ids: [messageId], trashed: false, toInbox: true },
+          open.messages,
+        );
+        return;
+      case "label":
+        setReaderOpen(true);
+        setEmailLabels({ email, anchor: emailAnchor(email) });
+        return;
+      case "delete":
+        if (!inTrashView) refoldEmail(messageId);
+        // The last email outside the Trash takes its conversation with it,
+        // which moves on to the next as Move to Trash does.
+        if (deleteTakesConversation(open.messages, messageId)) {
+          // Undo puts back only what this moved: the email (into the Inbox
+          // if it was there) and the drafts, not emails already in the
+          // Trash (code review).
+          const back = open.messages.filter((m) => !m.trashed);
+          act({ kind: "trash", trashed: true }, [threadId], false, () => {
+            for (const inbox of [true, false])
+              changeEmails(
+                threadId,
+                {
+                  kind: "trash",
+                  ids: back.filter((m) => m.inInbox === inbox).map((m) => m.id),
+                  trashed: false,
+                  toInbox: inbox,
+                },
+                open.messages,
+                true,
+              );
+          });
+        } else
+          changeEmails(
+            threadId,
+            { kind: "trash", ids: [messageId], trashed: true, toInbox: false },
+            open.messages,
+          );
+        return;
+    }
+  };
+  // The email's labels, for its picker: as the open conversation has them
+  // now, and only while that email is still in it.
+  const shownThread = useThread(emailLabels ? shownId : null);
+  const emailLabelsThread =
+    emailLabels &&
+    selectedId === shownId &&
+    !shownThread.isPlaceholderData &&
+    emailStillOpen(shownThread.data, emailLabels.email)
+      ? shownThread.data
+      : undefined;
+  const emailLabelsOf = emailLabelsThread?.messages.find(
+    (m) => m.id === emailLabels?.email.messageId,
+  );
   // `mailto:` links (another app's, with the app the default email reader,
   // or one clicked in an email) open a new message, from the open
   // conversation's account if there is one. Links wait in Rust until the
-  // accounts have loaded, so one that launched the app isn't lost.
+  // accounts have loaded, so one that launched the app isn't lost. The
+  // app listens first and then takes, so a link queued in between isn't
+  // left waiting for the next one.
   const { startFromMailto } = compose;
   const mailtoAccount =
     threads.find((t) => t.id === chosenId)?.accountId ??
@@ -1006,14 +1310,21 @@ export function Shell() {
     );
   useEffect(() => {
     if (!IS_TAURI || mailtoAccount === undefined) return;
-    const take = () =>
-      void commands.mailtoTake().then((links) => {
-        for (const link of links) void startFromMailto(mailtoAccount, link);
-      });
-    take();
-    const unlisten = events.mailtoEvent.listen(take);
-    return () => void unlisten.then((fn) => fn());
+    return listenThenDrain(
+      (handler) => events.mailtoEvent.listen(handler),
+      () =>
+        void commands.mailtoTake().then((links) => {
+          for (const link of links) void startFromMailto(mailtoAccount, link);
+        }),
+    );
   }, [mailtoAccount, startFromMailto]);
+  // The right-click menu's "Translate selection" (macOS) is offered only
+  // over text selected in an email: Rust can't tell which frame WebKit's
+  // selection is in, so the page says whether it has one of its own.
+  useEffect(() => {
+    if (!IS_TAURI || !IS_MAC) return;
+    return watchPageSelection(document, (selected) => void commands.pageSelectionSet(selected));
+  }, []);
   // A clicked new-mail notification opens its conversation, as in Mail:
   // in the list if it's there, otherwise from the Inbox (Settings, if
   // open, makes way). Read through a ref so the listener stays put.
@@ -1141,7 +1452,7 @@ export function Shell() {
           openAssistantForNextReply(row.id);
           prefetchIdeas(row.id, ai.writingProvider);
         }
-        void compose.startReply(id === "replyAi" ? "reply" : id, row.id);
+        void compose.startReply(id === "replyAi" ? "reply" : id, row.id, { inTrashView });
         return;
       }
       case "sendAgain":
@@ -1195,7 +1506,7 @@ export function Shell() {
         return;
       }
       case "original":
-        setOriginalFor(ids[0] ?? null);
+        setOriginalFor(ids[0] === undefined ? null : { threadId: ids[0] });
         return;
       case "print":
         if (ids[0] !== undefined) {
@@ -1219,7 +1530,7 @@ export function Shell() {
         startNew();
         return;
       case "search":
-        document.getElementById(SEARCH_INPUT_ID)?.focus();
+        focusSearch();
         return;
       case "sync":
         void commands.syncNow(null);
@@ -1231,7 +1542,7 @@ export function Shell() {
         toggleReader();
         return;
       case "palette":
-        setPaletteOpen(true);
+        openPalette();
         return;
       case "shortcuts":
         setShortcutsOpen(true);
@@ -1273,6 +1584,9 @@ export function Shell() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // An input method's keys are its own: Esc mustn't blur the field
+      // (which commits a half-typed address) or Return act (#381).
+      if (imeKey(e)) return;
       // Settings handles its own keys (Esc closes it).
       if (settings) return;
       // A menu or dialog handles its own keys.
@@ -1310,12 +1624,12 @@ export function Shell() {
       // ⌘K (Ctrl+K): the command palette (inside the editor, ⌘K adds a link).
       if (accelMatches(e, "Cmd+K") && !isEditable(e.target)) {
         e.preventDefault();
-        setPaletteOpen(true);
+        openPalette();
         return;
       }
       if (e.key === "/" && !isEditable(e.target)) {
         e.preventDefault();
-        document.getElementById(SEARCH_INPUT_ID)?.focus();
+        focusSearch();
         return;
       }
       // Ctrl+Tab / Ctrl+Shift+Tab: the next or previous Inbox category, as
@@ -1336,9 +1650,10 @@ export function Shell() {
       if (e.key === "Escape" && isEditable(e.target)) {
         const reply = inReplyText(e.target);
         (e.target as HTMLElement).blur();
-        // Not during an input method's conversion, which Esc cancels (229:
-        // the key code some engines give a key the input method used).
-        if (e.isComposing || e.keyCode === 229) return;
+        // Out of the (empty) search box: back to the list, which takes the
+        // keyboard (without one on screen, nothing does, as before).
+        if ((e.target as HTMLElement).id === SEARCH_INPUT_ID)
+          document.querySelector<HTMLElement>(CONVERSATION_LIST)?.focus();
         // In a reply's text, Esc hands the keyboard to the conversation,
         // with the reply outlined (owner, 2026-11-23), so ↑ / ↓ read on;
         // the next Esc goes back to the list and the one after hides the
@@ -1480,7 +1795,7 @@ export function Shell() {
         e.preventDefault();
         setSelectedId(chosenId);
         setReaderOpen(true);
-        void compose.startReply(replyKind, chosenId);
+        void compose.startReply(replyKind, chosenId, { inTrashView });
         return;
       }
       if (plain && e.key === "x" && chosenId !== null) {
@@ -1581,6 +1896,7 @@ export function Shell() {
     toggleSidebar,
     toggleReader,
     startNew,
+    openPalette,
     compose,
     goTo,
     baseSelection.accounts,
@@ -1594,6 +1910,7 @@ export function Shell() {
     tabs,
     openCategory,
     showCategory,
+    inTrashView,
   ]);
 
   if (accountsQuery.isPending) return null;
@@ -1611,6 +1928,15 @@ export function Shell() {
   // Settings shows its sections in the sidebar, so the sidebar shows too.
   const sidebarShown = sidebarDocked || settings !== null;
   const onAccountRemoved = (id: AccountId) => {
+    // Lists that keep rows read during a visit (Unread, a saved search for
+    // unread mail) are forgotten, so none keeps the removed account's mail.
+    queryClient.removeQueries({
+      queryKey: ["threads"],
+      predicate: ({ queryKey }) => {
+        const view = queryKey[2] as MailView | undefined;
+        return view !== undefined && keepsRead(view, savedSearchList ?? []);
+      },
+    });
     // Leave views that only showed that account's mail, and close its
     // conversation if one was open.
     if (chosen && selectionNeedsAccount(chosen, id, labels)) {
@@ -1666,6 +1992,7 @@ export function Shell() {
         <Toolbar
           search={search}
           onSearch={setSearch}
+          onSearchDone={setToResults}
           actions={toolbarActions}
           sidebarOpen={sidebarDocked}
           syncAttention={syncAttention(syncStates)}
@@ -1768,7 +2095,7 @@ export function Shell() {
             }}
             onPointerLeave={() => hoverSidebar(false)}
             onKeyDown={(e) => {
-              if (e.key !== "Escape") return;
+              if (e.key !== "Escape" || imeKey(e)) return;
               // Handled here, and not again by the window's own Esc.
               e.stopPropagation();
               closePeek();
@@ -2040,6 +2367,9 @@ export function Shell() {
                     <ThreadReader
                       threadId={shownId}
                       accounts={accounts}
+                      inTrashView={inTrashView}
+                      visit={visit}
+                      visible={readerVisible}
                       back={
                         single
                           ? {
@@ -2050,12 +2380,17 @@ export function Shell() {
                             }
                           : undefined
                       }
+                      people={people}
+                      onEmailAction={onEmailAction}
                       renderFooter={(detail) => (
                         <ReplyArea
                           detail={detail}
                           identities={identities}
                           accounts={accountList}
-                          onStart={(kind) => void compose.startReply(kind, detail.thread.id)}
+                          inTrashView={inTrashView}
+                          onStart={(kind) =>
+                            void compose.startReply(kind, detail.thread.id, { inTrashView })
+                          }
                           onSwitch={(id, kind) => void compose.switchKind(id, kind)}
                           onSend={(entry) => void compose.send(entry.draft)}
                         />
@@ -2085,6 +2420,14 @@ export function Shell() {
       {labelAnchor && pickerRows.length > 0 && (
         <LabelPicker
           anchor={labelAnchor}
+          follow={
+            labelFor
+              ? undefined
+              : () => {
+                  const button = labelPickerButton();
+                  return button ? anchorBelow(button) : null;
+                }
+          }
           labels={pickerLabels}
           targets={pickerRows}
           onToggle={(label) => {
@@ -2111,6 +2454,46 @@ export function Shell() {
             setLabelAnchor(null);
             setLabelFor(null);
           }}
+        />
+      )}
+      {emailLabels && emailLabelsThread && emailLabelsOf && (
+        <LabelPicker
+          anchor={emailLabels.anchor}
+          follow={() => shownEmailAnchor(emailLabels.email)}
+          labels={labels.filter((l) => l.accountId === emailLabelsOf.accountId)}
+          targets={[emailLabelsOf]}
+          onToggle={(label) => {
+            const has = labelState([emailLabelsOf], label) === "all";
+            changeEmails(
+              emailLabelsOf.threadId,
+              {
+                kind: "labels",
+                ids: [emailLabelsOf.id],
+                add: has ? [] : [label],
+                remove: has ? [label] : [],
+              },
+              emailLabelsThread.messages,
+            );
+          }}
+          onCreate={(name) => {
+            const { accountId, threadId, id } = emailLabelsOf;
+            const before = emailLabelsThread.messages;
+            unwrap(commands.labelCreate(accountId, name))
+              .then((label) =>
+                changeEmails(
+                  threadId,
+                  { kind: "labels", ids: [id], add: [label], remove: [] },
+                  before,
+                ),
+              )
+              .catch((e: unknown) =>
+                showToast({
+                  tone: "error",
+                  message: `Couldn’t create the label: ${e instanceof Error ? e.message : String(e)}`,
+                }),
+              );
+          }}
+          onClose={() => setEmailLabels(null)}
         />
       )}
       {openCard && (
@@ -2209,10 +2592,10 @@ export function Shell() {
                 disabled={!c.enabled}
                 hint={OVERFLOW_ORDER.some((o) => o === c.id) ? c.key : undefined}
                 onSelect={() => {
-                  const at = moreAnchor;
                   setMoreAnchor(null);
-                  // Labels opens its picker where the menu was.
-                  runCommand(c.id, targets, c.id === "labels" ? at : undefined);
+                  // Labels opens its picker under More, where the menu was,
+                  // as `l` does, so it follows that button too.
+                  runCommand(c.id, targets);
                 }}
               >
                 {c.title}
@@ -2229,9 +2612,20 @@ export function Shell() {
         />
       )}
       {originalFor !== null && (
-        <ShowOriginalDialog threadId={originalFor} onClose={() => setOriginalFor(null)} />
+        <ShowOriginalDialog
+          threadId={originalFor.threadId}
+          messageId={originalFor.messageId}
+          onClose={() => setOriginalFor(null)}
+        />
       )}
-      {printFor && <PrintView key={printFor.run} run={printFor.run} threadId={printFor.threadId} />}
+      {printFor && (
+        <PrintView
+          key={printFor.run}
+          run={printFor.run}
+          threadId={printFor.threadId}
+          messageId={printFor.messageId}
+        />
+      )}
       {templateFrom && (
         <SaveAsTemplateDialog
           key={templateFrom.run}
@@ -2270,65 +2664,85 @@ export function Shell() {
       )}
       {paletteOpen && (
         <CommandPalette
-          onClose={() => setPaletteOpen(false)}
-          items={paletteItems({
-            commands: allCommands,
-            run: (id) => runCommand(id),
-            openSettings,
-            screensavers:
-              flags.screensavers && threads.length === 0 && !threadsQuery.isPending
-                ? SCREENSAVERS.map(({ id, label }) => ({ id, label }))
-                : [],
-            startScreensaver: (id) =>
-              window.dispatchEvent(new CustomEvent(SCREENSAVER_EVENT, { detail: id })),
-            destinations: destinations(accountList, labels),
-            goTo,
-            templates: accountList.length ? (templates ?? []) : [],
-            startFromTemplate,
-            manageTemplates: () => openTemplates({ edit: null }),
-            savedSearches: [
-              ...savedSearches.map((f) => ({
-                id: `saved:${f.id}`,
-                group: "Go to",
-                title: `Go to ${f.name}`,
-                detail:
-                  f.account !== null && accountList.length > 1
-                    ? (accountList.find((a) => a.id === f.account)?.email ?? null)
-                    : "Saved search",
-                icon: SavedSearchIcon,
-                run: () => goTo(savedSelection(f)),
-              })),
-              ...(selection.view.kind === "search" && !editingSearch
-                ? [
-                    {
-                      id: "saved:save",
-                      group: "Mail",
-                      title: "Save search…",
-                      icon: BookmarkIcon,
-                      run: saveSearch,
-                    },
-                  ]
-                : []),
-              ...(shownSaved && !editingSearch
-                ? [
-                    {
-                      id: "saved:edit",
-                      group: "Mail",
-                      title: "Edit saved search…",
-                      icon: SavedSearchIcon,
-                      run: () => startEditing(shownSaved),
-                    },
-                  ]
-                : []),
-            ],
-            categories: (tabs ?? [])
-              .filter((c) => c !== openCategory)
-              .map((c) => ({
-                id: c,
-                title: CATEGORY_TITLES[c],
-                run: () => showCategory(c),
-              })),
-          })}
+          onClose={() => {
+            setPaletteOpen(false);
+            setPaletteEmail(null);
+          }}
+          items={[
+            // Above the conversation's commands, which come next.
+            ...(paletteEmail !== null
+              ? EMAIL_ACTIONS.filter((a) => {
+                  const m = queryClient
+                    .getQueryData<ThreadDetail>(keys.thread(paletteEmail.threadId))
+                    ?.messages.find((e) => e.id === paletteEmail.messageId);
+                  return m === undefined || emailActionApplies(a.id, m);
+                }).map((a) => ({
+                  id: `email:${a.id}`,
+                  group: "This email",
+                  title: a.paletteTitle,
+                  icon: EMAIL_ACTION_ICONS[a.id],
+                  run: () => onEmailAction(a.id, paletteEmail),
+                }))
+              : []),
+            ...paletteItems({
+              commands: allCommands,
+              run: (id) => runCommand(id),
+              openSettings,
+              screensavers:
+                flags.screensavers && threads.length === 0 && !threadsQuery.isPending
+                  ? SCREENSAVERS.map(({ id, label }) => ({ id, label }))
+                  : [],
+              startScreensaver: (id) =>
+                window.dispatchEvent(new CustomEvent(SCREENSAVER_EVENT, { detail: id })),
+              destinations: destinations(accountList, labels),
+              goTo,
+              templates: accountList.length ? (templates ?? []) : [],
+              startFromTemplate,
+              manageTemplates: () => openTemplates({ edit: null }),
+              savedSearches: [
+                ...savedSearches.map((f) => ({
+                  id: `saved:${f.id}`,
+                  group: "Go to",
+                  title: `Go to ${f.name}`,
+                  detail:
+                    f.account !== null && accountList.length > 1
+                      ? (accountList.find((a) => a.id === f.account)?.email ?? null)
+                      : "Saved search",
+                  icon: SavedSearchIcon,
+                  run: () => goTo(savedSelection(f)),
+                })),
+                ...(selection.view.kind === "search" && !editingSearch
+                  ? [
+                      {
+                        id: "saved:save",
+                        group: "Mail",
+                        title: "Save search…",
+                        icon: BookmarkIcon,
+                        run: saveSearch,
+                      },
+                    ]
+                  : []),
+                ...(shownSaved && !editingSearch
+                  ? [
+                      {
+                        id: "saved:edit",
+                        group: "Mail",
+                        title: "Edit saved search…",
+                        icon: SavedSearchIcon,
+                        run: () => startEditing(shownSaved),
+                      },
+                    ]
+                  : []),
+              ],
+              categories: (tabs ?? [])
+                .filter((c) => c !== openCategory)
+                .map((c) => ({
+                  id: c,
+                  title: CATEGORY_TITLES[c],
+                  run: () => showCategory(c),
+                })),
+            }),
+          ]}
         />
       )}
       {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}

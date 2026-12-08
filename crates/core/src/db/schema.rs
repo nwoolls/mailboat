@@ -599,6 +599,32 @@ CREATE TABLE IF NOT EXISTS saved_searches (
 );
 "#;
 
+/// Messages by account and date, for reading an account's mail near a
+/// given day (the shipment card's other emails, `mail::shipment::join`).
+pub const MIGRATION_V30: &str = r#"
+CREATE INDEX IF NOT EXISTS messages_by_account_date ON messages (account_id, internal_date);
+"#;
+
+/// Bodies cached before `gmail::parse` read UTF-8 under a multi-byte
+/// header (Shift_JIS, EUC-JP, GBK, Big5, EUC-KR, ISO-2022-JP…) as UTF-8
+/// were decoded by the header, which turns the text into other Chinese,
+/// Japanese or Korean characters, or into U+FFFD where a byte made no
+/// character (#380). Mark the cached bodies with any of those as not
+/// fetched, as `MIGRATION_V28` does: each is fetched again when it's next
+/// opened or prefetched. Mail in those languages that was read right is
+/// fetched again too, as the stored text can't tell which was which;
+/// other mail isn't. The characters are CJK (U+2E80–U+9FFF: radicals,
+/// kana, ideographs), Hangul syllables (U+AC00–U+D7AF), compatibility
+/// ideographs (U+F900–U+FAFF), half-width katakana (U+FF61–U+FF9F) and
+/// U+FFFD. A calendar part is marked as not read too, as in V28.
+pub const MIGRATION_V31: &str = concat!(
+    "UPDATE message_bodies SET parts_version = 0, calendar_read = 0 WHERE calendar_read AND ",
+    "calendar GLOB '*[\u{2e80}-\u{9fff}\u{ac00}-\u{d7af}\u{f900}-\u{faff}\u{ff61}-\u{ff9f}\u{fffd}]*';\n",
+    "UPDATE message_bodies SET parts_version = 0 WHERE parts_version > 0 AND (",
+    "html GLOB '*[\u{2e80}-\u{9fff}\u{ac00}-\u{d7af}\u{f900}-\u{faff}\u{ff61}-\u{ff9f}\u{fffd}]*' ",
+    "OR text GLOB '*[\u{2e80}-\u{9fff}\u{ac00}-\u{d7af}\u{f900}-\u{faff}\u{ff61}-\u{ff9f}\u{fffd}]*');"
+);
+
 /// Addresses sent through the person's own mail server (`crate::smtp`).
 /// Each belongs to a Gmail account and goes with it; the password is in
 /// the keychain under the row's ID (`smtp::password_key`), so
@@ -609,7 +635,7 @@ CREATE TABLE IF NOT EXISTS saved_searches (
 /// `smtp_sent_copies` holds a message the server took but Gmail's Sent
 /// hasn't been given yet (`messages.insert` failed): the whole message,
 /// as sent, with its Bcc, kept until the copy is made.
-pub const MIGRATION_V30: &str = r#"
+pub const MIGRATION_V32: &str = r#"
 CREATE TABLE IF NOT EXISTS smtp_identities (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

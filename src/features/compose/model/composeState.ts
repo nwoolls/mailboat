@@ -1,4 +1,4 @@
-import type { DraftId, ThreadId } from "../../../platform/tauri/bindings";
+import type { DraftId, MessageId, ThreadId } from "../../../platform/tauri/bindings";
 import { type Draft, hasChanges } from "./draft";
 import { IpcError } from "../../../platform/tauri/ipc";
 
@@ -229,4 +229,23 @@ export function sendFailure(e: unknown): {
   if (e instanceof IpcError && e.kind === "maybe_sent")
     return { error: null, maybeSent: message, toast: "It may have been sent" };
   return { error: message, maybeSent: undefined, toast: `Couldn’t send: ${message}` };
+}
+
+/**
+ * The drafts in a conversation that are waiting to be opened, oldest
+ * first: not one already open (inline or in the floating card), and not
+ * one finished this session (sent, closed or deleted; its cached copy can
+ * linger until the conversation refreshes). A conversation that's only a
+ * draft has none: it opens straight into the composer.
+ */
+export function waitingDrafts<M extends { id: MessageId; draft: boolean }>(
+  state: ComposeState,
+  messages: M[],
+  finished: (id: MessageId) => boolean,
+): M[] {
+  if (!messages.some((m) => !m.draft)) return [];
+  const open = new Set(
+    [...state.cards, ...state.replies].map((e) => e.draft.resumedFrom).filter((id) => id != null),
+  );
+  return messages.filter((m) => m.draft && !finished(m.id) && !open.has(m.id));
 }

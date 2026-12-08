@@ -8,13 +8,6 @@
 # osv-scanner reads the whole Cargo.lock: every platform, and optional
 # dependencies nothing turns on. The app ships for macOS and Windows.
 
-# glib: unsound iterator impls (fixed in 0.20). Only Tauri's GTK web view on
-# Linux uses it (webkit2gtk, gtk 0.18), and the app isn't built for Linux.
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0429"
-ignoreUntil = 2027-05-16
-reason = "glib is built only for Linux (Tauri's GTK web view); the app ships for macOS and Windows"
-
 # paste: unmaintained, not vulnerable. A compile-time macro specta (the
 # bindings generator) uses; none of its code is in the app. Also ignored in
 # deny.toml.
@@ -22,13 +15,6 @@ reason = "glib is built only for Linux (Tauri's GTK web view); the app ships for
 id = "RUSTSEC-2024-0436"
 ignoreUntil = 2027-05-16
 reason = "Unmaintained only; a compile-time macro (through specta), not in the shipped app"
-
-# proc-macro-error: unmaintained, not vulnerable. A compile-time macro of
-# gtk's, built only for Linux.
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0370"
-ignoreUntil = 2027-05-16
-reason = "Unmaintained only; a compile-time macro built only for Linux (gtk)"
 
 # zvariant, zvariant_derive and zbus_names: unmaintained, not vulnerable.
 # zvariant and zvariant_derive 5.15.1 and zbus_names 4.3.5 come with Linux
@@ -60,4 +46,3 @@ reason = "zvariant_derive: unmaintained only; built only for Linux (notification
 id = "RUSTSEC-2026-0543"
 ignoreUntil = 2027-05-17
 reason = "chrono: unmaintained only; through oauth2, icalendar, rmcp and schemars"
-

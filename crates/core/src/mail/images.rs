@@ -53,6 +53,10 @@ pub enum ImagePolicy {
     /// The default loads only for people you've written to, and you
     /// haven't written to this sender.
     BlockedNotWrittenTo,
+    /// The email they come from isn't here (`draft_rule`, `rule_for`): a
+    /// reopened draft's images wait for Show here, a quote's stay hidden.
+    /// Never a message's own rule.
+    BlockedUntilShown,
 }
 
 impl ImagePolicy {
@@ -118,6 +122,143 @@ pub fn policy_for_message(conn: &Connection, message: MessageId) -> Result<(Imag
         },
     );
     Ok((policy, sender))
+}
+
+/// The sender a message's image rule is about, for the notice's wording.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageSender {
+    pub email: String,
+    /// Their display name, when the message gives one.
+    pub name: Option<String>,
+}
+
+/// Whether remote images load for mail HTML shown outside the reader (the
+/// quote in a reply or forward, a reopened draft), and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageRule {
+    pub policy: ImagePolicy,
+    /// The sender of the message the rule comes from; `None` when there is
+    /// no such message here (the default in Settings decided, or the
+    /// images wait: `BlockedUntilShown`).
+    pub sender: Option<ImageSender>,
+}
+
+impl ImageRule {
+    pub fn allows(&self) -> bool {
+        self.policy.allows()
+    }
+}
+
+/// A cached message's sender's display name, if it gives one.
+pub fn sender_name(conn: &Connection, message: MessageId) -> Result<Option<String>> {
+    let name: Option<String> = conn.query_row(
+        "SELECT from_name FROM messages WHERE id = ?1",
+        [message],
+        |r| r.get(0),
+    )?;
+    Ok(name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()))
+}
+
+/// The image rule for mail HTML that comes from `message` (the email a
+/// quote answers or forwards): that message's own rule, as the reader
+/// applies it, so a quote from Spam or Trash, or from a blocked sender,
+/// keeps them out. With no message named, there's no sender or folder to
+/// judge by, so the default in Settings decides, as for a sender you've
+/// never chosen for and never written to. A message named but no longer
+/// here (deleted for good while the reply is open) keeps them out
+/// ([`ImagePolicy::BlockedUntilShown`]): it was judged by a folder or a
+/// sender that is no longer known, and that mustn't turn into a load.
+pub fn rule_for(conn: &Connection, message: Option<MessageId>) -> Result<ImageRule> {
+    if let Some(m) = message {
+        match policy_for_message(conn, m) {
+            Ok((policy, email)) => {
+                return Ok(ImageRule {
+                    policy,
+                    sender: Some(ImageSender {
+                        email,
+                        name: sender_name(conn, m)?,
+                    }),
+                });
+            }
+            Err(CoreError::NotFound(_))
+            | Err(CoreError::Db(rusqlite::Error::QueryReturnedNoRows)) => {
+                return Ok(ImageRule {
+                    policy: ImagePolicy::BlockedUntilShown,
+                    sender: None,
+                });
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    let default = crate::settings::load(conn)?.remote_images;
+    Ok(ImageRule {
+        policy: image_policy(default, ImageContext::default()),
+        sender: None,
+    })
+}
+
+/// The image rule for a reopened draft, read afresh each time: that of the
+/// email it answers or forwards, found by its `In-Reply-To`
+/// (`in_reply_to`). The draft may be saved in another account than that
+/// email (From changed), and the email may be in several accounts, so
+/// every account's copy is looked at and the strictest wins: Spam first
+/// (no sender choice opens it), then any other block, then a copy that
+/// loads; among equals, the draft's own account's (`account`).
+///
+/// With no such email here, or no `In-Reply-To` at all (a draft started
+/// elsewhere, or one whose header a save dropped), nothing says whose
+/// images they are, so they wait for Show here
+/// ([`ImagePolicy::BlockedUntilShown`]), whatever Settings says: losing
+/// track of the email can only hide images, never load them.
+pub fn draft_rule(
+    conn: &Connection,
+    account: crate::model::AccountId,
+    in_reply_to: Option<&str>,
+) -> Result<ImageRule> {
+    let held = ImageRule {
+        policy: ImagePolicy::BlockedUntilShown,
+        sender: None,
+    };
+    let Some(rfc822_id) = in_reply_to.map(str::trim).filter(|id| !id.is_empty()) else {
+        return Ok(held);
+    };
+    let copies: Vec<(MessageId, i64)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, account_id FROM messages WHERE rfc822_message_id = ?1 ORDER BY id",
+        )?;
+        let rows = stmt.query_map([rfc822_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    let mut best: Option<((u8, bool), ImageRule)> = None;
+    for (message, owner) in copies {
+        let rule = rule_for(conn, Some(message))?;
+        let strength = match rule.policy {
+            ImagePolicy::BlockedInSpam => 0,
+            p if !p.allows() => 1,
+            _ => 2,
+        };
+        // Lower sorts first: the strictest, then the draft's own account.
+        let rank = (strength, owner != account.0);
+        if best.as_ref().is_none_or(|(best, _)| rank < *best) {
+            best = Some((rank, rule));
+        }
+    }
+    Ok(best.map_or(held, |(_, rule)| rule))
+}
+
+/// Mail HTML a quote shows, sanitized as the reader does, with its remote
+/// images loading only as `rule_for` says. The database isn't held while
+/// it is sanitized.
+pub fn preview(
+    db: &crate::db::Db,
+    html: &str,
+    from_message: Option<MessageId>,
+) -> Result<(ImageRule, crate::mail::sanitize::SafeMessage)> {
+    let rule = rule_for(&db.conn(), from_message)?;
+    let safe = crate::mail::sanitize::sanitize_html(html, rule.allows());
+    Ok((rule, safe))
 }
 
 #[cfg(test)]

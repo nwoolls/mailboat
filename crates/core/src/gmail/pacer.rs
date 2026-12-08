@@ -35,10 +35,15 @@ pub mod cost {
     pub const SETTINGS_CHANGE: u32 = 5;
     pub const SEND_AS_CHANGE: u32 = 100;
     pub const MESSAGES_BATCH_MODIFY: u32 = 50;
+    pub const MESSAGES_MODIFY: u32 = 5;
+    pub const MESSAGES_TRASH: u32 = 5;
     pub const DRAFTS_CREATE: u32 = 10;
     pub const DRAFTS_UPDATE: u32 = 15;
     pub const DRAFTS_DELETE: u32 = 10;
     pub const DRAFTS_LIST: u32 = 5;
+    /// From Google's current table (`format=minimal`, checked 2026-12-04).
+    /// The rest of this table predates it: see the roadmap's Bug backlog.
+    pub const DRAFTS_GET: u32 = 20;
 }
 
 #[derive(Debug)]

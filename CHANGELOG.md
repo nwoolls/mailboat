@@ -1,5 +1,96 @@
 # Changelog
 
+## 0.5.0-beta.5
+
+### Conversations
+
+- On a busy computer, a conversation whose emails take a while to show now still opens at its first unread email instead of at the top.
+- When Gmail refuses a change to a conversation, a change made right after to another one no longer comes undone, and a conversation kept as read in Unread or in a saved search for unread mail now shows the change put back, or leaves once it is gone.
+- In the Trash, a conversation with only some of its emails there no longer offers Move to Trash, which would have sent the rest of it to the Trash too.
+
+### Japanese, Chinese and Korean
+
+- Return and Esc while an input method converts text only confirm or cancel the conversion, and no longer send a Write with AI request, add or clear an address, or close the panel or message.
+- Emails that Gmail hands over in UTF-8 under an older charset's label (such as Windows-31J) now show their text instead of garbled characters. Ones already downloaded with Chinese, Japanese or Korean text are downloaded again when next opened or in the background.
+
+### Security and privacy
+
+- The library the app uses to read JSON is updated with two security fixes for the way it reads untrusted input.
+
+### Libraries
+
+- The libraries that run the app's window and web view are updated to Tauri 2.13, and the ones the app uses for dates, reading email, AI apps and Windows to their latest versions.
+
+## 0.5.0-beta.4
+
+### Conversations
+
+- An email's Reply, Reply all, Forward and ⋯ buttons now fade in over its date, after a short wait, instead of appearing at once.
+- Opening a conversation again after marking it unread with `u` now marks it read again, as the first opening did. With "after a few seconds", closing the conversation before then leaves it unread.
+- In the Trash, Reply and Forward now answer the deleted email shown, not another email of the conversation that's folded away there.
+- An email shown from its folded line, moved back to the Inbox and deleted again now folds away again, instead of staying shown.
+
+### Keyboard and menus
+
+- The arrow keys now move between the choices of a setting, in Settings and when setting up the app, and Space or Enter chooses; each group of choices is a single Tab stop.
+- The label picker now moves with its button when the window is resized, and stays inside the window.
+- On a Mac, the right-click menu no longer offers Translate selection for text selected in the app's own views, such as Show original or a summary card.
+
+### Fixes
+
+- A `mailto:` link opened in the moment the app starts now opens a new message, instead of waiting until another link arrives.
+- Closing the mail cache now releases its lock at once, even if a helper process the app started still has the lock file open.
+
+### Security and privacy
+
+- A sign-in code's Copy button now keeps the code out of Windows' clipboard history and marks it as sensitive for clipboard managers. Clipboard sync to your other devices is left on (on Windows, a code goes only when sync is automatic).
+
+## 0.5.0-beta.3
+
+### New
+
+- **Actions for each email.** In a conversation, hover an email's header for Reply, Reply all and Forward, or open its ⋯ menu (or right-click the header) to print, translate or show the original of that email alone. ⌘K lists the same actions for the email outlined with the arrow keys.
+- **Mark, label or delete one email.** An email's ⋯ menu can also mark it and the emails after it unread, label that email alone, or move it to the Trash, and an email already in the Trash can go back to the Inbox. Deleting and labeling can be undone. In its conversation, a deleted email folds into a line that shows it again when clicked, as in Gmail; in the Trash, the emails that aren't deleted fold instead. Deleting the last email left outside the Trash moves the whole conversation there.
+- The shipment card now shows the store, the expected delivery day and an Ordered status. It recognizes Canada Post, Royal Mail, OnTrac and Australia Post, opens the email's own tracking link when the carrier isn't known, and gathers an account's emails about one package into one card.
+
+### Search
+
+- In the search box, Return or ↓ takes you to the results, Esc clears the search and then goes back to the list, and `/` selects the text so you can type a new search over it.
+
+### Fixes
+
+- Copy works on Windows: sign-in codes, tracking numbers, an email's original, an address from a person's card and the AI apps setup line no longer show an error.
+
+### Security and privacy
+
+- The quote in a reply or forward, and a saved draft opened again, now load remote images only when the email they reply to or forward would load them in the reader, and Load images there remembers the sender, as in the reader. The reader's image notice, and the new ones on quotes and drafts, now say why images are hidden. A reopened draft whose email isn't on this computer keeps its images hidden until you choose Show here.
+
+## 0.5.0-beta.2
+
+### New
+
+- **Intel Macs.** The Mac app now runs on Intel Macs as well as Apple silicon, in one download.
+- **A card for each person.** Rest the pointer on a name on an email, or click one in Details, to copy their address, start a new message to them, or search their emails.
+- **Images in the text.** A PNG, JPEG, GIF or WebP image dropped or pasted into a message now goes into its text instead of being attached: where it's dropped on the text, or at the cursor otherwise. A bar under a selected image offers Small, Best fit and Original size, as in Gmail, and a reopened draft keeps the images in its text.
+- The conversation list now tells screen readers which conversation the arrow keys are on and where it sits in the list, and names each one in words: whether it's unread or starred, who wrote, the subject and the date.
+- The subject and the summary above a conversation can be selected with the mouse, to copy them.
+
+### Search
+
+- In a saved search for unread mail, a conversation you read stays in the list until you leave it, as it does in Unread. After you remove an account, Unread no longer keeps showing that account's mail you had read there.
+- Clearing the search box with its X no longer opens the list of recent searches.
+
+### AI
+
+- ChatGPT works again with Codex 0.173.0, which had paused it with a new switch (daemon_updates) that has now been reviewed.
+
+### Fixes
+
+- A draft reply opens, or is offered, in its conversation after Gmail has saved it again; a conversation says when it holds a draft that didn't open; and deleting a reopened draft no longer shows a false error.
+- When emails took a while to load, a conversation could open at the top; it now opens scrolled to its first unread email.
+- When the computer was busy, ↑ in an open conversation could outline the first email without scrolling to it; the reader now scrolls there.
+- The Undo button after an action shows its keyboard shortcut, and the shortcut no longer presses a toast's other buttons.
+
 ## 0.5.0-beta.1
 
 ### New

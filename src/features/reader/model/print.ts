@@ -1,4 +1,4 @@
-import type { Address, MessageMeta } from "../../../platform/tauri/bindings";
+import type { Address, MessageId, MessageMeta } from "../../../platform/tauri/bindings";
 import { formatAddress } from "../../compose/model/addresses";
 import { formatFullDate } from "../../mailbox/model/format";
 
@@ -13,10 +13,13 @@ export type PrintedHeader = {
 
 /**
  * The emails a printout holds: every one in the conversation, collapsed
- * ones too, oldest first. Unsent drafts are left out: they aren't mail yet.
+ * ones too, oldest first, or only the one chosen (an email's own menu).
+ * Unsent drafts are left out: they aren't mail yet.
  */
-export function printedMessages(messages: MessageMeta[]): MessageMeta[] {
-  return messages.filter((m) => !m.draft).toSorted((a, b) => a.internalDate - b.internalDate);
+export function printedMessages(messages: MessageMeta[], only?: MessageId): MessageMeta[] {
+  return messages
+    .filter((m) => !m.draft && (only === undefined || m.id === only))
+    .toSorted((a, b) => a.internalDate - b.internalDate);
 }
 
 function names(list: Address[]): string {

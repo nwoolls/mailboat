@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { readerLineStep } from "../../src/features/reader/model/readerKeys";
 import { REPLY_FOLLOW_EVENT } from "../../src/shared/lib/replyFollow";
+import { scrollSettled } from "./reader";
 
 /**
  * An open conversation with the keyboard (owner, 2026-11-23): → or Enter
@@ -19,32 +20,6 @@ const outlinedIndex = (page: Page) =>
       c.hasAttribute("data-outlined"),
     ),
   );
-
-/**
- * Waits until the reader has stopped scrolling: ↑ / ↓ scroll smoothly, and
- * a key pressed meanwhile goes on from where that scroll is heading, so a
- * position read mid-scroll isn't where the next key starts from (on a busy
- * runner the test read it before the scroll had moved: docs/ROADMAP.md →
- * Flaky tests). At most 600 frames, so a reader that never stands still
- * fails here with where it was, not at the test's time limit.
- */
-async function scrollSettled(page: Page) {
-  await page.evaluate(async () => {
-    const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
-    const frame = () => new Promise((done) => requestAnimationFrame(done));
-    let top = reader.scrollTop;
-    let still = 0;
-    const seen: number[] = [];
-    for (let n = 0; still < 10; n++) {
-      if (n >= 600)
-        throw new Error(`the reader kept moving for 600 frames: ${seen.slice(-20).join(", ")}`);
-      await frame();
-      still = reader.scrollTop === top ? still + 1 : 0;
-      top = reader.scrollTop;
-      seen.push(top);
-    }
-  });
-}
 
 /**
  * Makes the reader's smooth scrolls start `ms` late while it's set, as
@@ -192,7 +167,7 @@ test("→ opens the outlined email, ← closes it, ← again goes back to the li
   // The first email is closed in a conversation opened at its newest.
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
   await expect.poll(() => outlinedIndex(page)).toBe(0);
-  const header = cards(page).first().locator(":scope > button");
+  const header = cards(page).first().locator("[data-email-header]");
   const wasOpen = await header.getAttribute("aria-expanded");
   if (wasOpen === "true") await page.keyboard.press("ArrowLeft");
   await expect(header).toHaveAttribute("aria-expanded", "false");
@@ -256,6 +231,60 @@ test("a click in the conversation gives it the keyboard", async ({ page }) => {
 });
 
 /**
+ * The subject can be selected with the mouse to copy it (owner,
+ * 2026-12-03): the press gave the reader focus, which went straight on to
+ * an email's card and ended the selection before the drag began. A right
+ * click still selected a word, since it doesn't drag. From the list, and
+ * with a card already focused, whose blur reaches the reader first
+ * (review).
+ */
+for (const from of ["the list", "a focused email"] as const) {
+  test(`a drag across the subject selects it, from ${from}, and the keys still work`, async ({
+    page,
+  }) => {
+    await preview(page);
+    if (from === "a focused email") {
+      await page.keyboard.press("ArrowRight");
+      await expect(outlined(page)).toBeFocused();
+    }
+    // Up to the subject: the reader landed on the first unread email, and
+    // keeps landing there for a moment. A scroll then counts as a hand only
+    // with the pointer over an email, and WebKit's hover could still be on
+    // one from when the reader slid in, or not, so the scroll was sometimes
+    // landed again and the drag went above the reader. The pointer is moved
+    // off the emails, so it's never a hand, and a wheel, as a person's
+    // scroll up starts with, ends the landing first.
+    await page.mouse.move(1, 1);
+    await page.evaluate(() => {
+      window.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
+      document.querySelector(".reader-scroll")!.scrollTo({ top: 0, behavior: "instant" });
+    });
+    await scrollSettled(page);
+    const subject = page.locator(".reader-scroll h1");
+    // The text's own box: the heading is as wide as the reader.
+    const box = await subject.evaluate((h) => {
+      const range = document.createRange();
+      range.selectNodeContents(h);
+      const { x, y, width, height } = range.getBoundingClientRect();
+      return { x, y, width, height };
+    });
+    const middle = box.y + box.height / 2;
+    await page.mouse.move(box.x + 1, middle);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 1, middle, { steps: 5 });
+    await page.mouse.up();
+    const text = await subject.innerText();
+    await expect
+      .poll(() => page.evaluate(() => window.getSelection()?.toString() ?? ""))
+      .toBe(text);
+    // The reader kept the focus; the keys still take it on to an email.
+    await expect(page.locator(".reader-scroll")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(outlined(page)).toBeFocused();
+  });
+}
+
+/**
  * A screen reader reads what has keyboard focus, so focus follows the
  * outline onto each email's card (owner, 2026-12-01), named by its sender
  * and date; the outline alone was drawn, never announced.
@@ -272,7 +301,7 @@ test("focus follows the outline, onto a card named by its sender", async ({ page
   // (matched as text: the role lookup computes the accessible name).
   const sender = await cards(page)
     .first()
-    .locator(":scope > button span.truncate")
+    .locator("[data-email-header] span.truncate")
     .first()
     .innerText();
   await expect(
@@ -285,7 +314,7 @@ test("focus follows the outline, onto a card named by its sender", async ({ page
   await expect(cards(page).nth(1)).toBeFocused();
   // Enter on an open email leaves it open: focus is on the card, not on
   // its header's button, which Enter would press and close.
-  const header = cards(page).nth(1).locator(":scope > button");
+  const header = cards(page).nth(1).locator("[data-email-header]");
   await page.keyboard.press("ArrowRight");
   await expect(header).toHaveAttribute("aria-expanded", "true");
   await expect(cards(page).nth(1)).not.toHaveAttribute("aria-label", /collapsed$/);
@@ -298,7 +327,7 @@ test("focus follows the outline, onto a card named by its sender", async ({ page
 
 test("a click on an email's header puts focus on that email", async ({ page }) => {
   await preview(page);
-  await cards(page).first().locator(":scope > button").click();
+  await cards(page).first().locator("[data-email-header]").click();
   await expect(cards(page).first()).toBeFocused();
   await expect.poll(() => outlinedIndex(page)).toBe(0);
 });
@@ -725,7 +754,7 @@ test("Enter after ↓ from a focused header opens the outlined email", async ({ 
   await page.keyboard.press("ArrowRight");
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
   await expect.poll(() => outlinedIndex(page)).toBe(0);
-  const header = (i: number) => cards(page).nth(i).locator(":scope > button");
+  const header = (i: number) => cards(page).nth(i).locator("[data-email-header]");
   await expect(header(0)).toHaveAttribute("aria-expanded", "false");
   await expect(header(1)).toHaveAttribute("aria-expanded", "false");
   await header(0).focus();
@@ -749,7 +778,7 @@ test("an arrow after the layout moved the reader goes on from where it is", asyn
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
   await expect.poll(() => outlinedIndex(page)).toBe(0);
   await page.keyboard.press("ArrowRight");
-  await expect(cards(page).first().locator(":scope > button")).toHaveAttribute(
+  await expect(cards(page).first().locator("[data-email-header]")).toHaveAttribute(
     "aria-expanded",
     "true",
   );
@@ -812,7 +841,7 @@ test("an arrow after the reply took the reader over goes on from where it is", a
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
   await expect.poll(() => outlinedIndex(page)).toBe(0);
   await page.keyboard.press("ArrowRight");
-  await expect(cards(page).first().locator(":scope > button")).toHaveAttribute(
+  await expect(cards(page).first().locator("[data-email-header]")).toHaveAttribute(
     "aria-expanded",
     "true",
   );

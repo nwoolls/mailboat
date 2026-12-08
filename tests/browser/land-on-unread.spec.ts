@@ -42,6 +42,68 @@ test("a conversation whose text arrives late still lands on its first unread", a
 });
 
 /**
+ * The emails' text in, but their frames measured later than the landing's
+ * 1.5 s, as on a busy runner: until a frame has measured its email it
+ * holds a short place, so the whole conversation fits and there's nothing
+ * to scroll. The landing waited only for the text, and had stopped by the
+ * time the frames grew, so the reader stayed at the top (CI, 2026-12-07:
+ * docs/ROADMAP.md → Flaky tests). Each frame's `load` is held until the
+ * test releases it, after moving the page's clock on past two of the
+ * landing's settle times (a load seen just after the first check buys it
+ * one more), so the landing would have stopped without the fix.
+ */
+test("a conversation whose emails are measured late still lands on its first unread", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const held: HTMLIFrameElement[] = [];
+    let released = false;
+    const again = new WeakSet<Event>();
+    const replay = (frame: HTMLIFrameElement) => {
+      const e = new Event("load");
+      again.add(e);
+      frame.dispatchEvent(e);
+    };
+    document.addEventListener(
+      "load",
+      (e) => {
+        const frame = e.target;
+        if (!(frame instanceof HTMLIFrameElement) || again.has(e) || released) return;
+        e.stopImmediatePropagation();
+        held.push(frame);
+      },
+      true,
+    );
+    (window as unknown as { __releaseFrameLoads: () => void }).__releaseFrameLoads = () => {
+      released = true;
+      for (const frame of held.splice(0)) replay(frame);
+    };
+  });
+  await page.clock.install();
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&conversation=all");
+  await page.getByRole("option").first().click();
+  const card = page.locator('.reader-scroll section[data-message-id="13"]');
+  await expect(card).toBeVisible();
+  await expect(page.getByRole("status", { name: "Loading message" })).toHaveCount(0);
+  const frames = page.locator('.reader-scroll iframe[title="Message content"]');
+  await expect(frames.first()).toBeAttached();
+  // Past two settle times (`LANDING_SETTLE_MS`, 1.5 s), with the frames
+  // still short.
+  await page.clock.pauseAt(Date.now() + 100);
+  await page.clock.runFor(3500);
+  await page.clock.resume();
+  await page.evaluate(() =>
+    (window as unknown as { __releaseFrameLoads: () => void }).__releaseFrameLoads(),
+  );
+  // Every frame measured and shown, so the conversation is its full height.
+  await expect
+    .poll(() => frames.evaluateAll((all) => all.every((f) => getComputedStyle(f).opacity === "1")))
+    .toBe(true);
+  await expect.poll(async () => Math.abs(await readerOffset(card))).toBeLessThanOrEqual(1);
+});
+
+/**
  * The wheel over an email's text goes to its frame, which runs no scripts,
  * so the app sees only the reader scrolling (review, 2026-12-02). A scroll
  * it didn't make, with the pointer over an email and nothing resized, ends

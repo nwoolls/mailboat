@@ -48,13 +48,17 @@ tauri-plugin-updater = { version = "2", default-features = false, features = ["s
 # to the running one and quits (src/lib.rs).
 [target.'cfg(windows)'.dependencies]
 tauri-plugin-single-instance = "2"
+# Copy on Windows (sign-in codes, tracking numbers, links: src/email_menu.rs).
+# 1Password's clipboard crate, text only (no images, so no image decoder);
+# it also covers Linux when that build lands. The Mac uses NSPasteboard.
+arboard = { version = "3.7", default-features = false }
 # Which app Windows sends mailto: links to (src/mail_handler.rs). Microsoft's
 # crate, already in the build through Tauri.
-windows-registry = "0.100"
+windows-registry = "0.101"
 # The taskbar icon's menu, its jump list (src/jump_list.rs): Windows' own
 # ICustomDestinationList, as Tauri has none. Microsoft's crate, at the version
 # Tauri already builds.
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Storage_EnhancedStorage",
   "Win32_System_Com",
@@ -71,7 +75,7 @@ objc2 = "0.6"
 # NSMenu, NSMenuItem, NSView and NSPasteboard: the app's own menu over
 # images and links in emails, and its Copy Image / Copy Link (src/email_menu.rs).
 # NSPrintInfo, NSPrintOperation and NSWindow: printing with margins (src/print.rs).
-objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSDockTile", "NSImage", "NSResponder", "NSEvent", "NSWorkspace", "NSMenu", "NSMenuItem", "NSView", "NSPasteboard", "NSUserInterfaceItemIdentification", "NSPrintInfo", "NSPrintOperation", "NSWindow", "block2"] }
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSDockTile", "NSImage", "NSResponder", "NSEvent", "NSWorkspace", "NSMenu", "NSMenuItem", "NSView", "NSPasteboard", "NSPasteboardItem", "NSUserInterfaceItemIdentification", "NSPrintInfo", "NSPrintOperation", "NSWindow", "block2"] }
 # WKWebView's print operation, with the app's own margins (src/print.rs).
 # Same version as Wry's, which Tauri already builds.
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "objc2-app-kit", "WKWebView"] }

@@ -1,16 +1,18 @@
-import { Image } from "@tiptap/extension-image";
+import { Image, type ImageOptions } from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
 import { TextAlign } from "@tiptap/extension-text-align";
 import { TextStyleKit } from "@tiptap/extension-text-style";
 import {
   type Editor,
   EditorContent,
-  generateHTML,
+  mergeAttributes,
   generateJSON,
+  getSchema,
   useEditor,
   useEditorState,
 } from "@tiptap/react";
-import { NodeSelection, TextSelection } from "@tiptap/pm/state";
+import { DOMSerializer, type Fragment, Node as PMNode, type Schema } from "@tiptap/pm/model";
+import { NodeSelection, Plugin, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { StarterKit } from "@tiptap/starter-kit";
 import { useEffect, useRef, useState } from "react";
@@ -27,6 +29,8 @@ import {
   readAsDataUrl,
 } from "../model/inlineImages";
 import { holdPlace, PendingImages, releasePlace } from "./pendingImages";
+import type { ImageGate } from "./imageGate";
+import { isDataAddress } from "../model/editorImages";
 import { linkHref } from "../model/links";
 import {
   AlignCenterIcon,
@@ -45,7 +49,7 @@ import {
 } from "../../../shared/ui/icons";
 import { FONTS, SIZES } from "../model/fonts";
 import { TemplateFieldNode } from "../../templates/ui/fieldNode";
-import { accelLabel, primaryKey } from "../../../shared/lib/platform";
+import { accelLabel, imeKey, primaryKey } from "../../../shared/lib/platform";
 
 export type EditorChange = { html: string; text: string; edited: boolean };
 
@@ -125,6 +129,9 @@ export function clickCaretGuard() {
   };
 }
 
+/** Where a reopened draft's image keeps its address outside the editor's view. */
+const GATED_SRC = "data-image-src";
+
 /**
  * An image in the message. In the message editor (`images`) it may be a
  * `data:` image dropped or pasted in, which Rust sends as an inline part
@@ -132,7 +139,26 @@ export function clickCaretGuard() {
  * so a reopened draft still shows it). Elsewhere (signatures, vacation
  * replies, templates) only images hosted on the web, as Gmail's are.
  */
-const MessageImage = Image.extend({
+const MessageImage = Image.extend<ImageOptions & { gate: ImageGate | null }>({
+  addOptions() {
+    return { ...this.parent!(), gate: null };
+  },
+  // A reopened draft's images go through its gate (`imageGate.ts`): each
+  // shows only once the gate says so, so a remote one the rule blocks is
+  // never fetched. The image itself stays in the message as written, and
+  // is sent with it; only what's on screen differs.
+  addNodeView() {
+    const gate = this.options.gate;
+    if (!gate) return null;
+    return ({ node: first, editor }) => gatedImageView(gate, first, editor);
+  },
+  // What's copied or dragged out gets each image's address back, so it
+  // pastes as an image elsewhere. ProseMirror builds it in a document of
+  // its own, which fetches nothing.
+  addProseMirrorPlugins() {
+    if (!this.options.gate) return [];
+    return [new Plugin({ props: { clipboardSerializer: outgoingSerializer(this.editor.schema) } })];
+  },
   // An embedded image only of a type that goes inline (what Rust sends);
   // another one (a pasted SVG, say) is left out here rather than shown
   // and then dropped on sending. Images on the web are kept as before.
@@ -145,7 +171,28 @@ const MessageImage = Image.extend({
           return /^data:/i.test(src) && !isInlineDataImage(src) ? false : null;
         },
       },
+      // Copied from a reopened draft (`renderHTML` below).
+      {
+        tag: `img[${GATED_SRC}]`,
+        getAttrs: (el) => {
+          const src = el.getAttribute(GATED_SRC)?.trim() ?? "";
+          if (/^data:/i.test(src) && (!this.options.allowBase64 || !isInlineDataImage(src)))
+            return false;
+          return { src };
+        },
+      },
     ];
+  },
+  // In a reopened draft, the image as ProseMirror would draw it without
+  // the node view below (TipTap takes node views away when the editor
+  // leaves the page, and ProseMirror draws the message again without
+  // them) carries its address where nothing fetches it. `htmlOf` puts it
+  // back for the HTML that's saved and sent.
+  renderHTML({ HTMLAttributes }) {
+    const attrs = mergeAttributes(this.options.HTMLAttributes, HTMLAttributes);
+    if (!this.options.gate) return ["img", attrs];
+    const { src, ...rest } = attrs as Record<string, unknown>;
+    return ["img", { ...rest, [GATED_SRC]: src }];
   },
   addAttributes() {
     return {
@@ -162,8 +209,171 @@ const MessageImage = Image.extend({
   },
 });
 
+/** A size in pixels from an image's width or height, if it gives one. */
+function px(v: unknown): number | null {
+  const n = typeof v === "number" ? v : Number.parseInt(String(v ?? ""), 10);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** An attribute's value as text, or null when it has none. */
+function attrText(v: unknown): string | null {
+  return v === null || v === undefined || v === "" ? null : String(v);
+}
+
+/** The dashed box in a hidden image's place: its size, an icon and a label. */
+function placeholder(doc: Document, label: string, width: unknown, height: unknown): HTMLElement {
+  const box = doc.createElement("span");
+  box.className = "image-placeholder";
+  const w = px(width);
+  const h = px(height);
+  if (w) box.style.width = `${w}px`;
+  if (h) box.style.height = `${h}px`;
+  const SVG = "http://www.w3.org/2000/svg";
+  const svg = doc.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  // A picture frame: the frame, the sun, the hill.
+  for (const [tag, attrs] of [
+    ["rect", { x: "3", y: "4", width: "18", height: "16", rx: "2" }],
+    ["circle", { cx: "9", cy: "10", r: "2" }],
+    ["path", { d: "M21 17l-5-5-9 8" }],
+  ] as const) {
+    const shape = doc.createElementNS(SVG, tag);
+    for (const [name, value] of Object.entries(attrs)) shape.setAttribute(name, value);
+    svg.append(shape);
+  }
+  const text = doc.createElement("span");
+  text.className = "truncate";
+  text.textContent = label;
+  box.append(svg, text);
+  box.setAttribute("role", "img");
+  box.setAttribute("aria-label", `${label} (image not loaded)`);
+  return box;
+}
+
+/**
+ * An image in a reopened draft: a holder whose content is the image only
+ * once the gate allows it, a placeholder while it's hidden, or nothing
+ * for a tracker. The `src` is set last, and only on a shown image.
+ */
+function gatedImageView(gate: ImageGate, first: PMNode, editor: Editor) {
+  let node = first;
+  const token = {};
+  const dom = document.createElement("span");
+  dom.className = "message-image";
+  dom.contentEditable = "false";
+  // A selected image shown or hidden by the gate, with no change to the
+  // message: the size bar (which shows only for an image on screen) is
+  // told, by a transaction that changes nothing.
+  const changed = (wasShown: boolean) => {
+    const shown = dom.firstElementChild instanceof HTMLImageElement;
+    if (shown !== wasShown && dom.classList.contains("ProseMirror-selectednode"))
+      queueMicrotask(() => {
+        if (!editor.isDestroyed)
+          editor.view.dispatch(editor.state.tr.setMeta("addToHistory", false));
+      });
+  };
+  const render = () => {
+    const wasShown = dom.firstElementChild instanceof HTMLImageElement;
+    draw();
+    changed(wasShown);
+  };
+  const draw = () => {
+    const { src, alt, title, width, height, size } = node.attrs as Record<string, unknown>;
+    const view = gate.view(
+      { src: String(src ?? ""), width: attrText(width), height: attrText(height) },
+      attrText(alt),
+      token,
+    );
+    if (view.kind !== "show") {
+      dom.replaceChildren(
+        ...(view.kind === "placeholder" ? [placeholder(document, view.label, width, height)] : []),
+      );
+      return;
+    }
+    const img =
+      dom.firstElementChild instanceof HTMLImageElement
+        ? dom.firstElementChild
+        : document.createElement("img");
+    for (const [name, value] of [
+      ["alt", attrText(alt)],
+      ["title", attrText(title)],
+      ["width", attrText(width)],
+      ["height", attrText(height)],
+      ["data-size", isImageSize(size) ? size : null],
+    ] as const) {
+      if (value === null) img.removeAttribute(name);
+      else img.setAttribute(name, value);
+    }
+    if (img.getAttribute("src") !== view.src) img.setAttribute("src", view.src);
+    if (img.parentNode !== dom) dom.replaceChildren(img);
+  };
+  const unwatch = gate.watch(render, token);
+  render();
+  return {
+    dom,
+    update(next: PMNode) {
+      if (next.type !== node.type) return false;
+      node = next;
+      render();
+      return true;
+    },
+    selectNode() {
+      dom.classList.add("ProseMirror-selectednode");
+    },
+    deselectNode() {
+      dom.classList.remove("ProseMirror-selectednode");
+    },
+    // Its content is drawn here, not by ProseMirror.
+    ignoreMutation: () => true,
+    destroy: unwatch,
+  };
+}
+
+/**
+ * The message as it leaves the editor (saved, sent, copied): built like
+ * the editor's own, with each held-back image's address back in `src`
+ * (`renderHTML` above), but only in a document other than the page's.
+ */
+class OutgoingSerializer extends DOMSerializer {
+  override serializeFragment(
+    fragment: Fragment,
+    options: { document?: Document } = {},
+    target?: HTMLElement | DocumentFragment,
+  ): HTMLElement | DocumentFragment {
+    const dom = super.serializeFragment(fragment, options, target);
+    if (options.document && options.document !== document)
+      for (const img of dom.querySelectorAll(`img[${GATED_SRC}]`)) {
+        img.setAttribute("src", img.getAttribute(GATED_SRC) ?? "");
+        img.removeAttribute(GATED_SRC);
+      }
+    return dom;
+  }
+}
+
+function outgoingSerializer(schema: Schema): OutgoingSerializer {
+  const base = DOMSerializer.fromSchema(schema);
+  return new OutgoingSerializer(base.nodes, base.marks);
+}
+
+/**
+ * HTML for part of the message, built in a document of its own. TipTap's
+ * `getHTML` builds it in the page's document, where an image starts
+ * loading as soon as it's made, placed or not: a reopened draft's images
+ * would be fetched on every change, whatever the editor shows.
+ */
+let inertDocument: Document | null = null;
+function htmlOf(fragment: Fragment, schema: Schema): string {
+  inertDocument ??= document.implementation.createHTMLDocument("");
+  const container = inertDocument.createElement("div");
+  container.appendChild(
+    outgoingSerializer(schema).serializeFragment(fragment, { document: inertDocument }),
+  );
+  return container.innerHTML;
+}
+
 /** What the message editor knows: Gmail's formatting, and the app's own pieces. */
-function richExtensions(images: boolean) {
+function richExtensions(images: boolean, gate: ImageGate | null = null) {
   return [
     StarterKit.configure({
       link: { openOnClick: false, autolink: true, defaultProtocol: "https" },
@@ -171,7 +381,7 @@ function richExtensions(images: boolean) {
     TextStyleKit,
     // Signature images (hosted on the web, as Gmail's are). Without
     // this the editor dropped them and left their empty lines.
-    MessageImage.configure({ inline: true, allowBase64: images }),
+    MessageImage.configure({ inline: true, allowBase64: images, gate }),
     TextAlign.configure({ types: ["heading", "paragraph"] }),
     // Tables the writing assistant writes (or pasted ones). Plain: no
     // column resizing, styled for sending by `emailHtml`.
@@ -184,6 +394,18 @@ function richExtensions(images: boolean) {
 
 const RICH_EXTENSIONS = richExtensions(false);
 const MESSAGE_EXTENSIONS = [...richExtensions(true), PendingImages];
+const messageExtensions = (gate: ImageGate | null) =>
+  gate ? [...richExtensions(true, gate), PendingImages] : MESSAGE_EXTENSIONS;
+
+/**
+ * The image on screen for the image node at `pos`: the node's own element,
+ * or the one in a reopened draft's holder; null while it's a placeholder.
+ */
+function shownImage(editor: Editor, pos: number): HTMLImageElement | null {
+  const dom = editor.view.nodeDOM(pos);
+  if (dom instanceof HTMLImageElement) return dom;
+  return dom instanceof HTMLElement ? dom.querySelector("img") : null;
+}
 
 /** Whether this editor takes images dropped or pasted in (the message editor). */
 function takesImages(editor: Editor): boolean {
@@ -273,7 +495,8 @@ function selectClickedImage(view: EditorView, event: MouseEvent): boolean {
  * so it's stored as if it had been written there.
  */
 export function asEditorHtml(html: string): string {
-  return generateHTML(generateJSON(html, RICH_EXTENSIONS), RICH_EXTENSIONS);
+  const schema = getSchema(RICH_EXTENSIONS);
+  return htmlOf(PMNode.fromJSON(schema, generateJSON(html, RICH_EXTENSIONS)).content, schema);
 }
 
 /**
@@ -294,18 +517,23 @@ export function useRichEditor(
      * editor is made, so it should reach what it needs through refs.
      */
     onKey?: (view: EditorView, event: KeyboardEvent) => boolean;
+    /**
+     * A reopened draft's images go through this, so none is fetched before
+     * the image rule allows it. Read once, when the editor is made.
+     */
+    imageGate?: ImageGate | null;
   },
 ) {
   const clear = options?.keepClearBelow ?? 0;
   const report = (editor: Editor, edited: boolean) =>
     onChange({
-      html: editor.isEmpty ? "" : editor.getHTML(),
+      html: editor.isEmpty ? "" : htmlOf(editor.state.doc.content, editor.schema),
       text: editor.getText({ blockSeparator: "\n\n" }),
       edited,
     });
   const withImages = options?.images ?? false;
   return useEditor({
-    extensions: withImages ? MESSAGE_EXTENSIONS : RICH_EXTENSIONS,
+    extensions: withImages ? messageExtensions(options?.imageGate ?? null) : RICH_EXTENSIONS,
     content: initialHtml,
     editorProps: {
       attributes: {
@@ -318,8 +546,11 @@ export function useRichEditor(
       },
       // ⌘↩ sends (the form handles it); the editor mustn't also insert a
       // line break, which is what it would otherwise do.
+      // ProseMirror already skips an input method's keys itself; this
+      // makes sure none reaches a key of ours (#381).
       handleKeyDown: (view, event) =>
-        (event.key === "Enter" && primaryKey(event)) || (options?.onKey?.(view, event) ?? false),
+        !imeKey(event) &&
+        ((event.key === "Enter" && primaryKey(event)) || (options?.onKey?.(view, event) ?? false)),
       handleDOMEvents: {
         ...clickCaretGuard(),
         // A click on an image selects it, for its size bar. ProseMirror's
@@ -399,7 +630,8 @@ export function FormatBar({
             image:
               e.state.selection instanceof NodeSelection &&
               e.state.selection.node.type.name === "image" &&
-              takesImages(e)
+              takesImages(e) &&
+              shownImage(e, e.state.selection.from) !== null
                 ? e.state.selection.from
                 : null,
           }
@@ -678,6 +910,7 @@ function LinkBubble({
             value={editing}
             onChange={(e) => onEdit(e.target.value)}
             onKeyDown={(e) => {
+              if (imeKey(e)) return;
               if (e.key === "Enter") {
                 e.preventDefault();
                 apply();
@@ -808,6 +1041,7 @@ function ImageBubble({
   useEffect(() => {
     const dom = editor.view.dom;
     const onKey = (e: KeyboardEvent) => {
+      if (imeKey(e)) return;
       if (e.key === "Tab" && !e.shiftKey) {
         const first = ref.current?.querySelector("button");
         if (!first) return;
@@ -825,13 +1059,17 @@ function ImageBubble({
   });
 
   const resize = async (to: ImageSize) => {
-    const img = editor.view.nodeDOM(pos);
+    const img = shownImage(editor, pos);
     const src: unknown = node?.attrs.src;
     if (!node || typeof src !== "string") return;
+    // Measured from the image on screen; read afresh only when it's carried
+    // in the message (never fetched from the web for this).
     const natural =
-      img instanceof HTMLImageElement && img.naturalWidth > 0
+      img && img.naturalWidth > 0
         ? img.naturalWidth
-        : await naturalWidth(src);
+        : isDataAddress(src)
+          ? await naturalWidth(src)
+          : 0;
     if (natural <= 0 || editor.isDestroyed) return;
     const current = editor.state.doc.nodeAt(pos);
     if (current?.type.name !== "image" || current.attrs.src !== src) return;
@@ -859,7 +1097,7 @@ function ImageBubble({
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onFocusIn(false);
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape") {
+        if (e.key === "Escape" && !imeKey(e)) {
           e.preventDefault();
           e.stopPropagation();
           editor.view.focus();

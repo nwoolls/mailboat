@@ -9,6 +9,7 @@ import {
   licenses,
   npmComponents,
   parseTree,
+  slices,
 } from "./sbom";
 
 describe("licenses", () => {
@@ -110,6 +111,47 @@ version = "0.0.0"
     expect(win.document.metadata.component.properties).toEqual([
       { name: "build:target", value: "x86_64-pc-windows-msvc" },
     ]);
+  });
+
+  it("covers both architectures' crates in a universal Mac build's bill", () => {
+    const asked: string[] = [];
+    // Intel links one crate Apple silicon doesn't (a CPU feature check).
+    const intelLinked = `${macLinked}\nintelonly v1.0.0\tMIT`;
+    const tree = (target: string, edges: string) => {
+      asked.push(`${target} ${edges}`);
+      if (target === "aarch64-apple-darwin") return edges === "normal,build" ? macUsed : macLinked;
+      if (target === "x86_64-apple-darwin") {
+        return edges === "normal,build" ? `${macUsed}\nintelonly v1.0.0\tMIT` : intelLinked;
+      }
+      throw new Error(`asked for ${target}`);
+    };
+    const universal = downloadBom({
+      name: "App",
+      version: "1.2.3",
+      target: "universal-apple-darwin",
+      tree,
+      checksums: new Map(),
+      js: [],
+      timestamp: "2026-11-17T00:00:00.000Z",
+      serial: "00000000-0000-4000-8000-000000000000",
+    });
+    expect(asked.toSorted()).toEqual([
+      "aarch64-apple-darwin normal,build",
+      "aarch64-apple-darwin normal,no-proc-macro",
+      "x86_64-apple-darwin normal,build",
+      "x86_64-apple-darwin normal,no-proc-macro",
+    ]);
+    const shipped = universal.rust.filter((c) => c.scope === "required").map((c) => c.name);
+    // Each crate once, shipped if either architecture links it.
+    expect(shipped.toSorted()).toEqual(["alpha", "intelonly", "toml"]);
+    expect(universal.document.metadata.component.properties).toEqual([
+      { name: "build:target", value: "universal-apple-darwin" },
+    ]);
+    expect(slices("universal-apple-darwin")).toEqual([
+      "aarch64-apple-darwin",
+      "x86_64-apple-darwin",
+    ]);
+    expect(slices("x86_64-pc-windows-msvc")).toEqual(["x86_64-pc-windows-msvc"]);
   });
 
   it("reads each crate's checksum from Cargo.lock", () => {

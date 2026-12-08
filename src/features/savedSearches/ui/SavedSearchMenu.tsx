@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   commands,
@@ -6,7 +7,11 @@ import {
   type SavedSearch,
 } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
-import { useSavedSearchChange, useUpdateSavedSearch } from "../../../shared/lib/queries";
+import {
+  forgetSavedSearchList,
+  useSavedSearchChange,
+  useUpdateSavedSearch,
+} from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
 import {
   CheckIcon,
@@ -53,6 +58,7 @@ export function SavedSearchMenu({
   onEdit: (folder: SavedSearch) => void;
 }) {
   const change = useSavedSearchChange();
+  const queryClient = useQueryClient();
   const update = useUpdateSavedSearch();
   const [renaming, setRenaming] = useState<SavedSearch | null>(null);
   const [busy, setBusy] = useState(false);
@@ -136,10 +142,13 @@ export function SavedSearchMenu({
               onClose();
               change(unwrap(commands.savedSearchDelete(id)))
                 .then((deleted) => {
+                  // Undo brings it back with a list read fresh.
+                  forgetSavedSearchList(queryClient, deleted.id);
                   showToast({
                     message: `Deleted “${deleted.name}”`,
                     action: {
                       label: "Undo",
+                      undo: true,
                       run: () =>
                         void change(unwrap(commands.savedSearchRestore(deleted))).catch(failed),
                     },

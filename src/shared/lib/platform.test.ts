@@ -4,6 +4,7 @@ import {
   accelMatches,
   detectMac,
   detectPlatform,
+  imeKey,
   primaryKey,
   revealLabel,
   systemName,
@@ -62,6 +63,22 @@ describe("the system's words", () => {
     expect(revealLabel("mac")).toBe("Show in Finder");
     expect(revealLabel("windows")).toBe("Show in File Explorer");
     expect(revealLabel("linux")).toBe("Show in Folder");
+  });
+});
+
+describe("imeKey", () => {
+  const key = (init: KeyboardEventInit, keyCode = 13) => {
+    const e = new KeyboardEvent("keydown", { key: "Enter", ...init });
+    Object.defineProperty(e, "keyCode", { get: () => keyCode });
+    return e;
+  };
+
+  it("is the input method's during a conversion, and WebKit's Return that ends one", () => {
+    expect(imeKey(key({ isComposing: true }))).toBe(true);
+    expect(imeKey(key({}, 229))).toBe(true);
+    expect(imeKey({ nativeEvent: key({ isComposing: true }) })).toBe(true);
+    expect(imeKey(key({}))).toBe(false);
+    expect(imeKey({ nativeEvent: key({ key: "Escape" }, 27) })).toBe(false);
   });
 });
 

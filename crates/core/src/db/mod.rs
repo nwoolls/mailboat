@@ -190,6 +190,8 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         (28, schema::MIGRATION_V28),
         (29, schema::MIGRATION_V29),
         (30, schema::MIGRATION_V30),
+        (31, schema::MIGRATION_V31),
+        (32, schema::MIGRATION_V32),
     ];
     for (version, sql) in steps {
         if current < *version {
@@ -289,7 +291,7 @@ mod tests {
         let versions: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(versions, 30);
+        assert_eq!(versions, 32);
         // Migration 22's columns, with Gmail's defaults.
         conn.execute("INSERT INTO accounts (id, google_sub, email, color, oauth_client, created_at) VALUES (1, 's', 'a@example.com', '#5b8def', 'default', 0)", []).unwrap();
         conn.execute("INSERT INTO labels (account_id, gmail_label_id, name, kind) VALUES (1, 'L', 'L', 'user')", []).unwrap();
@@ -435,6 +437,92 @@ mod tests {
         assert_eq!(
             ids("SELECT message_id FROM message_bodies WHERE parts_version = 0 ORDER BY 1"),
             [1, 2, 3, 8]
+        );
+        assert_eq!(
+            ids("SELECT message_id FROM message_bodies WHERE NOT calendar_read ORDER BY 1"),
+            [8]
+        );
+    }
+
+    /// `MIGRATION_V31`, run as an upgrade from version 30 runs it: cached
+    /// bodies with Chinese, Japanese or Korean characters, or U+FFFD, are
+    /// fetched again; others are kept. Made-up text; the first is UTF-8
+    /// Japanese decoded as Shift_JIS.
+    #[test]
+    fn upgrading_refetches_bodies_that_may_have_been_misread_as_multibyte() {
+        let db = Db::open_in_memory().unwrap();
+        let mut conn = db.conn();
+        conn.execute_batch(
+            "INSERT INTO accounts (id, google_sub, email, color, oauth_client, created_at)
+               VALUES (1, 's1', 'a@example.com', '#5b8def', 'default', 0);
+             INSERT INTO threads (id, account_id, gmail_thread_id) VALUES (1, 1, 't1');",
+        )
+        .unwrap();
+        let misread = encoding_rs::SHIFT_JIS
+            .decode("会議は木曜".as_bytes())
+            .0
+            .into_owned();
+        // (html, text, calendar part, parts version)
+        type Body<'a> = (Option<&'a str>, Option<&'a str>, Option<&'a str>, i64);
+        let bodies: [Body; 9] = [
+            (None, Some(&misread), None, 1),
+            (Some("<p>회의는 목요일</p>"), None, None, 1),
+            (None, Some("ﾃｽﾄ"), None, 1),
+            (None, Some("bad \u{fffd} byte"), None, 1),
+            (
+                Some("<p>Café, Ångström, “quotes” — ok</p>"),
+                Some("Café"),
+                None,
+                1,
+            ),
+            (None, None, None, 1),
+            // Already marked: left as it is.
+            (None, Some("会議"), None, 0),
+            // Plain body, but the invitation has CJK text.
+            (
+                Some("<p>Invited</p>"),
+                Some("Invited"),
+                Some("SUMMARY:会議"),
+                1,
+            ),
+            (
+                Some("<p>Invited</p>"),
+                Some("Invited"),
+                Some("SUMMARY:Café"),
+                1,
+            ),
+        ];
+        for (i, (html, text, calendar, version)) in bodies.iter().enumerate() {
+            let id = i as i64 + 1;
+            conn.execute(
+                "INSERT INTO messages (id, account_id, thread_id, gmail_message_id, internal_date)
+                 VALUES (?1, 1, 1, ?2, 0)",
+                params![id, format!("m{id}")],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO message_bodies (message_id, account_id, html, text, fetched_at, parts_version, calendar, calendar_read)
+                 VALUES (?1, 1, ?2, ?3, 0, ?4, ?5, 1)",
+                params![id, html, text, version, calendar],
+            )
+            .unwrap();
+        }
+        // A database at version 30, upgraded (later migrations run again,
+        // which they allow).
+        conn.execute("DELETE FROM schema_migrations WHERE version > 30", [])
+            .unwrap();
+        migrate(&mut conn).unwrap();
+        let ids = |sql: &str| -> Vec<i64> {
+            conn.prepare(sql)
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<std::result::Result<_, _>>()
+                .unwrap()
+        };
+        assert_eq!(
+            ids("SELECT message_id FROM message_bodies WHERE parts_version = 0 ORDER BY 1"),
+            [1, 2, 3, 4, 7, 8]
         );
         assert_eq!(
             ids("SELECT message_id FROM message_bodies WHERE NOT calendar_read ORDER BY 1"),

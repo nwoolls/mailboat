@@ -283,7 +283,7 @@ test("Reply with AI: a click above the reply lets it go", async ({ page }) => {
   const before = await page.evaluate(() => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
     reader
-      .querySelector("section[data-message-id] > button")!
+      .querySelector("section[data-message-id] [data-email-header]")!
       .dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     return reader.scrollTop;
   });
@@ -299,7 +299,7 @@ test("Reply with AI: a key on an email above the reply lets it go", async ({ pag
   const before = await page.evaluate(() => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
     reader
-      .querySelector("section[data-message-id] > button")!
+      .querySelector("section[data-message-id] [data-email-header]")!
       .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     return reader.scrollTop;
   });
@@ -519,7 +519,7 @@ test("Reply with AI: a released reply clamped to the end stays released", async 
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
     const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
     reader
-      .querySelector("section[data-message-id] > button")!
+      .querySelector("section[data-message-id] [data-email-header]")!
       .dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     // Something above grows, then goes away again.
     const extra = document.createElement("div");
@@ -554,18 +554,24 @@ test("Reply with AI: after letting go of the slide, growth at the end is instant
   const behaviors = await page.evaluate(async () => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
     const frame = () => new Promise((done) => requestAnimationFrame(done));
-    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
     [...document.querySelectorAll("button")]
       .find((b) => b.textContent?.trim() === "Reply with AI")!
       .click();
     await frame();
     await frame();
-    reader.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
-    await wait(1000);
-    // Back down to the end, by hand.
+    // A key that doesn't scroll: under load the arrow's own smooth scroll
+    // started late, after the test was back at the end, and let go again
+    // (CI, 2026-12-06).
+    reader.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
+    await frame();
+    // Up, and back down to the end, by hand.
+    reader.scrollTop = Math.max(0, reader.scrollTop - 200);
+    await frame();
+    await frame();
     window.dispatchEvent(new WheelEvent("wheel"));
     reader.scrollTop = reader.scrollHeight;
-    await wait(200);
+    await frame();
+    await frame();
     const asked: string[] = [];
     const scrollTo = reader.scrollTo.bind(reader);
     reader.scrollTo = ((options: ScrollToOptions) => {
@@ -575,7 +581,9 @@ test("Reply with AI: after letting go of the slide, growth at the end is instant
     const extra = document.createElement("div");
     extra.style.height = "120px";
     document.querySelector('section[aria-label="Reply"] form')!.append(extra);
-    await wait(500);
+    // Until the growth is answered, at most 120 frames.
+    for (let n = 0; n < 120 && asked.length === 0; n++) await frame();
+    await frame();
     return asked;
   });
   expect(behaviors.length).toBeGreaterThan(0);
@@ -697,17 +705,18 @@ test("Reply with AI: a pointer resting on an email counts only for a real scroll
  */
 test("Reply with AI: a scroll bar press that never ended doesn't count later", async ({ page }) => {
   await openReplyWithAiAt(page, 360);
-  const left = await page.evaluate(async () => {
+  await page.evaluate(async () => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
     reader.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     window.dispatchEvent(new Event("blur"));
     await new Promise((done) => setTimeout(done, 700));
     // The layout moves it up, with no hand on it.
     reader.scrollTop -= 80;
-    await new Promise((done) => setTimeout(done, 200));
-    return reader.scrollHeight - reader.clientHeight - reader.scrollTop;
   });
-  expect(left).toBeLessThanOrEqual(2);
+  // The reply goes back to the end: at once once it has opened, or when its
+  // opening is over (a slow runner can still be opening; CI, 2026-12-06).
+  // A press still counted would leave it 80 px up for good.
+  await expect.poll(() => fromEnd(page), { timeout: 5_000 }).toBeLessThanOrEqual(2);
 });
 
 /**
@@ -721,7 +730,7 @@ test("Reply with AI: focus moving to the conversation above lets the reply go", 
   await openReplyWithAiAt(page, 360);
   const before = await page.evaluate(async () => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
-    reader.querySelector<HTMLElement>("section[data-message-id] > button")!.focus();
+    reader.querySelector<HTMLElement>("section[data-message-id] [data-email-header]")!.focus();
     // Wherever the browser scrolled it to show the focused header.
     await new Promise((done) => setTimeout(done, 300));
     return reader.scrollTop;
@@ -748,7 +757,11 @@ test("Reply with AI: scrolling up during the slide ends the opening", async ({ p
   const behaviors = await page.evaluate(async () => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
     const frame = () => new Promise((done) => requestAnimationFrame(done));
-    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    // The reader's next scroll event, after the reply's own handler has seen
+    // it (a fixed wait read too early on a stalled runner: docs/ROADMAP.md →
+    // Flaky tests).
+    const scrolled = () =>
+      new Promise((done) => reader.addEventListener("scroll", done, { once: true }));
     [...document.querySelectorAll("button")]
       .find((b) => b.textContent?.trim() === "Reply with AI")!
       .click();
@@ -756,11 +769,24 @@ test("Reply with AI: scrolling up during the slide ends the opening", async ({ p
     const clicked = performance.now();
     while (reader.scrollTop < 300 && performance.now() - clicked < 500) await frame();
     reader.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+    let moved = scrolled();
     reader.scrollTo({ top: reader.scrollTop - 100, behavior: "instant" });
-    await wait(100);
+    await moved;
+    // The reply goes on growing for a moment (the assistant showing
+    // itself). Back to the end only once it has stopped: a scroll that
+    // lands short of an end still moving doesn't stick, and a fixed wait
+    // here was too short on a busy runner. At most 600 frames.
+    let height = reader.scrollHeight;
+    for (let n = 0, still = 0; still < 10; n++) {
+      if (n >= 600) throw new Error(`the reply kept growing for 600 frames: ${height}`);
+      await frame();
+      still = reader.scrollHeight === height ? still + 1 : 0;
+      height = reader.scrollHeight;
+    }
     window.dispatchEvent(new WheelEvent("wheel"));
+    moved = scrolled();
     reader.scrollTop = reader.scrollHeight;
-    await wait(100);
+    await moved;
     const asked: string[] = [];
     const scrollTo = reader.scrollTo.bind(reader);
     reader.scrollTo = ((options: ScrollToOptions) => {
@@ -770,7 +796,10 @@ test("Reply with AI: scrolling up during the slide ends the opening", async ({ p
     const extra = document.createElement("div");
     extra.style.height = "120px";
     document.querySelector('section[aria-label="Reply"] form')!.append(extra);
-    await wait(300);
+    // Until the growth has been followed (the reader's resize observer runs
+    // with a rendering update, which a stalled runner held back past a
+    // fixed wait), at most 120 frames.
+    for (let n = 0; n < 120 && asked.length === 0; n++) await frame();
     return asked;
   });
   expect(behaviors.length).toBeGreaterThan(0);

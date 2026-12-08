@@ -78,6 +78,9 @@
  *                                 the category counts or the settings
  *                                 answer late; the plain Inbox answers
  *                                 with all its mail, unsplit
+ *   &codes                        (shell, with `&rows=1`) the demo's
+ *                                 sign-in code shows in its row, and
+ *                                 `window.__arriveCode()` brings its notice
  *   &openDelay=ms                 (any mode) each email's text answers
  *                                 late, as on a busy machine: the reader
  *                                 shows its cards with the text still
@@ -263,6 +266,14 @@ const savedCounts = new Map<number, number>(
 let templates = structuredClone(demoTemplates);
 /** `?mode=shell`: stars and read states changed by the app, by conversation. */
 const shellChanges = new Map<number, { starred?: boolean; unread?: boolean; inInbox?: boolean }>();
+/**
+ * `?mode=shell`: emails changed one at a time (an email's own menu), by
+ * email, so the conversation asked for again shows it, as Rust's would.
+ */
+const emailChanges = new Map<
+  number,
+  { unread?: boolean; trashed?: boolean; inInbox?: boolean; labelIds?: number[] }
+>();
 // `&conversation=all` (with `?mode=shell`): the conversation has all five emails.
 const unreadMode =
   harnessMode === "unread" ||
@@ -308,6 +319,28 @@ function record(name: string) {
 
 /** `&summary=live`: the AI summary and mail events behave as in the app. */
 const summaryLive = new URLSearchParams(location.search).get("summary") === "live";
+const mailtoLate = new URLSearchParams(location.search).get("mailto") === "late";
+
+/**
+ * `&codes`: the demo's sign-in code email shows its code in the list, and
+ * `window.__arriveCode()` sends that code as new mail does, so its notice
+ * shows. Both Copy buttons go through `code_copy`.
+ */
+const withCodes = new URLSearchParams(location.search).has("codes");
+const DEMO_CODE = "482913";
+const isCodeEmail = (subject: string) => subject.includes("sign-in code");
+if (withCodes)
+  (window as unknown as { __arriveCode: () => Promise<void> }).__arriveCode = () => {
+    const t = inbox().find((row) => isCodeEmail(row.subject))!;
+    return emit("sign-in-code-event", {
+      messageId: t.id,
+      threadId: t.id,
+      accountId: t.accountId,
+      code: DEMO_CODE,
+      sender: t.senders[0]?.name ?? "",
+      subject: t.subject,
+    });
+  };
 /** Made up, about the demo's Lisbon conversation: several lines tall. */
 const SUMMARY = [
   "- Maya suggests a long weekend in Lisbon in May and asks who can come.",
@@ -319,6 +352,34 @@ const SUMMARY = [
 if (summaryLive)
   (window as unknown as { __mailChanged: () => Promise<void> }).__mailChanged = () =>
     emit("mail-changed-event", { accountId: 1, draftsOnly: false });
+
+/**
+ * Mail changed elsewhere (an email moved to Spam, say): what quotes and
+ * reopened drafts follow is read again, with no change in the editor.
+ */
+(window as unknown as { __mailMoved: () => Promise<void> }).__mailMoved = () =>
+  emit("mail-changed-event", { accountId: 1, draftsOnly: false });
+
+type FakeImageRule = { policy: string; sender: { email: string; name: string | null } | null };
+
+/**
+ * The image rule the fake Rust side answers for quotes and reopened
+ * drafts. For an email: `window.__imageRule`, or images loading by default
+ * for Maya. For none (the email isn't here): the default in Settings,
+ * `window.__defaultImageRule`, or loading.
+ */
+const imageRule = (source: number | null): FakeImageRule => {
+  const w = window as unknown as {
+    __imageRule?: FakeImageRule;
+    __defaultImageRule?: FakeImageRule;
+  };
+  if (source === null) return w.__defaultImageRule ?? { policy: "loadedByDefault", sender: null };
+  return (
+    w.__imageRule ?? { policy: "loadedByDefault", sender: { email: maya.email, name: maya.name } }
+  );
+};
+const ruleLoads = (rule: FakeImageRule) =>
+  rule.policy === "loadedByDefault" || rule.policy === "loadedForSender";
 
 /** The fake Rust side's answer to each command. */
 const answer = (cmd: string, args: unknown): unknown => {
@@ -545,7 +606,23 @@ const answer = (cmd: string, args: unknown): unknown => {
       {
         const q = (args as { query: ListArgs & { accounts: { kind: string; ids?: number[] } } })
           .query;
-        const v = q.view as unknown as { kind: string; query?: string; id?: number };
+        const v = q.view as unknown as {
+          kind: string;
+          query?: string;
+          id?: number;
+          text?: string;
+        };
+        // A search for exactly `no-results` finds nothing, and one for
+        // exactly `from:maya` only Maya's conversations (search-keys.spec).
+        if (v.kind === "search" && harnessMode === "shell" && v.text === "no-results")
+          return { threads: [], nextCursor: null };
+        if (v.kind === "search" && harnessMode === "shell" && v.text === "from:maya")
+          return {
+            threads: inbox().filter((t) =>
+              t.senders.some((s: { name?: string | null }) => s.name?.startsWith("Maya")),
+            ),
+            nextCursor: null,
+          };
         const scope = q.accounts.ids?.join(",") ?? "all";
         const text =
           v.kind === "savedSearch"
@@ -556,6 +633,15 @@ const answer = (cmd: string, args: unknown): unknown => {
         if (v.kind === "savedSearch") record(`threads_list savedSearch:${v.id} ${scope}`);
         if (v.kind === "savedSearchDraft")
           record(`threads_list savedSearchDraft:${v.query} ${scope}`);
+        // `is:unread`: only the rows still unread, as the app marks them
+        // (and with `in:inbox`, only those still in the Inbox).
+        if (text?.includes("is:unread") && harnessMode === "shell")
+          return {
+            threads: inbox()
+              .map((t) => ({ ...t, ...shellChanges.get(t.id) }))
+              .filter((t) => t.unread && (!text.includes("in:inbox") || t.inInbox !== false)),
+            nextCursor: null,
+          };
         if (text?.includes("from:maya") && harnessMode === "shell")
           return {
             threads: inbox().filter((t) =>
@@ -589,11 +675,21 @@ const answer = (cmd: string, args: unknown): unknown => {
           threads: inbox().map((t, i) => ({
             ...t,
             ...(withLabels ? { labelIds: rowLabelIds[i] ?? [] } : {}),
+            ...(withCodes && isCodeEmail(t.subject) ? { signInCode: DEMO_CODE } : {}),
             ...shellChanges.get(t.id),
           })),
           nextCursor: null,
         };
       return { threads: [], nextCursor: null };
+    case "threads_kept": {
+      // The rows a list kept after they were read, as they are now: the
+      // demo's Inbox with what the app changed, not those in the Trash.
+      const ids = new Set((args as { ids: number[] }).ids);
+      return inbox()
+        .filter((t) => ids.has(t.id))
+        .map((t) => ({ ...t, ...shellChanges.get(t.id) }))
+        .filter((t) => !t.inTrash);
+    }
     case "threads_set_starred":
     case "threads_set_archived":
     case "threads_set_read": {
@@ -604,12 +700,58 @@ const answer = (cmd: string, args: unknown): unknown => {
         read?: boolean;
         archived?: boolean;
       };
+      if (a.read !== undefined) record(`threads_set_read:${a.threadIds.join(",")}:${a.read}`);
+      // `window.__refuseThreadChange = true`: Gmail refuses the next change
+      // to conversations, and nothing changes (Rust has put its cache back).
+      const refuse = window as unknown as { __refuseThreadChange?: boolean };
+      if (refuse.__refuseThreadChange) {
+        refuse.__refuseThreadChange = false;
+        throw { kind: "network", message: "Gmail refused the change" };
+      }
       for (const id of a.threadIds) {
         const now = shellChanges.get(id) ?? {};
         if (a.starred !== undefined) now.starred = a.starred;
         if (a.read !== undefined) now.unread = !a.read;
         if (a.archived !== undefined) now.inInbox = !a.archived;
         shellChanges.set(id, now);
+      }
+      return null;
+    }
+    case "messages_set_read":
+    case "messages_set_trashed":
+    case "messages_change_labels": {
+      const a = args as {
+        messageIds: number[];
+        read?: boolean;
+        trashed?: boolean;
+        toInbox?: boolean;
+        add?: number[];
+        remove?: number[];
+      };
+      record(
+        `${cmd}:${a.messageIds.join(",")}` +
+          (a.trashed === undefined ? "" : `:trashed=${a.trashed},inbox=${a.toInbox}`),
+      );
+      // `window.__refuseEmailChange = true`: Gmail refuses the next email
+      // change, and nothing changes (Rust has put its cache back).
+      const refuse = window as unknown as { __refuseEmailChange?: boolean };
+      if (refuse.__refuseEmailChange) {
+        refuse.__refuseEmailChange = false;
+        throw { kind: "network", message: "Gmail refused the change" };
+      }
+      for (const id of a.messageIds) {
+        const now = emailChanges.get(id) ?? {};
+        if (a.read !== undefined) now.unread = !a.read;
+        if (a.trashed !== undefined) {
+          now.trashed = a.trashed;
+          if (a.trashed) now.inInbox = false;
+          else if (a.toInbox) now.inInbox = true;
+        }
+        if (a.add || a.remove) {
+          const own = (now.labelIds ?? []).filter((l) => !a.remove?.includes(l));
+          now.labelIds = [...own, ...(a.add ?? []).filter((l) => !own.includes(l))];
+        }
+        emailChanges.set(id, now);
       }
       return null;
     }
@@ -626,8 +768,30 @@ const answer = (cmd: string, args: unknown): unknown => {
         return { added: 0, exhausted: false, failed: 1 };
       return { added: 0, exhausted: true, failed: 0 };
     }
-    case "mailto_take":
-      return [];
+    case "text_copy":
+      record(`text_copy:${(args as { text: string }).text}`);
+      return null;
+    case "page_selection_set":
+      record(`page_selection_set:${(args as { selected: boolean }).selected}`);
+      return null;
+    case "code_copy":
+      record(`code_copy:${(args as { code: string }).code}`);
+      return null;
+    case "mailto_take": {
+      // `&mailto=late`: a link arrives just after the app's first take,
+      // its event sent at once, before the app may be listening (Rust's
+      // queue and event, as when a link comes in while the window starts).
+      // Later takes hand it over.
+      const w = window as unknown as { __mailtoQueue?: unknown[] };
+      if (mailtoLate && !w.__mailtoQueue) {
+        w.__mailtoQueue = [
+          { to: ["maya@x.example"], cc: [], bcc: [], subject: "Sent from a link", body: "" },
+        ];
+        void emit("mailto-event", null);
+        return [];
+      }
+      return w.__mailtoQueue?.splice(0) ?? [];
+    }
     case "labels_list":
       return withLabels ? harnessLabels : [];
     case "label_palette":
@@ -786,12 +950,28 @@ const answer = (cmd: string, args: unknown): unknown => {
       return new Promise((done) => setTimeout(() => done(ideas), 800));
     }
     case "thread_get": {
+      // `window.__holdThreads = true`: the next conversation asked for
+      // answers only when the test calls `window.__releaseThreads()`, so the
+      // last one stays up, dimmed, as while a slow one loads.
+      const w = window as unknown as { __holdThreads?: boolean; __releaseThreads?: () => void };
+      if (w.__holdThreads) {
+        w.__holdThreads = false;
+        return new Promise((done) => {
+          w.__releaseThreads = () => done(answer(cmd, args));
+        });
+      }
       // `window.__droppedMessages = [id, …]`: those emails are gone, as
       // after a sync deleted them elsewhere (then `window.__invalidateAll()`).
       const dropped = (window as unknown as { __droppedMessages?: number[] }).__droppedMessages;
-      const shown = dropped
+      const kept = dropped
         ? { ...detail, messages: detail.messages.filter((m) => !dropped.includes(m.id)) }
         : detail;
+      const messages = kept.messages.map((m) => ({ ...m, ...emailChanges.get(m.id) }));
+      const shown = {
+        ...kept,
+        messages,
+        thread: { ...kept.thread, unread: messages.some((m) => m.unread) },
+      };
       // `&threads=distinct`: answered as the conversation asked for, so
       // moving to another one (j/k) shows a different conversation, as in
       // the app. Not by default: the fake reply belongs to conversation 7.
@@ -843,7 +1023,26 @@ const answer = (cmd: string, args: unknown): unknown => {
         imagesLeftOut: 0,
       };
     }
-    case "reply_source":
+    case "message_text":
+      // Which email was asked for shows in its text.
+      return `Text of email ${(args as { messageId: number }).messageId}`;
+    case "reply_source": {
+      // `window.__holdReplySource = true`: the next reply's email answers
+      // only when the test calls `window.__releaseReplySource()`, as one
+      // that has to come from Gmail.
+      const w = window as unknown as {
+        __holdReplySource?: boolean;
+        __releaseReplySource?: () => void;
+      };
+      if (w.__holdReplySource) {
+        w.__holdReplySource = false;
+        return new Promise((done) => {
+          w.__releaseReplySource = () => done(answer(cmd, args));
+        });
+      }
+      // Which email the reply answers, for a test to read (`window.__order`).
+      record(`reply_source:${(args as { messageId: number }).messageId}`);
+      (window as unknown as { __replySource?: number }).__replySource = message.id;
       return {
         messageId: message.id,
         accountId: 1,
@@ -859,9 +1058,10 @@ const answer = (cmd: string, args: unknown): unknown => {
         attachments: [],
         inlineImages: [],
       };
+    }
     case "html_preview":
       return {
-        document: "<p>quoted</p>",
+        document: "<p>signature</p>",
         blockedImages: 0,
         loadedImages: 0,
         trackersRemoved: 0,
@@ -893,11 +1093,96 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "smtp_identity_test":
       return null;
+    case "quote_preview": {
+      // What each quote was for (the message it quotes), with
+      // `window.__quoteImages` images loaded or hidden as its rule says.
+      const w = window as unknown as {
+        __previews?: (number | null)[];
+        __quoteImages?: number;
+      };
+      const { messageId } = args as { messageId: number | null };
+      (w.__previews ??= []).push(messageId);
+      const rule = imageRule(messageId);
+      const images = w.__quoteImages ?? 0;
+      return {
+        rule,
+        document: "<p>quoted</p>",
+        blockedImages: ruleLoads(rule) ? 0 : images,
+        loadedImages: ruleLoads(rule) ? images : 0,
+        trackersRemoved: 0,
+        adaptive: true,
+        recolorable: false,
+      };
+    }
+    case "draft_image_rule": {
+      // Which email each reopened draft's rule was asked for
+      // (`window.__ruleAsked`): `window.__imageRule`'s, or held until Show
+      // here when it has none, as in Rust.
+      const { inReplyTo } = args as { inReplyTo: string | null };
+      ((window as unknown as { __ruleAsked?: (string | null)[] }).__ruleAsked ??= []).push(
+        inReplyTo,
+      );
+      return inReplyTo === null ? { policy: "blockedUntilShown", sender: null } : imageRule(1);
+    }
+    case "sender_allow_images": {
+      record("sender_allow_images");
+      // Saved, and the rule follows it (except in Spam), as in Rust.
+      const choice = args as { senderEmail: string; allow: boolean };
+      const w = window as unknown as {
+        __senderChoices?: { email: string; allow: boolean }[];
+        __imageRule?: FakeImageRule;
+      };
+      (w.__senderChoices ??= []).push({ email: choice.senderEmail, allow: choice.allow });
+      const rule = w.__imageRule;
+      if (rule?.sender?.email === choice.senderEmail && rule.policy !== "blockedInSpam")
+        w.__imageRule = {
+          ...rule,
+          policy: choice.allow ? "loadedForSender" : "blockedForSender",
+        };
+      return null;
+    }
+    case "editor_images":
+      // As Rust sorts them (`sanitize::editor_image`), for the made-up
+      // hosts the tests use.
+      return (args as { images: { src: string }[] }).images.map(({ src }) => {
+        const s = src.trim().toLowerCase();
+        if (s.startsWith("cid:") || s.startsWith("data:")) return { kind: "embedded" };
+        if (s.includes("t.x.example")) return { kind: "tracker" };
+        if (s.includes("192.168.")) return { kind: "local" };
+        if (/^(https?:)?\/\//.test(s))
+          return { kind: "remote", url: src.trim().replace(/^(https?:)?\/\//i, "https://") };
+        return { kind: "other" };
+      });
+    case "draft_open":
+      // A saved draft reopened (`window.__resumeDraft`), its body from
+      // `window.__draftHtml`: a new message, so it opens in the card.
+      return {
+        draft: 900,
+        message: (args as { messageId: number }).messageId,
+        accountId: 1,
+        threadId: 7,
+        from: me,
+        to: [maya],
+        cc: [],
+        bcc: [],
+        subject: "Re: Lisbon in May?",
+        html: (window as unknown as { __draftHtml?: string }).__draftHtml ?? "<p>Draft</p>",
+        text: "Draft",
+        replyingTo: null,
+        // The email whose image rule it follows: `window.__draftInReplyTo`.
+        inReplyTo:
+          (window as unknown as { __draftInReplyTo?: string | null }).__draftInReplyTo ?? null,
+        files: [],
+      };
     case "message_send":
       record("message_send");
       return null;
     case "draft_save":
       record("draft_save");
+      // The body last saved, for tests of what a draft keeps.
+      (window as unknown as { __savedHtml?: string | null }).__savedHtml = (
+        args as { message: { html: string | null } }
+      ).message.html;
       if (new URLSearchParams(location.search).get("draftsave") === "fail")
         throw { kind: "network", message: "offline" };
       // As Rust: the saved draft is cached, and lists are told to refresh.
@@ -1033,6 +1318,9 @@ function smtpSaved(): { id: number; isDefault: boolean }[] {
 
 mockIPC(
   (cmd, args) => {
+    // `window.__asked`: every command asked for, in order, so a test can
+    // wait until one has been asked for rather than for a set time.
+    ((window as unknown as { __asked?: string[] }).__asked ??= []).push(cmd);
     // `window.__listDelay = ms`: the next list answers late, as the real
     // app's query takes a moment (the instant mock never painted a stale
     // list in between).
@@ -1048,6 +1336,36 @@ mockIPC(
       g.__sources ??= [];
       g.__releaseSource ??= (i = 0) => g.__sources!.splice(i, 1)[0]?.();
       return new Promise((done) => g.__sources!.push(() => done(answer(cmd, args))));
+    }
+    // `window.__holdChanges()`: from then on, every change to conversations
+    // or emails waits until the test calls `window.__releaseChanges()`,
+    // which answers them all, in order, and ends the hold, so a test can
+    // press Undo while the change is on its way. `window.__changesWaiting`
+    // names the ones waiting (the command and its first argument).
+    if (/^(threads|messages)_(set|change)_/.test(cmd)) {
+      const g = window as unknown as {
+        __changesHeld?: (() => void)[];
+        __changesWaiting?: string[];
+      };
+      if (g.__changesHeld) {
+        const held = g.__changesHeld;
+        const flag = Object.entries(args as Record<string, unknown>)
+          .filter(([k]) => k !== "threadIds" && k !== "messageIds")
+          .map(([k, v]) => `${k}=${String(v)}`)
+          .join(",");
+        g.__changesWaiting!.push(`${cmd}:${flag}`);
+        // A refusal (`__refuseEmailChange`, `__refuseThreadChange`) fails
+        // the held change, not the release.
+        return new Promise((done, fail) =>
+          held.push(() => {
+            try {
+              done(answer(cmd, args));
+            } catch (e) {
+              fail(e);
+            }
+          }),
+        );
+      }
     }
     // `window.__holdIdentities()`: from then on, every list of From
     // addresses waits until the test calls `window.__releaseIdentities()`,
@@ -1070,6 +1388,16 @@ mockIPC(
     const openDelay = Number(new URLSearchParams(location.search).get("openDelay") ?? 0);
     if (cmd === "message_open" && openDelay > 0)
       return new Promise((done) => setTimeout(() => done(answer(cmd, args)), openDelay));
+    // `window.__holdLists()`: from then on, every list waits until the
+    // test calls `window.__releaseLists()`, which answers them all and ends
+    // the hold, so a test can act while a list is on its way.
+    if (cmd === "threads_list") {
+      const g = window as unknown as { __listsHeld?: (() => void)[] };
+      if (g.__listsHeld) {
+        const held = g.__listsHeld;
+        return new Promise((done) => held.push(() => done(answer(cmd, args))));
+      }
+    }
     if (cmd === "threads_list" && w.__listDelay) {
       const delay = w.__listDelay;
       w.__listDelay = 0;
@@ -1077,7 +1405,7 @@ mockIPC(
     }
     return answer(cmd, args);
   },
-  { shouldMockEvents: summaryLive },
+  { shouldMockEvents: summaryLive || withCodes || mailtoLate },
 );
 
 // Settings → List for the list mode, saved before the app first reads it.
@@ -1203,6 +1531,25 @@ const client = new QueryClient({
 ).__setTemplates = (f) => {
   templates = f(templates);
 };
+// Starts and ends the hold on changes above.
+{
+  const g = window as unknown as {
+    __changesHeld?: (() => void)[];
+    __changesWaiting?: string[];
+    __holdChanges: () => void;
+    __releaseChanges: () => void;
+  };
+  g.__holdChanges = () => {
+    g.__changesHeld = [];
+    g.__changesWaiting = [];
+  };
+  g.__releaseChanges = () => {
+    const held = g.__changesHeld ?? [];
+    g.__changesHeld = undefined;
+    g.__changesWaiting = [];
+    for (const done of held) done();
+  };
+}
 // Starts and ends the hold on `identities_list` above.
 {
   const g = window as unknown as {
@@ -1222,6 +1569,22 @@ const client = new QueryClient({
     for (const done of held) done();
   };
 }
+// Starts and ends the hold on `threads_list` above.
+{
+  const g = window as unknown as {
+    __listsHeld?: (() => void)[];
+    __holdLists: () => void;
+    __releaseLists: () => void;
+  };
+  g.__holdLists = () => {
+    g.__listsHeld ??= [];
+  };
+  g.__releaseLists = () => {
+    const held = g.__listsHeld ?? [];
+    g.__listsHeld = undefined;
+    for (const done of held) done();
+  };
+}
 // Asks for the templates again (after `__setTemplates`), and nothing else,
 // so an answer the test is holding isn't asked for again meanwhile.
 (window as unknown as { __invalidateTemplates: () => Promise<void> }).__invalidateTemplates = () =>
@@ -1231,6 +1594,10 @@ const client = new QueryClient({
 // the order the app's modules load in, and the harness stops working.
 (window as unknown as { __minimizeOpenCard: () => Promise<void> }).__minimizeOpenCard = () =>
   import("../../src/features/compose/ui/useCompose").then((m) => m.minimizeOpenCard());
+// Opens a saved draft, as clicking it in its conversation does (loaded
+// when called, as above).
+(window as unknown as { __resumeDraft: (id: number) => Promise<unknown> }).__resumeDraft = (id) =>
+  import("../../src/features/compose/ui/useCompose").then((m) => m.resumeDraft(id as never));
 // Marks everything out of date (after `window.__synced`, say).
 (window as unknown as { __invalidateAll: () => Promise<void> }).__invalidateAll = () =>
   client.invalidateQueries();

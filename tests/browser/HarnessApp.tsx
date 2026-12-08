@@ -321,6 +321,13 @@ export function Harness({
       <ThreadReader
         threadId={detail.thread.id}
         accounts={new Map([[account.id, account]])}
+        // A person's card: what it asked for, in `__order`.
+        people={{
+          write: (_, to) => harnessRecord(`write:${to.email}`),
+          search: (text) => harnessRecord(`search:${text}`),
+        }}
+        // An email's own buttons and menu: what was asked for, in `__order`.
+        onEmailAction={(action, e) => harnessRecord(`email:${action}:${e.messageId}`)}
         renderFooter={(d) => (
           <ReplyArea
             detail={d}
@@ -384,4 +391,10 @@ function OnboardingHarness() {
       <Onboarding setup={setup} accounts={accounts} />
     </div>
   );
+}
+
+/** Adds to the commands a test reads back (`__order`, as `harness.tsx` keeps it). */
+function harnessRecord(name: string) {
+  const w = window as unknown as { __order?: string[] };
+  (w.__order ??= []).push(name);
 }

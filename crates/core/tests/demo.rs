@@ -2,6 +2,9 @@
 //! sync: the demo mail syncs, sending lands in Sent and gets an answer,
 //! scheduled mail arrives, and searches, labels and drafts work.
 
+mod common;
+
+use common::http;
 use std::time::Duration;
 
 use mail_core::compose;
@@ -100,7 +103,7 @@ async fn demo_mail_fills_every_inbox_category() {
     let mut ids = Vec::new();
     for account in &data.accounts {
         let id = add_account(&db, &account.email);
-        let gmail = demo::client(reqwest::Client::new(), &google, &account.email);
+        let gmail = demo::client(http(), &google, &account.email);
         sync(&db, &gmail, id).await;
         ids.push(id);
     }
@@ -126,7 +129,7 @@ async fn both_demo_accounts_sync_into_a_unified_inbox() {
     let db = Db::open_in_memory().unwrap();
     for account in &data.accounts {
         let id = add_account(&db, &account.email);
-        let gmail = demo::client(reqwest::Client::new(), &google, &account.email);
+        let gmail = demo::client(http(), &google, &account.email);
         let outcome = sync(&db, &gmail, id).await;
         assert_eq!(outcome.kind, SyncKind::Full);
     }
@@ -186,7 +189,7 @@ async fn bodies_attachments_and_the_original_come_from_the_real_message() {
     let db = Db::open_in_memory().unwrap();
     let email = &data.accounts[0].email;
     let id = add_account(&db, email);
-    let gmail = demo::client(reqwest::Client::new(), &google, email);
+    let gmail = demo::client(http(), &google, email);
     sync(&db, &gmail, id).await;
     let lisbon = subject_in(&inbox(&db), "Lisbon in May?").id;
     let detail = query::thread_detail(&db.conn(), lisbon).unwrap();
@@ -217,7 +220,7 @@ async fn sending_lands_in_sent_and_the_other_person_answers() {
     let db = Db::open_in_memory().unwrap();
     let account = &data.accounts[0];
     let id = add_account(&db, &account.email);
-    let gmail = demo::client(reqwest::Client::new(), &google, &account.email);
+    let gmail = demo::client(http(), &google, &account.email);
     sync(&db, &gmail, id).await;
     let lisbon = subject_in(&inbox(&db), "Lisbon in May?").clone();
     let thread_gmail_id = {
@@ -286,7 +289,7 @@ async fn scheduled_mail_arrives_later() {
     let db = Db::open_in_memory().unwrap();
     let email = &data.accounts[0].email;
     let id = add_account(&db, email);
-    let gmail = demo::client(reqwest::Client::new(), &google, email);
+    let gmail = demo::client(http(), &google, email);
     // The sign-in code is due 45 s after the clock starts (the window
     // has loaded), scaled to 90 ms here.
     let arrived = |db: &Db| {
@@ -313,7 +316,7 @@ async fn searches_labels_and_actions_work_like_gmail() {
     let db = Db::open_in_memory().unwrap();
     let email = &data.accounts[1].email;
     let id = add_account(&db, email);
-    let gmail = demo::client(reqwest::Client::new(), &google, email);
+    let gmail = demo::client(http(), &google, email);
     sync(&db, &gmail, id).await;
 
     let found = gmail
@@ -362,8 +365,8 @@ async fn searches_labels_and_actions_work_like_gmail() {
 #[tokio::test]
 async fn another_account_s_token_sees_only_its_own_mail() {
     let (google, data) = start().await;
-    let personal = demo::client(reqwest::Client::new(), &google, &data.accounts[0].email);
-    let work = demo::client(reqwest::Client::new(), &google, &data.accounts[1].email);
+    let personal = demo::client(http(), &google, &data.accounts[0].email);
+    let work = demo::client(http(), &google, &data.accounts[1].email);
     let mine = personal
         .search_threads(None, Some("lisbon"), false, None, 50)
         .await
@@ -374,7 +377,7 @@ async fn another_account_s_token_sees_only_its_own_mail() {
         .await
         .unwrap();
     assert!(theirs.threads.is_empty());
-    let stranger = demo::client(reqwest::Client::new(), &google, "nobody@x.example");
+    let stranger = demo::client(http(), &google, "nobody@x.example");
     assert!(stranger.profile().await.is_err());
 }
 
@@ -382,9 +385,7 @@ async fn another_account_s_token_sees_only_its_own_mail() {
 async fn prepare_adds_the_accounts_synced_with_their_summaries() {
     let (google, data) = start().await;
     let db = Db::open_in_memory().unwrap();
-    let added = demo::prepare(&db, &reqwest::Client::new(), &google, &data)
-        .await
-        .unwrap();
+    let added = demo::prepare(&db, &http(), &google, &data).await.unwrap();
     assert_eq!(added.len(), data.accounts.len());
     let all = accounts::list(&db.conn()).unwrap();
     assert!(all.iter().all(|a| a.missing_permissions.is_empty()));
@@ -414,9 +415,7 @@ async fn prepare_adds_the_accounts_synced_with_their_summaries() {
     };
     assert_eq!(names(&db).len(), data.templates.len());
     assert!(names(&db).contains(&"Change control".to_string()));
-    demo::prepare(&db, &reqwest::Client::new(), &google, &data)
-        .await
-        .unwrap();
+    demo::prepare(&db, &http(), &google, &data).await.unwrap();
     assert_eq!(names(&db).len(), data.templates.len());
 
     // Its saved searches too, once, each showing some of the demo's mail.
@@ -444,7 +443,7 @@ async fn prepare_adds_the_accounts_synced_with_their_summaries() {
 #[tokio::test]
 async fn the_demo_accounts_start_with_rules_and_a_scheduled_vacation() {
     let (google, data) = start().await;
-    let http = reqwest::Client::new();
+    let http = http();
 
     let personal = demo::client(http.clone(), &google, &data.accounts[0].email);
     let filters = personal.filters().await.unwrap().filter;
@@ -483,14 +482,14 @@ async fn a_labels_color_and_visibility_change_in_demo_mode_and_sync_back() {
     let db = Db::open_in_memory().unwrap();
     let email = data.accounts[0].email.clone();
     let id = add_account(&db, &email);
-    let gmail = demo::client(reqwest::Client::new(), &google, &email);
+    let gmail = demo::client(http(), &google, &email);
     sync(&db, &gmail, id).await;
     let travel = query::user_labels(&db.conn(), &AccountFilter::Only(vec![id]))
         .unwrap()
         .into_iter()
         .find(|l| l.name == "Travel")
         .expect("the demo's Travel label");
-    let gmail_for = |_| Ok(demo::client(reqwest::Client::new(), &google, &email));
+    let gmail_for = |_| Ok(demo::client(http(), &google, &email));
     for change in [
         labels::LabelChange::Color(Some("#16a766".into())),
         labels::LabelChange::Sidebar(LabelSidebar::ShowIfUnread),
@@ -529,7 +528,7 @@ async fn send_again_copies_the_sent_invoice_with_its_attachment() {
     let db = Db::open_in_memory().unwrap();
     let work = &data.accounts[1];
     let id = add_account(&db, &work.email);
-    let gmail = demo::client(reqwest::Client::new(), &google, &work.email);
+    let gmail = demo::client(http(), &google, &work.email);
     sync(&db, &gmail, id).await;
     let sent = view(
         &db,
@@ -580,7 +579,7 @@ async fn the_demo_shows_outside_recipients_and_a_long_recipient_line() {
     assert!(compose::outside::rule(&db.conn(), mine).unwrap().workspace);
 
     let id = add_account(&db, &work.email);
-    let gmail = demo::client(reqwest::Client::new(), &google, &work.email);
+    let gmail = demo::client(http(), &google, &work.email);
     sync(&db, &gmail, id).await;
     compose::contacts::refresh_google(&db, &gmail, id)
         .await
@@ -620,4 +619,48 @@ fn the_demo_newsletters_link_opens_without_its_tracking_codes() {
     let href = &page[start..page[start..].find('"').unwrap() + start];
     let opens = mail_core::mail::links::unwrap(&href.replace("&amp;", "&")).unwrap();
     assert_eq!(opens, "https://paperleaf.example/autumn");
+}
+
+#[tokio::test]
+async fn one_email_can_be_labeled_trashed_and_brought_back_in_demo_mode() {
+    let (google, data) = start().await;
+    let db = Db::open_in_memory().unwrap();
+    let email = &data.accounts[0].email;
+    let id = add_account(&db, email);
+    let gmail = demo::client(http(), &google, email);
+    sync(&db, &gmail, id).await;
+    let thread = inbox(&db)
+        .into_iter()
+        .find(|t| t.message_count >= 2)
+        .expect("a conversation with replies");
+    let detail = query::thread_detail(&db.conn(), thread.id).unwrap();
+    let first = detail.messages[0].id;
+    let (_, _, gmail_id) = mail_core::db::store::message_ref(&db.conn(), first).unwrap();
+
+    let label = gmail.create_label("Kept").await.unwrap();
+    gmail
+        .modify_message(&gmail_id, &[label.id.as_str()], &[])
+        .await
+        .unwrap();
+    gmail.trash_message(&gmail_id).await.unwrap();
+    sync(&db, &gmail, id).await;
+    let after = query::thread_detail(&db.conn(), thread.id).unwrap();
+    assert!(after.messages[0].trashed && !after.messages[0].in_inbox);
+    assert_eq!(
+        after.messages[0].label_ids.len(),
+        detail.messages[0].label_ids.len() + 1
+    );
+    assert!(after.messages[1..].iter().all(|m| !m.trashed));
+    let trash = MailView::System {
+        label: SystemLabel::Trash,
+    };
+    assert!(view(&db, trash.clone()).iter().any(|t| t.id == thread.id));
+    assert!(
+        inbox(&db).iter().any(|t| t.id == thread.id),
+        "the rest stays"
+    );
+
+    gmail.untrash_message(&gmail_id).await.unwrap();
+    sync(&db, &gmail, id).await;
+    assert!(!view(&db, trash).iter().any(|t| t.id == thread.id));
 }

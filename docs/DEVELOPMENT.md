@@ -128,6 +128,42 @@ first, or start the built dev copy next to it:
 copy takes the same flag: `open -n -a Mailboat --args --clean-start` on the
 Mac, `mailboat.exe --clean-start` on Windows.
 
+## A universal Mac build (Intel and Apple silicon)
+
+The released Mac app is universal: one app with an Apple silicon half and an
+Intel half. `bun tauri dev` builds only this Mac's half. To build the
+release's kind, once:
+
+```sh
+rustup target add x86_64-apple-darwin
+```
+
+Then:
+
+```sh
+bun tauri build --target universal-apple-darwin --bundles app,dmg --config src-tauri/tauri.notices.conf.json
+```
+
+The app and disk image land in `target/universal-apple-darwin/release/bundle/`.
+To try the Intel half on an Apple silicon Mac, run it under Rosetta:
+`arch -x86_64 <path to the app>/Contents/MacOS/mailboat --clean-start`.
+Rosetta runs it, but it isn't an Intel Mac: Apple Intelligence still works
+there, as the hardware is Apple silicon.
+
+Two things the dev copy and this build share:
+
+- The notices file. A universal build writes it for
+  `universal-apple-darwin`, and the dev app takes only one made for this
+  Mac's own target, so run
+  `bun scripts/make-notices.ts --target aarch64-apple-darwin` again before
+  looking at the licenses in `bun tauri dev`.
+- The Apple Intelligence helper in `src-tauri/binaries/`. Debug and
+  release builds write the same files, and a debug build leaves the
+  helper's symbols in. Before a local release build that follows dev
+  builds, `touch src-tauri/macos/ai-helper.swift`, so the release build
+  makes the helper again and strips it. The release workflow starts from
+  a clean checkout, so this only matters for a local build.
+
 ## Windows (built on the Mac)
 
 Mailboat for Windows is built on the Mac and tried in a Windows VM. One-time
@@ -168,6 +204,24 @@ bun run check:quick   # while working: only what changed, fast tests only
 bun run check         # everything (format, lint, types, Vitest, clippy, cargo test, Playwright); before committing
 ```
 
+`bun run check` (`scripts/check.sh`) runs the web checks and the Rust checks
+side by side and prints each one's output when both are done, then runs the
+browser tests on 4 workers. The browser tests never run beside a Rust build,
+since their timing tests fail more often on a busy Mac. If
+`target/debug/deps` holds more than 200,000 files, it runs `cargo clean`
+first: on macOS, Rust leaves a few thousand object files there with every
+rebuild and never removes the old ones, and a folder that size slows
+anything that lists it. The full build after a clean takes about a minute and
+a half. Set `CHECK_MAX_DEPS` to use a different limit.
+
+On CI, the browser tests run in three parts, each on its own Mac runner with
+one worker (`--shard`): three jobs, `browser-1` to `browser-3`, that each
+call `.github/workflows/browser-tests.yml` with their part's number. The job
+named "Browser tests (WebKit, Chromium)" runs with `always()`, so it still
+runs on a canceled run, though not on a force-cancel. It passes only when
+all three parts passed, or when all three were skipped because the pull
+request changed only docs or the website.
+
 The browser tests (`tests/browser`, Playwright) need WebKit and Chromium once:
 
 ```sh
@@ -194,11 +248,15 @@ of browser tests beside a long one, give it another port:
 These steps come from the fixes written up in `docs/ROADMAP.md` → Flaky
 tests:
 
-1. Read what CI kept. A failed run uploads `playwright-report` with a trace
-   of the failing test: `gh run download <run> -n playwright-report -D <dir>`.
+1. Read what CI kept. A failed part of the browser tests uploads
+   `playwright-report-<part>` (1 to 3) with a trace of the failing test:
+   `gh run download <run> -n playwright-report-<part> -D <dir>`.
    Each `*.trace` file in `trace.zip` is one JSON event per line, and the
    `after` events carry what each step returned (every value a poll read,
    for example). Read with the step times, they usually show what was late.
+   A trace from a run on a Mac has DOM snapshots but no screenshots: they
+   crashed macOS's window server (`playwright.config.ts`). To get them for
+   one test, run it alone on 1 worker with `PW_TRACE_SCREENSHOTS=1`.
 2. Work in a separate worktree (`git worktree add`), branched from `main`
    when the test and the code it covers are on `main`.
 3. Try to make it fail: `--repeat-each=20`, then the slowed page
@@ -266,12 +324,16 @@ The mail cache's SQLite is SQLite3 Multiple Ciphers, an encrypting build of
 SQLite. rusqlite doesn't offer it, so `vendor/libsqlite3-sys/` holds a copy
 of rusqlite's `libsqlite3-sys` that compiles it instead of plain SQLite, and
 the workspace's `Cargo.toml` swaps the copy in with `[patch.crates-io]`. The
-copy changes three things, each marked `app:` in its `build.rs` and
+copy changes four things, each marked `app:` in its `build.rs` and
 `Cargo.toml`: the source it compiles (from the `sqlite3mc-src` crate);
 temporary tables and sorts kept in memory (`SQLITE_TEMP_STORE=2`), as
-SQLite3 Multiple Ciphers doesn't encrypt temporary files; and, for Windows builds
+SQLite3 Multiple Ciphers doesn't encrypt temporary files; for Windows builds
 with clang-cl, a flag that works around
-[utelle/SQLite3MultipleCiphers#319](https://github.com/utelle/SQLite3MultipleCiphers/issues/319).
+[utelle/SQLite3MultipleCiphers#319](https://github.com/utelle/SQLite3MultipleCiphers/issues/319);
+and Cargo watches `sqlite3/wasm32-wasi-vfs.c` only when the WASI build
+compiles it. The copy leaves that file out, and Cargo counts a missing watched
+file as changed; while the line watched it always, every Cargo command rebuilt
+SQLite, rusqlite and everything that depends on them.
 The copy leaves out SQLite's own source files. The code for SQLCipher and
 the other build modes stays in its `build.rs` and `Cargo.toml`, unused: the
 app uses only the bundled build.
@@ -505,8 +567,9 @@ and signs the disk image; a separate step notarizes and staples the disk image
 with `notarytool` (Tauri doesn't, and Gatekeeper calls an unnotarized image
 "Unnotarized Developer ID"); the job then checks the signature, the ticket and
 Gatekeeper's verdict on the app and on the disk image, and that every binary
-in the app is Apple silicon only. It always deletes the keychain and the key
-file at the end, and uses no build cache.
+in the app is universal (Apple silicon and Intel, each architecture checked on
+its own by `scripts/check-binaries.ts`). It always deletes the keychain and
+the key file at the end, and uses no build cache.
 
 The Windows jobs cross-build the installers on a Mac runner, as
 `scripts/windows.sh` does on your machine, and sign them with
@@ -712,8 +775,9 @@ notes for people:
    app and for this version (and makes nothing if one is wrong), writes
    `latest.json` and `SHA256SUMS`, attests where the files came from, and makes
    the draft release. The release also carries a software bill of materials
-   for each download, named after it: `<App>_<version>_aarch64.cdx.json` for
-   the Mac app, `…_x64.cdx.json` and `…_arm64.cdx.json` for the Windows
+   for each download, named after it: `<App>_<version>_universal.cdx.json`
+   for the Mac app (both architectures' crates), `…_x64.cdx.json` and
+   `…_arm64.cdx.json` for the Windows
    installers (CycloneDX: every Rust crate that platform's build ships or
    uses, and every JavaScript package, each with its hash; every shipped or
    optional one with its license, while a build-only package not installed
