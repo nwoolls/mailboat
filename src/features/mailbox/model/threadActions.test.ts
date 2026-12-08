@@ -9,6 +9,7 @@ import {
   changesOpenedEmails,
   actionLabel,
   actionMessage,
+  partlyRefusedMessage,
   deleteKeyAction,
   inverse,
   labelState,
@@ -355,6 +356,17 @@ describe("undo and messages", () => {
       "Labeled “Work”",
     );
     expect(actionMessage({ kind: "star", starred: true }, 1)).toBeNull();
+  });
+});
+
+describe("partlyRefusedMessage", () => {
+  it("says how many of the conversations Gmail refused, and why", () => {
+    expect(partlyRefusedMessage({ kind: "archive", archived: true }, 1, 3, "offline")).toBe(
+      "Couldn’t archive 1 of 3 conversations: offline",
+    );
+    expect(
+      partlyRefusedMessage({ kind: "labels", add: [label(1, "Work")], remove: [] }, 2, 5, "no"),
+    ).toBe("Couldn’t change labels on 2 of 5 conversations: no");
   });
 });
 

@@ -425,6 +425,21 @@ export function actionVerb(action: ThreadAction): string {
   }
 }
 
+/**
+ * The error line when Gmail refused some of an action's conversations and
+ * took the rest: "Couldn’t archive 1 of 3 conversations: …". The toast
+ * keeps Undo for the ones that went through.
+ */
+export function partlyRefusedMessage(
+  action: ThreadAction,
+  refused: number,
+  total: number,
+  error: string,
+): string {
+  const verb = action.kind === "labels" ? "change labels on" : actionVerb(action);
+  return `Couldn’t ${verb} ${refused} of ${total} conversations: ${error}`;
+}
+
 /** What opens when the open conversation leaves the list (Settings → Viewing). */
 export type AfterRemoval = "below" | "above" | "none";
 

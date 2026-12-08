@@ -75,7 +75,7 @@ async fn marking_read_goes_only_to_the_owning_account() {
         .await
         .unwrap();
 
-    assert_eq!(touched, vec![a]);
+    assert_eq!(touched.accounts, vec![a]);
     assert!(!unread(&db, a_t1), "A's thread is read");
     assert!(
         unread(&db, b_t1),
@@ -110,12 +110,90 @@ async fn a_selection_spanning_accounts_is_split_per_account() {
     let touched = actions::set_read(&db, gmail_for, &[a_t1, b_t1], false)
         .await
         .unwrap();
-    assert_eq!(touched, vec![a, b]);
+    assert_eq!(touched.accounts, vec![a, b]);
     // Every message of both threads is now unread.
     for t in [a_t1, b_t1] {
         let detail = query::thread_detail(&db.conn(), t).unwrap();
         assert!(detail.messages.iter().all(|m| m.unread));
     }
+}
+
+/// Gmail takes one conversation and refuses another: the action reports
+/// both, keeps the one that changed and puts the other back, so Undo can
+/// still put back what went through.
+#[tokio::test]
+async fn a_half_refused_action_reports_what_changed_and_what_was_refused() {
+    let server_a = MockServer::start().await;
+    let server_b = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/threads/t1/modify"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+        .expect(1)
+        .mount(&server_a)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(400).set_body_raw(fixture("error_404.json"), "application/json"),
+        )
+        .mount(&server_b)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let b = add_account(&db, "b");
+    let a_t1 = load_t1(&db, a);
+    let b_t1 = load_t1(&db, b);
+    let servers = HashMap::from([(a, server_a.uri()), (b, server_b.uri())]);
+    let gmail_for = |acct: AccountId| Ok::<GmailClient, CoreError>(client(&servers[&acct]).0);
+
+    let applied = actions::set_read(&db, gmail_for, &[a_t1, b_t1], true)
+        .await
+        .unwrap();
+    assert_eq!(applied.changed, vec![a_t1]);
+    assert_eq!(applied.refused, vec![b_t1]);
+    assert_eq!(applied.accounts, vec![a]);
+    assert!(applied.error.is_some(), "the refusal is reported");
+    assert!(!unread(&db, a_t1), "A's conversation keeps its change");
+    assert!(unread(&db, b_t1), "B's is put back as it was");
+}
+
+/// An account that can't be reached refuses its part, and the other
+/// account's still goes through.
+#[tokio::test]
+async fn an_account_that_cant_be_reached_refuses_only_its_own_part() {
+    let server_a = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/threads/t1/modify"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+        .expect(1)
+        .mount(&server_a)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let b = add_account(&db, "b");
+    let a_t1 = load_t1(&db, a);
+    let b_t1 = load_t1(&db, b);
+    let gmail_for = |acct: AccountId| {
+        if acct == a {
+            Ok(client(&server_a.uri()).0)
+        } else {
+            Err(CoreError::Auth("signed out".into()))
+        }
+    };
+
+    let applied = actions::set_archived(&db, gmail_for, &[a_t1, b_t1], true)
+        .await
+        .unwrap();
+    assert_eq!(applied.changed, vec![a_t1]);
+    assert_eq!(applied.refused, vec![b_t1]);
+    assert!(matches!(applied.error, Some(CoreError::Auth(_))));
+
+    // With every account refusing, nothing changed: an error, as before.
+    let gmail_for = |_: AccountId| -> Result<GmailClient, CoreError> {
+        Err(CoreError::Auth("signed out".into()))
+    };
+    assert!(actions::set_archived(&db, gmail_for, &[b_t1], true)
+        .await
+        .is_err());
 }
 
 #[tokio::test]

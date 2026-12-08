@@ -15,8 +15,9 @@ import type {
   ThreadDetail,
   ThreadId,
   ThreadPage,
+  ThreadsChanged,
 } from "../../../platform/tauri/bindings";
-import { unwrap } from "../../../platform/tauri/ipc";
+import { IpcError, unwrap } from "../../../platform/tauri/ipc";
 import { keys, readAgainWhenIdle, refreshImageRules } from "../../../shared/lib/queries";
 import { withEmailChange } from "../../reader/model/emailChanges";
 import { byAccount, mailChanges } from "../model/accountQueue";
@@ -37,6 +38,21 @@ export type ActionVars = {
   action: ThreadAction;
   exact?: readonly LabelChanged[];
 };
+
+/**
+ * What an action did, every account's part together. Gmail takes each
+ * conversation on its own, so it can take some and refuse others: then
+ * `error` says why, and Undo puts back only `changed` (`labels`, for a
+ * label change). An action that changed nothing fails instead.
+ */
+export type ActionDone = {
+  changed: ThreadId[];
+  refused: ThreadId[];
+  error: Error | null;
+  labels: LabelChanged[];
+};
+
+const nothingDone = (): ActionDone => ({ changed: [], refused: [], error: null, labels: [] });
 
 /** The emails an exact label Undo changes, with the labels it names. */
 const exactUndo = (exact: readonly LabelChanged[], action: ThreadAction) =>
@@ -95,20 +111,34 @@ export function accountOf(qc: QueryClient, id: ThreadId): number | undefined {
 }
 
 /**
- * Waits for every request, so the lists are read again only once Rust has
- * put back what Gmail refused (code review), then reports the first
- * refusal, or what the label changes changed.
+ * Waits for every account's part, so the lists are read again only once
+ * Rust has put back what Gmail refused (code review), and puts their
+ * answers together. A part that failed outright refused all its
+ * conversations. Fails with the first refusal only when nothing changed.
  */
-async function settleAll(requests: Promise<LabelChanged[] | null>[]) {
-  const results = await Promise.allSettled(requests);
-  const refused = results.find((r) => r.status === "rejected");
-  if (refused) throw refused.reason;
-  const changed = results.flatMap((r) => (r.status === "fulfilled" ? (r.value ?? []) : []));
-  return changed;
+async function settleAll(
+  parts: { ids: ThreadId[]; request: Promise<ThreadsChanged> }[],
+): Promise<ActionDone> {
+  const results = await Promise.allSettled(parts.map((p) => p.request));
+  const done = nothingDone();
+  results.forEach((result, i) => {
+    if (result.status === "rejected") {
+      done.refused.push(...parts[i]!.ids);
+      done.error ??= result.reason as Error;
+      return;
+    }
+    const { changed, refused, error, labels } = result.value;
+    done.changed.push(...changed);
+    done.refused.push(...refused);
+    done.labels.push(...labels);
+    if (error) done.error ??= new IpcError(error);
+  });
+  if (done.error && done.changed.length === 0) throw done.error;
+  return done;
 }
 
 /** One account's part of an action, sent to Rust. */
-function send(ids: ThreadId[], action: ThreadAction): Promise<LabelChanged[] | null> {
+function send(ids: ThreadId[], action: ThreadAction): Promise<ThreadsChanged> {
   switch (action.kind) {
     case "read":
       return unwrap(commands.threadsSetRead(ids, action.read));
@@ -134,12 +164,15 @@ function send(ids: ThreadId[], action: ThreadAction): Promise<LabelChanged[] | n
 /**
  * Runs the action in Rust, split by account: each account's part waits
  * for that account's earlier changes (`mailChanges`), so Gmail gets them in
- * the order they were made. A label change answers with the emails it
- * changed, for its Undo (`labelUndo`); the rest answer nothing.
+ * the order they were made. It answers with what changed (`ActionDone`);
+ * a label change also with the emails it changed, for its Undo
+ * (`labelUndo`).
  */
-function run(qc: QueryClient, { ids, action, exact }: ActionVars): Promise<LabelChanged[] | null> {
-  if (exact)
-    return settleAll(
+async function run(qc: QueryClient, { ids, action, exact }: ActionVars): Promise<ActionDone> {
+  if (exact) {
+    // An exact Undo changes emails, each request alone; any refusal fails
+    // it, and nothing is undone again from it.
+    const results = await Promise.allSettled(
       exactUndo(exact, action).map((u) =>
         // A label belongs to the conversation's account.
         mailChanges.run(
@@ -154,7 +187,11 @@ function run(qc: QueryClient, { ids, action, exact }: ActionVars): Promise<Label
             ),
         ),
       ),
-    ).then(() => null);
+    );
+    const refused = results.find((r) => r.status === "rejected");
+    if (refused) throw refused.reason;
+    return nothingDone();
+  }
   const parts = byAccount(ids, (id) => accountOf(qc, id));
   if (action.kind === "labels") {
     // A label applies to its own account's conversations only. Rust refuses
@@ -163,9 +200,7 @@ function run(qc: QueryClient, { ids, action, exact }: ActionVars): Promise<Label
       (l) => !parts.has(l.accountId) && !parts.has(null),
     );
     if (stray)
-      return Promise.reject(
-        new Error(`label ${stray.id} belongs to an account with no selected conversation`),
-      );
+      throw new Error(`label ${stray.id} belongs to an account with no selected conversation`);
   }
   return settleAll(
     [...parts].flatMap(([account, part]) => {
@@ -175,19 +210,21 @@ function run(qc: QueryClient, { ids, action, exact }: ActionVars): Promise<Label
         partAction = { ...action, add: action.add.filter(own), remove: action.remove.filter(own) };
         if (partAction.add.length + partAction.remove.length === 0) return [];
       }
-      return [mailChanges.run(account, () => send(part, partAction))];
+      return [{ ids: part, request: mailChanges.run(account, () => send(part, partAction)) }];
     }),
   );
 }
 
 /**
  * Runs an action on conversations. The screen updates immediately (rows
- * leave the views they no longer belong in); if Gmail refuses, the
- * previous state comes back. Rust routes each thread to its own account.
+ * leave the views they no longer belong in); if Gmail refuses all of it,
+ * the previous state comes back. If it refuses only some, reading the
+ * lists again (`onSettled`) brings those back, as Rust put them back.
+ * Rust routes each thread to its own account.
  */
 export function useThreadAction() {
   const qc = useQueryClient();
-  return useMutation<LabelChanged[] | null, Error, ActionVars, Snapshot>({
+  return useMutation<ActionDone, Error, ActionVars, Snapshot>({
     mutationFn: (vars) => run(qc, vars),
     onMutate: async ({ ids, action, exact }) => {
       // Before any list loses its rows: the request finds their accounts.

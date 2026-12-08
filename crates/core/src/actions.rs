@@ -6,6 +6,10 @@
 //! 2. Apply the change to the local cache first, so the UI updates at once.
 //! 3. Tell Gmail. If Gmail refuses, put that thread back as it was.
 //!
+//! Gmail takes each conversation on its own, so it can take some and refuse
+//! others. An action on conversations reports both (`Applied`), so Undo
+//! can put back the ones that changed; it fails only when none did.
+//!
 //! The same goes for one email in a conversation (its own menu in the
 //! reader): the `*_messages` functions change only the emails named, and
 //! their conversation's row is worked out again from all its emails.
@@ -46,6 +50,47 @@ struct AccountPlan {
     remove: Vec<String>,
 }
 
+/// What an action on conversations did. A conversation Gmail refused is
+/// put back as it was; the rest keep their new state.
+#[derive(Debug, Default)]
+pub struct Applied {
+    /// The accounts with a conversation changed.
+    pub accounts: Vec<AccountId>,
+    /// The conversations Gmail took.
+    pub changed: Vec<ThreadId>,
+    /// The conversations Gmail refused (or whose account couldn't be
+    /// reached).
+    pub refused: Vec<ThreadId>,
+    /// Why the first of them was refused.
+    pub error: Option<CoreError>,
+}
+
+impl Applied {
+    /// Adds another part of the same action.
+    fn merge(&mut self, other: Applied) {
+        for account in other.accounts {
+            if !self.accounts.contains(&account) {
+                self.accounts.push(account);
+            }
+        }
+        self.accounts.sort();
+        self.changed.extend(other.changed);
+        self.refused.extend(other.refused);
+        if self.error.is_none() {
+            self.error = other.error;
+        }
+    }
+
+    /// The action's result: an error when Gmail refused and nothing
+    /// changed, else what changed, with any refusal alongside.
+    fn finish(self) -> Result<Applied> {
+        match self.error {
+            Some(e) if self.changed.is_empty() => Err(e),
+            _ => Ok(self),
+        }
+    }
+}
+
 /// Groups local threads by owning account, with their Gmail IDs.
 fn by_account(
     db: &Db,
@@ -84,14 +129,14 @@ fn system_plan(
 }
 
 /// Applies a plan: locally first, then per account to Gmail. Threads Gmail
-/// refuses are restored locally and the first error is returned; the
-/// others keep their new state. Returns the accounts touched.
+/// refuses are restored locally; the others keep their new state. Reports
+/// both; an error here is a local one.
 async fn apply(
     db: &Db,
     gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
     plans: BTreeMap<AccountId, AccountPlan>,
     remote: Remote,
-) -> Result<Vec<AccountId>> {
+) -> Result<Applied> {
     // Optimistic local change, remembering how to undo it. The lock is
     // taken per statement, never across the Gmail calls below.
     let mut snapshots: BTreeMap<ThreadId, Vec<store::LabelSnapshot>> = BTreeMap::new();
@@ -121,7 +166,7 @@ async fn apply(
         Ok(())
     };
 
-    let mut first_error: Option<CoreError> = None;
+    let mut applied = Applied::default();
     for (&account, plan) in &plans {
         // The user is waiting on this, so it skips ahead of background sync.
         let gmail = match gmail_for(account) {
@@ -129,8 +174,9 @@ async fn apply(
             Err(e) => {
                 for (thread, _) in &plan.threads {
                     restore(thread, None)?;
+                    applied.refused.push(*thread);
                 }
-                first_error.get_or_insert(e);
+                applied.error.get_or_insert(e);
                 continue;
             }
         };
@@ -152,16 +198,24 @@ async fn apply(
                     ),
                 },
             };
-            if let Err(e) = result {
-                restore(thread, only)?;
-                first_error.get_or_insert(e);
+            // A refused add after the untrash went through counts as refused:
+            // the conversation is left in All Mail, as a refusal leaves it.
+            match result {
+                Ok(()) => {
+                    applied.changed.push(*thread);
+                    if !applied.accounts.contains(&account) {
+                        applied.accounts.push(account);
+                    }
+                }
+                Err(e) => {
+                    restore(thread, only)?;
+                    applied.refused.push(*thread);
+                    applied.error.get_or_insert(e);
+                }
             }
         }
     }
-    match first_error {
-        Some(e) => Err(e),
-        None => Ok(plans.into_keys().collect()),
-    }
+    Ok(applied)
 }
 
 /// Marks threads read or unread.
@@ -170,13 +224,13 @@ pub async fn set_read(
     gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
     threads: &[ThreadId],
     read: bool,
-) -> Result<Vec<AccountId>> {
+) -> Result<Applied> {
     let plans = if read {
         system_plan(db, threads, &[], &[UNREAD])?
     } else {
         system_plan(db, threads, &[UNREAD], &[])?
     };
-    apply(db, gmail_for, plans, Remote::Modify).await
+    apply(db, gmail_for, plans, Remote::Modify).await?.finish()
 }
 
 /// Archives threads (takes them out of the Inbox), or moves them back.
@@ -186,10 +240,10 @@ pub async fn set_archived(
     gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
     threads: &[ThreadId],
     archived: bool,
-) -> Result<Vec<AccountId>> {
+) -> Result<Applied> {
     if archived {
         let plans = system_plan(db, threads, &[], &[INBOX])?;
-        return apply(db, gmail_for, plans, Remote::Modify).await;
+        return apply(db, gmail_for, plans, Remote::Modify).await?.finish();
     }
     // Move to Inbox: a thread in the Trash comes out of it too, as Gmail's
     // move does (owner's choice, 2026-11-12); untrash alone would leave it
@@ -201,8 +255,7 @@ pub async fn set_archived(
         let wholly = wholly_in_trash(db, threads)?;
         threads.iter().partition(|t| wholly.contains(t))
     };
-    let mut first_error = None;
-    let mut accounts = BTreeSet::new();
+    let mut applied = Applied::default();
     for (part, remove, remote) in [
         (trashed, &[TRASH][..], Remote::ToInbox),
         (rest, &[][..], Remote::Modify),
@@ -211,17 +264,9 @@ pub async fn set_archived(
             continue;
         }
         let plans = system_plan(db, &part, &[INBOX], remove)?;
-        match apply(db, &gmail_for, plans, remote).await {
-            Ok(touched) => accounts.extend(touched),
-            Err(e) => {
-                first_error.get_or_insert(e);
-            }
-        }
+        applied.merge(apply(db, &gmail_for, plans, remote).await?);
     }
-    match first_error {
-        Some(e) => Err(e),
-        None => Ok(accounts.into_iter().collect()),
-    }
+    applied.finish()
 }
 
 /// The threads whose every message is in the Trash.
@@ -251,13 +296,13 @@ pub async fn set_starred(
     gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
     threads: &[ThreadId],
     starred: bool,
-) -> Result<Vec<AccountId>> {
+) -> Result<Applied> {
     let plans = if starred {
         system_plan(db, threads, &[STARRED], &[])?
     } else {
         system_plan(db, threads, &[], &[STARRED])?
     };
-    apply(db, gmail_for, plans, Remote::Modify).await
+    apply(db, gmail_for, plans, Remote::Modify).await?.finish()
 }
 
 /// Moves threads to the Trash, or takes them out. Gmail empties the Trash
@@ -270,13 +315,13 @@ pub async fn set_trashed(
     gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
     threads: &[ThreadId],
     trashed: bool,
-) -> Result<Vec<AccountId>> {
+) -> Result<Applied> {
     if trashed {
         let plans = system_plan(db, threads, &[TRASH], &[INBOX])?;
-        apply(db, gmail_for, plans, Remote::Trash).await
+        apply(db, gmail_for, plans, Remote::Trash).await?.finish()
     } else {
         let plans = system_plan(db, threads, &[], &[TRASH])?;
-        apply(db, gmail_for, plans, Remote::Untrash).await
+        apply(db, gmail_for, plans, Remote::Untrash).await?.finish()
     }
 }
 
@@ -290,7 +335,7 @@ pub async fn change_labels(
     threads: &[ThreadId],
     add: &[LabelId],
     remove: &[LabelId],
-) -> Result<Vec<AccountId>> {
+) -> Result<Applied> {
     let groups = by_account(db, threads)?;
     let mut plans: BTreeMap<AccountId, AccountPlan> = BTreeMap::new();
     for (labels, adding) in [(add, true), (remove, false)] {
@@ -319,7 +364,7 @@ pub async fn change_labels(
             }
         }
     }
-    apply(db, gmail_for, plans, Remote::Modify).await
+    apply(db, gmail_for, plans, Remote::Modify).await?.finish()
 }
 
 /// The emails of one conversation whose label a change adds or removes:
@@ -460,13 +505,13 @@ pub async fn set_spam(
     gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
     threads: &[ThreadId],
     spam: bool,
-) -> Result<Vec<AccountId>> {
+) -> Result<Applied> {
     let plans = if spam {
         system_plan(db, threads, &[SPAM], &[INBOX])?
     } else {
         system_plan(db, threads, &[INBOX], &[SPAM])?
     };
-    apply(db, gmail_for, plans, Remote::Modify).await
+    apply(db, gmail_for, plans, Remote::Modify).await?.finish()
 }
 
 // ---- One email at a time ----

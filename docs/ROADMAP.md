@@ -11224,6 +11224,18 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       went through, would cover the first three together.
       - When a bulk action half fails (one conversation changed, another
         refused), Undo does nothing, even for the one that changed.
+        *(Fixed 2026-12-08, branch `bulk-partial-undo`: an action on
+        conversations now answers with the ones Gmail took, the ones it
+        refused and why (`actions::Applied`, `ThreadsChanged`), and fails
+        only when none changed. The app puts each account's answer
+        together (`ActionDone` in `useThreadAction`), says "Couldn’t
+        archive 1 of 3 conversations: …", and that toast keeps Undo for
+        the ones that went through; the lists are read again, which brings
+        back the refused ones. Undo pressed before Gmail answers runs once,
+        on what went through. Covered by two Rust tests in
+        `crates/core/tests/actions.rs`, a unit test, and two browser tests
+        in `undo-toast.spec.ts`, with the harness's new
+        `__refuseThreads`.)*
       - Undo of a label added to several conversations also removes it
         from an email that had it before. *(Fixed 2026-12-07, branch
         `label-undo-exact`: a label change on conversations now answers

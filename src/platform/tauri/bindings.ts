@@ -105,26 +105,26 @@ export const commands = {
 	/**
 	 *  Marks threads read or unread. Threads may span accounts; each is sent to
 	 *  its own account. The local cache changes immediately; anything Gmail
-	 *  refuses is put back, and the error is returned.
+	 *  refuses is put back, and reported (`ThreadsChanged`).
 	 */
-	threadsSetRead: (threadIds: ThreadId[], read: boolean) => typedError<null, AppError>(__TAURI_INVOKE("threads_set_read", { threadIds, read })),
+	threadsSetRead: (threadIds: ThreadId[], read: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_read", { threadIds, read })),
 	/**
 	 *  Archives threads (out of the Inbox) or moves them back to the Inbox.
 	 *  Routed per account like `threads_set_read`.
 	 */
-	threadsSetArchived: (threadIds: ThreadId[], archived: boolean) => typedError<null, AppError>(__TAURI_INVOKE("threads_set_archived", { threadIds, archived })),
+	threadsSetArchived: (threadIds: ThreadId[], archived: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_archived", { threadIds, archived })),
 	/**  Stars or unstars threads. Routed per account like `threads_set_read`. */
-	threadsSetStarred: (threadIds: ThreadId[], starred: boolean) => typedError<null, AppError>(__TAURI_INVOKE("threads_set_starred", { threadIds, starred })),
+	threadsSetStarred: (threadIds: ThreadId[], starred: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_starred", { threadIds, starred })),
 	/**
 	 *  Moves threads to the Trash, or restores them. Routed per account like
 	 *  `threads_set_read`.
 	 */
-	threadsSetTrashed: (threadIds: ThreadId[], trashed: boolean) => typedError<null, AppError>(__TAURI_INVOKE("threads_set_trashed", { threadIds, trashed })),
+	threadsSetTrashed: (threadIds: ThreadId[], trashed: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_trashed", { threadIds, trashed })),
 	/**
 	 *  Reports threads as spam or not spam. Routed per account like
 	 *  `threads_set_read`.
 	 */
-	threadsSetSpam: (threadIds: ThreadId[], spam: boolean) => typedError<null, AppError>(__TAURI_INVOKE("threads_set_spam", { threadIds, spam })),
+	threadsSetSpam: (threadIds: ThreadId[], spam: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_spam", { threadIds, spam })),
 	/**  Creates a user label in one account. */
 	labelCreate: (accountId: AccountId, name: string) => typedError<Label, AppError>(__TAURI_INVOKE("label_create", { accountId, name })),
 	/**  Renames a user label (and the labels nested under it). */
@@ -144,10 +144,10 @@ export const commands = {
 	labelDelete: (labelId: LabelId) => typedError<null, AppError>(__TAURI_INVOKE("label_delete", { labelId })),
 	/**
 	 *  Adds and removes user labels. Each label applies only to threads of
-	 *  the account it belongs to. Returns the emails it changed, per
+	 *  the account it belongs to. Answers with the emails it changed, per
 	 *  conversation and label, so Undo puts back only those.
 	 */
-	threadsChangeLabels: (threadIds: ThreadId[], add: LabelId[], remove: LabelId[]) => typedError<LabelChanged[], AppError>(__TAURI_INVOKE("threads_change_labels", { threadIds, add, remove })),
+	threadsChangeLabels: (threadIds: ThreadId[], add: LabelId[], remove: LabelId[]) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_change_labels", { threadIds, add, remove })),
 	/**
 	 *  Marks emails read or unread, each alone rather than its whole
 	 *  conversation ("Mark unread from here"). Routed per account like
@@ -2290,6 +2290,22 @@ export type ThreadSummary = {
 	 *  (`mail::codes`), shown on the row to copy.
 	 */
 	signInCode: string | null,
+};
+
+/**
+ *  What an action on conversations did: the conversations Gmail took, and
+ *  those it refused (put back as they were) with why, so Undo can still put
+ *  back the ones that changed. A command fails only when none changed.
+ */
+export type ThreadsChanged = {
+	changed: ThreadId[],
+	refused: ThreadId[],
+	error: AppError | null,
+	/**
+	 *  For a label change: the emails it changed in the conversations
+	 *  that went through, for an exact Undo (`label_changes`).
+	 */
+	labels: LabelChanged[],
 };
 
 /**
