@@ -76,7 +76,8 @@ test("a refused archive leaves a later archive's change in the list", async ({ p
   const first = await page.getByRole("option").nth(0).getAttribute("data-thread-id");
   const second = await page.getByRole("option").nth(1).getAttribute("data-thread-id");
   await page.evaluate(() => (window as unknown as W).__holdChanges());
-  // Both archives leave at once and wait on their way to Gmail.
+  // The first archive waits on its way to Gmail; the second, for the same
+  // account, waits behind it.
   await row(first).click();
   await page.keyboard.press("e");
   await expect(row(first)).toHaveCount(0);
@@ -85,7 +86,7 @@ test("a refused archive leaves a later archive's change in the list", async ({ p
   await expect(row(second)).toHaveCount(0);
   await expect
     .poll(() => page.evaluate(() => (window as unknown as W).__changesWaiting.length))
-    .toBe(2);
+    .toBe(1);
   // Gmail refuses the first and takes the second. The lists read again
   // afterwards wait, so only what the failure itself writes shows.
   await page.evaluate(() => {

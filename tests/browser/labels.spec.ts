@@ -256,6 +256,69 @@ test("the label picker moves with its button when the window is resized", async 
   await expect(picker).toBeVisible();
 });
 
+test("the label picker follows its button when it moves well after a resize", async ({ page }) => {
+  await open(page);
+  await page.getByRole("option").first().click();
+  const picker = page.getByRole("dialog", { name: "Labels" });
+  const labels = page.locator("#toolbar-label");
+  await page.keyboard.press("l");
+  await expect(picker).toBeVisible();
+  expect(await rightEdgesApart(page, labels)).toBe(0);
+  // A resize, then Labels moves 20 frames later, as the toolbar settling
+  // did on a busy machine (Flaky tests, 2026-12-08): the picker still
+  // follows.
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await expect.poll(() => rightEdgesApart(page, labels)).toBe(0);
+  await labels.evaluate(async (button) => {
+    for (let i = 0; i < 20; i++) await new Promise((done) => requestAnimationFrame(done));
+    button.style.marginRight = "3px";
+  });
+  await expect.poll(() => rightEdgesApart(page, labels)).toBe(0);
+});
+
+test("the label picker stays inside the window when it grows with its button still", async ({
+  page,
+}) => {
+  await open(page);
+  const row = page.getByRole("option").nth(10);
+  const rowBox = (await row.boundingBox())!;
+  await row.click({ button: "right", position: { x: 40, y: rowBox.height / 2 } });
+  await page
+    .getByRole("menu")
+    .getByRole("menuitem", { name: /^Labels…/ })
+    .click();
+  const picker = page.getByRole("dialog", { name: "Labels" });
+  await expect(picker).toBeVisible();
+  const opened = (await picker.boundingBox())!;
+  // Filtered down to one line, then a window so short that the small
+  // picker sits against its bottom edge, where the full one wouldn't fit.
+  const filter = picker.getByRole("textbox", { name: "Filter labels" });
+  await filter.fill("zzzz");
+  await expect
+    .poll(async () => (await picker.boundingBox())!.height)
+    .toBeLessThan(opened.height / 2);
+  const height = Math.round(opened.y + (await picker.boundingBox())!.height);
+  await page.setViewportSize({ width: 1200, height });
+  await expect
+    .poll(async () => {
+      const p = (await picker.boundingBox())!;
+      return p.y >= 0 && p.y + p.height <= height;
+    })
+    .toBe(true);
+  expect((await picker.boundingBox())!.y + opened.height).toBeGreaterThan(height);
+  // The filter cleared, it grows with nothing else moving, and still fits.
+  await filter.fill("");
+  await expect
+    .poll(async () => (await picker.boundingBox())!.height)
+    .toBeGreaterThan(opened.height / 2);
+  await expect
+    .poll(async () => {
+      const p = (await picker.boundingBox())!;
+      return p.y + p.height <= height;
+    })
+    .toBe(true);
+});
+
 test("opened from More's menu, the label picker follows Labels back out", async ({ page }) => {
   await open(page);
   await page.getByRole("option").first().click();

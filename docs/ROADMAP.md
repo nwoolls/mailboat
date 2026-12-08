@@ -5221,6 +5221,13 @@ the way, and one bug in the app caused flaky failures; all three are in
         that runs git) and have their own 30 s limit now, instead of
         Vitest's 5 s. The whole suite then passed 3 runs of 3 with the
         machine's load average over 200.
+      - 2026-12-08, local `bun run check` on the branch `reply-icons` (a
+        change to three icons, nothing near the CI scripts): "says site when
+        the website, its image script or its own checks change, with or
+        without docs" took 34.8 s and failed past its 30 s limit, with the
+        machine's load average near 105 (other sessions' work). Run alone
+        at once, the file passed 12 of 12. Not reopened: the limit is
+        what's tight under that load, and the owner decides whether to raise it.
 - [x] `reply-ideas.spec.ts`: "760px reader: the ideas don't change the
       panel's height" (line 14).
       - 2026-11-17, CI on `main` after #174 merged, WebKit, attempt 1,
@@ -11222,8 +11229,8 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         `label-undo-exact`: a label change on conversations now answers
         with the emails it changed (`actions::label_changes`), and Undo
         puts back only those, email by email (`labelUndo` in
-        `mailbox/model/threadActions.ts`, sent together through
-        `useThreadAction`, drafts left out). An email that had the label
+        `mailbox/model/threadActions.ts`, sent through `useThreadAction`,
+        drafts left out; one after another since 2026-12-08). An email that had the label
         before keeps it, and one that lacked a removed label stays
         without it. Covered by a Rust test in `crates/core/tests/actions.rs`,
         unit tests, and three browser tests in `email-actions.spec.ts`
@@ -11231,10 +11238,37 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         given again; Undo settles once all its requests have). Still open,
         with the ordered queue above: Rust sends a conversation's emails
         to Gmail one at a time, so a label given again during an Undo can
-        reach Gmail between them.)*
+        reach Gmail between them; fixed 2026-12-08 with the next line,
+        branch `account-queue`.)*
       - A sync that reloads the conversation while an email's second
         change waits shows the first change alone for a moment; and
-        email changes wait in one queue for every account.
+        email changes wait in one queue for every account. *(Fixed
+        2026-12-08, branch `account-queue`: every conversation action, change
+        from an email's own menu and Undo goes to Rust through one queue
+        per account (`mailChanges` in
+        `mailbox/model/accountQueue.ts`, with unit tests): split by
+        account, each part waits for that account's earlier changes, and
+        accounts don't wait on each other. Each action looks its
+        conversations' accounts up before it changes any list, and
+        remembers them for Undo. The screen still changes at once.
+        Conversations, lists and unread counts are read again, after a
+        change or a sync, only once nothing waits, and a first read still
+        on its way is asked again once it lands (`readAgainWhenIdle`, with
+        unit tests). This also
+        covers the label given again during an Undo above and the
+        mark-read on open below. Browser tests in `account-queue.spec.ts`
+        (`u` after a mark-read on open goes second; an archive of unopened
+        conversations of two accounts sends one request per account, both
+        at once, with the harness's new `&workRows`; a sync while a change
+        waits doesn't read the lists again), and in `email-actions.spec.ts`
+        (an email's change waits for a conversation action on the same
+        account; the label Undo tests now check the order). Still open: an
+        Undo takes its place in the account's queue only once the change it
+        undoes has gone through, so a label taken off and given again
+        between pressing Undo and that point reaches Gmail before the Undo,
+        and the label ends up off (found in the third review of the
+        branch). Fixing it means Undo keeping its place when it's pressed
+        and building its requests when its turn comes.)*
       - In the Trash view, Reply and Forward default to the newest email
         outside the Trash, which is folded there. *(Fixed 2026-12-06,
         branch `trash-reply`: opened from the Trash, they answer the
@@ -11301,7 +11335,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         marked busy meanwhile (`markPartlyTrashed` in
         `mailbox/model/threadActions.ts`, used in `Shell.tsx`, with unit
         tests and browser tests in `email-actions.spec.ts`))*; with "mark read: On open", a
-        mark-read already sent can land after a manual mark-unread; closing
+        mark-read already sent can land after a manual mark-unread
+        *(fixed 2026-12-08, branch `account-queue`: the mark-unread waits
+        for it, in the account's queue)*; closing
         and reopening the same conversation doesn't mark it read again
         after `u` *(fixed 2026-12-06, branch `reopen-marks-read`: the reader
         keeps one conversation drawn across visits (while hidden, and as
@@ -11440,6 +11476,34 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       conversation the action moved away from (review). Browser tests hold
       the list and check that the row never left, that its pick stays, and
       what Undo opens; each fails without its fix.*
+
+- [x] The writing assistant answers the newest email when the reply is to
+      an earlier one *(found 2026-12-08 by the owner; fixed 2026-12-08,
+      branch `ai-reply-point`)*: with Reply on an email in the middle of a
+      conversation (its own menu, or text selected in it), the assistant
+      was given the whole conversation and told to answer the newest
+      message, so it wrote to whoever sent the last email. Its suggestion
+      chips did the same. *Fixed: the request names the email replied to
+      or forwarded (`replying_to` in `WriteRequest`, `answered` for the
+      chips), and Rust reads the conversation up to that email
+      (`ThreadText::up_to`) and leaves out the later ones. Saved chips are
+      kept for the email they were written from, so a reply to the
+      newest email and one to an earlier email don't share them. A Rust
+      test checks both against a stand-in model and fails without the
+      fix. From review: chips saved for an email that has since left the
+      conversation aren't offered, Reply with AI starts the chips for a
+      reply already open there when that reply is kept, and Settings →
+      Privacy says writing help sends the conversation being answered.*
+
+- [x] Reply and Reply all looked almost the same *(owner, 2026-12-08)*:
+      both were an envelope with a small arrow in its corner, one arrow or
+      two, and Forward was a fast-forward sign. Fixed 2026-12-08 (branch
+      `reply-icons`) with Gmail's shapes from Hugeicons, the set the app
+      already uses: a bare arrow for Reply, a double arrow for Reply all,
+      and the Reply arrow flipped for Forward (Hugeicons' free set has no
+      such arrow). Lucide, Material Symbols (Gmail's own) and Phosphor were
+      compared; the first adds a second line style, the other two are
+      filled shapes that look heavier beside the app's outline icons.
 
 - [x] Opening the writing assistant on a reply too tall for the reader
       shows nothing *(owner report, 2026-12-08)*: a reply to an email with
@@ -11926,6 +11990,72 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
 
 ### Flaky tests (moved from the Flaky tests section, owner, 2026-11-14)
 
+- [x] `labels.spec.ts`: "opened from More's menu, the label picker
+      follows Labels back out".
+      - 2026-12-08, local full check on branch `account-queue` (the UI's
+        mail queue; nothing near the toolbar or the picker), with the
+        machine's load average above 100 from other work: after the window
+        widened back, the picker's right edge stayed 3 px from Labels'
+        for the whole 15 s poll (`rightEdgesApart`, expected 0, received
+        3), so it settled in the wrong place rather than late. Vite's log
+        had a "ResizeObserver loop completed with undelivered
+        notifications" just before. Alone it passed 8 runs of 8. Not fixed
+        yet; the picker's `follow` (`mailbox/ui/LabelPicker.tsx`) may miss
+        a last move when the toolbar settles after its last resize.
+      - Fixed 2026-12-08 (#408), in the app: the picker followed its
+        button for only ten frames after a resize, and the toolbar moved
+        Labels later than that. While open, it now checks its button every
+        frame and moves when the button has, and it places itself again
+        when its own size changes. A new test that moves the button 20
+        frames after a resize failed without the fix (3 px off). The
+        picker tests passed 10 runs each and on the slowed page.
+- [x] `crates/core/src/relaunch.rs`:
+      `runs_the_fallback_when_the_opener_is_missing` (and once a second
+      relaunch test with it).
+      - 2026-12-08, local full check on branch `account-queue` (a change
+        to the UI's mail queue; no Rust changed): `assertion failed:
+        appears(&fallback, Duration::from_secs(5))`. Run alone, the
+        relaunch tests failed once in 5 runs (two tests), then passed 6 of
+        6. The machine's load average was about 245 at the time, from other
+        work, and the test waits at most 5 s for the spawned waiter to
+        create its file. Not fixed yet.
+      - 2026-12-08, local `bun run check` on the branch `reply-icons` (a
+        change to three icons, no Rust): both relaunch tests failed with
+        the same assertion, the machine's load average near 105 from other
+        work. `cargo test -p mail-core --lib relaunch` at once: all 6
+        passed in 2.4 s.
+      - Fixed 2026-12-08 (#407): the checks that wait for the file now
+        wait up to 30 s, returning as soon as it appears, and the two
+        fallback tests give the waiter 1 s to see that the program has
+        ended, in case its process ID is in use again. Not reproduced on
+        demand (that needs more load than the four processes allowed here);
+        passed 5 runs of 5 and the full check.
+- [x] `scripts/ciAppChanged.test.ts`: "says site when the website, its
+      image script or its own checks change, with or without docs", and
+      `scripts/ciWorkflow.test.ts`: "keeps the required browser check's
+      name on the job that sums up the parts…".
+      - 2026-12-08, local full check on branch `account-queue` (no change
+        to CI or its scripts), the machine's load average far above its
+        cores from other work: both timed out at Vitest's 30 s
+        (`TestTimeoutError`). Alone, both files pass in seconds.
+      - Fixed 2026-12-08 (branch `flaky-zoom-step`): each test starts many
+        processes (git and the script, or a shell per case), so their
+        groups now have two minutes. A passing run is no slower. Passed
+        alone and in the full check.
+- [x] `website-zoom.spec.ts`: "website zoom: a step during a crossfade
+      doesn't snap the leaving picture back".
+      - 2026-12-08, CI (browser tests part 3 of 3, pull request #408, a
+        change to the app's label picker, nothing on the website),
+        https://github.com/nwoolls/mailboat/actions/runs/48138785628:
+        `expect(leaving.length).toBeGreaterThan(1)`, received 1. The test
+        read the leaving picture's opacity once per frame of real time,
+        and on a slow runner one frame outlasted the whole 240 ms fade.
+      - Fixed 2026-12-08 (branch `flaky-zoom-step`): the test catches the
+        fade as it starts (a `MutationObserver` on `aria-hidden`, set in
+        the same task that starts it), holds it, and reads the opacity
+        every 20 ms of the fade by hand. With the old snap back put into
+        `website/site.js`, it still fails. Passed 20 runs and the whole
+        file on the slowed page.
 - [x] `ai-panel.spec.ts`: "inline reply: opening and closing the panel many
       times never moves the reply". Back after the 2026-11-08 fix.
       - 2026-11-12, local full check on branch `trash-leaves-inbox` (a
@@ -12053,6 +12183,26 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         it. It now waits for the entrance to end first (at most 120
         frames). With the entrance stretched to 1.5 s, the old test failed
         (3.4 px) and the new one passed. Passed 20 runs and the slowed page.
+- [x] `email-actions.spec.ts`: "a reply that has to wait on Gmail doesn't
+      replace one asked for after it".
+      - 2026-12-08, CI (browser tests part 1 of 3, pull request #407, which
+        changes only the relaunch tests in Rust): the click on the last
+        email's Forward timed out after 30 s. Playwright found the button
+        "not stable", then the reader's sticky foot "intercepts pointer
+        events", then "element is not visible". The trace's frames show the
+        reader scrolling under the pointer. It passed locally every time.
+      - Fixed 2026-12-08 on the same branch. This is the failure already
+        fixed for ⋯ (`emailMenu`): the buttons grow in after the hover,
+        Playwright retries a click on a button still growing, each retry
+        scrolls it into view another way, and the header moves out from
+        under the pointer (here, behind the sticky foot), so its buttons
+        hide. Forward and ⋯ now share one helper (`emailButton`): it puts
+        the header in the middle of the reader, waits for the reader to
+        stand still, hovers, and clicks only once the button shows and
+        nothing in the header moves. The race couldn't be forced locally
+        (the reader stood still after Reply in every run), so there is no
+        failing run without the fix. Passed 10 runs of the three tests that
+        use the helper, and the whole file on the slowed page.
 
 ### Reading
 

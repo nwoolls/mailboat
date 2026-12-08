@@ -35,7 +35,7 @@ describe("useMailEvents", () => {
   it("marks AI results out of date when mail changes", () => {
     const qc = new QueryClient();
     qc.setQueryData(["aiSummary", 7, 14, true], { text: "old" });
-    qc.setQueryData(["aiReplyIdeas", 7, false, "apple"], ["old idea"]);
+    qc.setQueryData(["aiReplyIdeas", 7, 3, false, "apple"], ["old idea"]);
     render(
       <QueryClientProvider client={qc}>
         <Listen />
@@ -43,7 +43,7 @@ describe("useMailEvents", () => {
     );
     listeners.mail?.({ payload: { accountId: 1, draftsOnly: false } });
     expect(qc.getQueryState(["aiSummary", 7, 14, true])?.isInvalidated).toBe(true);
-    expect(qc.getQueryState(["aiReplyIdeas", 7, false, "apple"])?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(["aiReplyIdeas", 7, 3, false, "apple"])?.isInvalidated).toBe(true);
   });
 
   // A reply saving as it's typed: asking the summary again made it blink
@@ -52,7 +52,7 @@ describe("useMailEvents", () => {
   it("leaves AI results alone when only drafts changed", () => {
     const qc = new QueryClient();
     qc.setQueryData(["aiSummary", 7, 14, true], { text: "old" });
-    qc.setQueryData(["aiReplyIdeas", 7, false, "apple"], ["old idea"]);
+    qc.setQueryData(["aiReplyIdeas", 7, 3, false, "apple"], ["old idea"]);
     qc.setQueryData(["thread", 7], { messages: [] });
     render(
       <QueryClientProvider client={qc}>
@@ -61,7 +61,7 @@ describe("useMailEvents", () => {
     );
     listeners.mail?.({ payload: { accountId: 1, draftsOnly: true } });
     expect(qc.getQueryState(["aiSummary", 7, 14, true])?.isInvalidated).toBe(false);
-    expect(qc.getQueryState(["aiReplyIdeas", 7, false, "apple"])?.isInvalidated).toBe(false);
+    expect(qc.getQueryState(["aiReplyIdeas", 7, 3, false, "apple"])?.isInvalidated).toBe(false);
     // The conversation still refreshes: it shows the saved draft.
     expect(qc.getQueryState(["thread", 7])?.isInvalidated).toBe(true);
   });

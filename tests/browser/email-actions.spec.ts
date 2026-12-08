@@ -487,9 +487,7 @@ test("a reply that has to wait on Gmail doesn't replace one asked for after it",
       ),
     )
     .toBe("function");
-  const last = cards(page).last();
-  await last.locator("[data-email-header]").hover();
-  await last.getByRole("button", { name: /^Forward: / }).click();
+  await (await emailButton(page, cards(page).last(), /^Forward: /)).click();
   await expect.poll(() => reply.innerText()).toMatch(/^Forward/);
 
   await page.evaluate(() =>
@@ -673,30 +671,41 @@ test("leaving the Trash, its rows get no Move to Trash until the next list comes
 });
 
 /**
- * Opens an email's menu from its ⋯, the pointer on its header first. The
- * buttons grow in after the hover, and a click on a button still growing
- * isn't stable, so Playwright tries again, and each try after the first
- * scrolls the button into view its own way (end, center, start). That
- * scroll moved the header from under the pointer, its buttons hid, and
- * the click waited for a hidden ⋯ until the test timed out (found in CI).
- * So the click waits until ⋯ shows and nothing in the header is still
- * moving: at most 300 frames, then it fails here, saying so.
+ * Shows an email's buttons, the pointer on its header first, and returns
+ * the one named once it can be clicked. The buttons grow in after the
+ * hover, and a click on a button still growing isn't stable, so
+ * Playwright tries again, and each try after the first scrolls the button
+ * into view its own way (end, center, start). That scroll moved the header
+ * from under the pointer (or under the reader's sticky foot), its buttons
+ * hid, and the click waited for a hidden button until the test timed out
+ * (found in CI, for ⋯ and for Forward). So the header is first put in the
+ * middle of the reader, and the click waits until the button shows and
+ * nothing in the header is still moving: at most 300 frames, then it fails
+ * here, saying so.
  */
-async function emailMenu(page: Page, card: Locator) {
-  await card.locator("[data-email-header]").hover();
-  const more = card.getByRole("button", { name: /^More actions for / });
-  await more.evaluate(async (button) => {
-    const head = button.closest(".email-head")!;
+async function emailButton(page: Page, card: Locator, name: RegExp) {
+  const header = card.locator("[data-email-header]");
+  await header.evaluate((h) => h.scrollIntoView({ block: "center", behavior: "instant" }));
+  await scrollSettled(page);
+  await header.hover();
+  const button = card.getByRole("button", { name });
+  await button.evaluate(async (el) => {
+    const head = el.closest(".email-head")!;
     const frame = () => new Promise((done) => requestAnimationFrame(done));
     for (let n = 0, still = 0; still < 2; n++) {
       if (n >= 300) throw new Error("the email's buttons were still moving after 300 frames");
       await frame();
-      const shown = getComputedStyle(button).visibility === "visible";
+      const shown = getComputedStyle(el).visibility === "visible";
       const moving = head.getAnimations({ subtree: true }).some((a) => a.playState === "running");
       still = shown && !moving ? still + 1 : 0;
     }
   });
-  await more.click();
+  return button;
+}
+
+/** Opens an email's menu from its ⋯ (see `emailButton`). */
+async function emailMenu(page: Page, card: Locator) {
+  await (await emailButton(page, card, /^More actions for /)).click();
   const menu = page.getByRole("menu", { name: "This email" });
   await expect(menu).toBeVisible();
   return menu;
@@ -971,6 +980,9 @@ const hold = (page: Page) =>
   page.evaluate(() => (window as unknown as { __holdChanges(): void }).__holdChanges());
 const release = (page: Page) =>
   page.evaluate(() => (window as unknown as { __releaseChanges(): void }).__releaseChanges());
+/** Answers only the first change waiting; the hold goes on. */
+const releaseOne = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __releaseChange(): void }).__releaseChange());
 const waiting = (page: Page) =>
   page.evaluate(() => (window as unknown as { __changesWaiting: string[] }).__changesWaiting);
 /** Two frames: a change sent at once has reached the faked Rust side. */
@@ -1053,19 +1065,22 @@ test("Undo of a label added to conversations leaves it on an email that had it b
 test("a label change made after Undo isn't overtaken by it", async ({ page }) => {
   await labeledTwice(page);
   // Gmail holds every change from here on; Undo is pressed, then the
-  // label given again. Undo's changes go first, all of them, so the label
-  // given last is the one that stays.
+  // label given again. Undo's changes go first, one after another, and the
+  // label given again only after both, so it can't land between them and
+  // it's the one that stays.
   await hold(page);
   await undoButton(page).click();
-  await expect
-    .poll(async () => (await waiting(page)).filter((c) => c.startsWith("messages_")).length)
-    .toBe(2);
+  const kinds = async () => (await waiting(page)).map((c) => c.split(":")[0]);
+  await expect.poll(kinds).toEqual(["messages_change_labels"]);
   await page.locator("#toolbar-label").click();
   const picker = page.getByRole("dialog", { name: "Labels" });
   await archiveBox(picker).click();
-  await expect
-    .poll(async () => (await waiting(page)).map((c) => c.split(":")[0]))
-    .toEqual(["messages_change_labels", "messages_change_labels", "threads_change_labels"]);
+  await twoFrames(page);
+  expect(await kinds()).toEqual(["messages_change_labels"]);
+  await releaseOne(page);
+  await expect.poll(kinds).toEqual(["messages_change_labels"]);
+  await releaseOne(page);
+  await expect.poll(kinds).toEqual(["threads_change_labels"]);
   await release(page);
   await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
   await expect(picker).toHaveCount(0);
@@ -1075,18 +1090,19 @@ test("a label change made after Undo isn't overtaken by it", async ({ page }) =>
 test("Undo of a label change settles only once every conversation's part has", async ({ page }) => {
   await labeledTwice(page);
   // Gmail holds Undo's two changes and refuses the first: the Undo isn't
-  // over (no error yet, the lists not read again) until the second is
-  // answered too.
+  // over (no error yet, the lists not read again) until the second, sent
+  // after it, is answered too.
   await hold(page);
   await undoButton(page).click();
-  await expect
-    .poll(async () => (await waiting(page)).filter((c) => c.startsWith("messages_")).length)
-    .toBe(2);
+  const emailChanges = async () =>
+    (await waiting(page)).filter((c) => c.startsWith("messages_")).length;
+  await expect.poll(emailChanges).toBe(1);
   await page.evaluate(() => {
     const g = window as unknown as { __refuseEmailChange: boolean; __releaseChange(): void };
     g.__refuseEmailChange = true;
     g.__releaseChange();
   });
+  await expect.poll(emailChanges).toBe(1);
   // Ten frames: the refusal has long come back by then.
   for (let i = 0; i < 5; i++) await twoFrames(page);
   const refused = page.getByRole("status").getByText(/^Couldn’t /);
@@ -1095,6 +1111,30 @@ test("Undo of a label change settles only once every conversation's part has", a
   expect(await refused.count()).toBe(0);
   await release(page);
   await expect(refused).toBeVisible();
+});
+
+test("an email's change waits for a conversation action on the same account", async ({ page }) => {
+  // Opening it leaves it as it was, so the only changes are the test's.
+  await page.addInitScript(() =>
+    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),
+  );
+  await shell(page, "&strict=0");
+  await hold(page);
+  await page.keyboard.press("s");
+  const kinds = async () => (await waiting(page)).map((c) => c.split(":")[0]);
+  await expect.poll(kinds).toEqual(["threads_set_starred"]);
+  await (
+    await emailMenu(page, shownEmails(page).nth(1))
+  )
+    .getByRole("menuitem", { name: "Mark unread from here" })
+    .click();
+  // Unread on screen at once; the request waits for the star.
+  await expect(shownEmails(page).nth(1)).toHaveAttribute("aria-label", /unread/);
+  await twoFrames(page);
+  expect(await kinds()).toEqual(["threads_set_starred"]);
+  await releaseOne(page);
+  await expect.poll(kinds).toEqual(["messages_set_read"]);
+  await release(page);
 });
 
 test("Undo of a Delete that took the whole conversation waits for it to go through", async ({

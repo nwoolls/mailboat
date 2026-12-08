@@ -30,7 +30,11 @@ import type {
 import { IS_TAURI, unwrap } from "../../platform/tauri/ipc";
 import { showToast } from "./toast";
 import { newRequestId } from "../../features/ai/ui/stream";
+import type { Draft } from "../../features/compose/model/draft";
+import { replyTarget } from "../../features/compose/model/replyTarget";
+import { selectedInMessage } from "../../features/reader/ui/MessageFrame";
 import { upsertSyncState } from "../../features/accounts/model/accounts";
+import { mailChanges } from "../../features/mailbox/model/accountQueue";
 import { type Selection, selectionKey, toListQuery } from "../../features/mailbox/model/views";
 import { keepReadRows, type ListData, withKept } from "../../features/mailbox/model/unreadList";
 
@@ -527,18 +531,24 @@ export function useAiDisconnect() {
 
 /**
  * The writing assistant's suggestion chips for a conversation being
- * answered or forwarded, written from it (saved per conversation in
- * Rust, so asking again is instant until new mail arrives). Leaving
- * stops it. Shared with `prefetchAiReplyIdeas`, so Reply with AI can
- * start them before the reply has loaded.
+ * answered or forwarded, written from it up to the email answered
+ * (`answered`: a reply from the middle of the conversation answers that
+ * email, not a later one). Saved in Rust, so asking again is instant until
+ * new mail arrives. Leaving stops it. Shared with `prefetchAiReplyIdeas`,
+ * so Reply with AI can start them before the reply has loaded.
  */
-function aiReplyIdeasQuery(thread: ThreadId | null, forward: boolean, provider: AiProvider) {
+function aiReplyIdeasQuery(
+  thread: ThreadId | null,
+  answered: MessageId | null,
+  forward: boolean,
+  provider: AiProvider,
+) {
   return {
-    queryKey: ["aiReplyIdeas", thread, forward, provider] as const,
+    queryKey: ["aiReplyIdeas", thread, answered, forward, provider] as const,
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const id = newRequestId();
       signal.addEventListener("abort", () => void commands.aiCancel(id));
-      return unwrap(commands.aiReplyIdeas(thread!, forward, id));
+      return unwrap(commands.aiReplyIdeas(thread!, answered, forward, id));
     },
     staleTime: Infinity,
     gcTime: 30 * 60_000,
@@ -547,18 +557,56 @@ function aiReplyIdeasQuery(thread: ThreadId | null, forward: boolean, provider: 
 }
 
 /** `null` skips asking (new mail). */
-export function useAiReplyIdeas(thread: ThreadId | null, forward: boolean, provider: AiProvider) {
+export function useAiReplyIdeas(
+  thread: ThreadId | null,
+  answered: MessageId | null,
+  forward: boolean,
+  provider: AiProvider,
+) {
   return useQuery({
-    ...aiReplyIdeasQuery(thread, forward, provider),
+    ...aiReplyIdeasQuery(thread, answered, forward, provider),
     enabled: IS_TAURI && thread !== null,
   });
 }
 
-/** Starts writing a reply's chips now (Reply with AI, while the reply loads). */
+/**
+ * Starts writing a reply's chips now (Reply with AI, while the reply
+ * loads), for the email the reply will answer, so the reply finds them
+ * under the same key: `kept`, a reply already open there that opening
+ * keeps (`replyKeptIn`), or else the email `startReply` picks
+ * (`replyTarget`).
+ */
 export function usePrefetchAiReplyIdeas() {
   const qc = useQueryClient();
-  return (thread: ThreadId, provider: AiProvider) => {
-    if (IS_TAURI) void qc.prefetchQuery(aiReplyIdeasQuery(thread, false, provider));
+  return (
+    thread: ThreadId,
+    provider: AiProvider,
+    {
+      inTrashView = false,
+      kept,
+    }: { inTrashView?: boolean; kept?: Pick<Draft, "kind" | "replyingTo"> } = {},
+  ) => {
+    if (!IS_TAURI) return;
+    if (kept) {
+      if (kept.replyingTo !== null)
+        void qc.prefetchQuery(
+          aiReplyIdeasQuery(thread, kept.replyingTo, kept.kind === "forward", provider),
+        );
+      return;
+    }
+    // As `startReply` reads it: the selection when asked.
+    const selected = selectedInMessage();
+    void qc
+      .fetchQuery({
+        queryKey: keys.thread(thread),
+        queryFn: () => unwrap(commands.threadGet(thread)),
+      })
+      .then((detail) => {
+        const target = replyTarget(detail.messages, selected, undefined, inTrashView);
+        if (!target) return;
+        return qc.prefetchQuery(aiReplyIdeasQuery(thread, target.message.id, false, provider));
+      })
+      .catch(() => {});
   };
 }
 
@@ -905,6 +953,35 @@ export function useTemplateAction() {
   });
 }
 
+/**
+ * Reads the conversations, the lists and the unread counts again, once no
+ * change to mail is waiting for Gmail (`mailChanges`). Before that, Rust
+ * doesn't have the later changes yet, and reading would show them undone
+ * for a moment; the last change to settle reads them.
+ */
+export function readAgainWhenIdle(qc: QueryClient) {
+  if (mailChanges.busy()) return;
+  const cache = qc.getQueryCache();
+  for (const queryKey of [["threads"], ["thread"], keys.unreadCounts]) {
+    // A first read still on its way may have started before the last
+    // change reached Rust, and TanStack answers the refresh with it rather
+    // than ask again (it only restarts a read for a query that has data).
+    // Cancelling it would fail whoever awaits it (Reply's read of the
+    // conversation), so it's asked again once it lands.
+    for (const query of cache.findAll({ queryKey }))
+      if (query.state.fetchStatus === "fetching" && query.state.data === undefined) {
+        const stop = cache.subscribe((event) => {
+          if (event.query !== query || event.type !== "updated") return;
+          if (event.action.type !== "success" && event.action.type !== "error") return;
+          stop();
+          if (!mailChanges.busy())
+            void qc.invalidateQueries({ queryKey: query.queryKey, exact: true });
+        });
+      }
+    void qc.invalidateQueries({ queryKey });
+  }
+}
+
 /** Keeps the cache in step with Rust: sync status updates and mail changes. */
 export function useMailEvents() {
   const qc = useQueryClient();
@@ -917,11 +994,10 @@ export function useMailEvents() {
         );
       }),
       events.mailChangedEvent.listen((e) => {
-        // Lists are cheap local queries, so refresh all of them.
-        void qc.invalidateQueries({ queryKey: ["threads"] });
-        void qc.invalidateQueries({ queryKey: ["thread"] });
+        // Lists are cheap local queries, so refresh all of them; while a
+        // change to mail waits, the last one to settle does.
+        readAgainWhenIdle(qc);
         void qc.invalidateQueries({ queryKey: ["labels"] });
-        void qc.invalidateQueries({ queryKey: keys.unreadCounts });
         void qc.invalidateQueries({ queryKey: ["contacts"] });
         // An email moved to Spam or Trash elsewhere loses its shipment
         // card: opened emails are read again the next time they're shown,
