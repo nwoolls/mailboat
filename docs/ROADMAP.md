@@ -11084,6 +11084,15 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
 
 ### Bugs
 
+- [x] A reply from the writing assistant could end with a name under
+      "Thanks," above the signature, which already has the name *(found
+      2026-12-08 while taking the 0.5.0 pictures)*: Apple's on-device
+      model signs though the instructions say nothing goes after the
+      closing, with the writer's name or with its own ("foundation
+      model"). Fixed 2026-12-08 (branch `ai-sign-off`): when a signature
+      follows, a short line right after a short closing is taken off the
+      answer (`prompts::drop_name_after_closing`).
+
 - [x] ↑ could outline the first email without scrolling to it *(found
       2026-12-02 from a flaky browser test, see Flaky tests →
       "back from the list, focus goes to an email that shows")*: when the

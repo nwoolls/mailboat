@@ -229,6 +229,43 @@ pub fn split_subject(answer: &str) -> (Option<String>, String) {
     (None, tidy(answer))
 }
 
+/// Takes off a name the model wrote under the closing when a signature
+/// follows: the instructions say "nothing after it", but Apple's small
+/// model often signs anyway, with the writer's name or its own ("foundation
+/// model"), above the signature that already has the name. Only a short
+/// last line right after a short closing such as "Thanks," goes.
+pub fn drop_name_after_closing(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let filled: Vec<usize> = (0..lines.len())
+        .filter(|&i| !lines[i].trim().is_empty())
+        .collect();
+    // Something comes before the closing, so a short answer's only line stays.
+    let [_, .., closing, last] = filled[..] else {
+        return text.to_string();
+    };
+    let plain = |s: &str| s.trim().trim_matches(['*', '_']).trim().to_string();
+    let words = |s: &str| s.split_whitespace().count();
+    let closing_line = plain(lines[closing]);
+    let name = plain(lines[last]);
+    let greeting = ["hi", "hello", "hey", "dear"]
+        .iter()
+        .any(|g| closing_line.to_lowercase().starts_with(g));
+    // "Thanks," and the like; "Thanks." or "Cheers!" too, but no other
+    // short sentence, which a short line after it may well finish.
+    let lower = closing_line.to_lowercase();
+    let thanks = ["thank", "cheers"].iter().any(|t| lower.starts_with(t));
+    let ends = closing_line.ends_with(',') || (thanks && closing_line.ends_with(['.', '!']));
+    let is_closing = ends && words(&closing_line) <= 4 && !greeting;
+    let is_name = words(&name) <= 4
+        && !name.ends_with(['.', ',', ':', ';', '!', '?'])
+        && !name.to_ascii_uppercase().starts_with("P.S")
+        && !name.to_ascii_uppercase().starts_with("PS");
+    if !(is_closing && is_name) {
+        return text.to_string();
+    }
+    lines[..=closing].join("\n")
+}
+
 /// Most suggestions the writing assistant offers.
 pub const MAX_IDEAS: usize = 4;
 
@@ -1058,6 +1095,42 @@ mod tests {
             split_subject("Thanks,  \nJordan"),
             (None, "Thanks,\nJordan".into())
         );
+    }
+
+    #[test]
+    fn a_name_under_the_closing_goes_when_a_signature_follows() {
+        let drop = drop_name_after_closing;
+        // The model's own name, or the writer's, in Markdown or not.
+        assert_eq!(
+            drop("Hi Maya,\n\nBooked for 16–23 May.\n\nThanks,\n\n*foundation model*"),
+            "Hi Maya,\n\nBooked for 16–23 May.\n\nThanks,"
+        );
+        assert_eq!(
+            drop("Sounds good.\n\nBest regards,\nAlex"),
+            "Sounds good.\n\nBest regards,"
+        );
+        // Nothing after the closing: unchanged.
+        assert_eq!(drop("Sounds good.\n\nThanks,"), "Sounds good.\n\nThanks,");
+        assert_eq!(
+            drop("Sounds good.\n\nThanks!\nAlex"),
+            "Sounds good.\n\nThanks!"
+        );
+        // A short sentence isn't a closing: the line after it stays.
+        let sentence_then = "Booked.\n\nSounds good.\nLet me know";
+        assert_eq!(drop(sentence_then), sentence_then);
+        // A last line that is a sentence, or a P.S., stays.
+        let sentence = "Thanks,\nSee you on Thursday.";
+        assert_eq!(drop(sentence), sentence);
+        let ps = "Thanks,\nP.S. bring the map";
+        assert_eq!(drop(ps), ps);
+        // A comma that ends a long line isn't a closing.
+        let long = "I looked at the dates and the flights again,\nAlex";
+        assert_eq!(drop(long), long);
+        // A one-line answer is left alone, and so is a greeting's line.
+        assert_eq!(drop("Thanks,"), "Thanks,");
+        assert_eq!(drop("Thanks,\nAlex"), "Thanks,\nAlex");
+        let short = "Thanks again!\n\nHi Maya,\nSounds great";
+        assert_eq!(drop(short), short);
     }
 
     #[test]

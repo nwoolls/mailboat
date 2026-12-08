@@ -249,6 +249,11 @@ pub async fn write(
     } else {
         (None, prompts::split_subject(&answer.text).1)
     };
+    let text = if request.has_signature {
+        prompts::drop_name_after_closing(&text)
+    } else {
+        text
+    };
     if text.is_empty() {
         return Err(CoreError::Ai(
             "The AI didn't write anything; try asking differently.".into(),
