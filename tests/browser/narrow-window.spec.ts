@@ -191,6 +191,11 @@ test("the way back stays at the top of a long conversation, and is easy to hit",
 test("with Labels moved into More, the menu keeps the toolbar's order and l still opens it", async ({
   page,
 }) => {
+  // Opening a conversation leaves it as it was (Settings → Viewing: mark
+  // read never), so its button is still Mark as read.
+  await page.addInitScript(() =>
+    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),
+  );
   await open(page, 420);
   await page.getByRole("option").first().click();
   await page.keyboard.press("Escape");
@@ -317,7 +322,7 @@ test("moving back onto a floating sidebar as it slides out keeps it", async ({ p
 test("focus follows the pane that shows", async ({ page }) => {
   await page.setViewportSize({ width: 480, height: 700 });
   // Each conversation its own, so j shows a different one.
-  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&threads=distinct");
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
   await page.getByRole("option").first().click();
   await expect.poll(() => listHidden(page)).toBe(true);
   await expect(page.locator("[data-reader-back]")).toBeFocused();

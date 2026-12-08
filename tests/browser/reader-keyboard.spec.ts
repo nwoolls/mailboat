@@ -105,8 +105,7 @@ async function atFirstEmail(page: Page) {
 }
 
 /**
- * `extra`: more of the harness's options (`&threads=distinct`: j / k open
- * another conversation). The emails' text answers a moment after the
+ * `extra`: more of the harness's options. The emails' text answers a moment after the
  * cards show (`&openDelay`), as on a busy runner, so a test that presses a
  * key before the reader has landed fails every time, not now and then.
  */
@@ -907,7 +906,7 @@ test("the keyboard back from the list lets go of the arrow's aim", async ({ page
  * reader it was in goes, and lets go of the aim at once (review).
  */
 test("another conversation opened mid-scroll lets go of the arrow's aim", async ({ page }) => {
-  await preview(page, "&threads=distinct");
+  await preview(page);
   await page.keyboard.press("ArrowRight");
   const result = await page.evaluate(async () => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
