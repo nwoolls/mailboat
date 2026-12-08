@@ -17,6 +17,7 @@ import {
   markPartlyTrashed,
   moveAfterRemoval,
   nextAfterRemoval,
+  rowLeavesView,
   selectionAfterUndo,
   toggleFor,
   undoActions,
@@ -127,6 +128,19 @@ describe("a conversation only partly in the Trash", () => {
     // Other actions stay.
     expect(toggleFor("star", [p])).toEqual({ kind: "star", starred: true });
     expect(deleteKeyAction("archive", [p])).toEqual({ kind: "archive", archived: true });
+  });
+
+  it("stays in the Trash view after Move to Inbox, which takes the whole one out", () => {
+    const trash = { kind: "system", label: "trash" } as const;
+    const toInbox = { kind: "archive", archived: false } as const;
+    expect(rowLeavesView(toInbox, trash, partly)).toBe(false);
+    expect(rowLeavesView(toInbox, trash, whole)).toBe(true);
+    // Elsewhere, as `leavesView` says.
+    expect(rowLeavesView(toInbox, { kind: "archive" }, partly)).toBe(true);
+    expect(rowLeavesView({ kind: "trash", trashed: false }, trash, whole)).toBe(true);
+    const data = { pages: [{ threads: [whole, partly], nextCursor: null }], pageParams: [null] };
+    const next = withAction(data, new Set([1, 2] as ThreadId[]), toInbox, trash)!;
+    expect(next.pages[0]!.threads).toEqual([{ ...partly, inInbox: true }]);
   });
 });
 

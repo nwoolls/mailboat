@@ -11375,15 +11375,22 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       each range's edges and after a NUL, and that the migration calls it. Copies already on beta.5 have run V31 and don't
       run it again.*
 
-- [ ] In the Trash view, Move to Inbox on a conversation only partly in the
+- [x] In the Trash view, Move to Inbox on a conversation only partly in the
       Trash takes its row out of the list for a moment *(found 2026-12-07
-      on branch `trash-view-partly`; owner: for 0.5.0)*. Rust adds the
+      on branch `trash-view-partly`; owner: for 0.5.0; fixed 2026-12-08,
+      branch `trash-move-to-inbox`)*. Rust adds the
       Inbox and leaves the emails in the Trash where they are
       (`set_archived` in `crates/core/src/actions.rs`), but the list
       treats Move to Inbox as leaving the Trash (`leavesView`,
       `updateSummary`), so the row goes and comes back when the list is
       read again. The person likely meant to restore the deleted email,
-      which Move to Inbox doesn't do.
+      which Move to Inbox doesn't do. *Fixed: the list takes a row out per
+      conversation (`rowLeavesView` in `threadActions.ts`): in the Trash,
+      Move to Inbox takes out only a conversation wholly in the Trash, as
+      Rust does, and one partly there stays, now in the Inbox, and stays
+      chosen. The deleted email comes out of the Trash with "Move this
+      email to Inbox" in its own menu, as before. A browser test holds the list
+      and checks the row never left; it fails without the fix.*
 
 ## Later / unscheduled
 

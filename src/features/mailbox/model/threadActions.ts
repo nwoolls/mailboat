@@ -141,6 +141,21 @@ export function leavesView(action: ThreadAction, view: MailView): boolean {
   }
 }
 
+/**
+ * `leavesView` for one row. In the Trash, Move to Inbox takes out only a
+ * conversation wholly in the Trash; one only partly there keeps its deleted
+ * emails in the Trash (`set_archived` in Rust), so it stays in the view.
+ */
+export function rowLeavesView(
+  action: ThreadAction,
+  view: MailView,
+  t: Pick<ThreadSummary, "inTrash">,
+): boolean {
+  if (!leavesView(action, view)) return false;
+  const inTrashView = view.kind === "system" && view.label === "trash";
+  return !(action.kind === "archive" && !action.archived && inTrashView && !t.inTrash);
+}
+
 /** A list row after the action. */
 export function updateSummary(action: ThreadAction, t: ThreadSummary): ThreadSummary {
   switch (action.kind) {
@@ -180,7 +195,6 @@ export function withAction(
   view: MailView,
 ): (InfiniteData<ThreadPage> & { local?: true }) | undefined {
   if (!data) return data;
-  const leaves = leavesView(action, view);
   return {
     ...data,
     // The app's own update: the Unread list takes it as it is (unreadList.ts).
@@ -188,7 +202,7 @@ export function withAction(
     pages: data.pages.map((page) => ({
       ...page,
       threads: page.threads.flatMap((t) =>
-        !ids.has(t.id) ? [t] : leaves ? [] : [updateSummary(action, t)],
+        !ids.has(t.id) ? [t] : rowLeavesView(action, view, t) ? [] : [updateSummary(action, t)],
       ),
     })),
   };
