@@ -277,6 +277,8 @@ const shellChanges = new Map<
   number,
   { starred?: boolean; unread?: boolean; inInbox?: boolean; inTrash?: boolean }
 >();
+/** The conversation the app last asked for (`thread_get`). */
+let openedThread: number | null = null;
 /**
  * `?mode=shell`: emails changed one at a time (an email's own menu), by
  * email, so the conversation asked for again shows it, as Rust's would.
@@ -733,6 +735,47 @@ const answer = (cmd: string, args: unknown): unknown => {
       }
       return null;
     }
+    case "threads_change_labels": {
+      // As Rust: each label goes on (or off) every email of the
+      // conversation, and the answer names the emails that changed, for
+      // Undo. The conversation last opened has the demo's emails, with the
+      // labels the app gave them; any other has two emails of its own
+      // (its ID times 1000, plus 1 and 2), so Undo's changes to it show.
+      const a = args as { threadIds: number[]; add: number[]; remove: number[] };
+      record(`threads_change_labels:${a.threadIds.join(",")}`);
+      const changed: {
+        thread: number;
+        label: number;
+        added: boolean;
+        messages: number[];
+        alreadyOn: boolean;
+      }[] = [];
+      for (const id of a.threadIds) {
+        const ids: number[] =
+          id === openedThread
+            ? detail.messages.map((m: { id: number }) => m.id)
+            : [id * 1000 + 1, id * 1000 + 2];
+        const has = (m: number, l: number) => (emailChanges.get(m)?.labelIds ?? []).includes(l);
+        for (const label of a.add) {
+          const messages = ids.filter((m) => !has(m, label));
+          const alreadyOn = messages.length < ids.length;
+          if (messages.length)
+            changed.push({ thread: id, label, added: true, messages, alreadyOn });
+        }
+        for (const label of a.remove) {
+          const messages = ids.filter((m) => has(m, label));
+          if (messages.length)
+            changed.push({ thread: id, label, added: false, messages, alreadyOn: false });
+        }
+        for (const m of ids) {
+          const now = emailChanges.get(m) ?? {};
+          const own = (now.labelIds ?? []).filter((l) => !a.remove.includes(l));
+          now.labelIds = [...own, ...a.add.filter((l) => !own.includes(l))];
+          emailChanges.set(m, now);
+        }
+      }
+      return changed;
+    }
     case "messages_set_read":
     case "messages_set_trashed":
     case "messages_change_labels": {
@@ -966,6 +1009,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       return new Promise((done) => setTimeout(() => done(ideas), 800));
     }
     case "thread_get": {
+      openedThread = (args as { threadId: number }).threadId;
       // `window.__holdThreads = true`: the next conversation asked for
       // answers only when the test calls `window.__releaseThreads()`, so the
       // last one stays up, dimmed, as while a slow one loads.
@@ -1524,6 +1568,7 @@ const client = new QueryClient({
     __changesWaiting?: string[];
     __holdChanges: () => void;
     __releaseChanges: () => void;
+    __releaseChange: () => void;
   };
   g.__holdChanges = () => {
     g.__changesHeld = [];
@@ -1534,6 +1579,11 @@ const client = new QueryClient({
     g.__changesHeld = undefined;
     g.__changesWaiting = [];
     for (const done of held) done();
+  };
+  // Answers only the first change waiting; the hold goes on.
+  g.__releaseChange = () => {
+    g.__changesWaiting?.shift();
+    g.__changesHeld?.shift()?.();
   };
 }
 // Starts and ends the hold on `identities_list` above.

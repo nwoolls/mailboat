@@ -954,6 +954,124 @@ const twoFrames = (page: Page) =>
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   );
 
+/**
+ * The shell with the first email of the open conversation labeled
+ * "Archive box" on its own, then that conversation and the next picked
+ * and given the label from the toolbar.
+ */
+async function labeledTwice(page: Page) {
+  await shell(page, "&labels=1&threads=distinct");
+  let picker = await emailLabels(page, 0);
+  await archiveBox(picker).click();
+  await expect(archiveBox(picker)).toHaveAttribute("aria-checked", "true");
+  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
+  await expect(picker).toHaveCount(0);
+
+  const first = Number(await page.getByRole("option").first().getAttribute("data-thread-id"));
+  const second = Number(await page.getByRole("option").nth(1).getAttribute("data-thread-id"));
+  const emails = (await shownEmails(page).evaluateAll((all) =>
+    all.map((e) => Number(e.getAttribute("data-message-id"))),
+  )) as number[];
+  await page
+    .getByRole("option")
+    .nth(1)
+    .click({ modifiers: ["Meta"] });
+  await page.locator("#toolbar-label").click();
+  picker = page.getByRole("dialog", { name: "Labels" });
+  await archiveBox(picker).click();
+  await expect.poll(() => order(page)).toContain(`threads_change_labels:${first},${second}`);
+  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
+  await expect(picker).toHaveCount(0);
+  return { first, second, emails };
+}
+
+const emailLabels = async (page: Page, n: number) => {
+  await (
+    await emailMenu(page, shownEmails(page).nth(n))
+  )
+    .getByRole("menuitem", { name: "Label this email…" })
+    .click();
+  return page.getByRole("dialog", { name: "Labels" });
+};
+const archiveBox = (picker: Locator) => picker.getByRole("option", { name: /Archive box/ });
+const undoButton = (page: Page) =>
+  page.getByRole("status").getByRole("button", { name: "Undo", exact: true });
+
+test("Undo of a label added to conversations leaves it on an email that had it before", async ({
+  page,
+}) => {
+  const { second, emails } = await labeledTwice(page);
+  // Undo right away, before its toast goes: the label comes off the
+  // emails the toolbar put it on, in both conversations, and not off the
+  // first email.
+  await undoButton(page).click();
+  await expect
+    .poll(() => order(page))
+    .toEqual(
+      expect.arrayContaining([
+        `messages_change_labels:${emails.slice(1).join(",")}`,
+        `messages_change_labels:${second * 1000 + 1},${second * 1000 + 2}`,
+      ]),
+    );
+  // Nothing after the toolbar's change touches the first email.
+  const calls = await order(page);
+  const after = calls.slice(calls.findIndex((c) => c.startsWith("threads_change_labels:")));
+  const undone = after.filter((c) => c.startsWith("messages_change_labels:"));
+  expect(undone).toHaveLength(2);
+  const touched = undone.flatMap((c) => c.split(":")[1]!.split(",").map(Number));
+  expect(touched).not.toContain(emails[0]);
+  await expect(archiveBox(await emailLabels(page, 1))).toHaveAttribute("aria-checked", "false");
+  await page.getByRole("dialog", { name: "Labels" }).getByRole("textbox").press("Escape");
+  await expect(archiveBox(await emailLabels(page, 0))).toHaveAttribute("aria-checked", "true");
+});
+
+test("a label change made after Undo isn't overtaken by it", async ({ page }) => {
+  await labeledTwice(page);
+  // Gmail holds every change from here on; Undo is pressed, then the
+  // label given again. Undo's changes go first, all of them, so the label
+  // given last is the one that stays.
+  await hold(page);
+  await undoButton(page).click();
+  await expect
+    .poll(async () => (await waiting(page)).filter((c) => c.startsWith("messages_")).length)
+    .toBe(2);
+  await page.locator("#toolbar-label").click();
+  const picker = page.getByRole("dialog", { name: "Labels" });
+  await archiveBox(picker).click();
+  await expect
+    .poll(async () => (await waiting(page)).map((c) => c.split(":")[0]))
+    .toEqual(["messages_change_labels", "messages_change_labels", "threads_change_labels"]);
+  await release(page);
+  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(archiveBox(await emailLabels(page, 1))).toHaveAttribute("aria-checked", "true");
+});
+
+test("Undo of a label change settles only once every conversation's part has", async ({ page }) => {
+  await labeledTwice(page);
+  // Gmail holds Undo's two changes and refuses the first: the Undo isn't
+  // over (no error yet, the lists not read again) until the second is
+  // answered too.
+  await hold(page);
+  await undoButton(page).click();
+  await expect
+    .poll(async () => (await waiting(page)).filter((c) => c.startsWith("messages_")).length)
+    .toBe(2);
+  await page.evaluate(() => {
+    const g = window as unknown as { __refuseEmailChange: boolean; __releaseChange(): void };
+    g.__refuseEmailChange = true;
+    g.__releaseChange();
+  });
+  // Ten frames: the refusal has long come back by then.
+  for (let i = 0; i < 5; i++) await twoFrames(page);
+  const refused = page.getByRole("status").getByText(/^Couldn’t /);
+  // Read once: a retrying check would pass when an early error toast
+  // times out.
+  expect(await refused.count()).toBe(0);
+  await release(page);
+  await expect(refused).toBeVisible();
+});
+
 test("Undo of a Delete that took the whole conversation waits for it to go through", async ({
   page,
 }) => {

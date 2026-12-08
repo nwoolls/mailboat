@@ -12,6 +12,7 @@ import { commands, events } from "../platform/tauri/bindings";
 import type {
   AccountId,
   Category,
+  LabelChanged,
   MailView,
   MessageId,
   MessageMeta,
@@ -97,6 +98,7 @@ import {
 } from "../features/mailbox/model/multiSelect";
 import {
   actionMessage,
+  inverse,
   actionVerb,
   undoActions,
   labelState,
@@ -1033,6 +1035,29 @@ export function Shell() {
     setReaderOpen(!readerOpen);
   }, [readerOpen]);
   /**
+   * Undo of a label change on conversations: only the emails it changed
+   * get the label back or lose it again (`labelUndo`), so an email that
+   * had it before keeps it.
+   */
+  const undoLabels = useCallback(
+    (changed: LabelChanged[], action: Extract<ThreadAction, { kind: "labels" }>, count: number) => {
+      const undo = inverse(action);
+      const ids = [...new Set(changed.map((c) => c.thread))];
+      // The change found nothing to change (the list was behind): nothing
+      // to put back, and nothing to say.
+      if (ids.length === 0) return;
+      mutateThreads({ ids, action: undo, exact: changed }).catch((error: Error) =>
+        showToast({
+          tone: "error",
+          message: `Couldn’t ${actionVerb(undo)}: ${error.message}`,
+        }),
+      );
+      const message = actionMessage(undo, count);
+      if (message) showToast({ message });
+    },
+    [mutateThreads],
+  );
+  /**
    * Runs an action on the chosen conversations (or `ids`). If they leave
    * the current view, the next conversation is chosen as Settings → Viewing
    * says: previewed when the preview shows, only selected when it was
@@ -1092,8 +1117,13 @@ export function Shell() {
       // Whether it went through. Undo waits for it, so Gmail never gets
       // the undo first, and does nothing to an action that failed (code
       // review).
+      // What a label change changed, email by email, for its Undo.
+      let labelsChanged: LabelChanged[] | null = null;
       const done = mutateThreads({ ids, action }).then(
-        () => true,
+        (changed) => {
+          labelsChanged = changed;
+          return true;
+        },
         (error: Error) => {
           showToast({
             tone: "error",
@@ -1114,6 +1144,8 @@ export function Shell() {
                   void done.then((ok) => {
                     if (!ok) return;
                     if (undoWith) undoWith();
+                    else if (action.kind === "labels" && labelsChanged)
+                      undoLabels(labelsChanged, action, ids.length);
                     else
                       for (const undo of undoActions(action, ids, wasInTrash))
                         run(undo.action, undo.ids, true);
@@ -1127,7 +1159,7 @@ export function Shell() {
             : undefined,
         });
     },
-    [mutateThreads, selection.view, threads, selectedId, cursorId, readerOpen],
+    [mutateThreads, undoLabels, selection.view, threads, selectedId, cursorId, readerOpen],
   );
   const lastUndo = toastUndo(toast);
   const { startNew: openNew, startFromTemplate: openFromTemplate } = compose;

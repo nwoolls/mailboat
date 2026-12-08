@@ -13,6 +13,7 @@ import {
   inverse,
   labelState,
   labelToggle,
+  labelUndo,
   leavesView,
   markPartlyTrashed,
   moveAfterRemoval,
@@ -529,5 +530,52 @@ describe("changesOpenedEmails", () => {
     expect(changesOpenedEmails({ kind: "trash", trashed: false })).toBe(true);
     expect(changesOpenedEmails({ kind: "archive", archived: true })).toBe(false);
     expect(changesOpenedEmails({ kind: "read", read: true })).toBe(false);
+  });
+});
+
+describe("labelUndo", () => {
+  const travel = label(3, "Travel");
+  const receipts = label(4, "Receipts");
+  it("takes an added label off only the emails it went on, and puts a removed one back on those it left", () => {
+    expect(
+      labelUndo(
+        [
+          { thread: 7, label: 3, added: true, messages: [71, 73], alreadyOn: false },
+          { thread: 8, label: 4, added: false, messages: [80], alreadyOn: false },
+        ],
+        [travel, receipts],
+      ),
+    ).toEqual([
+      {
+        threadId: 7,
+        ids: [71, 73],
+        add: [],
+        remove: [travel],
+        row: { kind: "labels", add: [], remove: [travel] },
+      },
+      {
+        threadId: 8,
+        ids: [80],
+        add: [receipts],
+        remove: [],
+        row: { kind: "labels", add: [receipts], remove: [] },
+      },
+    ]);
+  });
+  it("leaves the row's label alone when another email of the conversation had it", () => {
+    expect(
+      labelUndo([{ thread: 7, label: 3, added: true, messages: [72], alreadyOn: true }], [travel]),
+    ).toEqual([{ threadId: 7, ids: [72], add: [], remove: [travel], row: null }]);
+  });
+  it("skips a label the action didn't name and a change with no emails", () => {
+    expect(
+      labelUndo(
+        [
+          { thread: 7, label: 9, added: true, messages: [71], alreadyOn: false },
+          { thread: 8, label: 3, added: true, messages: [], alreadyOn: false },
+        ],
+        [travel],
+      ),
+    ).toEqual([]);
   });
 });

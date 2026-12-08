@@ -322,6 +322,66 @@ pub async fn change_labels(
     apply(db, gmail_for, plans, Remote::Modify).await
 }
 
+/// The emails of one conversation whose label a change adds or removes:
+/// for an added label, those that didn't have it; for a removed one, those
+/// that did. Undo puts back exactly these, so an email that had the label
+/// before keeps it. Drafts are left out: Gmail gives them only DRAFT, and
+/// would refuse a user label on one.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LabelChanged {
+    pub thread: ThreadId,
+    pub label: LabelId,
+    pub added: bool,
+    pub messages: Vec<MessageId>,
+    /// An added label was already on another email of the conversation, so
+    /// the conversation keeps it after Undo.
+    pub already_on: bool,
+}
+
+/// What `change_labels` with these arguments would change, read from the
+/// cache before it runs. A label only touches its own account's
+/// conversations, and a conversation with no email to change is left out.
+pub fn label_changes(
+    db: &Db,
+    threads: &[ThreadId],
+    add: &[LabelId],
+    remove: &[LabelId],
+) -> Result<Vec<LabelChanged>> {
+    let groups = by_account(db, threads)?;
+    let mut changes = Vec::new();
+    for (labels, added) in [(add, true), (remove, false)] {
+        for &label in labels {
+            let (account, gmail_label_id, _) = store::label_ref(&db.conn(), label)?;
+            let Some(account_threads) = groups.get(&account) else {
+                continue;
+            };
+            for (thread, _) in account_threads {
+                let had = store::label_snapshot(&db.conn(), *thread, &gmail_label_id)?
+                    .messages_with_label;
+                let emails = store::thread_message_ids(&db.conn(), *thread)?;
+                let (with, without): (Vec<MessageId>, Vec<MessageId>) =
+                    emails.into_iter().partition(|m| had.contains(m));
+                let (messages, already_on) = if added {
+                    (without, !with.is_empty())
+                } else {
+                    (with, false)
+                };
+                if !messages.is_empty() {
+                    changes.push(LabelChanged {
+                        thread: *thread,
+                        label,
+                        added,
+                        messages,
+                        already_on,
+                    });
+                }
+            }
+        }
+    }
+    Ok(changes)
+}
+
 /// What "Empty Spam" did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
