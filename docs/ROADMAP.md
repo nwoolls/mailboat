@@ -11182,7 +11182,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       moves time on. A browser test in `email-actions.spec.ts` hovers an
       email with the clock held; `docs/DEVELOPMENT.md` says how.)*
 
-- [ ] The browser test harness answers every conversation as the same one
+- [x] The browser test harness answers every conversation as the same one
       *(found 2026-12-06 on branch `refold-email`; filed at the owner's
       request; moved from the Bug backlog into 0.5.0, owner, 2026-12-07)*. By default `thread_get` in `tests/browser/harness.tsx`
       returns the demo conversation with its own ID, whatever ID the
@@ -11198,6 +11198,15 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       conversation 7), so it's its own piece of work: switch the default,
       fix the tests that lean on the old one, and check which tests then
       cover the in-between state they meant to.
+      *(Fixed 2026-12-08, branch `harness-distinct-threads`: each
+      conversation is now answered with its own ID, read or unread as its
+      row is, and the option is gone. The harness's reply, draft and summary
+      answers name the conversation shown, not conversation 7. Four tests
+      that assumed opening left a conversation unread now turn marking read
+      off (Settings → Viewing: never); the rest only dropped the option.
+      "Undo waits for the email's Delete to go through" now also checks
+      that the email folds while Gmail still holds the Delete, which the
+      old default couldn't show.)*
 
 - [ ] Edge cases left in the per-email actions and Undo *(found
       2026-12-05 in the third review of branch `message-actions`; the owner

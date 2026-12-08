@@ -31,6 +31,11 @@ test("the Undo button shows the undo key, and z undoes the archive", async ({ pa
 });
 
 test("Undo waits for the archive it undoes to go through", async ({ page }) => {
+  // Opening a conversation leaves it as it was (Settings → Viewing: mark
+  // read never), so the only change is the one the test makes.
+  await page.addInitScript(() =>
+    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),
+  );
   await page.setViewportSize({ width: 1400, height: 800 });
   await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
   const first = page.getByRole("option").first();
@@ -52,6 +57,11 @@ test("Undo waits for the archive it undoes to go through", async ({ page }) => {
 });
 
 test("a refused archive leaves a later archive's change in the list", async ({ page }) => {
+  // Opening a conversation leaves it as it was (Settings → Viewing: mark
+  // read never), so the only change is the one the test makes.
+  await page.addInitScript(() =>
+    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),
+  );
   await page.setViewportSize({ width: 1400, height: 800 });
   await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
   type W = {

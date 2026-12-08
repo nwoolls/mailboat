@@ -280,6 +280,12 @@ const shellChanges = new Map<
 /** The conversation the app last asked for (`thread_get`). */
 let openedThread: number | null = null;
 /**
+ * The conversation shown in the reader, which a reply, a draft or a
+ * summary there belongs to: each conversation asked for is answered with
+ * its own ID (`thread_get`), as in the app.
+ */
+const shownThread = () => openedThread ?? thread.id;
+/**
  * `?mode=shell`: emails changed one at a time (an email's own menu), by
  * email, so the conversation asked for again shows it, as Rust's would.
  */
@@ -1032,18 +1038,15 @@ const answer = (cmd: string, args: unknown): unknown => {
         messages,
         thread: { ...kept.thread, unread: messages.some((m) => m.unread) },
       };
-      // `&threads=distinct`: answered as the conversation asked for, so
-      // moving to another one (j/k) shows a different conversation, as in
-      // the app. Not by default: the fake reply belongs to conversation 7.
-      // Read or unread as its row is, so opening an unread one marks it
-      // read (Settings → Viewing), as in the app.
-      if (new URLSearchParams(location.search).get("threads") === "distinct") {
-        const id = (args as { threadId: number }).threadId;
-        const row = inbox().find((t) => t.id === id);
-        const unread = shellChanges.get(id)?.unread ?? row?.unread ?? detail.thread.unread;
-        return { ...shown, thread: { ...detail.thread, id, unread } };
-      }
-      return shown;
+      // Answered as the conversation asked for, so moving to another one
+      // (j/k) shows a different conversation, and a change to an email
+      // shows in the reader before Gmail answers, as in the app. Read or
+      // unread as its row is, so opening an unread one marks it read
+      // (Settings → Viewing), as in the app.
+      const id = (args as { threadId: number }).threadId;
+      const row = inbox().find((t) => t.id === id);
+      const unread = shellChanges.get(id)?.unread ?? row?.unread ?? detail.thread.unread;
+      return { ...shown, thread: { ...detail.thread, id, unread } };
     }
     case "send_again_source": {
       // Send again on one of your emails in the conversation: as sent,
@@ -1106,7 +1109,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       return {
         messageId: message.id,
         accountId: 1,
-        threadId: 7,
+        threadId: shownThread(),
         from: maya,
         to: [me],
         cc: [],
@@ -1195,7 +1198,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         draft: 900,
         message: (args as { messageId: number }).messageId,
         accountId: 1,
-        threadId: 7,
+        threadId: shownThread(),
         from: me,
         to: [maya],
         cc: [],
@@ -1232,7 +1235,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       // moment's round trip.
       return new Promise((done) =>
         setTimeout(
-          () => done({ threadId: 7, text: SUMMARY, provider: "apple", createdAt: 0 }),
+          () => done({ threadId: shownThread(), text: SUMMARY, provider: "apple", createdAt: 0 }),
           250,
         ),
       );

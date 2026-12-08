@@ -365,7 +365,7 @@ test("⌘K lists the outlined email's actions, and Show original starts on that 
 test("a conversation on its way out has no email actions while the next one loads", async ({
   page,
 }) => {
-  await shell(page, "&threads=distinct");
+  await shell(page);
   const card = cards(page).first();
   const thread = await card.getAttribute("data-conversation-id");
   const header = card.locator("[data-email-header]");
@@ -711,7 +711,7 @@ test("Delete this email folds it into a line, Show brings it back, and Undo rest
 }) => {
   // Answered with the conversation's own ID, as in the app, so a change
   // shows in the reader before Gmail answers.
-  await shell(page, "&threads=distinct");
+  await shell(page);
   await expect(shownEmails(page)).toHaveCount(5);
   const second = shownEmails(page).nth(1);
   const id = await second.getAttribute("data-message-id");
@@ -799,6 +799,9 @@ test("Undo waits for the email's Delete to go through", async ({ page }) => {
   )
     .getByRole("menuitem", { name: "Delete this email" })
     .click();
+  // The reader shows the Delete while Gmail still holds it: the email
+  // folds into a line.
+  await expect(page.locator(".reader-scroll section[data-folded]")).toHaveCount(1);
   await page.getByRole("status").getByRole("button", { name: "Undo", exact: true }).click();
   // Two frames for an undo sent at once to reach the faked Rust side: only
   // the Delete is on its way (code review).
@@ -982,7 +985,7 @@ const twoFrames = (page: Page) =>
  * and given the label from the toolbar.
  */
 async function labeledTwice(page: Page) {
-  await shell(page, "&labels=1&threads=distinct");
+  await shell(page, "&labels=1");
   let picker = await emailLabels(page, 0);
   await archiveBox(picker).click();
   await expect(archiveBox(picker)).toHaveAttribute("aria-checked", "true");
@@ -1097,7 +1100,7 @@ test("Undo of a label change settles only once every conversation's part has", a
 test("Undo of a Delete that took the whole conversation waits for it to go through", async ({
   page,
 }) => {
-  await shell(page, "&threads=distinct");
+  await shell(page);
   const first = await shownEmails(page).first().getAttribute("data-message-id");
   // Every email but the first deleted, the last each time: the first is
   // then the only one outside the Trash, and deleting it takes the
@@ -1138,7 +1141,7 @@ test("Undo of a Delete that took the whole conversation waits for it to go throu
 test("of two email changes queued, a refused first one comes back and the second still goes through", async ({
   page,
 }) => {
-  await shell(page, "&threads=distinct");
+  await shell(page);
   const [a, b] = await Promise.all([
     shownEmails(page).nth(1).getAttribute("data-message-id"),
     shownEmails(page).nth(3).getAttribute("data-message-id"),
