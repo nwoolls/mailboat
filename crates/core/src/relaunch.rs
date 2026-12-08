@@ -180,6 +180,18 @@ mod tests {
     #[cfg(unix)]
     const TOUCH: &str = "/usr/bin/touch";
 
+    /// How long a check waits for a file the waiter must make. It returns
+    /// as soon as the file is there, usually well under a second; a heavily
+    /// loaded machine took over 5 s (Flaky tests, 2026-12-08).
+    #[cfg(unix)]
+    const MADE_WITHIN: Duration = Duration::from_secs(30);
+
+    /// The wait, in ticks of 0.1 s, for an app that has already ended. Its
+    /// process ID could be in use again by then, and the waiter would wait
+    /// out all its ticks: a short wait keeps that within `MADE_WITHIN`.
+    #[cfg(unix)]
+    const ENDED_TICKS: u32 = 10;
+
     #[cfg(unix)]
     fn appears(path: &Path, within: Duration) -> bool {
         let start = Instant::now();
@@ -215,7 +227,7 @@ mod tests {
         assert!(!appears(&bundle, Duration::from_millis(1200)));
         app.kill().unwrap();
         app.wait().unwrap();
-        assert!(appears(&bundle, Duration::from_secs(5)));
+        assert!(appears(&bundle, MADE_WITHIN));
         assert!(!appears(&fallback, Duration::from_millis(500)));
     }
 
@@ -239,7 +251,7 @@ mod tests {
             3,
         )
         .unwrap();
-        let opened = appears(&bundle, Duration::from_secs(5));
+        let opened = appears(&bundle, MADE_WITHIN);
         app.kill().unwrap();
         app.wait().unwrap();
         assert!(opened);
@@ -259,10 +271,10 @@ mod tests {
             Path::new("/A.app"),
             &[Path::new(TOUCH), &fallback],
             app.id(),
-            WAIT_TICKS,
+            ENDED_TICKS,
         )
         .unwrap();
-        assert!(appears(&fallback, Duration::from_secs(5)));
+        assert!(appears(&fallback, MADE_WITHIN));
     }
 
     /// Likewise if the opener can't be run at all.
@@ -278,9 +290,9 @@ mod tests {
             Path::new("/A.app"),
             &[Path::new(TOUCH), &fallback],
             app.id(),
-            WAIT_TICKS,
+            ENDED_TICKS,
         )
         .unwrap();
-        assert!(appears(&fallback, Duration::from_secs(5)));
+        assert!(appears(&fallback, MADE_WITHIN));
     }
 }

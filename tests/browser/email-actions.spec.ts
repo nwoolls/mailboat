@@ -487,9 +487,7 @@ test("a reply that has to wait on Gmail doesn't replace one asked for after it",
       ),
     )
     .toBe("function");
-  const last = cards(page).last();
-  await last.locator("[data-email-header]").hover();
-  await last.getByRole("button", { name: /^Forward: / }).click();
+  await (await emailButton(page, cards(page).last(), /^Forward: /)).click();
   await expect.poll(() => reply.innerText()).toMatch(/^Forward/);
 
   await page.evaluate(() =>
@@ -673,30 +671,41 @@ test("leaving the Trash, its rows get no Move to Trash until the next list comes
 });
 
 /**
- * Opens an email's menu from its ⋯, the pointer on its header first. The
- * buttons grow in after the hover, and a click on a button still growing
- * isn't stable, so Playwright tries again, and each try after the first
- * scrolls the button into view its own way (end, center, start). That
- * scroll moved the header from under the pointer, its buttons hid, and
- * the click waited for a hidden ⋯ until the test timed out (found in CI).
- * So the click waits until ⋯ shows and nothing in the header is still
- * moving: at most 300 frames, then it fails here, saying so.
+ * Shows an email's buttons, the pointer on its header first, and returns
+ * the one named once it can be clicked. The buttons grow in after the
+ * hover, and a click on a button still growing isn't stable, so
+ * Playwright tries again, and each try after the first scrolls the button
+ * into view its own way (end, center, start). That scroll moved the header
+ * from under the pointer (or under the reader's sticky foot), its buttons
+ * hid, and the click waited for a hidden button until the test timed out
+ * (found in CI, for ⋯ and for Forward). So the header is first put in the
+ * middle of the reader, and the click waits until the button shows and
+ * nothing in the header is still moving: at most 300 frames, then it fails
+ * here, saying so.
  */
-async function emailMenu(page: Page, card: Locator) {
-  await card.locator("[data-email-header]").hover();
-  const more = card.getByRole("button", { name: /^More actions for / });
-  await more.evaluate(async (button) => {
-    const head = button.closest(".email-head")!;
+async function emailButton(page: Page, card: Locator, name: RegExp) {
+  const header = card.locator("[data-email-header]");
+  await header.evaluate((h) => h.scrollIntoView({ block: "center", behavior: "instant" }));
+  await scrollSettled(page);
+  await header.hover();
+  const button = card.getByRole("button", { name });
+  await button.evaluate(async (el) => {
+    const head = el.closest(".email-head")!;
     const frame = () => new Promise((done) => requestAnimationFrame(done));
     for (let n = 0, still = 0; still < 2; n++) {
       if (n >= 300) throw new Error("the email's buttons were still moving after 300 frames");
       await frame();
-      const shown = getComputedStyle(button).visibility === "visible";
+      const shown = getComputedStyle(el).visibility === "visible";
       const moving = head.getAnimations({ subtree: true }).some((a) => a.playState === "running");
       still = shown && !moving ? still + 1 : 0;
     }
   });
-  await more.click();
+  return button;
+}
+
+/** Opens an email's menu from its ⋯ (see `emailButton`). */
+async function emailMenu(page: Page, card: Locator) {
+  await (await emailButton(page, card, /^More actions for /)).click();
   const menu = page.getByRole("menu", { name: "This email" });
   await expect(menu).toBeVisible();
   return menu;
