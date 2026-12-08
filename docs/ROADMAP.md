@@ -11448,22 +11448,24 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       with AI seemed to do nothing. *Fixed 2026-12-08, branch
       `ai-reply-top`: when the assistant opens and the end would leave the
       reply's top above the reader, the reply's top goes to the reader's
-      top instead, or as near it as keeps Send pinned to the bottom (a
-      narrow reader with the chat at full height has less room than the
-      whole panel needs) (`assistantGoal` in `stickToEnd.ts`,
-      `replyTopShift` in `shared/lib/replyFollow.ts`). The reader follows
-      that place while the panel grows, until the person's hand is on the
-      scroll. The reply then lets go of the end, as if scrolled up by hand,
-      and scrolling back to the end sticks it again. This happens once each
-      time the assistant opens, whether from Reply with AI or from ⌘J in a
-      reply already open (pressing `r` again doesn't repeat it); the
-      panel's reveal (`InlineReveal`) stops holding the text in place at
-      the same point, and never moves the reader above where it was. A
-      reply that fits with the assistant open stays as it was, and so does
-      a very short reader, where Send scrolls with the reply. Browser tests
-      in `reply-scroll.spec.ts` ("taller than the reader", "can't fit
-      above", "room above Send", "scrolled part way") fail without the
-      fix.*
+      top instead (`assistantGoal` in `stickToEnd.ts`, `replyTopShift` in
+      `shared/lib/replyFollow.ts`), and the reply lets go of the end, as if
+      scrolled up by hand; scrolling back to the end sticks it again. This
+      happens once each time the assistant opens, whether from Reply with
+      AI or from ⌘J in a reply already open (pressing `r` again doesn't
+      repeat it); the panel's reveal (`InlineReveal`) stops holding the text
+      in place at the same point, and never moves the reader above where it
+      was. The panel is never taller than leaves its top, and the Send bar
+      where it pins, in the reader (`.assistant-room` in `index.css`); a
+      capped panel scrolls inside itself, so Send stays pinned to the
+      bottom. In a reader under 24rem, where the Send bar scrolls with the
+      reply, the reply's top still comes to the reader's top and Send is a
+      scroll away (owner, 2026-12-08, replacing the 2026-10-22 rule that
+      Reply with AI ends with Send in view there). A reply that fits with
+      the assistant open stays as it was. Browser tests in
+      `reply-scroll.spec.ts` ("taller than the reader", "can't fit above",
+      "shrinks to fit", "scrolled part way", and Reply with AI in a 360px
+      reader) fail without the fix.*
 
 ## Later / unscheduled
 

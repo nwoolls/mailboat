@@ -5,7 +5,10 @@ import { expect, type Page, test } from "@playwright/test";
  * partway down the last email, or showed only the AI chat with the reply
  * below it. The reply, down to its Send button, should end up in view,
  * and all of it when it fits. Since 2026-11-23 the reply sticks to the
- * bottom of the reader until the person scrolls up (owner).
+ * bottom of the reader until the person scrolls up (owner). Since
+ * 2026-12-08 a reply that doesn't fit with the assistant open shows its
+ * top, where the assistant is, instead; Send is pinned to the bottom, or
+ * in a reader under 24rem a scroll away (owner; the tests at the end).
  */
 async function replyInView(page: Page) {
   return page.evaluate(() => {
@@ -60,8 +63,11 @@ for (const height of [640, 360])
       // slow machine (CI): not a fixed wait then one look (it once found the
       // reply 397 px above the reader mid-scroll), but polled until the reply
       // is in view: its end (the Send button) always, all of it when it fits.
+      // Reply with AI in a reader it doesn't fit (360px): the reply's top,
+      // where the assistant is, rather than its end (owner, 2026-12-08).
       const inView = async () => {
         const { top, bottom, fits } = await replyInView(page);
+        if (button === "Reply with AI" && !fits) return top >= -1 && top <= 2;
         return bottom >= -1 && (!fits || top >= -1);
       };
       await expect
@@ -72,9 +78,7 @@ for (const height of [640, 360])
         .toBe(true);
       // And it stays there: a scroll that overshot or came back would show now.
       await page.waitForTimeout(600);
-      const { top, bottom, fits } = await replyInView(page);
-      expect(bottom).toBeGreaterThanOrEqual(-1);
-      if (fits) expect(top).toBeGreaterThanOrEqual(-1);
+      expect(await inView()).toBe(true);
     });
   }
 
@@ -105,11 +109,13 @@ test("Reply with AI, 360px reader, slow machine: the reply still scrolls into vi
   await expect(page.locator('section[aria-label="Reply"]')).toBeVisible();
   // Past the slowed animations and the old second-and-a-half window.
   await page.waitForTimeout(4000);
+  // It doesn't fit with the assistant open, so its top, where the
+  // assistant is, comes into view (owner, 2026-12-08).
   await expect
-    .poll(async () => (await replyInView(page)).bottom, {
-      message: "the reply's end (its Send button) is in view",
+    .poll(async () => Math.abs((await replyInView(page)).top), {
+      message: "the reply's top (the assistant) is in view",
     })
-    .toBeGreaterThanOrEqual(-1);
+    .toBeLessThanOrEqual(2);
 });
 
 /**
@@ -139,7 +145,7 @@ for (const slow of [false, true])
         content: "*{animation-duration:2500ms!important;transition-duration:2500ms!important}",
       });
     await page.evaluate(() => {
-      document.querySelector<HTMLElement>("#root > div")!.style.height = "360px";
+      document.querySelector<HTMLElement>("#root > div")!.style.height = "600px";
     });
     await page.getByRole("button", { name: "Reply with AI", exact: true }).click();
     await expect(page.locator('section[aria-label="Reply"]')).toBeVisible();
@@ -183,12 +189,15 @@ async function fromEnd(page: Page) {
   });
 }
 
-/** Opens Reply with AI in a 360px reader and waits for it to lay out. */
+/**
+ * Opens Reply with AI in a 600px reader, where the reply fits with the
+ * assistant open (so it sticks to the end), and waits for it to lay out.
+ */
 async function openReplyWithAi(page: Page) {
   await page.goto("/tests/browser/harness.html?mode=inline");
   await expect(page.getByTitle("Message content")).toBeVisible();
   await page.evaluate(() => {
-    document.querySelector<HTMLElement>("#root > div")!.style.height = "360px";
+    document.querySelector<HTMLElement>("#root > div")!.style.height = "600px";
   });
   await contentSettled(page);
   await page.getByRole("button", { name: "Reply with AI", exact: true }).click();
@@ -328,7 +337,9 @@ test("Reply with AI: a press on the scroll bar alone keeps the reply stuck", asy
 test("Reply with AI: a shorter reader keeps the reply at the bottom", async ({ page }) => {
   await openReplyWithAi(page);
   await page.evaluate(async () => {
-    document.querySelector<HTMLElement>("#root > div")!.style.height = "300px";
+    // Still tall enough for the reply to fit: one that no longer fits
+    // brings the assistant into view instead (the tests at the end).
+    document.querySelector<HTMLElement>("#root > div")!.style.height = "500px";
     await new Promise((done) => setTimeout(done, 300));
   });
   expect(await fromEnd(page)).toBeLessThanOrEqual(2);
@@ -352,7 +363,7 @@ test("Reply with AI: opening slides to the reply rather than jumping", async ({ 
   await page.goto("/tests/browser/harness.html?mode=inline");
   await expect(page.getByTitle("Message content")).toBeVisible();
   await page.evaluate(() => {
-    document.querySelector<HTMLElement>("#root > div")!.style.height = "360px";
+    document.querySelector<HTMLElement>("#root > div")!.style.height = "600px";
   });
   await contentSettled(page);
   const seen = await page.evaluate(async () => {
@@ -423,7 +434,7 @@ test("Reply with AI: a smooth scroll left undone still ends at the reply", async
   await page.goto("/tests/browser/harness.html?mode=inline");
   await expect(page.getByTitle("Message content")).toBeVisible();
   await page.evaluate(() => {
-    document.querySelector<HTMLElement>("#root > div")!.style.height = "360px";
+    document.querySelector<HTMLElement>("#root > div")!.style.height = "600px";
     const scrollTo = Element.prototype.scrollTo;
     Element.prototype.scrollTo = function (this: Element, ...args: unknown[]) {
       const options = args[0] as ScrollToOptions | undefined;
@@ -485,7 +496,7 @@ test("Reply with AI: a key during the opening slide stops it there", async ({ pa
   await page.goto("/tests/browser/harness.html?mode=inline");
   await expect(page.getByTitle("Message content")).toBeVisible();
   await page.evaluate(() => {
-    document.querySelector<HTMLElement>("#root > div")!.style.height = "360px";
+    document.querySelector<HTMLElement>("#root > div")!.style.height = "600px";
   });
   await contentSettled(page);
   const stopped = await page.evaluate(async () => {
@@ -548,7 +559,7 @@ test("Reply with AI: after letting go of the slide, growth at the end is instant
   await page.goto("/tests/browser/harness.html?mode=inline");
   await expect(page.getByTitle("Message content")).toBeVisible();
   await page.evaluate(() => {
-    document.querySelector<HTMLElement>("#root > div")!.style.height = "360px";
+    document.querySelector<HTMLElement>("#root > div")!.style.height = "600px";
   });
   await contentSettled(page);
   const behaviors = await page.evaluate(async () => {
@@ -704,7 +715,7 @@ test("Reply with AI: a pointer resting on an email counts only for a real scroll
  * counted as by hand (found in review).
  */
 test("Reply with AI: a scroll bar press that never ended doesn't count later", async ({ page }) => {
-  await openReplyWithAiAt(page, 360);
+  await openReplyWithAiAt(page, 600);
   await page.evaluate(async () => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
     reader.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
@@ -727,7 +738,7 @@ test("Reply with AI: a scroll bar press that never ended doesn't count later", a
 test("Reply with AI: focus moving to the conversation above lets the reply go", async ({
   page,
 }) => {
-  await openReplyWithAiAt(page, 360);
+  await openReplyWithAiAt(page, 600);
   const before = await page.evaluate(async () => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
     reader.querySelector<HTMLElement>("section[data-message-id] [data-email-header]")!.focus();
@@ -751,7 +762,7 @@ test("Reply with AI: scrolling up during the slide ends the opening", async ({ p
   await page.goto("/tests/browser/harness.html?mode=inline");
   await expect(page.getByTitle("Message content")).toBeVisible();
   await page.evaluate(() => {
-    document.querySelector<HTMLElement>("#root > div")!.style.height = "360px";
+    document.querySelector<HTMLElement>("#root > div")!.style.height = "600px";
   });
   await contentSettled(page);
   const behaviors = await page.evaluate(async () => {
@@ -918,27 +929,29 @@ test("Writing a reply: an assistant that can't fit above the text still opens in
 });
 
 /**
- * Not so far up that Send leaves the reader (found in review): with the
- * assistant's chat taller than the room above Send (a narrow reader, its
- * chat at full height), the reply's top can't come to the reader's top. It
- * goes as near as keeps Send pinned to the bottom.
+ * An assistant that would need more room than the reader leaves above Send
+ * (found in review: a narrow reader with the chat at full height) is made
+ * shorter, so its top, its box and Send all show.
  */
-test("Reply with AI, an assistant taller than the room above Send: Send stays in view", async ({
+test("Reply with AI, a reader with little room above Send: the assistant shrinks to fit", async ({
   page,
 }) => {
-  await tallReplyReader(page);
-  // Standing in for a chat at full height in a narrow reader.
-  await page.addStyleTag({ content: 'aside[aria-label="Write with AI"]{min-height:420px}' });
+  await tallReplyReader(page, { height: 400 });
+  // Standing in for a chat at full height: as tall as it's allowed to be.
+  await page.addStyleTag({ content: 'aside[aria-label="Write with AI"]{height:420px}' });
   await page.getByRole("button", { name: "Reply with AI", exact: true }).click();
   await expect(page.getByRole("button", { name: "Say yes" })).toBeVisible();
   await contentSettled(page, 'section[aria-label="Reply"]');
   await expect
-    .poll(async () => (await tallReplyPlaces(page)).sendShown, { timeout: 15_000 })
-    .toBe(true);
-  // Brought up as far as that allows: the reply's top is above the reader,
-  // and the reader isn't at its end.
-  expect((await tallReplyPlaces(page)).top).toBeLessThan(-1);
-  expect(await fromEnd(page)).toBeGreaterThan(2);
+    .poll(async () => Math.abs((await tallReplyPlaces(page)).top), { timeout: 15_000 })
+    .toBeLessThanOrEqual(2);
+  expect((await tallReplyPlaces(page)).sendShown).toBe(true);
+  const ask = await page.evaluate(() => {
+    const reader = document.querySelector(".reader-scroll")!.getBoundingClientRect();
+    const box = document.querySelector('[aria-label="Ask the AI"]')!.getBoundingClientRect();
+    return box.top >= reader.top && box.bottom <= reader.bottom;
+  });
+  expect(ask).toBe(true);
 });
 
 /**

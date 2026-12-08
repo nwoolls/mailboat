@@ -158,12 +158,24 @@ export function ComposeForm({
   // wraps onto more rows, and a fixed guess left the line being typed
   // under the bar (owner report, 2026-11-12).
   const [footHeight, setFootHeight] = useState(PINNED_FOOT_HEIGHT);
+  // What sits above the assistant when the reply's top is at the reader's
+  // top: the reply's label row, and the way back to the list that a narrow
+  // reader pins there. With the Send bar, the room the assistant leaves.
+  const [aboveAssistant, setAboveAssistant] = useState(0);
   const measureFoot = useCallback(
     (el: HTMLDivElement | null) => {
       if (!el || !inline) return;
-      const measured = new ResizeObserver(() =>
-        setFootHeight(Math.ceil(el.getBoundingClientRect().height)),
-      );
+      const measured = new ResizeObserver(() => {
+        setFootHeight(Math.ceil(el.getBoundingClientRect().height));
+        const label = el.closest("section")?.firstElementChild;
+        const back = el.closest(".reader-scroll")?.querySelector(".reader-back");
+        setAboveAssistant(
+          Math.ceil(
+            (label?.getBoundingClientRect().height ?? 0) +
+              (back?.getBoundingClientRect().height ?? 0),
+          ),
+        );
+      });
       measured.observe(el);
       return () => measured.disconnect();
     },
@@ -254,60 +266,47 @@ export function ComposeForm({
     // is too tall to show whole (many recipients, a long draft), the end
     // leaves the assistant out of sight above the reader, and opening it
     // seemed to do nothing (owner report, 2026-12-08). Then the reply's top
-    // goes to the reader's top instead, or as near it as keeps Send pinned
-    // to the bottom, and the reply lets go of the end, as if scrolled up by
-    // hand. Once each time the assistant opens: scrolled back down to the
-    // end by hand, the reply sticks there as before.
-    //
-    // While the panel grows (its reveal, its ideas arriving), the place it
-    // needs moves, so the reader follows it (`aiming`) until the person's
-    // hand is on the scroll or the assistant closes. Only a change in that
-    // place moves the reader: typing in the reply, or the cursor scrolled
-    // into view, doesn't.
+    // goes to the reader's top instead (the panel is never taller than
+    // leaves Send pinned to the bottom, `room` below), and the reply lets go
+    // of the end, as if scrolled up by hand. The reply's top doesn't move
+    // as the panel grows, so one scroll is enough. Once each time the
+    // assistant opens: scrolled back down to the end by hand, the reply
+    // sticks there as before.
     let aiming = false;
-    let lastGoal = Number.NaN;
     let aimDone = 0;
-    const goalNow = () => {
-      const shift = replyTopShift(scroller, whole);
-      return shift === null ? null : assistantGoal(end(), scroller.scrollTop - shift);
-    };
+    // The person's hand, a click above, or the assistant closing: a smooth
+    // aim still on its way stops where it is.
     const stopAiming = () => {
+      if (!aiming) return;
       aiming = false;
       window.clearTimeout(aimDone);
-    };
-    const aimAt = (goal: number) => {
-      lastGoal = goal;
-      const far = Math.abs(goal - scroller.scrollTop) > REPLY_AT_ONCE_PX;
-      scroller.scrollTo({ top: goal, behavior: far ? "smooth" : "instant" });
+      scroller.scrollTo({ top: scroller.scrollTop, behavior: "instant" });
       lastTop = scroller.scrollTop;
-      // A smooth scroll cut short or stalled goes the rest at once, as the
-      // opening slide does.
-      window.clearTimeout(aimDone);
-      if (far)
-        aimDone = window.setTimeout(() => {
-          const now = aiming && assistantOpen.current ? goalNow() : null;
-          if (now === null || Math.abs(now - scroller.scrollTop) < 0.5) return;
-          lastGoal = now;
-          scroller.scrollTo({ top: now, behavior: "instant" });
-          lastTop = scroller.scrollTop;
-        }, REPLY_ARRIVE_MS);
     };
     const aimAtAssistant = () => {
       if (assistantAimed.current || !assistantOpen.current) return false;
-      const goal = goalNow();
+      const shift = replyTopShift(scroller, whole);
+      if (shift === null) return false;
+      const goal = assistantGoal(end(), scroller.scrollTop - shift);
       if (goal === null) return false;
       assistantAimed.current = true;
       stuck = false;
       opening = false;
+      const far = Math.abs(goal - scroller.scrollTop) > REPLY_AT_ONCE_PX;
+      scroller.scrollTo({ top: goal, behavior: far ? "smooth" : "instant" });
+      lastTop = scroller.scrollTop;
+      if (!far) return true;
+      // A smooth scroll cut short or stalled goes the rest at once, as the
+      // opening slide does.
       aiming = true;
-      aimAt(goal);
+      aimDone = window.setTimeout(() => {
+        aiming = false;
+        const now = replyTopShift(scroller, whole);
+        if (now === null || Math.abs(now) < 0.5) return;
+        scroller.scrollTo({ top: scroller.scrollTop - now, behavior: "instant" });
+        lastTop = scroller.scrollTop;
+      }, REPLY_ARRIVE_MS);
       return true;
-    };
-    const followAssistant = () => {
-      if (!aiming) return;
-      if (!assistantOpen.current) return stopAiming();
-      const goal = goalNow();
-      if (goal !== null && Math.abs(goal - lastGoal) > 0.5) aimAt(goal);
     };
     const slide = () => {
       if (stuck && aimAtAssistant()) return;
@@ -348,8 +347,8 @@ export function ComposeForm({
         if (seen.has(box.target) && seen.get(box.target) !== height) grew = true;
         seen.set(box.target, height);
       }
-      if (grew && aiming) followAssistant();
-      else if (grew && opening) slide();
+      if (!assistantOpen.current) stopAiming();
+      if (grew && opening) slide();
       else if (grew) toEnd();
       lastEnd = end();
     });
@@ -528,6 +527,10 @@ export function ComposeForm({
     <AssistantPanel
       draft={draft}
       placement={inline ? "top" : (assistant.side ?? "left")}
+      // Inline, never taller than leaves its top and the pinned Send bar
+      // both in the reader, so bringing it into view never puts Send out of
+      // reach (owner, 2026-12-08).
+      room={inline ? { above: aboveAssistant, foot: footHeight } : undefined}
       onUse={applyDraft}
       onClose={() => {
         assistant.onToggle(false);

@@ -1061,6 +1061,13 @@ html[data-platform="windows"] [class*="overflow-x-auto"] {
 .reader-scroll {
   container: reader / size;
 }
+/* The writing assistant above a reply, never taller than leaves its top
+   in the reader (`100cqh`: the reader's height) when the reply's top is
+   at the reader's top. Where the reply's bar pins, it leaves room for that
+   too (below). Owner, 2026-12-08. */
+.assistant-room {
+  max-height: min(340px, calc(100cqh - var(--assistant-above)));
+}
 @container reader (min-height: 24rem) {
   .reader-foot {
     position: sticky;
@@ -1076,6 +1083,11 @@ html[data-platform="windows"] [class*="overflow-x-auto"] {
     -webkit-backdrop-filter: blur(28px) saturate(1.6);
     backdrop-filter: blur(28px) saturate(1.6);
     box-shadow: inset 0 1px 0 var(--color-stroke);
+  }
+  /* The writing assistant above a reply leaves room for the pinned bar
+     (AssistantPanel's `room`). */
+  .assistant-room {
+    max-height: min(340px, calc(100cqh - var(--assistant-above) - var(--assistant-foot)));
   }
   /* Inside the reply's card: keep the card's side edges too. */
   .reader-foot-in-card[data-stuck] {
