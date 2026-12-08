@@ -11341,6 +11341,20 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       under each label, both ways; the migration run as an upgrade; and a
       cached Windows-31J body fetched again and indexed right.*
 
+- [x] The first start after updating to 0.5.0-beta.5 can sit for several
+      seconds before the window shows *(found by the owner 2026-12-07;
+      fixed 2026-12-07, branch `migration-scan-speed`)*. `MIGRATION_V31`
+      runs at startup, before the window is built, and looks through every
+      cached body with SQLite's `GLOB` and a character class, which is slow
+      on long text. Only the first start pays for it; later ones skip the
+      migration. *Fixed: the migration calls `cjk_or_replacement`, a Rust
+      function registered before the migrations run, which rules out plain
+      ASCII at once and otherwise checks the same ranges. Many times faster
+      on a large made-up cache; the remaining time is mostly reading the
+      bodies. A test checks it marks the same text as the old `GLOB`, at
+      each range's edges. Copies already on beta.5 have run V31 and don't
+      run it again.*
+
 - [ ] In the Trash view, Move to Inbox on a conversation only partly in the
       Trash takes its row out of the list for a moment *(found 2026-12-07
       on branch `trash-view-partly`; owner: for 0.5.0)*. Rust adds the

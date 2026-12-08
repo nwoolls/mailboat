@@ -617,10 +617,14 @@ CREATE INDEX IF NOT EXISTS messages_by_account_date ON messages (account_id, int
 /// kana, ideographs), Hangul syllables (U+AC00–U+D7AF), compatibility
 /// ideographs (U+F900–U+FAFF), half-width katakana (U+FF61–U+FF9F) and
 /// U+FFFD. A calendar part is marked as not read too, as in V28.
+///
+/// The test is `cjk_or_replacement` (`db::register_migration_functions`),
+/// a Rust function: it runs at startup, before the window shows, over every
+/// cached body, and SQLite's `GLOB` with a character class (what beta.5
+/// shipped) took seconds on a large cache. It marks the same bodies.
 pub const MIGRATION_V31: &str = concat!(
     "UPDATE message_bodies SET parts_version = 0, calendar_read = 0 WHERE calendar_read AND ",
-    "calendar GLOB '*[\u{2e80}-\u{9fff}\u{ac00}-\u{d7af}\u{f900}-\u{faff}\u{ff61}-\u{ff9f}\u{fffd}]*';\n",
+    "cjk_or_replacement(calendar);\n",
     "UPDATE message_bodies SET parts_version = 0 WHERE parts_version > 0 AND (",
-    "html GLOB '*[\u{2e80}-\u{9fff}\u{ac00}-\u{d7af}\u{f900}-\u{faff}\u{ff61}-\u{ff9f}\u{fffd}]*' ",
-    "OR text GLOB '*[\u{2e80}-\u{9fff}\u{ac00}-\u{d7af}\u{f900}-\u{faff}\u{ff61}-\u{ff9f}\u{fffd}]*');"
+    "cjk_or_replacement(html) OR cjk_or_replacement(text));"
 );
