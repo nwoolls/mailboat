@@ -498,8 +498,10 @@ Bcc: in the body stays\r\n";
     }
 
     /// A short time limit, so a server that stops answering ends the test
-    /// quickly.
-    const SHORT: Duration = Duration::from_millis(300);
+    /// quickly. It covers every step, connecting and the TLS handshake
+    /// too, so it leaves room for a slow machine: at 300 ms, Windows CI
+    /// gave up while connecting.
+    const SHORT: Duration = Duration::from_secs(2);
 
     #[tokio::test]
     async fn says_whether_the_email_went() {
