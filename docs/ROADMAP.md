@@ -5221,6 +5221,13 @@ the way, and one bug in the app caused flaky failures; all three are in
         that runs git) and have their own 30 s limit now, instead of
         Vitest's 5 s. The whole suite then passed 3 runs of 3 with the
         machine's load average over 200.
+      - 2026-12-08, local `bun run check` on the branch `reply-icons` (a
+        change to three icons, nothing near the CI scripts): "says site when
+        the website, its image script or its own checks change, with or
+        without docs" took 34.8 s and failed past its 30 s limit, with the
+        machine's load average near 105 (other sessions' work). Run alone
+        at once, the file passed 12 of 12. Not reopened: the limit is
+        what's tight under that load, and the owner decides whether to raise it.
 - [x] `reply-ideas.spec.ts`: "760px reader: the ideas don't change the
       panel's height" (line 14).
       - 2026-11-17, CI on `main` after #174 merged, WebKit, attempt 1,
@@ -11910,6 +11917,16 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
 
 ### Flaky tests (moved from the Flaky tests section, owner, 2026-11-14)
 
+- [ ] `crates/core/src/relaunch.rs`: "runs_the_fallback_when_opening_fails"
+      and "runs_the_fallback_when_the_opener_is_missing".
+      - 2026-12-08, local `bun run check` on the branch `reply-icons` (a
+        change to three icons, no Rust): both failed at
+        `assert!(appears(&fallback, Duration::from_secs(5)))`, the fallback
+        file not written within 5 s, with the machine's load average near
+        105 (other sessions' work). `cargo test -p mail-core --lib relaunch`
+        at once: all 6 passed in 2.4 s. Likely cause: the waiter runs as its
+        own process and polls in ticks, so a busy machine delays it past
+        the 5 s wait; not yet confirmed.
 - [x] `ai-panel.spec.ts`: "inline reply: opening and closing the panel many
       times never moves the reply". Back after the 2026-11-08 fix.
       - 2026-11-12, local full check on branch `trash-leaves-inbox` (a
