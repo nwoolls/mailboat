@@ -167,6 +167,15 @@ const trashedRows = new Set(
     .filter(Boolean)
     .map(Number),
 );
+// `&workRows=1,2` (with `&accounts=2`): those rows of the demo's Inbox (by
+// position) belong to the second account, in the list and when opened.
+const workRows = new Set(
+  (new URLSearchParams(location.search).get("workRows") ?? "")
+    .split(",")
+    .filter(Boolean)
+    .map(Number),
+);
+const accountOfRow = (i: number) => (workRows.has(i) ? 2 : 1);
 const userLabel = (id: number, name: string, over: Record<string, unknown> = {}) => ({
   id,
   accountId: 1,
@@ -696,6 +705,7 @@ const answer = (cmd: string, args: unknown): unknown => {
             ...(withLabels ? { labelIds: rowLabelIds[i] ?? [] } : {}),
             ...(withCodes && isCodeEmail(t.subject) ? { signInCode: DEMO_CODE } : {}),
             ...(trashedRows.has(i) ? { inTrash: true, inInbox: false } : {}),
+            accountId: accountOfRow(i),
             ...shellChanges.get(t.id),
           })),
           nextCursor: null,
@@ -1044,9 +1054,13 @@ const answer = (cmd: string, args: unknown): unknown => {
       // unread as its row is, so opening an unread one marks it read
       // (Settings → Viewing), as in the app.
       const id = (args as { threadId: number }).threadId;
-      const row = inbox().find((t) => t.id === id);
+      const at = inbox().findIndex((t) => t.id === id);
+      const row = inbox()[at];
       const unread = shellChanges.get(id)?.unread ?? row?.unread ?? detail.thread.unread;
-      return { ...shown, thread: { ...detail.thread, id, unread } };
+      return {
+        ...shown,
+        thread: { ...detail.thread, id, unread, accountId: at < 0 ? 1 : accountOfRow(at) },
+      };
     }
     case "send_again_source": {
       // Send again on one of your emails in the conversation: as sent,
