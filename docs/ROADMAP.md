@@ -11477,6 +11477,24 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       the list and check that the row never left, that its pick stays, and
       what Undo opens; each fails without its fix.*
 
+- [x] The writing assistant answers the newest email when the reply is to
+      an earlier one *(found 2026-12-08 by the owner; fixed 2026-12-08,
+      branch `ai-reply-point`)*: with Reply on an email in the middle of a
+      conversation (its own menu, or text selected in it), the assistant
+      was given the whole conversation and told to answer the newest
+      message, so it wrote to whoever sent the last email. Its suggestion
+      chips did the same. *Fixed: the request names the email replied to
+      or forwarded (`replying_to` in `WriteRequest`, `answered` for the
+      chips), and Rust reads the conversation up to that email
+      (`ThreadText::up_to`) and leaves out the later ones. Saved chips are
+      kept for the email they were written from, so a reply to the
+      newest email and one to an earlier email don't share them. A Rust
+      test checks both against a stand-in model and fails without the
+      fix. From review: chips saved for an email that has since left the
+      conversation aren't offered, Reply with AI starts the chips for a
+      reply already open there when that reply is kept, and Settings →
+      Privacy says writing help sends the conversation being answered.*
+
 - [x] Reply and Reply all looked almost the same *(owner, 2026-12-08)*:
       both were an envelope with a small arrow in its corner, one arrow or
       two, and Forward was a fast-forward sign. Fixed 2026-12-08 (branch

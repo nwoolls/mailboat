@@ -17,7 +17,7 @@ use mail_core::ai::tasks::{
 use mail_core::ai::usage::{self, ProviderUsage};
 use mail_core::ai::{self, AiProvider, Answer, PlanLimit, Programs, ProviderState, ProviderStatus};
 use mail_core::db::store;
-use mail_core::model::ThreadId;
+use mail_core::model::{MessageId, ThreadId};
 use mail_core::settings::{self, AppSettings};
 use mail_core::CoreError;
 use serde::{Deserialize, Serialize};
@@ -577,13 +577,15 @@ pub async fn ai_translation_languages(
 }
 
 /// Suggestions for the writing assistant's chips, from the conversation
-/// being answered or forwarded (with the writing provider).
+/// being answered or forwarded, read up to the email answered (with the
+/// writing provider).
 #[tauri::command]
 #[specta::specta]
 pub async fn ai_reply_ideas(
     state: State<'_, AppState>,
     ai: State<'_, AiState>,
     thread_id: ThreadId,
+    replying_to: Option<MessageId>,
     forward: bool,
     request_id: u32,
 ) -> CmdResult<Vec<String>> {
@@ -595,7 +597,16 @@ pub async fn ai_reply_ideas(
     let db = state.db.clone();
     let programs = ai.programs_for(&saved).await;
     let (ideas, raw) = cancellable(&ai, request_id, async move {
-        tasks::reply_ideas(&db, gmail.as_ref(), &programs, provider, thread_id, forward).await
+        tasks::reply_ideas(
+            &db,
+            gmail.as_ref(),
+            &programs,
+            provider,
+            thread_id,
+            replying_to,
+            forward,
+        )
+        .await
     })
     .await?;
     ai.note(&raw);

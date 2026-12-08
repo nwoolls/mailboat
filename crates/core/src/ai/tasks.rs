@@ -13,7 +13,7 @@ use super::{ask, AiProvider, Answer, Programs, Prompt, Quality};
 use crate::db::Db;
 use crate::error::{CoreError, Result};
 use crate::gmail::GmailClient;
-use crate::model::ThreadId;
+use crate::model::{MessageId, ThreadId};
 use crate::sync::fetch_body;
 
 /// Below this many characters of email, a conversation is short enough to
@@ -27,7 +27,26 @@ pub async fn read_thread(
     gmail: Option<&GmailClient>,
     thread: ThreadId,
 ) -> Result<ThreadText> {
-    let text = thread_text(&db.conn(), thread)?;
+    read_thread_to(db, gmail, thread, None).await
+}
+
+/// The same, ending at `answered` (an email replied to or forwarded from
+/// the middle of the conversation): later emails are left out, so the
+/// model answers that one and not the newest.
+pub async fn read_thread_to(
+    db: &Db,
+    gmail: Option<&GmailClient>,
+    thread: ThreadId,
+    answered: Option<MessageId>,
+) -> Result<ThreadText> {
+    let read = || -> Result<ThreadText> {
+        let text = thread_text(&db.conn(), thread)?;
+        Ok(match answered {
+            Some(m) => text.up_to(m),
+            None => text,
+        })
+    };
+    let text = read()?;
     let Some(gmail) = gmail else {
         return Ok(text);
     };
@@ -37,7 +56,7 @@ pub async fn read_thread(
     for &m in &text.missing_bodies {
         let _ = fetch_body(db, gmail, m).await;
     }
-    thread_text(&db.conn(), thread)
+    read()
 }
 
 /// Asks and records the request's usage (and failure) either way.
@@ -160,6 +179,9 @@ pub async fn summarize(
 pub struct WriteRequest {
     /// The conversation being answered; none for a new message.
     pub thread_id: Option<ThreadId>,
+    /// The email replied to or forwarded: the conversation is read up to
+    /// it, so a reply from the middle answers that email, not a later one.
+    pub replying_to: Option<MessageId>,
     /// "reply", "reply all", "forward" or "new message".
     pub kind: String,
     pub writer: String,
@@ -195,7 +217,7 @@ pub async fn write(
     on_text: &(dyn Fn(&str) + Send + Sync),
 ) -> Result<(WriteAnswer, Answer)> {
     let thread = match request.thread_id {
-        Some(t) => Some(read_thread(db, gmail, t).await?),
+        Some(t) => Some(read_thread_to(db, gmail, t, request.replying_to).await?),
         None => None,
     };
     let new_message = thread.is_none();
@@ -389,21 +411,23 @@ pub async fn conversation_language(
 }
 
 /// Suggestions for the writing assistant's chips, from the conversation
-/// being answered (or forwarded).
+/// being answered (or forwarded), read up to the email answered (`None`:
+/// the newest).
 pub async fn reply_ideas(
     db: &Db,
     gmail: Option<&GmailClient>,
     programs: &Programs,
     provider: AiProvider,
     thread: ThreadId,
+    answered: Option<MessageId>,
     forward: bool,
 ) -> Result<(Vec<String>, Answer)> {
     // Saved ones while the conversation hasn't changed: instant.
-    let saved = summaries::current_ideas(&db.conn(), thread, forward)?;
+    let saved = summaries::current_ideas(&db.conn(), thread, forward, answered)?;
     if let Some(ideas) = saved {
         return Ok((ideas, Answer::default()));
     }
-    let text = read_thread(db, gmail, thread).await?;
+    let text = read_thread_to(db, gmail, thread, answered).await?;
     let prompt = prompts::reply_ideas(&text, forward, provider);
     let answer = ask_recorded(
         db,
@@ -415,8 +439,8 @@ pub async fn reply_ideas(
     )
     .await?;
     let ideas = prompts::parse_ideas(&answer.text);
-    if !ideas.is_empty() {
-        summaries::store_ideas(&db.conn(), thread, forward, &ideas)?;
+    if let (false, Some(covers)) = (ideas.is_empty(), text.newest()) {
+        summaries::store_ideas(&db.conn(), thread, forward, covers, &ideas)?;
     }
     Ok((ideas, answer))
 }

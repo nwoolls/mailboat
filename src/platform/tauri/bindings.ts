@@ -575,9 +575,10 @@ export const commands = {
 	mcpLog: (limit: number) => typedError<McpLogEntry[], AppError>(__TAURI_INVOKE("mcp_log", { limit })),
 	/**
 	 *  Suggestions for the writing assistant's chips, from the conversation
-	 *  being answered or forwarded (with the writing provider).
+	 *  being answered or forwarded, read up to the email answered (with the
+	 *  writing provider).
 	 */
-	aiReplyIdeas: (threadId: ThreadId, forward: boolean, requestId: number) => typedError<string[], AppError>(__TAURI_INVOKE("ai_reply_ideas", { threadId, forward, requestId })),
+	aiReplyIdeas: (threadId: ThreadId, replyingTo: number | null, forward: boolean, requestId: number) => typedError<string[], AppError>(__TAURI_INVOKE("ai_reply_ideas", { threadId, replyingTo, forward, requestId })),
 	/**  The ChatGPT models Codex offers, for Settings → AI (read afresh). */
 	aiChatgptModels: () => typedError<CodexModel[], AppError>(__TAURI_INVOKE("ai_chatgpt_models")),
 	aiCancel: (requestId: number) => __TAURI_INVOKE<void>("ai_cancel", { requestId }),
@@ -2388,6 +2389,11 @@ export type WriteAnswer = {
 export type WriteRequest = {
 	/**  The conversation being answered; none for a new message. */
 	threadId: ThreadId | null,
+	/**
+	 *  The email replied to or forwarded: the conversation is read up to
+	 *  it, so a reply from the middle answers that email, not a later one.
+	 */
+	replyingTo: MessageId | null,
 	/**  "reply", "reply all", "forward" or "new message". */
 	kind: string,
 	writer: string,
