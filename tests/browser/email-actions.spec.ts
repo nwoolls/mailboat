@@ -971,6 +971,9 @@ const hold = (page: Page) =>
   page.evaluate(() => (window as unknown as { __holdChanges(): void }).__holdChanges());
 const release = (page: Page) =>
   page.evaluate(() => (window as unknown as { __releaseChanges(): void }).__releaseChanges());
+/** Answers only the first change waiting; the hold goes on. */
+const releaseOne = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __releaseChange(): void }).__releaseChange());
 const waiting = (page: Page) =>
   page.evaluate(() => (window as unknown as { __changesWaiting: string[] }).__changesWaiting);
 /** Two frames: a change sent at once has reached the faked Rust side. */
@@ -1053,19 +1056,22 @@ test("Undo of a label added to conversations leaves it on an email that had it b
 test("a label change made after Undo isn't overtaken by it", async ({ page }) => {
   await labeledTwice(page);
   // Gmail holds every change from here on; Undo is pressed, then the
-  // label given again. Undo's changes go first, all of them, so the label
-  // given last is the one that stays.
+  // label given again. Undo's changes go first, one after another, and the
+  // label given again only after both, so it can't land between them and
+  // it's the one that stays.
   await hold(page);
   await undoButton(page).click();
-  await expect
-    .poll(async () => (await waiting(page)).filter((c) => c.startsWith("messages_")).length)
-    .toBe(2);
+  const kinds = async () => (await waiting(page)).map((c) => c.split(":")[0]);
+  await expect.poll(kinds).toEqual(["messages_change_labels"]);
   await page.locator("#toolbar-label").click();
   const picker = page.getByRole("dialog", { name: "Labels" });
   await archiveBox(picker).click();
-  await expect
-    .poll(async () => (await waiting(page)).map((c) => c.split(":")[0]))
-    .toEqual(["messages_change_labels", "messages_change_labels", "threads_change_labels"]);
+  await twoFrames(page);
+  expect(await kinds()).toEqual(["messages_change_labels"]);
+  await releaseOne(page);
+  await expect.poll(kinds).toEqual(["messages_change_labels"]);
+  await releaseOne(page);
+  await expect.poll(kinds).toEqual(["threads_change_labels"]);
   await release(page);
   await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
   await expect(picker).toHaveCount(0);
@@ -1075,18 +1081,19 @@ test("a label change made after Undo isn't overtaken by it", async ({ page }) =>
 test("Undo of a label change settles only once every conversation's part has", async ({ page }) => {
   await labeledTwice(page);
   // Gmail holds Undo's two changes and refuses the first: the Undo isn't
-  // over (no error yet, the lists not read again) until the second is
-  // answered too.
+  // over (no error yet, the lists not read again) until the second, sent
+  // after it, is answered too.
   await hold(page);
   await undoButton(page).click();
-  await expect
-    .poll(async () => (await waiting(page)).filter((c) => c.startsWith("messages_")).length)
-    .toBe(2);
+  const emailChanges = async () =>
+    (await waiting(page)).filter((c) => c.startsWith("messages_")).length;
+  await expect.poll(emailChanges).toBe(1);
   await page.evaluate(() => {
     const g = window as unknown as { __refuseEmailChange: boolean; __releaseChange(): void };
     g.__refuseEmailChange = true;
     g.__releaseChange();
   });
+  await expect.poll(emailChanges).toBe(1);
   // Ten frames: the refusal has long come back by then.
   for (let i = 0; i < 5; i++) await twoFrames(page);
   const refused = page.getByRole("status").getByText(/^Couldn’t /);
@@ -1095,6 +1102,30 @@ test("Undo of a label change settles only once every conversation's part has", a
   expect(await refused.count()).toBe(0);
   await release(page);
   await expect(refused).toBeVisible();
+});
+
+test("an email's change waits for a conversation action on the same account", async ({ page }) => {
+  // Opening it leaves it as it was, so the only changes are the test's.
+  await page.addInitScript(() =>
+    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),
+  );
+  await shell(page, "&strict=0");
+  await hold(page);
+  await page.keyboard.press("s");
+  const kinds = async () => (await waiting(page)).map((c) => c.split(":")[0]);
+  await expect.poll(kinds).toEqual(["threads_set_starred"]);
+  await (
+    await emailMenu(page, shownEmails(page).nth(1))
+  )
+    .getByRole("menuitem", { name: "Mark unread from here" })
+    .click();
+  // Unread on screen at once; the request waits for the star.
+  await expect(shownEmails(page).nth(1)).toHaveAttribute("aria-label", /unread/);
+  await twoFrames(page);
+  expect(await kinds()).toEqual(["threads_set_starred"]);
+  await releaseOne(page);
+  await expect.poll(kinds).toEqual(["messages_set_read"]);
+  await release(page);
 });
 
 test("Undo of a Delete that took the whole conversation waits for it to go through", async ({
