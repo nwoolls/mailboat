@@ -11389,8 +11389,11 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       Move to Inbox takes out only a conversation wholly in the Trash, as
       Rust does, and one partly there stays, now in the Inbox, and stays
       chosen. The deleted email comes out of the Trash with "Move this
-      email to Inbox" in its own menu, as before. A browser test holds the list
-      and checks the row never left; it fails without the fix.*
+      email to Inbox" in its own menu, as before. With several picked, the
+      ones that stay keep their picks, and Undo goes back only to a
+      conversation the action moved away from (review). Browser tests hold
+      the list and check that the row never left, that its pick stays, and
+      what Undo opens; each fails without its fix.*
 
 ## Later / unscheduled
 

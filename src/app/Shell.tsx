@@ -93,6 +93,7 @@ import {
   rangeBetween,
   rangeChecked,
   toggleChecked,
+  unpick,
 } from "../features/mailbox/model/multiSelect";
 import {
   actionMessage,
@@ -1081,7 +1082,8 @@ export function Shell() {
           setSelectedId((current) => nextAfterRemoval(threads, removed, current, afterRemoval));
           setCursorId((current) => nextAfterRemoval(threads, removed, current, afterRemoval));
         }
-        setChecked(NONE);
+        // Picks on rows that stay are kept (code review).
+        setChecked((current) => unpick(current, removed));
       }
       // Which were in the Trash, for Undo of a Move to Inbox (undoActions).
       const wasInTrash = new Set(
@@ -1119,7 +1121,7 @@ export function Shell() {
                   // Back to the conversation that was open, if this moved
                   // on from it; one that wasn't open (a swipe) stays closed.
                   if (leaving.length > 0)
-                    setSelectedId((current) => selectionAfterUndo(openBefore, ids, current));
+                    setSelectedId((current) => selectionAfterUndo(openBefore, leaving, current));
                 },
               }
             : undefined,

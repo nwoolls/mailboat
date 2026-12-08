@@ -159,6 +159,14 @@ const harnessMode = new URLSearchParams(location.search).get("mode");
 // hidden and one set not to show on conversations, and the first rows carry
 // some of them.
 const withLabels = new URLSearchParams(location.search).get("labels") === "1";
+// `&trashedRows=1,2`: those rows of the demo's Inbox (by position) are
+// wholly in the Trash, as Rust lists one: in the Trash, out of the Inbox.
+const trashedRows = new Set(
+  (new URLSearchParams(location.search).get("trashedRows") ?? "")
+    .split(",")
+    .filter(Boolean)
+    .map(Number),
+);
 const userLabel = (id: number, name: string, over: Record<string, unknown> = {}) => ({
   id,
   accountId: 1,
@@ -265,7 +273,10 @@ const savedCounts = new Map<number, number>(
 );
 let templates = structuredClone(demoTemplates);
 /** `?mode=shell`: stars and read states changed by the app, by conversation. */
-const shellChanges = new Map<number, { starred?: boolean; unread?: boolean; inInbox?: boolean }>();
+const shellChanges = new Map<
+  number,
+  { starred?: boolean; unread?: boolean; inInbox?: boolean; inTrash?: boolean }
+>();
 /**
  * `?mode=shell`: emails changed one at a time (an email's own menu), by
  * email, so the conversation asked for again shows it, as Rust's would.
@@ -676,6 +687,7 @@ const answer = (cmd: string, args: unknown): unknown => {
             ...t,
             ...(withLabels ? { labelIds: rowLabelIds[i] ?? [] } : {}),
             ...(withCodes && isCodeEmail(t.subject) ? { signInCode: DEMO_CODE } : {}),
+            ...(trashedRows.has(i) ? { inTrash: true, inInbox: false } : {}),
             ...shellChanges.get(t.id),
           })),
           nextCursor: null,
@@ -713,6 +725,10 @@ const answer = (cmd: string, args: unknown): unknown => {
         if (a.starred !== undefined) now.starred = a.starred;
         if (a.read !== undefined) now.unread = !a.read;
         if (a.archived !== undefined) now.inInbox = !a.archived;
+        // Move to Inbox takes a conversation wholly in the Trash out of it,
+        // as Rust's `set_archived` does (`&trashedRows`).
+        if (a.archived === false && trashedRows.has(inbox().findIndex((t) => t.id === id)))
+          now.inTrash = false;
         shellChanges.set(id, now);
       }
       return null;
