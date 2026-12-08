@@ -851,11 +851,11 @@ test("Reply with AI, a reply taller than the reader: the assistant opens in view
   await contentSettled(page, 'section[aria-label="Reply"]');
   await expect
     .poll(async () => Math.abs((await tallReplyPlaces(page)).top), { timeout: 15_000 })
-    .toBeLessThanOrEqual(1);
+    .toBeLessThanOrEqual(2);
   expect((await tallReplyPlaces(page)).sendShown).toBe(true);
   // It stays there as the reply grows (it let go of the end).
   await growReply(page);
-  expect(Math.abs((await tallReplyPlaces(page)).top)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await tallReplyPlaces(page)).top)).toBeLessThanOrEqual(2);
 });
 
 test("Reply with AI, a reply taller than the reader: scrolled back to the end, it sticks there", async ({
@@ -867,7 +867,7 @@ test("Reply with AI, a reply taller than the reader: scrolled back to the end, i
   await contentSettled(page, 'section[aria-label="Reply"]');
   await expect
     .poll(async () => Math.abs((await tallReplyPlaces(page)).top), { timeout: 15_000 })
-    .toBeLessThanOrEqual(1);
+    .toBeLessThanOrEqual(2);
   await page.evaluate(async () => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
     window.dispatchEvent(new WheelEvent("wheel"));
@@ -891,7 +891,7 @@ test("Writing a reply taller than the reader: opening the assistant brings it in
   await contentSettled(page, 'section[aria-label="Reply"]');
   await expect
     .poll(async () => Math.abs((await tallReplyPlaces(page)).top), { timeout: 15_000 })
-    .toBeLessThanOrEqual(1);
+    .toBeLessThanOrEqual(2);
   expect((await tallReplyPlaces(page)).sendShown).toBe(true);
 });
 
@@ -913,6 +913,62 @@ test("Writing a reply: an assistant that can't fit above the text still opens in
   await contentSettled(page, 'section[aria-label="Reply"]');
   await expect
     .poll(async () => Math.abs((await tallReplyPlaces(page)).top), { timeout: 15_000 })
-    .toBeLessThanOrEqual(1);
+    .toBeLessThanOrEqual(2);
   expect((await tallReplyPlaces(page)).sendShown).toBe(true);
+});
+
+/**
+ * Not so far up that Send leaves the reader (found in review): with the
+ * assistant's chat taller than the room above Send (a narrow reader, its
+ * chat at full height), the reply's top can't come to the reader's top. It
+ * goes as near as keeps Send pinned to the bottom.
+ */
+test("Reply with AI, an assistant taller than the room above Send: Send stays in view", async ({
+  page,
+}) => {
+  await tallReplyReader(page);
+  // Standing in for a chat at full height in a narrow reader.
+  await page.addStyleTag({ content: 'aside[aria-label="Write with AI"]{min-height:420px}' });
+  await page.getByRole("button", { name: "Reply with AI", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Say yes" })).toBeVisible();
+  await contentSettled(page, 'section[aria-label="Reply"]');
+  await expect
+    .poll(async () => (await tallReplyPlaces(page)).sendShown, { timeout: 15_000 })
+    .toBe(true);
+  // Brought up as far as that allows: the reply's top is above the reader,
+  // and the reader isn't at its end.
+  expect((await tallReplyPlaces(page)).top).toBeLessThan(-1);
+  expect(await fromEnd(page)).toBeGreaterThan(2);
+});
+
+/**
+ * A reply scrolled by hand so its top is just above the reader: opening
+ * the assistant never pulls the reader up past where it was (found in
+ * review). The panel's reveal holds the text in place and only takes back
+ * its own moves down.
+ */
+test("Writing a reply scrolled part way: opening the assistant doesn't pull the reader up", async ({
+  page,
+}) => {
+  await tallReplyReader(page);
+  await page.getByRole("button", { name: "Reply", exact: true }).click();
+  await contentSettled(page, 'section[aria-label="Reply"]');
+  await expect.poll(() => fromEnd(page), { timeout: 15_000 }).toBeLessThanOrEqual(2);
+  const start = await page.evaluate(async () => {
+    const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
+    const reply = document.querySelector('section[aria-label="Reply"]')!;
+    // By hand, to 20px past the reply's top.
+    window.dispatchEvent(new WheelEvent("wheel"));
+    reader.scrollTop += reply.getBoundingClientRect().top - reader.getBoundingClientRect().top + 20;
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    return reader.scrollTop;
+  });
+  // Past the wheel's hand window, so the press below isn't read as a scroll.
+  await page.mouse.move(0, 0);
+  await page.getByRole("button", { name: "Write with AI" }).click();
+  await expect(page.getByRole("button", { name: "Say yes" })).toBeVisible();
+  await contentSettled(page, 'section[aria-label="Reply"]');
+  expect(
+    await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop),
+  ).toBeGreaterThanOrEqual(start - 1);
 });

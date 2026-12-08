@@ -17,20 +17,29 @@ export const REPLY_FOLLOW_EVENT = "reply-follow";
 export const REPLY_HOLDS_ATTR = "data-reply-holds";
 
 /**
- * How far the top of a reply being written (`card`, its whole section) is
- * above the top of the reader, in pixels (negative: below it). The top is
- * taken under the way back to the list, which a narrow reader pins there.
- * `null` where the reply's Send bar doesn't pin to the bottom (a very
- * short reader, where it scrolls with the reply): there, bringing the
- * reply's top into view would put Send out of reach.
+ * How far up the reader should move to bring the top of a reply being
+ * written (`card`, its whole section) to the top of the reader, in pixels
+ * (negative: down). The top is taken under the way back to the list, which
+ * a narrow reader pins there. Never so far that the reply's Send bar can't
+ * pin to the bottom any more: it stays inside the reply's form, so the
+ * form's top has to stay its height above the reader's bottom (a narrow
+ * reader with the assistant's chat at full height has less room than the
+ * whole panel needs). `null` where the bar doesn't pin at all (a very short
+ * reader, where it scrolls with the reply): there, bringing the reply's top
+ * into view would put Send out of reach.
  *
  * Used to keep the writing assistant, which opens at the top of the
  * reply, from opening out of sight above the reader (owner, 2026-12-08).
  */
-export function replyTopAbove(scroller: Element, card: Element): number | null {
+export function replyTopShift(scroller: Element, card: Element): number | null {
   const foot = card.querySelector(".reader-foot");
-  if (!foot || getComputedStyle(foot).position !== "sticky") return null;
+  // The reply's own form (the assistant above it has one too).
+  const form = foot?.closest("form");
+  if (!foot || !form || getComputedStyle(foot).position !== "sticky") return null;
+  const view = scroller.getBoundingClientRect();
   const back = scroller.querySelector(".reader-back");
-  const top = scroller.getBoundingClientRect().top + (back?.getBoundingClientRect().height ?? 0);
-  return top - card.getBoundingClientRect().top;
+  const top = view.top + (back?.getBoundingClientRect().height ?? 0);
+  const wanted = top - card.getBoundingClientRect().top;
+  const room = view.bottom - foot.getBoundingClientRect().height - form.getBoundingClientRect().top;
+  return Math.min(wanted, room);
 }

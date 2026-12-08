@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { replyTopAbove } from "../../../shared/lib/replyFollow";
+import { replyTopShift } from "../../../shared/lib/replyFollow";
 
 /**
  * The writing assistant above an inline reply, growing open and shrinking
@@ -60,6 +60,9 @@ function holdReply(panel: HTMLElement, scroller: Element, reply: Element, open: 
     where = top - (open ? panel.getBoundingClientRect().height : 0);
   }
   const at = where;
+  // The reader where the hold began: bringing the panel into view (below)
+  // only takes back the hold's own moves down, never moves above it.
+  const from = scroller.scrollTop;
   // Every frame of the animation (a resize alone can miss the last one),
   // until the panel's own animation has really finished. Counted in
   // frames, never by the clock: on a slow machine the page can stall past
@@ -83,10 +86,12 @@ function holdReply(panel: HTMLElement, scroller: Element, reply: Element, open: 
     scroller.scrollTop += reply.getBoundingClientRect().top - at;
     // Opening, never so far that the top of the reply, where the panel is,
     // goes above the reader (owner, 2026-12-08): a reply too tall to show
-    // whole moves down instead, its Send bar still pinned to the bottom.
+    // whole moves down instead, as far as keeps its Send bar pinned to the
+    // bottom.
     const card = open ? panel.closest("[data-inline-reply]") : null;
-    const above = card ? replyTopAbove(scroller, card) : null;
-    if (above !== null && above > 0) scroller.scrollTop -= above;
+    const shift = card ? replyTopShift(scroller, card) : null;
+    if (shift !== null && shift > 0)
+      scroller.scrollTop = Math.max(from, scroller.scrollTop - shift);
     ticks += 1;
     // A few frames of grace for the animation to start; then two frames
     // with nothing running (a removed panel has none). A backstop in

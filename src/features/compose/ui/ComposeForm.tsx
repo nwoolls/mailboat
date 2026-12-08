@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   REPLY_FOLLOW_EVENT,
   REPLY_HOLDS_ATTR,
-  replyTopAbove,
+  replyTopShift,
 } from "../../../shared/lib/replyFollow";
 import type { Account, Address, Identity, MessageId } from "../../../platform/tauri/bindings";
 import { type AddressLine, moveAddress } from "../model/addresses";
@@ -193,8 +193,13 @@ export function ComposeForm({
   // the cursor in the assistant's box instead. Read through a ref, so
   // opening or closing the assistant later doesn't move the cursor here.
   const assistantOpen = useRef(assistant?.open ?? false);
+  // Whether this opening of the assistant has already brought it into view
+  // (below): once per opening, whatever else starts the reply sticking
+  // again (`r` pressed in it); closing it starts afresh.
+  const assistantAimed = useRef(false);
   useEffect(() => {
     assistantOpen.current = assistant?.open ?? false;
+    if (!assistantOpen.current) assistantAimed.current = false;
   });
   useEffect(() => {
     if ((draft.kind === "new" || draft.kind === "forward") && entry.focusKey === 0) return;
@@ -249,35 +254,60 @@ export function ComposeForm({
     // is too tall to show whole (many recipients, a long draft), the end
     // leaves the assistant out of sight above the reader, and opening it
     // seemed to do nothing (owner report, 2026-12-08). Then the reply's top
-    // goes to the reader's top instead, Send still pinned to the bottom,
-    // and the reply lets go of the end, as if scrolled up by hand: typing
-    // in it, or the assistant's answer arriving, moves nothing. Once each
-    // time the assistant opens: scrolled back down to the end by hand, the
-    // reply sticks there as before.
-    let aimed = false;
+    // goes to the reader's top instead, or as near it as keeps Send pinned
+    // to the bottom, and the reply lets go of the end, as if scrolled up by
+    // hand. Once each time the assistant opens: scrolled back down to the
+    // end by hand, the reply sticks there as before.
+    //
+    // While the panel grows (its reveal, its ideas arriving), the place it
+    // needs moves, so the reader follows it (`aiming`) until the person's
+    // hand is on the scroll or the assistant closes. Only a change in that
+    // place moves the reader: typing in the reply, or the cursor scrolled
+    // into view, doesn't.
+    let aiming = false;
+    let lastGoal = Number.NaN;
     let aimDone = 0;
-    const aimAtAssistant = () => {
-      if (aimed || !assistantOpen.current) return false;
-      const above = replyTopAbove(scroller, whole);
-      if (above === null) return false;
-      const goal = assistantGoal(end(), scroller.scrollTop - above);
-      if (goal === null) return false;
-      aimed = true;
-      stuck = false;
-      opening = false;
+    const goalNow = () => {
+      const shift = replyTopShift(scroller, whole);
+      return shift === null ? null : assistantGoal(end(), scroller.scrollTop - shift);
+    };
+    const stopAiming = () => {
+      aiming = false;
+      window.clearTimeout(aimDone);
+    };
+    const aimAt = (goal: number) => {
+      lastGoal = goal;
       const far = Math.abs(goal - scroller.scrollTop) > REPLY_AT_ONCE_PX;
       scroller.scrollTo({ top: goal, behavior: far ? "smooth" : "instant" });
       lastTop = scroller.scrollTop;
       // A smooth scroll cut short or stalled goes the rest at once, as the
-      // opening slide does, unless the person has moved the reader since.
+      // opening slide does.
+      window.clearTimeout(aimDone);
       if (far)
         aimDone = window.setTimeout(() => {
-          const now = replyTopAbove(scroller, whole);
-          if (now === null || Math.abs(now) < 0.5) return;
-          scroller.scrollTo({ top: scroller.scrollTop - now, behavior: "instant" });
+          const now = aiming && assistantOpen.current ? goalNow() : null;
+          if (now === null || Math.abs(now - scroller.scrollTop) < 0.5) return;
+          lastGoal = now;
+          scroller.scrollTo({ top: now, behavior: "instant" });
           lastTop = scroller.scrollTop;
         }, REPLY_ARRIVE_MS);
+    };
+    const aimAtAssistant = () => {
+      if (assistantAimed.current || !assistantOpen.current) return false;
+      const goal = goalNow();
+      if (goal === null) return false;
+      assistantAimed.current = true;
+      stuck = false;
+      opening = false;
+      aiming = true;
+      aimAt(goal);
       return true;
+    };
+    const followAssistant = () => {
+      if (!aiming) return;
+      if (!assistantOpen.current) return stopAiming();
+      const goal = goalNow();
+      if (goal !== null && Math.abs(goal - lastGoal) > 0.5) aimAt(goal);
     };
     const slide = () => {
       if (stuck && aimAtAssistant()) return;
@@ -301,7 +331,7 @@ export function ComposeForm({
     // opening slide stops where it is, or it would reach the end and stick
     // again. (A scroll up by hand is already moving the reader itself.)
     const letGo = () => {
-      window.clearTimeout(aimDone);
+      stopAiming();
       if (!stuck) return;
       released();
       scroller.scrollTo({ top: scroller.scrollTop, behavior: "instant" });
@@ -312,15 +342,14 @@ export function ComposeForm({
     // change from the size first seen counts.
     const seen = new Map<Element, number>();
     const growing = new ResizeObserver((entries) => {
-      // Closed (it shrinks the reply), the next opening may aim again.
-      if (!assistantOpen.current) aimed = false;
       let grew = false;
       for (const box of entries) {
         const height = box.contentRect.height;
         if (seen.has(box.target) && seen.get(box.target) !== height) grew = true;
         seen.set(box.target, height);
       }
-      if (grew && opening) slide();
+      if (grew && aiming) followAssistant();
+      else if (grew && opening) slide();
       else if (grew) toEnd();
       lastEnd = end();
     });
@@ -346,7 +375,7 @@ export function ComposeForm({
     };
     const onHand = () => {
       handAt = performance.now();
-      window.clearTimeout(aimDone);
+      stopAiming();
     };
     // A wheel turned up over the conversation lets go at once: during the
     // opening slide (which can move a few hundred pixels a frame) the scroll
@@ -377,6 +406,11 @@ export function ComposeForm({
     window.addEventListener("pointercancel", onRelease, { capture: true });
     window.addEventListener("blur", onRelease);
     const onScroll = () => {
+      // The scroll bar dragged: the person's, so the aim stops (a wheel, a
+      // touch or a key already stopped it, onHand). Not the pointer resting
+      // on an email, which after Reply with AI is often just where the
+      // reader brought it.
+      if (barHeld) stopAiming();
       const top = scroller.scrollTop;
       const was = stuck;
       stuck = stuckAfterScroll(stuck, { top, lastTop, end: end(), byHand: byHand() });
@@ -425,6 +459,10 @@ export function ComposeForm({
       growing.disconnect();
       window.clearTimeout(arrived);
       window.clearTimeout(aimDone);
+      // An aim nobody has touched yet is taken over by the next run (React
+      // runs this twice in development). One the person ended (`r` pressed
+      // in the reader lets go first) stays done for this opening.
+      if (aiming) assistantAimed.current = false;
       scroller.removeEventListener("scroll", onScroll);
       scroller.removeEventListener("pointerdown", onPointer, { capture: true });
       scroller.removeEventListener("keydown", onKey, { capture: true });
