@@ -997,7 +997,8 @@ pub async fn threads_set_spam(
 }
 
 /// Adds and removes user labels. Each label applies only to threads of
-/// the account it belongs to.
+/// the account it belongs to. Returns the emails it changed, per
+/// conversation and label, so Undo puts back only those.
 #[tauri::command]
 #[specta::specta]
 pub async fn threads_change_labels(
@@ -1005,7 +1006,9 @@ pub async fn threads_change_labels(
     thread_ids: Vec<ThreadId>,
     add: Vec<LabelId>,
     remove: Vec<LabelId>,
-) -> CmdResult<()> {
+) -> CmdResult<Vec<mail_core::actions::LabelChanged>> {
+    // Read before the change, for its Undo: which emails it changes.
+    let changed = mail_core::actions::label_changes(&state.db, &thread_ids, &add, &remove)?;
     mail_core::actions::change_labels(
         &state.db,
         |account| state.gmail_for(account),
@@ -1014,7 +1017,7 @@ pub async fn threads_change_labels(
         &remove,
     )
     .await?;
-    Ok(())
+    Ok(changed)
 }
 
 /// Marks emails read or unread, each alone rather than its whole

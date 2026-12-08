@@ -1283,6 +1283,15 @@ pub fn set_thread_label(
     Ok(())
 }
 
+/// Every cached email of a thread, as `set_thread_label` changes them.
+pub fn thread_message_ids(conn: &Connection, thread: ThreadId) -> Result<Vec<MessageId>> {
+    let mut stmt = conn.prepare("SELECT id FROM messages WHERE thread_id = ?1 ORDER BY id")?;
+    let ids = stmt
+        .query_map([thread], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(ids)
+}
+
 /// The owning account, thread and Gmail ID of a local message.
 pub fn message_ref(conn: &Connection, message: MessageId) -> Result<(AccountId, ThreadId, String)> {
     conn.query_row(

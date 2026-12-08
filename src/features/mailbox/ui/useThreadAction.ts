@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 import { commands } from "../../../platform/tauri/bindings";
 import type {
+  LabelChanged,
   MailView,
   OpenedMessage,
   ThreadDetail,
@@ -52,7 +53,11 @@ export function rollback(qc: QueryClient, snapshot: Snapshot) {
   }
 }
 
-function run({ ids, action }: ActionVars): Promise<null> {
+/**
+ * Runs the action in Rust. A label change answers with the emails it
+ * changed, for its Undo (`labelUndo`); the rest answer nothing.
+ */
+function run({ ids, action }: ActionVars): Promise<LabelChanged[] | null> {
   switch (action.kind) {
     case "read":
       return unwrap(commands.threadsSetRead(ids, action.read));
@@ -82,7 +87,7 @@ function run({ ids, action }: ActionVars): Promise<null> {
  */
 export function useThreadAction() {
   const qc = useQueryClient();
-  return useMutation<null, Error, ActionVars, Snapshot>({
+  return useMutation<LabelChanged[] | null, Error, ActionVars, Snapshot>({
     mutationFn: run,
     onMutate: async ({ ids, action }) => {
       await qc.cancelQueries({ queryKey: ["threads"] });

@@ -931,6 +931,50 @@ test("Label this email… shows and changes that email's own labels", async ({ p
   );
 });
 
+test("Undo of a label added to conversations leaves it on an email that had it before", async ({
+  page,
+}) => {
+  await shell(page, "&labels=1&threads=distinct");
+  const emailPicker = async (n: number) => {
+    await (
+      await emailMenu(page, shownEmails(page).nth(n))
+    )
+      .getByRole("menuitem", { name: "Label this email…" })
+      .click();
+    return page.getByRole("dialog", { name: "Labels" });
+  };
+  const box = (picker: Locator) => picker.getByRole("option", { name: /Archive box/ });
+  // The first email gets the label on its own.
+  let picker = await emailPicker(0);
+  await box(picker).click();
+  await expect(box(picker)).toHaveAttribute("aria-checked", "true");
+  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
+  await expect(picker).toHaveCount(0);
+
+  // Then the open conversation and another get it from the toolbar, which
+  // puts it on every email of the conversation; Undo right away, before
+  // its toast goes.
+  const first = await page.getByRole("option").first().getAttribute("data-thread-id");
+  await page
+    .getByRole("option")
+    .nth(1)
+    .click({ modifiers: ["Meta"] });
+  await page.locator("#toolbar-label").click();
+  picker = page.getByRole("dialog", { name: "Labels" });
+  await box(picker).click();
+  await expect
+    .poll(() => order(page))
+    .toContainEqual(expect.stringMatching(`^threads_change_labels:${first},`));
+  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
+  await expect(picker).toHaveCount(0);
+  await page.getByRole("status").getByRole("button", { name: "Undo", exact: true }).click();
+
+  // Undo took it off the emails the toolbar gave it to, not the first.
+  await expect(box(await emailPicker(1))).toHaveAttribute("aria-checked", "false");
+  await page.getByRole("dialog", { name: "Labels" }).getByRole("textbox").press("Escape");
+  await expect(box(await emailPicker(0))).toHaveAttribute("aria-checked", "true");
+});
+
 test("the label picker for the last email stays inside the window", async ({ page }) => {
   await shell(page, "&labels=1");
   const last = shownEmails(page).last();

@@ -144,9 +144,10 @@ export const commands = {
 	labelDelete: (labelId: LabelId) => typedError<null, AppError>(__TAURI_INVOKE("label_delete", { labelId })),
 	/**
 	 *  Adds and removes user labels. Each label applies only to threads of
-	 *  the account it belongs to.
+	 *  the account it belongs to. Returns the emails it changed, per
+	 *  conversation and label, so Undo puts back only those.
 	 */
-	threadsChangeLabels: (threadIds: ThreadId[], add: LabelId[], remove: LabelId[]) => typedError<null, AppError>(__TAURI_INVOKE("threads_change_labels", { threadIds, add, remove })),
+	threadsChangeLabels: (threadIds: ThreadId[], add: LabelId[], remove: LabelId[]) => typedError<LabelChanged[], AppError>(__TAURI_INVOKE("threads_change_labels", { threadIds, add, remove })),
 	/**
 	 *  Marks emails read or unread, each alone rather than its whole
 	 *  conversation ("Mark unread from here"). Routed per account like
@@ -1347,6 +1348,19 @@ export type Label = {
 	 *  message list", `messageListVisibility`).
 	 */
 	onConversations: boolean,
+};
+
+/**
+ *  The emails of one conversation whose label a change adds or removes:
+ *  for an added label, those that didn't have it; for a removed one, those
+ *  that did. Undo puts back exactly these, so an email that had the label
+ *  before keeps it.
+ */
+export type LabelChanged = {
+	thread: ThreadId,
+	label: LabelId,
+	added: boolean,
+	messages: MessageId[],
 };
 
 export type LabelId = number;

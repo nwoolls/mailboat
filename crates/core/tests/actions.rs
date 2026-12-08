@@ -577,6 +577,52 @@ async fn labels_go_to_the_owning_account_by_gmail_id() {
     assert_eq!(names(b_t1), vec!["Label_1"]);
 }
 
+/// Undo of a label change puts back only the emails it changed: an email
+/// that already had an added label, or lacked a removed one, isn't among
+/// them. Another account's conversation with the same Gmail IDs isn't
+/// touched.
+#[test]
+fn label_changes_name_only_the_emails_that_change() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let b = add_account(&db, "b");
+    let travel = create_label(&db, a, "Label_7", "Travel");
+    create_label(&db, b, "Label_7", "Travel");
+    // The first email has Travel, the second doesn't.
+    let a_t1 = load_t1_labeled(&db, a, [&["INBOX", "Label_7"], &["INBOX"]]);
+    let b_t1 = load_t1_labeled(&db, b, [&["INBOX"], &["INBOX"]]);
+    let [first, second] = store::thread_message_ids(&db.conn(), a_t1).unwrap()[..] else {
+        panic!("two emails");
+    };
+
+    let added = actions::label_changes(&db, &[a_t1, b_t1], &[travel], &[]).unwrap();
+    assert_eq!(
+        added,
+        [actions::LabelChanged {
+            thread: a_t1,
+            label: travel,
+            added: true,
+            messages: vec![second],
+        }]
+    );
+    let removed = actions::label_changes(&db, &[a_t1, b_t1], &[], &[travel]).unwrap();
+    assert_eq!(
+        removed,
+        [actions::LabelChanged {
+            thread: a_t1,
+            label: travel,
+            added: false,
+            messages: vec![first],
+        }]
+    );
+    // Every email already has it: nothing to change, nothing to undo.
+    let both = load_t1_labeled(&db, a, [&["Label_7"], &["Label_7"]]);
+    assert_eq!(
+        actions::label_changes(&db, &[both], &[travel], &[]).unwrap(),
+        []
+    );
+}
+
 #[tokio::test]
 async fn a_label_from_another_account_is_refused() {
     let db = Db::open_in_memory().unwrap();

@@ -277,6 +277,8 @@ const shellChanges = new Map<
   number,
   { starred?: boolean; unread?: boolean; inInbox?: boolean; inTrash?: boolean }
 >();
+/** The conversation the app last asked for (`thread_get`). */
+let openedThread: number | null = null;
 /**
  * `?mode=shell`: emails changed one at a time (an email's own menu), by
  * email, so the conversation asked for again shows it, as Rust's would.
@@ -733,6 +735,36 @@ const answer = (cmd: string, args: unknown): unknown => {
       }
       return null;
     }
+    case "threads_change_labels": {
+      // As Rust: each label goes on (or off) every email of the
+      // conversation, and the answer names the emails that changed, for
+      // Undo. Only the emails of the conversation last opened are known
+      // here (their labels are the ones the app gave them); the others
+      // answer that nothing changed.
+      const a = args as { threadIds: number[]; add: number[]; remove: number[] };
+      record(`threads_change_labels:${a.threadIds.join(",")}`);
+      const changed: { thread: number; label: number; added: boolean; messages: number[] }[] = [];
+      for (const id of a.threadIds) {
+        if (id !== openedThread) continue;
+        const ids: number[] = detail.messages.map((m: { id: number }) => m.id);
+        const has = (m: number, l: number) => (emailChanges.get(m)?.labelIds ?? []).includes(l);
+        for (const label of a.add) {
+          const messages = ids.filter((m) => !has(m, label));
+          if (messages.length) changed.push({ thread: id, label, added: true, messages });
+        }
+        for (const label of a.remove) {
+          const messages = ids.filter((m) => has(m, label));
+          if (messages.length) changed.push({ thread: id, label, added: false, messages });
+        }
+        for (const m of ids) {
+          const now = emailChanges.get(m) ?? {};
+          const own = (now.labelIds ?? []).filter((l) => !a.remove.includes(l));
+          now.labelIds = [...own, ...a.add.filter((l) => !own.includes(l))];
+          emailChanges.set(m, now);
+        }
+      }
+      return changed;
+    }
     case "messages_set_read":
     case "messages_set_trashed":
     case "messages_change_labels": {
@@ -966,6 +998,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       return new Promise((done) => setTimeout(() => done(ideas), 800));
     }
     case "thread_get": {
+      openedThread = (args as { threadId: number }).threadId;
       // `window.__holdThreads = true`: the next conversation asked for
       // answers only when the test calls `window.__releaseThreads()`, so the
       // last one stays up, dimmed, as while a slow one loads.

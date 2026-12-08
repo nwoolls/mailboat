@@ -322,6 +322,59 @@ pub async fn change_labels(
     apply(db, gmail_for, plans, Remote::Modify).await
 }
 
+/// The emails of one conversation whose label a change adds or removes:
+/// for an added label, those that didn't have it; for a removed one, those
+/// that did. Undo puts back exactly these, so an email that had the label
+/// before keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LabelChanged {
+    pub thread: ThreadId,
+    pub label: LabelId,
+    pub added: bool,
+    pub messages: Vec<MessageId>,
+}
+
+/// What `change_labels` with these arguments would change, read from the
+/// cache before it runs. A label only touches its own account's
+/// conversations, and a conversation with no email to change is left out.
+pub fn label_changes(
+    db: &Db,
+    threads: &[ThreadId],
+    add: &[LabelId],
+    remove: &[LabelId],
+) -> Result<Vec<LabelChanged>> {
+    let groups = by_account(db, threads)?;
+    let mut changes = Vec::new();
+    for (labels, added) in [(add, true), (remove, false)] {
+        for &label in labels {
+            let (account, gmail_label_id, _) = store::label_ref(&db.conn(), label)?;
+            let Some(account_threads) = groups.get(&account) else {
+                continue;
+            };
+            for (thread, _) in account_threads {
+                let had = store::label_snapshot(&db.conn(), *thread, &gmail_label_id)?
+                    .messages_with_label;
+                let messages: Vec<MessageId> = if added {
+                    let all = store::thread_message_ids(&db.conn(), *thread)?;
+                    all.into_iter().filter(|m| !had.contains(m)).collect()
+                } else {
+                    had
+                };
+                if !messages.is_empty() {
+                    changes.push(LabelChanged {
+                        thread: *thread,
+                        label,
+                        added,
+                        messages,
+                    });
+                }
+            }
+        }
+    }
+    Ok(changes)
+}
+
 /// What "Empty Spam" did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
