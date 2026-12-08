@@ -7,15 +7,14 @@ import type {
   ThreadPage,
 } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
-import { keys, refreshImageRules } from "../../../shared/lib/queries";
+import { keys, readAgainWhenIdle, refreshImageRules } from "../../../shared/lib/queries";
+import { mailChanges } from "../../mailbox/model/accountQueue";
+import { accountOf } from "../../mailbox/ui/useThreadAction";
 import { type EmailChange, withEmailChange, withEmailRow } from "../model/emailChanges";
-
-/** The queue every email change waits in (`scope`). */
-const EMAIL_CHANGES = "email-changes";
 
 export type EmailChangeVars = { threadId: ThreadId; change: EmailChange };
 
-function run({ change }: EmailChangeVars): Promise<null> {
+function send({ change }: EmailChangeVars): Promise<null> {
   switch (change.kind) {
     case "read":
       return unwrap(commands.messagesSetRead(change.ids, change.read));
@@ -40,17 +39,19 @@ function run({ change }: EmailChangeVars): Promise<null> {
  * Nothing saved is written back over them: a later change, made while
  * this one waited, would be lost with it (code review).
  *
- * The changes go to Rust one after another, in the order made, so a label
- * added and at once removed can't reach Gmail the other way round, nor one
- * change's undoing on failure land over a later one (code review). Each
- * still shows at once.
+ * The changes go to Rust one after another per account, in the order
+ * made, with the account's conversation actions (`mailChanges`), so a
+ * label added and at once removed can't reach Gmail the other way round,
+ * nor one change's undoing on failure land over a later one (code review).
+ * Each still shows at once.
  */
 export function useEmailChange() {
   const qc = useQueryClient();
   return useMutation<null, Error, EmailChangeVars>({
-    scope: { id: EMAIL_CHANGES },
-    mutationFn: run,
+    mutationFn: (vars) => mailChanges.run(accountOf(qc, vars.threadId) ?? null, () => send(vars)),
     onMutate: async ({ threadId, change }) => {
+      // Before the lists change: the request finds the account.
+      accountOf(qc, threadId);
       await qc.cancelQueries({ queryKey: ["threads"] });
       await qc.cancelQueries({ queryKey: keys.thread(threadId) });
       const next = withEmailChange(qc.getQueryData<ThreadDetail>(keys.thread(threadId)), change);
@@ -70,16 +71,7 @@ export function useEmailChange() {
     },
     onSettled: (_data, _error, { change }) => {
       if (change.kind === "trash") void refreshImageRules(qc);
-      // The conversation and the lists are read again once the last change
-      // waiting has settled: before that, Rust doesn't have the later ones
-      // yet, and reading would show them undone for a moment.
-      const waiting = qc.isMutating({
-        predicate: (m) => m.options.scope?.id === EMAIL_CHANGES,
-      });
-      if (waiting > 1) return;
-      void qc.invalidateQueries({ queryKey: ["threads"] });
-      void qc.invalidateQueries({ queryKey: ["thread"] });
-      void qc.invalidateQueries({ queryKey: keys.unreadCounts });
+      readAgainWhenIdle(qc);
     },
   });
 }
