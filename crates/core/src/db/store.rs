@@ -1283,9 +1283,17 @@ pub fn set_thread_label(
     Ok(())
 }
 
-/// Every cached email of a thread, as `set_thread_label` changes them.
+/// SQL: the email `m` isn't a draft.
+const NOT_DRAFT: &str =
+    "NOT EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
+     WHERE ml.message_id = m.id AND l.gmail_label_id = 'DRAFT')";
+
+/// The cached emails of a thread, drafts left out: Gmail gives a draft
+/// only its DRAFT label, so a user label never goes on or comes off one.
 pub fn thread_message_ids(conn: &Connection, thread: ThreadId) -> Result<Vec<MessageId>> {
-    let mut stmt = conn.prepare("SELECT id FROM messages WHERE thread_id = ?1 ORDER BY id")?;
+    let mut stmt = conn.prepare(&format!(
+        "SELECT m.id FROM messages m WHERE m.thread_id = ?1 AND {NOT_DRAFT} ORDER BY m.id"
+    ))?;
     let ids = stmt
         .query_map([thread], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;

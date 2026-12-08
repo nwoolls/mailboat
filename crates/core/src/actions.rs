@@ -325,7 +325,8 @@ pub async fn change_labels(
 /// The emails of one conversation whose label a change adds or removes:
 /// for an added label, those that didn't have it; for a removed one, those
 /// that did. Undo puts back exactly these, so an email that had the label
-/// before keeps it.
+/// before keeps it. Drafts are left out: Gmail gives them only DRAFT, and
+/// would refuse a user label on one.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LabelChanged {
@@ -333,6 +334,9 @@ pub struct LabelChanged {
     pub label: LabelId,
     pub added: bool,
     pub messages: Vec<MessageId>,
+    /// An added label was already on another email of the conversation, so
+    /// the conversation keeps it after Undo.
+    pub already_on: bool,
 }
 
 /// What `change_labels` with these arguments would change, read from the
@@ -355,11 +359,13 @@ pub fn label_changes(
             for (thread, _) in account_threads {
                 let had = store::label_snapshot(&db.conn(), *thread, &gmail_label_id)?
                     .messages_with_label;
-                let messages: Vec<MessageId> = if added {
-                    let all = store::thread_message_ids(&db.conn(), *thread)?;
-                    all.into_iter().filter(|m| !had.contains(m)).collect()
+                let emails = store::thread_message_ids(&db.conn(), *thread)?;
+                let (with, without): (Vec<MessageId>, Vec<MessageId>) =
+                    emails.into_iter().partition(|m| had.contains(m));
+                let (messages, already_on) = if added {
+                    (without, !with.is_empty())
                 } else {
-                    had
+                    (with, false)
                 };
                 if !messages.is_empty() {
                     changes.push(LabelChanged {
@@ -367,6 +373,7 @@ pub fn label_changes(
                         label,
                         added,
                         messages,
+                        already_on,
                     });
                 }
             }

@@ -101,7 +101,6 @@ import {
   inverse,
   actionVerb,
   undoActions,
-  labelUndo,
   labelState,
   labelToggle,
   leavesView,
@@ -1038,27 +1037,23 @@ export function Shell() {
   /**
    * Undo of a label change on conversations: only the emails it changed
    * get the label back or lose it again (`labelUndo`), so an email that
-   * had it before keeps it. Each conversation's emails change as one
-   * email change, in the same queue as the reader's.
+   * had it before keeps it.
    */
   const undoLabels = useCallback(
     (changed: LabelChanged[], action: Extract<ThreadAction, { kind: "labels" }>, count: number) => {
-      for (const { threadId, ids, add, remove } of labelUndo(changed, [
-        ...action.add,
-        ...action.remove,
-      ])) {
-        const change = { kind: "labels", ids, add, remove } as const;
-        mutateEmails({ threadId, change }).catch((error: Error) =>
+      const undo = inverse(action);
+      const ids = [...new Set(changed.map((c) => c.thread))];
+      if (ids.length > 0)
+        mutateThreads({ ids, action: undo, exact: changed }).catch((error: Error) =>
           showToast({
             tone: "error",
-            message: `Couldn’t ${emailChangeVerb(change)}: ${error.message}`,
+            message: `Couldn’t ${actionVerb(undo)}: ${error.message}`,
           }),
         );
-      }
-      const message = actionMessage(inverse(action), count);
+      const message = actionMessage(undo, count);
       if (message) showToast({ message });
     },
-    [mutateEmails],
+    [mutateThreads],
   );
   /**
    * Runs an action on the chosen conversations (or `ids`). If they leave

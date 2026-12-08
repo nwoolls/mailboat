@@ -540,22 +540,39 @@ describe("labelUndo", () => {
     expect(
       labelUndo(
         [
-          { thread: 7, label: 3, added: true, messages: [71, 73] },
-          { thread: 8, label: 4, added: false, messages: [80] },
+          { thread: 7, label: 3, added: true, messages: [71, 73], alreadyOn: false },
+          { thread: 8, label: 4, added: false, messages: [80], alreadyOn: false },
         ],
         [travel, receipts],
       ),
     ).toEqual([
-      { threadId: 7, ids: [71, 73], add: [], remove: [travel] },
-      { threadId: 8, ids: [80], add: [receipts], remove: [] },
+      {
+        threadId: 7,
+        ids: [71, 73],
+        add: [],
+        remove: [travel],
+        row: { kind: "labels", add: [], remove: [travel] },
+      },
+      {
+        threadId: 8,
+        ids: [80],
+        add: [receipts],
+        remove: [],
+        row: { kind: "labels", add: [receipts], remove: [] },
+      },
     ]);
+  });
+  it("leaves the row's label alone when another email of the conversation had it", () => {
+    expect(
+      labelUndo([{ thread: 7, label: 3, added: true, messages: [72], alreadyOn: true }], [travel]),
+    ).toEqual([{ threadId: 7, ids: [72], add: [], remove: [travel], row: null }]);
   });
   it("skips a label the action didn't name and a change with no emails", () => {
     expect(
       labelUndo(
         [
-          { thread: 7, label: 9, added: true, messages: [71] },
-          { thread: 8, label: 3, added: true, messages: [] },
+          { thread: 7, label: 9, added: true, messages: [71], alreadyOn: false },
+          { thread: 8, label: 3, added: true, messages: [], alreadyOn: false },
         ],
         [travel],
       ),

@@ -312,21 +312,32 @@ export function undoActions(
  * Undo of a label change, email by email: each conversation's emails the
  * change touched (`threads_change_labels` says which) get the label back
  * or lose it again, and an email that had it before keeps it. A label not
- * among `labels` (the action's own) is left out.
+ * among `labels` (the action's own) is left out. `row` is what the
+ * conversation's row shows meanwhile: it loses an added label only when
+ * no other email had it, and gets a removed one back.
  */
 export function labelUndo(
   changed: readonly LabelChanged[],
   labels: readonly Label[],
-): { threadId: ThreadId; ids: MessageId[]; add: Label[]; remove: Label[] }[] {
+): {
+  threadId: ThreadId;
+  ids: MessageId[];
+  add: Label[];
+  remove: Label[];
+  row: ThreadAction | null;
+}[] {
   return changed.flatMap((c) => {
     const label = labels.find((l) => l.id === c.label);
     if (!label || c.messages.length === 0) return [];
+    const add = c.added ? [] : [label];
+    const remove = c.added ? [label] : [];
     return [
       {
         threadId: c.thread,
         ids: [...c.messages],
-        add: c.added ? [] : [label],
-        remove: c.added ? [label] : [],
+        add,
+        remove,
+        row: c.added && c.alreadyOn ? null : { kind: "labels" as const, add, remove },
       },
     ];
   });

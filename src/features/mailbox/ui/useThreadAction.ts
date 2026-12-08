@@ -17,14 +17,28 @@ import type {
 } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { keys, refreshImageRules } from "../../../shared/lib/queries";
+import { withEmailChange } from "../../reader/model/emailChanges";
 import {
   changesOpenedEmails,
+  labelUndo,
   type ThreadAction,
   withAction,
   withDetailAction,
 } from "../model/threadActions";
 
-export type ActionVars = { ids: ThreadId[]; action: ThreadAction };
+/**
+ * `exact`: an Undo of a label change, put back only on the emails the
+ * change touched (`labelUndo`); `action` is then its inverse.
+ */
+export type ActionVars = {
+  ids: ThreadId[];
+  action: ThreadAction;
+  exact?: readonly LabelChanged[];
+};
+
+/** The emails an exact label Undo changes, with the labels it names. */
+const exactUndo = (exact: readonly LabelChanged[], action: ThreadAction) =>
+  action.kind === "labels" ? labelUndo(exact, [...action.add, ...action.remove]) : [];
 /**
  * What an action changed, to put back if Gmail refuses: each query's key,
  * its data before, the query itself, so a rollback only writes into the
@@ -57,7 +71,21 @@ export function rollback(qc: QueryClient, snapshot: Snapshot) {
  * Runs the action in Rust. A label change answers with the emails it
  * changed, for its Undo (`labelUndo`); the rest answer nothing.
  */
-function run({ ids, action }: ActionVars): Promise<LabelChanged[] | null> {
+function run({ ids, action, exact }: ActionVars): Promise<LabelChanged[] | null> {
+  // Sent at once, all together, like any action: a later one can't get
+  // to Gmail first (code review).
+  if (exact)
+    return Promise.all(
+      exactUndo(exact, action).map((u) =>
+        unwrap(
+          commands.messagesChangeLabels(
+            u.ids,
+            u.add.map((l) => l.id),
+            u.remove.map((l) => l.id),
+          ),
+        ),
+      ),
+    ).then(() => null);
   switch (action.kind) {
     case "read":
       return unwrap(commands.threadsSetRead(ids, action.read));
@@ -89,7 +117,7 @@ export function useThreadAction() {
   const qc = useQueryClient();
   return useMutation<LabelChanged[] | null, Error, ActionVars, Snapshot>({
     mutationFn: run,
-    onMutate: async ({ ids, action }) => {
+    onMutate: async ({ ids, action, exact }) => {
       await qc.cancelQueries({ queryKey: ["threads"] });
       const lists = qc.getQueriesData<InfiniteData<ThreadPage>>({ queryKey: ["threads"] });
       const cache = qc.getQueryCache();
@@ -106,6 +134,32 @@ export function useThreadAction() {
           query(keys.thread(id)),
         ]),
       ];
+      if (exact) {
+        // Each conversation's row as its emails will be: it keeps a label
+        // another email still has, and leaves a view it no longer belongs in.
+        const undo = exactUndo(exact, action);
+        for (const [key, data] of lists) {
+          const view = key[2] as MailView | undefined;
+          if (view)
+            qc.setQueryData(
+              key,
+              undo.reduce(
+                (d, u) => (u.row ? withAction(d, new Set([u.threadId]), u.row, view) : d),
+                data,
+              ),
+            );
+        }
+        for (const { threadId, ids: emails, add, remove } of undo)
+          qc.setQueryData<ThreadDetail>(keys.thread(threadId), (d) =>
+            withEmailChange(d, { kind: "labels", ids: emails, add, remove }),
+          );
+        return before.map(([key, data, q]): Snapshot[number] => [
+          key,
+          data,
+          q,
+          qc.getQueryData(key),
+        ]);
+      }
       const set = new Set(ids);
       for (const [key, data] of lists) {
         // keys.threads puts the view third.

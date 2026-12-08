@@ -11203,11 +11203,13 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         from an email that had it before. *(Fixed 2026-12-07, branch
         `label-undo-exact`: a label change on conversations now answers
         with the emails it changed (`actions::label_changes`), and Undo
-        puts back only those, as email changes (`labelUndo` in
-        `mailbox/model/threadActions.ts`). An email that had the label
+        puts back only those, email by email (`labelUndo` in
+        `mailbox/model/threadActions.ts`, sent together through
+        `useThreadAction`, drafts left out). An email that had the label
         before keeps it, and one that lacked a removed label stays
         without it. Covered by a Rust test in `crates/core/tests/actions.rs`,
-        a unit test and a browser test in `email-actions.spec.ts`.)*
+        unit tests, and two browser tests in `email-actions.spec.ts` (Undo
+        in both conversations; a label given again after Undo stays).)*
       - A sync that reloads the conversation while an email's second
         change waits shows the first change alone for a moment; and
         email changes wait in one queue for every account.

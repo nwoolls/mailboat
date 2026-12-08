@@ -1354,13 +1354,19 @@ export type Label = {
  *  The emails of one conversation whose label a change adds or removes:
  *  for an added label, those that didn't have it; for a removed one, those
  *  that did. Undo puts back exactly these, so an email that had the label
- *  before keeps it.
+ *  before keeps it. Drafts are left out: Gmail gives them only DRAFT, and
+ *  would refuse a user label on one.
  */
 export type LabelChanged = {
 	thread: ThreadId,
 	label: LabelId,
 	added: boolean,
 	messages: MessageId[],
+	/**
+	 *  An added label was already on another email of the conversation, so
+	 *  the conversation keeps it after Undo.
+	 */
+	alreadyOn: boolean,
 };
 
 export type LabelId = number;

@@ -738,23 +738,34 @@ const answer = (cmd: string, args: unknown): unknown => {
     case "threads_change_labels": {
       // As Rust: each label goes on (or off) every email of the
       // conversation, and the answer names the emails that changed, for
-      // Undo. Only the emails of the conversation last opened are known
-      // here (their labels are the ones the app gave them); the others
-      // answer that nothing changed.
+      // Undo. The conversation last opened has the demo's emails, with the
+      // labels the app gave them; any other has two emails of its own
+      // (its ID times 1000, plus 1 and 2), so Undo's changes to it show.
       const a = args as { threadIds: number[]; add: number[]; remove: number[] };
       record(`threads_change_labels:${a.threadIds.join(",")}`);
-      const changed: { thread: number; label: number; added: boolean; messages: number[] }[] = [];
+      const changed: {
+        thread: number;
+        label: number;
+        added: boolean;
+        messages: number[];
+        alreadyOn: boolean;
+      }[] = [];
       for (const id of a.threadIds) {
-        if (id !== openedThread) continue;
-        const ids: number[] = detail.messages.map((m: { id: number }) => m.id);
+        const ids: number[] =
+          id === openedThread
+            ? detail.messages.map((m: { id: number }) => m.id)
+            : [id * 1000 + 1, id * 1000 + 2];
         const has = (m: number, l: number) => (emailChanges.get(m)?.labelIds ?? []).includes(l);
         for (const label of a.add) {
           const messages = ids.filter((m) => !has(m, label));
-          if (messages.length) changed.push({ thread: id, label, added: true, messages });
+          const alreadyOn = messages.length < ids.length;
+          if (messages.length)
+            changed.push({ thread: id, label, added: true, messages, alreadyOn });
         }
         for (const label of a.remove) {
           const messages = ids.filter((m) => has(m, label));
-          if (messages.length) changed.push({ thread: id, label, added: false, messages });
+          if (messages.length)
+            changed.push({ thread: id, label, added: false, messages, alreadyOn: false });
         }
         for (const m of ids) {
           const now = emailChanges.get(m) ?? {};

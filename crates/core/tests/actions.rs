@@ -603,6 +603,7 @@ fn label_changes_name_only_the_emails_that_change() {
             label: travel,
             added: true,
             messages: vec![second],
+            already_on: true,
         }]
     );
     let removed = actions::label_changes(&db, &[a_t1, b_t1], &[], &[travel]).unwrap();
@@ -613,6 +614,7 @@ fn label_changes_name_only_the_emails_that_change() {
             label: travel,
             added: false,
             messages: vec![first],
+            already_on: false,
         }]
     );
     // Every email already has it: nothing to change, nothing to undo.
@@ -620,6 +622,21 @@ fn label_changes_name_only_the_emails_that_change() {
     assert_eq!(
         actions::label_changes(&db, &[both], &[travel], &[]).unwrap(),
         []
+    );
+    // A draft is left out: Gmail gives it no user label (code review).
+    let drafted = load_t1_labeled(&db, a, [&["INBOX"], &["DRAFT"]]);
+    let [email] = store::thread_message_ids(&db.conn(), drafted).unwrap()[..] else {
+        panic!("one email besides the draft");
+    };
+    assert_eq!(
+        actions::label_changes(&db, &[drafted], &[travel], &[]).unwrap(),
+        [actions::LabelChanged {
+            thread: drafted,
+            label: travel,
+            added: true,
+            messages: vec![email],
+            already_on: false,
+        }]
     );
 }
 

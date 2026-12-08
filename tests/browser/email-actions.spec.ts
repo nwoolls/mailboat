@@ -931,50 +931,6 @@ test("Label this email… shows and changes that email's own labels", async ({ p
   );
 });
 
-test("Undo of a label added to conversations leaves it on an email that had it before", async ({
-  page,
-}) => {
-  await shell(page, "&labels=1&threads=distinct");
-  const emailPicker = async (n: number) => {
-    await (
-      await emailMenu(page, shownEmails(page).nth(n))
-    )
-      .getByRole("menuitem", { name: "Label this email…" })
-      .click();
-    return page.getByRole("dialog", { name: "Labels" });
-  };
-  const box = (picker: Locator) => picker.getByRole("option", { name: /Archive box/ });
-  // The first email gets the label on its own.
-  let picker = await emailPicker(0);
-  await box(picker).click();
-  await expect(box(picker)).toHaveAttribute("aria-checked", "true");
-  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
-  await expect(picker).toHaveCount(0);
-
-  // Then the open conversation and another get it from the toolbar, which
-  // puts it on every email of the conversation; Undo right away, before
-  // its toast goes.
-  const first = await page.getByRole("option").first().getAttribute("data-thread-id");
-  await page
-    .getByRole("option")
-    .nth(1)
-    .click({ modifiers: ["Meta"] });
-  await page.locator("#toolbar-label").click();
-  picker = page.getByRole("dialog", { name: "Labels" });
-  await box(picker).click();
-  await expect
-    .poll(() => order(page))
-    .toContainEqual(expect.stringMatching(`^threads_change_labels:${first},`));
-  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
-  await expect(picker).toHaveCount(0);
-  await page.getByRole("status").getByRole("button", { name: "Undo", exact: true }).click();
-
-  // Undo took it off the emails the toolbar gave it to, not the first.
-  await expect(box(await emailPicker(1))).toHaveAttribute("aria-checked", "false");
-  await page.getByRole("dialog", { name: "Labels" }).getByRole("textbox").press("Escape");
-  await expect(box(await emailPicker(0))).toHaveAttribute("aria-checked", "true");
-});
-
 test("the label picker for the last email stays inside the window", async ({ page }) => {
   await shell(page, "&labels=1");
   const last = shownEmails(page).last();
@@ -997,6 +953,97 @@ const twoFrames = (page: Page) =>
   page.evaluate(
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   );
+
+/**
+ * The shell with the first email of the open conversation labeled
+ * "Archive box" on its own, then that conversation and the next picked
+ * and given the label from the toolbar.
+ */
+async function labeledTwice(page: Page) {
+  await shell(page, "&labels=1&threads=distinct");
+  let picker = await emailLabels(page, 0);
+  await archiveBox(picker).click();
+  await expect(archiveBox(picker)).toHaveAttribute("aria-checked", "true");
+  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
+  await expect(picker).toHaveCount(0);
+
+  const first = Number(await page.getByRole("option").first().getAttribute("data-thread-id"));
+  const second = Number(await page.getByRole("option").nth(1).getAttribute("data-thread-id"));
+  const emails = (await shownEmails(page).evaluateAll((all) =>
+    all.map((e) => Number(e.getAttribute("data-message-id"))),
+  )) as number[];
+  await page
+    .getByRole("option")
+    .nth(1)
+    .click({ modifiers: ["Meta"] });
+  await page.locator("#toolbar-label").click();
+  picker = page.getByRole("dialog", { name: "Labels" });
+  await archiveBox(picker).click();
+  await expect.poll(() => order(page)).toContain(`threads_change_labels:${first},${second}`);
+  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
+  await expect(picker).toHaveCount(0);
+  return { first, second, emails };
+}
+
+const emailLabels = async (page: Page, n: number) => {
+  await (
+    await emailMenu(page, shownEmails(page).nth(n))
+  )
+    .getByRole("menuitem", { name: "Label this email…" })
+    .click();
+  return page.getByRole("dialog", { name: "Labels" });
+};
+const archiveBox = (picker: Locator) => picker.getByRole("option", { name: /Archive box/ });
+const undoButton = (page: Page) =>
+  page.getByRole("status").getByRole("button", { name: "Undo", exact: true });
+
+test("Undo of a label added to conversations leaves it on an email that had it before", async ({
+  page,
+}) => {
+  const { second, emails } = await labeledTwice(page);
+  // Undo right away, before its toast goes: the label comes off the
+  // emails the toolbar put it on, in both conversations, and not off the
+  // first email.
+  await undoButton(page).click();
+  await expect
+    .poll(() => order(page))
+    .toEqual(
+      expect.arrayContaining([
+        `messages_change_labels:${emails.slice(1).join(",")}`,
+        `messages_change_labels:${second * 1000 + 1},${second * 1000 + 2}`,
+      ]),
+    );
+  // Nothing after the toolbar's change touches the first email.
+  const calls = await order(page);
+  const after = calls.slice(calls.findIndex((c) => c.startsWith("threads_change_labels:")));
+  expect(after.filter((c) => c.startsWith("messages_change_labels:"))).toHaveLength(2);
+  expect(after.join(" ")).not.toMatch(new RegExp(`[:,]${emails[0]}\\b`));
+  await expect(archiveBox(await emailLabels(page, 1))).toHaveAttribute("aria-checked", "false");
+  await page.getByRole("dialog", { name: "Labels" }).getByRole("textbox").press("Escape");
+  await expect(archiveBox(await emailLabels(page, 0))).toHaveAttribute("aria-checked", "true");
+});
+
+test("a label change made after Undo isn't overtaken by it", async ({ page }) => {
+  await labeledTwice(page);
+  // Gmail holds every change from here on; Undo is pressed, then the
+  // label given again. Undo's changes go first, all of them, so the label
+  // given last is the one that stays.
+  await hold(page);
+  await undoButton(page).click();
+  await expect
+    .poll(async () => (await waiting(page)).filter((c) => c.startsWith("messages_")).length)
+    .toBe(2);
+  await page.locator("#toolbar-label").click();
+  const picker = page.getByRole("dialog", { name: "Labels" });
+  await archiveBox(picker).click();
+  await expect
+    .poll(async () => (await waiting(page)).map((c) => c.split(":")[0]))
+    .toEqual(["messages_change_labels", "messages_change_labels", "threads_change_labels"]);
+  await release(page);
+  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(archiveBox(await emailLabels(page, 1))).toHaveAttribute("aria-checked", "true");
+});
 
 test("Undo of a Delete that took the whole conversation waits for it to go through", async ({
   page,
