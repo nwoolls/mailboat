@@ -128,7 +128,7 @@ export function leavesRows(
     {
       id: "cloudAi",
       where: "Claude or ChatGPT",
-      gets: "What it is asked about: a conversation to summarize, or the text, instructions and selection you give it, so the provider may keep it or train on it.",
+      gets: "What it is asked about: a conversation to summarize or answer (up to the email you reply to), or the text, instructions and selection you give it, so the provider may keep it or train on it.",
       when: uses.length ? "Only for what is set to it." : "Never.",
       now: uses.length ? `Used for ${uses.join("; ")}.` : "Nothing is set to a cloud provider.",
       section: "ai",

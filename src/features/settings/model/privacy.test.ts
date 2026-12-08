@@ -49,6 +49,9 @@ describe("what leaves the computer", () => {
   it("says nothing goes to a cloud model when everything runs on the Mac", () => {
     const r = row(settings(), "cloudAi");
     expect(r.when).toBe("Never.");
+    // Writing help reads the conversation being answered, not only the
+    // text and instructions given.
+    expect(r.gets).toContain("a conversation to summarize or answer");
     expect(r.now).toContain("Nothing is set to a cloud provider");
   });
 
