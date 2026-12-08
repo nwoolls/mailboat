@@ -158,15 +158,22 @@ pub fn clear(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// The writing assistant's saved chips for a conversation, if they still
-/// cover its newest message.
+/// The writing assistant's saved chips for a conversation, if they were
+/// written from it up to `answered` (the email replied to; `None`: its
+/// newest message). One set is kept per conversation, so chips for an email
+/// in the middle replace those for the newest, and the other way round.
 pub fn current_ideas(
     conn: &Connection,
     thread: ThreadId,
     forward: bool,
+    answered: Option<MessageId>,
 ) -> Result<Option<Vec<String>>> {
-    let Some(newest) = newest_message(conn, thread)? else {
-        return Ok(None);
+    let newest = match answered {
+        Some(m) => m,
+        None => match newest_message(conn, thread)? {
+            Some(m) => m,
+            None => return Ok(None),
+        },
     };
     let json: Option<String> = conn
         .query_row(
@@ -179,15 +186,16 @@ pub fn current_ideas(
     Ok(json.and_then(|j| serde_json::from_str(&j).ok()))
 }
 
+/// Saves chips written from the conversation up to `covers` (the last
+/// email they read).
 pub fn store_ideas(
     conn: &Connection,
     thread: ThreadId,
     forward: bool,
+    covers: MessageId,
     ideas: &[String],
 ) -> Result<()> {
-    let Some(newest) = newest_message(conn, thread)? else {
-        return Ok(());
-    };
+    let newest = covers;
     conn.execute(
         "INSERT INTO ai_reply_ideas (account_id, thread_id, forward, newest_message_id, ideas, created_at)
          SELECT account_id, id, ?2, ?3, ?4, ?5 FROM threads WHERE id = ?1

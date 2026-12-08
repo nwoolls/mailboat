@@ -161,7 +161,7 @@ export function AssistantPanel({
   // Chips for a reply or forward come from the email itself; new mail (and
   // a failed or impossible request) gets the general ones.
   const ideasFor = draft.kind !== "new" && ready && messages.length === 0 ? draft.threadId : null;
-  const ideas = useAiReplyIdeas(ideasFor, draft.kind === "forward", provider);
+  const ideas = useAiReplyIdeas(ideasFor, draft.replyingTo, draft.kind === "forward", provider);
   const chips =
     ideasFor === null || ideas.isError || (ideas.isSuccess && ideas.data.length === 0)
       ? suggestions(draft.kind)

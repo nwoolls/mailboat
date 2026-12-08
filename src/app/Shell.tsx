@@ -1493,7 +1493,7 @@ export function Shell() {
           // As the reader's Reply with AI button: a plain Reply with the
           // writing assistant open, its chips started while it loads.
           openAssistantForNextReply(row.id);
-          prefetchIdeas(row.id, ai.writingProvider);
+          prefetchIdeas(row.id, ai.writingProvider, { inTrashView });
         }
         void compose.startReply(id === "replyAi" ? "reply" : id, row.id, { inTrashView });
         return;

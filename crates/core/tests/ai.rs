@@ -8,7 +8,7 @@ mod common;
 use mail_core::ai::summaries::{self, SummaryKind};
 use mail_core::ai::tasks::{self, Summarized, SummaryRequest};
 use mail_core::ai::usage;
-use mail_core::ai::{AiProvider, Programs};
+use mail_core::ai::{AiProvider, Programs, Quality};
 use mail_core::db::store::{self, IncomingLabel, IncomingMessage, IncomingThread, StoredBody};
 use mail_core::db::{accounts, Db};
 use mail_core::model::*;
@@ -274,7 +274,8 @@ async fn reply_ideas_are_saved_until_new_mail() {
     );
     let tb = put_thread(&db, b, vec![message("m1", 1_000, &["INBOX"])], "beta plans");
     let (programs, dir) = fake_apple();
-    let ask = |thread| tasks::reply_ideas(&db, None, &programs, AiProvider::Apple, thread, false);
+    let ask =
+        |thread| tasks::reply_ideas(&db, None, &programs, AiProvider::Apple, thread, None, false);
     assert_eq!(ask(t).await.unwrap().0, ["Alpha summary"]);
     assert_eq!(
         ask(tb).await.unwrap().0,
@@ -293,7 +294,7 @@ async fn reply_ideas_are_saved_until_new_mail() {
     };
     assert_eq!(requests(&db), 2, "the second time came from the saved copy");
     // A forward's chips are separate from a reply's.
-    assert!(summaries::current_ideas(&db.conn(), t, true)
+    assert!(summaries::current_ideas(&db.conn(), t, true, None)
         .unwrap()
         .is_none());
     put_thread(
@@ -305,9 +306,115 @@ async fn reply_ideas_are_saved_until_new_mail() {
         ],
         "alpha again",
     );
-    assert!(summaries::current_ideas(&db.conn(), t, false)
+    assert!(summaries::current_ideas(&db.conn(), t, false, None)
         .unwrap()
         .is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The email's ID in the conversation, by its Gmail ID.
+fn message_id(db: &Db, thread: ThreadId, gmail_id: &str) -> MessageId {
+    db.conn()
+        .query_row(
+            "SELECT id FROM messages WHERE thread_id = ?1 AND gmail_message_id = ?2",
+            rusqlite::params![thread, gmail_id],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+/// Replying to an email in the middle of a conversation, the writing
+/// assistant and its chips read the conversation up to that email, not the
+/// later ones (which would have it answer the newest email instead).
+#[tokio::test]
+async fn a_reply_from_the_middle_reads_up_to_the_email_answered() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a", "a@x.example");
+    let t = put_thread(
+        &db,
+        a,
+        vec![
+            message("m1", 1_000, &["INBOX"]),
+            message("m2", 2_000, &["INBOX"]),
+        ],
+        "beta plans",
+    );
+    let (m1, m2) = (message_id(&db, t, "m1"), message_id(&db, t, "m2"));
+    // Only the later email says "alpha", which the stand-in answers to.
+    store::set_body(
+        &mut db.conn(),
+        m2,
+        &StoredBody {
+            html: None,
+            text: Some("alpha plans".into()),
+        },
+        &[],
+    )
+    .unwrap();
+    let (programs, dir) = fake_apple();
+
+    let write = |replying_to| {
+        let request = tasks::WriteRequest {
+            thread_id: Some(t),
+            replying_to,
+            kind: "reply".into(),
+            writer: "Maya Chen <a@x.example>".into(),
+            to: "Sam <sam@example.com>".into(),
+            subject: "Re: Plans".into(),
+            draft: String::new(),
+            chat: Vec::new(),
+            has_signature: false,
+        };
+        let programs = &programs;
+        let db = &db;
+        async move {
+            tasks::write(
+                db,
+                None,
+                programs,
+                AiProvider::Apple,
+                Quality::Best,
+                &request,
+                &|_| {},
+            )
+            .await
+            .unwrap()
+            .0
+            .text
+        }
+    };
+    assert_eq!(
+        write(Some(m1)).await,
+        "Beta summary",
+        "the later email left out"
+    );
+    assert_eq!(write(Some(m2)).await, "Alpha summary");
+    assert_eq!(
+        write(None).await,
+        "Alpha summary",
+        "no email given: all of it"
+    );
+
+    let ideas =
+        |answered| tasks::reply_ideas(&db, None, &programs, AiProvider::Apple, t, answered, false);
+    assert_eq!(ideas(Some(m1)).await.unwrap().0, ["Beta summary"]);
+    assert_eq!(
+        summaries::current_ideas(&db.conn(), t, false, Some(m1)).unwrap(),
+        Some(vec!["Beta summary".to_string()]),
+        "saved for the email answered"
+    );
+    assert!(
+        summaries::current_ideas(&db.conn(), t, false, None)
+            .unwrap()
+            .is_none(),
+        "not taken for the newest email's"
+    );
+    assert_eq!(ideas(None).await.unwrap().0, ["Alpha summary"]);
+    assert_eq!(
+        summaries::current_ideas(&db.conn(), t, false, Some(m2)).unwrap(),
+        Some(vec!["Alpha summary".to_string()]),
+        "the newest email named is the same as none"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -474,8 +581,18 @@ async fn summaries_are_forgotten_only_when_the_person_chose_not_to_keep_them() {
             .len()
     };
     assert_eq!(shown(&db), 1);
-    summaries::store_ideas(&db.conn(), thread, false, &["Sounds good".to_string()]).unwrap();
-    let ideas = |db: &Db| summaries::current_ideas(&db.conn(), thread, false).unwrap();
+    let newest = summaries::newest_message(&db.conn(), thread)
+        .unwrap()
+        .unwrap();
+    summaries::store_ideas(
+        &db.conn(),
+        thread,
+        false,
+        newest,
+        &["Sounds good".to_string()],
+    )
+    .unwrap();
+    let ideas = |db: &Db| summaries::current_ideas(&db.conn(), thread, false, None).unwrap();
     assert_eq!(ideas(&db), Some(vec!["Sounds good".to_string()]));
 
     // Kept by default: nothing happens.

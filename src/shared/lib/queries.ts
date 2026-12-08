@@ -30,6 +30,8 @@ import type {
 import { IS_TAURI, unwrap } from "../../platform/tauri/ipc";
 import { showToast } from "./toast";
 import { newRequestId } from "../../features/ai/ui/stream";
+import { replyTarget } from "../../features/compose/model/replyTarget";
+import { selectedInMessage } from "../../features/reader/ui/MessageFrame";
 import { upsertSyncState } from "../../features/accounts/model/accounts";
 import { type Selection, selectionKey, toListQuery } from "../../features/mailbox/model/views";
 import { keepReadRows, type ListData, withKept } from "../../features/mailbox/model/unreadList";
@@ -527,18 +529,24 @@ export function useAiDisconnect() {
 
 /**
  * The writing assistant's suggestion chips for a conversation being
- * answered or forwarded, written from it (saved per conversation in
- * Rust, so asking again is instant until new mail arrives). Leaving
- * stops it. Shared with `prefetchAiReplyIdeas`, so Reply with AI can
- * start them before the reply has loaded.
+ * answered or forwarded, written from it up to the email answered
+ * (`answered`: a reply from the middle of the conversation answers that
+ * email, not a later one). Saved in Rust, so asking again is instant until
+ * new mail arrives. Leaving stops it. Shared with `prefetchAiReplyIdeas`,
+ * so Reply with AI can start them before the reply has loaded.
  */
-function aiReplyIdeasQuery(thread: ThreadId | null, forward: boolean, provider: AiProvider) {
+function aiReplyIdeasQuery(
+  thread: ThreadId | null,
+  answered: MessageId | null,
+  forward: boolean,
+  provider: AiProvider,
+) {
   return {
-    queryKey: ["aiReplyIdeas", thread, forward, provider] as const,
+    queryKey: ["aiReplyIdeas", thread, answered, forward, provider] as const,
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const id = newRequestId();
       signal.addEventListener("abort", () => void commands.aiCancel(id));
-      return unwrap(commands.aiReplyIdeas(thread!, forward, id));
+      return unwrap(commands.aiReplyIdeas(thread!, answered, forward, id));
     },
     staleTime: Infinity,
     gcTime: 30 * 60_000,
@@ -547,18 +555,40 @@ function aiReplyIdeasQuery(thread: ThreadId | null, forward: boolean, provider: 
 }
 
 /** `null` skips asking (new mail). */
-export function useAiReplyIdeas(thread: ThreadId | null, forward: boolean, provider: AiProvider) {
+export function useAiReplyIdeas(
+  thread: ThreadId | null,
+  answered: MessageId | null,
+  forward: boolean,
+  provider: AiProvider,
+) {
   return useQuery({
-    ...aiReplyIdeasQuery(thread, forward, provider),
+    ...aiReplyIdeasQuery(thread, answered, forward, provider),
     enabled: IS_TAURI && thread !== null,
   });
 }
 
-/** Starts writing a reply's chips now (Reply with AI, while the reply loads). */
+/**
+ * Starts writing a reply's chips now (Reply with AI, while the reply
+ * loads), for the email the reply will answer (`replyTarget`, as
+ * `startReply` picks it), so the reply finds them under the same key.
+ */
 export function usePrefetchAiReplyIdeas() {
   const qc = useQueryClient();
-  return (thread: ThreadId, provider: AiProvider) => {
-    if (IS_TAURI) void qc.prefetchQuery(aiReplyIdeasQuery(thread, false, provider));
+  return (thread: ThreadId, provider: AiProvider, { inTrashView = false } = {}) => {
+    if (!IS_TAURI) return;
+    // As `startReply` reads it: the selection when asked.
+    const selected = selectedInMessage();
+    void qc
+      .fetchQuery({
+        queryKey: keys.thread(thread),
+        queryFn: () => unwrap(commands.threadGet(thread)),
+      })
+      .then((detail) => {
+        const target = replyTarget(detail.messages, selected, undefined, inTrashView);
+        if (!target) return;
+        return qc.prefetchQuery(aiReplyIdeasQuery(thread, target.message.id, false, provider));
+      })
+      .catch(() => {});
   };
 }
 
