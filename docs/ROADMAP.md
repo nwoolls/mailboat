@@ -11525,6 +11525,32 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       compared; the first adds a second line style, the other two are
       filled shapes that look heavier beside the app's outline icons.
 
+- [x] Opening the writing assistant on a reply too tall for the reader
+      shows nothing *(owner report, 2026-12-08)*: a reply to an email with
+      a long list of recipients sticks to the end of the reader, and the
+      assistant opens at the top of the reply, above the reader, so Reply
+      with AI seemed to do nothing. *Fixed 2026-12-08, branch
+      `ai-reply-top`: when the assistant opens and the end would leave the
+      reply's top above the reader, the reply's top goes to the reader's
+      top instead (`assistantGoal` in `stickToEnd.ts`, `replyTopShift` in
+      `shared/lib/replyFollow.ts`), and the reply lets go of the end, as if
+      scrolled up by hand; scrolling back to the end sticks it again. This
+      happens once each time the assistant opens, whether from Reply with
+      AI or from ⌘J in a reply already open (pressing `r` again doesn't
+      repeat it); the panel's reveal (`InlineReveal`) stops holding the text
+      in place at the same point, and never moves the reader above where it
+      was. The panel's height is capped so that its top, and the Send bar
+      where it pins, both fit in the reader (`.assistant-room` in
+      `index.css`); a capped panel scrolls inside itself, so Send stays
+      pinned to the bottom. In a reader under 24rem, where the Send bar scrolls with the
+      reply, the reply's top still comes to the reader's top and Send is a
+      scroll away (owner, 2026-12-08, replacing the 2026-10-22 rule that
+      Reply with AI ends with Send in view there). A reply that fits with
+      the assistant open stays as it was. Browser tests in
+      `reply-scroll.spec.ts` ("taller than the reader", "can't fit above",
+      "shrinks to fit", "scrolled part way", and Reply with AI in a 360px
+      reader) fail without the fix.*
+
 ## Later / unscheduled
 
 - Sign-in codes kept out of clipboard history and sync: *moved to
@@ -11984,7 +12010,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
 
 ### Flaky tests (moved from the Flaky tests section, owner, 2026-11-14)
 
-- [ ] `labels.spec.ts`: "opened from More's menu, the label picker
+- [x] `labels.spec.ts`: "opened from More's menu, the label picker
       follows Labels back out".
       - 2026-12-08, local full check on branch `account-queue` (the UI's
         mail queue; nothing near the toolbar or the picker), with the
@@ -11996,7 +12022,14 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         notifications" just before. Alone it passed 8 runs of 8. Not fixed
         yet; the picker's `follow` (`mailbox/ui/LabelPicker.tsx`) may miss
         a last move when the toolbar settles after its last resize.
-- [ ] `crates/core/src/relaunch.rs`:
+      - Fixed 2026-12-08 (#408), in the app: the picker followed its
+        button for only ten frames after a resize, and the toolbar moved
+        Labels later than that. While open, it now checks its button every
+        frame and moves when the button has, and it places itself again
+        when its own size changes. A new test that moves the button 20
+        frames after a resize failed without the fix (3 px off). The
+        picker tests passed 10 runs each and on the slowed page.
+- [x] `crates/core/src/relaunch.rs`:
       `runs_the_fallback_when_the_opener_is_missing` (and once a second
       relaunch test with it).
       - 2026-12-08, local full check on branch `account-queue` (a change
@@ -12011,6 +12044,38 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         the same assertion, the machine's load average near 105 from other
         work. `cargo test -p mail-core --lib relaunch` at once: all 6
         passed in 2.4 s.
+      - Fixed 2026-12-08 (#407): the checks that wait for the file now
+        wait up to 30 s, returning as soon as it appears, and the two
+        fallback tests give the waiter 1 s to see that the program has
+        ended, in case its process ID is in use again. Not reproduced on
+        demand (that needs more load than the four processes allowed here);
+        passed 5 runs of 5 and the full check.
+- [x] `scripts/ciAppChanged.test.ts`: "says site when the website, its
+      image script or its own checks change, with or without docs", and
+      `scripts/ciWorkflow.test.ts`: "keeps the required browser check's
+      name on the job that sums up the parts…".
+      - 2026-12-08, local full check on branch `account-queue` (no change
+        to CI or its scripts), the machine's load average far above its
+        cores from other work: both timed out at Vitest's 30 s
+        (`TestTimeoutError`). Alone, both files pass in seconds.
+      - Fixed 2026-12-08 (branch `flaky-zoom-step`): each test starts many
+        processes (git and the script, or a shell per case), so their
+        groups now have two minutes. A passing run is no slower. Passed
+        alone and in the full check.
+- [x] `website-zoom.spec.ts`: "website zoom: a step during a crossfade
+      doesn't snap the leaving picture back".
+      - 2026-12-08, CI (browser tests part 3 of 3, pull request #408, a
+        change to the app's label picker, nothing on the website),
+        https://github.com/nwoolls/mailboat/actions/runs/48138785628:
+        `expect(leaving.length).toBeGreaterThan(1)`, received 1. The test
+        read the leaving picture's opacity once per frame of real time,
+        and on a slow runner one frame outlasted the whole 240 ms fade.
+      - Fixed 2026-12-08 (branch `flaky-zoom-step`): the test catches the
+        fade as it starts (a `MutationObserver` on `aria-hidden`, set in
+        the same task that starts it), holds it, and reads the opacity
+        every 20 ms of the fade by hand. With the old snap back put into
+        `website/site.js`, it still fails. Passed 20 runs and the whole
+        file on the slowed page.
 - [x] `ai-panel.spec.ts`: "inline reply: opening and closing the panel many
       times never moves the reply". Back after the 2026-11-08 fix.
       - 2026-11-12, local full check on branch `trash-leaves-inbox` (a

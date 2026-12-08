@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { REPLY_FOLLOW_EVENT, REPLY_HOLDS_ATTR } from "../../../shared/lib/replyFollow";
+import {
+  REPLY_FOLLOW_EVENT,
+  REPLY_HOLDS_ATTR,
+  replyTopShift,
+} from "../../../shared/lib/replyFollow";
 import type { Account, Address, Identity, MessageId } from "../../../platform/tauri/bindings";
 import { type AddressLine, moveAddress } from "../model/addresses";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
@@ -40,7 +44,7 @@ import { dropLabel, splitFiles } from "../model/inlineImages";
 import { imagesPending } from "./pendingImages";
 import { composingPrefs } from "./composingPrefs";
 import { useStuck } from "../../../shared/ui/useStuck";
-import { stuckAfterScroll } from "../model/stickToEnd";
+import { assistantGoal, stuckAfterScroll } from "../model/stickToEnd";
 import { accelLabel, imeKey, primaryKey } from "../../../shared/lib/platform";
 import { ComposerTemplates } from "../../templates/ui/ComposerTemplates";
 import { SubjectLine, useSubjectLine } from "./SubjectLine";
@@ -154,13 +158,29 @@ export function ComposeForm({
   // wraps onto more rows, and a fixed guess left the line being typed
   // under the bar (owner report, 2026-11-12).
   const [footHeight, setFootHeight] = useState(PINNED_FOOT_HEIGHT);
+  // What sits above the assistant when the reply's top is at the reader's
+  // top: the reply's label row, and the way back to the list that a narrow
+  // reader pins there. With the Send bar, the room the assistant leaves.
+  const [aboveAssistant, setAboveAssistant] = useState(0);
   const measureFoot = useCallback(
     (el: HTMLDivElement | null) => {
       if (!el || !inline) return;
-      const measured = new ResizeObserver(() =>
-        setFootHeight(Math.ceil(el.getBoundingClientRect().height)),
-      );
+      const label = el.closest("section")?.firstElementChild;
+      const back = el.closest(".reader-scroll")?.querySelector(".reader-back");
+      const measured = new ResizeObserver(() => {
+        setFootHeight(Math.ceil(el.getBoundingClientRect().height));
+        setAboveAssistant(
+          Math.ceil(
+            (label?.getBoundingClientRect().height ?? 0) +
+              (back?.getBoundingClientRect().height ?? 0),
+          ),
+        );
+      });
       measured.observe(el);
+      // The label row and the way back change height on their own too (a
+      // back label wrapping onto a second line).
+      if (label) measured.observe(label);
+      if (back) measured.observe(back);
       return () => measured.disconnect();
     },
     [inline],
@@ -189,8 +209,13 @@ export function ComposeForm({
   // the cursor in the assistant's box instead. Read through a ref, so
   // opening or closing the assistant later doesn't move the cursor here.
   const assistantOpen = useRef(assistant?.open ?? false);
+  // Whether this opening of the assistant has already brought it into view
+  // (below): once per opening, whatever else starts the reply sticking
+  // again (`r` pressed in it); closing it starts afresh.
+  const assistantAimed = useRef(false);
   useEffect(() => {
     assistantOpen.current = assistant?.open ?? false;
+    if (!assistantOpen.current) assistantAimed.current = false;
   });
   useEffect(() => {
     if ((draft.kind === "new" || draft.kind === "forward") && entry.focusKey === 0) return;
@@ -226,6 +251,7 @@ export function ComposeForm({
     // a few pixels at a time. Recorded at once, so a scroll up straight
     // after isn't measured from where the reader was before it.
     const toEnd = () => {
+      if (stuck && aimAtAssistant()) return;
       // Any shortfall at all: "at the end" allows rounding, the reply doesn't.
       if (stuck && scroller.scrollTop < end() - 0.5) {
         scroller.scrollTo({ top: end(), behavior: "instant" });
@@ -240,7 +266,54 @@ export function ComposeForm({
     // machine, so once it has had time to arrive, still stuck and short of
     // the end goes the rest at once, and growth from then on is instant.
     let opening = true;
+    // The writing assistant opens at the top of the reply. When the reply
+    // is too tall to show whole (many recipients, a long draft), the end
+    // leaves the assistant out of sight above the reader, and opening it
+    // seemed to do nothing (owner report, 2026-12-08). Then the reply's top
+    // goes to the reader's top instead (the panel is never taller than
+    // leaves Send pinned to the bottom, `room` below), and the reply lets go
+    // of the end, as if scrolled up by hand. The reply's top doesn't move
+    // as the panel grows, so one scroll is enough. Once each time the
+    // assistant opens: scrolled back down to the end by hand, the reply
+    // sticks there as before.
+    let aiming = false;
+    let aimDone = 0;
+    // The person's hand, a click above, or the assistant closing: a smooth
+    // aim still on its way stops where it is.
+    const stopAiming = () => {
+      if (!aiming) return;
+      aiming = false;
+      window.clearTimeout(aimDone);
+      scroller.scrollTo({ top: scroller.scrollTop, behavior: "instant" });
+      lastTop = scroller.scrollTop;
+    };
+    const aimAtAssistant = () => {
+      if (assistantAimed.current || !assistantOpen.current) return false;
+      const shift = replyTopShift(scroller, whole);
+      if (shift === null) return false;
+      const goal = assistantGoal(end(), scroller.scrollTop - shift);
+      if (goal === null) return false;
+      assistantAimed.current = true;
+      stuck = false;
+      opening = false;
+      const far = Math.abs(goal - scroller.scrollTop) > REPLY_AT_ONCE_PX;
+      scroller.scrollTo({ top: goal, behavior: far ? "smooth" : "instant" });
+      lastTop = scroller.scrollTop;
+      if (!far) return true;
+      // A smooth scroll cut short or stalled goes the rest at once, as the
+      // opening slide does.
+      aiming = true;
+      aimDone = window.setTimeout(() => {
+        aiming = false;
+        const now = replyTopShift(scroller, whole);
+        if (now === null || Math.abs(now) < 0.5) return;
+        scroller.scrollTo({ top: scroller.scrollTop - now, behavior: "instant" });
+        lastTop = scroller.scrollTop;
+      }, REPLY_ARRIVE_MS);
+      return true;
+    };
     const slide = () => {
+      if (stuck && aimAtAssistant()) return;
       if (!stuck || scroller.scrollTop >= end() - 0.5) return;
       if (end() - scroller.scrollTop <= REPLY_AT_ONCE_PX) toEnd();
       else scroller.scrollTo({ top: end(), behavior: "smooth" });
@@ -261,6 +334,7 @@ export function ComposeForm({
     // opening slide stops where it is, or it would reach the end and stick
     // again. (A scroll up by hand is already moving the reader itself.)
     const letGo = () => {
+      stopAiming();
       if (!stuck) return;
       released();
       scroller.scrollTo({ top: scroller.scrollTop, behavior: "instant" });
@@ -277,6 +351,7 @@ export function ComposeForm({
         if (seen.has(box.target) && seen.get(box.target) !== height) grew = true;
         seen.set(box.target, height);
       }
+      if (!assistantOpen.current) stopAiming();
       if (grew && opening) slide();
       else if (grew) toEnd();
       lastEnd = end();
@@ -303,6 +378,7 @@ export function ComposeForm({
     };
     const onHand = () => {
       handAt = performance.now();
+      stopAiming();
     };
     // A wheel turned up over the conversation lets go at once: during the
     // opening slide (which can move a few hundred pixels a frame) the scroll
@@ -333,6 +409,11 @@ export function ComposeForm({
     window.addEventListener("pointercancel", onRelease, { capture: true });
     window.addEventListener("blur", onRelease);
     const onScroll = () => {
+      // The scroll bar dragged: the person's, so the aim stops (a wheel, a
+      // touch or a key already stopped it, onHand). Not the pointer resting
+      // on an email, which after Reply with AI is often just where the
+      // reader brought it.
+      if (barHeld) stopAiming();
       const top = scroller.scrollTop;
       const was = stuck;
       stuck = stuckAfterScroll(stuck, { top, lastTop, end: end(), byHand: byHand() });
@@ -380,6 +461,11 @@ export function ComposeForm({
       whole.removeAttribute(REPLY_HOLDS_ATTR);
       growing.disconnect();
       window.clearTimeout(arrived);
+      window.clearTimeout(aimDone);
+      // An aim nobody has touched yet is taken over by the next run (React
+      // runs this twice in development). One the person ended (`r` pressed
+      // in the reader lets go first) stays done for this opening.
+      if (aiming) assistantAimed.current = false;
       scroller.removeEventListener("scroll", onScroll);
       scroller.removeEventListener("pointerdown", onPointer, { capture: true });
       scroller.removeEventListener("keydown", onKey, { capture: true });
@@ -445,6 +531,10 @@ export function ComposeForm({
     <AssistantPanel
       draft={draft}
       placement={inline ? "top" : (assistant.side ?? "left")}
+      // Inline, never taller than leaves its top and the pinned Send bar
+      // both in the reader, so bringing it into view never puts Send out of
+      // reach (owner, 2026-12-08).
+      room={inline ? { above: aboveAssistant, foot: footHeight } : undefined}
       onUse={applyDraft}
       onClose={() => {
         assistant.onToggle(false);
