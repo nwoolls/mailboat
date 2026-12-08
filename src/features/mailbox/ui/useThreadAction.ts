@@ -72,10 +72,11 @@ export function rollback(qc: QueryClient, snapshot: Snapshot) {
  * changed, for its Undo (`labelUndo`); the rest answer nothing.
  */
 function run({ ids, action, exact }: ActionVars): Promise<LabelChanged[] | null> {
-  // Sent at once, all together, like any action: a later one can't get
-  // to Gmail first (code review).
+  // Sent at once, all together, like any action. Each settles before the
+  // action does, so the lists are read again only once Rust has put back
+  // any email Gmail refused (code review); the first refusal is reported.
   if (exact)
-    return Promise.all(
+    return Promise.allSettled(
       exactUndo(exact, action).map((u) =>
         unwrap(
           commands.messagesChangeLabels(
@@ -85,7 +86,11 @@ function run({ ids, action, exact }: ActionVars): Promise<LabelChanged[] | null>
           ),
         ),
       ),
-    ).then(() => null);
+    ).then((results) => {
+      const refused = results.find((r) => r.status === "rejected");
+      if (refused) throw refused.reason;
+      return null;
+    });
   switch (action.kind) {
     case "read":
       return unwrap(commands.threadsSetRead(ids, action.read));

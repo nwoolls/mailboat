@@ -11208,8 +11208,12 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         `useThreadAction`, drafts left out). An email that had the label
         before keeps it, and one that lacked a removed label stays
         without it. Covered by a Rust test in `crates/core/tests/actions.rs`,
-        unit tests, and two browser tests in `email-actions.spec.ts` (Undo
-        in both conversations; a label given again after Undo stays).)*
+        unit tests, and three browser tests in `email-actions.spec.ts`
+        (Undo in both conversations; Undo's requests leave before a label
+        given again; Undo settles once all its requests have). Still open,
+        with the ordered queue above: Rust sends a conversation's emails
+        to Gmail one at a time, so a label given again during an Undo can
+        reach Gmail between them.)*
       - A sync that reloads the conversation while an email's second
         change waits shows the first change alone for a moment; and
         email changes wait in one queue for every account.

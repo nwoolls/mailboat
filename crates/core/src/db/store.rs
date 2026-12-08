@@ -1266,9 +1266,19 @@ pub fn set_thread_label(
     let tx = conn.transaction()?;
     let label = label_id(&tx, account, gmail_label_id)?;
     if present {
+        // Gmail gives a draft only DRAFT, so a user label ("Label_<n>")
+        // doesn't go on one here either: Undo, which leaves drafts out,
+        // then takes it off the whole conversation (code review).
+        let drafts = if gmail_label_id.starts_with("Label_") {
+            format!("AND {NOT_DRAFT}")
+        } else {
+            String::new()
+        };
         tx.execute(
-            "INSERT OR IGNORE INTO message_labels (account_id, message_id, label_id)
-             SELECT ?1, id, ?2 FROM messages WHERE thread_id = ?3",
+            &format!(
+                "INSERT OR IGNORE INTO message_labels (account_id, message_id, label_id)
+                 SELECT ?1, m.id, ?2 FROM messages m WHERE m.thread_id = ?3 {drafts}"
+            ),
             params![account, label, thread],
         )?;
     } else {

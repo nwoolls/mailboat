@@ -638,6 +638,17 @@ fn label_changes_name_only_the_emails_that_change() {
             already_on: false,
         }]
     );
+    // And the cache doesn't put a user label on the draft either, so an
+    // Undo that takes it off the email leaves the conversation without it.
+    store::set_thread_label(&mut db.conn(), drafted, "Label_7", true).unwrap();
+    store::set_message_label(&mut db.conn(), email, "Label_7", false).unwrap();
+    let left = query::thread_summary(&db.conn(), drafted)
+        .unwrap()
+        .label_ids;
+    assert!(
+        !left.contains(&travel),
+        "the draft kept the label: {left:?}"
+    );
 }
 
 #[tokio::test]

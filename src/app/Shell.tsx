@@ -1043,13 +1043,15 @@ export function Shell() {
     (changed: LabelChanged[], action: Extract<ThreadAction, { kind: "labels" }>, count: number) => {
       const undo = inverse(action);
       const ids = [...new Set(changed.map((c) => c.thread))];
-      if (ids.length > 0)
-        mutateThreads({ ids, action: undo, exact: changed }).catch((error: Error) =>
-          showToast({
-            tone: "error",
-            message: `Couldn’t ${actionVerb(undo)}: ${error.message}`,
-          }),
-        );
+      // The change found nothing to change (the list was behind): nothing
+      // to put back, and nothing to say.
+      if (ids.length === 0) return;
+      mutateThreads({ ids, action: undo, exact: changed }).catch((error: Error) =>
+        showToast({
+          tone: "error",
+          message: `Couldn’t ${actionVerb(undo)}: ${error.message}`,
+        }),
+      );
       const message = actionMessage(undo, count);
       if (message) showToast({ message });
     },

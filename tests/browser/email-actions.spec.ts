@@ -1045,6 +1045,31 @@ test("a label change made after Undo isn't overtaken by it", async ({ page }) =>
   await expect(archiveBox(await emailLabels(page, 1))).toHaveAttribute("aria-checked", "true");
 });
 
+test("Undo of a label change settles only once every conversation's part has", async ({ page }) => {
+  await labeledTwice(page);
+  // Gmail holds Undo's two changes and refuses the first: the Undo isn't
+  // over (no error yet, the lists not read again) until the second is
+  // answered too.
+  await hold(page);
+  await undoButton(page).click();
+  await expect
+    .poll(async () => (await waiting(page)).filter((c) => c.startsWith("messages_")).length)
+    .toBe(2);
+  await page.evaluate(() => {
+    const g = window as unknown as { __refuseEmailChange: boolean; __releaseChange(): void };
+    g.__refuseEmailChange = true;
+    g.__releaseChange();
+  });
+  // Ten frames: the refusal has long come back by then.
+  for (let i = 0; i < 5; i++) await twoFrames(page);
+  const refused = page.getByRole("status").getByText(/^Couldn’t /);
+  // Read once: a retrying check would pass when an early error toast
+  // times out.
+  expect(await refused.count()).toBe(0);
+  await release(page);
+  await expect(refused).toBeVisible();
+});
+
 test("Undo of a Delete that took the whole conversation waits for it to go through", async ({
   page,
 }) => {

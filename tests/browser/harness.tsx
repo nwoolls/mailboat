@@ -1568,6 +1568,7 @@ const client = new QueryClient({
     __changesWaiting?: string[];
     __holdChanges: () => void;
     __releaseChanges: () => void;
+    __releaseChange: () => void;
   };
   g.__holdChanges = () => {
     g.__changesHeld = [];
@@ -1578,6 +1579,11 @@ const client = new QueryClient({
     g.__changesHeld = undefined;
     g.__changesWaiting = [];
     for (const done of held) done();
+  };
+  // Answers only the first change waiting; the hold goes on.
+  g.__releaseChange = () => {
+    g.__changesWaiting?.shift();
+    g.__changesHeld?.shift()?.();
   };
 }
 // Starts and ends the hold on `identities_list` above.
