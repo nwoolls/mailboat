@@ -386,7 +386,10 @@ Bcc: in the body stays\r\n";
 
     fn server<'a>(test: &'a TestServer, security: Security) -> Server<'a> {
         Server {
-            host: "localhost",
+            // The address the test server listens on. "localhost" would
+            // try IPv6 first, which Windows takes about 2 s to give up
+            // on; the certificate is still checked for "localhost".
+            host: "127.0.0.1",
             port: test.port,
             security,
             username: "maya",
@@ -499,8 +502,7 @@ Bcc: in the body stays\r\n";
 
     /// A short time limit, so a server that stops answering ends the test
     /// quickly. It covers every step, connecting and the TLS handshake
-    /// too, so it leaves room for a slow machine: at 300 ms, Windows CI
-    /// gave up while connecting.
+    /// too, so it leaves room for a slow machine.
     const SHORT: Duration = Duration::from_secs(2);
 
     #[tokio::test]

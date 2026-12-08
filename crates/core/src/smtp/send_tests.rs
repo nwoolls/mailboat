@@ -65,7 +65,9 @@ async fn setup(behavior: Behavior, is_default: bool) -> Setup {
             email: "maya@studio.example".into(),
             name: Some("Maya Chen".into()),
             reply_to: Some("hello@studio.example".into()),
-            host: "localhost".into(),
+            // Where the test server listens: "localhost" would try IPv6
+            // first, which Windows takes about 2 s to give up on.
+            host: "127.0.0.1".into(),
             port: smtp.port,
             security: Security::Tls,
             username: "maya".into(),
