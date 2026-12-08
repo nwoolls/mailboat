@@ -6739,6 +6739,26 @@ the way, and one bug in the app caused flaky failures; all three are in
         115 of 115 (2 workers), 115 of 115 (4 workers) and 23 of 23 on the
         slowed page.
 
+- [x] `person-card.spec.ts`: "Search their emails searches for the
+      address" (line 108).
+      - 2026-12-08, CI on #394 (a database migration only), browser tests
+        part 2 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47957795173/job/147112199486)):
+        the click on Search their emails timed out (`locator.click`, line
+        112): no card for Cc Person 2 was open. The page snapshot shows To
+        Person 5's card open instead. The trace has the click on Cc Person 2
+        at 162 px, where To Person 5 sits once Details is open.
+      - Fixed 2026-12-08 (branch `flaky-person-card-details`), in the test.
+        Details opens in a fold that clips what it holds while it grows.
+        The test clicked a name still clipped; Playwright scrolled the
+        fold's clipping box to reach it, the scroll dropped back as the
+        fold finished, and the press landed on the name now under the
+        pointer. With the fold paused halfway, the click scrolled the box
+        40 px, and once the fold finished the click's point was on To
+        Person 5. `openDetails` now waits until the fold is as tall as what
+        it holds. With the fix the file passed 85 of 85 (5 repeats, 4
+        workers) and 17 of 17 on the slowed page.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
