@@ -367,6 +367,12 @@ describe("partlyRefusedMessage", () => {
     expect(
       partlyRefusedMessage({ kind: "labels", add: [label(1, "Work")], remove: [] }, 2, 5, "no"),
     ).toBe("Couldn’t change labels on 2 of 5 conversations: no");
+    expect(partlyRefusedMessage({ kind: "archive", archived: false }, 1, 2, "no")).toBe(
+      "Couldn’t move 1 of 2 conversations to Inbox: no",
+    );
+    expect(partlyRefusedMessage({ kind: "read", read: true }, 1, 2, "no")).toBe(
+      "Couldn’t mark 1 of 2 conversations as read: no",
+    );
   });
 });
 

@@ -1134,11 +1134,12 @@ export function Shell() {
           for (const undo of undoActions(action, done.changed, wasInTrash))
             run(undo.action, undo.ids, true);
       };
-      // Back to the conversation that was open, if this moved on from it;
-      // one that wasn't open (a swipe) stays closed.
-      const reopen = () => {
-        if (leaving.length > 0)
-          setSelectedId((current) => selectionAfterUndo(openBefore, leaving, current));
+      // Back to the conversation that was open, if this moved on from it
+      // and Undo brings it back; one that wasn't open (a swipe) stays
+      // closed.
+      const reopen = (restored: readonly ThreadId[]) => {
+        if (restored.length > 0)
+          setSelectedId((current) => selectionAfterUndo(openBefore, restored, current));
       };
       const done = mutateThreads({ ids, action }).then(
         (result) => {
@@ -1162,8 +1163,12 @@ export function Shell() {
                       label: "Undo",
                       undo: true,
                       run: () => {
-                        undoOf(result);
-                        reopen();
+                        // After the toast is dismissed (the button and z
+                        // do it as Undo runs), so the line Undo shows stays
+                        // (code review).
+                        queueMicrotask(() => undoOf(result));
+                        // Only a conversation that went through comes back.
+                        reopen(leaving.filter((id) => result.changed.includes(id)));
                       },
                     }
                   : undefined,
@@ -1190,7 +1195,7 @@ export function Shell() {
                   void done.then((result) => {
                     if (result) undoOf(result);
                   });
-                  reopen();
+                  reopen(leaving);
                 },
               }
             : undefined,

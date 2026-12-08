@@ -1062,6 +1062,38 @@ test("Undo of a label added to conversations leaves it on an email that had it b
   await expect(archiveBox(await emailLabels(page, 0))).toHaveAttribute("aria-checked", "true");
 });
 
+test("a label change Gmail takes only partly keeps Undo for the conversation that changed", async ({
+  page,
+}) => {
+  await shell(page, "&labels=1");
+  const first = Number(await page.getByRole("option").first().getAttribute("data-thread-id"));
+  const second = Number(await page.getByRole("option").nth(1).getAttribute("data-thread-id"));
+  await page
+    .getByRole("option")
+    .nth(1)
+    .click({ modifiers: ["Meta"] });
+  await page.evaluate(
+    (id) => ((window as unknown as { __refuseThreads?: number[] }).__refuseThreads = [id]),
+    first,
+  );
+  await page.locator("#toolbar-label").click();
+  const picker = page.getByRole("dialog", { name: "Labels" });
+  await archiveBox(picker).click();
+  await expect.poll(() => order(page)).toContain(`threads_change_labels:${first},${second}`);
+  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(page.getByRole("status")).toContainText(
+    "Couldn’t change labels on 1 of 2 conversations",
+  );
+  // Undo takes the label back off the second conversation's emails only.
+  await undoButton(page).click();
+  const secondEmails = `messages_change_labels:${second * 1000 + 1},${second * 1000 + 2}`;
+  await expect.poll(() => order(page)).toContain(secondEmails);
+  const calls = await order(page);
+  const after = calls.slice(calls.findIndex((c) => c.startsWith("threads_change_labels:")));
+  expect(after.filter((c) => c.startsWith("messages_change_labels:"))).toEqual([secondEmails]);
+});
+
 test("a label change made after Undo isn't overtaken by it", async ({ page }) => {
   await labeledTwice(page);
   // Gmail holds every change from here on; Undo is pressed, then the

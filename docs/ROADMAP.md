@@ -11230,12 +11230,20 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         only when none changed. The app puts each account's answer
         together (`ActionDone` in `useThreadAction`), says "Couldn’t
         archive 1 of 3 conversations: …", and that toast keeps Undo for
-        the ones that went through; the lists are read again, which brings
-        back the refused ones. Undo pressed before Gmail answers runs once,
-        on what went through. Covered by two Rust tests in
-        `crates/core/tests/actions.rs`, a unit test, and two browser tests
-        in `undo-toast.spec.ts`, with the harness's new
-        `__refuseThreads`.)*
+        the ones that went through (read and star have no Undo); the lists
+        are read again, which brings back the refused ones. Undo pressed
+        before Gmail answers runs once, on what went through. A
+        conversation a sync removes while Gmail refuses it doesn't stop the
+        rest. Covered by four Rust tests in `crates/core/tests/actions.rs`
+        and one in `actions.rs`, unit tests, and four browser tests in
+        `undo-toast.spec.ts` and `email-actions.spec.ts` (archive, one
+        account failing outright, Undo pressed early, a label change), with
+        the harness's new `__refuseThreads`. Still open, from the branch's
+        review and older than it: Undo sends the inverse to every
+        conversation that went through, so archiving an already archived
+        conversation with an Inbox one (in All Mail) and then pressing Undo
+        moves both to the Inbox. Fixing it means remembering each
+        conversation's state before the action.)*
       - Undo of a label added to several conversations also removes it
         from an email that had it before. *(Fixed 2026-12-07, branch
         `label-undo-exact`: a label change on conversations now answers

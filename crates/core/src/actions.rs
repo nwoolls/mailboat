@@ -81,6 +81,15 @@ impl Applied {
         }
     }
 
+    /// The label changes (`label_changes`) of the conversations that went
+    /// through: only those have anything for Undo to put back.
+    pub fn kept(&self, labels: Vec<LabelChanged>) -> Vec<LabelChanged> {
+        labels
+            .into_iter()
+            .filter(|c| self.changed.contains(&c.thread))
+            .collect()
+    }
+
     /// The action's result: an error when Gmail refused and nothing
     /// changed, else what changed, with any refusal alongside.
     fn finish(self) -> Result<Applied> {
@@ -156,11 +165,15 @@ async fn apply(
         }
     }
     // Puts a thread's labels back as they were: all of them, or only the
-    // one named.
+    // one named. A thread a sync removed meanwhile has nothing to put back,
+    // and the others still go on (code review).
     let restore = |thread: &ThreadId, only: Option<&str>| -> Result<()> {
         for snapshot in &snapshots[thread] {
             if only.is_none_or(|label| snapshot.gmail_label_id == label) {
-                store::restore_label_snapshot(&mut db.conn(), snapshot)?;
+                match store::restore_label_snapshot(&mut db.conn(), snapshot) {
+                    Ok(()) | Err(CoreError::NotFound(_)) => {}
+                    Err(e) => return Err(e),
+                }
             }
         }
         Ok(())
@@ -255,15 +268,19 @@ pub async fn set_archived(
         let wholly = wholly_in_trash(db, threads)?;
         threads.iter().partition(|t| wholly.contains(t))
     };
-    let mut applied = Applied::default();
+    // Both parts planned before either is sent, so a conversation a sync
+    // removes meanwhile can't stop the second after the first went through.
+    let mut parts = Vec::new();
     for (part, remove, remote) in [
         (trashed, &[TRASH][..], Remote::ToInbox),
         (rest, &[][..], Remote::Modify),
     ] {
-        if part.is_empty() {
-            continue;
+        if !part.is_empty() {
+            parts.push((system_plan(db, &part, &[INBOX], remove)?, remote));
         }
-        let plans = system_plan(db, &part, &[INBOX], remove)?;
+    }
+    let mut applied = Applied::default();
+    for (plans, remote) in parts {
         applied.merge(apply(db, &gmail_for, plans, remote).await?);
     }
     applied.finish()
@@ -770,6 +787,23 @@ pub async fn change_message_labels(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undo_keeps_the_label_changes_of_conversations_that_went_through() {
+        let change = |thread: i64| LabelChanged {
+            thread: ThreadId(thread),
+            label: LabelId(9),
+            added: true,
+            messages: vec![MessageId(thread * 10)],
+            already_on: false,
+        };
+        let applied = Applied {
+            changed: vec![ThreadId(1)],
+            refused: vec![ThreadId(2)],
+            ..Applied::default()
+        };
+        assert_eq!(applied.kept(vec![change(1), change(2)]), vec![change(1)]);
+    }
 
     #[test]
     fn an_account_whose_emails_all_vanished_did_not_change() {

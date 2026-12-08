@@ -1047,11 +1047,7 @@ pub async fn threads_change_labels(
         &remove,
     )
     .await?;
-    // Only the conversations that went through have anything to undo.
-    let labels = labels
-        .into_iter()
-        .filter(|c| applied.changed.contains(&c.thread))
-        .collect();
+    let labels = applied.kept(labels);
     Ok(ThreadsChanged {
         labels,
         ..applied.into()
