@@ -370,7 +370,7 @@ function AccountGroup({
         <>
           <AccountAvatar account={account} state={state} />
           <span className="truncate">{name || account.email}</span>
-          {name && <span className="truncate font-normal text-content/45">{account.email}</span>}
+          {name && <span className="truncate font-normal text-muted">{account.email}</span>}
         </>
       }
     >
@@ -1414,9 +1414,7 @@ export function ToyboxSection() {
               onChange={(id) => emptyToy.set(id)}
             />
             {toyInfo && (
-              <p className="mt-2 text-[12px] leading-relaxed text-content/45">
-                {toyInfo.description}
-              </p>
+              <p className="mt-2 text-[12px] leading-relaxed text-muted">{toyInfo.description}</p>
             )}
           </div>
         )}
@@ -1462,7 +1460,7 @@ export function ToyboxSection() {
             </div>
             <div className="px-4 pb-2">
               <div className="text-[13px] font-medium text-content">Colors</div>
-              <div className="mt-1 text-[12px] leading-relaxed text-content/45">
+              <div className="mt-1 text-[12px] leading-relaxed text-muted">
                 “Mono + accent” and “Accent” follow the accent color in Appearance.
               </div>
             </div>

@@ -54,6 +54,10 @@
   --raised-lightness: 12%;
   --content-lightness: 92%;
   --warn-ink-lightness: 55%;
+  /* Muted text (descriptions under Settings rows): strong enough for
+     WCAG's 4.5:1 on small text in each theme. The light theme needs more
+     (owner's pick from a mockup, 2026-12-08). */
+  --muted-text-strength: 55%;
   /* The owner's pick, found with a temporary transparency slider.
      Settings → Appearance adds `--glass-*-adjust` (set on this element
      by `features/settings`) to make them clearer or more solid. */
@@ -91,12 +95,19 @@
     --raised-lightness: 97%;
     --content-lightness: 12%;
     --warn-ink-lightness: 30%;
+    --muted-text-strength: 65%;
     --glass-sidebar-base: 10%;
     --glass-panel-base: 37%;
     --glass-compose-strength: 78%;
     --glass-reader-foot-lift: 68%;
     color-scheme: light;
   }
+}
+
+/* Resolved where it's used, so a scope that changes the content color
+   (a scene's sky) mutes its own color. */
+@utility text-muted {
+  color: color-mix(in srgb, var(--color-content) var(--muted-text-strength), transparent);
 }
 
 html,

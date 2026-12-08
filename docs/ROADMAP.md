@@ -11334,7 +11334,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       in `AGENTS.md` if they change. Only `drafts.get` (new on that branch)
       uses the current figure so far.
 
-- [ ] Muted text in Settings may be too faint to read easily *(found
+- [x] Muted text in Settings may be too faint to read easily *(found
       2026-12-01 in the review of branch `settings-licenses`; moved from the Bug backlog into 0.5.0, owner, 2026-12-07)*: the
       descriptions under Settings rows, and the small lines in the
       Open-source licenses sheet, use the content color at 45% (`/45`).
@@ -11342,6 +11342,13 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       WCAG's 4.5:1 contrast for normal text, in the light and dark themes.
       Changing it changes the look of every Settings page, so the owner
       decides the new strength after seeing a mockup.
+      *(Fixed 2026-12-08, branch `settings-muted-text`: the owner picked
+      65% in the light theme and 55% in the dark one from a mockup of the
+      options, which puts each at about 5:1 against the window's own
+      color. Settings' muted text uses the new `text-muted`
+      utility, whose strength is `--muted-text-strength` per theme in
+      `src/styles/index.css`. The glass behind the window moves the real
+      contrast a little.)*
 
 - [x] Return and Escape during an input method's conversion act on the app
       *(reported in [#381](https://github.com/nwoolls/mailboat/issues/381),

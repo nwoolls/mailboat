@@ -51,7 +51,7 @@ export function Group({
             {title}
           </h2>
           {description && (
-            <p className="mt-1 text-[12px] leading-relaxed text-content/45">{description}</p>
+            <p className="mt-1 text-[12px] leading-relaxed text-muted">{description}</p>
           )}
         </div>
         {action && <div className="shrink-0 pb-0.5">{action}</div>}
@@ -81,7 +81,7 @@ export function Row({
       <div data-settings-row-text className="min-w-0 flex-[1_1_14rem]">
         <div className="text-[13px] font-medium text-content">{label}</div>
         {description && (
-          <div className="mt-1 text-[12px] leading-relaxed text-content/45">{description}</div>
+          <div className="mt-1 text-[12px] leading-relaxed text-muted">{description}</div>
         )}
       </div>
       {children !== undefined && (
