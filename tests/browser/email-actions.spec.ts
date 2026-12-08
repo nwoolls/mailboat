@@ -513,8 +513,8 @@ const trashButton = (page: Page) => page.locator('[data-toolbar-end] [data-overf
 type Lists = { __holdLists(): void; __releaseLists(): void };
 
 /** One email of the first conversation deleted, then the Trash's list shown. */
-async function partlyTrashed(page: Page) {
-  await shell(page);
+async function partlyTrashed(page: Page, extra = "") {
+  await shell(page, extra);
   await expect(shownEmails(page)).toHaveCount(5);
   const second = shownEmails(page).nth(1);
   await (
@@ -534,18 +534,29 @@ test("in the Trash, a conversation only partly there gets no Move to Trash", asy
   await expect(trashButton(page)).toBeDisabled();
 });
 
-test("in the Trash, Move to Inbox keeps a conversation only partly there", async ({ page }) => {
-  await partlyTrashed(page);
+/**
+ * The Trash with its first row, the partly trashed conversation, archived,
+ * so its button offers Move to Inbox. Returns that row and the row count.
+ */
+async function partlyTrashedArchived(page: Page, extra = "") {
+  await partlyTrashed(page, extra);
   const rows = page.getByRole("option");
   const count = await rows.count();
-  await rows.first().click();
+  const partly = page.locator(
+    `[data-thread-id="${await rows.first().getAttribute("data-thread-id")}"]`,
+  );
+  await partly.click();
   await expect(shownEmails(page)).toHaveCount(1);
-  // Archived first, so the button offers Move to Inbox.
   const archive = page.locator("[data-toolbar-end] button").first();
   await expect(archive).toHaveAttribute("aria-label", /^Archive/);
   await archive.click();
   await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox/);
   await expect(rows).toHaveCount(count);
+  return { rows, count, partly, archive };
+}
+
+test("in the Trash, Move to Inbox keeps a conversation only partly there", async ({ page }) => {
+  const { rows, count, partly, archive } = await partlyTrashedArchived(page);
   // The list isn't read again until the end, so it shows only what the
   // action did to it; the fewest rows it ever had is kept as it changes.
   await page.evaluate(() => (window as unknown as Lists).__holdLists());
@@ -562,14 +573,64 @@ test("in the Trash, Move to Inbox keeps a conversation only partly there", async
   // Its deleted email stays in the Trash, so the row stays, now in the
   // Inbox, and stays chosen.
   await expect(archive).toHaveAttribute("aria-label", /^Archive/);
-  await expect(shownEmails(page)).toHaveCount(1);
+  await expect(partly).toHaveAttribute("aria-selected", "true");
   await expect(rows).toHaveCount(count);
   expect(
     await page.evaluate(() => (window as unknown as { __fewestRows: number }).__fewestRows),
   ).toBe(count);
+  // And after the list read again comes in.
   await page.evaluate(() => (window as unknown as Lists).__releaseLists());
-  await listArrived(page);
+  await frames(page);
   await expect(rows).toHaveCount(count);
+  await expect(partly).toHaveAttribute("aria-selected", "true");
+});
+
+test("in the Trash, Move to Inbox on a mixed pick keeps the partly trashed one picked", async ({
+  page,
+}) => {
+  // The second and third conversations are wholly in the Trash.
+  const { rows, count, partly, archive } = await partlyTrashedArchived(page, "&trashedRows=1,2");
+  const [first, second] = [rows.nth(1), rows.nth(2)];
+  const ids = [
+    await first.getAttribute("data-thread-id"),
+    await second.getAttribute("data-thread-id"),
+  ];
+  // One wholly trashed open; the partly trashed one and the other wholly
+  // trashed one picked with it. The list isn't read again until the end.
+  await second.click();
+  await partly.click({ modifiers: ["Meta"] });
+  await first.click({ modifiers: ["Meta"] });
+  await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox 3/);
+  await page.evaluate(() => (window as unknown as Lists).__holdLists());
+  await archive.click();
+  // The two wholly trashed ones go; the partly trashed one stays, picked.
+  for (const id of ids) await expect(page.locator(`[data-thread-id="${id}"]`)).toHaveCount(0);
+  await expect(rows).toHaveCount(count - 2);
+  await expect(partly).toHaveAttribute("aria-selected", "true");
+  await page.evaluate(() => (window as unknown as Lists).__releaseLists());
+});
+
+test("Undo of a Move to Inbox doesn't reopen a conversation it didn't move", async ({ page }) => {
+  const { rows, partly, archive } = await partlyTrashedArchived(page, "&trashedRows=1");
+  // The partly trashed one open, the wholly trashed one picked with it.
+  const whole = rows.nth(1);
+  const wholeId = await whole.getAttribute("data-thread-id");
+  await whole.click({ modifiers: ["Meta"] });
+  await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox 2/);
+  await page.evaluate(() => (window as unknown as Lists).__holdLists());
+  await archive.click();
+  await expect(page.locator(`[data-thread-id="${wholeId}"]`)).toHaveCount(0);
+  await expect(partly).toHaveAttribute("aria-selected", "true");
+  // Another one opened, then Undo: the open one stays open.
+  const other = rows.nth(1);
+  await other.click();
+  await expect(other).toHaveAttribute("aria-selected", "true");
+  await expect(partly).toHaveAttribute("aria-selected", "false");
+  await page.getByRole("status").getByRole("button", { name: "Undo", exact: true }).click();
+  await frames(page);
+  await expect(other).toHaveAttribute("aria-selected", "true");
+  await expect(partly).toHaveAttribute("aria-selected", "false");
+  await page.evaluate(() => (window as unknown as Lists).__releaseLists());
 });
 
 test("leaving the Trash, its rows get no Move to Trash until the next list comes", async ({
