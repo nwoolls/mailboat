@@ -15,3 +15,22 @@ export const REPLY_FOLLOW_EVENT = "reply-follow";
  * before.
  */
 export const REPLY_HOLDS_ATTR = "data-reply-holds";
+
+/**
+ * How far the top of a reply being written (`card`, its whole section) is
+ * above the top of the reader, in pixels (negative: below it). The top is
+ * taken under the way back to the list, which a narrow reader pins there.
+ * `null` where the reply's Send bar doesn't pin to the bottom (a very
+ * short reader, where it scrolls with the reply): there, bringing the
+ * reply's top into view would put Send out of reach.
+ *
+ * Used to keep the writing assistant, which opens at the top of the
+ * reply, from opening out of sight above the reader (owner, 2026-12-08).
+ */
+export function replyTopAbove(scroller: Element, card: Element): number | null {
+  const foot = card.querySelector(".reader-foot");
+  if (!foot || getComputedStyle(foot).position !== "sticky") return null;
+  const back = scroller.querySelector(".reader-back");
+  const top = scroller.getBoundingClientRect().top + (back?.getBoundingClientRect().height ?? 0);
+  return top - card.getBoundingClientRect().top;
+}

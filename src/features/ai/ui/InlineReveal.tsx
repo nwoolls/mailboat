@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
+import { replyTopAbove } from "../../../shared/lib/replyFollow";
 
 /**
  * The writing assistant above an inline reply, growing open and shrinking
@@ -80,6 +81,12 @@ function holdReply(panel: HTMLElement, scroller: Element, reply: Element, open: 
     // The reply gone (sent, or the conversation changed): nothing to hold.
     if (!reply.isConnected || !scroller.isConnected) return stop();
     scroller.scrollTop += reply.getBoundingClientRect().top - at;
+    // Opening, never so far that the top of the reply, where the panel is,
+    // goes above the reader (owner, 2026-12-08): a reply too tall to show
+    // whole moves down instead, its Send bar still pinned to the bottom.
+    const card = open ? panel.closest("[data-inline-reply]") : null;
+    const above = card ? replyTopAbove(scroller, card) : null;
+    if (above !== null && above > 0) scroller.scrollTop -= above;
     ticks += 1;
     // A few frames of grace for the animation to start; then two frames
     // with nothing running (a removed panel has none). A backstop in
