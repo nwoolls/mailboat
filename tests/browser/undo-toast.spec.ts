@@ -112,6 +112,7 @@ type Partly = {
   __threadsSent?: string[];
   __holdChanges(): void;
   __releaseChanges(): void;
+  __changesWaiting?: string[];
 };
 const sent = (page: Page) =>
   page.evaluate(() => [...((window as unknown as Partly).__threadsSent ?? [])]);
@@ -159,7 +160,13 @@ test("one account refusing its part of an archive doesn't stop the other's", asy
   // The two rows belong to different accounts, so each sends its own
   // request, and the second account's fails outright.
   const { first } = await pickTwoAndRefuseOne(page, "&accounts=2&workRows=1");
+  await page.evaluate(() => (window as unknown as Partly).__holdChanges());
   await page.keyboard.press("e");
+  // One request per account, so the refusal is a whole request's.
+  await expect
+    .poll(() => page.evaluate(() => [...((window as unknown as Partly).__changesWaiting ?? [])]))
+    .toEqual(["threads_set_archived:archived=true", "threads_set_archived:archived=true"]);
+  await page.evaluate(() => (window as unknown as Partly).__releaseChanges());
   const toast = page.getByRole("status");
   await expect(toast).toContainText("Couldn’t archive 1 of 2 conversations");
   await toast.getByRole("button", { name: "Undo", exact: true }).click();

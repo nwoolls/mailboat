@@ -146,48 +146,73 @@ async fn apply(
     plans: BTreeMap<AccountId, AccountPlan>,
     remote: Remote,
 ) -> Result<Applied> {
+    // Puts a saved label back. A thread a sync removed meanwhile has nothing
+    // to put back, and the others still go on (code review).
+    let put_back = |snapshot: &store::LabelSnapshot| -> Result<()> {
+        let restored = store::restore_label_snapshot(&mut db.conn(), snapshot);
+        match restored {
+            Ok(()) | Err(CoreError::NotFound(_)) => Ok(()),
+            Err(e) => Err(e),
+        }
+    };
     // Optimistic local change, remembering how to undo it. The lock is
     // taken per statement, never across the Gmail calls below.
+    let mut applied = Applied::default();
     let mut snapshots: BTreeMap<ThreadId, Vec<store::LabelSnapshot>> = BTreeMap::new();
     for plan in plans.values() {
         for (thread, _) in &plan.threads {
             let mut saved = Vec::new();
-            for label in plan.add.iter().chain(&plan.remove) {
-                saved.push(store::label_snapshot(&db.conn(), *thread, label)?);
+            let prepared = (|| -> Result<()> {
+                for label in plan.add.iter().chain(&plan.remove) {
+                    saved.push(store::label_snapshot(&db.conn(), *thread, label)?);
+                }
+                for label in &plan.add {
+                    store::set_thread_label(&mut db.conn(), *thread, label, true)?;
+                }
+                for label in &plan.remove {
+                    store::set_thread_label(&mut db.conn(), *thread, label, false)?;
+                }
+                Ok(())
+            })();
+            match prepared {
+                Ok(()) => {
+                    snapshots.insert(*thread, saved);
+                }
+                // Removed by a sync since it was planned (code review): what
+                // changed is put back, it isn't sent, and it counts as
+                // refused; the others still go.
+                Err(e @ CoreError::NotFound(_)) => {
+                    for snapshot in &saved {
+                        put_back(snapshot)?;
+                    }
+                    applied.refused.push(*thread);
+                    applied.error.get_or_insert(e);
+                }
+                Err(e) => return Err(e),
             }
-            for label in &plan.add {
-                store::set_thread_label(&mut db.conn(), *thread, label, true)?;
-            }
-            for label in &plan.remove {
-                store::set_thread_label(&mut db.conn(), *thread, label, false)?;
-            }
-            snapshots.insert(*thread, saved);
         }
     }
     // Puts a thread's labels back as they were: all of them, or only the
-    // one named. A thread a sync removed meanwhile has nothing to put back,
-    // and the others still go on (code review).
+    // one named.
     let restore = |thread: &ThreadId, only: Option<&str>| -> Result<()> {
         for snapshot in &snapshots[thread] {
             if only.is_none_or(|label| snapshot.gmail_label_id == label) {
-                match store::restore_label_snapshot(&mut db.conn(), snapshot) {
-                    Ok(()) | Err(CoreError::NotFound(_)) => {}
-                    Err(e) => return Err(e),
-                }
+                put_back(snapshot)?;
             }
         }
         Ok(())
     };
 
-    let mut applied = Applied::default();
     for (&account, plan) in &plans {
         // The user is waiting on this, so it skips ahead of background sync.
         let gmail = match gmail_for(account) {
             Ok(g) => g.interactive(),
             Err(e) => {
                 for (thread, _) in &plan.threads {
-                    restore(thread, None)?;
-                    applied.refused.push(*thread);
+                    if snapshots.contains_key(thread) {
+                        restore(thread, None)?;
+                        applied.refused.push(*thread);
+                    }
                 }
                 applied.error.get_or_insert(e);
                 continue;
@@ -196,6 +221,9 @@ async fn apply(
         let add: Vec<&str> = plan.add.iter().map(String::as_str).collect();
         let remove: Vec<&str> = plan.remove.iter().map(String::as_str).collect();
         for (thread, gmail_id) in &plan.threads {
+            if !snapshots.contains_key(thread) {
+                continue;
+            }
             // On failure, which labels go back: all of them, or only INBOX
             // when the untrash went through and only the add failed (the
             // thread is out of the Trash in Gmail too).
