@@ -10955,6 +10955,24 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         (the installer hook doesn't remove it). Try both in the Windows VM
         with demo data first, and say only what that shows.
 
+- [ ] Pictures, loops and trailer for 0.5.0 *(owner, 2026-12-08; on the
+      held release docs branch, `release-docs-0.5.0`, ticked when it
+      merges)*. Every gallery picture retaken in both themes, since the
+      sidebar gained Saved searches and the reply buttons changed, and every
+      loop retaken. New pictures: saved searches, an email's ⋯ menu, the
+      person card, an image in a reply with its size bar, and the
+      Open-source licenses sheet; new loops: saved searches, an email's
+      menu and an image pasted into a reply. `gallery.sh` gained a hover
+      helper (`hover.swift`, real mouse-moved events) and `KEEP_POINTER=1`
+      for a card that shows only under the pointer, and its sidebar
+      positions moved down for the Saved searches section. The release
+      trailer (`TrailerRelease`) shows 0.5's saved searches, each email's
+      menu, images in a message, Intel Macs (a drawn chip, in place of the
+      Undo key, owner, 2026-12-08), the person card and the shipment card;
+      it is linked from docs/FEATURES.md only, not the home page (owner,
+      2026-12-08). The demo mail the shipment picture needs came in its own
+      pull request (branch `demo-0-5-0`).
+
 - [x] The compose card shrinks into its tab when minimized, and grows back
       out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch
       `compose-minimize-scale`)*. It used to vanish at once, and from the
