@@ -15,7 +15,7 @@ import { imeKey } from "../../../shared/lib/platform";
  * Positioned and dismissed like `Menu` (a manual popover in the top layer),
  * but it keeps focus in its search field. It stays open while the window is
  * resized, so it moves then: with the button it opened from (`follow`), and
- * always back inside the window.
+ * always back inside the window, as it does when it grows.
  */
 export function LabelPicker({
   anchor,
@@ -28,9 +28,10 @@ export function LabelPicker({
 }: {
   anchor: MenuAnchor;
   /**
-   * Where the button it opened from is now, measured again when the window
-   * is resized; null once that button is gone. Left out for a point (a
-   * right-click), where it stays.
+   * Where the button it opened from is now, asked every frame while the
+   * picker is open (a resize, or the toolbar moving the button); null once
+   * that button is gone. Left out for a point (a right-click), where it
+   * stays.
    */
   follow?: () => MenuAnchor | null;
   /** The user labels of the conversations' account. */
@@ -73,25 +74,29 @@ export function LabelPicker({
       el.style.top = `${top}px`;
     };
     place(anchor);
+    // Its button can move while it's open: a resize, then the toolbar
+    // measuring itself and moving Labels into More or back out, and the
+    // layout around it settling, each a frame or more later. A fixed number
+    // of frames after a resize wasn't always enough on a busy machine, so
+    // while it's open it checks its button every frame and moves only when
+    // the button has.
     let last = anchor;
-    const replace = () => {
-      last = followNow.current?.() ?? last;
-      place(last);
-    };
-    // A resize can move its button a frame or two later: the toolbar
-    // measures itself after the resize and may then move Labels into More.
-    // So it follows for a few frames after the last resize too.
     let frame = 0;
-    let settling = 0;
-    const settle = () => {
-      replace();
-      frame = --settling > 0 ? requestAnimationFrame(settle) : 0;
+    const track = () => {
+      const next = followNow.current?.();
+      if (next && (next.x !== last.x || next.y !== last.y || next.align !== last.align)) {
+        last = next;
+        place(last);
+      }
+      frame = requestAnimationFrame(track);
     };
-    const onResize = () => {
-      replace();
-      settling = 10;
-      if (!frame) frame = requestAnimationFrame(settle);
-    };
+    if (followNow.current) frame = requestAnimationFrame(track);
+    // The window's own size counts too (it keeps the picker inside), and so
+    // does the picker's: it grows when labels arrive or a filter is
+    // cleared, with its button standing still.
+    const onResize = () => place(last);
+    const grown = new ResizeObserver(onResize);
+    grown.observe(el);
     const onPointerDown = (e: PointerEvent) => {
       if (!(e.target instanceof Node && el.contains(e.target))) close.current();
     };
@@ -103,6 +108,7 @@ export function LabelPicker({
       document.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("resize", onResize);
+      grown.disconnect();
       cancelAnimationFrame(frame);
       if (el.matches(":popover-open")) el.hidePopover();
     };
