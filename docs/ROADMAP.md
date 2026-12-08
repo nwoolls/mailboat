@@ -6759,6 +6759,23 @@ the way, and one bug in the app caused flaky failures; all three are in
         it holds. With the fix the file passed 85 of 85 (5 repeats, 4
         workers) and 17 of 17 on the slowed page.
 
+- [x] `land-on-unread.spec.ts`: "a conversation whose emails are measured
+      late still lands on its first unread" (line 55).
+      - 2026-12-08, CI on main after #396 (the Trash list only), browser
+        tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47972236465/job/147160998026)):
+        `clock.pauseAt: Error: Cannot fast-forward to the past` (line 93).
+      - Fixed 2026-12-08 (branch `flaky-land-on-unread-clock`), in the
+        test. It stopped the page's clock at the test's `Date.now()` plus
+        100 ms, and the page's clock runs on until the pause reaches it; on
+        a busy runner that took longer than 100 ms. It now uses `holdTime`
+        and `advance` (`tests/browser/time.ts`), which stop a second ahead.
+        With the page kept busy for 400 ms just before the pause, the old
+        test failed 3 of 3 with CI's error and the new one passed 3 of 3.
+        Without the app fix it guards (#391) it still fails. With the fix
+        the file passed 30 of 30 (6 repeats, 4 workers) and 5 of 5 on the
+        slowed page.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
