@@ -1,9 +1,11 @@
 //! Compose (Milestone 4): sending mail, choosing From, address
 //! suggestions, and what a reply or forward needs from the original.
 //!
-//! Every send goes through the From account's own Gmail client, and a
-//! reply only joins the original's thread when it's sent from the same
-//! account (threads never merge across accounts).
+//! Every send goes through the From account's own Gmail client, or, for
+//! an address set up with its own mail server, through that server with
+//! the copy put in the account's Sent (`crate::smtp`). A reply only joins
+//! the original's thread when it's sent from the same account (threads
+//! never merge across accounts).
 
 pub mod again;
 pub mod contacts;
@@ -16,12 +18,14 @@ use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::auth::tokens::SecretStore;
 use crate::db::now_millis;
 use crate::db::{store, Db};
 use crate::error::{CoreError, Result};
 use crate::gmail::types::DraftRef;
 use crate::gmail::{parse, GmailClient};
 use crate::model::{AccountId, Address, Attachment, AttachmentId, DraftId, MessageId, ThreadId};
+use crate::smtp;
 use crate::sync::fetch_body;
 
 /// A message the user wants sent.
@@ -297,23 +301,52 @@ pub fn validate(db: &Db, msg: &OutgoingMessage) -> Result<()> {
 /// Sends a message with its account's Gmail client and caches the thread
 /// it lands in, so it shows at once. Returns that thread (`None` if Gmail
 /// couldn't be asked for it straight after; sync brings it in later).
-pub async fn send(db: &Db, gmail: &GmailClient, msg: &OutgoingMessage) -> Result<Option<ThreadId>> {
-    send_with_files(db, gmail, msg, &Carried::default()).await
+/// `secrets` holds the passwords of addresses with their own server.
+pub async fn send(
+    db: &Db,
+    gmail: &GmailClient,
+    secrets: &dyn SecretStore,
+    msg: &OutgoingMessage,
+) -> Result<Option<ThreadId>> {
+    send_with_files(db, gmail, secrets, msg, &Carried::default()).await
 }
 
 /// [`send`], with carried parts already fetched ([`carried_parts`]).
 pub async fn send_with_files(
     db: &Db,
     gmail: &GmailClient,
+    secrets: &dyn SecretStore,
     msg: &OutgoingMessage,
     carried: &Carried,
 ) -> Result<Option<ThreadId>> {
     validate(db, msg)?;
-    let (raw, thread) = prepare(db, msg, &msg.to, &msg.cc, &msg.bcc, carried)?;
-    let sent = gmail.send_message(&raw, thread.as_deref()).await?;
+    // Looked up once: the Reply-To written and the way the email goes come
+    // from the same settings, even if they change meanwhile.
+    let own_server = smtp::find(&db.conn(), msg.account_id, &msg.from.email)?;
+    let (raw, thread) = prepare(
+        db,
+        msg,
+        &msg.to,
+        &msg.cc,
+        &msg.bcc,
+        carried,
+        own_server.as_ref(),
+    )?;
+    let sent = match own_server {
+        Some(server) => {
+            send_through(&server, secrets, msg, &raw).await?;
+            // Gone. The copy in Sent can't fail the send; one Gmail
+            // couldn't take now is kept and tried again after each sync.
+            smtp::sent_copy::copy_or_keep(db, gmail, msg.account_id, &raw, thread.as_deref()).await
+        }
+        None => Some(gmail.send_message(&raw, thread.as_deref()).await?),
+    };
     // The mail is gone: from here nothing may report a failure (that
     // invited sending it again). Failing to cache it only delays it until
     // sync.
+    let Some(sent) = sent else {
+        return Ok(None);
+    };
     let Ok(Some(t)) = gmail.thread_metadata(&sent.thread_id).await else {
         return Ok(None);
     };
@@ -323,6 +356,31 @@ pub async fn send_with_files(
         &parse::thread_to_incoming(&t),
     );
     Ok(cached.ok())
+}
+
+/// Hands the message to the address's own server: every recipient in the
+/// envelope, and the message without its Bcc header.
+async fn send_through(
+    server: &smtp::SmtpIdentity,
+    secrets: &dyn SecretStore,
+    msg: &OutgoingMessage,
+    raw: &[u8],
+) -> Result<()> {
+    let password = smtp::password(secrets, server.id)?;
+    let recipients = msg.to.iter().chain(&msg.cc).chain(&msg.bcc);
+    let envelope = smtp::envelope(&msg.from.email, recipients.map(|a| a.email.as_str()))?;
+    smtp::send(
+        &smtp::Server {
+            host: &server.host,
+            port: server.port,
+            security: server.security,
+            username: &server.username,
+            password: &password,
+        },
+        &envelope,
+        &smtp::without_bcc(raw),
+    )
+    .await
 }
 
 /// The RFC 5322 message, and the Gmail thread it joins: a reply joins the
@@ -335,6 +393,7 @@ fn prepare(
     cc: &[Address],
     bcc: &[Address],
     carried: &Carried,
+    own_server: Option<&smtp::SmtpIdentity>,
 ) -> Result<(Vec<u8>, Option<String>)> {
     let mut files = decode_attachments(&msg.attachments)?;
     files.extend(carried.forwarded.iter().cloned());
@@ -374,8 +433,14 @@ fn prepare(
         .as_ref()
         .filter(|o| o.account == msg.account_id)
         .map(|o| o.gmail_thread_id.clone());
+    // An address with its own server sets its Reply-To itself (Gmail adds
+    // its aliases' own when it sends).
+    let reply_to = own_server
+        .and_then(|s| s.reply_to.clone())
+        .map(|email| Address { name: None, email });
     let raw = mime::build(&mime::MimeMessage {
         from: msg.from.clone(),
+        reply_to,
         to: to.to_vec(),
         cc: cc.to_vec(),
         bcc: bcc.to_vec(),
@@ -427,6 +492,8 @@ pub async fn save_draft_with_files(
             .cloned()
             .collect()
     };
+    // Bound first: the lock mustn't be held into `prepare`, which takes it.
+    let own_server = smtp::find(&db.conn(), msg.account_id, &msg.from.email)?;
     let (raw, thread) = prepare(
         db,
         msg,
@@ -434,6 +501,7 @@ pub async fn save_draft_with_files(
         &keep(&msg.cc),
         &keep(&msg.bcc),
         carried,
+        own_server.as_ref(),
     )?;
     let saved = match existing {
         Some(id) => draft_row(db, id)?.map(|row| (id, row)),

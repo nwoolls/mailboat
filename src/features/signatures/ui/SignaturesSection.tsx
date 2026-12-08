@@ -54,7 +54,9 @@ export function SignaturesSection({ accounts }: { accounts: Account[] }) {
               </Row>
             )}
             {identities
-              .filter((i) => i.accountId === account.id)
+              // Signatures are Gmail's: an address with its own mail server
+              // has none to change here.
+              .filter((i) => i.accountId === account.id && !i.smtp)
               .map((identity) => (
                 <Row
                   key={identity.email}

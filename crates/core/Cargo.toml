@@ -58,6 +58,16 @@ aws-lc-rs = "1.18"
 # Wipes the cache's key from memory when it's dropped (`db::cache`); in
 # the build already through aws-lc-rs.
 zeroize = "1.9"
+# Sending through a person's own mail server (`smtp`). Only the SMTP
+# client, on tokio with rustls (aws-lc-rs, as reqwest uses) and the
+# system's certificate checks; no `hostname`, so the server isn't told
+# the computer's name.
+lettre = { version = "0.11.25", default-features = false, features = [
+  "smtp-transport",
+  "tokio1-rustls",
+  "aws-lc-rs",
+  "rustls-platform-verifier",
+] }
 
 [features]
 # Exposes the checks the fuzz target in `fuzz/` runs (`mail::sanitize_check`).
@@ -70,6 +80,13 @@ wiremock = "0.6"
 # Property tests for the code that reads untrusted email (random input, with
 # the failing case shrunk to its smallest form).
 proptest = "1"
+# A stand-in mail server for the SMTP tests (`smtp::test_server`), with
+# real TLS: a certificate authority made per test (rcgen) and rustls's
+# server side, on aws-lc-rs as the app's client is. The client still
+# checks the certificate.
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
 
 # OS keychain for refresh tokens (same per-platform setup as MonoCode).
 [target.'cfg(target_os = "macos")'.dependencies]

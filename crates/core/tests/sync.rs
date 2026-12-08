@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::*;
+use mail_core::auth::tokens::MemoryStore;
 use mail_core::db::{accounts, query, store, Db};
 use mail_core::model::*;
 use mail_core::sync::*;
@@ -1046,7 +1047,7 @@ async fn sending_goes_ahead_while_a_first_sync_waits_on_its_quota() {
     // As the app sends: on the interactive path.
     let sent = tokio::time::timeout(
         Duration::from_secs(3),
-        compose::send(&db, &gmail.interactive(), &message),
+        compose::send(&db, &gmail.interactive(), &MemoryStore::default(), &message),
     )
     .await
     .expect("the send waited for the sync's quota")

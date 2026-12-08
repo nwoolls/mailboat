@@ -1,5 +1,7 @@
 //! The addresses mail can be sent from: each account's own address plus
-//! the aliases set up in Gmail under "Send mail as" (`settings.sendAs`).
+//! the aliases set up in Gmail under "Send mail as" (`settings.sendAs`),
+//! and the addresses set up in the app with their own mail server
+//! (`crate::smtp`).
 
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -24,6 +26,8 @@ pub struct Identity {
     pub is_default: bool,
     /// HTML signature from Gmail's settings, if any.
     pub signature: Option<String>,
+    /// Sent through its own mail server (`crate::smtp`), not by Gmail.
+    pub smtp: bool,
 }
 
 /// Every account's identities, accounts in sidebar order, each account's
@@ -43,6 +47,7 @@ pub fn list(conn: &Connection) -> Result<Vec<Identity>> {
                 is_primary: r.get(3)?,
                 is_default: r.get(4)?,
                 signature: r.get(5)?,
+                smtp: false,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -69,12 +74,73 @@ pub fn list(conn: &Connection) -> Result<Vec<Identity>> {
                 is_primary: true,
                 is_default: true,
                 signature: None,
+                smtp: false,
             });
         } else {
             out.extend(mine);
         }
     }
-    Ok(out)
+    Ok(with_smtp(out, crate::smtp::list(conn)?))
+}
+
+/// Adds the addresses sent through their own server to each account's
+/// list. One Gmail also lists (an alias set up before Gmail stopped
+/// sending as other providers' addresses) takes its place, keeping Gmail's
+/// signature; one made the default in the app goes first and takes the
+/// default from Gmail's.
+fn with_smtp(gmail: Vec<Identity>, smtp: Vec<crate::smtp::SmtpIdentity>) -> Vec<Identity> {
+    let mut out: Vec<Identity> = Vec::with_capacity(gmail.len() + smtp.len());
+    let mut accounts: Vec<AccountId> = Vec::new();
+    for account in gmail
+        .iter()
+        .map(|i| i.account_id)
+        .chain(smtp.iter().map(|s| s.account_id))
+    {
+        if !accounts.contains(&account) {
+            accounts.push(account);
+        }
+    }
+    for account in accounts {
+        let mut mine: Vec<Identity> = gmail
+            .iter()
+            .filter(|i| i.account_id == account)
+            .cloned()
+            .collect();
+        let chosen = smtp
+            .iter()
+            .find(|s| s.account_id == account && s.is_default)
+            .map(|s| s.email.clone());
+        for s in smtp.iter().filter(|s| s.account_id == account) {
+            let replaced = mine
+                .iter()
+                .position(|i| i.email.eq_ignore_ascii_case(&s.email))
+                .map(|pos| mine.remove(pos));
+            mine.push(Identity {
+                account_id: account,
+                email: s.email.clone(),
+                name: s.name.clone(),
+                is_primary: false,
+                // Gmail's default stays the default on the address that
+                // replaced it, unless one was chosen in the app.
+                is_default: s.is_default
+                    || (chosen.is_none() && replaced.as_ref().is_some_and(|r| r.is_default)),
+                signature: replaced.and_then(|r| r.signature),
+                smtp: true,
+            });
+        }
+        if let Some(email) = chosen {
+            for i in mine.iter_mut() {
+                i.is_default = i.smtp && i.email == email;
+            }
+        }
+        // The default first, as Gmail's list has it.
+        if let Some(pos) = mine.iter().position(|i| i.is_default) {
+            let default = mine.remove(pos);
+            mine.insert(0, default);
+        }
+        out.extend(mine);
+    }
+    out
 }
 
 /// Replaces an account's identities with what Gmail reported. Aliases
@@ -173,4 +239,96 @@ pub async fn set_signature(
         refresh(db, gmail, account).await?;
     }
     Ok(signature)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::smtp::{Security, SmtpIdentity};
+
+    fn gmail(email: &str, is_default: bool, signature: Option<&str>) -> Identity {
+        Identity {
+            account_id: AccountId(1),
+            email: email.into(),
+            name: None,
+            is_primary: email == "maya@x.example",
+            is_default,
+            signature: signature.map(Into::into),
+            smtp: false,
+        }
+    }
+
+    fn own(id: i64, email: &str, is_default: bool) -> SmtpIdentity {
+        SmtpIdentity {
+            id,
+            account_id: AccountId(1),
+            email: email.into(),
+            name: None,
+            reply_to: None,
+            host: "smtp.studio.example".into(),
+            port: 465,
+            security: Security::Tls,
+            username: "maya".into(),
+            is_default,
+        }
+    }
+
+    fn summary(list: &[Identity]) -> Vec<(&str, bool, bool, Option<&str>)> {
+        list.iter()
+            .map(|i| {
+                (
+                    i.email.as_str(),
+                    i.is_default,
+                    i.smtp,
+                    i.signature.as_deref(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_address_that_replaces_gmails_alias_keeps_its_signature_and_default() {
+        let list = with_smtp(
+            vec![
+                gmail("maya@x.example", false, None),
+                gmail("maya@studio.example", true, Some("<p>Maya</p>")),
+            ],
+            vec![own(1, "MAYA@studio.example", false)],
+        );
+        assert_eq!(
+            summary(&list),
+            [
+                ("MAYA@studio.example", true, true, Some("<p>Maya</p>")),
+                ("maya@x.example", false, false, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_default_chosen_in_the_app_is_the_only_one() {
+        let list = with_smtp(
+            vec![
+                gmail("maya@studio.example", true, None),
+                gmail("maya@x.example", false, None),
+            ],
+            vec![
+                own(1, "maya@studio.example", false),
+                own(2, "hello@studio.example", true),
+            ],
+        );
+        assert_eq!(
+            summary(&list),
+            [
+                ("hello@studio.example", true, true, None),
+                ("maya@x.example", false, false, None),
+                ("maya@studio.example", false, true, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_account_gmail_listed_nothing_for_still_gets_its_addresses() {
+        let list = with_smtp(vec![], vec![own(1, "maya@studio.example", false)]);
+        assert_eq!(summary(&list), [("maya@studio.example", false, true, None)]);
+    }
 }

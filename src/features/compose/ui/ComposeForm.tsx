@@ -559,6 +559,7 @@ export function ComposeForm({
         {!inline && draft.kind === "new" && (
           <SubjectLine editor={subjectLine} empty={draft.subject === ""} />
         )}
+        <MaybeSentBanner message={entry.maybeSent} />
         <OutsideBanner banner={rule && outside.length > 0 ? outsideBanner(rule, outside) : null} />
         {draftImages.gate && draftImages.rule && (
           <DraftImagesBar gate={draftImages.gate} rule={draftImages.rule} subject={draft.subject} />
@@ -687,7 +688,7 @@ export function ComposeForm({
             title={`Send (${accelLabel("Cmd+Enter")})`}
             className="h-7 rounded-md bg-accent px-3.5 font-medium text-white hover:brightness-110 disabled:opacity-60"
           >
-            {sending ? "Sending…" : "Send"}
+            {sending ? "Sending…" : entry.maybeSent ? "Send anyway" : "Send"}
           </button>
           {!message && entry.save && (
             <span className="text-xs text-content/45" role="status">
@@ -842,6 +843,23 @@ function SendAgainNote({
       >
         <ClearIcon size={13} />
       </button>
+    </div>
+  );
+}
+
+/**
+ * Above a message whose sending broke off after its mail server had it:
+ * it may have gone, so check before sending it again.
+ */
+function MaybeSentBanner({ message }: { message: string | null }) {
+  return (
+    <div role="status">
+      {message && (
+        <div className="mt-3 flex items-start gap-2.5 rounded-lg border border-warn/35 bg-warn/10 px-3 py-2.5">
+          <WarningIcon aria-hidden size={16} className="mt-px shrink-0 text-warn-ink" />
+          <span className="selectable min-w-0 text-content/80">{message}</span>
+        </div>
+      )}
     </div>
   );
 }

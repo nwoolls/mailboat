@@ -238,6 +238,7 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         (29, schema::MIGRATION_V29),
         (30, schema::MIGRATION_V30),
         (31, schema::MIGRATION_V31),
+        (32, schema::MIGRATION_V32),
     ];
     for (version, sql) in steps {
         if current < *version {
@@ -337,7 +338,7 @@ mod tests {
         let versions: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(versions, 31);
+        assert_eq!(versions, 32);
         // Migration 22's columns, with Gmail's defaults.
         conn.execute("INSERT INTO accounts (id, google_sub, email, color, oauth_client, created_at) VALUES (1, 's', 'a@example.com', '#5b8def', 'default', 0)", []).unwrap();
         conn.execute("INSERT INTO labels (account_id, gmail_label_id, name, kind) VALUES (1, 'L', 'L', 'user')", []).unwrap();
@@ -553,8 +554,9 @@ mod tests {
             )
             .unwrap();
         }
-        // A database at version 30, upgraded.
-        conn.execute("DELETE FROM schema_migrations WHERE version = 31", [])
+        // A database at version 30, upgraded (later migrations run again,
+        // which they allow).
+        conn.execute("DELETE FROM schema_migrations WHERE version > 30", [])
             .unwrap();
         migrate(&mut conn).unwrap();
         let ids = |sql: &str| -> Vec<i64> {

@@ -524,6 +524,29 @@ impl GmailClient {
         .await
     }
 
+    /// `messages.insert`: puts a complete message in the mailbox with
+    /// `labels`, as if it had arrived, without sending it. For mail sent
+    /// another way (`crate::smtp`), so Gmail's Sent has it; `thread_id`
+    /// puts it in that conversation, as for [`Self::send_message`].
+    ///
+    /// Like sending, only retried when Google certainly didn't act: a
+    /// retry after a timeout could put a second copy in Sent. The caller
+    /// keeps the message and tries again later instead.
+    pub async fn insert_message(
+        &self,
+        raw: &[u8],
+        thread_id: Option<&str>,
+        labels: &[&str],
+    ) -> Result<MessageRef> {
+        self.spend(cost::MESSAGES_INSERT).await;
+        let mut metadata = serde_json::json!({ "labelIds": labels });
+        if let Some(thread) = thread_id {
+            metadata["threadId"] = serde_json::json!(thread);
+        }
+        self.upload(Method::POST, "messages", &metadata, raw, Retry::OnlyUnsent)
+            .await
+    }
+
     /// `drafts.create`: saves a new draft (in `thread_id`'s conversation).
     /// A retried create could leave a second draft, so like sending it
     /// only retries when Google certainly didn't act.

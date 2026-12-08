@@ -262,6 +262,27 @@ async fn run_worker(
                         ),
                     }
                 }
+                // Copies in Sent of mail sent through the account's own
+                // mail servers that Gmail couldn't take when it went.
+                match crate::smtp::sent_copy::retry(&db, &gmail, account).await {
+                    Ok(r) if r.copied + r.given_up > 0 => {
+                        events.log(
+                            account,
+                            &format!(
+                                "sent copies: {} put in Sent, {} given up, {} left",
+                                r.copied, r.given_up, r.left
+                            ),
+                        );
+                        if r.copied > 0 {
+                            events.mail_changed(account);
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(e) => events.log(
+                        account,
+                        &format!("sent copies failed ({}): {}", e.kind(), e.for_log()),
+                    ),
+                }
                 // Whatever the attempt before the pass couldn't do.
                 if !contacts_fresh {
                     contacts_fresh = load_contacts(&db, &gmail, &*events, account).await;

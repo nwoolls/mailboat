@@ -1,11 +1,18 @@
 import type { DraftId, MessageId, ThreadId } from "../../../platform/tauri/bindings";
 import { type Draft, hasChanges } from "./draft";
+import { IpcError } from "../../../platform/tauri/ipc";
 
 /** A draft on screen, and how sending it is going. */
 export type ComposeEntry = {
   draft: Draft;
   sending: boolean;
   error: string | null;
+  /**
+   * Sending broke off after the message was handed to its mail server, so
+   * it may have gone (`maybe_sent`): the note above it says so until it is
+   * sent or discarded. Editing doesn't clear it.
+   */
+  maybeSent: string | null;
   /** Bumped to ask the composer to take focus again. */
   focusKey: number;
   /** A new message folded down to a tab along the bottom. */
@@ -33,6 +40,7 @@ function entry(draft: Draft, focusKey = 0): ComposeEntry {
     draft,
     sending: false,
     error: null,
+    maybeSent: null,
     focusKey,
     minimized: false,
     save: null,
@@ -172,8 +180,20 @@ export function entryById(state: ComposeState, id: number): ComposeEntry | undef
  * failed): a new message (or popped-out reply) as the open card, a reply
  * in its conversation.
  */
-export function reopen(state: ComposeState, e: ComposeEntry, error: string | null = null) {
-  const back = { ...e, sending: false, error, minimized: false, focusKey: e.focusKey + 1 };
+export function reopen(
+  state: ComposeState,
+  e: ComposeEntry,
+  error: string | null = null,
+  maybeSent: string | null = e.maybeSent,
+) {
+  const back = {
+    ...e,
+    sending: false,
+    error,
+    maybeSent,
+    minimized: false,
+    focusKey: e.focusKey + 1,
+  };
   if (e.draft.kind === "new" || e.popped)
     return { ...state, cards: [...stepAside(state.cards), back] };
   const others = state.replies.filter((r) => r.draft.threadId !== e.draft.threadId);
@@ -192,6 +212,23 @@ export function setSaved(
     save,
     draft: savedId === undefined ? e.draft : { ...e.draft, savedId },
   }));
+}
+
+/**
+ * What a failed send reopens with. Through an address's own mail server,
+ * sending can break off after the server had the email (`maybe_sent`):
+ * then it may have gone, so the note above the message says so and Send
+ * reads "Send anyway". Anything else is an error, and nothing was sent.
+ */
+export function sendFailure(e: unknown): {
+  error: string | null;
+  maybeSent: string | undefined;
+  toast: string;
+} {
+  const message = e instanceof Error ? e.message : String(e);
+  if (e instanceof IpcError && e.kind === "maybe_sent")
+    return { error: null, maybeSent: message, toast: "It may have been sent" };
+  return { error: message, maybeSent: undefined, toast: `Couldn’t send: ${message}` };
 }
 
 /**
