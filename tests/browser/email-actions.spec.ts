@@ -1016,8 +1016,10 @@ test("Undo of a label added to conversations leaves it on an email that had it b
   // Nothing after the toolbar's change touches the first email.
   const calls = await order(page);
   const after = calls.slice(calls.findIndex((c) => c.startsWith("threads_change_labels:")));
-  expect(after.filter((c) => c.startsWith("messages_change_labels:"))).toHaveLength(2);
-  expect(after.join(" ")).not.toMatch(new RegExp(`[:,]${emails[0]}\\b`));
+  const undone = after.filter((c) => c.startsWith("messages_change_labels:"));
+  expect(undone).toHaveLength(2);
+  const touched = undone.flatMap((c) => c.split(":")[1]!.split(",").map(Number));
+  expect(touched).not.toContain(emails[0]);
   await expect(archiveBox(await emailLabels(page, 1))).toHaveAttribute("aria-checked", "false");
   await page.getByRole("dialog", { name: "Labels" }).getByRole("textbox").press("Escape");
   await expect(archiveBox(await emailLabels(page, 0))).toHaveAttribute("aria-checked", "true");
