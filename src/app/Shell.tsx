@@ -101,6 +101,7 @@ import {
   labelState,
   labelToggle,
   leavesView,
+  rowLeavesView,
   moveAfterRemoval,
   nextAfterRemoval,
   selectionAfterUndo,
@@ -1052,8 +1053,16 @@ export function Shell() {
       if (action.kind === "read") setOpened(null);
       if (action.kind === "read" && !action.read) for (const id of ids) keepUnread(id);
       const openBefore = openNow.current;
-      if (leavesView(action, selection.view)) {
-        const removed = new Set(ids);
+      // The ones the action takes out of this view (not all of them: Move
+      // to Inbox leaves a conversation only partly in the Trash there).
+      const leaving = ids.filter((id) => {
+        const row = threads.find((t) => t.id === id);
+        return row
+          ? rowLeavesView(action, selection.view, row)
+          : leavesView(action, selection.view);
+      });
+      if (leaving.length > 0) {
+        const removed = new Set(leaving);
         const { afterRemoval } = viewingPrefs.get();
         if (!fromUndo) {
           const moved = moveAfterRemoval(
@@ -1109,7 +1118,7 @@ export function Shell() {
                   });
                   // Back to the conversation that was open, if this moved
                   // on from it; one that wasn't open (a swipe) stays closed.
-                  if (leavesView(action, selection.view))
+                  if (leaving.length > 0)
                     setSelectedId((current) => selectionAfterUndo(openBefore, ids, current));
                 },
               }

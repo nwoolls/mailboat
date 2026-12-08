@@ -534,6 +534,44 @@ test("in the Trash, a conversation only partly there gets no Move to Trash", asy
   await expect(trashButton(page)).toBeDisabled();
 });
 
+test("in the Trash, Move to Inbox keeps a conversation only partly there", async ({ page }) => {
+  await partlyTrashed(page);
+  const rows = page.getByRole("option");
+  const count = await rows.count();
+  await rows.first().click();
+  await expect(shownEmails(page)).toHaveCount(1);
+  // Archived first, so the button offers Move to Inbox.
+  const archive = page.locator("[data-toolbar-end] button").first();
+  await expect(archive).toHaveAttribute("aria-label", /^Archive/);
+  await archive.click();
+  await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox/);
+  await expect(rows).toHaveCount(count);
+  // The list isn't read again until the end, so it shows only what the
+  // action did to it; the fewest rows it ever had is kept as it changes.
+  await page.evaluate(() => (window as unknown as Lists).__holdLists());
+  await page.evaluate(() => {
+    const list = document.querySelector('[role="listbox"]')!;
+    const w = window as unknown as { __fewestRows: number };
+    const shown = () => list.querySelectorAll('[role="option"]').length;
+    w.__fewestRows = shown();
+    new MutationObserver(() => {
+      w.__fewestRows = Math.min(w.__fewestRows, shown());
+    }).observe(list, { childList: true, subtree: true });
+  });
+  await archive.click();
+  // Its deleted email stays in the Trash, so the row stays, now in the
+  // Inbox, and stays chosen.
+  await expect(archive).toHaveAttribute("aria-label", /^Archive/);
+  await expect(shownEmails(page)).toHaveCount(1);
+  await expect(rows).toHaveCount(count);
+  expect(
+    await page.evaluate(() => (window as unknown as { __fewestRows: number }).__fewestRows),
+  ).toBe(count);
+  await page.evaluate(() => (window as unknown as Lists).__releaseLists());
+  await listArrived(page);
+  await expect(rows).toHaveCount(count);
+});
+
 test("leaving the Trash, its rows get no Move to Trash until the next list comes", async ({
   page,
 }) => {
