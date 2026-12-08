@@ -11160,7 +11160,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         tracker is known by its address or its size only, since the editor
         keeps no style on images.
 
-- [ ] Browser tests can't move the pointer over the reader while the test
+- [x] Browser tests can't move the pointer over the reader while the test
       holds the page's clock *(found 2026-12-06 on branch
       `email-buttons-fade`; owner: for 0.5.0)*. After `driveTime` and
       `holdTime` (`tests/browser/time.ts`), `page.mouse.move` onto an
@@ -11172,6 +11172,15 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       waits on (a loop on `performance.now`, a scroll, WebKit waiting for a
       frame), fix it in the page or in `time.ts`, and note in
       `docs/DEVELOPMENT.md` how to test hover with the clock held.
+      *(Fixed 2026-12-08, branch `hover-held-clock`: the hover wasn't the
+      cause. `page.clock`'s calls go to every frame and wait for each, and
+      WebKit never answers in an email's frame, which runs no script, so
+      once an email was open `pauseAt` and `runFor` waited forever.
+      `holdTime` and `advance` now call the clock in the page's own frame
+      only, and `driveTime` holds each CSS transition from its start
+      (`transitionrun`), so a slow page can't finish one before the test
+      moves time on. A browser test in `email-actions.spec.ts` hovers an
+      email with the clock held; `docs/DEVELOPMENT.md` says how.)*
 
 - [ ] The browser test harness answers every conversation as the same one
       *(found 2026-12-06 on branch `refold-email`; filed at the owner's

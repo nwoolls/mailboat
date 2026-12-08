@@ -233,7 +233,16 @@ too. `bun run test:browser:slow` runs the tests with the page kept busy most
 of the time (`tests/browser/slowMachine.ts`), as on a loaded CI runner, so
 check such a test with it before trusting it; the whole suite takes about 25
 minutes this way. A test that measures motion drives the page's clock
-(`tests/browser/time.ts`) rather than waiting real time. A test that checks
+(`tests/browser/time.ts`) rather than waiting real time. Use `holdTime` and
+`advance` from there, not `page.clock.pauseAt` or `page.clock.runFor`:
+Playwright's own calls wait on every frame of the page, and WebKit never
+answers in an email's frame, which runs no script, so once an email is open
+they wait forever. With the clock held, a hover works like any other step:
+move the pointer, `advance` by less than the hover's delay to see that
+nothing has changed yet, then past it (the email buttons' test in
+`email-actions.spec.ts` does this). `driveTime` holds each CSS transition
+from the moment it starts, so a slow page can't run one to its end before
+the test moves time on. A test that checks
 what shows while the harness's fake Rust side is still answering (stand-ins
 while the AI's reply ideas load, for example) has the harness hold that
 answer until the test releases it (`&ideas=held` and

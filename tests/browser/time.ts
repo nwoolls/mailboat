@@ -42,6 +42,28 @@ export async function driveTime(page: Page): Promise<void> {
       }
       return a;
     } as typeof animate;
+    // A CSS transition is held at its start too, as it's created
+    // (`transitionrun` comes before its delay). Left to the next frame, it
+    // ran on real time until then, and with the clock held no frame comes
+    // until `advance`: on a slow page a hover's transition had ended
+    // before the test moved time on at all.
+    document.addEventListener(
+      "transitionrun",
+      (e) => {
+        for (const a of (e.target as Element).getAnimations()) {
+          if (
+            seen.has(a) ||
+            a.playState !== "running" ||
+            (a as CSSTransition).transitionProperty !== (e as TransitionEvent).propertyName
+          )
+            continue;
+          seen.set(a, { from: 0, at: NaN });
+          a.pause();
+          a.currentTime = 0;
+        }
+      },
+      true,
+    );
     const step = (now: number) => {
       for (const a of document.getAnimations()) {
         if (!seen.has(a))
@@ -67,17 +89,40 @@ export async function driveTime(page: Page): Promise<void> {
 }
 
 /**
+ * The clock `page.clock.install()` put in the page's own frame.
+ *
+ * `page.clock`'s calls go to every frame of the page and wait for each to
+ * answer, but WebKit never answers in a frame whose scripts are off, as
+ * an email's frame in the reader is (`sandbox` without `allow-scripts`).
+ * So once an email was open, `pauseAt` and `runFor` waited forever, and so
+ * did a test that held the clock and then hovered an email. `holdTime` and
+ * `advance` call the clock in the page's own frame only, as Playwright
+ * does in each frame; an email's frame has no clock, as it runs no script.
+ */
+type WithClock = {
+  __pwClock: {
+    controller: { pauseAt(time: number): Promise<number>; runFor(ms: number): Promise<void> };
+  };
+};
+
+/**
  * Stops the page's time; from here only `advance` moves it on. It stops a
  * second ahead (anything due meanwhile runs): Playwright refuses to stop at
  * a moment that has passed, and the page's clock runs on until it stops.
  */
 export async function holdTime(page: Page): Promise<void> {
-  await page.clock.pauseAt(Date.now() + 1000);
+  await page.evaluate(
+    (at) => (globalThis as unknown as WithClock).__pwClock.controller.pauseAt(at),
+    Date.now() + 1000,
+  );
 }
 
 /** Moves the page's time on by `ms`, firing every frame on the way. */
 export async function advance(page: Page, ms: number): Promise<void> {
-  await page.clock.runFor(ms);
+  await page.evaluate(
+    (n) => (globalThis as unknown as WithClock).__pwClock.controller.runFor(n),
+    ms,
+  );
 }
 
 /**
