@@ -5221,6 +5221,13 @@ the way, and one bug in the app caused flaky failures; all three are in
         that runs git) and have their own 30 s limit now, instead of
         Vitest's 5 s. The whole suite then passed 3 runs of 3 with the
         machine's load average over 200.
+      - 2026-12-08, local `bun run check` on the branch `reply-icons` (a
+        change to three icons, nothing near the CI scripts): "says site when
+        the website, its image script or its own checks change, with or
+        without docs" took 34.8 s and failed past its 30 s limit, with the
+        machine's load average near 105 (other sessions' work). Run alone
+        at once, the file passed 12 of 12. Not reopened: the limit is
+        what's tight under that load, and the owner decides whether to raise it.
 - [x] `reply-ideas.spec.ts`: "760px reader: the ideas don't change the
       panel's height" (line 14).
       - 2026-11-17, CI on `main` after #174 merged, WebKit, attempt 1,
@@ -11488,6 +11495,16 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       reply already open there when that reply is kept, and Settings →
       Privacy says writing help sends the conversation being answered.*
 
+- [x] Reply and Reply all looked almost the same *(owner, 2026-12-08)*:
+      both were an envelope with a small arrow in its corner, one arrow or
+      two, and Forward was a fast-forward sign. Fixed 2026-12-08 (branch
+      `reply-icons`) with Gmail's shapes from Hugeicons, the set the app
+      already uses: a bare arrow for Reply, a double arrow for Reply all,
+      and the Reply arrow flipped for Forward (Hugeicons' free set has no
+      such arrow). Lucide, Material Symbols (Gmail's own) and Phosphor were
+      compared; the first adds a second line style, the other two are
+      filled shapes that look heavier beside the app's outline icons.
+
 ## Later / unscheduled
 
 - Sign-in codes kept out of clipboard history and sync: *moved to
@@ -11969,6 +11986,11 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         6. The machine's load average was about 245 at the time, from other
         work, and the test waits at most 5 s for the spawned waiter to
         create its file. Not fixed yet.
+      - 2026-12-08, local `bun run check` on the branch `reply-icons` (a
+        change to three icons, no Rust): both relaunch tests failed with
+        the same assertion, the machine's load average near 105 from other
+        work. `cargo test -p mail-core --lib relaunch` at once: all 6
+        passed in 2.4 s.
 - [x] `ai-panel.spec.ts`: "inline reply: opening and closing the panel many
       times never moves the reply". Back after the 2026-11-08 fix.
       - 2026-11-12, local full check on branch `trash-leaves-inbox` (a
