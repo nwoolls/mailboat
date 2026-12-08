@@ -11322,18 +11322,6 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         `pickerPlace` in `mailbox/model/labelPicker.ts` with unit tests, and
         three browser tests in `labels.spec.ts`))*.
 
-- [ ] The Gmail quota costs the pacer charges are older than Google's
-      current table *(found 2026-12-04 in the review of branch
-      `draft-reopen`; moved from the Bug backlog into 0.5.0, owner, 2026-12-07)*: `cost` in `crates/core/src/gmail/pacer.rs` has
-      `threads.get` at 10 and `messages.get` at 5, where Google's quota page
-      now lists 40 and 20 (more for `format=full`), and other rows may
-      differ too. If the project is charged by the new table, sync spends
-      quota faster than the pacer thinks, and Google refuses calls sooner.
-      Check every row against the page, decide with the owner what the
-      defaults (60 units/s, 60-unit bursts) become, and update the limits
-      in `AGENTS.md` if they change. Only `drafts.get` (new on that branch)
-      uses the current figure so far.
-
 - [x] Muted text in Settings may be too faint to read easily *(found
       2026-12-01 in the review of branch `settings-licenses`; moved from the Bug backlog into 0.5.0, owner, 2026-12-07)*: the
       descriptions under Settings rows, and the small lines in the
@@ -11877,6 +11865,38 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       web view didn't reproduce it, so the check was made in the app
       itself. No automated test: CI can't assign an app to a desktop or
       switch desktops)*
+
+- [ ] The Gmail quota costs the pacer charges are older than Google's
+      current table *(found 2026-12-04 in the review of branch
+      `draft-reopen`; moved from the Bug backlog into 0.5.0, owner,
+      2026-12-07; moved back here, owner, 2026-12-08)*: `cost` in
+      `crates/core/src/gmail/pacer.rs` predates Google's quota page; so
+      far only `drafts.get` uses the current figure.
+      *(2026-12-08: every row checked against Google's quota page,
+      <https://developers.google.com/workspace/gmail/api/reference/quota>.
+      Five calls differ: `threads.get` (metadata) 10, page 40 (120 with
+      `format=full`); `messages.get` 5, page 20 for metadata and 60 for
+      `full` or `raw` (opening an email, Show original);
+      `messages.attachments.get` 5, page 20; `messages.trash` 5, page 20
+      (`untrash` stays 5); `threads.trash` 10, page 20 (`untrash` stays
+      10). The rest match. The page gives 6,000 units per minute per user.
+      This is more than a table edit, for two reasons. The pacer's
+      defaults (60 units/s, 60-unit bursts) were tuned by watching when
+      Google refused requests, with each request counted at the old
+      prices. At the page's prices that speed would be well over 6,000
+      units a minute and be refused constantly, but it isn't, so Google
+      may not yet charge this project the listed prices. Also, `acquire`
+      caps one charge at the burst size, so a batch of five `threads.get`
+      (200 at the new price) would still be charged 60. New prices would
+      barely slow sync but would make single calls, such as opening an
+      email, much dearer. Options put to the owner: (A) compare the Cloud
+      console's per-user usage with the log's "quota: N units used" lines
+      for the same minute, which tells whether the new prices apply; (B)
+      take the page's prices, with 100 units/s and 200-unit bursts so a
+      batch fits, which slows background sync; (C) keep the measured
+      prices, note why in the code, and recheck after Google's
+      verification. Whichever is chosen, charge a batch its full price.
+      Update the limits in `AGENTS.md` if they change.)*
 
 ### Flaky tests (moved from the Flaky tests section, owner, 2026-11-14)
 
