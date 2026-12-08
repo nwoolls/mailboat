@@ -276,6 +276,49 @@ test("the label picker follows its button when it moves well after a resize", as
   await expect.poll(() => rightEdgesApart(page, labels)).toBe(0);
 });
 
+test("the label picker stays inside the window when it grows with its button still", async ({
+  page,
+}) => {
+  await open(page);
+  const row = page.getByRole("option").nth(10);
+  const rowBox = (await row.boundingBox())!;
+  await row.click({ button: "right", position: { x: 40, y: rowBox.height / 2 } });
+  await page
+    .getByRole("menu")
+    .getByRole("menuitem", { name: /^Labels…/ })
+    .click();
+  const picker = page.getByRole("dialog", { name: "Labels" });
+  await expect(picker).toBeVisible();
+  const opened = (await picker.boundingBox())!;
+  // Filtered down to one line, then a window so short that the small
+  // picker sits against its bottom edge, where the full one wouldn't fit.
+  const filter = picker.getByRole("textbox", { name: "Filter labels" });
+  await filter.fill("zzzz");
+  await expect
+    .poll(async () => (await picker.boundingBox())!.height)
+    .toBeLessThan(opened.height / 2);
+  const height = Math.round(opened.y + (await picker.boundingBox())!.height);
+  await page.setViewportSize({ width: 1200, height });
+  await expect
+    .poll(async () => {
+      const p = (await picker.boundingBox())!;
+      return p.y >= 0 && p.y + p.height <= height;
+    })
+    .toBe(true);
+  expect((await picker.boundingBox())!.y + opened.height).toBeGreaterThan(height);
+  // The filter cleared, it grows with nothing else moving, and still fits.
+  await filter.fill("");
+  await expect
+    .poll(async () => (await picker.boundingBox())!.height)
+    .toBeGreaterThan(opened.height / 2);
+  await expect
+    .poll(async () => {
+      const p = (await picker.boundingBox())!;
+      return p.y + p.height <= height;
+    })
+    .toBe(true);
+});
+
 test("opened from More's menu, the label picker follows Labels back out", async ({ page }) => {
   await open(page);
   await page.getByRole("option").first().click();
