@@ -11231,10 +11231,25 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         given again; Undo settles once all its requests have). Still open,
         with the ordered queue above: Rust sends a conversation's emails
         to Gmail one at a time, so a label given again during an Undo can
-        reach Gmail between them.)*
+        reach Gmail between them; fixed 2026-12-08 with the next line,
+        branch `account-queue`.)*
       - A sync that reloads the conversation while an email's second
         change waits shows the first change alone for a moment; and
-        email changes wait in one queue for every account.
+        email changes wait in one queue for every account. *(Fixed
+        2026-12-08, branch `account-queue`: every change to mail, from a
+        conversation action, an email's own menu or an Undo, goes to Rust
+        through one queue per account (`mailChanges` in
+        `mailbox/model/accountQueue.ts`, with unit tests): split by
+        account, each part waits for that account's earlier changes, and
+        accounts don't wait on each other. The screen still changes at
+        once. Conversations and lists are read again, after a change or a
+        sync, only once nothing waits (`readAgainWhenIdle`). This also
+        covers the label given again during an Undo above and the
+        mark-read on open below. Browser tests in `account-queue.spec.ts`
+        (`u` after a mark-read on open goes second; one account's change
+        doesn't wait for another's, with the harness's new `&workRows`; a
+        sync while a change waits reads nothing), and the label Undo tests
+        in `email-actions.spec.ts` now check the order.)*
       - In the Trash view, Reply and Forward default to the newest email
         outside the Trash, which is folded there. *(Fixed 2026-12-06,
         branch `trash-reply`: opened from the Trash, they answer the
@@ -11301,7 +11316,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         marked busy meanwhile (`markPartlyTrashed` in
         `mailbox/model/threadActions.ts`, used in `Shell.tsx`, with unit
         tests and browser tests in `email-actions.spec.ts`))*; with "mark read: On open", a
-        mark-read already sent can land after a manual mark-unread; closing
+        mark-read already sent can land after a manual mark-unread
+        *(fixed 2026-12-08, branch `account-queue`: the mark-unread waits
+        for it, in the account's queue)*; closing
         and reopening the same conversation doesn't mark it read again
         after `u` *(fixed 2026-12-06, branch `reopen-marks-read`: the reader
         keeps one conversation drawn across visits (while hidden, and as

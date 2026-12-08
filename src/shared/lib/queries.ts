@@ -31,6 +31,7 @@ import { IS_TAURI, unwrap } from "../../platform/tauri/ipc";
 import { showToast } from "./toast";
 import { newRequestId } from "../../features/ai/ui/stream";
 import { upsertSyncState } from "../../features/accounts/model/accounts";
+import { mailChanges } from "../../features/mailbox/model/accountQueue";
 import { type Selection, selectionKey, toListQuery } from "../../features/mailbox/model/views";
 import { keepReadRows, type ListData, withKept } from "../../features/mailbox/model/unreadList";
 
@@ -905,6 +906,19 @@ export function useTemplateAction() {
   });
 }
 
+/**
+ * Reads the conversations, the lists and the unread counts again, once no
+ * change to mail is waiting for Gmail (`mailChanges`). Before that, Rust
+ * doesn't have the later changes yet, and reading would show them undone
+ * for a moment; the last change to settle reads them.
+ */
+export function readAgainWhenIdle(qc: QueryClient) {
+  if (mailChanges.busy()) return;
+  void qc.invalidateQueries({ queryKey: ["threads"] });
+  void qc.invalidateQueries({ queryKey: ["thread"] });
+  void qc.invalidateQueries({ queryKey: keys.unreadCounts });
+}
+
 /** Keeps the cache in step with Rust: sync status updates and mail changes. */
 export function useMailEvents() {
   const qc = useQueryClient();
@@ -917,11 +931,10 @@ export function useMailEvents() {
         );
       }),
       events.mailChangedEvent.listen((e) => {
-        // Lists are cheap local queries, so refresh all of them.
-        void qc.invalidateQueries({ queryKey: ["threads"] });
-        void qc.invalidateQueries({ queryKey: ["thread"] });
+        // Lists are cheap local queries, so refresh all of them; while a
+        // change to mail waits, the last one to settle does.
+        readAgainWhenIdle(qc);
         void qc.invalidateQueries({ queryKey: ["labels"] });
-        void qc.invalidateQueries({ queryKey: keys.unreadCounts });
         void qc.invalidateQueries({ queryKey: ["contacts"] });
         // An email moved to Spam or Trash elsewhere loses its shipment
         // card: opened emails are read again the next time they're shown,
