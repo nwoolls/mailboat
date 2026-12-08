@@ -6796,6 +6796,22 @@ While the repository waits in beta mode for the CASA assessment, bugs go
 in the open release's Bugs list instead, and the open ones here moved to
 0.5.0 → Bugs *(owner, 2026-12-07)*.*
 
+- [ ] Two Undo cases left from 0.5.0's "Edge cases left in the per-email
+      actions and Undo" *(found 2026-12-08 in the reviews
+      of branches `account-queue` and `bulk-partial-undo`; moved from
+      0.5.0, owner, 2026-12-08)*:
+      - Undo sends the inverse to every conversation that went through, so
+        archiving an already archived conversation (in All Mail) together
+        with an Inbox one, then pressing Undo, moves both to the Inbox.
+        Fixing it means remembering each conversation's state before the
+        action.
+      - An Undo takes its place in the account's queue only once the
+        change it undoes has gone through, so a label taken off and given
+        again between pressing Undo and that point reaches Gmail before the
+        Undo, and the label ends up off. Fixing it means Undo keeping its
+        place when it's pressed and building its requests when its turn
+        comes.
+
 - [x] The fireflies screensaver never spreads out again after forming the
       boat *(found 2026-12-02 by the owner, in ASCII art; pixel art shares the
       motion)*: when the boat broke up, each fly got one push that the usual
@@ -10495,7 +10511,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         `aria-multiselectable`, and the changeset says what the list tells
         screen readers rather than how they behave.
 
-- [ ] Third-party notices in the app *(owner, 2026-11-27, from the
+- [x] Third-party notices in the app *(owner, 2026-11-27, from the
       review of branch `windows-jump-list`)*: the installers ship no
       license notices for the open-source packages bundled into the app
       (Hugeicons, React and others), though MIT-style licenses ask for
@@ -10512,6 +10528,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       Owner's choices (2026-11-30): the file is made by each build, not
       committed; a package with no license file gets its license's
       standard text; the link in Settings gets a mockup first.
+      *(Done for 0.5.0, 2026-12-08: the macOS and Windows packages and the
+      link in Settings below. The Linux packages take the file in #236,
+      the Linux build.)*
       - [x] The notices file in the macOS and Windows builds *(built
         2026-11-30, branch `third-party-notices`)*: `THIRD-PARTY-NOTICES.txt`,
         made for the target being built by `scripts/make-notices.ts` from the
@@ -10943,17 +10962,8 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         goes only when sync is automatic). No picture, website card or policy change: the
         policy doesn't mention the clipboard, and nothing new leaves the
         computer.
-      - [ ] Uninstalling on Windows (found in review of Dependabot's #386,
-        2026-12-07): the uninstaller's "Delete app data" check box deletes
-        the app's folders in `%APPDATA%` and `%LOCALAPPDATA%` (the cache,
-        settings and a saved Google credentials file), and since Tauri 2.13
-        the `/DELETEAPPDATA` flag does the same for an uninstall run
-        without the window. The policy's retention line names only
-        removing the account and Delete all data, so it should say this
-        too; check Settings → Privacy's wording at the same time. The
-        sign-in kept in Windows Credential Manager stays after uninstall
-        (the installer hook doesn't remove it). Try both in the Windows VM
-        with demo data first, and say only what that shows.
+      - Uninstalling on Windows: *moved to "Later / unscheduled" (owner,
+        2026-12-08)*
 
 - [x] The compose card shrinks into its tab when minimized, and grows back
       out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch
@@ -11215,9 +11225,11 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       that the email folds while Gmail still holds the Delete, which the
       old default couldn't show.)*
 
-- [ ] Edge cases left in the per-email actions and Undo *(found
+- [x] Edge cases left in the per-email actions and Undo *(found
       2026-12-05 in the third review of branch `message-actions`; the owner
-      judged them edge cases and shipped without them; moved from the Bug backlog into 0.5.0, owner, 2026-12-07)*. Most come from
+      judged them edge cases and shipped without them; moved from the Bug backlog into 0.5.0, owner, 2026-12-07;
+      closed for 0.5.0, 2026-12-08: the two cases still open below moved
+      to the Bug backlog, owner)*. Most come from
       one pattern: the screen changes at once, each action has its own
       Undo, and Gmail catches up per account. If they start to matter, one
       ordered queue of actions per account, with Undo built from what
@@ -11552,6 +11564,18 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       reader) fail without the fix.*
 
 ## Later / unscheduled
+
+- [ ] Uninstalling on Windows *(found in review of Dependabot's #386,
+      2026-12-07; moved from 0.5.0's release docs, owner, 2026-12-08)*:
+      the uninstaller's "Delete app data" check box deletes the app's
+      folders in `%APPDATA%` and `%LOCALAPPDATA%` (the cache, settings and a saved Google credentials file), and since Tauri 2.13
+      the `/DELETEAPPDATA` flag does the same for an uninstall run
+      without the window. The policy's retention line names only
+      removing the account and Delete all data, so it should say this
+      too; check Settings → Privacy's wording at the same time. The
+      sign-in kept in Windows Credential Manager stays after uninstall
+      (the installer hook doesn't remove it). Try both in the Windows VM
+      with demo data first, and say only what that shows.
 
 - Sign-in codes kept out of clipboard history and sync: *moved to
   0.5.0 as "Sign-in codes kept out of clipboard history", without the
