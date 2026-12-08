@@ -11964,7 +11964,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
 
 ### Flaky tests (moved from the Flaky tests section, owner, 2026-11-14)
 
-- [ ] `labels.spec.ts`: "opened from More's menu, the label picker
+- [x] `labels.spec.ts`: "opened from More's menu, the label picker
       follows Labels back out".
       - 2026-12-08, local full check on branch `account-queue` (the UI's
         mail queue; nothing near the toolbar or the picker), with the
@@ -11976,6 +11976,13 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         notifications" just before. Alone it passed 8 runs of 8. Not fixed
         yet; the picker's `follow` (`mailbox/ui/LabelPicker.tsx`) may miss
         a last move when the toolbar settles after its last resize.
+      - Fixed 2026-12-08 (#408), in the app: the picker followed its
+        button for only ten frames after a resize, and the toolbar moved
+        Labels later than that. While open, it now checks its button every
+        frame and moves when the button has, and it places itself again
+        when its own size changes. A new test that moves the button 20
+        frames after a resize failed without the fix (3 px off). The
+        picker tests passed 10 runs each and on the slowed page.
 - [x] `crates/core/src/relaunch.rs`:
       `runs_the_fallback_when_the_opener_is_missing` (and once a second
       relaunch test with it).
