@@ -73,25 +73,25 @@ export function LabelPicker({
       el.style.top = `${top}px`;
     };
     place(anchor);
+    // Its button can move while it's open: a resize, then the toolbar
+    // measuring itself and moving Labels into More or back out, and the
+    // layout around it settling, each a frame or more later. A fixed number
+    // of frames after a resize wasn't always enough on a busy machine, so
+    // while it's open it checks its button every frame and moves only when
+    // the button has.
     let last = anchor;
-    const replace = () => {
-      last = followNow.current?.() ?? last;
-      place(last);
-    };
-    // A resize can move its button a frame or two later: the toolbar
-    // measures itself after the resize and may then move Labels into More.
-    // So it follows for a few frames after the last resize too.
     let frame = 0;
-    let settling = 0;
-    const settle = () => {
-      replace();
-      frame = --settling > 0 ? requestAnimationFrame(settle) : 0;
+    const track = () => {
+      const next = followNow.current?.();
+      if (next && (next.x !== last.x || next.y !== last.y || next.align !== last.align)) {
+        last = next;
+        place(last);
+      }
+      frame = requestAnimationFrame(track);
     };
-    const onResize = () => {
-      replace();
-      settling = 10;
-      if (!frame) frame = requestAnimationFrame(settle);
-    };
+    if (followNow.current) frame = requestAnimationFrame(track);
+    // The window's own size counts too (it keeps the picker inside).
+    const onResize = () => place(last);
     const onPointerDown = (e: PointerEvent) => {
       if (!(e.target instanceof Node && el.contains(e.target))) close.current();
     };

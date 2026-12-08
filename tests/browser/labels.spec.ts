@@ -256,6 +256,26 @@ test("the label picker moves with its button when the window is resized", async 
   await expect(picker).toBeVisible();
 });
 
+test("the label picker follows its button when it moves well after a resize", async ({ page }) => {
+  await open(page);
+  await page.getByRole("option").first().click();
+  const picker = page.getByRole("dialog", { name: "Labels" });
+  const labels = page.locator("#toolbar-label");
+  await page.keyboard.press("l");
+  await expect(picker).toBeVisible();
+  expect(await rightEdgesApart(page, labels)).toBe(0);
+  // A resize, then Labels moves 20 frames later, as the toolbar settling
+  // did on a busy machine (Flaky tests, 2026-12-08): the picker still
+  // follows.
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await expect.poll(() => rightEdgesApart(page, labels)).toBe(0);
+  await labels.evaluate(async (button) => {
+    for (let i = 0; i < 20; i++) await new Promise((done) => requestAnimationFrame(done));
+    button.style.marginRight = "3px";
+  });
+  await expect.poll(() => rightEdgesApart(page, labels)).toBe(0);
+});
+
 test("opened from More's menu, the label picker follows Labels back out", async ({ page }) => {
   await open(page);
   await page.getByRole("option").first().click();
