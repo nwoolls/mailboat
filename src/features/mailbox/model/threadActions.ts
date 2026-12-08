@@ -425,6 +425,37 @@ export function actionVerb(action: ThreadAction): string {
   }
 }
 
+/**
+ * The error line when Gmail refused some of an action's conversations and
+ * took the rest: "Couldn’t move 1 of 3 conversations to Inbox: …". The
+ * toast keeps Undo for the ones that went through, where the action has one.
+ */
+export function partlyRefusedMessage(
+  action: ThreadAction,
+  refused: number,
+  total: number,
+  error: string,
+): string {
+  const n = `${refused} of ${total} conversations`;
+  const what = (() => {
+    switch (action.kind) {
+      case "read":
+        return `mark ${n} as ${action.read ? "read" : "unread"}`;
+      case "archive":
+        return action.archived ? `archive ${n}` : `move ${n} to Inbox`;
+      case "star":
+        return `${action.starred ? "star" : "unstar"} ${n}`;
+      case "trash":
+        return action.trashed ? `move ${n} to Trash` : `restore ${n} from Trash`;
+      case "spam":
+        return action.spam ? `report ${n} as spam` : `mark ${n} as not spam`;
+      case "labels":
+        return `change labels on ${n}`;
+    }
+  })();
+  return `Couldn’t ${what}: ${error}`;
+}
+
 /** What opens when the open conversation leaves the list (Settings → Viewing). */
 export type AfterRemoval = "below" | "above" | "none";
 

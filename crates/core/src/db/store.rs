@@ -1372,10 +1372,13 @@ pub fn restore_label_snapshot(conn: &mut Connection, snapshot: &LabelSnapshot) -
          AND message_id IN (SELECT id FROM messages WHERE thread_id = ?2)",
         params![label, snapshot.thread],
     )?;
+    // Only onto emails still in the conversation: one a sync deleted
+    // meanwhile would fail the foreign key (code review).
     for message in &snapshot.messages_with_label {
         tx.execute(
-            "INSERT OR IGNORE INTO message_labels (account_id, message_id, label_id) VALUES (?1, ?2, ?3)",
-            params![account, message, label],
+            "INSERT OR IGNORE INTO message_labels (account_id, message_id, label_id)
+             SELECT ?1, id, ?3 FROM messages WHERE id = ?2 AND thread_id = ?4",
+            params![account, message, label, snapshot.thread],
         )?;
     }
     refresh_thread(&tx, account, snapshot.thread)?;

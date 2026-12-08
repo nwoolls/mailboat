@@ -100,6 +100,7 @@ import {
   actionMessage,
   inverse,
   actionVerb,
+  partlyRefusedMessage,
   undoActions,
   labelState,
   labelToggle,
@@ -117,7 +118,7 @@ import { LabelPicker } from "../features/mailbox/ui/LabelPicker";
 import { ShortcutsHelp } from "../features/mailbox/ui/ShortcutsHelp";
 import { GO_TO_MS, goToView } from "../features/mailbox/model/shortcuts";
 import { useOlderMail } from "../features/mailbox/ui/useOlderMail";
-import { useThreadAction } from "../features/mailbox/ui/useThreadAction";
+import { type ActionDone, useThreadAction } from "../features/mailbox/ui/useThreadAction";
 import { anchorBelow, Menu, type MenuAnchor, MenuItem, MenuSeparator } from "../shared/ui/Menu";
 import { MoreIcon } from "../shared/ui/icons";
 import { commandIcon } from "./commandIcons";
@@ -1115,25 +1116,73 @@ export function Shell() {
       const wasInTrash = new Set(
         threads.filter((t) => t.inTrash && ids.includes(t.id)).map((t) => t.id),
       );
-      // Whether it went through. Undo waits for it, so Gmail never gets
-      // the undo first, and does nothing to an action that failed (code
-      // review).
-      // What a label change changed, email by email, for its Undo.
-      let labelsChanged: LabelChanged[] | null = null;
+      // What went through. Undo waits for it, so Gmail never gets the undo
+      // first, does nothing to an action that failed (code review), and
+      // puts back only the conversations that changed when Gmail refused
+      // some of them.
+      const message = actionMessage(action, ids.length);
+      // Undo runs once, from whichever toast it's pressed on; pressed
+      // before Gmail answers, the error toast that follows offers none.
+      let undone = false;
+      let undoPressed = false;
+      const undoOf = (done: ActionDone) => {
+        if (undone) return;
+        undone = true;
+        if (undoWith) undoWith();
+        else if (action.kind === "labels") undoLabels(done.labels, action, done.changed.length);
+        else
+          for (const undo of undoActions(action, done.changed, wasInTrash))
+            run(undo.action, undo.ids, true);
+      };
+      // Back to the conversation that was open, if this moved on from it
+      // and Undo brings it back; one that wasn't open (a swipe) stays
+      // closed.
+      const reopen = (restored: readonly ThreadId[]) => {
+        if (restored.length > 0)
+          setSelectedId((current) => selectionAfterUndo(openBefore, restored, current));
+      };
       const done = mutateThreads({ ids, action }).then(
-        (changed) => {
-          labelsChanged = changed;
-          return true;
+        (result) => {
+          // Undo pressed while Gmail was answering goes first, so the
+          // refusal is the last thing said.
+          if (undoPressed) undoOf(result);
+          if (result.error)
+            showToast({
+              tone: "error",
+              message: partlyRefusedMessage(
+                action,
+                result.refused.length,
+                result.changed.length + result.refused.length,
+                result.error.message,
+              ),
+              // Undo here puts back what went through, as the toast it
+              // replaces would have.
+              action:
+                message && !fromUndo && !undoPressed
+                  ? {
+                      label: "Undo",
+                      undo: true,
+                      run: () => {
+                        // After the toast is dismissed (the button and z
+                        // do it as Undo runs), so the line Undo shows stays
+                        // (code review).
+                        queueMicrotask(() => undoOf(result));
+                        // Only a conversation that went through comes back.
+                        reopen(leaving.filter((id) => result.changed.includes(id)));
+                      },
+                    }
+                  : undefined,
+            });
+          return result;
         },
         (error: Error) => {
           showToast({
             tone: "error",
             message: `Couldn’t ${actionVerb(action)}: ${error.message}`,
           });
-          return false;
+          return null;
         },
       );
-      const message = actionMessage(action, ids.length);
       if (message)
         showToast({
           message,
@@ -1142,19 +1191,11 @@ export function Shell() {
                 label: "Undo",
                 undo: true,
                 run: () => {
-                  void done.then((ok) => {
-                    if (!ok) return;
-                    if (undoWith) undoWith();
-                    else if (action.kind === "labels" && labelsChanged)
-                      undoLabels(labelsChanged, action, ids.length);
-                    else
-                      for (const undo of undoActions(action, ids, wasInTrash))
-                        run(undo.action, undo.ids, true);
+                  undoPressed = true;
+                  void done.then((result) => {
+                    if (result) undoOf(result);
                   });
-                  // Back to the conversation that was open, if this moved
-                  // on from it; one that wasn't open (a swipe) stays closed.
-                  if (leaving.length > 0)
-                    setSelectedId((current) => selectionAfterUndo(openBefore, leaving, current));
+                  reopen(leaving);
                 },
               }
             : undefined,
