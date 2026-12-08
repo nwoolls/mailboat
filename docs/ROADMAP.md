@@ -11505,6 +11505,32 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       compared; the first adds a second line style, the other two are
       filled shapes that look heavier beside the app's outline icons.
 
+- [x] Opening the writing assistant on a reply too tall for the reader
+      shows nothing *(owner report, 2026-12-08)*: a reply to an email with
+      a long list of recipients sticks to the end of the reader, and the
+      assistant opens at the top of the reply, above the reader, so Reply
+      with AI seemed to do nothing. *Fixed 2026-12-08, branch
+      `ai-reply-top`: when the assistant opens and the end would leave the
+      reply's top above the reader, the reply's top goes to the reader's
+      top instead (`assistantGoal` in `stickToEnd.ts`, `replyTopShift` in
+      `shared/lib/replyFollow.ts`), and the reply lets go of the end, as if
+      scrolled up by hand; scrolling back to the end sticks it again. This
+      happens once each time the assistant opens, whether from Reply with
+      AI or from ⌘J in a reply already open (pressing `r` again doesn't
+      repeat it); the panel's reveal (`InlineReveal`) stops holding the text
+      in place at the same point, and never moves the reader above where it
+      was. The panel's height is capped so that its top, and the Send bar
+      where it pins, both fit in the reader (`.assistant-room` in
+      `index.css`); a capped panel scrolls inside itself, so Send stays
+      pinned to the bottom. In a reader under 24rem, where the Send bar scrolls with the
+      reply, the reply's top still comes to the reader's top and Send is a
+      scroll away (owner, 2026-12-08, replacing the 2026-10-22 rule that
+      Reply with AI ends with Send in view there). A reply that fits with
+      the assistant open stays as it was. Browser tests in
+      `reply-scroll.spec.ts` ("taller than the reader", "can't fit above",
+      "shrinks to fit", "scrolled part way", and Reply with AI in a 360px
+      reader) fail without the fix.*
+
 ## Later / unscheduled
 
 - Sign-in codes kept out of clipboard history and sync: *moved to

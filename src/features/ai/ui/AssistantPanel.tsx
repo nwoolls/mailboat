@@ -39,12 +39,20 @@ export function forgetChat(draftId: number) {
 export function AssistantPanel({
   draft,
   placement,
+  room,
   onUse,
   onClose,
 }: {
   draft: Draft;
   /** Beside the floating card's form (on its left or right), or above an inline reply. */
   placement: "left" | "right" | "top";
+  /**
+   * Above an inline reply: what it leaves room for in the reader, in
+   * pixels: the reply's label row and the narrow reader's way back
+   * (`above`), and the Send bar where it pins (`foot`). See
+   * `.assistant-room` in index.css.
+   */
+  room?: { above: number; foot: number };
   /** The draft as the composer's HTML (cleaned in Rust), and a subject. */
   onUse: (html: string, subject: string | null, how: UseMode) => void;
   onClose: () => void;
@@ -185,10 +193,18 @@ export function AssistantPanel({
       aria-label="Write with AI"
       className={`flex min-h-0 flex-col text-[13px] ${
         placement === "top"
-          ? "max-h-[340px] border-b border-stroke"
+          ? `${room ? "assistant-room" : "max-h-[340px]"} border-b border-stroke`
           : // Fixed width: the card's spring reveals and hides it.
             `w-[340px] shrink-0 border-stroke ${placement === "left" ? "border-r" : "border-l"}`
       }`}
+      style={
+        placement === "top" && room
+          ? ({
+              "--assistant-above": `${room.above}px`,
+              "--assistant-foot": `${room.foot}px`,
+            } as React.CSSProperties)
+          : undefined
+      }
       onKeyDown={(e) => {
         // Esc closes the panel, not the whole message.
         if (e.key === "Escape" && !imeKey(e)) {

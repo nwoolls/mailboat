@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stuckAfterScroll } from "./stickToEnd";
+import { assistantGoal, stuckAfterScroll } from "./stickToEnd";
 
 const byHand = (top: number, lastTop: number, end: number) => ({ top, lastTop, end, byHand: true });
 const byLayout = (top: number, lastTop: number, end: number) => ({
@@ -39,5 +39,22 @@ describe("stuckAfterScroll", () => {
     expect(stuckAfterScroll(true, byLayout(2002, 2084, 2074))).toBe(true);
     // Moved down onto the end to keep the view in place as content above grew.
     expect(stuckAfterScroll(false, byLayout(620, 500, 620))).toBe(false);
+  });
+});
+
+describe("assistantGoal", () => {
+  it("goes to the reply's top when the end would leave it above the reader", () => {
+    expect(assistantGoal(900, 600)).toBe(600);
+  });
+
+  it("stays at the end when the end shows the reply's top", () => {
+    expect(assistantGoal(600, 600)).toBeNull();
+    expect(assistantGoal(600, 700)).toBeNull();
+    // Rounding, not a reply cut off.
+    expect(assistantGoal(600.4, 600)).toBeNull();
+  });
+
+  it("never aims above the start of the conversation", () => {
+    expect(assistantGoal(300, -20)).toBe(0);
   });
 });
