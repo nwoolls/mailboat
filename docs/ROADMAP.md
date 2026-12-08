@@ -11245,8 +11245,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         conversations' accounts up before it changes any list, and
         remembers them for Undo. The screen still changes at once.
         Conversations, lists and unread counts are read again, after a
-        change or a sync, only once nothing waits, cancelling a read still
-        on its way (`readAgainWhenIdle`, with unit tests). This also
+        change or a sync, only once nothing waits, and a first read still
+        on its way is asked again once it lands (`readAgainWhenIdle`, with
+        unit tests). This also
         covers the label given again during an Undo above and the
         mark-read on open below. Browser tests in `account-queue.spec.ts`
         (`u` after a mark-read on open goes second; an archive of unopened
@@ -11254,7 +11255,13 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         at once, with the harness's new `&workRows`; a sync while a change
         waits doesn't read the lists again), and in `email-actions.spec.ts`
         (an email's change waits for a conversation action on the same
-        account; the label Undo tests now check the order).)*
+        account; the label Undo tests now check the order). Still open: an
+        Undo takes its place in the account's queue only once the change it
+        undoes has gone through, so a label taken off and given again
+        between pressing Undo and that point reaches Gmail before the Undo,
+        and the label ends up off (found in the third review of the
+        branch). Fixing it means Undo keeping its place when it's pressed
+        and building its requests when its turn comes.)*
       - In the Trash view, Reply and Forward default to the newest email
         outside the Trash, which is folded there. *(Fixed 2026-12-06,
         branch `trash-reply`: opened from the Trash, they answer the
@@ -11922,6 +11929,28 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
 
 ### Flaky tests (moved from the Flaky tests section, owner, 2026-11-14)
 
+- [ ] `labels.spec.ts`: "opened from More's menu, the label picker
+      follows Labels back out".
+      - 2026-12-08, local full check on branch `account-queue` (the UI's
+        mail queue; nothing near the toolbar or the picker), with the
+        machine's load average above 100 from other work: after the window
+        widened back, the picker's right edge stayed 3 px from Labels'
+        for the whole 15 s poll (`rightEdgesApart`, expected 0, received
+        3), so it settled in the wrong place rather than late. Vite's log
+        had a "ResizeObserver loop completed with undelivered
+        notifications" just before. Alone it passed 8 runs of 8. Not fixed
+        yet; the picker's `follow` (`mailbox/ui/LabelPicker.tsx`) may miss
+        a last move when the toolbar settles after its last resize.
+- [ ] `crates/core/src/relaunch.rs`:
+      `runs_the_fallback_when_the_opener_is_missing` (and once a second
+      relaunch test with it).
+      - 2026-12-08, local full check on branch `account-queue` (a change
+        to the UI's mail queue; no Rust changed): `assertion failed:
+        appears(&fallback, Duration::from_secs(5))`. Run alone, the
+        relaunch tests failed once in 5 runs (two tests), then passed 6 of
+        6. The machine's load average was about 245 at the time, from other
+        work, and the test waits at most 5 s for the spawned waiter to
+        create its file. Not fixed yet.
 - [x] `ai-panel.spec.ts`: "inline reply: opening and closing the panel many
       times never moves the reply". Back after the 2026-11-08 fix.
       - 2026-11-12, local full check on branch `trash-leaves-inbox` (a

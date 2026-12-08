@@ -914,15 +914,25 @@ export function useTemplateAction() {
  */
 export function readAgainWhenIdle(qc: QueryClient) {
   if (mailChanges.busy()) return;
-  const stale = [["threads"], ["thread"], keys.unreadCounts];
-  // A first read still on its way may have started before the last change
-  // reached Rust, and TanStack would answer with it rather than ask again
-  // (it only cancels a read for a query that has data), so it's cancelled
-  // first. A change made meanwhile reads them when it settles.
-  void Promise.all(stale.map((queryKey) => qc.cancelQueries({ queryKey }))).then(() => {
-    if (mailChanges.busy()) return;
-    for (const queryKey of stale) void qc.invalidateQueries({ queryKey });
-  });
+  const cache = qc.getQueryCache();
+  for (const queryKey of [["threads"], ["thread"], keys.unreadCounts]) {
+    // A first read still on its way may have started before the last
+    // change reached Rust, and TanStack answers the refresh with it rather
+    // than ask again (it only restarts a read for a query that has data).
+    // Cancelling it would fail whoever awaits it (Reply's read of the
+    // conversation), so it's asked again once it lands.
+    for (const query of cache.findAll({ queryKey }))
+      if (query.state.fetchStatus === "fetching" && query.state.data === undefined) {
+        const stop = cache.subscribe((event) => {
+          if (event.query !== query || event.type !== "updated") return;
+          if (event.action.type !== "success" && event.action.type !== "error") return;
+          stop();
+          if (!mailChanges.busy())
+            void qc.invalidateQueries({ queryKey: query.queryKey, exact: true });
+        });
+      }
+    void qc.invalidateQueries({ queryKey });
+  }
 }
 
 /** Keeps the cache in step with Rust: sync status updates and mail changes. */

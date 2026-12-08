@@ -36,18 +36,50 @@ describe("readAgainWhenIdle", () => {
     unsubscribe();
   });
 
-  it("reads nothing while a change to mail waits", async () => {
+  it("doesn't fail someone waiting for that first read", async () => {
     const qc = new QueryClient();
-    const invalidate = vi.spyOn(qc, "invalidateQueries");
+    const answers = [held<string>(), held<string>()];
+    let reads = 0;
+    const queryFn = () => answers[reads++]!.promise;
+    const unsubscribe = new QueryObserver(qc, { queryKey: ["thread", 7], queryFn }).subscribe(
+      () => {},
+    );
+    // Reply reads the conversation it answers, while the first read is on
+    // its way.
+    const reply = qc.fetchQuery({ queryKey: ["thread", 7], queryFn });
+    readAgainWhenIdle(qc);
+    answers[0]!.resolve("first");
+    await expect(reply).resolves.toBe("first");
+    answers[1]?.resolve("again");
+    await settled();
+    expect(reads).toBe(2);
+    unsubscribe();
+  });
+
+  it("leaves reads alone while a change to mail waits, and reads once it's done", async () => {
+    const qc = new QueryClient();
+    const answers = [held<string>(), held<string>()];
+    let reads = 0;
+    const observer = new QueryObserver(qc, {
+      queryKey: ["threads", "inbox"],
+      queryFn: () => answers[reads++]!.promise,
+    });
+    const unsubscribe = observer.subscribe(() => {});
     const waiting = held<null>();
     const done = mailChanges.run(1, () => waiting.promise);
     readAgainWhenIdle(qc);
+    answers[0]!.resolve("first");
     await settled();
-    expect(invalidate).not.toHaveBeenCalled();
+    // The read on its way finished as it was, and nothing was asked again.
+    expect(observer.getCurrentResult().data).toBe("first");
+    expect(reads).toBe(1);
     waiting.resolve(null);
     await done;
     readAgainWhenIdle(qc);
+    answers[1]?.resolve("after the change");
     await settled();
-    expect(invalidate).toHaveBeenCalled();
+    expect(reads).toBe(2);
+    expect(observer.getCurrentResult().data).toBe("after the change");
+    unsubscribe();
   });
 });
