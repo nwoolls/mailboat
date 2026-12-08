@@ -67,6 +67,12 @@ pub fn gmail_filter(
         // Gmail's own search, with the text as typed (its operators, like
         // `from:` or `has:attachment`, work too).
         MailView::Search { text, .. } => Some((None, Some(text.clone()))),
+        // A saved search asks Gmail with its text too: what arrives is
+        // checked by the cache like the rest, or, for a search only Gmail
+        // can answer, joins its hits. Nothing for one deleted meanwhile.
+        MailView::SavedSearch { .. } | MailView::SavedSearchDraft { .. } => {
+            crate::db::local_search::view_text(conn, view)?.map(|text| (None, Some(text)))
+        }
     })
 }
 
@@ -88,11 +94,32 @@ pub async fn load_older(
         return Ok(0);
     };
     let cached = store::thread_ids_for_account(&db.conn(), account)?;
-    let hit_key = match view {
-        MailView::Search {
-            text,
-            with_spam_trash,
-        } => Some(crate::db::query::search_key(text, *with_spam_trash)),
+    let saved_text = {
+        let conn = db.conn();
+        crate::db::local_search::view_text(&conn, view)?
+    };
+    // Spam and Trash too: a search set to take them in, and a saved search
+    // whose text takes them in (`in:trash`, `in:anywhere`), so an older
+    // conversation only there isn't left out of what's fetched.
+    let with_spam_trash = match (view, &saved_text) {
+        (
+            MailView::Search {
+                with_spam_trash, ..
+            },
+            _,
+        ) => *with_spam_trash,
+        (_, Some(text)) => crate::db::local_search::spam_trash_for(text),
+        _ => false,
+    };
+    // What Gmail matched is recorded for a search, and for a saved search
+    // only Gmail can answer, under the key its list reads.
+    let hit_key = match (view, &saved_text) {
+        (MailView::Search { text, .. }, _) => {
+            Some(crate::db::query::search_key(text, with_spam_trash))
+        }
+        (_, Some(text)) if crate::db::local_search::parse(text).is_none() => {
+            Some(crate::db::query::search_key(text, with_spam_trash))
+        }
         _ => None,
     };
 
@@ -116,13 +143,7 @@ pub async fn load_older(
             .search_threads(
                 label.as_deref(),
                 q.as_deref(),
-                matches!(
-                    view,
-                    MailView::Search {
-                        with_spam_trash: true,
-                        ..
-                    }
-                ),
+                with_spam_trash,
                 cursor.page_token.as_deref(),
                 LIST_PAGE,
             )

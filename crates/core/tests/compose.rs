@@ -383,6 +383,35 @@ async fn reply_source_fetches_reply_to_once_when_unknown() {
 }
 
 #[tokio::test]
+async fn message_text_reads_a_cached_body_without_asking_gmail() {
+    // No mock mounted: any request to Gmail would fail the call. Reply-To
+    // is unknown, which `reply_source` would fetch first.
+    let server = MockServer::start().await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    load_t1(&db, a);
+    let m2 = message_id(&db, a, "m2");
+    db.conn()
+        .execute("UPDATE messages SET reply_to_json = NULL", [])
+        .unwrap();
+    store::set_body(
+        &mut db.conn(),
+        m2,
+        &store::StoredBody {
+            html: Some("<p>Bis Freitag.</p>".into()),
+            text: None,
+        },
+        &[],
+    )
+    .unwrap();
+
+    let (gmail, _) = client(&server.uri());
+    let text = compose::message_text(&db, &gmail, m2).await.unwrap();
+    assert_eq!(text.trim(), "Bis Freitag.");
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn sync_records_reply_to() {
     let t: Thread = serde_json::from_value(serde_json::json!({
         "id": "t9",
@@ -825,6 +854,212 @@ async fn saving_a_draft_again_leaves_one_copy() {
     assert_eq!(left, ["dm2"]);
 }
 
+/// A conversation `dt1` whose only message is the draft `message`.
+fn draft_thread(message: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": "dt1",
+        "messages": [{ "id": message, "threadId": "dt1", "labelIds": ["DRAFT"],
+                       "internalDate": "5", "payload": { "headers": [] } }]
+    })
+}
+
+/// The draft message `id` as `format=full` gives it, with `parts`.
+fn full_draft(id: &str, parts: serde_json::Value) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        "id": id, "threadId": "dt1",
+        "payload": {
+            "mimeType": "multipart/mixed",
+            "headers": [
+                { "name": "From", "value": "a@x.example" },
+                { "name": "Subject", "value": "Plan" }
+            ],
+            "parts": parts
+        }
+    }))
+}
+
+/// Caches `dt1` holding the draft message `dm1`, optionally linked to the
+/// Gmail draft `d1`; returns the account and dm1's local ID.
+fn cache_dm1(db: &Db, linked: bool) -> (AccountId, MessageId) {
+    let a = add_account(db, "a");
+    let t: Thread = serde_json::from_value(draft_thread("dm1")).unwrap();
+    store::upsert_thread(&mut db.conn(), a, &parse::thread_to_incoming(&t)).unwrap();
+    let dm1 = message_id(db, a, "dm1");
+    if linked {
+        db.conn()
+            .execute(
+                "INSERT INTO drafts (account_id, gmail_draft_id, message_id, updated_at)
+                 VALUES (?1, 'd1', ?2, 0)",
+                rusqlite::params![a, dm1],
+            )
+            .unwrap();
+    }
+    (a, dm1)
+}
+
+fn cached_messages(db: &Db) -> Vec<String> {
+    db.conn()
+        .prepare("SELECT gmail_message_id FROM messages ORDER BY id")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// Gmail replaces a draft's message on every save, and Gmail on the web
+/// saves as soon as the draft is opened there: until the next sync, the
+/// cache can hold a copy Gmail no longer has. Opening it opens the same
+/// draft's current copy, in one go, and the old copy leaves the cache.
+#[tokio::test]
+async fn opening_a_draft_gmail_replaced_opens_the_current_copy() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages/dm1"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/threads/dt1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(draft_thread("dm2")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/drafts/d1"))
+        .and(query_param("format", "minimal"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "d1", "message": { "id": "dm2", "threadId": "dt1" }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let body = serde_json::json!([{ "partId": "0", "mimeType": "text/plain", "filename": "",
+        "body": { "size": 2, "data": parse::encode_base64url(b"Hi") } }]);
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages/dm2"))
+        .respond_with(full_draft("dm2", body))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let (a, dm1) = cache_dm1(&db, true);
+    let (gmail, _) = client(&server.uri());
+
+    let opened = compose::open_draft(&db, &gmail, dm1).await.unwrap();
+    let dm2 = message_id(&db, a, "dm2");
+    assert_eq!(
+        opened.message, dm2,
+        "the current copy, not the one asked for"
+    );
+    assert_eq!(opened.subject, "Plan");
+    assert_eq!(cached_messages(&db), ["dm2"]);
+    let linked: Option<MessageId> = db
+        .conn()
+        .query_row(
+            "SELECT message_id FROM drafts WHERE gmail_draft_id = 'd1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(linked, Some(dm2), "the draft is linked to its current copy");
+}
+
+/// A replaced copy of a draft not known here (made in Gmail on the web and
+/// never opened here): which draft replaced it can't be told, so it only
+/// leaves the cache and the conversation is read again.
+#[tokio::test]
+async fn a_replaced_copy_of_an_unknown_draft_leaves_the_cache() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/drafts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "drafts": [{ "id": "d1", "message": { "id": "dm2", "threadId": "dt1" } }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/threads/dt1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(draft_thread("dm2")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let (_, dm1) = cache_dm1(&db, false);
+    let (gmail, _) = client(&server.uri());
+
+    let opened = compose::open_draft(&db, &gmail, dm1).await;
+    assert!(matches!(opened, Err(CoreError::NotFound(_))), "{opened:?}");
+    assert_eq!(cached_messages(&db), ["dm2"]);
+}
+
+/// A draft whose attached file Gmail can't find isn't a replaced copy:
+/// Gmail still has the message, so it stays in the cache under the same
+/// local ID (dropping it and reading it back as a new one made the
+/// conversation open it again and again), and the error says what failed.
+#[tokio::test]
+async fn a_draft_missing_a_file_stays_as_it_is() {
+    let server = MockServer::start().await;
+    let parts = serde_json::json!([{ "partId": "1", "mimeType": "application/pdf",
+        "filename": "plan.pdf", "body": { "size": 9, "attachmentId": "att1" } }]);
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages/dm1"))
+        .respond_with(full_draft("dm1", parts))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages/dm1/attachments/att1"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/threads/dt1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(draft_thread("dm1")))
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let (a, dm1) = cache_dm1(&db, true);
+    let (gmail, _) = client(&server.uri());
+
+    let opened = compose::open_draft(&db, &gmail, dm1).await;
+    assert!(matches!(opened, Err(CoreError::Other(_))), "{opened:?}");
+    assert_eq!(message_id(&db, a, "dm1"), dm1, "the same local ID");
+}
+
+/// A draft deleted in Gmail, in a conversation that was only that draft:
+/// the conversation leaves the cache.
+#[tokio::test]
+async fn a_deleted_drafts_conversation_leaves_the_cache() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages/dm1"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/threads/dt1"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/drafts/d1"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let (_, dm1) = cache_dm1(&db, true);
+    let (gmail, _) = client(&server.uri());
+
+    let opened = compose::open_draft(&db, &gmail, dm1).await;
+    assert!(matches!(opened, Err(CoreError::NotFound(_))), "{opened:?}");
+    assert!(cached_messages(&db).is_empty());
+    let threads: i64 = db
+        .conn()
+        .query_row("SELECT COUNT(*) FROM threads", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(threads, 0);
+}
+
 #[tokio::test]
 async fn google_contacts_are_fetched_from_both_lists() {
     use mail_core::compose::contacts;
@@ -1024,6 +1259,193 @@ async fn a_quote_carries_the_originals_embedded_images() {
     assert!(raw.contains("Content-ID: <logo@x>"), "{raw}");
     assert!(raw.contains("cid:logo@x"), "{raw}");
     let _ = std::fs::remove_dir_all(&cache.dir);
+}
+
+/// The inline parts of a sent message: (Content-ID, bytes).
+fn inline_parts(raw: &str) -> Vec<(String, Vec<u8>)> {
+    let parsed = mail_parser::MessageParser::default()
+        .parse(raw.as_bytes())
+        .expect("a message");
+    parsed
+        .parts()
+        .filter_map(|p| {
+            let id = p.content_id()?.trim_matches(|c| c == '<' || c == '>');
+            Some((id.to_string(), p.decoded().to_vec()))
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn an_image_placed_in_the_body_goes_as_an_inline_part() {
+    let server = MockServer::start().await;
+    mount_send(&server, "t1").await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    load_t1(&db, a);
+    let mut msg = outgoing(a, "a@x.example", None);
+    // PNG's signature, as a data: address the editor holds, beside a
+    // quote's embedded image (carried from the original).
+    msg.html = Some(
+        r#"<p>Look: <img src="data:image/png;base64,iVBORw==" alt="map.png"></p><blockquote><img src="cid:logo@x"></blockquote>"#
+            .into(),
+    );
+    let carried = compose::Carried {
+        forwarded: vec![],
+        inline: vec![("logo@x".into(), "image/png".into(), vec![1, 2])],
+    };
+    let (gmail, _) = client(&server.uri());
+    compose::send_with_files(&db, &gmail, &msg, &carried)
+        .await
+        .unwrap();
+
+    let requests = server.received_requests().await.unwrap();
+    let send = requests
+        .iter()
+        .find(|r| r.url.path().ends_with("/messages/send"))
+        .unwrap();
+    let (raw, _) = sent_raw(send);
+    assert!(!raw.contains("data:image"), "{raw}");
+    let parts = inline_parts(&raw);
+    assert_eq!(parts.len(), 2, "{raw}");
+    let (cid, bytes) = parts.iter().find(|(id, _)| id != "logo@x").unwrap();
+    assert_eq!(bytes, &vec![137, 80, 78, 71]);
+    assert!(raw.contains(&format!("cid:{cid}")), "{raw}");
+    assert!(parts
+        .iter()
+        .any(|(id, b)| id == "logo@x" && b == &vec![1, 2]));
+}
+
+#[tokio::test]
+async fn images_in_the_body_count_toward_gmails_limit() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    load_t1(&db, a);
+    let mut msg = outgoing(a, "a@x.example", None);
+    use base64::Engine;
+    let big =
+        base64::engine::general_purpose::STANDARD
+            .encode(vec![0u8; compose::MAX_ATTACHMENTS_BYTES + 1]);
+    msg.html = Some(format!(r#"<img src="data:image/png;base64,{big}">"#));
+    // Refused before Gmail is asked.
+    let (gmail, _) = client("http://127.0.0.1:9");
+    let err = compose::send(&db, &gmail, &msg).await.unwrap_err();
+    assert!(
+        matches!(err, CoreError::Invalid(ref m) if m.contains("25 MB")),
+        "{err:?}"
+    );
+}
+
+#[tokio::test]
+async fn reopening_a_draft_puts_its_images_back_in_the_body() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/drafts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "drafts": [{ "id": "dWeb", "message": { "id": "m2", "threadId": "t1" } }]
+        })))
+        .mount(&server)
+        .await;
+    let html = r#"<p>Look: <img src="cid:ii_1" alt="map.png"></p>"#;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages/m2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "m2", "threadId": "t1",
+            "payload": {
+                "mimeType": "multipart/related",
+                "headers": [
+                    { "name": "From", "value": "a@x.example" },
+                    { "name": "Subject", "value": "Plan" }
+                ],
+                "parts": [
+                    { "partId": "0", "mimeType": "text/html", "filename": "",
+                      "body": { "size": html.len(), "data": parse::encode_base64url(html.as_bytes()) } },
+                    { "partId": "1", "mimeType": "image/png", "filename": "",
+                      "headers": [{ "name": "Content-ID", "value": "<ii_1>" }],
+                      "body": { "size": 4, "data": parse::encode_base64url(&[137, 80, 78, 71]) } }
+                ]
+            }
+        })))
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    load_t1(&db, a);
+    let m2 = message_id(&db, a, "m2");
+    let (gmail, _) = client(&server.uri());
+
+    let opened = compose::open_draft(&db, &gmail, m2).await.unwrap();
+    assert!(
+        opened
+            .html
+            .contains(r#"src="data:image/png;base64,iVBORw==""#),
+        "{}",
+        opened.html
+    );
+    // The image is in the body, not listed again as a file.
+    assert!(opened.files.is_empty());
+}
+
+#[tokio::test]
+async fn reopening_a_draft_fetches_its_images_and_keeps_other_parts_as_files() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/drafts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "drafts": [{ "id": "dWeb", "message": { "id": "m2", "threadId": "t1" } }]
+        })))
+        .mount(&server)
+        .await;
+    // A PNG stored apart (Gmail's attachment endpoint), named with a
+    // percent-escape in the HTML, and a TIFF the editor can't show.
+    let html = r#"<p><img src="cid:map%40x.example"><img src="cid:scan@x.example"></p>"#;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages/m2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "m2", "threadId": "t1",
+            "payload": {
+                "mimeType": "multipart/related",
+                "headers": [
+                    { "name": "From", "value": "a@x.example" },
+                    { "name": "Subject", "value": "Plan" }
+                ],
+                "parts": [
+                    { "partId": "0", "mimeType": "text/html", "filename": "",
+                      "body": { "size": html.len(), "data": parse::encode_base64url(html.as_bytes()) } },
+                    { "partId": "1", "mimeType": "image/png", "filename": "map.png",
+                      "headers": [{ "name": "Content-ID", "value": "<map@x.example>" }],
+                      "body": { "size": 4, "attachmentId": "A1" } },
+                    { "partId": "2", "mimeType": "image/tiff", "filename": "scan.tif",
+                      "headers": [{ "name": "Content-ID", "value": "<scan@x.example>" }],
+                      "body": { "size": 2, "data": parse::encode_base64url(&[7, 7]) } }
+                ]
+            }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages/m2/attachments/A1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "size": 4, "data": parse::encode_base64url(&[137, 80, 78, 71])
+        })))
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    load_t1(&db, a);
+    let m2 = message_id(&db, a, "m2");
+    let (gmail, _) = client(&server.uri());
+
+    let opened = compose::open_draft(&db, &gmail, m2).await.unwrap();
+    assert!(
+        opened
+            .html
+            .contains(r#"src="data:image/png;base64,iVBORw==""#),
+        "{}",
+        opened.html
+    );
+    // The TIFF stays a file, so saving the draft again keeps it.
+    assert_eq!(opened.files.len(), 1);
+    assert_eq!(opened.files[0].filename, "scan.tif");
 }
 
 /// Saving a draft brings its whole conversation into the cache, so it can

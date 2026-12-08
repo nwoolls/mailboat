@@ -2,7 +2,12 @@ import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { MessageMeta, ThreadDetail } from "../../../platform/tauri/bindings";
+import type {
+  MessageId,
+  MessageMeta,
+  ThreadDetail,
+  ThreadId,
+} from "../../../platform/tauri/bindings";
 
 const threadGet = vi.fn();
 const messagePrint = vi.fn();
@@ -38,6 +43,9 @@ function meta(id: number): MessageMeta {
     starred: false,
     hasAttachments: false,
     draft: false,
+    trashed: false,
+    inInbox: true,
+    labelIds: [],
   };
 }
 
@@ -57,6 +65,7 @@ const opened = (id: number) => ({
   imagePolicy: "loadedByDefault",
   attachments: [],
   originalColors: false,
+  shipment: null,
   document: "<p>Hi</p>",
   blockedImages: 0,
   loadedImages: 0,
@@ -69,13 +78,16 @@ const opened = (id: number) => ({
 const appClient = () =>
   new QueryClient({ defaultOptions: { queries: { retry: 1, retryDelay: 0 } } });
 
-function setup(client = appClient(), { strict = false } = {}) {
+function setup(
+  client = appClient(),
+  { strict = false, only }: { strict?: boolean; only?: number } = {},
+) {
   messagePrint.mockImplementation(async (id: number) => opened(id));
   windowPrint.mockResolvedValue({ status: "ok", data: null });
   const view = (run: number) => {
     const tree = (
       <QueryClientProvider client={client}>
-        <PrintView threadId={7} run={run} />
+        <PrintView threadId={7 as ThreadId} messageId={only as MessageId | undefined} run={run} />
       </QueryClientProvider>
     );
     return strict ? <StrictMode>{tree}</StrictMode> : tree;
@@ -234,6 +246,26 @@ describe("printing a conversation", () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
     expect(showToast.mock.calls[0]![0]).toEqual({
       message: "There's nothing to print in this conversation yet.",
+    });
+    expect(windowPrint).not.toHaveBeenCalled();
+  });
+
+  it("prints only the email chosen from its menu", async () => {
+    const { view } = setup(undefined, { only: 2 });
+    threadGet.mockResolvedValue(detail([1, 2, 3]));
+    render(view(1));
+    await waitFor(() => expect(windowPrint).toHaveBeenCalledTimes(1));
+    expect(frames()).toHaveLength(1);
+    expect(messagePrint.mock.calls.map(([id]) => id)).toEqual([2]);
+  });
+
+  it("says when the email chosen to print has gone", async () => {
+    const { view } = setup(undefined, { only: 9 });
+    threadGet.mockResolvedValue(detail([1, 2]));
+    render(view(1));
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    expect(showToast.mock.calls[0]![0]).toEqual({
+      message: "Couldn't print: that email is no longer in this conversation.",
     });
     expect(windowPrint).not.toHaveBeenCalled();
   });

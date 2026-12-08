@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openMoreView } from "./sidebar";
 
 /**
  * Toolbar motion (0.3.0, owner): starring spins the star; only a change on
@@ -150,9 +151,7 @@ test("Archive and Move to Inbox cross-fade, and so do the read envelopes", async
   await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
   // In All Mail an archived conversation stays, so its button turns into
   // Move to Inbox on the same conversation.
-  const nav = page.locator("nav").first();
-  await nav.getByRole("button", { name: "More", exact: true }).click();
-  await nav.getByRole("button", { name: "All Mail", exact: true }).click();
+  await openMoreView(page, "All Mail");
   await page.getByRole("option").first().click();
   const archive = page.locator("[data-toolbar-end] button").first();
   await expect(archive).toHaveAttribute("aria-label", /^Archive/);

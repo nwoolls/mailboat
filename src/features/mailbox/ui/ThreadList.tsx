@@ -3,6 +3,7 @@ import { labelChipColors } from "../../accounts/model/labelColors";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Label, LabelId, ThreadId, ThreadSummary } from "../../../platform/tauri/bindings";
 import { rowLabels } from "../model/rowLabels";
+import { rowName } from "../model/rowName";
 import { AiIcon, AttachmentIcon, StarIcon } from "../../../shared/ui/icons";
 import { useAiStatus, useAppSettings } from "../../../shared/lib/queries";
 import { useLineSummaries } from "../../ai/ui/lineSummaries";
@@ -72,6 +73,11 @@ type Props = {
   /** A two-finger swipe on a row did this (archive, trash, read…). */
   onSwipe: (id: ThreadId, action: ThreadAction) => void;
 };
+
+/** A row's element ID, for the list's `aria-activedescendant`. */
+function rowDomId(id: ThreadId): string {
+  return `conversation-row-${id}`;
+}
 
 /** No labels: one array for every render, not a new one each time. */
 const NO_LABELS: Label[] = [];
@@ -164,6 +170,18 @@ export function ThreadList({
     if (index >= 0) virtualizer.scrollToIndex(index, { align: "auto" });
   }, [keepInView, threads, virtualizer]);
 
+  // Screen readers: the list keeps focus while the keyboard moves the
+  // selection, so it points at the keyboard's row for them to read. Only a
+  // row that is drawn (the list draws the rows on screen); the one moved to
+  // is scrolled into view, and the next render points at it. Not while the
+  // previous view's rows stand in for this one's.
+  const activeRow =
+    !placeholder && keepInView !== null && items.some((i) => threads[i.index]?.id === keepInView)
+      ? rowDomId(keepInView)
+      : undefined;
+  // How many rows there are, for "3 of 50"; unknown while more pages remain.
+  const setSize = hasMore ? -1 : threads.length;
+
   // Nothing yet, but Gmail is being asked (or failed): show that line
   // rather than "nothing here".
   if (!loading && threads.length === 0 && !footer) return empty;
@@ -185,6 +203,11 @@ export function ThreadList({
         if (e.target === e.currentTarget) onClearSelection();
       }}
       aria-label="Conversations"
+      aria-activedescendant={activeRow}
+      // Rows picked with ⌘-click or `x` are selected along with the open one.
+      aria-multiselectable={checked.size > 0 || undefined}
+      // Busy while it still shows the previous view, until its own rows come.
+      aria-busy={placeholder || undefined}
       onScroll={(e) => {
         if (shownKey.current !== null)
           scrollPositions.set(shownKey.current, e.currentTarget.scrollTop);
@@ -217,6 +240,10 @@ export function ThreadList({
           // Sliding out, or out and waiting for the list to drop it.
           const out = swiped?.mode === "out" || swiped?.mode === "gone";
           const back = swiped?.mode === "back";
+          const chips = rowLabels(t.labelIds, labelsById, viewingLabel);
+          const senders = senderParts(t.senders, selfEmails);
+          // An empty summary shows the email's first words instead.
+          const summary = (summarize && lines.get(t.id)) || undefined;
           return (
             <Fragment key={t.id}>
               {swiped && pose && !bare && !back && (
@@ -240,8 +267,24 @@ export function ThreadList({
               )}
               <div
                 data-thread-id={t.id}
+                id={rowDomId(t.id)}
                 role="option"
                 aria-selected={selected || picked}
+                aria-setsize={setSize}
+                aria-posinset={item.index + 1}
+                aria-label={rowName({
+                  unread: t.unread,
+                  starred: t.starred,
+                  senders: senders.map((p) => p.text),
+                  subject: t.subject,
+                  date: formatListDate(t.lastMessageAt),
+                  messageCount: t.messageCount,
+                  hasAttachments: t.hasAttachments,
+                  labels: { shown: chips.shown.map((l) => l.name), more: chips.more },
+                  signInCode: t.signInCode,
+                  account: account?.email ?? null,
+                  preview: previewLines > 0 ? (summary ?? t.snippet) : null,
+                })}
                 onClick={(e) =>
                   onSelect(t.id, e.metaKey || e.ctrlKey ? "toggle" : e.shiftKey ? "range" : "open")
                 }
@@ -315,7 +358,7 @@ export function ThreadList({
                     {/* As in Gmail: people with unread mail in bold, the rest
                     plain, then the message count in grey. */}
                     <span className="truncate">
-                      {senderParts(t.senders, selfEmails).map((part, i) => (
+                      {senders.map((part, i) => (
                         <span key={part.key}>
                           {i > 0 && (
                             <span className="text-content/60">
@@ -370,14 +413,14 @@ export function ThreadList({
                     )}
                     <span className="truncate">{t.subject || "(no subject)"}</span>
                     {t.signInCode && <CodePill code={t.signInCode} />}
-                    <RowLabels {...rowLabels(t.labelIds, labelsById, viewingLabel)} />
+                    <RowLabels {...chips} />
                   </div>
                   {previewLines > 0 && (
                     <div
                       className={`relative text-xs font-medium text-content/40 ${previewLines === 2 ? "line-clamp-2" : "truncate"}`}
                       style={{ paddingLeft: ICON_COLUMN }}
                     >
-                      {summarize && lines.get(t.id) ? (
+                      {summary ? (
                         // Hovering shows the email's own first words. The
                         // sparkle sits in the icon column, under the star.
                         <span title={t.snippet}>
@@ -387,7 +430,7 @@ export function ThreadList({
                             className="absolute top-1/2 left-px -translate-y-1/2 text-accent/70"
                             aria-label="Summary"
                           />
-                          {lines.get(t.id)}
+                          {summary}
                         </span>
                       ) : (
                         t.snippet

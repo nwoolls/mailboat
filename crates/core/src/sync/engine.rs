@@ -501,6 +501,20 @@ pub async fn refresh_labels(db: &Db, gmail: &GmailClient, account: AccountId) ->
     store::sync_labels(&mut db.conn(), account, &labels)
 }
 
+/// For the reader: `fetch_body`, except that a body marked to be fetched
+/// again (`store::get_stale_body`) still opens when that fetch fails
+/// (offline, say). It stays marked, so the next open tries again. Sync's
+/// prefetch, compose and the rest call `fetch_body` and get the error.
+pub async fn open_body(db: &Db, gmail: &GmailClient, message: MessageId) -> Result<StoredBody> {
+    match fetch_body(db, gmail, message).await {
+        Ok(body) => Ok(body),
+        Err(e) => {
+            let stale = store::get_stale_body(&db.conn(), message)?;
+            stale.ok_or(e)
+        }
+    }
+}
+
 /// Returns a message body, fetching and caching it if needed.
 pub async fn fetch_body(db: &Db, gmail: &GmailClient, message: MessageId) -> Result<StoredBody> {
     let cached = store::get_body(&db.conn(), message)?;

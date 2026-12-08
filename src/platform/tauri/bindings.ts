@@ -60,6 +60,14 @@ export const commands = {
 	dataDeleteAll: () => typedError<DataDeleted, AppError>(__TAURI_INVOKE("data_delete_all")),
 	threadsList: (query: ListQuery) => typedError<ThreadPage, AppError>(__TAURI_INVOKE("threads_list", { query })),
 	/**
+	 *  Conversations a list keeps after they were read (the Unread view, a
+	 *  saved search for unread mail), as they are now: listing the view again
+	 *  leaves them out, so it asks for them here. Those gone aren't returned,
+	 *  nor those wholly in Spam or Trash unless the view takes them in (a saved
+	 *  search with `in:trash`, say).
+	 */
+	threadsKept: (view: MailView, ids: ThreadId[]) => typedError<ThreadSummary[], AppError>(__TAURI_INVOKE("threads_kept", { view, ids })),
+	/**
 	 *  Fetches conversations older than the cache for a view, from each
 	 *  account in the filter at once (each has its own quota). Rows appear as
 	 *  they arrive (`MailChangedEvent`). One account failing doesn't stop the
@@ -140,6 +148,22 @@ export const commands = {
 	 */
 	threadsChangeLabels: (threadIds: ThreadId[], add: LabelId[], remove: LabelId[]) => typedError<null, AppError>(__TAURI_INVOKE("threads_change_labels", { threadIds, add, remove })),
 	/**
+	 *  Marks emails read or unread, each alone rather than its whole
+	 *  conversation ("Mark unread from here"). Routed per account like
+	 *  `threads_set_read`.
+	 */
+	messagesSetRead: (messageIds: MessageId[], read: boolean) => typedError<null, AppError>(__TAURI_INVOKE("messages_set_read", { messageIds, read })),
+	/**
+	 *  Moves emails to the Trash, each alone, or takes them out; `to_inbox`
+	 *  also puts them back in the Inbox (Undo, for emails that were there).
+	 */
+	messagesSetTrashed: (messageIds: MessageId[], trashed: boolean, toInbox: boolean) => typedError<null, AppError>(__TAURI_INVOKE("messages_set_trashed", { messageIds, trashed, toInbox })),
+	/**
+	 *  Adds and removes user labels on emails, each alone. Each label applies
+	 *  only to emails of the account it belongs to.
+	 */
+	messagesChangeLabels: (messageIds: MessageId[], add: LabelId[], remove: LabelId[]) => typedError<null, AppError>(__TAURI_INVOKE("messages_change_labels", { messageIds, add, remove })),
+	/**
 	 *  Remembers to load (`allow`) or block remote images from this sender, in
 	 *  every account. Spam stays blocked regardless.
 	 */
@@ -149,8 +173,20 @@ export const commands = {
 	 *  colors on the white card, for every account.
 	 */
 	senderOriginalColors: (senderEmail: string, original: boolean) => typedError<null, AppError>(__TAURI_INVOKE("sender_original_colors", { senderEmail, original })),
-	/**  Copies text to the clipboard (a sign-in code, say). */
+	/**  Copies text to the clipboard (a tracking number, an address). */
 	textCopy: (text: string) => typedError<null, AppError>(__TAURI_INVOKE("text_copy", { text })),
+	/**
+	 *  Copies a sign-in code (its Copy button), marked as sensitive: Windows
+	 *  leaves it out of its clipboard history, and Mac clipboard managers that
+	 *  honor the mark leave it out or hide it. Clipboard sync isn't turned off
+	 *  (owner, 2026-12-06: a code is often pasted on a phone).
+	 */
+	codeCopy: (code: string) => typedError<null, AppError>(__TAURI_INVOKE("code_copy", { code })),
+	/**
+	 *  The page says whether its own text (not an email's) is selected, so the
+	 *  right-click menu offers "Translate selection" only over an email (macOS).
+	 */
+	pageSelectionSet: (selected: boolean) => typedError<null, AppError>(__TAURI_INVOKE("page_selection_set", { selected })),
 	/**  Opens an attachment with its default app. */
 	attachmentOpen: (attachmentId: AttachmentId) => typedError<null, AppError>(__TAURI_INVOKE("attachment_open", { attachmentId })),
 	/**  Shows an attachment in Quick Look (macOS). */
@@ -251,11 +287,39 @@ export const commands = {
 	templateDelete: (id: TemplateId) => typedError<null, AppError>(__TAURI_INVOKE("template_delete", { id })),
 	/**  Notes that a template was used, for ⌘K's order. */
 	templateUsed: (id: TemplateId) => typedError<null, AppError>(__TAURI_INVOKE("template_used", { id })),
+	/**  Every saved search, in the sidebar's order (kept on this computer). */
+	savedSearchesList: () => typedError<SavedSearch[], AppError>(__TAURI_INVOKE("saved_searches_list")),
+	/**  The number each saved search shows, for those with one. */
+	savedSearchCounts: () => typedError<SavedSearchCount[], AppError>(__TAURI_INVOKE("saved_search_counts")),
+	/**
+	 *  Whether the cache can answer a search itself (`db::local_search::parse`): a
+	 *  saved search with it opens at once, works offline and has a count.
+	 */
+	searchIsLocal: (query: string) => __TAURI_INVOKE<boolean>("search_is_local", { query }),
+	/**  Saves a search as a saved search. */
+	savedSearchCreate: (input: SavedSearchInput) => typedError<SavedSearch, AppError>(__TAURI_INVOKE("saved_search_create", { input })),
+	/**  Renames a saved search (only its name). */
+	savedSearchRename: (id: SavedSearchId, name: string) => typedError<SavedSearch, AppError>(__TAURI_INVOKE("saved_search_rename", { id, name })),
+	/**  Changes a saved search's search and accounts (not its name). */
+	savedSearchSetSearch: (id: SavedSearchId, query: string, account: number | null) => typedError<SavedSearch, AppError>(__TAURI_INVOKE("saved_search_set_search", { id, query, account })),
+	savedSearchSetCount: (id: SavedSearchId, count: CountShown) => typedError<SavedSearch, AppError>(__TAURI_INVOKE("saved_search_set_count", { id, count })),
+	/**  Moves a saved search one place up or down the sidebar. */
+	savedSearchMove: (id: SavedSearchId, up: boolean) => typedError<SavedSearch[], AppError>(__TAURI_INVOKE("saved_search_move", { id, up })),
+	/**  Deletes a saved search; hands it back for Undo. */
+	savedSearchDelete: (id: SavedSearchId) => typedError<SavedSearch, AppError>(__TAURI_INVOKE("saved_search_delete", { id })),
+	/**  Puts a deleted saved search back (Undo). */
+	savedSearchRestore: (folder: SavedSearch) => typedError<null, AppError>(__TAURI_INVOKE("saved_search_restore", { folder })),
 	/**
 	 *  What a reply or forward needs from a message (people, subject, text),
 	 *  fetched with its own account's credentials if not cached.
 	 */
 	replySource: (messageId: MessageId) => typedError<ReplySource, AppError>(__TAURI_INVOKE("reply_source", { messageId })),
+	/**
+	 *  An email's text, as a reply would quote it, for translating it whole:
+	 *  from the cache, or fetched with its own account's credentials if not
+	 *  cached. Nothing else is asked of Gmail.
+	 */
+	messageText: (messageId: MessageId) => typedError<string, AppError>(__TAURI_INVOKE("message_text", { messageId })),
 	/**
 	 *  Sends a message with the From account's Gmail and returns the
 	 *  conversation it's in (already cached, so it shows at once).
@@ -287,16 +351,46 @@ export const commands = {
 	 */
 	linkOpen: (url: string) => typedError<null, AppError>(__TAURI_INVOKE("link_open", { url })),
 	/**
-	 *  Mail HTML (a signature, a quote) prepared for showing in the app the
-	 *  way the reader shows email: sanitized, and "adaptive" where possible,
-	 *  so it sits on the glass with colours adjusted for dark mode instead of
-	 *  on a white card.
+	 *  Mail HTML (a signature) prepared for showing in the app the way the
+	 *  reader shows email: sanitized, and "adaptive" where possible, so it
+	 *  sits on the glass with colours adjusted for dark mode instead of on a
+	 *  white card. A signature is the person's own, so its remote images load
+	 *  (known trackers and local addresses are still left out).
 	 */
 	htmlPreview: (html: string) => __TAURI_INVOKE<SafeMessage>("html_preview", { html }),
+	quotePreview: (html: string, messageId: number | null) => typedError<QuotePreview, AppError>(__TAURI_INVOKE("quote_preview", { html, messageId })),
+	/**
+	 *  The image rule for a reopened draft (`images::draft_rule`): that of the
+	 *  email its `In-Reply-To` names, in whichever account blocks most, or held
+	 *  until Show here when it isn't here.
+	 */
+	draftImageRule: (accountId: AccountId, inReplyTo: string | null) => typedError<ImageRule, AppError>(__TAURI_INVOKE("draft_image_rule", { accountId, inReplyTo })),
+	/**
+	 *  Sorts the editor's images as the reader would (`sanitize::editor_image`):
+	 *  embedded, remote (and the address to load), tracker, local or other.
+	 *  The editor shows a remote image only after this, and only when the
+	 *  rule allows it.
+	 */
+	editorImages: (images: EditorImageQuery[]) => __TAURI_INVOKE<EditorImage[]>("editor_images", { images }),
 	/**  Wakes sync workers now. `None` means every account. */
 	syncNow: (accountIds: AccountId[] | null) => __TAURI_INVOKE<void>("sync_now", { accountIds }),
 	syncStatusList: () => typedError<AccountSyncState[], AppError>(__TAURI_INVOKE("sync_status_list")),
 	appInfo: () => __TAURI_INVOKE<AppInfo>("app_info"),
+	/**
+	 *  The licenses of the open-source packages built into the app, for
+	 *  Settings → General → About. `None` in a build that doesn't bundle them
+	 *  (`bun tauri dev`). Read from the app's resources when the sheet opens.
+	 */
+	thirdPartyNotices: () => typedError<{
+	/**  The file's first line (`Third-party notices for … (target)`). */
+	title: string,
+	/**  The paragraph under it, about the app's own license and the layout. */
+	intro: string,
+	/**  Every package, once, by name then version. */
+	packages: NoticePackage[],
+	/**  Each distinct license text, once; packages point into this list. */
+	texts: string[],
+} | null, AppError>(__TAURI_INVOKE("third_party_notices")),
 	settingsGet: () => typedError<AppSettings_Serialize, AppError>(__TAURI_INVOKE("settings_get")),
 	settingsSet: (settings: AppSettings_Deserialize) => typedError<null, AppError>(__TAURI_INVOKE("settings_set", { settings })),
 	imageCacheSize: () => typedError<ImageCacheSize, AppError>(__TAURI_INVOKE("image_cache_size")),
@@ -386,7 +480,21 @@ export const commands = {
  *  Full-text search, of the cache and Gmail. Spam and Trash are left
  *  out, as in Gmail, unless `with_spam_trash` (Settings → Viewing).
  */
-{ kind: "search"; text: string; withSpamTrash?: boolean } | null>("view_request_take"),
+{ kind: "search"; text: string; withSpamTrash?: boolean } | 
+/**
+ *  A saved search (`crate::saved_searches`), by its ID: its text is read
+ *  from its row, so saving a change doesn't change the view. When every
+ *  part of the text is one the cache can answer
+ *  (`db::local_search::parse`), the cache answers it, so archiving a
+ *  conversation takes it off the list at once; otherwise it's a search,
+ *  as `Search`. One that no longer exists lists nothing.
+ */
+{ kind: "savedSearch"; id: SavedSearchId } | 
+/**
+ *  The same for text not saved yet: what a saved search being edited
+ *  will show.
+ */
+{ kind: "savedSearchDraft"; query: string } | null>("view_request_take"),
 	/**
 	 *  Which app opens `mailto:` links (Settings → General). Off the UI
 	 *  thread: on Linux it runs `xdg-settings`.
@@ -876,6 +984,10 @@ link: string | null } |
  */
 { kind: "repliedByEmail"; yourAnswer: Answer };
 
+export type Carrier = "ups" | "usps" | "fedex" | "dhl" | "canadaPost" | "royalMail" | "ontrac" | "australiaPost" | 
+/**  Amazon's own tracker, found only by its link in the email. */
+"amazon";
+
 /**
  *  Gmail's inbox categories (its Inbox tabs). Gmail sorts each email it
  *  receives into one, whether or not the tabs are on in Gmail, and marks it
@@ -963,6 +1075,15 @@ export type Contact = {
 	wrote: boolean,
 };
 
+/**  The number a folder shows in the sidebar. */
+export type CountShown = 
+/**  Unread conversations, as labels show (the default). */
+"unread" | 
+/**  Every conversation in it. */
+"all" | 
+/**  None. */
+"none";
+
 /**  What deleting everything did that can fail without stopping it. */
 export type DataDeleted = {
 	/**
@@ -1030,6 +1151,34 @@ export type DockBadge_Serialize = "inbox" |
 "unread" | "off";
 
 export type DraftId = number;
+
+/**
+ *  What an image in the editor is, from its address as the web view
+ *  decoded it (the editor parses a reopened draft itself, so this is the
+ *  address it would fetch), its width and height. The editor fetches only
+ *  a `Remote` image, from `url`, and only when the image rule allows it.
+ */
+export type EditorImage = 
+/**  Carried in the email itself (`data:`, `cid:`): nothing is fetched. */
+{ kind: "embedded" } | 
+/**  On the web, loaded from `url` (HTTPS, as the reader loads it). */
+{ kind: "remote"; url: string } | 
+/**  A known tracker: never loaded, and nothing shown in its place. */
+{ kind: "tracker" } | 
+/**  On the reader's own computer or network: never loaded. */
+{ kind: "local" } | 
+/**
+ *  Anything else (a relative address would resolve against the app):
+ *  never loaded.
+ */
+{ kind: "other" };
+
+/**  An image in the editor, as the editor read it. */
+export type EditorImageQuery = {
+	src: string,
+	width: string | null,
+	height: string | null,
+};
 
 /**
  *  A right-click on an image or link inside an email, at `x`, `y` in the
@@ -1108,7 +1257,34 @@ export type ImagePolicy =
  *  The default loads only for people you've written to, and you
  *  haven't written to this sender.
  */
-"blockedNotWrittenTo";
+"blockedNotWrittenTo" | 
+/**
+ *  The email they come from isn't here (`draft_rule`, `rule_for`): a
+ *  reopened draft's images wait for Show here, a quote's stay hidden.
+ *  Never a message's own rule.
+ */
+"blockedUntilShown";
+
+/**
+ *  Whether remote images load for mail HTML shown outside the reader (the
+ *  quote in a reply or forward, a reopened draft), and why.
+ */
+export type ImageRule = {
+	policy: ImagePolicy,
+	/**
+	 *  The sender of the message the rule comes from; `None` when there is
+	 *  no such message here (the default in Settings decided, or the
+	 *  images wait: `BlockedUntilShown`).
+	 */
+	sender: ImageSender | null,
+};
+
+/**  The sender a message's image rule is about, for the notice's wording. */
+export type ImageSender = {
+	email: string,
+	/**  Their display name, when the message gives one. */
+	name: string | null,
+};
 
 export type Importance = "leave" | "always" | "never";
 
@@ -1251,7 +1427,21 @@ export type MailView =
  *  Full-text search, of the cache and Gmail. Spam and Trash are left
  *  out, as in Gmail, unless `with_spam_trash` (Settings → Viewing).
  */
-{ kind: "search"; text: string; withSpamTrash?: boolean };
+{ kind: "search"; text: string; withSpamTrash?: boolean } | 
+/**
+ *  A saved search (`crate::saved_searches`), by its ID: its text is read
+ *  from its row, so saving a change doesn't change the view. When every
+ *  part of the text is one the cache can answer
+ *  (`db::local_search::parse`), the cache answers it, so archiving a
+ *  conversation takes it off the list at once; otherwise it's a search,
+ *  as `Search`. One that no longer exists lists nothing.
+ */
+{ kind: "savedSearch"; id: SavedSearchId } | 
+/**
+ *  The same for text not saved yet: what a saved search being edited
+ *  will show.
+ */
+{ kind: "savedSearchDraft"; query: string };
 
 /**
  *  What a `mailto:` link fills in. Recipients are kept as written (a
@@ -1360,6 +1550,12 @@ export type MessageMeta = {
 	hasAttachments: boolean,
 	/**  An unsent draft (Gmail lists drafts inside their conversation). */
 	draft: boolean,
+	/**  In the Trash on its own, or with its conversation. */
+	trashed: boolean,
+	/**  In the Inbox (what Undo after moving it to the Trash puts back). */
+	inInbox: boolean,
+	/**  Its own user labels (the conversation's are all its emails' together). */
+	labelIds: LabelId[],
 };
 
 /**
@@ -1376,6 +1572,34 @@ export type Moment =
  *  (e.g. Outlook's "Eastern Standard Time"), or none (floating).
  */
 { kind: "local"; time: string; zone: string | null };
+
+export type NoticePackage = {
+	name: string,
+	version: string,
+	kind: PackageKind,
+	/**  The license its manifest declares, as written (an SPDX expression, as a rule). */
+	license: string,
+	repository: string | null,
+	/**
+	 *  For a package with no license file of its own: whose standard text
+	 *  stands in, and who holds the copyright.
+	 */
+	note: string | null,
+	/**  Its license texts, as indexes into `Notices::texts`, in file order. */
+	texts: number[],
+};
+
+/**  The notices, ready to show. */
+export type Notices = {
+	/**  The file's first line (`Third-party notices for … (target)`). */
+	title: string,
+	/**  The paragraph under it, about the app's own license and the layout. */
+	intro: string,
+	/**  Every package, once, by name then version. */
+	packages: NoticePackage[],
+	/**  Each distinct license text, once; packages point into this list. */
+	texts: string[],
+};
 
 /**
  *  What a new-mail notification shows (DASA 1.10.2: sensitive data on
@@ -1434,6 +1658,11 @@ export type OpenSettingsEvent = null;
 /**  A saved draft opened for editing: what compose needs to resume it. */
 export type OpenedDraft = {
 	draft: DraftId,
+	/**
+	 *  The draft message opened: the one asked for, or the same draft's
+	 *  current copy when Gmail had replaced that one ([`open_draft`]).
+	 */
+	message: MessageId,
 	accountId: AccountId,
 	threadId: ThreadId,
 	from: Address,
@@ -1446,6 +1675,11 @@ export type OpenedDraft = {
 	text: string,
 	/**  The message it answers, when it's a reply in its conversation. */
 	replyingTo: MessageId | null,
+	/**
+	 *  Its `In-Reply-To` header, if any: the email its images follow
+	 *  ([`crate::mail::images::draft_rule`], read in every account).
+	 */
+	inReplyTo: string | null,
 	/**  Its attached files, downloaded, ready to go with it again. */
 	files: OutgoingAttachment[],
 };
@@ -1455,6 +1689,11 @@ export type OpenedMessage = {
 	/**  The account it belongs to (e.g. to sign it in again). */
 	accountId: AccountId,
 	senderEmail: string,
+	/**
+	 *  The sender's display name, when the email gives one (for the image
+	 *  notice's wording).
+	 */
+	senderName: string | null,
 	imagesAllowed: boolean,
 	/**  Why images did or didn't load, so the reader can offer the opposite. */
 	imagePolicy: ImagePolicy,
@@ -1465,6 +1704,8 @@ export type OpenedMessage = {
 	 *  sender was switched to "Original colors" (remembered by address).
 	 */
 	originalColors: boolean,
+	/**  The package the email says is on its way, for the card above it. */
+	shipment: Shipment | null,
 } & SafeMessage;
 
 export type Original = {
@@ -1539,6 +1780,8 @@ export type OutsideRule = {
 	known: string[],
 };
 
+export type PackageKind = "rust" | "javascript";
+
 /**  Optional Google permissions, by the feature that needs them. */
 export type Permission = 
 /**  Address suggestions from Google Contacts. */
@@ -1609,6 +1852,16 @@ export type QuietHours = {
 	start?: number,
 	end?: number,
 };
+
+/**
+ *  A reply's or forward's quote, shown as `html_preview` shows a signature
+ *  but under the image rule of the message it quotes, so a quote from
+ *  Spam, say, loads none (`images::rule_for`). The rule comes back too,
+ *  for the notice above the quote.
+ */
+export type QuotePreview = {
+	rule: ImageRule,
+} & SafeMessage;
 
 /**  When the summary above an opened conversation appears. */
 export type ReaderSummary = "off" | 
@@ -1747,6 +2000,39 @@ export type SavedRule = {
 	applyError: string | null,
 };
 
+/**  A saved saved search. */
+export type SavedSearch = {
+	id: SavedSearchId,
+	name: string,
+	query: string,
+	account: AccountId | null,
+	count: CountShown,
+	/**  Its place in the sidebar (lower first). */
+	position: number,
+	/**
+	 *  The cache answers its search: it opens at once, works offline and
+	 *  can show a count. Otherwise it searches Gmail, as the search box does.
+	 */
+	local: boolean,
+};
+
+/**  The number a folder shows, for those with one. */
+export type SavedSearchCount = {
+	id: SavedSearchId,
+	count: number,
+};
+
+export type SavedSearchId = number;
+
+/**  A folder as written when saving or editing one. */
+export type SavedSearchInput = {
+	name: string,
+	/**  Gmail's search language, as typed in the search box. */
+	query: string,
+	/**  One account's, or every account's (`None`). */
+	account: AccountId | null,
+};
+
 /**  What a new message needs from the email it copies. */
 export type SendAgainSource = {
 	accountId: AccountId,
@@ -1785,6 +2071,60 @@ export type SendAgainSource = {
 	 */
 	imagesLeftOut: number,
 };
+
+export type Shipment = {
+	/**  None for an Amazon email, which gives only its tracker link. */
+	trackingNumber: string | null,
+	carrier: Carrier | null,
+	/**
+	 *  The page "Track package" opens: the carrier's, built from the
+	 *  number, or, when the carrier isn't known, the email's own tracking
+	 *  link (`track_from_email`).
+	 */
+	trackUrl: string | null,
+	/**
+	 *  Whether `track_url` is the email's own link, so the button says
+	 *  which site it opens, as "View order" does.
+	 */
+	trackFromEmail: boolean,
+	status: ShipmentStatus | null,
+	orderNumber: string | null,
+	/**
+	 *  The store's page for the order: built on Amazon's own site from its
+	 *  order number, or the email's own "View your order" link.
+	 */
+	orderUrl: string | null,
+	/**  What was shipped, as the email names it (the first item). */
+	item: string | null,
+	/**  How many more items the email lists. */
+	moreItems: number,
+	/**  The store, as its markup names it (the seller or merchant). */
+	store: string | null,
+	/**
+	 *  The latest expected delivery day the store's markup gives, as
+	 *  `YYYY-MM-DD`; the reader leaves it out once it has passed or the
+	 *  package is delivered.
+	 */
+	expected: string | null,
+	/**
+	 *  How many emails the card was built from: this one, and those in the
+	 *  same account about the same package or order (`join`).
+	 */
+	emails: number,
+	/**
+	 *  The item's picture, as the reader may show it: set by the app
+	 *  (`message_open`) from `image_source` only when the email's images
+	 *  load, as a cached copy when there is one.
+	 */
+	image: string | null,
+};
+
+export type ShipmentStatus = 
+/**
+ *  An order confirmed but not yet shipped: only from the store's
+ *  markup, so a receipt without it gets no card.
+ */
+"ordered" | "shipped" | "outForDelivery" | "delivered";
 
 /**  A sign-in code arrived in new mail. */
 export type SignInCodeEvent = ArrivedCode;

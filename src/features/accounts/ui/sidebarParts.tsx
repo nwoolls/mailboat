@@ -45,6 +45,8 @@ export type SidebarBodyProps = {
   toggle: (key: string) => void;
   /** Right-click on a label: its Rename / Delete menu. */
   onLabelMenu?: (label: Label, at: MenuAnchor) => void;
+  /** Shown after All accounts, before the first account (Saved searches). */
+  afterUnified?: React.ReactNode;
 };
 
 export type Icon = (props: IconProps) => React.ReactNode;
@@ -115,6 +117,7 @@ export function Row({
   count = 0,
   onContextMenu,
   menu,
+  badge,
 }: {
   title: React.ReactNode;
   selected: boolean;
@@ -129,18 +132,19 @@ export function Row({
   onContextMenu?: (e: React.MouseEvent) => void;
   /**
    * A ⋮ button at the row's right that opens its menu (as right-click
-   * does), shown while the pointer is on the row or the row is selected,
-   * in place of the count for that moment, as Gmail does (owner).
+   * does), shown while the pointer is on the row (or the keyboard is on
+   * it), in place of the count for that moment, as Gmail does. A selected
+   * row keeps its count until the pointer comes (owner, 2026-11-29).
    */
   menu?: { label: string; onOpen: (button: HTMLElement) => void };
+  /** Small marks after the name (a saved search's account, or its cloud). */
+  badge?: React.ReactNode;
 }) {
   const shown = countText(count);
-  // The ⋮ button showing hides the count under it.
-  const countClass = menu
-    ? selected
-      ? "hidden"
-      : "group-hover:invisible group-focus-within:invisible"
-    : "";
+  // The ⋮ button showing hides the count under it. Keyboard focus only:
+  // a click focuses the row on Windows, which mustn't hide the count.
+  const hideUnderMenu = "group-hover:invisible group-has-focus-visible:invisible";
+  const countClass = menu ? hideUnderMenu : "";
   return (
     <div
       className={`group relative flex h-7 w-full items-center rounded-md pr-1 transition-colors duration-[120ms] ${
@@ -166,12 +170,34 @@ export function Row({
           {icon}
         </span>
         <span className="truncate">{title}</span>
-        {shown && (
+        {badge && (
+          // Stays while the ⋮ shows, so its tooltip can be read: the
+          // count's slot after it keeps the ⋮ clear of it.
           <span
-            className={`ml-auto shrink-0 text-xs tabular-nums ${countClass} ${selected ? "text-content/70" : "text-content/45"}`}
+            data-row-badge
+            className="ml-auto flex shrink-0 items-center gap-1.5 text-content/40"
+          >
+            {badge}
+          </span>
+        )}
+        {badge && menu ? (
+          // Three digits wide, so the marks before it line up from row to
+          // row whatever the count (only "999+" pushes them over).
+          <span
+            className={`ml-1.5 min-w-[3ch] shrink-0 text-right text-xs tabular-nums ${hideUnderMenu} ${
+              selected ? "text-content/70" : "text-content/45"
+            }`}
           >
             {shown}
           </span>
+        ) : (
+          shown && (
+            <span
+              className={`${badge ? "ml-1.5" : "ml-auto"} shrink-0 text-xs tabular-nums ${countClass} ${selected ? "text-content/70" : "text-content/45"}`}
+            >
+              {shown}
+            </span>
+          )
         )}
       </button>
       {menu && (
@@ -181,9 +207,7 @@ export function Row({
           aria-haspopup="menu"
           title={menu.label}
           onClick={(e) => menu.onOpen(e.currentTarget)}
-          className={`absolute right-1 flex h-5 w-5 items-center justify-center rounded text-content/60 hover:bg-selection-strong hover:text-content focus-visible:opacity-100 ${
-            selected ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-          }`}
+          className="absolute right-1 flex h-5 w-5 items-center justify-center rounded text-content/60 opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100 hover:bg-selection-strong hover:text-content"
         >
           <MoreVerticalIcon size={14} />
         </button>
@@ -225,12 +249,19 @@ export function Fold({ open, children }: { open: boolean; children: React.ReactN
  * The account's mark, as on list rows: a hollow ring in a softened account
  * colour, so it never reads as an unread dot.
  */
-export function AccountRing({ account }: { account: Pick<Account, "color" | "email"> }) {
+export function AccountRing({
+  account,
+  title = account.email,
+}: {
+  account: Pick<Account, "color" | "email">;
+  /** Its tooltip: the address, unless a wrapper says more. */
+  title?: string;
+}) {
   return (
     <span
       className="h-2 w-2 shrink-0 rounded-full"
       style={{ border: `1.5px solid color-mix(in srgb, ${account.color} 75%, transparent)` }}
-      title={account.email}
+      title={title}
     />
   );
 }

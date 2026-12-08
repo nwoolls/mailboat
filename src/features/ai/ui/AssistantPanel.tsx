@@ -14,7 +14,7 @@ import { type ChatMessage, chatMessage, suggestions, writeRequest } from "../mod
 import { aiChoices, offered, PROVIDER_NAMES, statusLine, statusOf } from "../model/providers";
 import { dropText, newRequestId, useStreamedText } from "./stream";
 import { FadeWords, Shimmer, ThinkingSparkle, usePacedText } from "./paced";
-import { primaryKey } from "../../../shared/lib/platform";
+import { imeKey, primaryKey } from "../../../shared/lib/platform";
 
 /** Insert: at the cursor, keeping what's written. Replace: instead of it. */
 export type UseMode = "insert" | "replace";
@@ -191,7 +191,7 @@ export function AssistantPanel({
       }`}
       onKeyDown={(e) => {
         // Esc closes the panel, not the whole message.
-        if (e.key === "Escape") {
+        if (e.key === "Escape" && !imeKey(e)) {
           e.preventDefault();
           e.stopPropagation();
           onClose();
@@ -331,7 +331,7 @@ export function AssistantPanel({
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
             // Return asks; ⇧Return is a new line. ⌘Return stays the message's Send.
-            if (e.key === "Enter" && !e.shiftKey && !primaryKey(e)) {
+            if (e.key === "Enter" && !e.shiftKey && !primaryKey(e) && !imeKey(e)) {
               e.preventDefault();
               e.stopPropagation();
               send(input);

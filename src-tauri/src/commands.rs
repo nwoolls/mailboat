@@ -20,18 +20,21 @@ use mail_core::mail::mailto::Mailto;
 use mail_core::mail::{self, prefetch, SafeMessage};
 use mail_core::model::{
     Account, AccountFilter, AccountId, AccountSyncState, Attachment, AttachmentId, DraftId, Label,
-    LabelId, LabelUnread, ListQuery, MailView, MessageId, TemplateId, ThreadDetail, ThreadId,
-    ThreadPage,
+    LabelId, LabelUnread, ListQuery, MailView, MessageId, SavedSearchId, TemplateId, ThreadDetail,
+    ThreadId, ThreadPage, ThreadSummary,
 };
 use mail_core::rules::{
     self, AccountRules, MatchCount, RuleActions, RuleCriteria, RulesState, SavedRule,
 };
+use mail_core::saved_searches::{
+    self, CountShown, SavedSearch, SavedSearchCount, SavedSearchInput,
+};
 use mail_core::settings::{self, AppSettings};
-use mail_core::sync::{fetch_body, load_older, OLDER_BATCH};
+use mail_core::sync::{load_older, open_body, OLDER_BATCH};
 use mail_core::templates::{self, Template, TemplateInput};
 use mail_core::vacation::{self, AccountVacation, VacationSettings, VacationState};
 use mail_core::CoreError;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, State};
 use tauri_specta::Event;
@@ -380,6 +383,24 @@ pub fn threads_list(state: State<'_, AppState>, query: ListQuery) -> CmdResult<T
     Ok(query::list_threads_split(&conn, &query, &split)?)
 }
 
+/// Conversations a list keeps after they were read (the Unread view, a
+/// saved search for unread mail), as they are now: listing the view again
+/// leaves them out, so it asks for them here. Those gone aren't returned,
+/// nor those wholly in Spam or Trash unless the view takes them in (a saved
+/// search with `in:trash`, say).
+#[tauri::command]
+#[specta::specta]
+pub fn threads_kept(
+    state: State<'_, AppState>,
+    view: MailView,
+    ids: Vec<ThreadId>,
+) -> CmdResult<Vec<ThreadSummary>> {
+    let conn = state.db.conn();
+    let text = mail_core::db::local_search::view_text(&conn, &view)?;
+    let with_spam_trash = text.is_some_and(|t| mail_core::db::local_search::spam_trash_for(&t));
+    Ok(query::threads_still_there(&conn, &ids, with_spam_trash)?)
+}
+
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct OlderLoaded {
@@ -406,6 +427,30 @@ pub async fn threads_load_older(
     accounts: AccountFilter,
     view: MailView,
 ) -> CmdResult<OlderLoaded> {
+    // A saved search pages as its text, read once from its row with its
+    // accounts: the cursor is then the text's (a changed text starts a walk
+    // of its own), and one request never mixes two versions of it.
+    let (accounts, view) = match view {
+        MailView::SavedSearch { id } => {
+            let row = {
+                let conn = state.db.conn();
+                mail_core::db::local_search::saved_row(&conn, id)?
+            };
+            let Some((query, account)) = row else {
+                return Ok(OlderLoaded {
+                    added: 0,
+                    exhausted: true,
+                    failed: 0,
+                });
+            };
+            let accounts = match account {
+                Some(a) => AccountFilter::Only(vec![a]),
+                None => accounts,
+            };
+            (accounts, MailView::SavedSearchDraft { query })
+        }
+        view => (accounts, view),
+    };
     let ids: Vec<AccountId> = match accounts {
         AccountFilter::All => accounts::list(&state.db.conn())?
             .into_iter()
@@ -540,6 +585,9 @@ pub struct OpenedMessage {
     /// The account it belongs to (e.g. to sign it in again).
     pub account_id: AccountId,
     pub sender_email: String,
+    /// The sender's display name, when the email gives one (for the image
+    /// notice's wording).
+    pub sender_name: Option<String>,
     pub images_allowed: bool,
     /// Why images did or didn't load, so the reader can offer the opposite.
     pub image_policy: ImagePolicy,
@@ -548,6 +596,8 @@ pub struct OpenedMessage {
     /// Shown with its original colors on the white card, because its
     /// sender was switched to "Original colors" (remembered by address).
     pub original_colors: bool,
+    /// The package the email says is on its way, for the card above it.
+    pub shipment: Option<mail::shipment::Shipment>,
     #[serde(flatten)]
     pub content: SafeMessage,
 }
@@ -599,7 +649,7 @@ async fn open_message(
         Some(body) => body,
         // The user is waiting: skip ahead of any background sync.
         None => {
-            fetch_body(
+            open_body(
                 &state.db,
                 &state.gmail_for(account)?.interactive(),
                 message_id,
@@ -609,6 +659,7 @@ async fn open_message(
     };
     let (image_policy, sender_email) = images::policy_for_message(&state.db.conn(), message_id)?;
     let images_allowed = image_policy.allows();
+    let sender_name = images::sender_name(&state.db.conn(), message_id)?;
     let original_colors = store::sender_wants_original_colors(&state.db.conn(), &sender_email)?;
     // Inline images are part of the email, not remote content, so they're
     // fetched (once, then cached) whatever the remote-image choice.
@@ -626,23 +677,41 @@ async fn open_message(
     };
     // Images downloaded when the mail arrived show from their copies; once
     // opened, the rest load now, so there's nothing left to download.
-    let cached = match (&body.html, images_allowed) {
-        (Some(html), true) => {
-            let urls = mail::sanitize::remote_image_urls(html);
-            mail::prefetch::cached_for(&state.db.conn(), &state.images, account, &urls)?
-        }
-        _ => Default::default(),
+    let remote = match (&body.html, images_allowed) {
+        (Some(html), true) => mail::sanitize::remote_image_urls(html),
+        _ => Vec::new(),
     };
+    let cached = mail::prefetch::cached_for(&state.db.conn(), &state.images, account, &remote)?;
     prefetch::mark_done(&state.db.conn(), message_id)?;
     let attachments = store::attachments_for(&state.db.conn(), message_id)?;
+    // The database is let go before the email is read for a shipment.
+    let subject = mail::shipment::subject_if_shown(&state.db.conn(), message_id)?;
+    // Other emails about the same package fill in its latest status; if
+    // reading them fails, the email's own card still shows.
+    let mut shipment = subject
+        .and_then(|subject| mail::shipment::from_body(&subject, &body))
+        .map(|found| mail::shipment::join(&state.db, message_id, found.clone()).unwrap_or(found));
+    // The item's picture shows only as the email's own images do: when they
+    // load, and only one the email itself would load (no tracker), from its
+    // cached copy when there is one.
+    if let Some(s) = shipment.as_mut() {
+        s.image = s
+            .image_source
+            .as_deref()
+            .map(mail::sanitize::remote_image_url)
+            .filter(|url| remote.contains(url))
+            .map(|url| cached.get(&url).cloned().unwrap_or(url));
+    }
     Ok(OpenedMessage {
         message_id,
         account_id: account,
         sender_email,
+        sender_name,
         images_allowed,
         image_policy,
         attachments,
         original_colors,
+        shipment,
         content: if for_print {
             mail::printable_message(&body, images_allowed, &inline, &cached)
         } else {
@@ -651,11 +720,30 @@ async fn open_message(
     })
 }
 
-/// Copies text to the clipboard (a sign-in code, say).
+/// Copies text to the clipboard (a tracking number, an address).
 #[tauri::command]
 #[specta::specta]
 pub fn text_copy(text: String) -> CmdResult<()> {
-    Ok(crate::email_menu::copy_text(&text).map_err(CoreError::Other)?)
+    Ok(crate::email_menu::copy_text(&text, false).map_err(CoreError::Other)?)
+}
+
+/// The page says whether its own text (not an email's) is selected, so the
+/// right-click menu offers "Translate selection" only over an email (macOS).
+#[tauri::command]
+#[specta::specta]
+pub fn page_selection_set(selected: bool) -> CmdResult<()> {
+    crate::email_menu::set_page_selection(selected);
+    Ok(())
+}
+
+/// Copies a sign-in code (its Copy button), marked as sensitive: Windows
+/// leaves it out of its clipboard history, and Mac clipboard managers that
+/// honor the mark leave it out or hide it. Clipboard sync isn't turned off
+/// (owner, 2026-12-06: a code is often pasted on a phone).
+#[tauri::command]
+#[specta::specta]
+pub fn code_copy(code: String) -> CmdResult<()> {
+    Ok(crate::email_menu::copy_text(&code, true).map_err(CoreError::Other)?)
 }
 
 /// Remembers (or forgets) that a sender's emails open with their original
@@ -929,6 +1017,68 @@ pub async fn threads_change_labels(
     Ok(())
 }
 
+/// Marks emails read or unread, each alone rather than its whole
+/// conversation ("Mark unread from here"). Routed per account like
+/// `threads_set_read`.
+#[tauri::command]
+#[specta::specta]
+pub async fn messages_set_read(
+    state: State<'_, AppState>,
+    message_ids: Vec<MessageId>,
+    read: bool,
+) -> CmdResult<()> {
+    mail_core::actions::set_messages_read(
+        &state.db,
+        |account| state.gmail_for(account),
+        &message_ids,
+        read,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Moves emails to the Trash, each alone, or takes them out; `to_inbox`
+/// also puts them back in the Inbox (Undo, for emails that were there).
+#[tauri::command]
+#[specta::specta]
+pub async fn messages_set_trashed(
+    state: State<'_, AppState>,
+    message_ids: Vec<MessageId>,
+    trashed: bool,
+    to_inbox: bool,
+) -> CmdResult<()> {
+    mail_core::actions::set_messages_trashed(
+        &state.db,
+        |account| state.gmail_for(account),
+        &message_ids,
+        trashed,
+        to_inbox,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Adds and removes user labels on emails, each alone. Each label applies
+/// only to emails of the account it belongs to.
+#[tauri::command]
+#[specta::specta]
+pub async fn messages_change_labels(
+    state: State<'_, AppState>,
+    message_ids: Vec<MessageId>,
+    add: Vec<LabelId>,
+    remove: Vec<LabelId>,
+) -> CmdResult<()> {
+    mail_core::actions::change_message_labels(
+        &state.db,
+        |account| state.gmail_for(account),
+        &message_ids,
+        &add,
+        &remove,
+    )
+    .await?;
+    Ok(())
+}
+
 /// An attachment's bytes, downloaded (once, kept encrypted) with its
 /// account's credentials, and its file name. The attachment is looked up
 /// once, so the account whose client fetches it is the one it's kept for.
@@ -1118,7 +1268,7 @@ pub fn email_link_open(app: AppHandle, link: String) -> CmdResult<()> {
 pub fn email_link_copy(link: String) -> CmdResult<()> {
     let url = mail_core::mail::links::unwrap(&link)
         .ok_or_else(|| CoreError::Invalid(format!("not a link {} can copy", brand::NAME)))?;
-    Ok(crate::email_menu::copy_text(&url).map_err(CoreError::Other)?)
+    Ok(crate::email_menu::copy_text(&url, false).map_err(CoreError::Other)?)
 }
 
 /// Remembers to load (`allow`) or block remote images from this sender, in
@@ -1239,6 +1389,104 @@ pub fn template_used(state: State<'_, AppState>, id: TemplateId) -> CmdResult<()
     Ok(templates::mark_used(&state.db.conn(), id)?)
 }
 
+/// Every saved search, in the sidebar's order (kept on this computer).
+#[tauri::command]
+#[specta::specta]
+pub fn saved_searches_list(state: State<'_, AppState>) -> CmdResult<Vec<SavedSearch>> {
+    Ok(saved_searches::list(&state.db.conn())?)
+}
+
+/// The number each saved search shows, for those with one.
+#[tauri::command]
+#[specta::specta]
+pub fn saved_search_counts(state: State<'_, AppState>) -> CmdResult<Vec<SavedSearchCount>> {
+    Ok(saved_searches::counts(&state.db.conn())?)
+}
+
+/// Whether the cache can answer a search itself (`db::local_search::parse`): a
+/// saved search with it opens at once, works offline and has a count.
+#[tauri::command]
+#[specta::specta]
+pub fn search_is_local(query: String) -> bool {
+    mail_core::db::local_search::parse(&query).is_some()
+}
+
+/// Saves a search as a saved search.
+#[tauri::command]
+#[specta::specta]
+pub fn saved_search_create(
+    state: State<'_, AppState>,
+    input: SavedSearchInput,
+) -> CmdResult<SavedSearch> {
+    Ok(saved_searches::create(&state.db.conn(), &input)?)
+}
+
+/// Renames a saved search (only its name).
+#[tauri::command]
+#[specta::specta]
+pub fn saved_search_rename(
+    state: State<'_, AppState>,
+    id: SavedSearchId,
+    name: String,
+) -> CmdResult<SavedSearch> {
+    Ok(saved_searches::rename(&state.db.conn(), id, &name)?)
+}
+
+/// Changes a saved search's search and accounts (not its name).
+#[tauri::command]
+#[specta::specta]
+pub fn saved_search_set_search(
+    state: State<'_, AppState>,
+    id: SavedSearchId,
+    query: String,
+    account: Option<AccountId>,
+) -> CmdResult<SavedSearch> {
+    Ok(saved_searches::set_search(
+        &state.db.conn(),
+        id,
+        &query,
+        account,
+    )?)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn saved_search_set_count(
+    state: State<'_, AppState>,
+    id: SavedSearchId,
+    count: CountShown,
+) -> CmdResult<SavedSearch> {
+    Ok(saved_searches::set_count(&state.db.conn(), id, count)?)
+}
+
+/// Moves a saved search one place up or down the sidebar.
+#[tauri::command]
+#[specta::specta]
+pub fn saved_search_move(
+    state: State<'_, AppState>,
+    id: SavedSearchId,
+    up: bool,
+) -> CmdResult<Vec<SavedSearch>> {
+    Ok(saved_searches::move_by_one(&state.db.conn(), id, up)?)
+}
+
+/// Deletes a saved search; hands it back for Undo.
+#[tauri::command]
+#[specta::specta]
+pub fn saved_search_delete(
+    state: State<'_, AppState>,
+    id: SavedSearchId,
+) -> CmdResult<SavedSearch> {
+    Ok(saved_searches::delete(&state.db.conn(), id)?)
+}
+
+/// Puts a deleted saved search back (Undo).
+#[tauri::command]
+#[specta::specta]
+pub fn saved_search_restore(state: State<'_, AppState>, folder: SavedSearch) -> CmdResult<()> {
+    Ok(saved_searches::restore(&state.db.conn(), &folder)?)
+}
+
 /// What a reply or forward needs from a message (people, subject, text),
 /// fetched with its own account's credentials if not cached.
 #[tauri::command]
@@ -1250,6 +1498,17 @@ pub async fn reply_source(
     let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
     let gmail = state.gmail_for(account)?.interactive();
     Ok(compose::reply_source(&state.db, &gmail, message_id).await?)
+}
+
+/// An email's text, as a reply would quote it, for translating it whole:
+/// from the cache, or fetched with its own account's credentials if not
+/// cached. Nothing else is asked of Gmail.
+#[tauri::command]
+#[specta::specta]
+pub async fn message_text(state: State<'_, AppState>, message_id: MessageId) -> CmdResult<String> {
+    let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
+    let gmail = state.gmail_for(account)?.interactive();
+    Ok(compose::message_text(&state.db, &gmail, message_id).await?)
 }
 
 /// What Send again needs from the first email you sent in a conversation
@@ -1362,12 +1621,26 @@ pub async fn draft_delete(
 #[tauri::command]
 #[specta::specta]
 pub async fn draft_open(
+    app: AppHandle,
     state: State<'_, AppState>,
     message_id: MessageId,
 ) -> CmdResult<OpenedDraft> {
     let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
     let gmail = state.gmail_for(account)?.interactive();
-    Ok(compose::open_draft(&state.db, &gmail, message_id).await?)
+    let opened = compose::open_draft(&state.db, &gmail, message_id).await;
+    // Recovering a copy Gmail had replaced reads the conversation again,
+    // whatever the answer: the current copy opened in its place, or the
+    // copy left, or a later step failed after it did. The reader is told,
+    // so it never offers a copy that's gone. A plain failure that changed
+    // nothing costs one refresh of local lists.
+    let recovered = match &opened {
+        Ok(o) => o.message != message_id,
+        Err(_) => true,
+    };
+    if recovered {
+        let _ = MailChangedEvent::mail(account).emit(&app);
+    }
+    Ok(opened?)
 }
 
 /// Discards a draft shown in a conversation: deleted from Gmail and the
@@ -1379,21 +1652,91 @@ pub async fn draft_discard(
     state: State<'_, AppState>,
     message_id: MessageId,
 ) -> CmdResult<()> {
-    let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
+    // Already gone from the cache: a reopened draft is deleted by its
+    // draft ID first, which takes its message too, so there's nothing
+    // left to discard (answering NotFound showed a false error).
+    let account = match store::message_gmail_ref(&state.db.conn(), message_id) {
+        Ok((account, _)) => account,
+        Err(CoreError::NotFound(_)) => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
     let gmail = state.gmail_for(account)?.interactive();
     compose::discard_draft_message(&state.db, &gmail, message_id).await?;
     let _ = MailChangedEvent::drafts(account).emit(&app);
     Ok(())
 }
 
-/// Mail HTML (a signature, a quote) prepared for showing in the app the
-/// way the reader shows email: sanitized, and "adaptive" where possible,
-/// so it sits on the glass with colours adjusted for dark mode instead of
-/// on a white card.
+/// Mail HTML (a signature) prepared for showing in the app the way the
+/// reader shows email: sanitized, and "adaptive" where possible, so it
+/// sits on the glass with colours adjusted for dark mode instead of on a
+/// white card. A signature is the person's own, so its remote images load
+/// (known trackers and local addresses are still left out).
 #[tauri::command]
 #[specta::specta]
 pub fn html_preview(html: String) -> SafeMessage {
     mail::sanitize::sanitize_html(&html, true)
+}
+
+/// A reply's or forward's quote, shown as `html_preview` shows a signature
+/// but under the image rule of the message it quotes, so a quote from
+/// Spam, say, loads none (`images::rule_for`). The rule comes back too,
+/// for the notice above the quote.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotePreview {
+    pub rule: mail::images::ImageRule,
+    #[serde(flatten)]
+    pub content: SafeMessage,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn quote_preview(
+    state: State<'_, AppState>,
+    html: String,
+    message_id: Option<MessageId>,
+) -> CmdResult<QuotePreview> {
+    let (rule, content) = mail::images::preview(&state.db, &html, message_id)?;
+    Ok(QuotePreview { rule, content })
+}
+
+/// The image rule for a reopened draft (`images::draft_rule`): that of the
+/// email its `In-Reply-To` names, in whichever account blocks most, or held
+/// until Show here when it isn't here.
+#[tauri::command]
+#[specta::specta]
+pub fn draft_image_rule(
+    state: State<'_, AppState>,
+    account_id: AccountId,
+    in_reply_to: Option<String>,
+) -> CmdResult<mail::images::ImageRule> {
+    Ok(mail::images::draft_rule(
+        &state.db.conn(),
+        account_id,
+        in_reply_to.as_deref(),
+    )?)
+}
+
+/// An image in the editor, as the editor read it.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorImageQuery {
+    pub src: String,
+    pub width: Option<String>,
+    pub height: Option<String>,
+}
+
+/// Sorts the editor's images as the reader would (`sanitize::editor_image`):
+/// embedded, remote (and the address to load), tracker, local or other.
+/// The editor shows a remote image only after this, and only when the
+/// rule allows it.
+#[tauri::command]
+#[specta::specta]
+pub fn editor_images(images: Vec<EditorImageQuery>) -> Vec<mail::sanitize::EditorImage> {
+    images
+        .into_iter()
+        .map(|i| mail::sanitize::editor_image(&i.src, i.width, i.height))
+        .collect()
 }
 
 /// Opens a link from the message being written in the default browser
@@ -1447,6 +1790,25 @@ pub fn app_info() -> AppInfo {
             .map(|c| (*c).to_string())
             .collect(),
         icon_choices: crate::app_icon::names(),
+    }
+}
+
+/// The licenses of the open-source packages built into the app, for
+/// Settings → General → About. `None` in a build that doesn't bundle them
+/// (`bun tauri dev`). Read from the app's resources when the sheet opens.
+#[tauri::command]
+#[specta::specta]
+pub async fn third_party_notices(app: AppHandle) -> CmdResult<Option<mail_core::notices::Notices>> {
+    use tauri::Manager;
+    // A folder that can't be found is an error, not a build without the file.
+    let dir = app
+        .path()
+        .resource_dir()
+        .map_err(|e| CoreError::Other(e.to_string()))?;
+    let read = tauri::async_runtime::spawn_blocking(move || mail_core::notices::read(&dir));
+    match read.await {
+        Ok(notices) => Ok(notices?),
+        Err(e) => Err(CoreError::Other(e.to_string()).into()),
     }
 }
 

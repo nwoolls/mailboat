@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { MessageMeta } from "../../../platform/tauri/bindings";
+import type { MessageId, MessageMeta } from "../../../platform/tauri/bindings";
 import { messageCount, printedHeader, printedMessages } from "./print";
 
 function message(over: Partial<MessageMeta>): MessageMeta {
@@ -17,6 +17,9 @@ function message(over: Partial<MessageMeta>): MessageMeta {
     starred: false,
     hasAttachments: false,
     draft: false,
+    trashed: false,
+    inInbox: true,
+    labelIds: [],
     ...over,
   };
 }
@@ -32,6 +35,17 @@ describe("printed conversation", () => {
     expect(printedMessages(list).map((m) => m.id)).toEqual([1, 2, 3]);
     // The conversation as given is left as it was.
     expect(list.map((m) => m.id)).toEqual([3, 1, 4, 2]);
+  });
+
+  it("holds only the email chosen from its menu, never a draft", () => {
+    const list = [
+      message({ id: 1, internalDate: 100 }),
+      message({ id: 2, internalDate: 200 }),
+      message({ id: 3, internalDate: 300, draft: true }),
+    ];
+    expect(printedMessages(list, 2 as MessageId).map((m) => m.id)).toEqual([2]);
+    expect(printedMessages(list, 3 as MessageId)).toEqual([]);
+    expect(printedMessages(list, 9 as MessageId)).toEqual([]);
   });
 
   it("names the sender and recipients in full, leaving out empty lines", () => {

@@ -1,0 +1,52 @@
+import { expect, type Page, test } from "@playwright/test";
+
+/**
+ * Focus in the open conversation after a click, on Windows. Chromium
+ * (WebView2's engine) focuses a clicked button, which WebKit doesn't: a
+ * click on an email's header left focus on its button, so Enter pressed it
+ * and a screen reader read the button, not the email (review). The header
+ * hands focus to the email's card; other controls in the email keep it.
+ */
+const cards = (page: Page) => page.locator(".reader-scroll section[data-message-id]");
+
+async function open(page: Page) {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&conversation=all");
+  await page.evaluate(() => (document.documentElement.dataset.platform = "windows"));
+  await page.getByRole("option").first().click();
+  await expect(cards(page).first()).toBeVisible();
+  await expect(page.getByRole("status", { name: "Loading message" })).toHaveCount(0);
+}
+
+/** Two frames, so whatever the click set off (focus, the email opening) has settled. */
+const frames = (page: Page) =>
+  page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+
+test("a click on an email's header puts focus on the email, not the button", async ({ page }) => {
+  await open(page);
+  const card = cards(page).last();
+  const header = card.locator("[data-email-header]");
+  const wasOpen = await header.getAttribute("aria-expanded");
+  await header.click();
+  await frames(page);
+  await expect(card).toBeFocused();
+  await expect(card).toHaveAttribute("data-outlined");
+  // Enter on the card doesn't press the header: an email the click opened
+  // stays open (a closed one opens, as → would).
+  await page.keyboard.press("Enter");
+  await expect(header).toHaveAttribute("aria-expanded", "true");
+  expect(wasOpen).not.toBeNull();
+});
+
+test("a click on Details in an email leaves focus on it", async ({ page }) => {
+  await open(page);
+  const details = page
+    .locator(".reader-scroll section[data-message-id]")
+    .getByRole("button", { name: "Details" })
+    .last();
+  await details.click();
+  await frames(page);
+  await expect(details).toBeFocused();
+});

@@ -27,6 +27,20 @@ pub struct DemoData {
     /// Templates, saved as if the owner had written them.
     #[serde(default)]
     pub templates: Vec<DemoTemplate>,
+    /// Saved searches, saved as if the owner had made them.
+    #[serde(default)]
+    pub saved_searches: Vec<DemoSavedSearch>,
+}
+
+/// A saved search in the demo's file: every account's, or the one with
+/// `account` as its address.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DemoSavedSearch {
+    pub name: String,
+    pub query: String,
+    #[serde(default)]
+    pub account: Option<String>,
 }
 
 /// A template in the demo's file, where what's empty can be left out.
@@ -398,6 +412,30 @@ mod tests {
                 data.person(key, account).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn the_demo_has_one_shipment_card() {
+        use crate::mail::shipment::{self, Carrier};
+        let data = DemoData::builtin();
+        let cards: Vec<_> = data
+            .accounts
+            .iter()
+            .flat_map(|a| &a.conversations)
+            .filter(|c| !c.labels.iter().any(|l| l == "SPAM" || l == "TRASH"))
+            .flat_map(|c| &c.messages)
+            .filter_map(|m| {
+                shipment::find(
+                    m.subject.as_deref().unwrap_or(""),
+                    m.html.as_deref(),
+                    &m.text,
+                )
+            })
+            .collect();
+        assert_eq!(cards.len(), 1, "{cards:?}");
+        assert_eq!(cards[0].carrier, Some(Carrier::Ups));
+        assert_eq!(cards[0].item.as_deref(), Some("Linen planner"));
+        assert!(cards[0].order_url.is_some());
     }
 
     #[test]

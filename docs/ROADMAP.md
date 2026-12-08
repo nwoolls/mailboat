@@ -9,7 +9,8 @@ and say why.
 earlier spikes built the app and are closed; they stay as history. From 0.3.0 on,
 work is planned by release: each release has a section (`## 0.3.0`) holding
 the items pulled into it from "Later / unscheduled", with their full text,
-and is closed when the owner publishes it. A patch release is usually a
+and is closed when the owner publishes it and its release docs pull
+request has merged (`docs/DEVELOPMENT.md` → Releasing → Release docs). A patch release is usually a
 round of fixes from the Bug backlog; a minor one adds features. A milestone
 is kept only for a project that spans releases and waits on something of
 its own: Milestone 18 waits on Google. New bugs go to the Bug backlog and
@@ -3581,7 +3582,9 @@ published the same day through the same workflow (`docs/DEVELOPMENT.md`,
       macOS's ordinary "downloaded from the internet" question, which a
       notarized app gets. SmartScreen can still warn another person's PC
       while the publisher is new)*
-- [x] Release platforms *(owner, 2026-11-04)*: Windows x64 and ARM64, and
+- [x] Release platforms *(owner, 2026-11-04; the Mac part replaced by a
+      universal build for Intel and Apple silicon on 2026-12-03, see
+      "Intel Macs" in 0.5.0)*: Windows x64 and ARM64, and
       macOS on Apple silicon only. ARM64 alone is too niche for a public
       Windows release. An x64 installer builds and the script already takes
       `WINDOWS_TARGET`. Tried 2026-11-05 in the Windows ARM VM (x64 under
@@ -5514,7 +5517,24 @@ the way, and one bug in the app caused flaky failures; all three are in
         reviews, the file and `reply-esc.spec.ts` passed 460 of 460 (20
         runs each), the file 100 of 100 on a slowed page (5 runs) and 160
         of 160 on 8 workers.
-- [ ] `labels.spec.ts`: "hidden labels sit in a closed Hidden fold, with
+      - 2026-12-02, CI on #315 (`list-screen-reader`, which doesn't touch
+        the reader),
+        https://github.com/nwoolls/mailboat/actions/runs/46969403442,
+        WebKit: after the scroll by hand, ↓ outlined the second email
+        instead of the first one showing (`toBe(showing)`, expected 0,
+        received 1); 390 others passed. The trace shows the reader at the
+        top (`scrollTop` 0) after the test's scroll and its 800 ms wait:
+        the test went on once the outline reached the first email, before
+        the ↑ keys' smooth scroll to the top had finished, and that scroll
+        then undid the scroll by hand. The app did the right thing for a
+        reader at the top. The test now waits for the reader to reach the
+        first email (`atFirstEmail`, as the 2026-11-30 fix did for the
+        tests beside it) and starts the ↑ scroll 400 ms late
+        (`lateSmoothScrolls`), so it fails without the wait: 5 of 5. With
+        it, the test passed 20 of 20, 5 of 5 on a slowed page, and the file
+        93 of 93 on 8 workers. Not run with every core busy (`gitleaks`
+        needs the owner's OK).
+- [x] `labels.spec.ts`: "hidden labels sit in a closed Hidden fold, with
       their menu" *(seen 2026-11-28, local `bun run check` on the branch
       `inbox-categories`, with `BROWSER_TESTS_PORT=1447`)*. The log:
       `expect.poll(() => folded("Archive box")).toBe(false)` timed out
@@ -5537,6 +5557,29 @@ the way, and one bug in the app caused flaky failures; all three are in
       and only then the fold. Passed 50 of 50 after. Left open, so a
       failure now names its step; if it comes back, its trace is the next
       thing to read.
+      - 2026-11-28, local `bun run check` on branch `templates-subject`
+        (which changes nothing in the sidebar): after a click on the
+        Hidden fold, its label was still inside the closed fold (`inert`)
+        when the 15 s wait ran out (`expect.poll(...).toBe(false)`, line
+        33); the 312 other browser tests passed. Run again on its own, it
+        passed 5 of 5; the trace was lost to that run (test-results is
+        cleared on each run: keep it before running again). Not reproduced
+        since: 75 of 75 for the file on 8 workers, 10 of 10 slowed. The
+        fold's `inert` follows its open state directly (`Fold`,
+        `sidebarParts.tsx`), so the click on Hidden didn't toggle it, or
+        something toggled it back; which isn't known yet.
+      - 2026-11-28, still not reproduced: 60 of 60 slowed on 8 workers,
+        and the whole file 50 of 50 on 8 workers. Read for a cause: the
+        Hidden row has a single click handler, the fold's state is kept
+        in `panels` (`localStore`, read and written synchronously, so no
+        stale write undoes it), and the only row above it that appears
+        late is a sync error line the harness never shows. The test
+        already waits for the Labels fold to stop moving before the click
+        and checks each step on its own, so a next failure says whether
+        the click took. Open until it fails again with its trace kept.
+      - Closed 2026-12-06 on the owner's word, during the flaky sweep:
+        no failure recorded since 2026-11-28, and `open` now waits for
+        the Labels fold to finish opening (#364).
 
 - [x] `templates.spec.ts`: "Settings: a new template with a field, changed
       again from the keyboard" (line 269, new on branch `templates`).
@@ -5600,6 +5643,69 @@ the way, and one bug in the app caused flaky failures; all three are in
         pulls the scroll back and both fail. With the fix it passed 60 of
         60 (the three keys, 15 each), 12 of 12 slowed, 120 of 120 on 8
         workers, and the whole file 75 of 75 on 8 workers.
+- [x] `website-zoom.spec.ts`: "website zoom (WebKit): stepping doesn't pop
+      the next picture in" (line 177).
+      - 2026-11-27, local `bun run check` on branch `templates-subject`,
+        which changes nothing on the website or in this test: "frames with
+        no picture at least half visible", expected 0, received 1 (line
+        174); the 308 other browser tests passed. Run again on its own three
+        times, it passed each time.
+      - 2026-11-28, local `bun run check` on branch `templates-subject`
+        (rebased onto `main`; again nothing on the website): the same
+        error, one frame. Its trace's samples show why it's one frame and
+        not a slow load: the next picture fades in normally (the most
+        visible picture at 0.52 rising to 0.99), then for a single frame
+        at the very end of the 240 ms cross-fade the most visible one is at
+        0.48, and the next frame it's done at 1. Where that frame comes
+        from in `website/site.js` isn't known yet: at that point the
+        incoming picture should be fully shown. To investigate with forced
+        timings, on a branch of its own.
+      - Fixed 2026-11-28 (branch `website-zoom-flaky`), in `website/site.js`.
+        The two pictures fade on the same curve in opposite directions, so
+        where they cross both are at 0.5, which is exactly the test's
+        limit: a recording of every frame showed 0.51 and 0.49 there, and
+        across 40 slowed runs the lowest frame was 0.50. The leaving and
+        incoming fades were started as separate animations, each starting
+        when it was ready; the incoming one starting a frame or two later
+        puts both under 0.5 at the crossing, which is the frame the trace
+        caught (it isn't at the end of the fade, as read above, but where
+        they cross). Stalls swept through the fade didn't cause it (30
+        timings, none failed); a late start did. Both animations now get
+        the same start time. The test now starts the incoming fade two
+        frames late itself, so it fails without the fix (exactly one frame
+        under half, as in the failure) and needs no busy machine. With the
+        fix it passed 40 of 40 (WebKit and Chromium, 8 workers) and the
+        whole file 60 of 60 slowed.
+      - 2026-12-03, CI on `main` after #320 (tests only, nothing on the
+        website), https://github.com/nwoolls/mailboat/actions/runs/47053079712,
+        WebKit: the same error, one frame (line 190); the 396 other browser
+        tests passed. Its trace's samples: the crossfade runs normally up to
+        0.999, then for one frame the most visible picture is at 0.256, the
+        value of the fade's first frame, then the step is done at 1.
+      - Fixed again 2026-12-03 (branch `website-zoom-end-flaky`), in the
+        test. Reproduced by stalling each sampled frame for up to 60 ms
+        before the sample: 22 of 40 failed. Every bad frame was the one in
+        which the leaving fade reached its end value (0, or 0.01 when the
+        fade was made to end there), a few milliseconds before its end
+        time; on that frame WebKit's computed style gave the incoming
+        picture the opacity of the fade's first frame, while the
+        animation's own clock put it at 98% or more. The page's two fades
+        share one start time, so this is a wrong reading, not a new bug in
+        `site.js`. The test now reads a running fade's opacity from the
+        animation (its keyframes at `getComputedTiming().progress`), and
+        computed style otherwise. With the same stalls it passed 40 of 40.
+        It still catches the old bug: with the fades started apart again
+        in `site.js`, 4 of 8 runs failed (WebKit and Chromium; the old
+        reading failed 3 of 8).
+      - 2026-12-06, a local full run on 4 workers on branch
+        `browser-workers-4` (nothing on the website or in this test), with
+        another session's browser tests running beside it: failed (now at
+        line 214), together with "no full-size flash before the animation"
+        (line 75) in the same file; 467 others passed. The error was lost:
+        the file was run again into the same folder before it was read. Run
+        again on its own on 4 workers, the file passed 6 of 6.
+      - Closed 2026-12-06 on the owner's word, during the flaky sweep:
+        fixed twice, and the last failure's error was lost.
 - [x] `reader-keyboard.spec.ts`: "an arrow after the layout moved the
       reader goes on from where it is" (line 434).
       - 2026-11-28, CI on #265 (branch `website-templates`, which changes
@@ -5662,6 +5768,977 @@ the way, and one bug in the app caused flaky failures; all three are in
         the sky painted light instead, it still fails (183 and 184). With
         the fix, 120 of 120 for the file on 8 workers.
 
+- [x] `reader-keyboard.spec.ts`: "a stall while ↑ is held doesn't send the
+      outline back down" (line 280) and "an arrow straight after n scrolls
+      from where n put the reader" (line 677).
+      - 2026-11-28, CI on #275 (branch `reader-layout-moved-flaky`, a
+        test-only fix to another test in the same file),
+        https://github.com/nwoolls/mailboat/actions/runs/46192655323,
+        WebKit: the first `toEqual` on the outlined emails, the second
+        `toBeCloseTo` (expected 188, received 0: the reader hadn't moved
+        when read, after a set 900 ms). Both failed in the same run; 330
+        others passed. Not run again (#275 merged on its other checks).
+      - Not fixed: the owner timeboxed flaky-test work for the 0.4.0 beta.
+        What was tried, kept on a local branch only: a harness stand-in
+        for the reader's smooth scroll (`tests/browser/smoothScroll.ts`,
+        moving it over a set number of frames instead of WebKit's clock)
+        plus frame-counted waits. It fixed the second test on the slowed
+        page, but "Enter after ↓ from a focused header" then failed 2 of
+        150 at full speed and the first test 1 of 150 slowed, so the
+        races are also in the app's arrow-key logic around a scroll in
+        flight. Next: study "Enter after ↓" with the stand-in, or have the
+        app drive the scroll itself so tests can step it.
+      - 2026-11-28 again, CI on #272 (branch `website-0.4.0`),
+        https://github.com/nwoolls/mailboat/actions/runs/46202212948,
+        WebKit: "an arrow straight after n", the same error (received 0);
+        331 others passed.
+      - "An arrow straight after n" fixed 2026-11-28 (branch
+        `arrow-after-n-flaky`), in the test: it waits until the arrow's
+        scroll has moved the reader and stopped, counted in frames (at most
+        300), instead of a set 900 ms. Without the arrow ending n's hold it
+        still fails (4 of 4); with the change it passed 30 of 30 and 30 of
+        30 slowed, on 8 workers. "A stall while ↑ is held" stays open.
+      - 2026-11-29: when the harness answers each email's text late (see
+        the entry for "another conversation opened mid-scroll" below), "a
+        stall while ↑ is held" fails every time, and passes with that
+        entry's fix. Late text may be what caused the failure above, but
+        that failure's CI trace wasn't checked against it, so this entry
+        stays open.
+      - 2026-11-30, CI on `main` after #296 (docs only),
+        https://github.com/nwoolls/mailboat/actions/runs/46486879754,
+        WebKit: "an arrow straight after n" again, expected 188, received
+        0; 353 others passed. The 2026-11-28 fix waited longer for the
+        arrow, but CI's trace shows the arrow never scrolled: `n` had put
+        the reader at the second email (2109 px), not the first. The
+        setup's scroll up to the first email hadn't got there when the
+        test pressed `n` (it waited only for the reader to stand still,
+        and a smooth scroll that hasn't started stands still too), so the
+        first email was partly scrolled past and `n` went on to the next.
+        The first email, still outlined, was then out of view, and ↓ only
+        outlined the email showing, as designed.
+      - Fixed 2026-11-30 (branch `arrow-after-n-flaky-2`), in the test:
+        `longEmailsFromTheTop` waits for the reader to reach the first
+        email (`atFirstEmail`), and starts that scroll a second late
+        (`lateSmoothScrolls`), so the race happens every run. Without the
+        wait it fails every time (`n` lands at 2109 px, as in CI). Under
+        load (`gitleaks` on every core) it then failed 1 of 50 another
+        way: the stand-in queued a late scroll for each ↑, and the last one
+        pulled the reader back to the top after `n`. WebKit replaces a
+        waiting smooth scroll with the next, so the stand-in does too now.
+        With both changes, the six tests that use them ("↓ reads down a
+        long email" and the five sharing the setup) passed 180 of 180,
+        120 of 120 slowed and 120 of 120 under load, on 8 workers, and the
+        whole file 75 of 75.
+      - Closed 2026-12-06 (branch `flaky-sweep-2026-12-06b`), with no
+        change: no failure of either test has been recorded in this
+        entry since 2026-11-30. Since the
+        2026-11-29 note above, the setup the stall test uses (`preview`)
+        waits for every email's text to load and show before any key
+        (#290), and the reader scrolls again when WebKit loses its smooth
+        scroll (#317), the other way the ↑ before the stall could leave
+        the first email in view. With the smooth scrolls of the two ↑
+        before the stall lost, or started 400 ms late, the stall test
+        passed 8 of 8. Both tests passed 80 of 80 (4 workers) and 40 of 40
+        on the slowed page.
+      - 2026-12-07, CI on Dependabot's #384 (GitHub Actions versions only,
+        after `main` was merged in), browser tests part 2 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47919540979/job/146978618077)):
+        "an arrow straight after n", `lateScrollsRan` 0 in
+        `longEmailsFromTheTop` (line 1013); 169 others passed. The trace
+        shows the reader at the top through the five ↑. When the emails'
+        text had come in, their frames were still at their 120 px
+        placeholder height, not yet measured, so the whole conversation
+        fit and the landing had nothing to scroll; the frames measured
+        their emails after the landing had stopped. It passed 75 of 75
+        (4 workers) and 15 of 15 on the slowed page locally.
+      - Fixed 2026-12-07 (branch `flaky-arrow-after-n`), in the app. The
+        landing waits while any email is loading (`EMAIL_LOADING_ATTR`),
+        which marked only the placeholder shown while its text loads. The
+        frame now carries the mark too until it has measured its email
+        (`MessageFrame`, `ready`), so the landing keeps going until every
+        frame has had its first measure; later growth (images) is the
+        resize observer's. A new test in `land-on-unread.spec.ts`, "a
+        conversation whose emails are measured late still lands on its
+        first unread", holds each frame's `load` until it releases it,
+        after moving the page's clock on 3.5 s (past two settle times): it
+        fails 5 of 5 without the fix (the first
+        unread 213 px down, the reader at the top) and passes 5 of 5 with
+        it. With the fix, `land-on-unread.spec.ts`,
+        `reader-keyboard.spec.ts` and `email-actions.spec.ts` passed 195
+        of 195 (3 runs, 4 workers), and the first two 40 of 40 on the
+        slowed page.
+
+- [x] `templates.spec.ts`: "Send anyway asks again when the subject's
+      field comes back" (line 500).
+      - 2026-11-28, CI on #276 (branch `arrow-after-n-flaky`, which
+        changes only a reader test),
+        https://github.com/nwoolls/mailboat/actions/runs/46206469449,
+        WebKit: after ⌘Z the subject's field hadn't come back (`toHaveCount`,
+        expected 1, received 0, for 15 s); 331 others passed. The editor
+        makes typing more than half a second apart separate undo steps,
+        and the test typed "[Last day]" over the field key by key: on a
+        slow runner that became several steps, and one undo only took back
+        the last letters. Typed with 700 ms between keys, it fails every
+        time (2 of 2).
+      - Fixed 2026-11-28 (branch `arrow-after-n-flaky`), in the test: the
+        text goes in as one insertion (`keyboard.insertText`), one undo
+        step whatever the runner's speed. Passed 30 of 30 and 20 of 20
+        slowed, on 8 workers.
+- [x] CI's "Build (macos-latest)" job (`.github/workflows/build.yml`,
+      `bun tauri build --ci`): making the disk image failed after the app
+      had built.
+      - 2026-11-29, CI on #283 (branch `template-from-sent`),
+        https://github.com/nwoolls/mailboat/actions/runs/46281353479,
+        attempt 1: `failed to bundle project: error running
+        bundle_dmg.sh: … hdiutil: create failed - Resource busy`. The
+        Rust and web code had compiled; only macOS's `hdiutil` failed,
+        when Tauri's script made the `.dmg`. Run again (attempt 2), the
+        job passed with no change. The branch changes no workflow, build
+        or bundle settings, and "Resource busy" from `hdiutil` usually
+        means another process on the runner was holding the image or the
+        volume. Not fixed: if it happens again, retrying `hdiutil
+        create` or the build step is the usual workaround; the release workflow
+        (`.github/workflows/release.yml`) makes a `.dmg` the same way.
+      - Closed 2026-12-06 on the owner's word, during the flaky sweep:
+        seen once, and a rerun passed. If `hdiutil` fails again, a retry
+        of the step goes in with a new entry.
+- [x] `reader-keyboard.spec.ts`: "another conversation opened mid-scroll
+      lets go of the arrow's aim" and "a stopped arrow scroll keeps its aim
+      until the reader has stood still".
+      - 2026-11-29, CI on #272 (branch `website-0.4.0`, docs, pictures
+        and video code only),
+        https://github.com/nwoolls/mailboat/actions/runs/46301861631,
+        WebKit: right after ↑ the reader had no aim (`aiming` was `""`,
+        not `"none"`; 0 frames where at least 20 were expected); 337
+        others passed. Not run again. The trace's last frame shows the
+        emails' text still loading: the cards had placeholders, the whole
+        conversation fit in the view, and the reader was at the top. While
+        the text loads, the reader keeps landing on the first unread email
+        for up to 1.5 s. A key stops the landing, and the test pressed → as
+        soon as the first card showed. So the reader stayed at the top,
+        ↑ outlined an email already in view, nothing scrolled, and no aim
+        was set.
+      - Fixed 2026-11-29 (branch `arrow-aim-flaky`), in the test: the
+        file's `preview` waits until every email's text has loaded, each
+        email's frame is showing, and the reader has stood still. The
+        harness can now answer each email's text late (`&openDelay=ms`),
+        and `preview` always has it answer 300 ms late, so a test that
+        presses a key before the reader has landed fails every time. With that delay and no wait,
+        six tests in the file fail (the two above, "a stall while ↑ is
+        held", "an arrow after the outline scrolled away", "a click inside
+        an email's text" and "the keyboard back from the list"). With the
+        wait, the file passed 500 of 500 on 8 workers with the machine
+        busy, and 75 of 75 slowed on 8 workers. In one earlier run of 250,
+        `scrollSettled` ran into the test's time limit twice, which didn't
+        happen in the runs after it; it now gives up after 600 frames and
+        reports the reader's last positions, so a failure there says why.
+- [x] `send-again.spec.ts`: "a message written while Send again is on
+      its way is kept".
+      - 2026-11-29, local `bun run check` on branch `saved-searches`
+        (which doesn't touch Send again), WebKit: `locator.click: Test
+        timeout of 30000ms exceeded`, still waiting, in the test's
+        first step, for the list's "Lisbon in May?" row (demo mail). The
+        file's other tests passed but took 5 to 24 s each (about 1 s
+        normally), so the whole file was slow, not this test's steps.
+        Run again: the full check passed, and on branch
+        `flaky-send-again-list` the test passed 20 of 20 repeated, the
+        file 27 of 27 on the slowed page and 90 of 90 on 8 workers.
+        Vitals' history for those minutes shows the Mac's GPU at 91% and
+        its CPU at 98 °C, with other apps the heaviest users; WebKit draws
+        the test pages with the GPU. The test waits for no timer before
+        the step that failed, so there was nothing in it to fix: left
+        open, to fix if it fails again with the machine at rest.
+      - Closed 2026-12-06 on the owner's word, during the flaky sweep:
+        seen once, on a Mac near its limit, and none recorded since.
+- [x] `crates/core/tests/demo.rs`: `sending_lands_in_sent_and_the_other_person_answers`.
+      - 2026-11-30, local `bun run check` on branch `third-party-notices`
+        (which changes no Rust): `assertion left == right failed: the sent
+        reply joins the conversation`, left 7, right 6. Run again alone it
+        failed 1 time in 8; the next full check passed it. The made-up
+        Google answers a sent message 50 ms after it arrives
+        (`Timing::reply_after` in the test), and the test expected the
+        sync right after sending to see the sent reply but not yet the
+        answer. When that sync took longer than 50 ms, the answer was
+        already there.
+      - Fixed 2026-11-30 (branch `fix-demo-reply-timing`), in the test: it
+        syncs until the answer is in, then checks that exactly one new
+        email arrived over those syncs, that the conversation has 7, and
+        that the sent reply is one of them, whichever sync found it. With
+        the answer sent at once (`reply_after` of zero), the old test
+        failed 4 runs of 5 and the new one passed 30 of 30; with the usual
+        50 ms, the new one passed 50 of 50.
+- [x] `src/features/screensaver/model/koi.test.ts`: "sends one koi at a
+      time to nibble the letters".
+      - 2026-11-30, local `bun run check` on branch
+        `fix-demo-reply-timing` (which changes only a Rust test and this
+        file), while other sessions ran browser tests on the same Mac:
+        `Test timed out in 5000ms` (it took 6.6 s); the other 1231 Vitest
+        tests passed. Alone it takes about 0.5 to 1 s: it plays ten
+        minutes of the pond frame by frame and waits on no clock, so only
+        Vitest's time limit failed.
+      - Fixed 2026-11-30 (same branch), in the test: a 30 s limit, as
+        `catalog.test.ts` gives its scenes.
+- [x] Vitest's CPU-heavy tests time out on a loaded Mac.
+      - 2026-11-30, local `bun run check` on branch
+        `fix-demo-reply-timing` (a Rust test, `koi.test.ts`'s limit and
+        this file only), while other sessions built and ran browser tests
+        on the same Mac and Vitals showed it busy for the whole hour: six
+        tests ran past their limits, `Test timed out` in each, all of them
+        simulations or whole-repository scans that wait on no clock:
+        `security.test.ts` ("finds nothing in the repository as it is",
+        5 s), `catalog.test.ts` ("envelopes runs a minute…", 30 s),
+        `deepJellies.test.ts` ("never spin…"), `jellyfish.test.ts` ("swims
+        up, and comes back in from below"), `koi.test.ts` ("swims all over
+        the pond…") and `murmuration.test.ts` ("keeps within the area…"),
+        5 s each. The other 1226 passed. Run again later the same day,
+        with the Mac less busy: the full check passed, all six included.
+        Left open for the owner to decide between raising these limits and
+        running the checks when the Mac is less busy.
+      - 2026-12-02 (branch `vitest-busy-timeouts`, 0.5.0's "Vitest tests
+        time out while the computer is busy"): every Vitest test now gets
+        30 s (`vitest.config.ts`), and the scene catalog and koi's nibble
+        test check once per draw or once at the end instead of calling
+        `expect` on every cell or frame, which took most of their time.
+        Left open for a Flaky Test Spike to close.
+      - Closed 2026-12-06 on the owner's word, during the flaky sweep:
+        every Vitest test has had 30 s since #316, and two of the
+        heaviest tests were made faster.
+- [x] `reader-keyboard.spec.ts`: "Esc in a reply's text outlines the
+      reply; ↑ / ↓ move from it and Enter goes back in".
+      - 2026-12-01, CI on #304 (branch `policy-behavior-claims`, which
+        changes no app code),
+        https://github.com/nwoolls/mailboat/actions/runs/46560208909,
+        WebKit: after Enter on the outlined reply, `toBeFocused` on the
+        reply's text timed out (`Received: inactive`); 357 others passed.
+        The trace's screenshots show the reply still below the view when
+        Enter was pressed, and the reader scrolling down to it only
+        afterwards. ↓ came 140 ms after ↑, while ↑'s smooth scroll was likely still
+        moving the reader up. That moved the reader away from ↓'s aim, so
+        the aim (`aimed`) was dropped. The reply, measured from where the
+        reader stood, looked scrolled away, so Enter went to the email
+        showing instead. Without the fix, the test passed 30 of 30 repeated
+        runs on 4 workers and 20 of 20 slowed runs on 8 workers.
+      - Fixed 2026-12-01 (branch `fix-reply-enter-flaky`), in the app:
+        pressing → or Enter with the reply outlined now goes into its text,
+        whether or not the scroll to it has arrived (`useReaderKeyboard`).
+        New tests, for Enter and for →, wait for ↑'s scroll to settle,
+        then move the reader up just after ↓ until the reply is wholly
+        below the view, as the tail of ↑'s scroll did. Without the fix they
+        failed 10 of 10. With it, these two and the original test passed
+        100 of 100 on 8 workers and 40 of 40 slowed on 8 workers (before
+        review), then 60 of 60 on 4 workers and 30 of 30 slowed on 4
+        workers (after it). The whole file passed 78 of 78 over three runs.
+- [x] `crates/core/src/db/cache.rs`: `the_files_key_follows_the_cache_key`.
+      - 2026-12-03, local `bun run check` on branch `inline-images` (which
+        changes compose, not the cache), `cargo test --workspace`:
+        `called Result::unwrap() on an Err value: InUse` at line 1015, the
+        third `open_cache`, after the key is deleted; 473 others passed.
+        Run again on its own, it passed 5 of 5. The earlier opens' caches
+        are dropped before it, so something still held the cache's lock
+        for a moment; not looked into yet.
+      - 2026-12-06, the same error in
+        `a_lost_key_sets_the_cache_aside_and_starts_a_new_one` (line 847,
+        the second `open_cache`, after the key is deleted), local `bun run
+        check` on branch `quote-images-flaky` (which changes a browser
+        test, not the cache); 501 others passed.
+      - Fixed 2026-12-06 (branch `cache-lock-fork`), in the app. The lock
+        is a `flock` on a file, and it belongs to the open file, not to the
+        descriptor: a process forked while the file is open holds a copy of
+        it, and with that the lock, until it closes the copy. `relaunch`'s
+        tests fork in the same test binary, and their child closes every
+        descriptor only after a few other calls, so a cache test that
+        dropped its cache in that moment and then needed the lock to
+        itself found "another copy" (`InUse`). Dropping the lock now
+        unlocks it, which frees it whatever copies are left. Forking a child
+        that kept its copy, then dropping the cache and opening it again
+        without its key, failed with `InUse` without the fix and passed with
+        it. The new test,
+        `a_copy_of_the_lock_file_does_not_keep_the_lock_after_a_drop`, does
+        the same with a clone of the file (the same kind of copy, with no
+        `unsafe`), and fails the same way without the fix. With the fix,
+        `mail-core`'s library tests, the forking ones among them, passed 20
+        runs of 20.
+
+- [x] `crates/core/src/db/cache.rs`:
+      `with_another_copy_open_the_plain_cache_waits_for_a_later_start`.
+      - 2026-12-05, local `bun run check` on branch `message-actions`
+        (which changes per-email actions, not the cache), `cargo test
+        --workspace`: `assertion failed: !opened.still_plain` at line 1054,
+        the second `open_cache`, after the other copy's lock is dropped;
+        473 others passed. Run again on its own, it passed 30 of 30. Likely
+        the same cause as the entry above: the lock looked held for a
+        moment after it was dropped.
+      - Fixed 2026-12-06 with the entry above: the same cause.
+
+- [x] `windows-select.spec.ts`: "a dropdown's group headings take the
+      same colors as its choices" (line 11).
+      - 2026-12-01, local `bun run check` on branch `reader-outline-focus`
+        (which changes the reader's focus, not dropdowns), Chromium:
+        `page.evaluate: Execution context was destroyed, most likely
+        because of a navigation`, at the test's first `page.evaluate`, right
+        after `goto`; 375 others passed. Run again on its own, it passed 5
+        of 5. The trace was lost when the test was run again, so what
+        navigated the page is not known yet.
+      - 2026-12-06, branch `templates-picker-flaky`, looking for what
+        navigates: Vite reloading the page is ruled out. With Vite's
+        cache of dependencies cleared, a whole suite on 2 workers, its
+        server's log on, showed no dependency optimized late. The only reloads it
+        logged came from a test's trace writing an `.html` file under
+        `test-results-<port>/`, and Vite's client reloads only a page at
+        that file's own address: a test that kept a mark on its page for
+        8 s, while three such reloads were logged, still had it. The
+        app reloads itself only from "Delete all data", which the card
+        mode never shows. Still open: the next failure's trace is needed.
+      - Closed 2026-12-06 on the owner's word, during the flaky sweep:
+        seen once, and none recorded since.
+
+- [x] `templates.spec.ts`: "the picker works from the keyboard, and Esc
+      goes back to the text" (line 61), on the slowed page only.
+      - 2026-12-02, local `bun run test:browser:slow` on
+        `templates.spec.ts`, branch `template-focus` (which changes only
+        how a template from ⌘K goes in, not the picker): two ↑ from the
+        first template should wrap to the picker's "More" actions, but the
+        selected row stayed on a template for all 15 s; 19 others passed.
+        It fails the same way on `origin/main` (4 runs of 4 on the slowed
+        page), and passes in the regular suite. Not fixed yet, and why it
+        happens isn't known yet.
+      - 2026-12-04, local, branch `faster-check-runner` (the check's
+        runner and CI's browser job only), the whole suite on the slowed
+        page with 4 workers: the same wait, the selected row still on a
+        template after 15 s; 438 others passed, with one other failure
+        (`compose-minimize.spec.ts`, its own entry).
+      - Fixed 2026-12-06 (branch `templates-picker-flaky`), in the test.
+        The pointer was the cause: the test clicks the message to type, and
+        the picker opens over that spot, so the pointer rests on its list.
+        Wrapping to the last row scrolls the list by a few pixels; WebKit
+        then sends a mouse move for the row that slid under the still
+        pointer, and the picker (cmdk) selects the row under the mouse, a
+        template. On a regular page the check usually saw "Manage
+        templates…" before that mouse move arrived. The test now moves the
+        pointer away before opening the picker. Without the change it
+        failed 13 of 13 on the slowed page, and 1 of 5 at full speed (the
+        file repeated 5 times, 2 workers). With it, the test passed 10 of
+        10 on the slowed page and the file 105 of 105 at full speed (2
+        workers). A person who keeps the mouse over the list while using
+        ↑ ↓ can see the same jump; that's how cmdk menus behave (the ⌘K
+        palette too), so the app is left as it is.
+
+- [x] `compose-minimize.spec.ts`: "the card shrinks into its tab and grows
+      back out of it" (line 37), on the slowed page.
+      - 2026-12-04, local, branch `faster-check-runner` (the check's
+        runner and CI's browser job only), the whole suite on the slowed
+        page with 4 workers: the copy that travels to the tab was caught on
+        2 frames, and the test expects more than 3
+        (`expect(ghost.length).toBeGreaterThan(3)`). The test samples the
+        copy for 500 ms of real time, so a page busy enough to draw fewer
+        frames fails it. It passed in the same branch's regular runs on 4
+        workers: a full check, and one run that repeated the suite twice
+        (`--repeat-each=2`). Being fixed on its own
+        branch, based on `faster-check-runner`.
+      - Fixed 2026-12-05 (branch `flaky-4-workers`). The test now drives
+        the page's clock (`driveTime`): it samples the copy on each frame
+        while `advance` moves time on by 500 ms, and waits for the copy to
+        be removed rather than reading that from the last sample (the
+        browser sends the animation's finish event on a frame of its
+        own). That alone still failed on a page busier than the slowed
+        one (`VITE_SLOW_MACHINE=40000000`): no frame showed the copy. The
+        copy's animation, started with `element.animate()`, ran on real
+        time until `driveTime` first saw it on the next frame, and the
+        gap between frames outlasted it. `driveTime` now holds an
+        animation started that way as it's created, and starts its clock
+        on the next frame. Old test on that busier page: 2 of 2 failed;
+        new: 8 of 8 passed (the file's four tests, twice each, on 4
+        workers). Every test
+        that uses `driveTime` passed 150 of 150 repeated
+        (`--repeat-each=3`, 4 workers) and 50 of 50 on the slowed page,
+        and `windows-sidebar.spec.ts` 6 of 6.
+
+- [x] `reader-keyboard.spec.ts`: "a drag across the subject selects it,
+      from the list, and the keys still work" (line 267).
+      - 2026-12-04, local, branch `faster-check-runner` (the check's
+        runner, CI's browser jobs and their tests only), a full
+        `bun run check` with the browser tests on 4 workers: after the
+        drag, the selection was still empty when the 15 s wait ran out
+        (expected the subject's text). 439 others passed. The test passed
+        16 of 16 times on its own (`--repeat-each=8`, 4 workers). The
+        rerun replaced the trace, so what the drag landed on is not yet
+        known. To be fixed on its own branch, after the
+        `compose-minimize.spec.ts` one.
+      - 2026-12-05, branch `flaky-4-workers`: not reproduced. It passed 8
+        of 8 on the slowed page, and 256 of 256 in a run of this file,
+        `person-card.spec.ts` and `search-keys.spec.ts` repeated four
+        times on 4 workers. Two causes were tried and ruled out: the
+        reader's landing on the first unread (it keeps that email at the
+        top for 1.5 s after the emails last grew) pulling the test's
+        scroll to the top back down, forced by stretching that timer to
+        10 s; and an email growing just before the scroll. Not tried yet:
+        focus moving on to a card after the press ended (`endPress` on
+        pointerup), which could clear the selection. The next failure's
+        trace (`test-results-<port>/`) should be kept before anything
+        runs again on that port.
+      - 2026-12-05, local, branch `message-actions` (per-email actions in
+        the reader; nothing in the subject or the list), a full
+        `bun run check`: the same error, the selection still empty after
+        the 15 s wait. 451 others passed. It then passed 16 of 16 on its
+        own (`--repeat-each=8`, 2 workers). That rerun used the same port
+        and replaced the trace, so it still isn't known what the drag
+        landed on.
+      - 2026-12-05, local, branch `quote-images-rule` (images in quotes
+        and reopened drafts; the reader's image notice, nothing in the
+        subject or the list), a full `bun run check` on 4 workers: the
+        same error, the selection still empty after the 15 s wait. 463
+        others passed. It then passed 16 of 16 on its own
+        (`--repeat-each=8`, 4 workers). That rerun again used the same
+        port and replaced the trace: next time, copy
+        `test-results-<port>/` aside before running anything.
+      - 2026-12-06, local, branch `clipboard-codes` (sign-in code copy;
+        nothing in the subject, the list or selection), a full
+        `bun run check` on 2 workers: the same error, the selection still
+        empty after the 15 s wait. 464 others passed. Run on its own
+        (`--repeat-each=5`, 2 workers), it failed again once in 10 with
+        the same error, so it can be reproduced without a full run. That
+        rerun replaced the first trace too; the second was kept outside
+        the repository.
+      - 2026-12-06, local, branch `changeset-release/0.5.0-beta.3` (the
+        version and the changelog only), `bun run test:browser` on its own
+        (2 workers) on a heavily loaded Mac, after two full checks had
+        each failed a different test: the same error, the selection still
+        empty after the 15 s wait. 464 others passed. This time the trace
+        was kept, and it shows what the drag landed on: nothing. The
+        mouse went down at y = −140, above the window, so when the test
+        measured the subject it was 140 px above the reader's top.
+        Something scrolled the reader back down after the test's scroll
+        to the top and `scrollSettled`, and before the measurement. The
+        likeliest cause is the reader landing on the first unread again
+        (the page was opened with `openDelay=300`, and an email can grow
+        late on a loaded machine), though the 2026-12-05 run that
+        stretched the landing's timer didn't reproduce it. A fix in the
+        test: wait until the subject's box is inside the reader before
+        dragging, and scroll to the top again if it isn't.
+      - 2026-12-06 again, local, branch `templates-picker-flaky` (a
+        templates test only), the browser suite on 2 workers: the same
+        error; 465 others passed, with one other failure
+        (`quote-images.spec.ts`, fixed on its own branch). Its trace shows
+        the same: the drag at y = −140.
+      - 2026-12-06 again, CI on `main` after #349 (a reply-scroll test and
+        the worker count), browser tests part 2 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47606555572/job/145946402220)):
+        the same error ("from the list", line 271); 151 others passed.
+        Recorded later, during the flaky sweep; the fix below came after
+        it.
+      - Fixed 2026-12-06 (branch `subject-drag-flaky`), in the test. After
+        opening a conversation, the reader keeps the first unread email at
+        the top for a moment (`useLandOn`, `ThreadReader.tsx`), and a scroll
+        in that time lands it again unless it looks like a hand: a wheel, a
+        press or a key, or a scroll with the pointer over an email (a wheel
+        over an email's text goes to its frame, so the reader never sees
+        it). The test's scroll comes from a script, so it counted as a hand
+        only when WebKit's hover was on an email. The pointer was still on
+        the list row the test had clicked, yet WebKit's hover was on an
+        email's frame (left, it seems, from when the reader slid in) until
+        WebKit next updated it; when it had, the scroll was landed again.
+        That's why stretching the landing's timer (2026-12-05) didn't
+        reproduce it: the hover was usually still on an email. The
+        test now moves the pointer off the emails, which makes that case
+        happen every run, and sends a wheel event before its scroll, as a
+        person's scroll up starts with one, which ends the landing. With
+        only the pointer moved, "from the list" failed 3 of 3; with the
+        wheel too, both tests passed 30 of 30 (2 workers) and 8 of 8 on the
+        slowed page, and the whole file 70 of 70. The app is left as it is:
+        a person's scroll comes with a wheel, a press or a key, or with the
+        pointer over an email.
+
+- [x] `reply-scroll.spec.ts`: "Reply with AI: scrolling up during the
+      slide ends the opening" (line 741).
+      - 2026-12-05, CI on #342 (branch `flaky-4-workers`, which changes
+        only the minimize test and `driveTime`, neither used here),
+        browser tests part 2:
+        `expect(behaviors.length).toBeGreaterThan(0)`, received 0: after
+        the reply grew, it asked for no scroll at all. The other 144 tests
+        in that part passed.
+      - Fixed 2026-12-05 (same branch). The test scrolled back to the end
+        100 ms after scrolling up, by a fixed wait, while the reply could
+        still be growing (the assistant showing itself). A scroll that
+        lands short of an end still moving doesn't make the reply stick
+        again, so growth after it wasn't followed. Logged locally: each
+        failing run reached 2314 with the end at 2321. The test now waits
+        until the reader's height has been still for 10 frames (at most
+        600) before scrolling to the end, waits for each scroll event
+        instead of a fixed time, and waits up to 120 frames for the scroll
+        that follows the growth (it comes from a resize observer, which a
+        stalled page delays). Without the fix: the old test failed 3 of 3
+        with the page stalled 400 ms after the growth, and scrolling back
+        without waiting for the growth to stop failed 4 of 6. With it:
+        20 of 20 on 4 workers, 4 of 4 on the slowed page, 4 of 4 with the
+        stall, and the whole file 78 of 78 (`--repeat-each=3`, 4
+        workers).
+
+- [x] `reader-keyboard.spec.ts`: "back from the list, focus goes to an
+      email that shows".
+      - 2026-12-02, CI on #311 (branch `saved-search-marks-align`, which
+        doesn't touch the reader), WebKit: `atFirstEmail` timed out with
+        the first email's top 108 px above the reader (expected at least
+        -1). Passed when run again, and 20 of 20 locally. Not recorded at
+        the time.
+      - 2026-12-02, CI on #316 (branch `vitest-busy-timeouts`, Vitest's
+        config and tests only),
+        https://github.com/nwoolls/mailboat/actions/runs/46984798688,
+        WebKit: the same wait, received -96 for all 15 s; 386 others
+        passed. The trace shows the fifth ↑ taking 163 ms (a stall) and
+        the reader never moving again after the first email was outlined.
+      - Fixed 2026-12-02 (branch `back-from-list-flaky`), in the app. A log
+        of each `scrollTo` and of the reader's position every frame showed
+        the app asking for the right smooth scroll (to the top) each time,
+        and WebKit losing it when the page stalled right after: the reader
+        stayed where it was, and a second smooth scroll asked for later
+        was lost too. A throwaway spec that stalled the page 400 ms after
+        the fifth ↑ failed 3 of 8, then 7 of 30. Now, when the aim's time
+        is up and the reader hasn't moved at all since the scroll was
+        asked for, the app scrolls there once more, at once
+        (`useReaderKeyboard`, `scrollTo`). With the fix, 35 of 35 passed,
+        and in 12 of them the second scroll was needed. A new test, "a
+        smooth scroll that never starts is asked for again", loses the
+        reader's smooth scrolls on purpose (`setDropSmoothScrolls`): it
+        fails 5 of 5 without the fix (received -156) and passes 5 of 5
+        with it. The reader's browser tests passed 204 of 204 (3 runs, 4
+        workers) and `reader-keyboard.spec.ts` passed on the slowed page.
+      - Review, round 1 (2026-12-02, one reviewer), fixed: the second
+        scroll could pull the reader back after Esc to the list, where
+        Space scrolls it (or tries to, at its end); it's now asked for
+        only while focus is still in the reader, and a new test covers
+        that (fails 3 of 3 without the check). It could also come before
+        a late start the tests play on purpose (1 s late) and replace it;
+        a scroll that hasn't moved the reader now gets 1.5 s from when it
+        was asked for (`LOST_MS`), and the tests that play a late start
+        check that the late scroll ran (`lateScrollsRan`; they fail
+        without the wait). `AGENTS.md` now says the harness's delays are
+        timers, and a check that must come first needs a release.
+- [x] `reader-keyboard.spec.ts`: "Space straight after n scrolls the
+      reader".
+      - 2026-12-02, CI on `main` after #317,
+        https://github.com/nwoolls/mailboat/actions/runs/47011277052,
+        WebKit: `lateScrollsRan` was 0 (expected more than 0) in
+        `longEmailsFromTheTop`; 392 others passed. The trace shows the
+        emails' text arriving over a second after the cards, and the
+        reader still at the top after the five ↑, with the first email
+        57 px down: there was nothing to scroll, so no late scroll was
+        asked for. The check came with #317; before it, this passed
+        either way.
+      - Fixed 2026-12-02 (branch `late-scroll-flaky`), in the app. Opening
+        a conversation lands on its first unread email, and the landing
+        kept it at the top for 1.5 s from opening (`useLandOn`,
+        `LANDING_SETTLE_MS`). Before the text arrives the whole
+        conversation fits, so text later than that left the reader at the
+        top. With the text 2 s late (`&openDelay=2000`), the "straight
+        after n" tests failed 5 of 5 with the same 0, and passed 5 of 5
+        with the fix. Now the landing waits while any email's text is
+        still loading (`EMAIL_LOADING_ATTR`), and counts its 1.5 s from
+        the last time the emails grew. A new test, "a conversation whose
+        text arrives late still lands on its first unread", fails 5 of 5
+        without the fix and passes with it. The reader's browser tests
+        passed 129 of 129 (3 runs, 4 workers), and
+        `reader-keyboard.spec.ts` and `land-on-unread.spec.ts` passed on
+        the slowed page.
+      - Review, round 1 (2026-12-02, one reviewer), fixed: the wheel over
+        an email's text goes to its frame, so the app never saw it as a
+        hand, and the longer hold made it likelier that the emails
+        growing pulled the reader back. Now a scroll the landing didn't
+        make, with nothing resized, ends it; a new test, "a scroll the app
+        didn't make ends the landing", fails 5 of 5 without that. Once
+        the last email has loaded, the landing waits a full 1.5 s more,
+        so its frame is measured before the landing stops. The late-text
+        test now checks the first unread email itself (13) and waits to
+        see its text loading first.
+      - 2026-12-03, CI on #319 (this branch),
+        https://github.com/nwoolls/mailboat/actions/runs/47029304717,
+        WebKit: "End" and "PageDown straight after n" got
+        `lateScrollsRan` 0 again, and "another conversation opened
+        mid-scroll lets go of the arrow's aim" got no aim; 392 others
+        passed. The trace shows the text arriving quickly and the reader
+        never landing. A log of what stopped the landing caught it
+        locally on the slowed page (1 of 8): the reader was moved to the
+        top with the sizes the same as when it landed, which the round-1
+        check took for a hand. An email briefly smaller can pull the
+        reader to the top and be back to its height before the scroll is
+        told.
+      - Fixed 2026-12-03, same branch: a scroll the landing didn't make
+        counts as a hand only with the pointer over an email and nothing
+        resized (as `ComposeForm` tells the wheel over an email); any
+        other move lands the reader again. "a scroll over an email ends
+        the landing" replaces the round-1 test and fails 5 of 5 on
+        `main`'s code; "a scroll to the top with the pointer elsewhere
+        lands again" fails 5 of 5 with the round-1 check. The reader's
+        browser tests passed 225 of 225 (3 runs, 4 workers), and
+        `reader-keyboard.spec.ts` and `land-on-unread.spec.ts` passed 74
+        of 74 on the slowed page (2 runs).
+
+- [x] `reply-scroll.spec.ts`: "Reply with AI: after letting go of the
+      slide, growth at the end is instant" (line 545).
+      - 2026-12-06, CI on #348 (branch `shipment-card-more`, which changes
+        neither the reply nor this test),
+        https://github.com/nwoolls/mailboat/actions/runs/47598706977,
+        WebKit, first attempt: growth at the end asked for no scroll at
+        all (`toBeGreaterThan(0)`, received 0, line 581); 151 others in
+        that part passed. The rerun of the job passed it.
+      - Fixed 2026-12-06 (branch `reply-scroll-flaky`), in the test. It let
+        go with ↑, whose own smooth scroll can start late on a busy runner:
+        it landed after the test, a second later, had scrolled back to the
+        end by hand, pulled the reader up and let go again, so the growth
+        asked for nothing. With the reader's smooth scrolls started 1.1 s
+        late, the old steps failed with the same error. The test now lets
+        go with a key that doesn't scroll (Shift), moves up and back down by
+        hand, and waits on frames rather than timers. It passes with the
+        smooth scrolls started 0, 0.3 and 1.1 s late, and still fails with
+        the bug it was written for put back (opening left on after letting
+        go). It passed 20 of 20 on its own (4 workers), and the file passed
+        26 of 26, and 26 of 26 on the slowed page.
+
+- [x] `reply-scroll.spec.ts`: "Reply with AI: a scroll bar press that
+      never ended doesn't count later" (line 706).
+      - 2026-12-06, CI, pull request #352 (branch `clipboard-codes`:
+        sign-in code copy; nothing in the reader, the reply or scrolling),
+        browser tests part 2 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47680208148/job/146179305324)):
+        after the press and the window's blur, the reader was 80 px from
+        the bottom (`toBeLessThanOrEqual(2)`, line 718), so the reply
+        wasn't followed back down: the 80 px the test scrolls up was still
+        counted as by hand. The test runs in `mode=inline`, which the
+        branch's harness change (`&codes`) doesn't reach. It passed in all
+        three local full checks on the branch, and 10 of 10 on its own
+        (`--repeat-each=10`, 2 workers). It waits on timers in the page
+        (700 ms after the blur, 200 ms after the scroll) rather than on
+        frames or the reader's state, which a slow runner can outlast.
+        To be fixed on its own branch, following `docs/DEVELOPMENT.md` →
+        "A browser test that fails now and then".
+      - Fixed 2026-12-06, branch `reply-scroll-press-flaky` (the test
+        only). It could not be made to fail locally: not repeated, not on
+        the slowed page, and logging every let-go showed none. CI's trace
+        shows the runner's timers running about twice as slow, and the
+        reply at the end before the press. The app puts the reply back
+        after a scroll with no hand on it either at once or, while the
+        reply is still opening, when its opening ends (700 ms); the test
+        read once, 200 ms after the scroll, so a slow opening read 80. The
+        test now waits for the reader to be back at the end (a poll),
+        rather than reading once after a set time. With the opening
+        stretched to 3 s, the old test failed with the CI symptom (80 px)
+        and the new one passed; with blur no longer ending the press (the
+        bug the test is for), the new test still fails at 80 px. It passed
+        20 of 20 on its own (2 workers), and the file passed 26 of 26, and
+        26 of 26 on the slowed page. It was not run under load (`gitleaks`).
+
+- [x] `compose-no-ai.spec.ts`: "a new message has no AI button when no AI
+      is set up" (line 14).
+      - 2026-12-06, local, branch `changeset-release/0.5.0-beta.3` (the
+        version and the changelog only), a full `bun run check` on a
+        heavily loaded Mac (a virtual machine running beside it): the
+        first check, `getByRole('button', { name: 'Attach files' })
+        .or(getByText('New message'))` to be visible, found no element
+        within 15 s. 464 others passed. The snapshot taken after the
+        failure shows the whole new message form drawn, so the page most
+        likely drew after the wait ran out. It then passed 20 of 20 on its
+        own (`--repeat-each=5`, 2 workers). The test also waits a fixed
+        800 ms (`waitForTimeout`) before its last check, a pattern the
+        suite has replaced elsewhere.
+      - 2026-12-06 (branch `flaky-sweep-2026-12-06b`): the fixed 800 ms
+        is gone from this test and its inline-reply twin. The harness now
+        records each command it's asked for (`window.__asked`), and both
+        tests wait until the AI status and the settings, which decide the
+        button, have been asked for (the harness answers them at once),
+        then three frames, before checking the button isn't there. With
+        the harness ignoring `&ai=none`, so the button shows, both fail.
+        The file passed 40 of 40 (4 workers) and 20 of 20 on the slowed
+        page. The failure itself, a page not drawn within 15 s on a
+        heavily loaded Mac, is left open, as `send-again.spec.ts`'s is:
+        to look at again if it fails with the machine at rest.
+      - Closed 2026-12-06 on the owner's word, during the flaky sweep:
+        the test no longer waits a set time, and the failure was a page
+        not drawn on a heavily loaded Mac.
+
+- [x] `settings-narrow.spec.ts`: "Settings → keyboard at 400px: controls
+      never cover their text" (line 34).
+      - 2026-12-06, local, the same branch, the second full
+        `bun run check` on the same loaded Mac: the first check, the
+        page's level-1 heading to be visible, found no element within
+        15 s. 464 others passed, the other 44 tests of this file among
+        them. Like the one above, the page hadn't drawn when the wait ran
+        out. It hasn't been run again on its own yet.
+      - 2026-12-06 (branch `flaky-sweep-2026-12-06b`): run again on its
+        own, it passed 20 of 20 (4 workers), and the whole file 45 of 45
+        on the slowed page. Nothing in the test waits on a timer before
+        the check that failed. Left open, like the one above.
+      - Closed 2026-12-06 on the owner's word, during the flaky sweep:
+        seen once, on the same loaded Mac, and it passed 20 of 20 on its
+        own since.
+
+- [x] `quote-images.spec.ts`: "a reopened draft fetches none of its images
+      when the rule blocks them" (line 150).
+      - 2026-12-06, local `bun run check` on the branch `subject-drag-flaky`
+        (which changes neither the composer nor this test), WebKit, 4
+        workers: the text went in after the first image, not at the start
+        (`toContainText("Hello. Thanks")` received the draft with "Hello. "
+        before the second image); 464 others passed. On its own, 15 runs on
+        the slowed page passed.
+      - 2026-12-06 again, local, branch `templates-picker-flaky` (a
+        templates test only), the browser suite on 2 workers: the same
+        error; 465 others passed, with one other failure (the subject drag
+        in `reader-keyboard.spec.ts`, fixed on its own branch).
+      - Fixed 2026-12-06 (branch `quote-images-flaky`), in the test. It
+        clicked the middle of the editor and pressed ⌘↑ to go to the start.
+        20 ms after the editor takes focus, ProseMirror puts the page's
+        cursor back where its own state has it; on a busy machine that came
+        after ⌘↑ but before ProseMirror had read the move, so the cursor went
+        back to where the click had left it. With that timer held until
+        after ⌘↑ and the page's selection events held past it, the old
+        steps failed with the same text every run. The test now clicks
+        into the first line's text and types there, with no key moving the
+        cursor first, and checks for "Hello. " only. It passes under the
+        same hold, 20 of 20 on its own (2 workers), and the file passed 7
+        of 7, and 7 of 7 on the slowed page.
+
+- [x] `labels.spec.ts`: "a selected label keeps its count; the ⋮ shows
+      only under the pointer" (line 76).
+      - 2026-12-06, CI on #358 (branch `subject-drag-flaky`, a reader
+        test only), browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47690918916/job/146213018984)):
+        after a click on the Receipts label, the row never became the
+        current one (`toHaveAttribute("aria-current", "page")`, line 83);
+        162 others passed. The trace shows the click 3 ms after the click
+        that opens the Labels fold, with the fold half open in the next
+        frame and Receipts still clipped out of view, and no label
+        selected afterwards. The runner drew a frame about every 200 ms,
+        so the frames can't show where the click landed.
+      - 2026-12-06 (branch `labels-open-flaky`), not reproduced: the old
+        test passed 5 of 5 with the folds' transition stretched to
+        1.5 s, and the file 24 of 24 on the slowed page. The test's
+        `open` helper, which six tests share, now waits for the Labels
+        fold to finish opening (`aria-expanded`, then no fold moving)
+        before returning, as the Hidden fold test above already did on
+        its own. Left open, as that entry is: if it fails again, its
+        trace is the next thing to read.
+      - Closed 2026-12-06 on the owner's word, during the flaky sweep:
+        `open` now waits for the Labels fold to finish opening (#364),
+        and no failure has been recorded since.
+
+- [x] `email-actions.spec.ts`: "the arrow keys stop on a folded line, and
+      Enter shows its emails" (line 555).
+      - 2026-12-06, local `bun run check` on branch `quote-images-flaky`
+        (a quote-images test only), 2 workers: after → and ↑, the first
+        email wasn't outlined (`toHaveAttribute("data-outlined", "true")`,
+        line 573); 468 others passed. On its own it then failed 2 of 20
+        (2 workers) and passed 6 of 6 on the slowed page.
+      - 2026-12-06, CI on #363 (branch `cache-lock-fork`, the Rust cache
+        lock only), browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47697961542/job/146235290413)):
+        the same error, line 573. The fix below wasn't on `main` yet.
+        It failed the same way again on that branch's next run, after a
+        rebase
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47704477682/job/146256129208)).
+      - Fixed 2026-12-06 (branch `folded-line-keys-flaky`), in the test.
+        The test deletes the second email from its ⋯ menu, and that click
+        stops the reader's landing on the first unread wherever it has
+        got to, so the reader stood at the top, or some way down
+        (97 to 149 px in the runs logged), even after waiting for it to
+        stand still. Further down, the first email and the folded line
+        were out of view, → outlined an email below them, and one ↑ went
+        to the one above that, not to the first. The test now waits for
+        the reader to stand still, presses →, then presses ↑ until the
+        first email is outlined (at most 10 times, waiting for the reader
+        after each). With the reader put at 160 px before →, the old test
+        failed 5 of 5 and the new one passed 5 of 5. Without that, the new
+        test passed 30 of 30 (2 workers) and 5 of 5 on the slowed page,
+        and the file 19 of 19.
+
+- [x] `inbox-categories.spec.ts`: "the open pill slides from the tab it
+      was on, never in from the left" (line 64).
+      - 2026-12-06, local, the whole suite on the slowed page with 4
+        workers on a heavily loaded Mac (overnight, while the window
+        server's crashes were being looked into): no frame showed the
+        pill between the two tabs (`expect(xs.some(...)).toBe(true)`,
+        line 87). It is recorded here from that session's notes.
+      - 2026-12-06, CI on #358 (branch `subject-drag-flaky`, a reader
+        test only), browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47696505404/job/146230641265)):
+        the same error, line 87.
+      - Fixed 2026-12-06 (branch `category-pill-flaky`), in the test. It
+        waited a set 400 ms for the first slide, then sampled the pill on
+        real frames for 450 ms; the slide is a 260 ms CSS transition, so a
+        runner that drew few frames could show it only at its two ends.
+        Driving the page's clock (`driveTime`) didn't help: it takes a CSS
+        transition over only on the frame after it starts, and on the
+        slowed page the whole slide ran on real time before that (6 of 6
+        failed). The test now waits until the first slide has no running
+        transitions, then, as soon as the click moves the pill (a
+        `MutationObserver` on its `style`), pauses its transitions and
+        steps them from start to end by hand, reading the pill at each
+        step. With the pill made to jump to the left edge before each
+        slide (the bug the test is for), it fails. It passed 10 of 10
+        (2 workers) and 6 of 6 on the slowed page. The old test passed 6
+        of 6 on the slowed page this time, so the CI failure wasn't
+        reproduced locally.
+
+- [x] `email-actions.spec.ts`: "a reply that has to wait on Gmail
+      doesn't replace one asked for after it" (line 424).
+      - 2026-12-06, CI on #351 (branch `email-buttons-fade`, the email
+        buttons' fade), browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47676287070/job/146166825838)):
+        after Reply on the first email and Forward on the last, no reply
+        opened (`expect.poll(() => reply.innerText())`, line 394, timed out
+        waiting for the Reply region); 161 others passed. Recorded later,
+        during the flaky sweep; the branch's next push passed. The trace
+        shows both clicks landing on their buttons.
+      - Fixed 2026-12-06 (branch `flaky-sweep-2026-12-06b`), in the test.
+        The test holds the next reply's email (`__holdReplySource`) so
+        that the Reply has to wait, then asks for a Forward. But a reply
+        asks for its email only once its conversation has answered
+        (`startReply`, `useCompose.ts`), and the harness asks again each
+        time (its queries have no stale time). On a slow runner the
+        Forward came first: it took the reply's place before the reply had
+        asked, the reply then never asked, and the hold caught the
+        forward's email instead, so nothing opened. That is what the app
+        should do (the later one wins); the test assumed the reply had
+        asked. With the reply's conversation held (`__holdThreads`) until
+        after the Forward, the old steps failed 5 of 5, and with it
+        answering 1 s late, 5 of 5 again. The test now waits until the
+        reply's email is held before asking for the Forward; with the
+        conversation 1 s late it passed 5 of 5. Without the app's check
+        that drops a reply asked for before another, it still fails (3 of
+        3). With the fix it passed 20 of 20 (2 workers), 6 of 6 on the
+        slowed page, and the file 19 of 19.
+
+- [x] `email-actions.spec.ts`: "an email's open menu closes when a sync
+      takes the email away" (line 433).
+      - 2026-12-06, CI on `main` after #370 (Web checks on Linux), browser
+        tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47720140655/job/146305702112)):
+        the click on the first email's ⋯ timed out (`locator.click`,
+        line 417, 30 s). The flaky sweep's fixes (#367, #369) were already
+        on `main`. The trace: the hover's scroll into view was pulled back
+        three times before it held, at the click the ⋯ was "not stable",
+        then covered by the email's date, and from then on hidden. The
+        trace's snapshots show the reader at 57 px with the first header at
+        its top edge as the click began, and at 0 a moment later, which
+        moved the header from under the pointer, so its buttons (shown only
+        on hover) hid.
+      - Fixed 2026-12-06 (branch `flaky-email-menu-sync`), in the test.
+        Opening a conversation slides the reader in and lands it on the
+        newest email, and the landing pulls back any scroll that isn't a
+        hand's until the emails have finished laying out (`useLandOn`,
+        `ThreadReader.tsx`). The file's `shell()` set-up, used by most of
+        its tests, now waits for a still page before a test points at an
+        email: it ends the landing as a person's scroll does (a wheel, the
+        pointer away), puts the reader at its top with the first header in
+        full view, and waits for the reader's slide-in to finish and its
+        scroll to settle. The failure wasn't reproduced locally: the old
+        test passed 12 of 12 on the slowed page, and with the reader
+        placed at 57 px before the hover, 3 of 3. With the fix the file
+        passed 60 of 60 on the slowed page and 100 of 100 at normal speed
+        (4 workers).
+      - 2026-12-06, CI on #373 (a Rust-only change), browser tests part 1
+        of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47727329219/job/146328561599)):
+        the same failure (the menu wasn't there after the hover, line 419).
+        The branch was made before this fix reached `main`.
+
+- [x] `email-actions.spec.ts`: "opened from the Trash, Reply answers the
+      deleted email shown, not one folded away" (line 480).
+      - 2026-12-06, CI on #373, the rerun of browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47727329219/job/146333326595)):
+        the reader showed 4 emails, not the 1 expected after opening the
+        conversation in the Trash (line 477). The trace: the list still said
+        Inbox, and its first row, the one clicked, was the conversation
+        already open. The click on Trash came while the More fold was still
+        opening: its screencast shows Spam and Trash first, then All Mail
+        and Important sliding in above them and pushing them down, and the
+        pointer left over Spam. The press landed on one row and the release
+        on another, so no click happened and the view stayed on the Inbox.
+      - Fixed 2026-12-06 (branch `trash-reply-flaky`), in the tests. A
+        shared helper (`openMoreView`, `tests/browser/sidebar.ts`) opens
+        More, waits for its fold to stop moving (`foldsMoving`, moved there
+        from `labels.spec.ts`), then clicks the view. `undo-toast.spec.ts`
+        and `icon-motion.spec.ts` opened All Mail the same way and use it
+        too. Forced locally with the test's clock held: a press on Trash
+        mid-fold, released after the fold had moved, left the view on the
+        Inbox, and the same press after the wait opened the Trash. With the
+        fix the four files' tests passed 160 of 160 (10 repeats, 4 workers),
+        and on the slowed page the Trash test 10 of 10 and the other files'
+        tests 13 of 13.
+
+- [x] `settings-toybox.spec.ts`: "a scene left before its picture's moment
+      stops at once, not later" (line 117).
+      - 2026-12-07, CI on #378 (tests of the per-email actions only),
+        browser tests part 3 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47755246149/job/146417106766)):
+        the Sandscape tile's picture 700 ms after leaving it wasn't the one
+        before (`toBe`, line 126). Decoded, the first held the sand and the
+        second was fully transparent. The trace's screencast shows the page
+        half painted for a frame, then every still picture on it empty (the
+        Style tiles too, which the test never touches), while the live
+        Flock tile drew on. No request, reload or log came in between.
+        WebKit dropped the canvases' contents on a loaded runner, and this
+        WebKit has no context-lost event the app could repaint on. The sand
+        didn't move on.
+      - Fixed 2026-12-07 (branch `email-actions-tests`), in the test. It now
+        counts the tile's paints (each frame of a pixel-art scene is one
+        `putImageData`) instead of comparing pixels, and waits by the page's
+        frames, not a set time: the sand plays at least 30 frames live, and
+        after Flock is chosen it is shown at once and paints nothing over
+        the next 60 frames. Without the app's stop (`freezeRef`,
+        `ScreensaverCanvas.tsx`) it fails 4 of 4, and with the tile's
+        canvas emptied mid-check, as CI's was, it passes. With the fix it
+        passed 8 of 8 (4 workers), the file 44 of 44, and 1 of 1 on the
+        slowed page. The file's other pixel checks could meet the same
+        loss; they haven't failed, so they stay as they are.
+
+- [x] `email-actions.spec.ts`: "n and p step over a folded line, from
+      email to email" (line 877).
+      - 2026-12-07, CI on Dependabot's #384 (GitHub Actions versions only),
+        browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47894975588/job/146895381487)):
+        the email at the top after the n presses was the fifth, not the
+        third (`toBe`, line 896). The trace shows the reader standing on no
+        email's top after the delete, at 149 px with the third's top a
+        little above it, so the first n went to the fourth and the rest
+        stayed on the last. Locally it failed once in 80 runs (2 workers)
+        with the same error.
+      - Fixed 2026-12-07 (branch `flaky-email-actions`), in the test. Where
+        the reader stands after the delete depends on the ⋯ click's scroll
+        and on the fold, and the test pressed n from there. It now puts the
+        reader at its top, as `shell()` does, presses n to stand on the
+        first email, then n to the third (past the line), p back and n
+        again. With the reader put at 149 px after the delete, the old test
+        failed 5 of 5. With n and p let onto the folded line
+        (`readerKeys.ts`), the new test fails 3 of 3. With the fix it
+        passed 60 of 60 (2 workers), 40 of 40 (4 workers) and 6 of 6 on
+        the slowed page.
+
+- [x] `email-actions.spec.ts`: "Delete this email folds it into a line,
+      Show brings it back, and Undo restores it" (line 522).
+      - 2026-12-07, CI on Dependabot's #385 (Rust crate versions only),
+        browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47894841191/job/146894601285)):
+        the last click on an email's ⋯ timed out (`locator.click`, line
+        512, from line 601). The log shows the button not stable twice,
+        then another header's date intercepting the click, then the button
+        not visible until the timeout. The trace has the reader at 109 px
+        after the hover and at 0 just after the click's "scrolling into
+        view".
+      - Fixed 2026-12-07 (branch `flaky-email-actions`), in the test. The
+        buttons grow in after the hover, so a click while they grow isn't
+        stable and Playwright tries again; each try after the first
+        scrolls the button into view with its own alignment (end, center,
+        start). The third try's scroll put the reader at its top, the
+        header left the pointer and its buttons hid. `emailMenu` now waits,
+        by frames with a cap of 300, until ⋯ shows and nothing in the
+        header is still moving, then clicks once. With the buttons made to
+        grow for 1.5 s, the old helper's clicks scrolled the reader 14 or
+        15 times per test and the new one's none, in 4 runs each. The lost
+        hover itself couldn't be forced here: this WebKit runs the click's
+        hit test before it moves the hover after a scroll, so the old test
+        still passed. The test passed 60 of 60 (4 workers) and 8 of 8 on
+        the slowed page before the fix too. With the fix the file passed
+        115 of 115 (2 workers), 115 of 115 (4 workers) and 23 of 23 on the
+        slowed page.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
@@ -5670,9 +6747,117 @@ Open ones moved to Bug Spike 1 (2026-10-19) and Bug Spike 2
 again until the next spike. Bug Spike 3 (started 2026-11-12) lists the
 items it covers without moving them: they stay here with their full text,
 and new bugs still come here. The open bugs left after it moved to "Later /
-unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
+unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.
+While the repository waits in beta mode for the CASA assessment, bugs go
+in the open release's Bugs list instead, and the open ones here moved to
+0.5.0 → Bugs *(owner, 2026-12-07)*.*
 
-- [ ] A `mailto:` link handed over in the moment the window starts
+- [x] The fireflies screensaver never spreads out again after forming the
+      boat *(found 2026-12-02 by the owner, in ASCII art; pixel art shares the
+      motion)*: when the boat broke up, each fly got one push that the usual
+      speed cap cut short at once, and after that it only wandered a few cells,
+      so the swarm stayed in a small cloud around the middle for good. Now
+      each fly picks a new spot anywhere in the area, flies out to it over a
+      few seconds and roams around it, its spot stretching with the area
+      when the window is resized. On a big screen the flies hadn't reached
+      the boat before it broke up (so the icon never nodded); they now fly
+      to it fast enough to get there in a few seconds whatever the size
+      (`screensaver/model/fireflies.ts`; tests check the spread comes back
+      after a gather and after a resize, and that the boat forms each time
+      on a big screen).
+- Copying text fails on Windows: *moved to 0.5.0 (owner, 2026-12-03)*
+- [x] A draft reply saved by an AI app sometimes didn't open in its
+      conversation *(found 2026-12-03 by the owner)*. Three causes; the
+      first and last were reproduced with drafts saved through the AI apps
+      server, the second found in the code:
+      - A conversation opened only its newest draft, and after a reply
+        closed it opened nothing else on that visit, so a second draft
+        (saved while another was open) stayed hidden. A note above Reply
+        now says a draft is saved in the conversation, with Open
+        (`waitingDrafts` in `compose/model/composeState.ts`, the owner's
+        pick of three mockups).
+      - Gmail replaces a draft's message on every save, and Gmail on the
+        web saves as soon as the draft is opened there, so until the next
+        sync the cache could hold a copy Gmail no longer had. Opening it
+        failed with an error and the draft wasn't offered again until a
+        restart. Now, when Gmail's conversation no longer has that copy,
+        the conversation is read again (taking the copy out of the cache),
+        and the same draft's current copy opens in its place with no error
+        when the draft is known here (saved or opened in the app before).
+        Otherwise the refreshed conversation offers the current copy. When
+        Gmail still has the message (a missing attached file), nothing is
+        dropped and the error shows (`open_draft` in `compose/mod.rs`, with
+        tests for each case).
+      - Deleting a reopened draft showed "Couldn't delete the draft from
+        Gmail" though it was deleted: its second step looked up the
+        message the first had already removed (`draft_discard` in
+        `src-tauri/src/commands.rs`).
+
+- [x] The segmented controls in Settings don't move with the arrow keys
+      *(found 2026-12-01 in the review of branch `settings-licenses`)*:
+      `Segmented` (`src/features/settings/ui/controls.tsx`) marks its
+      buttons as a radio group, but the arrow keys don't move the choice,
+      and each choice is its own Tab stop. A radio group is expected to be one Tab
+      stop with the arrow keys moving the choice (WAI-ARIA's radio group
+      pattern). It is shared by many Settings rows and the Open-source
+      licenses sheet, so the fix belongs in that one control, with a
+      browser test.
+      *(fixed 2026-12-06, branch `segmented-arrows`: the grid of choices
+      (`ChoiceGrid`), the color swatches and the app icon picker had the
+      same gap, so all four share `useRadioGroup`
+      (`src/shared/lib/radioGroup.ts`). The group is one Tab stop, on the
+      chosen choice (or the first when none is); ← → ↑ ↓ move the focus to
+      the previous or next choice, wrapping around, and Space or Enter
+      chooses it. Moving doesn't choose, unlike the pattern: the review
+      found that choosing on each arrow applied every setting passed on the
+      way, which could ask a cloud provider for a summary of the open
+      conversation or trim the image cache (see the ARCHITECTURE decision).
+      `radio-keys.spec.ts` checks a segmented control, a grid and the
+      swatches; it fails on the old controls and on a version that chooses
+      as it moves)*
+
+- [x] Stray characters in emails that declare an older character set
+      *(found 2026-11-29 by the owner, in order and shipping emails from
+      online shops; fixed the same day on branch `latin1-utf8-bodies`)*.
+      A "Â" showed before a button and "Ã—" in place of "×". Gmail sends
+      a part already converted to UTF-8 while its header still says
+      `iso-8859-1`, and `gmail::parse` decoded it by the header, a second
+      time. Under a single-byte charset's header, bytes that are valid
+      UTF-8 (and not plain ASCII) are now read as UTF-8. `MIGRATION_V28`
+      marks cached bodies and calendar parts that look decoded twice as
+      not fetched: each is fetched again when it's next opened or
+      prefetched, and its search text is replaced then. Until then, a
+      marked body still opens offline.
+- [x] Translate selection is offered over selected text outside an email
+      *(found 2026-11-29 in the second review round of branch
+      `trim-webview-menu`, by reading the code; held back by the owner
+      the same day)*. On macOS, the right-click hook (`email_menu.rs`)
+      adds it to any menu WebKit builds for selected, non-editable text,
+      such as Show original's source or a summary card, but the
+      `translate` command (`Shell.tsx`) only reads a selection inside an
+      email, so there it shows "Select text in an email to translate it."
+      The hook decides inside `willOpenMenu`, in Rust, and WebKit's menu
+      doesn't say which frame the selection is in. A possible fix: the
+      page watches `selectionchange` in its own document and tells Rust
+      through a new command whether the selection is there, and the hook
+      leaves Translate out when it is. A right-click also selects the
+      word under the pointer while the menu is being built, so the flag
+      can lag in that case. It's been this way since Translate was added
+      (2026-10-24).
+      *(fixed 2026-12-06, branch `translate-menu`, as suggested: the
+      window tells Rust whether its own page has text selected
+      (`page_selection_set`, from `watchPageSelection` in
+      `src/shared/lib/pageSelection.ts`), at the start and on each
+      change, and the hook adds Translate only when it has none, the
+      same rule `selectedInMessage` uses. WebKit collapses a selection
+      whose text is removed (a view closing) without a
+      `selectionchange`, so while the page has one, removals are
+      checked too. The lag on a right-click over
+      an unselected word stays, for that one menu. Text selected in the
+      compose preview's frame still counts as an email's.
+      `page-selection.spec.ts` checks what the page reports; the menu
+      hook itself is checked by hand on macOS.)*
+- [x] A `mailto:` link handed over in the moment the window starts
       listening can wait until the next one *(found 2026-11-27 in the
       review of branch `windows-jump-list`, by reading the code; not
       seen in use)*: `Shell.tsx` empties the link queue before its
@@ -5680,6 +6865,11 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.*
       fires an event nobody hears. The taskbar menu's folder requests
       listen first and then empty their queue (`listenThenDrain` in
       `src/shared/lib`); use it here too
+      *(fixed 2026-12-06, branch `mailto-race`: the links now go through
+      `listenThenDrain` as well. `mailto.spec.ts` makes the race happen
+      every run, with the harness's `&mailto=late`, which queues a link
+      and sends its event right after the app's first take; the test
+      fails without the fix)*
 
 - [x] A message body fetched while its row is deleted could be written to
       another account's message *(reported 2026-11-27 in the review of
@@ -7289,6 +8479,9 @@ Privacy and the policy.*
       the file's path; a universal binary fails, since `codesign -d` shows
       one slice; and every `LC_RPATH` counts, an empty one too. Each was
       reproduced with a real binary first)*
+      *(2026-12-03: the Mac app is universal now, so the check wants
+      exactly `arm64` and `x86_64` in each binary and checks each
+      architecture on its own; see "Intel Macs" in 0.5.0)*
 - [x] A software bill of materials (CycloneDX) for the Rust and the
       JavaScript dependencies, made by the release workflow and attached to
       each release (DASA 1.5.1).
@@ -7327,6 +8520,9 @@ Privacy and the policy.*
       script's own crates follow the computer that builds, every release
       build runs on a Mac, and the Linux job had left out two that Tauri's
       build uses there, `swift-rs` and `base64`; they're listed now)*
+      *(2026-12-03: the Mac's file is `<App>_<version>_universal.cdx.json`,
+      listing both architectures' crates, since the Mac app is universal;
+      see "Intel Macs" in 0.5.0)*
 - [x] A setting for what new-mail notifications show (DASA 1.10.2: no
       sensitive data in notifications). Today the title is the sender and
       the body is the subject, plus the account's address when there is
@@ -7833,6 +9029,17 @@ rest. The work done for 0.3.0 is in 0.3.0 → Security assessment (CASA).*
       installer's 32-bit NSIS programs, wiping tokens from memory); then,
       with the letter of validation, reply to Google's verification email
       (`docs/GOOGLE-VERIFICATION.md`).
+      *(2026-12-04: the analyst asked for a Postman collection and API
+      URLs; the answer was that there is no backend or API, and the analyst
+      accepted the website as the target, with a public scan, and the app
+      downloaded from it. The client file went to the analyst through a
+      private, expiring link. The website now served 0.4.0, so every answer
+      was rechecked against 0.4.0, linked to its tag and resubmitted with
+      0.4.0's dependency scans. The lab's review is under way)*
+
+- [ ] Next year's assessment (the assessment is yearly; the deadline is the
+      due date in Google's email): follow `docs/CASA.md`, written from this
+      first round *(2026-12-04)*.
 
 - [x] Attachments saved on Windows get the Mark of the Web *(found
       2026-11-25 while answering CASA 5.2.1, uploads and untrusted files)*.
@@ -8223,18 +9430,20 @@ item below is built, the owner has tried it, and the owner has published
             copy another app holds open no longer stops Delete all data;
             clearing the cache starts sync again even when a file couldn't
             be deleted.)*
-      - [ ] Linux, with or after #236: the keyring cases above tested in
+      - [ ] Linux, with or after #236 *(2026-11-29, owner: ticked with #236,
+            and this item with it)*: the keyring cases above tested in
             the Linux build (no keyring, locked, unlock canceled), the
             spike's tests in Linux CI, and `cargo deny` with the Linux
             targets.
-      - [ ] The privacy policy, the feature cards and Settings → Privacy
+      - [x] The privacy policy, the feature cards and Settings → Privacy
             say that the cache is encrypted and how; the written answer to
             DASA 1.2.2 for the lab. *(2026-11-27: Settings → Privacy's first
             "stays on this computer" line and the README say it, branch
             `cache-encryption-policy`. The website (the policy's bullet on
             stored files, with its exceptions, and a line in the privacy
             panel) is in a pull request of its own, branch
-            `website-encryption-policy`, merged only once 0.4.0 is released,
+            `website-encryption-policy` (2026-11-28: moved into #272, which
+            holds all of 0.4.0's website changes), merged only once 0.4.0 is released,
             because the site deploys on merge and its download buttons give
             the latest release (owner, 2026-11-27). The answer for the lab
             was given to the owner to send after the release, and stays
@@ -8267,7 +9476,7 @@ item below is built, the owner has tried it, and the owner has published
       removing New message across restarts, the Jump Lists setting off,
       update and uninstall)*
 
-- [ ] Inbox category tabs (Promotions, Social, Updates, Forums)
+- [x] Inbox category tabs (Promotions, Social, Updates, Forums)
       *(moved from "Later / unscheduled" into 0.4.0, owner, 2026-11-28,
       branch `inbox-categories`)*. Gmail sorts mail into categories itself
       and marks each email with a `CATEGORY_*` label; sync already stored
@@ -8318,13 +9527,18 @@ item below is built, the owner has tried it, and the owner has published
       - [x] Ctrl+Tab / Ctrl+Shift+Tab, the palette, the `?` sheet
       - [x] Browser tests: switching, the pill's slide, the counts, an
             empty Primary, Inbox zero
-      - [ ] The website's feature card, on the held 0.4.0 website branch
-            (the owner's word first)
-      - [ ] The owner tries it
+      - [x] The website's feature card, FEATURES.md and pictures *(owner,
+            2026-11-28: a draft pull request of its own, branch
+            `inbox-categories-website`, held until 0.4.0 like the other
+            website changes; moved into #272 the same day, which holds all
+            of 0.4.0's website changes)*: the card, the FEATURES.md entry, the
+            gallery's `categories` picture and `inbox-categories` loop
+            (`scripts/screenshots/gallery.sh`). Ticked when #272 merges
+      - [x] The owner tries it *(tried, owner, 2026-11-29)*
 
 ### Templates
 
-- [ ] Templates: saved emails to start from or insert while writing
+- [x] Templates: saved emails to start from or insert while writing
       (Gmail's own templates aren't in its API, so these are Mailboat's)
       *(moved from "Later / unscheduled" → Writing into 0.4.0, owner,
       2026-11-27)*. Designed with the owner, 2026-11-27, from mockups (an
@@ -8370,14 +9584,16 @@ item below is built, the owner has tried it, and the owner has published
               field's settings.
         - [x] "Save as template…" from the composer: the text, and the
               subject and people if ticked.
-        - [ ] Settings → Privacy says templates stay on this computer.
+        - [x] Settings → Privacy says templates stay on this computer.
               The privacy policy and the feature cards are on the held
               website branch, only with the owner's OK. *(2026-11-27:
               Settings → Privacy and the README say it, branch
               `templates`. 2026-11-28: the policy's line, a Templates card
               and a section of `docs/FEATURES.md` are in draft pull
               request #265, held until 0.4.0 is released, as the site
-              deploys on merge (owner). Ticked when it merges.)*
+              deploys on merge (owner); moved into #272 the same day, with
+              the rest of 0.4.0's website changes. Ticked when #272
+              merges.)*
         - [x] Browser tests: inserting at the cursor, and the picker's
               keyboard use. *(Done 2026-11-27, branch `templates`, with the
               rest of the steps above: `tests/browser/templates.spec.ts`.
@@ -8443,8 +9659,96 @@ item below is built, the owner has tried it, and the owner has published
               to the top, as centered, the start of a long subject was cut
               off out of reach; the line's HTML is kept only while it
               holds a field.)*
+        - [x] "Save as template…" from an email you sent, and the
+              signature left out of a template *(owner, 2026-11-29, after
+              trying Send again and then Save as template, which kept the
+              signature; built on branch `template-from-sent`)*: an email
+              you sent can be saved as a template from its right-click
+              menu, the toolbar's More menu, the Message menu and ⌘K,
+              placed after "Filter messages like this…". It takes the first
+              email you sent in the conversation, as Send again does,
+              and opens the same Save as template dialog; with "Keep From
+              and the people it's to" ticked, it says when Gmail couldn't
+              give the Bcc or the address is no longer yours. The right-click
+              and More menus leave it out for received mail; the Message
+              menu shows it grayed out. Send again's copy and a reopened
+              draft now show a signature Gmail marked under the text, as a
+              new message does (it changes with From and is added when
+              sending), so it's never part of a template. A signature with
+              something after it, inside a quote, a table or a list, or
+              without Gmail's mark, stays in the text. The email is stored as the editor would write it, as
+              if it had been written there.
+              *(Review, 2026-11-29, round 1, two reviewers: Send again no
+              longer drops a message written while its email is on its way
+              (a regression in this branch); of two Save as template on
+              their way, only the last one asked for opens, in a fresh
+              dialog. Round 2, one reviewer: the signature was first kept
+              in the text as a marked block, and Delete and Backspace could
+              move text across its edge, so it's now taken out of the text
+              instead (owner); the dialog says what Keep From and the
+              people can't keep. Round 3, one reviewer: a signature in a
+              table or a list stays where it is; a line with a style isn't
+              taken for an empty one; the signature keeps its own
+              direction, alignment and color; the "Keep From and the
+              people it's to" box also shows for an email sent only to
+              Bcc when Gmail couldn't give the Bcc.)*
+        - [x] Dates without the year, written out *(owner, 2026-11-29:
+              the year is nearly always this one or the next, so it needn't
+              be written; built on branch `template-date-formats`)*: a date
+              field offers "Day and date" (Monday, January 11th), now the
+              default, and "Month and day" (January 11th). It still offers
+              the long date, the date and the month and year; the date now
+              writes the month out (January 11, 2027, which was Jan 11,
+              2027). A date-and-time field adds "Day, date and time"
+              (Monday, January 11th at 9:00 PM), its default. The year
+              comes from the date picked in Fill in; these formats don't
+              write it, and nothing guesses it. The day is an ordinal
+              (11th) in English only, from the browser's own ordinal
+              rules; other languages write the day their own way. The
+              demo's "Out next week" uses the new formats.
+
+- [x] Check spelling as you type on the Mac *(owner request, 2026-11-29;
+      done the same day, branch `compose-spellcheck`)*. Misspelled words
+      are underlined in the subject and text of a message, in a template,
+      in a signature and in the vacation reply (the last two use the same
+      editor as a message). WKWebView underlines only while WebKit's "check
+      spelling while typing" default is on, and that default is off until
+      the user turns it on, so the app registers it as on at startup (`src-tauri/src/spelling.rs`);
+      a choice made in the right-click menu still wins. The page turns
+      spell checking off everywhere else, so addresses, search and rules
+      aren't underlined. Not yet tried on Windows, where the page's
+      `spellcheck="false"` applies too.
+
+### Right-click menus
+
+- [x] Take WebKit's browser items out of the right-click menus on macOS
+      *(owner, 2026-11-28; branch `trim-webview-menu`)*: Reload, which
+      showed everywhere in the window and reloaded the whole app, and Open
+      Frame in New Window, over an email. Both are removed by their WebKit
+      names in `src-tauri/src/email_menu.rs`, along with the lines they
+      leave behind; a menu left empty doesn't open. Windows' web view
+      keeps its own menu for now. From review: a text field's menu (the
+      composer, the search box; WebKit gives it Paste, which an email never
+      has) otherwise stays WebKit's, so a link in the composer keeps its
+      menu and Translate selection isn't offered in a text field.
+      Selected text elsewhere in the app outside an email still got it
+      until that was fixed: see Bug backlog, "Translate selection is
+      offered over selected text outside an email".
 
 ### Bugs
+
+- [x] On macOS, right-clicking an image or link in an email showed WebKit's
+      menu instead of the app's (Save Image, Copy Image, Open Link, Copy
+      Link), and selected text had no "Translate selection" *(found
+      2026-11-29 while trying the item above in demo mode; done the same
+      day, branch `trim-webview-menu`)*. Since the clean start
+      (2026-10-26), the main window opens later in startup, and the
+      code that watches its menus ran before it, found no window and did
+      nothing. It now runs as soon as the window is built (`open_window`
+      in `src-tauri/src/lib.rs`), and debug builds stop if it ever finds no
+      window again. Back on, the image and link menu showed macOS's
+      Services item on top of the app's menu, so the emptied menu now
+      turns Services off.
 
 - [x] Holding ↑ with the computer busy for a moment sent the outline back
       to the email on screen *(found 2026-11-26 through a flaky test in
@@ -8462,7 +9766,1598 @@ item below is built, the owner has tried it, and the owner has published
       `reader-keyboard.spec.ts`, "an arrow after the outline scrolled
       away".
 
+- [x] A shipment card above an email about a package *(moved from "Later /
+      unscheduled" into 0.4.0, owner, 2026-11-29, branch
+      `package-tracking`; a small first version, and the rest of the idea
+      stays in Later)*. Agreed with the owner, 2026-11-29:
+      - [x] The card sits at the top of the email, like a meeting
+        invitation's. It shows what the email gives of these: the status
+        (Shipped, Out for delivery or Delivered), the carrier, the tracking
+        number and the order number, with "Track package" when the carrier
+        is known and "Copy number" when there's a number. Found on this
+        computer when the email is opened (`mail::shipment`): from the
+        email's schema.org markup (a `ParcelDelivery` in JSON-LD) when the
+        store adds it, otherwise from a number labeled as the tracking
+        number ("Tracking number: …", "Tracking #…", "Tracking: …"). The
+        status comes from the markup or the subject, and a subject that
+        says the opposite ("hasn't shipped yet") gives none. The carrier
+        comes from the markup, then the number's shape (UPS's `1Z…`,
+        USPS's 20 to 22 digits), then the email's text when it names
+        exactly one of UPS, USPS, FedEx or DHL.
+      - [x] Amazon's shipping emails give no tracking number, only a link
+        to Amazon's own package tracker *(added 2026-11-29)*. The card finds that link (also inside Amazon's
+        redirect) on Amazon's own sites and shows the status and order
+        number, with "Track package" and no number to copy.
+      - [x] "Track package" opens a page the app builds: the carrier's
+        tracking page for the number, or Amazon's tracker on Amazon's own
+        address from the link's order, shipment and package alone. Never
+        the email's link as it stands, so an email posing as a delivery
+        notice can't pick the page. With no carrier known, the card has no
+        "Track package". No carrier or store is asked for anything until
+        the owner clicks.
+      - [x] More on the card *(owner request, 2026-11-29, with a set of
+        common shipping emails to try)*: the item (from the markup,
+        Shopify's item lines, a quoted name in the subject as Amazon writes
+        it, or the alt text of a store's item picture), "and N more" when
+        the email lists several, and the item's picture (Shopify's, Amazon's
+        and Etsy's item pictures, or the markup's). The picture shows only
+        when the email's own images load, from its cached copy when there is
+        one, and only a picture the email shows itself. "View order" opens
+        Amazon's order page, built from the order number on Amazon's own
+        site, or the email's own link labeled "View your order" (or "View
+        order", "Order details" and the like, web links only, without its
+        tracking codes, as links in the email lose them), with the site it
+        opens shown before the click.
+      - The carrier's status in the background was asked for too, and
+        moved to "Later / unscheduled" (More for the shipment card): asking
+        a carrier would send the tracking number from the computer without a
+        click, and UPS, USPS, FedEx and DHL each need a developer account and
+        API key for it.
+      - [x] Never in Spam or Trash, where delivery notices are often fake.
+        Moving an open email there takes its card away at once (the opened
+        email is read again); one moved there elsewhere, in Gmail or on
+        another device, loses it the next time it's opened after sync.
+      - [x] Settings → Privacy says tracking numbers are found on this
+        computer, and that a package's number or order reaches the
+        carrier or store only when Track package or View order is clicked.
+      - [x] Demo mode has a shipping email (Paperleaf, UPS) with a card,
+        its item and View order.
+      - [x] The website's feature card *(2026-11-29: in #272, held until
+        0.4.0 is released with the other 0.4.0 website changes)*: the card,
+        a line in the privacy policy, a section of docs/FEATURES.md, and
+        the gallery's `shipment` picture (`scripts/screenshots/gallery.sh`).
+
+### README
+
+- [x] The README's notice loses "Early development" and "Expect rough
+      edges" with 0.4.0 *(owner, 2026-11-28; on the held website branch,
+      #272, ticked when it merges after 0.4.0 is released)*. Kept: the
+      version line (`check:readme` needs "Version X.Y.Z is out"; 0.4.0's
+      release pull request changes it) and the sentence about bringing
+      your own Google credentials, which changes only when Google approves
+      Mailboat's own client (Milestone 18).
+
+### Pictures and trailer
+
+- [x] Retake the feature gallery, its loops and the website's copies for
+      0.4.0, and make a trailer for the release *(owner, 2026-11-28; on
+      the held website branch, #272, ticked when it merges)*. Every
+      picture is retaken in both themes, since Settings gained a
+      Templates page and the reply, Write with AI and the shortcuts sheet
+      changed. New loops: templates, reading with the keyboard and a reply
+      that stays in view, in docs/FEATURES.md with sections for the last
+      two and the encrypted cache. The trailer (`TrailerRelease`,
+      video/TRAILERS.md) shows the release's new features and ends with
+      the icon folded from a sheet of paper; the music now comes up over
+      80 ms and goes out on a curve. *(2026-11-29, owner: the shipment card
+      replaces Write with AI's bar in the trailer.)* Where the trailer goes on the website
+      is the owner's call.
+
+## 0.5.0
+
+*The owner opened 0.5.0 on 2026-11-29, with saved searches. On
+2026-11-30 the owner pulled in seven more from "Later / unscheduled",
+chosen because none needs a new Google permission or sends anything new
+off the computer while Google's verification and the CASA assessment are
+under way (Linux waits on both). More items may be pulled in. Done when: each item below is
+built, the owner has tried it, the release docs are ready, and the owner
+has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
+
+- [x] Saved searches (smart folders) *(requested in
+      [#278](https://github.com/nwoolls/mailboat/issues/278); added by the
+      owner, 2026-11-29; built 2026-11-29, branch `saved-searches`;
+      moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-29)*: keep a search such as
+      `in:inbox label:Waiting` in the sidebar as a folder. A label doesn't
+      fit: its view also shows archived conversations, so archiving doesn't
+      remove a conversation from the list. A Gmail rule doesn't fit either,
+      since it runs only once, when mail arrives. Typing the search worked
+      (it goes to Gmail and its hits are cached), but the app had no way to
+      keep it in the sidebar; search history keeps the last 10 searches,
+      and none can be pinned. Design (mockups agreed with the owner,
+      2026-11-29):
+      - Called "Saved searches" (the owner first picked "Smart folders",
+        then switched).
+      - The operators `in:` (inbox, sent, drafts, spam, trash, starred,
+        important, anywhere), `is:` (unread, read, starred, important),
+        `label:` and `from:`, each with an optional `-` (but not
+        `-in:anywhere`), run on the cache (`mail_core::db::local_search`),
+        so the saved search opens at once, works offline and can show a
+        count. Anything else (plain words, `OR`, groups, `has:`, dates,
+        `in:archive`) searches Gmail, as the search box does; its row
+        shows a cloud and no count.
+      - Kept on this computer only (`saved_searches` table, Gmail's API has
+        no saved searches to sync with); Delete all data empties it.
+      - Accounts: a saved search keeps the accounts it was saved with,
+        every account or one, and goes with that one account. In every
+        account, `label:` matches the label of that name in each account
+        that has one; the sidebar still keeps each account's labels apart
+        (multi-account rule 3).
+      - The sidebar's own Saved searches section, between All accounts and
+        the first account (not under Labels, as first proposed), shown only
+        once one is saved.
+      - Saved from a search's results (Save search in the list's heading),
+        ⌘K or the section's +; opens as a folder (its name as the heading,
+        its search beside it, the search box empty).
+      - Its menu (right-click or ⋮): Edit search, in place in the search
+        box with the results as they change (Save, Save as new…, Cancel,
+        and an Accounts picker with more than one account); Rename…; Count
+        (Unread by default, All or None); Move up and down; Delete, at once
+        with Undo.
+      - With more than one account, a search saved for a single account
+        shows which one: its heading names the account ("Fernhill ·" and
+        the address), and its row has the account's ring. A saved search
+        that Gmail answers, rather than the cache, shows a cloud on its
+        row. Each mark has a tooltip (owner's trial, 2026-11-29: the marks
+        meant nothing without one, and in the first version the row hid
+        them under the pointer, so the tooltips never appeared).
+      - A row's ⋮ shows only while the pointer is over the row (or the
+        keyboard is on it), for labels too, so on a selected row it no
+        longer hides the count, as in Gmail (owner, 2026-11-29; it used to
+        show on the selected row as well).
+      - Reviews, round 1 (2026-11-30), fixed: the count of an `in:anywhere`
+        search for every account failed and hid every count; Undo could
+        bring back a search saved again meanwhile, or put it in the wrong
+        place; spaces inside quotes were squeezed when saving; `from:`
+        ignored case only for A to Z; paging Gmail for a search of Trash
+        left Trash out; rows of a search only Gmail answers went and came
+        back on an action; deleting the search being edited, or removing
+        its account, left the edit open; the new fields showed no focus
+        ring; and the row marks are read out to screen readers. Left as
+        they are: rows of the previous list show for a moment while a new
+        one loads, in every view; once Gmail has nothing more for a search
+        only it answers, it isn't asked again until the app starts again,
+        as for searches and every view, so an account added meanwhile
+        isn't asked until then.
+      - Reviews, round 2 (2026-11-30): it found more problems in the same
+        two places as round 1, so the owner chose to change the design
+        instead of patching again. A saved search is now opened by its ID
+        (saving an edit keeps it open, and the same text can be saved more
+        than once), and its rows go when the list is read again after an
+        action rather than ahead of it (no second copy of the search rules
+        in TypeScript). Also fixed: a search that only Gmail can answer now
+        includes Trash or Spam when it names them; pressing Undo twice no
+        longer changes the order of the other saved searches; a saved
+        search deleted while shown, or while edited, switches the window
+        to the Inbox once the list, read again, shows it's gone; Settings
+        → Privacy says Gmail gets a saved search's words when the app asks
+        it for older mail.
+      - Reviews, round 3 (2026-11-30, two reviewers), fixed: Save in the
+        edit bar switched to the new accounts before the save finished, so
+        a refused save left the window on accounts that weren't stored; it
+        now stays on the stored saved search and switches to the new
+        accounts only after the save succeeds. A one-account saved search lists only its
+        account's mail, whatever accounts the window asks for, and paging
+        Gmail reads its text and accounts once, from its row, so one
+        request never mixes an old and a new version of the saved search.
+        When Gmail says it has no older mail for a saved search, the app
+        remembers that only for the current text, so changing the text
+        asks Gmail again. Rename changes only the name and Save only the search
+        and accounts. A new saved search goes into the list at once, so if
+        reloading the list fails, the app doesn't treat it as deleted. A grouped search such as
+        `(in:trash has:attachment)` includes Trash. Gmail isn't asked
+        while the edit box is empty. Removing the account being edited
+        ends the edit. Settings → Privacy now says, under what leaves the
+        computer, that Gmail gets saved searches' words.
+      - Reviews, round 4 (2026-11-30, one reviewer), fixed: the window now
+        asks Gmail for a saved search's text and accounts as it has them,
+        so the answer is remembered for the text that was asked; a saved
+        or renamed search goes into the list at once, so the heading and
+        its marks follow what's stored even if reading the list again
+        fails; a `-` before a group now covers every word in it when
+        deciding whether a search takes in Spam and Trash; Try again does
+        nothing while the edit box is empty; and deleting the saved search
+        shown closes its open conversation. The rounds had narrowed to
+        failure paths in the same few places, so the owner was advised to
+        stop reviewing here.
+      - A saved search for unread mail (`is:unread`, `label:unread` or
+        `-is:read`) keeps a conversation you read in the list until you
+        leave the list, as Unread does, so it doesn't vanish under the
+        pointer; one that stops matching while still unread (archived, for
+        example) is dropped when the list is read again (owner, 2026-12-04,
+        branch `saved-search-keep-read`). Its review (one reviewer) found
+        kept rows could outlive their search: they're now forgotten when
+        an account is removed (for Unread too, which had the same gap),
+        when the saved search is deleted, and when its search or accounts
+        change.
+      - Demo mode starts with four (`demo/mail.json` → `savedSearches`).
+      - The section's header folds it away, as an account's does (owner,
+        2026-12-02): open by default, remembered between launches, and
+        opened again when a new saved search is made, so it shows.
+      - Its website card, privacy policy line and FEATURES.md section
+        are in the release docs item below.
+      A smaller option, an "Inbox only" switch on a label's view, was
+      considered and left out: saved searches cover the same case and others.
+
+- [x] Act on a single message in a conversation, from a menu on each email in
+      the reader (a "…" button, as Gmail has) *(owner, 2026-11-14, when
+      printing was built for whole conversations: "a per-email menu … for
+      individual email actions, e.g. reply, forward, print, translate, show
+      original, stuff that's in gmail")*. Reply, Reply all, Forward, Print,
+      Translate and Show original for that one email, then the actions
+      below. When this was written, every action worked on whole
+      conversations. Gmail also lets you delete one message, mark
+      unread from a message on, and label one message. These use
+      `messages.trash`, `messages.untrash` and `messages.modify`.
+      Permission: existing. Competitors: Apple Mail and Outlook (message
+      by message), Mimestream. Effort: medium to high (per-message state in
+      the cache, the conversation's summary worked out again, menus in the
+      reader, undo)
+      *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      *(from the review of the 0.5.0 plan, 2026-11-30)*: Translate today
+      takes selected text, and when Apple's translation can't do the
+      language it goes to the cloud provider chosen for writing
+      (`ai::tasks::translate`). Translating a whole email that way would
+      send more than the person selected, so for 0.5.0 a whole-email
+      Translate stays on Apple's on-device translation, or the menu's
+      Translate works on a selection as it does now. Which one is a
+      design call for the owner. (Settled 2026-12-05: neither; see
+      Translate in the design below.)
+      Design (mockups agreed with the owner, 2026-12-05, picked from five
+      options for keeping the header clean):
+      - At rest an email's header is as it was: its snippet runs up to the
+        date. Hovering the header (or the keyboard inside it) swaps the
+        date for Reply, Reply all, Forward and a ⋯ menu, and only then
+        does that header's snippet give up the width the buttons need. The
+        buttons stay while the menu is open. Drafts get none.
+      - The ⋯ menu, also opened by right-clicking the header: Reply, Reply
+        all, Forward; Print this email…, Translate, Show original; and, in
+        a second pull request, Mark unread from here, Label this email…,
+        Delete this email.
+      - ⌘K: while an email is outlined (↑ ↓), the palette lists the same
+        actions under "This email", above the conversation's.
+      - Translate translates the whole email, as the selection is
+        translated today: Apple's on-device translation first, then the
+        provider chosen for writing when Apple can't do the language
+        (option 3, owner, 2026-12-05). The privacy policy already covers
+        it ("the text that feature works on (a conversation, or what you
+        are writing or have selected)"), Settings → Privacy says
+        "translation Apple can't do", and the website's card already says
+        the assistant "can also translate an email", so none of the three
+        changes.
+      - [x] The menu, the hover buttons and ⌘K, with Reply, Reply all,
+        Forward, Print, Translate and Show original for one email
+        (branch `message-menu`). Translate reads the email's text alone
+        (`compose::message_text`), so translating an email whose stored
+        body is current asks nothing of Gmail (it still needs Apple's
+        language downloaded, or the writing provider), up to the
+        translation limit (`TRANSLATE_LIMIT`), past which it asks for a
+        selection.
+        Reply, Reply all or Forward on an email whose conversation already
+        has a reply with writing in it keeps that reply, as `r`, `a` and
+        `f` do, and says so. Review, round 1 (2026-12-05, two reviewers),
+        fixed: an action on an email still shown while the next
+        conversation loaded went to the next conversation; a second click
+        on ⋯ opened its menu again; Translate asked Gmail for Reply-To
+        before reading a cached email; ⌘K's second call (its key is also
+        the menu bar's) could drop the email it had found. Round 2
+        (2026-12-05, one reviewer), fixed: a reply or translation asked
+        for on a conversation on its way out landed where the reader no
+        longer showed it, so that conversation now has no email actions
+        while the next one loads, and an action whose email has left the
+        open conversation (⌘K kept it, or a sync removed it) says so
+        instead; the text a reply quotes is read when it's asked for.
+        Round 3 (2026-12-05, one reviewer), fixed: an earlier reply still
+        waiting on Gmail replaced one asked for after it (also for `r`,
+        `a` and `f`), so only the latest opens; an action from ⌘K could
+        reach an email in a hidden reader, or in a conversation whose
+        refresh had failed, so it now needs the conversation chosen and
+        loaded, and brings the reader back as `r` does; translations no
+        longer keep the text they translated.
+      - [x] Mark unread from here, Label this email and Delete this email
+        *(built 2026-12-05, branch `message-actions`)*: in the email's ⋯
+        menu and ⌘K's "This email", each sent to Gmail for that email alone
+        (`messages.modify`, `messages.trash`, `messages.untrash`) and the
+        conversation's row worked out again from its emails. The owner's
+        choices (2026-12-05):
+        - Mark unread from here marks the email and the later ones (by
+          date, drafts left out) unread. The conversation stays open, as
+          with its own Mark as unread.
+        - Label this email… is the conversation's label picker, ticked for
+          that email's own labels, adding or removing them on that email
+          alone. The conversation's labels stay those of all its emails
+          together, as in Gmail.
+        - Delete this email moves it to the Trash, with Undo (which also
+          puts it back in the Inbox if it was there). Outside the Trash a
+          deleted email folds into a line, "1 deleted email · Show", and
+          in the Trash, the emails that are not in it fold into a line
+          ("1 email not in Trash"); a shown deleted email says "In Trash".
+          When no other email is left outside the Trash, the whole
+          conversation goes, as its Move to Trash does. An email already in
+          the Trash has Move this email to Inbox where Delete would be
+          (deleting forever needs a permission the app doesn't ask for;
+          owner, 2026-12-05, after the first review).
+        - Fixed after the first review round (2026-12-05): Undo waits for
+          the change it undoes to finish; Undo of a Delete that took the
+          whole conversation puts each email back where it was; marking
+          emails unread by hand (`u` or Mark unread from here) cancels the
+          mark-read that opening the conversation had scheduled (owner);
+          an email removed meanwhile doesn't stop the others; the label
+          picker stays inside the window; the arrow keys stop on a folded
+          line; a screen reader hears "in Trash"; and archiving or marking
+          a conversation as spam updates each email's Inbox too.
+        - Fixed after the second review round (2026-12-05): Undo of any
+          action, on a conversation or an email, waits for that action to
+          go through and does nothing if it failed; an email's changes go
+          to Gmail one after another, in the order made; an email removed
+          by a sync is skipped and the others still change; Reply and
+          Forward answer the newest email outside the Trash; each folded
+          line shows only its own emails, and n / p skip folded lines; a
+          label added to a conversation reaches each of its emails.
+      - [x] The buttons and the date cross-fade *(owner, 2026-12-06, picked
+        from mockups of four motions: "A with the wait")*: as the
+        toolbar's icons do, the date fades out where it was while the
+        buttons fade in. Hovering waits a moment first (80 ms), so moving
+        the pointer down a conversation doesn't flash every header's
+        buttons; the keyboard or an open menu shows them at once. The
+        snippet gives up its room as the buttons start to show, and gets
+        it back only once they've faded, so they never fade over text.
+        Reduce motion keeps the wait and drops the fades.
+        Each button grows from its own center, not the row from its edge,
+        so a button stays under the pointer as it grows: in the first CI run
+        a click aimed at Reply as it appeared landed beside it once the row
+        had grown, and the reply never opened.
+
+- [x] More for the shipment card *(owner idea, 2026-11-29, from how Gmail
+      shows one; a first version, the card with the tracking number and
+      "Track package", went into 0.4.0, 2026-11-29)*. Gmail's card also
+      shows the store, an "Ordered" status, the expected delivery date,
+      joins the emails about one package, says how many emails the card was
+      built from, and asks whether it is correct. The item, its picture and
+      "View order" went into 0.4.0 too.
+      *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      Decided with the owner from a mockup (2026-12-05) and built the same
+      day, branch `shipment-card-more`:
+      - The store's markup is read for more: the store (the order's
+        seller, merchant or broker) and the expected delivery day
+        (`expectedArrivalUntil`, or `expectedArrivalFrom`), in schema.org
+        microdata as well as JSON-LD. The headline is one line: status,
+        carrier, store ("Shipped · UPS · Fernhill Paper Co."), and
+        "Arriving Tue, Dec 9" goes under it until the day has passed or the
+        package is delivered.
+      - "Ordered": an order confirmation gets a card only when the store's
+        markup says the order is being processed (`OrderProcessing`), so a
+        receipt without markup doesn't turn into one.
+      - Four more carriers: Canada Post, Royal Mail, OnTrac and Australia
+        Post, known by name in the email, and the three postal services
+        also by the Universal Postal Union's number shape (two letters,
+        nine digits, the country's two letters). DPD and Evri were left
+        out: their numbers share shapes with others'.
+      - "Track package" when the carrier isn't known opens the email's own
+        link labeled as tracking ("Track your package" and the like, web
+        links only, without its tracking codes), and its tooltip names the
+        site, as "View order" does. When the carrier is known, the app
+        still builds the carrier's page, even if the email links to the
+        store's own tracker.
+      - Joining emails: opening an email with a card also reads the cached
+        emails in the same account, within 120 days either side, whose
+        subject reads as about an order or a package (the 200 nearest such
+        with a cached body, at most 20 joined in each round) and that hold
+        the same tracking number (in capitals or small letters, with or
+        without spaces), or the same order number written the same way (six
+        characters or more, from the same store when both name one) where
+        one of the two doesn't name its package yet (an order can ship as
+        several packages; Amazon's are told apart by their tracker links).
+        The card shows the furthest status any of them gives, the newest
+        expected day, what the opened email lacks (tracking number,
+        carrier, store, order, item; never another email's picture), the
+        carrier's own page over the email's link when another email names
+        the carrier, and "From 3 emails". An order confirmation whose order
+        shipped as more than one package keeps its own card, since it can't
+        say which is its own. Two rounds, so an order confirmation finds the
+        shipping email by its order and then the delivery email by its
+        tracking number. Spam, Trash, Drafts and Sent take no part, and
+        neither do emails whose bodies aren't cached. A new index,
+        `messages_by_account_date`, keeps the lookup to those days.
+      - Review, round 1 (2026-12-05, one reviewer), fixed: microdata is read
+        within limits (one name per property, bounded depth, size and
+        text) and a property's text stops at the next tag where HTML lets
+        the end tag be left out; an order confirmation joined to two
+        packages no longer takes one's status; a parcel takes only its own
+        order's number and store; an unknown carrier name no longer hides a
+        known one; an order with a tracking number in its text isn't
+        "Ordered"; JSON-LD that makes no card leaves microdata its turn; an
+        impossible day (February 30) is dropped; the lookup reads a bounded
+        number of bodies. Left as it is: the email's own tracking link names
+        its site in the button's tooltip only, as "View order" does.
+      - Review, round 2 (2026-12-05, one reviewer). The owner chose to fix
+        everything and review again (a third round) over dropping
+        microdata. Fixed: microdata now follows HTML's own rules for the
+        end tags an email may leave out (a new `<li>` ends the last one, a
+        `<div>` ends a `<p>`), keeps text across inline tags such as
+        `<strong>`, and an item past the limits gives nothing to the item
+        around it; names and types are cut to a length; "View order" opens
+        only the order the card names; the carrier's page wins over a newer
+        email's own link; an email that didn't match in the first round is
+        compared again once the card knows its tracking number; the
+        tracking number is found however its case and spaces are written;
+        emails without a cached body no longer use up the 200; an Amazon
+        package isn't "Ordered" whatever its markup says; and an email with
+        a card is read again each time it's shown, so the card picks up
+        emails downloaded since. Left as it is: the email's row ID can't
+        pass to another account while it's open, since row IDs are never
+        given out again (Architecture decisions, 2026-11-27).
+      - Review, round 3 (2026-12-05, one reviewer). The owner: good enough
+        is good, so no fourth round. Fixed: an order confirmation whose
+        order shipped as two packages took the first package it met and
+        then missed the second; it now checks every email about its order
+        first, and keeps its own card when they name more than one
+        package. An Amazon email's card names the order its tracker opens,
+        even when its markup names another. Microdata: a new `<optgroup>`
+        ends the last group, `<search>` ends a `<p>`, and an email nested
+        more than 256 elements deep gives no microdata, so its cost stays
+        bounded. A refresh that fails keeps the email on screen. Settings →
+        Privacy now names the tracking site an email links to. Left as they
+        are: a card in a folded email refreshes when the conversation is
+        opened again, not when the email is unfolded; and a tracking number
+        written with spaces in the opened email is read only up to the
+        first space, as in 0.4.0 (moved to Later).
+      - Tests use made-up stores, items and numbers only.
+      - Moved to "Later / unscheduled" (owner, 2026-12-05): AI filling the
+        gaps, a place of its own for packages on the way, and asking
+        whether the card is correct. The carrier's status, fetched in the
+        background, was already there (owner, 2026-11-30).
+
+- [x] Images inline in the email being written, as Gmail does *(owner
+      request, 2026-10-22; built 2026-12-03, branch `inline-images`)*:
+      dropping (or pasting) an image into the composer puts it in the
+      body, while other files (documents, PDFs…) still become
+      attachments. Until then every dropped file was an attachment. Sent
+      as inline parts with Content-IDs (`cid:`), the same way forwards
+      already carry the original's embedded images. Resizing and the
+      25 MB limit were decided as below.
+      *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      Built as decided with the owner (2026-12-03, size bar mockup agreed):
+      - An image dropped on the text goes where it lands; dropped elsewhere
+        on the message, or pasted, it goes at the cursor. Copied web
+        content (HTML) pastes as before. The Attach button still attaches
+        images as files.
+      - PNG, JPEG, GIF and WebP go inline; other files, other image types
+        (HEIC, SVG) included, attach.
+      - The drop overlay says what the drop will do: "Drop to insert"
+        (images only), "Drop to attach", or "Drop to add" for a mix.
+      - Gmail's three sizes, from a bar under a selected image (click it,
+        or Tab into the bar from it): Small (a quarter of the message's
+        width), Best fit (the default: the message's width) and Original
+        size, none wider than the image itself, plus Remove. The size is
+        sent as the image's width with `max-width:100%`; the file itself
+        is never scaled. Dragging the corners was left out.
+      - Images count toward Gmail's 25 MB limit with the attachments; an
+        image placed twice is sent once.
+      - A reopened draft gets its images back in its text (before, its
+        inline parts were dropped, the quote's included).
+      - How it works: `compose::embedded` (ARCHITECTURE decisions,
+        2026-12-03). Only the message editor takes them; signatures,
+        vacation replies and templates are unchanged.
+      - Reviews, round 1 (2026-12-03, two reviewers), fixed: Send could go
+        before an image being read was in the message (it now waits);
+        typing while an image was read could move where it went (its
+        place now follows the edits); a reopened draft dropped an image
+        part it couldn't show, such as a TIFF (it now comes back as a
+        file) and missed parts named with a percent-escape; an embedded
+        image of another type pasted as web content showed in the editor
+        and was then dropped on sending, or sent as a `data:` address, and
+        `DATA:` in capitals or character references in an address
+        weren't read (the editor now keeps such images out, and Rust reads
+        addresses as a browser does); the size check in the window and
+        Rust's counted different bytes; a paste of an image with text
+        dropped the text (such a paste is now left as it was); the size
+        bar could sit below the window (it now goes above the image); a
+        drag whose file type wasn't known yet said "Drop to attach"; and
+        the selection ring and `height: auto` reached the signature,
+        vacation and template editors. Left as it was: pasting an image
+        together with a file of another type pastes as before this
+        change, so neither goes in.
+      - Reviews, round 2 (2026-12-03, one reviewer), fixed: the size bar
+        kept following the image's old element after a new size; a scheme
+        written as a character reference (`data&#58;`, `cid&#58;`) was
+        missed; the window's size check read character references
+        differently from Rust; an image read after the keyboard had moved
+        to another field took the keyboard back; and two images dropped at
+        one place could go in out of order. A message minimized, popped
+        out or closed while its image is still being read now says the
+        image wasn't added, to drop it again; keeping the image through
+        those was left out, since it would add more state to the
+        compose code for a moment that usually lasts well under a second.
+        The rounds kept finding problems in the code that waits for an
+        image, so the owner chose to stop reviewing here.
+      - Owner's try in demo mode (2026-12-03), fixed: the selected image's
+        outline was cut off at the message's sides (on both sides at Best
+        fit), and the size bar could sit over the fields above the message
+        or the buttons below it as the message scrolled. The outline is
+        now drawn inside the image's edge, and the bar stays in the part
+        that scrolls, hidden while the image is out of sight.
+
+- [x] A card on hover for each person in an email's Details *(owner idea,
+      2026-11-08, from the Details button; maybe for the Polish Spike, not
+      likely)*: hovering over a name or address floats a small card with
+      their name and address, which can be clicked (to start a new message
+      to them) or copied. To decide: whether the card shows anything the
+      email itself doesn't say (Google Contacts data is already read for
+      suggestions; the card must ask for no new permission), and how it
+      works with the keyboard and with a touchpad, where there is no hover.
+      *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      *(from the review of the 0.5.0 plan, 2026-11-30)*: in 0.5.0 the card
+      shows only what the email says. The privacy policy says Contacts are
+      read to suggest addresses as you type, so showing a saved contact's
+      name on the card waits until the policy covers that use.
+      *(built 2026-12-03, branch `person-card`; choices made with the
+      owner, 2026-12-03)*:
+      - Where: each person in an open email's Details (From, To, Cc), and
+        the sender's name on the email's header.
+      - Opening: resting the pointer on a name for half a second opens the
+        card without taking focus, and it closes once the pointer leaves
+        both the name and the card. A click, or Enter or Space on a name in
+        Details, opens it with focus in it (a touchpad's tap and the
+        keyboard have no hover); Escape closes it and focus goes back to
+        the name. On the header, a click still opens or closes the email,
+        since the header is the email's button, so the sender's card opens
+        there only on hover; the From line in Details is the way in with
+        the keyboard. The reader scrolling the name away closes the card.
+      - The card, laid out as Gmail's (owner's try, 2026-12-03): the
+        person's initial, name and address as the email gives them, with a
+        copy button beside the address that shows while the pointer is on
+        it (or the keyboard is on the button). Below, a wide New message
+        button (from the default From set in Settings → Composing, or else
+        the conversation's account, as a `mailto:` link in an email does)
+        and a small search button with no caption (Search their
+        emails: the address in the search box, over the accounts shown).
+        Copying leaves the card open. A Copy name and address item was
+        tried and dropped on the owner's try.
+      - Built on the app's menu (`Menu`, which can now open without taking
+        focus); `PersonCard.tsx`, with the choices in `model/personCard.ts`.
+        Browser tests in `tests/browser/person-card.spec.ts`.
+      - Nothing new leaves the computer: the card shows only the email's
+        own headers, and a search goes where a typed one goes.
+      - Reviews, round 1 (2026-12-03, two reviewers), fixed: a card stayed
+        open when its name was folded away (Details closed, the email
+        collapsed) or removed by a sync; it now closes, and focus goes to
+        the reader if the name is gone. Pinning a hovered card with Enter
+        sent focus back to the email, not the name. A pinned card stayed
+        open after focus left it. Moving from one name to the next kept
+        the first card until the next one opened; each now keeps its own
+        timing. ← / → on a name in Details collapsed or opened the email;
+        they now do nothing there. Tests in the app itself cover the search
+        box, the narrow window going back to the list, and Escape on a
+        hovered card leaving the conversation open. Left out: a test with
+        two accounts (the card passes the conversation's own account) and
+        touch or pen hovers, which the browser tests can't make faithfully.
+      - Review, round 2 (2026-12-03, one reviewer), fixed: a hovered card
+        closing gave focus back, and that ended the next name's pending
+        open, so moving from a button in one card to the next name opened
+        nothing; the page, not only the reader, is now watched, so hiding
+        the reader closes the card even if nothing inside it changes; and
+        two tests now check what they claim (a card stays while the
+        pointer is in it, and folding gives focus to the reader). Copy
+        address fails on Windows, as every copy through `text_copy` does
+        there; that's an item of its own in 0.5.0.
+      - CI (2026-12-03), fixed: Enter on a name while Details was still
+        opening closed the card a moment later. The fold's clipping box
+        scrolled itself to show the focused name and back as it grew, and
+        that counted as the reader scrolling the name away. Only the
+        reader's own scrolling counts now; a test scrolls such a box every
+        run.
+
+- [x] The conversation's outline for screen readers *(owner, 2026-11-23,
+      from review of "The open conversation with the keyboard", under
+      Reading in "Later / unscheduled")*: the outlined email (or reply) is
+      drawn, not announced. Focus stays on the reader while ↑ / ↓ move
+      the outline, so a screen reader says nothing as it moves. The likely
+      way: move real focus onto each email as it's outlined (its header,
+      or the card itself), so the screen reader reads the sender and
+      date, and leave the outline to follow focus. To check with VoiceOver
+      on macOS and Narrator on Windows.
+      *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      *(built 2026-12-01, branch `reader-outline-focus`; the owner chose
+      moving focus over a spoken status line, which would have left
+      VoiceOver's cursor behind)*: keyboard focus now moves onto the
+      outlined email's card, without scrolling, so the reader's own smooth
+      scroll still decides where it goes. Each card is an article named by
+      its sender and date, then "unread", "draft" or "collapsed" when they
+      apply (`emailCardLabel`). The card takes focus, not its header,
+      because Enter on the header's button would press it and close an open
+      email. The reply being written takes focus as the last stop too; focus
+      on the reply's card counts as the conversation, and only focus inside
+      it counts as the reply. A click on an email puts focus on its card,
+      unless the click put it on a control in that email (a link, Details,
+      its menu, its text's frame); a click on the header counts as a click
+      on the card. Browser tests cover the focus (in WebKit, and in Chromium
+      for the clicks). Narrator on Windows is still to be tried.
+      - Owner's trial with VoiceOver (2026-12-01): ↑ / ↓ read each email's
+        name, date and "article". The card's name stands in for its
+        contents, as in Apple Mail, so the email's text is read by going
+        in: VO-Shift-↓ into the card, VO-→ to "Message content, frame",
+        VO-Shift-↓ again into the frame, then VO-→ or VO-A. Left as it is:
+        when an email opens or closes, VoiceOver's own rectangle keeps the
+        card's old size until focus moves, while the app's outline follows
+        the card. Making VoiceOver redraw it would mean moving focus away
+        and back after the animation, and VoiceOver would then read the
+        card again on every open and close.
+      - Not read either: the conversation list. Its own item follows.
+      - Reviews, round 1 (2026-12-01, two reviewers), fixed: on Windows, a
+        click on an email's header left focus on its button (Chromium
+        focuses a clicked button), so Enter pressed it; focus now goes to
+        the card. Coming back from the list, focus went to the outlined
+        email even when Space had scrolled it out of view, and on the first
+        entry to the email the reader landed on without checking it showed;
+        both now pick an email that shows, as ↑ / ↓ do. A sync that removed
+        the focused email left focus nowhere; it now goes back to the
+        conversation. A click's focus step, a frame later, no longer takes
+        focus back after it moved on (Esc to the list) or after the email
+        clicked was removed. The decision is recorded in `ARCHITECTURE.md`.
+      - Review, round 2 (2026-12-01, one reviewer): it found two more
+        timing gaps in the click's focus step a frame later, the place
+        round 1 had patched, so the owner chose to remove that step
+        instead. Email cards take focus now, so the browser's own focus on
+        a press does the job; a press on an email's header hands focus to
+        its card in the press itself (`mousedown`). Also fixed: when no
+        email shows (the summary fills the reader), focus coming back from
+        the list stays on the reader instead of going to an email out of
+        view. The owner asked to keep this item best effort from here on:
+        no regressions first, and feedback from people using a screen
+        reader will guide anything more.
+
+- [x] The conversation list for screen readers *(owner, 2026-12-01, from
+      trying the item above with VoiceOver)*: VoiceOver stays on the row it
+      started on while ↑ / ↓ move the selection. Focus stays on the list
+      (`ThreadList.tsx`, a listbox) and only `aria-selected` moves, which
+      VoiceOver doesn't follow. The likely way: the list points at the
+      selected row with `aria-activedescendant`, so focus and the list's
+      keys stay as they are; each row gets `aria-setsize` and
+      `aria-posinset`, since the list builds only the rows on screen; and
+      what each row reads out is checked. A browser test as for the reader,
+      and a check with VoiceOver and Narrator. It gets its own branch, after
+      `reader-outline-focus` is merged (owner, 2026-12-01).
+      *(built 2026-12-02, branch `list-screen-reader`)*: the list points at
+      the keyboard's row (the selection, or the end of a ⇧ range) with
+      `aria-activedescendant`, once that row is drawn; the row moved to is
+      scrolled into view, so the next render points at it. Each row has an
+      ID, `aria-posinset`, and `aria-setsize` (-1 while more pages remain,
+      since the full count isn't known then), and the list is
+      `aria-multiselectable` while rows are picked with ⌘-click or `x`.
+      Each row is named in words (`rowName`): unread and starred first,
+      then the senders, subject and date, then the message count,
+      attachments, labels, sign-in code, the account (in views that mix
+      accounts) and the preview line when it shows. The unread dot, star,
+      paperclip and account ring are drawn, and the `aria-label` each had
+      on a plain `span` doesn't reliably reach a screen reader. A browser test covers
+      the pointer and the names. Still to try: VoiceOver on macOS and
+      Narrator on Windows.
+      - Review, round 1 (2026-12-02, one reviewer), fixed: after a ⇧ range,
+        a plain arrow left the list pointing at the range's end (and
+        scrolling to it) instead of the new selection; the range's end now
+        ends with a plain move or a change of folder, and the picks stay. The
+        list points at no row while the previous view's rows stand in. An
+        empty AI summary was left out of a row's name while the row showed
+        the email's first words; the name now has them too. The tests
+        check the list's exact size, the date, the range case and
+        `aria-multiselectable`, and the changeset says what the list tells
+        screen readers rather than how they behave.
+
+- [ ] Third-party notices in the app *(owner, 2026-11-27, from the
+      review of branch `windows-jump-list`)*: the installers ship no
+      license notices for the open-source packages bundled into the app
+      (Hugeicons, React and others), though MIT-style licenses ask for
+      their notice to travel with copies; only the release's software
+      bill of materials lists them, beside the release. Generate one
+      notices file from the licenses `scripts/make-sbom.ts` already
+      reads, ship it in the macOS, Windows and Linux packages, keep it
+      current with a check, and perhaps link it from Settings. The
+      taskbar menu's icons already carry Hugeicons' notice
+      (`jump-list\HUGEICONS-LICENSE.md`)
+      *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      *(2026-11-30)*: in 0.5.0, the notices ship in the macOS and Windows
+      packages, and go into the Linux packages when those are added.
+      Owner's choices (2026-11-30): the file is made by each build, not
+      committed; a package with no license file gets its license's
+      standard text; the link in Settings gets a mockup first.
+      - [x] The notices file in the macOS and Windows builds *(built
+        2026-11-30, branch `third-party-notices`)*: `THIRD-PARTY-NOTICES.txt`,
+        made for the target being built by `scripts/make-notices.ts` from the
+        packages the bill of materials marks as shipped, with each one's
+        license files (`cargo metadata` gives a crate's folder, `bun.lock`
+        a JavaScript package's), and bundled by
+        `src-tauri/tauri.notices.conf.json`, which the release, the test
+        builds and `scripts/windows.sh build` pass. Each distinct license
+        text is printed once, under the packages that come with it. A
+        package without a license file gets the standard text from
+        `scripts/licenses/` (SPDX's list), with the authors its manifest
+        names; one whose license has no standard text there stops the
+        build. CI checks every download's notices on each pull request that
+        changes the app.
+        - Review, round 1 (2026-11-30), fixed:
+          - The notice of the C source compiled into the app (SQLite3
+            Multiple Ciphers, in `sqlite3mc-src`'s `sqlite3mc/LICENSE`)
+            was missing; `NESTED_NOTICES` now carries it.
+          - Two builds for different targets on one computer could bundle
+            each other's file; a check before bundling and on each finished
+            build in CI (`--verify`) now stops a file made for another
+            target.
+          - A fallback for a package that names no authors now says so and
+            points to its source, and `--check` lists those packages.
+          - An installed copy of a JavaScript package is found wherever it
+            sits, and an optional one that isn't installed is left out.
+          - The SPDX parser no longer takes a keyword for a license, reads
+            document references, and weighs whole combinations.
+        - Review, round 2 (2026-11-30), fixed: two more notices kept below
+          a crate's top were missing (the Unicode tables in `regex-syntax`,
+          the Fiat code in `aws-lc-sys`). Rather than add each to a list,
+          the scan now reads license files at any depth of a package, and
+          `NESTED_NOTICES` lists the ones it must find. The test build on
+          the Mac now checks the notices in the finished app. The key
+          choice for a JavaScript package has tests of its own. Left as a
+          rule: two builds at once from one checkout can still swap files
+          (`docs/DEVELOPMENT.md`).
+        - Review, round 3 (2026-11-30), fixed:
+          - SQLite3 Multiple Ciphers' C source carries a SHA-2
+            implementation whose notice is written inside the file;
+            `EMBEDDED_NOTICES` cuts that comment out at build time and
+            stops the build if it moves.
+          - The walk skips symbolic links and doesn't enter
+            `node_modules`, `target` or `.git`.
+          - Files named `THIRD_PARTY…` or `CopyrightNotice…` are read too.
+
+          The owner called this best effort (2026-11-30): no more
+          review rounds, and a fuller audit waits in "Later /
+          unscheduled".
+      - [x] A link to the notices in Settings *(built 2026-12-01, branch
+        `settings-licenses`)*: a row at the end of Settings → General →
+        About, "Open-source licenses", whose "Show licenses" button opens
+        a sheet in the app (option (b), owner's choice from a mockup,
+        2026-12-01). `mail_core::notices` finds the file in the app's
+        resource folder and reads it back into packages and their license
+        texts; the sheet lists the packages to search, shows each one's
+        license (a tab per text when it has several) and the other packages
+        that share its text. Each text is named by how it starts ("MIT
+        License", "Apache License 2.0"), or "Notice" for a summary or
+        copyright note; two texts of one package with the same name are
+        numbered. The mockup's second view, a list of the license texts,
+        was dropped (owner's choice, 2026-12-01): many of its entries had
+        the same name, since each copyright holder's copy of a license is
+        its own text. A build without the file
+        says the list isn't in this build. `scripts/notices.test.ts` keeps
+        the Rust tests' fixture equal to what `noticesText` writes, so a
+        change to the file's layout fails that test until the fixture is
+        remade, and the Rust tests then show whether the reader still
+        copes.
+        - Review, round 1 (2026-12-01, two reviewers), fixed:
+          - Opening a package from a license text, or from "Same text",
+            shows that text, not the package's first.
+          - A license text that holds a blank line and a line of 78 `=`
+            could split its group (replaced in round 2, below). A blank
+            declared license is written as "see below", which
+            `mail_core::notices` accepts.
+          - The Zero-Clause BSD License is no longer named ISC (they open
+            with the same grant), and an ISC text copied from source with
+            `//` before each line is named ISC.
+          - The search box has focus each time the sheet opens. Jumping
+            to a package puts focus on it in the list, and Esc closes only
+            the sheet even when focus was left on the page. The list is
+            one Tab stop that the arrow keys move through.
+          - Switching tabs opens the new tab scrolled to the top; the
+            intro says what to choose in each view; a resource folder that
+            can't be found is an error, not "not in this build".
+
+          Left for the Bug backlog: the arrow keys in Settings' segmented
+          controls, and the contrast of muted text in Settings.
+        - Review, round 2 (2026-12-01, one reviewer), fixed:
+          - A license text could still pass for the start of a group.
+            `noticesText` now lists any package whose license text holds
+            a line of exactly 78 `=` (in `clashes`), and `make-notices`
+            stops the build and CI's `--check`, naming the package
+            (owner's choice, 2026-12-01). The reader splits on that line
+            alone. The license texts in every download as of today pass
+            this check.
+          - Repeated tab names within one package are numbered; an arrow
+            key on the row already chosen only moves focus, instead of
+            choosing it again and resetting its tab; a file cut off right
+            after the line under a group's packages is reported as an
+            error instead of being read as an empty text.
+          - Tests for Esc with focus left on the page, a switched tab
+            starting at the top, and the Close button under the
+            missing-file message.
+          - `bun tauri dev` and `bun run demo` on a Mac show the list once
+            the notices are made (`scripts/dev-run.sh` copies them into
+            the dev app), for screenshots.
+        - Review, round 3 (2026-12-01, one reviewer), fixed: the
+          generator writes each package field on one line and treats an
+          empty standard text like an empty license file, so a file the
+          app would reject now stops the build; the dev runner copies only
+          notices made for that Mac; "Same text" shows the version when two
+          versions of one package share a text; the missing-file message
+          now says the list isn't in this build, instead of saying a dev
+          build leaves it out, since a dev build can now include it. The License texts view was
+          dropped and tabs kept (owner, 2026-12-01).
+
+- [x] Pin more of the privacy policy's claims in `check:website`
+      (`scripts/policy.ts`) *(from the review of the first check,
+      2026-11-07)*: it covers the Google permissions and the stated
+      defaults, but not the policy's behavior claims: Spam never loads
+      remote images and Trash doesn't unless the sender is allowed, known
+      tracking pixels are always removed, sign-in tokens are kept in the
+      keychain and never in a file, AI apps can never send and never share
+      Spam or Trash, and removing an account deletes its cache and sign-in.
+      Each is easy to pin to the code that does it (`mail/images.rs`,
+      `auth/tokens.rs`, `mcp/`), or to the test that already proves it. The
+      update check's version and machine details are harder, as they are
+      behavior of the updater, not a setting. The owner decided on
+      2026-11-07 that this is a follow-up, after the Polish Spike's first
+      check lands, and not part of the spike
+      *(moved from "Later / unscheduled" into 0.5.0, owner, 2026-11-30)*
+      *(built 2026-11-30, branch `policy-behavior-claims`)*: a second table,
+      `BEHAVIORS`, pins each behavior sentence of the policy to the
+      functions that do it, by their whole text (comments and layout
+      aside): the image rule for Spam and Trash, the function that tells a
+      tracking pixel, where tokens are kept, the Spam and Trash filter AI
+      apps read through, account removal and the update check. For AI
+      apps, no Rust file under `mcp/` may contain `send_message`,
+      `send_with_files` or `compose::send(`, and a Rust test checks the
+      tools the server offers. The updater's addresses in `tauri.conf.json`
+      may hold no placeholder the updater would fill with the version or
+      the kind of computer. Not covered: what a newer version of the
+      updater plugin sends; whoever upgrades the plugin has to check that.
+      - Reviews (2026-11-30): round 1 found a real bug, recorded under
+        0.5.0 → Bugs: a reply's or forward's quoted email loads its remote
+        images whatever the image rule says, Spam and Trash included, and a
+        reopened draft can show a known tracking pixel. A pin is to be added
+        here once it is fixed. Rounds 1 and 2 kept finding ways around the first
+        design's test pins (attributes, modules, strings, tool parsing).
+        The owner chose a smaller design and called the pins best-effort
+        guardrails (2026-11-30). The test pins and the tool-list parsing
+        went; the function pins stayed.
+
+- [x] A template without fields, started from ⌘K, leaves the message
+      unfocused *(found in the review of branch `fix-template-effect-lint`;
+      added to 0.5.0 by the owner, 2026-11-30; fixed 2026-12-02, branch
+      `template-focus`)*: a new message started
+      from such a template in ⌘K got the template's text, but the message
+      box didn't have focus afterwards, so typing went nowhere until it was
+      clicked. A template with fields goes through Fill in, and Insert
+      there does focus the message. Main did the same before that branch.
+      The browser test "⌘K puts in a template without fields at once"
+      (`tests/browser/templates.spec.ts`) covers the insert and, since the
+      fix, the focus.
+      - Cause: it happened only in development builds. React's StrictMode
+        mounts the card a second time right after its first effects, and
+        the template went in during the first. TipTap takes the editor off
+        the page while the card is unmounted, so the message lost focus to
+        the page. A release build mounts once and kept focus. The template
+        now goes in from a microtask that the effect's cleanup cancels, so
+        under StrictMode only the run after the second mount puts it in.
+        The test now checks focus, and typing after the text.
+
+- [x] A test for a template deleted between ⌘K and the message opening
+      *(found in the review of branch `fix-template-effect-lint`; added to
+      0.5.0 by the owner, 2026-11-30)*: the composer then shows "That
+      template no longer exists." and leaves the message blank, but no test
+      covers it. The browser harness's fake backend can't yet place the
+      deletion between picking the template and the message opening, so
+      the test needs a way to hold back the template list's answer, as
+      `window.__listDelay` does for the mail list.
+      *(built 2026-12-03, branch `template-deleted-test`)*: after the
+      template is picked, the new message waits for its From addresses
+      before it opens, so the harness holds that answer rather than the
+      template list's. While `window.__holdIdentities()` is on, every
+      request for the From addresses waits until
+      `window.__releaseIdentities()`, so another request can't use the
+      hold up, and `window.__identitiesWaiting` counts the ones waiting.
+      The test waits until the message is waiting, deletes the template,
+      reads the template list again (`window.__invalidateTemplates()`,
+      which leaves the held answer alone), then lets the message open.
+      The message is blank, and "That template no longer exists." is read
+      from a record of the toasts shown, since a toast closes by itself.
+      The test fails if the notice is removed, and fails if the template
+      isn't deleted. It passed 40 runs on 4 workers, 5 on the slowed page,
+      20 without StrictMode, and 3 runs of the whole file on 4 workers.
+
+- [x] Vitest tests time out while the computer is busy *(found in the
+      review of branch `fix-template-effect-lint`; added to 0.5.0 by the
+      owner, 2026-11-30)*: while a Rust build (`cargo clippy`) ran on the
+      same computer, `bun run test` had a few tests time out, in different
+      files each time (among them `security.test.ts`, `catalog.test.ts`
+      and the Toybox's `koi`, `jellyfish` and `deepJellies` tests). The
+      same tree passed every test with `--maxWorkers=2`, and with nothing
+      else running. Find the tests that run close to the default timeout
+      and make them faster or give them a longer one, so `bun run check`
+      doesn't fail on a busy computer.
+      *(built 2026-12-02, branch `vitest-busy-timeouts`)*: all of the slow
+      tests are simulations or scans of the repository that wait on no
+      clock, so a busy computer only makes them take longer. Every Vitest
+      test now gets 30 s instead of 5 (`vitest.config.ts`), in one place,
+      replacing the 30 s limits given one test at a time after each failed
+      (the scene catalog, koi's nibble test, `ci-app-changed.sh`) and the
+      one `bun run coverage` passed. The notices test keeps its 120 s. Two
+      tests got faster too: the scene catalog called `expect` on each of a
+      draw's cells, and koi's nibble test once per frame; each now checks
+      once per draw, or once at the end, and the catalog file runs in about
+      a third of the time. On an idle Mac, every test that had no limit of
+      its own passed with a 1 s limit. The slowest now are the notices test
+      (about 9 s of its 120 s) and `ci-app-changed.sh` (about 2.4 s of 30),
+      so every test gets at least twelve times its time alone. Not tried
+      under load, since stress runs on the owner's Mac are kept to four
+      workers and other sessions were running browser tests on it. The
+      flaky entry for
+      these tests ("Vitest's CPU-heavy tests time out on a loaded Mac")
+      has a dated line and stays open for a Flaky Test Spike.
+
+- [x] Copying text failed on Windows *(found 2026-12-03 in the review of
+      branch `person-card`; fixed 2026-12-04, branch `windows-copy`)*:
+      `email_menu::copy_text`, behind the `text_copy` command, had a macOS
+      version only, and elsewhere returned "copying isn't available on
+      this system yet". Every Copy that went through it showed an error
+      toast on Windows: a sign-in code (the pill and the notice), a
+      tracking number, Show original, the AI apps setup line, and the
+      person card's Copy address. Copying an image or a link from an
+      email's menu stays macOS-only, since that menu is.
+      *(moved from the Bug backlog into 0.5.0, owner, 2026-12-03)*
+      Fixed with 1Password's `arboard` crate on Windows (text only, no
+      image support), as `ARCHITECTURE.md`'s decisions say, rather than
+      the web view's clipboard, so the check planned in WebView2 doesn't
+      apply. The Mac keeps `NSPasteboard`. Linux joins when its build
+      lands: there the text stays on the clipboard only while whoever put
+      it there keeps serving it (unless a clipboard manager takes it
+      over), so it needs arboard's wait mode or a helper, which is decided
+      there. The app crate's tests can't run on Windows in CI, so CI's
+      Windows clippy only compiles it; the owner tried Copy on a Windows
+      build, and it worked (2026-12-04).
+
+- [x] Intel Macs *(requested in
+      [#324](https://github.com/nwoolls/mailboat/issues/324), for Intel Macs
+      on macOS Sequoia; added to 0.5.0 by the owner, 2026-12-03)*: release
+      the Mac app as a universal build, one download that runs on Intel and
+      Apple silicon. This reverses the 2026-11-04 decision to build for
+      Apple silicon only (`docs/ARCHITECTURE.md`), which said to revisit if
+      people asked. The work:
+      - `src-tauri/build.rs` builds the Apple Intelligence helper for both
+        architectures on every Mac build and joins them with `lipo` into
+        `ai-helper-universal-apple-darwin`. The AI code needs no changes.
+        On an Intel Mac with macOS 15 Sequoia the helper can't start (it
+        needs macOS 26), so the app shows Apple Intelligence as unavailable,
+        as it does on any Mac before macOS 26. With macOS 26 the helper
+        starts, and should report the Mac as not eligible, which the app
+        hides (the `unsupported` state); untried, since no Intel Mac is at
+        hand.
+      - `.github/workflows/release.yml` adds the `x86_64-apple-darwin`
+        target and builds with `--target universal-apple-darwin`; the
+        bundle paths move to that target's folder.
+      - The updater's manifest (`scripts/releaseFiles.ts` and its tests)
+        lists the same `.app.tar.gz` under `darwin-x86_64` as well as
+        `darwin-aarch64`.
+      - Third-party notices (`scripts/make-notices.ts`): check that both
+        architectures pull in the same crates, or merge the two lists.
+      - A CI build check for the universal target, a `minor` changeset and
+        a row in the decisions table.
+      Costs: the Mac download grows to close to double its size, since the
+      Rust binary is most of it, and release builds take longer. No Intel Mac is
+      at hand, so the Intel half is tried under Rosetta on Apple silicon
+      (`arch -x86_64`), which checks that the app runs but can't stand in for
+      Intel hardware.
+      End of support: Apple made macOS 26 Tahoe the last macOS for Intel
+      Macs. Apple publishes no end date for their security updates; if it
+      keeps patching the two previous versions, Tahoe gets them until
+      about fall 2028. The app drops Intel support when Apple stops those
+      updates, and the website says so.
+      *(built 2026-12-03, branch `intel-mac`: as planned above, plus three
+      things found on the way. The disk image is now `<App>_universal.dmg`,
+      and the release also publishes it as `<App>_aarch64.dmg`, so the
+      website's current download link keeps working until the release docs
+      change it. `scripts/check-binaries.ts` refused universal binaries, since
+      `codesign -d` reads one slice; it now checks each architecture on its
+      own and wants exactly `arm64` and `x86_64`. The two architectures link
+      slightly different crates (Intel one more), so the notices and the
+      Mac's bill of materials, `<App>_<version>_universal.cdx.json`, list
+      both. The CI check is the pull request test build: on the Mac it is
+      universal too, and checks every binary holds both architectures.
+      Tried locally: a universal `bun tauri build` with the notices
+      config makes a universal app and helper and a `_universal.dmg` of
+      about twice the old size; `check-binaries.ts` passes on an ad-hoc
+      signed copy and fails an `arm64`-only one; the Intel half starts under
+      Rosetta (`arch -x86_64`, a clean start), and the owner added an OAuth
+      client and signed in with Google in it. Not tried: a
+      signed and notarized universal release, which only the release
+      workflow makes, an update from 0.4.0 on Intel (there is none to update
+      from), and real Intel hardware)*
+      *(after review: the test build's architecture check compares
+      `lipo -archs` to exactly `arm64` and `x86_64`, since
+      `lipo -verify_arch` takes one architecture at a time; `build.rs`
+      joins the universal helper from its own run's slices and moves all
+      three into place together; the plan's lines on Apple Intelligence on
+      an Intel Mac now say what the code does; DEVELOPMENT.md has a
+      section on building universal locally)*
+
+- [x] Sign-in codes kept out of clipboard history *(from the review of
+      branch `windows-copy`, 2026-12-04; moved from "Later / unscheduled"
+      into 0.5.0, owner, 2026-12-06; built 2026-12-06, branch
+      `clipboard-codes`)*. A sign-in code's Copy button (the pill in the
+      list and the notice card) goes through its own command, `code_copy`,
+      which marks the code as sensitive: on Windows arboard's
+      `exclude_from_history`, so Windows leaves it out of its clipboard
+      history; on the Mac the `org.nspasteboard.ConcealedType` marker that
+      password managers set and arboard uses, so clipboard managers that
+      honor it leave the code out or hide it. On the Mac the text and the
+      marker go on the clipboard as one item, so a manager can't read the
+      code before the marker arrives. Clipboard sync stays on (owner,
+      2026-12-06): a code is often pasted on a phone, through Universal
+      Clipboard or Windows' cloud clipboard, so `exclude_from_cloud` and
+      `exclude_from_monitoring` (which stops both) aren't set. On Windows a
+      code still reaches another device only when sync is automatic, since
+      manual sync sends what is picked from the history. Copying anything
+      else (a tracking number, an address, a link), or selecting a code and
+      pressing ⌘C or Ctrl+C, is unchanged. Settings → Privacy says so. To
+      try: on Windows with clipboard history and automatic sync on, a copied
+      code is missing from Win+V and still reaches another device; on the
+      Mac, a copied code still pastes on an iPhone through Universal
+      Clipboard (Apple doesn't say whether it reads the marker).
+      *(review, 2026-12-06: the Mac wrote the marker after the text, which
+      a manager could miss; the wording claimed more than the marker does;
+      Windows' manual sync; a browser test now checks that both buttons
+      use `code_copy`)*
+      *(review round 2, 2026-12-06: the release note no longer promises
+      that sync delivers a marked code, which waits on the device trial;
+      the case where Windows refuses the marker is recorded in the
+      decisions table, not guarded)*
+
+- [ ] Release docs for 0.5.0: one draft pull request, merged after the
+      release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
+      feature's pull request adds what it needs here:
+      - [ ] Saved searches: a feature card on the website's home page, a
+        line in the privacy policy (saved searches are kept on the computer
+        until they're deleted or Delete all data is used in Settings; one
+        saved for a single account is deleted when that account is
+        removed), a FEATURES.md section with its pictures, and gallery
+        screenshots that show the demo's saved searches in the app's
+        sidebar.
+      - [ ] Open-source licenses: a FEATURES.md line for the
+        "Open-source licenses" row in Settings → General → About and its
+        sheet. A picture of the sheet comes from demo mode after
+        `bun scripts/make-notices.ts --target aarch64-apple-darwin`
+        (`scripts/dev-run.sh` copies the file into the dev app).
+        The website's cards and the privacy policy need no change: the
+        sheet reads a file bundled with the app and makes no network
+        request.
+      - [ ] The conversation's outline for screen readers: a FEATURES.md
+        line, where it covers the keyboard in an open conversation, that
+        screen readers name each email (sender, date, unread, draft,
+        collapsed) and the reply as ↑ / ↓ move through them. No picture,
+        website card or policy change.
+      - [ ] Images in the message being written: a FEATURES.md line where
+        it covers writing (drop or paste an image into the text; Small,
+        Best fit and Original size), and perhaps a picture from demo mode
+        of an image with its size bar. The website's compose card may say
+        it. No policy change: the images go to the recipients with the
+        email, as attachments do, and nothing else leaves the computer.
+      - [ ] A card for each person on an email: a FEATURES.md line where
+        it covers reading (rest the pointer on a name, or click it in
+        Details, to copy the address, start a new message or search their
+        emails),
+        and perhaps a picture from demo mode of the card open. No website
+        card or policy change: the card shows only what the email says.
+      - [ ] Intel Macs: the website's download and system requirements say
+        the Mac app runs on Intel and Apple silicon, and that Intel support
+        ends when Apple stops security updates for Intel Macs. FEATURES.md
+        and README.md say the same wherever they name Apple silicon. The
+        website's two download buttons link to `Mailboat_universal.dmg`
+        (the release also keeps `Mailboat_aarch64.dmg`, the same file, so
+        today's links work until then). No policy change.
+      - [ ] The undo key on the Undo toast: a FEATURES.md line where it
+        covers Undo after an action (the swipe-to-archive passage), that
+        the toast's Undo button shows ⌘Z (Ctrl+Z on Windows), and that z
+        works as well. No picture, website card or policy change.
+      - [ ] Keys in the search box: a FEATURES.md line where it covers
+        search, that Return (or ↓, with the recent searches put away) goes
+        to the results with the first one highlighted (or the open
+        conversation, when it's among them), Esc clears the search and
+        then returns to the list, and `/` selects the text so typing
+        replaces it. No picture, website card or policy change.
+      - [ ] Each email's own actions: a FEATURES.md line where it covers
+        reading (hover an email's header for Reply, Reply all and Forward;
+        its ⋯ menu, or a right-click, to print, translate or show the
+        original of that email alone; ⌘K's "This email" for the outlined
+        one), and perhaps a picture from demo mode of the menu open. The
+        website's card already says the assistant "can also translate an
+        email". No policy change: a whole email goes to the provider chosen
+        for writing only when Apple can't translate it, which the policy's
+        "the text that feature works on" covers.
+        The menu also has Mark unread from here, Label this email… and
+        Delete this email, and a deleted email folds into a "1 deleted
+        email · Show" line. The policy doesn't change: the app uses the same
+        Gmail permission, and nothing new leaves the computer.
+      - [ ] More for the shipment card: the website's card and FEATURES.md
+        say the card also shows the store and the expected delivery day, an
+        "Ordered" card for an order confirmation, Canada Post, Royal Mail,
+        OnTrac and Australia Post, "Track package" through the email's own
+        link when the carrier isn't known (the site shown first), and that
+        it joins the account's emails about one package ("From 3 emails").
+        A new picture needs demo mail with markup for the store and the
+        day. The policy's "A package's tracking number or order goes to its
+        carrier or store only when you click Track package or View order"
+        adds the tracking site the email links to, as Settings → Privacy's
+        line now does: an unknown carrier's Track package opens the email's
+        own link, which may lead to neither.
+      - [ ] Sign-in codes kept out of clipboard history: a FEATURES.md
+        line where it covers sign-in codes, that a code copied with its
+        Copy button stays out of Windows' clipboard history and is marked
+        as sensitive for clipboard managers, and that the app leaves
+        clipboard sync to the person's other devices on (on Windows, a code
+        goes only when sync is automatic). No picture, website card or policy change: the
+        policy doesn't mention the clipboard, and nothing new leaves the
+        computer.
+      - [ ] Uninstalling on Windows (found in review of Dependabot's #386,
+        2026-12-07): the uninstaller's "Delete app data" check box deletes
+        the app's folders in `%APPDATA%` and `%LOCALAPPDATA%` (the cache,
+        settings and a saved Google credentials file), and since Tauri 2.13
+        the `/DELETEAPPDATA` flag does the same for an uninstall run
+        without the window. The policy's retention line names only
+        removing the account and Delete all data, so it should say this
+        too; check Settings → Privacy's wording at the same time. The
+        sign-in kept in Windows Credential Manager stays after uninstall
+        (the installer hook doesn't remove it). Try both in the Windows VM
+        with demo data first, and say only what that shows.
+
+- [x] The compose card shrinks into its tab when minimized, and grows back
+      out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch
+      `compose-minimize-scale`)*. It used to vanish at once, and from the
+      top left it was hard to tell where it went. The card is mapped
+      straight onto the tab's box, with an even ease in and out. Its time
+      grows with the square root of how far its farthest corner travels
+      (6 ms per root pixel, never under 140 ms): a fixed time made a card
+      near its tab crawl and one across the window race, and a fixed speed
+      made a short trip abrupt. Keeping its proportions made it arrive tall
+      and collapse at the end, and the app's ease-out looked like a pause
+      before landing (owner, 2026-12-01). Since the card itself goes at once, a still copy of it
+      plays the shrink. Nothing moves when the system asks for reduced
+      motion.
+- [x] The undo key on the Undo toast *(owner, 2026-12-04, mockup agreed
+      2026-12-04; built 2026-12-04, branch `undo-key`)*. After an archive,
+      a move to Trash, a label change or any other toast with Undo, the
+      Undo button shows the system's undo key (⌘Z on the Mac, Ctrl+Z on
+      Windows) in a small shaded key cap to its right, inside the button,
+      so hovering shades both. z still works as well, but only ⌘Z or
+      Ctrl+Z is shown. Screen readers hear "Undo", with the key given as
+      the button's shortcut (`aria-keyshortcuts`). A toast action marked
+      `undo` gets the key. Before, z and ⌘Z ran whatever button the toast
+      had, so after saving an attachment they opened its folder; now they
+      run only an Undo.
+- [x] Keys in the search box *(owner, 2026-12-04; built 2026-12-04,
+      branch `search-keys`)*. Return only saved the search, and Esc only
+      closed the recent searches, so no key cleared the search or went to
+      the results. Now they work as search fields on macOS and Windows do.
+      Return, or ↓ when the recent searches aren't shown, moves the
+      keyboard to the results once they're in, with the first one
+      highlighted (not opened, and only if no conversation is open). With
+      no results, the focus stays in the box; editing the text or leaving
+      the box while the results load calls the move off. Where the reader
+      fills the window, the list comes back to show the results, and an
+      open conversation that isn't among them is closed.
+      Esc goes back one step per press: it closes the recent searches,
+      then clears the text, then returns to the list. `/` and Search mail
+      select the text in the box, so typing replaces the last search. Tab
+      still moves to the next control, and ⌘F stays free for a later
+      "find in this email", as in Mail.
+- [x] Faster checks *(owner, 2026-12-04)*: a full `bun run check` took
+      more than half an hour on the owner's Mac, and CI's browser tests
+      took 15 to 23 minutes. Three branches:
+      - [x] Rust builds and tests *(built 2026-12-04, branch
+        `faster-rust-checks`)*. Every Cargo command rebuilt SQLite and
+        everything that depends on it: the repository's copy of
+        `libsqlite3-sys` watched a file it leaves out
+        (`sqlite3/wasm32-wasi-vfs.c`), and Cargo counts a missing watched
+        file as changed. Every Cargo command after a build also rebuilt the
+        app, since `src-tauri/build.rs` rewrote the Apple Intelligence
+        helper that Tauri watches. A debug build now keeps the helper
+        while its Swift source and compiler flags are unchanged (a
+        fingerprint beside it), and a release build still makes it fresh.
+        Each rebuild left a few thousand object files in
+        `target/debug/deps` (Rust keeps them on macOS for debug info). The
+        tests' HTTP clients read the system's proxy settings, and on macOS
+        that lists the whole folder the program is in; with hundreds of
+        thousands of files there, each test program spent seconds on it.
+        The tests' clients now skip the proxy (`common::http()`). With
+        nothing changed, `cargo test --workspace` went from several minutes
+        to about 20 s, and clippy from minutes to under a second.
+      - [x] The check's runner and CI's browser job *(built 2026-12-04,
+        branch `faster-check-runner`)*. `bun run check`
+        (`scripts/check.sh`) runs the web and Rust checks side by side,
+        then the browser tests on 4 workers, never beside a Rust build. It
+        runs `cargo clean` first when `target/debug/deps` holds more than
+        200,000 files, a limit that takes dozens of rebuilds to reach; a
+        clean before every check would make each one a full build. A full
+        check went from 13 to 16 minutes to about 6, a cold Rust build
+        included. The browser tests passed on 4 workers in a full check,
+        then in one run that repeated the suite twice
+        (`--repeat-each=2`); on the slowed page with 4 workers, all
+        but two passed (both under Flaky tests). CI runs the browser tests
+        in three parts, each on its own Mac runner with one worker, and a
+        job named "Browser tests (WebKit, Chromium)", the check the
+        ruleset requires, passes only when all three parts passed, or all
+        three were skipped for a docs or website change.
+      - [x] CodeQL's Rust scan *(owner, 2026-12-05, branch
+        `codeql-speed`)*. It took up to 20 minutes on a Mac runner, the
+        longest job once the browser tests were split: 11 minutes reading
+        the code (mostly loading three Cargo projects), then 7 minutes of
+        queries. It now has its own
+        workflow (`codeql-rust.yml`) on a Linux runner, with more cores and
+        memory, reading the code as macOS code so the macOS-only parts are
+        still scanned. The fuzzing harnesses (`fuzz/`, a workspace of
+        their own) are left out. A cache of Cargo's downloads was tried and
+        dropped: with it restored, loading the projects took as long.
+        On Linux the scan took about 11 minutes, against 13 to 20 on a
+        Mac: reading the code 5 minutes instead of 11, the queries 4
+        instead of 7. The first scan of `main` on Linux reported the same
+        number of results as the last one on a Mac. A pull request runs
+        it only when it changes Rust; pushes to `main` and the weekly run
+        scan everything. The JavaScript scan
+        moved to Linux too, which leaves the account's Macs to the builds
+        and the browser tests.
+      - [x] Web checks on Linux *(owner, 2026-12-06, branch
+        `web-checks-linux`)*. GitHub runs at most five macOS jobs at a time
+        for the account, and a pull request that changes the app starts
+        six: Web checks, the macOS Rust checks, three browser test parts
+        and the macOS build, so the last one waited for a free Mac. Web
+        checks (formatting, lint, types, the brand, README, website,
+        privacy and security checks, Vitest and the changeset) need no Mac,
+        so the job now runs on Linux. The Rust checks stay on a Mac, since
+        clippy and the tests only compile the macOS-only code there, and so
+        do the browser tests (WebKit as macOS ships it), the builds and the
+        release's jobs.
+      - [x] No Rust checks for a web-only change *(owner, 2026-12-06,
+        branch `ci-web-kind`)*. A pull request that changes only the web
+        view's code and tests (`src/`, `tests/`) ran the Rust checks on a
+        Mac and a Windows runner, four to six minutes each, for code they
+        don't read. CI now sorts it as `web` and skips the Rust checks'
+        steps; the web checks and the browser tests still run. The few
+        files under `src/` and `tests/` that the Rust checks read (the
+        generated bindings, the browser tests' fixtures and the Settings
+        defaults) still count as `app`, and a test tries each such path the
+        Rust code writes as a literal, so a new one fails the check.
+
+### Bugs
+
+- [x] ↑ could outline the first email without scrolling to it *(found
+      2026-12-02 from a flaky browser test, see Flaky tests →
+      "back from the list, focus goes to an email that shows")*: when the
+      page stalled right after ↑, WebKit lost the smooth scroll the app
+      asked for, and the reader stayed where it was until the next key.
+      Fixed 2026-12-02 (branch `back-from-list-flaky`): if the reader
+      hasn't moved at all 1.5 s after ↑ and the keyboard is still in the
+      reader, the app scrolls there again, at once.
+
+- [x] The quote in a reply or forward loads its remote images whatever
+      the image rule says: from Spam, from Trash, from a blocked sender,
+      and with Settings → Viewing set to block them *(found 2026-11-30 in
+      the review of branch `policy-behavior-claims`)*. The quote is shown
+      through `html_preview`, which always lets images load, and a
+      forward opens its quote at once. A saved reply opened again puts
+      its body, quote included, straight into the composer, which loads
+      remote images itself; so does any reopened draft, which can then show
+      a known tracking pixel the reader would remove. Until it is fixed, the privacy policy's
+      "Spam never loads them, and Trash doesn't unless you've allowed the
+      sender" isn't true of quotes. A first attempt is on branch
+      `fix-quote-images`, parked by the owner (2026-11-30) after its
+      reviews kept finding gaps in the same places. The direction to
+      decide: whether the quote in compose loads remote images at all,
+      and filtering a reopened draft's images in the editor (TipTap)
+      rather than in Rust.
+      - Picked up in a separate session (owner, 2026-12-01). The first
+        attempt is a local branch with a worktree beside the repository
+        (`fix-quote-images`, not pushed): `html_preview` given the quoted
+        message (`images::allowed_for`, `images::preview`), the quote's
+        preview cached under `["message", …]`, and `open_draft` stripping
+        remote images in Rust (`sanitize::without_remote_images`). Its second review found three gaps, which led to the pause.
+        (1) The Rust stripper misses some image sources: addresses the web
+        view decodes (character references), `srcset`, `<picture>`, CSS
+        images and SVG `<image>`. (2) A sync marks an open quote stale
+        without fetching it again (`refetchType: "none"`), and a slow first
+        preview can win a race. (3) A reopened draft keeps known tracking
+        pixels even when images are allowed. Proposed instead (not yet
+        chosen), two changes. First, the quote in compose never loads
+        remote images: they show as alt text, and the email sent still
+        carries them. This removes the rule lookup and the caching
+        questions. Second, for reopened drafts, TipTap's image handling
+        allows only embedded `cid:` and `data:` images when the replied-to
+        email blocks them, checking each address after the browser has
+        decoded it.
+      - Built 2026-12-05, branch `quote-images-rule`, after a redesign with
+        the owner (mockups agreed the same day; the owner asked for it done
+        properly, not by blocking every image). The quote follows the image
+        rule of the email it quotes (`quote_preview`, `images::rule_for`) and
+        shows the reader's notice above it. A reopened draft is no longer
+        changed in Rust: the editor's image node view shows a remote image
+        only after Rust has sorted its address as the web view decoded it
+        (`editor_images`: embedded, remote, tracker, local) and the rule
+        allows it. A hidden image is a dashed box with its alt text and is
+        still saved and sent with the draft; a tracker shows nothing. The
+        notice above the draft says why, with Load images (remembered for the
+        sender, as in the reader) or, with no sender, Show here.
+
+        A reopened draft's rule is that of the email its `In-Reply-To` names,
+        read afresh each time in every account (`images::draft_rule`): a draft
+        can be saved from another account than the email's, and the same email
+        can be in several accounts. The strictest copy wins, Spam first. When
+        no copy is here, or the draft has no `In-Reply-To` (started elsewhere,
+        or a save from another account dropped it), its images wait for Show
+        here whatever Settings says (the owner chose to fail closed,
+        2026-12-05, after the second review round found two ways the earlier
+        fallback to Settings could load them).
+
+        Other ways a draft's images could load were closed: TipTap's `getHTML`
+        built them in the page's own document on every change, and when the
+        editor leaves the page TipTap takes its node views away, so
+        ProseMirror drew the images again with their addresses. Outside the
+        node view a reopened draft's image keeps its address as
+        `data-image-src`, and the HTML that's saved, sent, copied or dragged
+        out is built in a document of its own (`htmlOf`, the clipboard
+        serializer). A signature that ends a reopened draft is taken out of
+        the text only when it is the From address's own; anything else ending
+        with Gmail's mark (a forwarded email's signature, say) stays in the
+        text, under the gate. While a quote or draft is open, the rule only
+        follows what the email does: a quote whose email is deleted for good
+        keeps its images hidden ("this email is no longer on this computer");
+        Show here lifts only the hold on a draft whose email wasn't found, and
+        is undone once a rule about that email arrives (it synced in Spam,
+        say); the draft's gate holds new images from the moment its rule is
+        read again until an answer comes (TanStack's query cache events, not a
+        render later), and a failed read leaves it held. A read still on its
+        way when the rule changes is canceled and read again
+        (`refreshImageRules`). Local and unknown addresses never load, so the
+        notice leaves them out of its count. The reader's notice now says why
+        too ("2 images hidden: this email is in Trash"), and the quote and the
+        draft use the same words. Left as it is: in a reopened draft, a
+        tracker is known by its address or its size only, since the editor
+        keeps no style on images.
+
+- [ ] Browser tests can't move the pointer over the reader while the test
+      holds the page's clock *(found 2026-12-06 on branch
+      `email-buttons-fade`; owner: for 0.5.0)*. After `driveTime` and
+      `holdTime` (`tests/browser/time.ts`), `page.mouse.move` onto an
+      email's header in the reader hangs until the test times out, and so
+      does the page's next `advance`. The same happens on main, and away from the
+      email's name, so it isn't the person card's hover. A test of motion on
+      hover in the reader (the email buttons' cross-fade) has to hold its
+      CSS transitions on `transitionrun` instead. To do: find what the page
+      waits on (a loop on `performance.now`, a scroll, WebKit waiting for a
+      frame), fix it in the page or in `time.ts`, and note in
+      `docs/DEVELOPMENT.md` how to test hover with the clock held.
+
+- [ ] The browser test harness answers every conversation as the same one
+      *(found 2026-12-06 on branch `refold-email`; filed at the owner's
+      request; moved from the Bug backlog into 0.5.0, owner, 2026-12-07)*. By default `thread_get` in `tests/browser/harness.tsx`
+      returns the demo conversation with its own ID, whatever ID the
+      reader asked for, while the app updates the conversation it shows
+      by that conversation's own ID before Gmail answers
+      (`useEmailChange`). So in the shell setup, a change to an email shows
+      only after the faked Rust side answers and the conversation is read
+      again, and a test can't see what the reader shows in between (a
+      change still waiting, one Gmail refuses). `&threads=distinct`
+      answers with the ID asked for; `email-actions.spec.ts`'s "Delete
+      this email folds it into a line…" uses it for that reason. Making it
+      the default would touch every shell test (the fake reply belongs to
+      conversation 7), so it's its own piece of work: switch the default,
+      fix the tests that lean on the old one, and check which tests then
+      cover the in-between state they meant to.
+
+- [ ] Edge cases left in the per-email actions and Undo *(found
+      2026-12-05 in the third review of branch `message-actions`; the owner
+      judged them edge cases and shipped without them; moved from the Bug backlog into 0.5.0, owner, 2026-12-07)*. Most come from
+      one pattern: the screen changes at once, each action has its own
+      Undo, and Gmail catches up per account. If they start to matter, one
+      ordered queue of actions per account, with Undo built from what
+      went through, would cover the first three together.
+      - When a bulk action half fails (one conversation changed, another
+        refused), Undo does nothing, even for the one that changed.
+      - Undo of a label added to several conversations also removes it
+        from an email that had it before.
+      - A sync that reloads the conversation while an email's second
+        change waits shows the first change alone for a moment; and
+        email changes wait in one queue for every account.
+      - In the Trash view, Reply and Forward default to the newest email
+        outside the Trash, which is folded there. *(Fixed 2026-12-06,
+        branch `trash-reply`: opened from the Trash, they answer the
+        newest email in it, the one the reader shows; elsewhere still the
+        newest outside it. Whether Reply all is offered follows that
+        default email (`newestToAnswer` in `compose/model/replyTarget.ts`, with a unit
+        test and a browser test in `email-actions.spec.ts`).)*
+      - An email shown from its folded line, moved back to the Inbox and
+        deleted again in the same visit stays shown. *(Fixed 2026-12-06,
+        branch `refold-email`: deleting it again (opened from the Trash,
+        moving it to the Inbox) lets it fold again, from its menu or ⌘K
+        (`refoldEmail` in `ThreadReader.tsx`, called by `Shell.tsx`). Only
+        that action does: a move Gmail refuses puts it back and it stays
+        shown. The browser test "Delete this email folds it into a line…"
+        in `email-actions.spec.ts` now has a refused move and a second
+        delete.)*
+      - When every email of an account's part vanishes after the change
+        is planned, the account can still count as changed. *(Fixed
+        2026-12-06, branch `changed-accounts`: only accounts with an email
+        changed are returned (`changed_accounts` in
+        `crates/core/src/actions.rs`, with a unit test). Nothing in the
+        app reads that list yet, so nothing it does changes.)*
+      - Browser tests still to add: Undo of the Delete that takes the
+        whole conversation while it's held, two queued email changes where
+        the first fails, and n / p over folded lines. *(Added 2026-12-07,
+        branch `email-actions-tests`, in `email-actions.spec.ts`: Undo waits
+        for the conversation's move to the Trash and then puts back only
+        that email; a refused first change comes back and the second still
+        goes through; n and p step over a folded line. The app already did
+        each; every test fails with that behavior taken out. The harness's
+        held changes now fail on a refusal instead of throwing out of the
+        release.)*
+      - Earlier, before this branch: conversation actions don't queue
+        behind email changes; a failed conversation action writes saved
+        list pages back *(fixed 2026-12-07, branch `rollback-only-own`: a
+        refused action puts a list back only while it still holds what
+        that action wrote, so a later action's change, or pages loaded
+        since, stay; the list read again right after brings the refused
+        conversations back, as the cache had already put them back. The
+        Unread list, and a saved search for unread mail, keep rows read
+        during the visit, which listing them again leaves out; every row
+        such a list holds is now read again from the cache with its first
+        page (`threads_kept`), and any gone, or in Spam or Trash when the
+        view leaves those out, drop, so a refused change on one goes too.
+        Accepted as edge cases after four review rounds (owner): a read
+        row a refused move to the Trash or Spam took out of the list stays
+        out for the visit when the list was changed or read again before
+        the refusal; and loading the next page cancels a read of the list
+        in progress, so a refused change waits for the next read
+        (`rollback` in `mailbox/ui/useThreadAction.ts`, `keepReadRows` and
+        `withKept` in `mailbox/model/unreadList.ts`, with unit tests, a
+        Rust test in `crates/core/tests/actions.rs`, and a browser test in
+        `undo-toast.spec.ts` where a refused archive no longer brings back
+        one archived after it))*; the toolbar offers Move to Trash in the
+        Trash view for a conversation only partly there *(fixed 2026-12-07,
+        branch `trash-view-partly`: in the Trash view, a conversation only
+        some of whose emails are in the Trash gets no Trash action, from
+        the toolbar, the menus, the keys or a swipe. Move to Trash would
+        send the rest of it to the Trash, and Restore's Undo would send all
+        of it, so its emails are restored one at a time from their own
+        menu. While the list still shows the last view's rows on the way
+        to another view, none of them that isn't wholly in the Trash gets
+        Move to Trash until the view's own rows come, and the list is
+        marked busy meanwhile (`markPartlyTrashed` in
+        `mailbox/model/threadActions.ts`, used in `Shell.tsx`, with unit
+        tests and browser tests in `email-actions.spec.ts`))*; with "mark read: On open", a
+        mark-read already sent can land after a manual mark-unread; closing
+        and reopening the same conversation doesn't mark it read again
+        after `u` *(fixed 2026-12-06, branch `reopen-marks-read`: the reader
+        keeps one conversation drawn across visits (while hidden, and as
+        the last one, dimmed, while the next loads), so Shell now counts
+        each visit, a conversation opened or shown again, and each marks it
+        read. A conversation is only marked read while the reader shows it
+        (not hidden, not dimmed), so hiding it also cancels a mark-read
+        still waiting ("after a few seconds"), which happened on a first
+        visit too (`visit` and `visible` in `Shell.tsx` and
+        `ThreadReader.tsx`, with browser tests in `mark-read.spec.ts`))*;
+        the label picker doesn't move when the window is resized
+        while it's open *(fixed 2026-12-06, branch `label-picker-resize`:
+        opened from a button (the toolbar's Labels, or More and its menu
+        once Labels has moved there, or an email's ⋯), it moves with that
+        button, also when the resize moves Labels into More or back out;
+        opened at a right-click, it stays at that point. Either way it's
+        kept inside the window (`follow` in `mailbox/ui/LabelPicker.tsx`,
+        `pickerPlace` in `mailbox/model/labelPicker.ts` with unit tests, and
+        three browser tests in `labels.spec.ts`))*.
+
+- [ ] The Gmail quota costs the pacer charges are older than Google's
+      current table *(found 2026-12-04 in the review of branch
+      `draft-reopen`; moved from the Bug backlog into 0.5.0, owner, 2026-12-07)*: `cost` in `crates/core/src/gmail/pacer.rs` has
+      `threads.get` at 10 and `messages.get` at 5, where Google's quota page
+      now lists 40 and 20 (more for `format=full`), and other rows may
+      differ too. If the project is charged by the new table, sync spends
+      quota faster than the pacer thinks, and Google refuses calls sooner.
+      Check every row against the page, decide with the owner what the
+      defaults (60 units/s, 60-unit bursts) become, and update the limits
+      in `AGENTS.md` if they change. Only `drafts.get` (new on that branch)
+      uses the current figure so far.
+
+- [ ] Muted text in Settings may be too faint to read easily *(found
+      2026-12-01 in the review of branch `settings-licenses`; moved from the Bug backlog into 0.5.0, owner, 2026-12-07)*: the
+      descriptions under Settings rows, and the small lines in the
+      Open-source licenses sheet, use the content color at 45% (`/45`).
+      By the theme's values, small text at that strength falls below
+      WCAG's 4.5:1 contrast for normal text, in the light and dark themes.
+      Changing it changes the look of every Settings page, so the owner
+      decides the new strength after seeing a mockup.
+
+- [x] Return and Escape during an input method's conversion act on the app
+      *(reported in [#381](https://github.com/nwoolls/mailboat/issues/381),
+      2026-12-07, on 0.5.0-beta.1; owner: for 0.5.0; fixed 2026-12-07,
+      branch `ime-keys`)*. With Japanese,
+      Chinese or Korean input, Return confirms a conversion and Escape
+      cancels it, but the app reads the same keys first: Return in Write
+      with AI's "Ask the AI" sends the prompt, Return in To, Cc or Bcc
+      commits the address, and Escape clears the field, closes the AI
+      panel or minimizes the compose card. Shell's window-level Escape
+      checks for a conversion only after it has blurred the field, and a
+      blur commits a half-typed address. Only the title search box
+      (`TitleSearch.tsx`) and that window-level check look at
+      `isComposing` or key code 229. To do: ignore Return and Escape
+      during a conversion in the AI panel, the address fields, the
+      compose form and card, and the window-level handler before it
+      blurs anything; check the other Enter handlers (`grep` for
+      `"Enter"`: label picker, templates, rules, signatures, menus) and
+      share one helper; tests that fire the keys with `isComposing` set.
+      *Fixed: `imeKey` (`shared/lib/platform.ts`) tells a key an input
+      method used: `isComposing`, or key code 229, which WebKit gives the
+      Return that confirms a conversion just after the conversion ended.
+      Every Return and Escape handler that runs while a field has the
+      keyboard leaves such a key alone: Shell's window handler as its
+      first step, before anything blurs, and the AI panel, the address
+      fields, the compose form and card, the editor's own fields, the
+      label picker, menus, templates, rules, signatures, Settings, the
+      person card and an open swipe. The editors (the message, the subject,
+      the template fields) check it in their `handleKeyDown` too, though
+      ProseMirror skips a real conversion's keys itself, and cmdk (the
+      command palette, the template list) already does. Browser tests in
+      `ime-keys.spec.ts` send both kinds of keydown to To, Write with AI,
+      a reply's text and its To line (with the window's handler mounted),
+      the subject and ⌘Return, and fail without the fix.*
+
+- [x] Mojibake when Gmail hands over a text part already converted to
+      UTF-8 under a legacy multi-byte charset
+      *(reported in [#380](https://github.com/nwoolls/mailboat/issues/380),
+      2026-12-07, on 0.5.0-beta.1; owner: for 0.5.0; fixed 2026-12-07,
+      branch `legacy-charset-utf8`)*. Gmail can send a
+      part's bytes as UTF-8 while its header still names the original
+      charset (such as `Windows-31J`). `decode_charset` in
+      `crates/core/src/gmail/parse.rs` reads valid UTF-8 as UTF-8 only
+      when the header names a single-byte charset (branch
+      `latin1-utf8-bodies`), so these bodies are decoded as Shift_JIS and
+      come out garbled. The same goes for EUC-JP, GBK/GB2312, Big5 and
+      EUC-KR/Windows-949, and for ISO-2022-JP, which encoding_rs doesn't
+      count as ASCII-compatible. To do: read valid, non-ASCII UTF-8 as
+      UTF-8 under every ASCII-compatible charset and ISO-2022-JP, leaving
+      UTF-16 on its header (BOM-less UTF-16 can be valid UTF-8); HTML and
+      calendar parts go through the same function. Real legacy-charset
+      text is almost never valid UTF-8. Bodies cached before the fix stay
+      garbled until fetched again: decide between bumping `PARTS_VERSION`
+      (one request for every cached body) and a narrower refetch, such as
+      only parts whose header names an affected charset. Tests with
+      made-up text. *Fixed: `decode_charset` gives way to valid UTF-8
+      under any header whose encoding keeps ASCII as it is
+      (`is_ascii_compatible`) and under ISO-2022-JP; UTF-16 still goes by
+      its header. Cached bodies: the owner chose to fetch again only those
+      with Chinese, Japanese or Korean characters, or U+FFFD
+      (`MIGRATION_V31`, as V28 did for Latin-1), since the stored text
+      doesn't say which charset it came from. Not done: UTF-8 under an
+      `hz-gb-2312` header still decodes as encoding_rs's `replacement`
+      (as before), as there's no sign Gmail sends that. Tests: the decoder
+      under each label, both ways; the migration run as an upgrade; and a
+      cached Windows-31J body fetched again and indexed right.*
+
+- [ ] In the Trash view, Move to Inbox on a conversation only partly in the
+      Trash takes its row out of the list for a moment *(found 2026-12-07
+      on branch `trash-view-partly`; owner: for 0.5.0)*. Rust adds the
+      Inbox and leaves the emails in the Trash where they are
+      (`set_archived` in `crates/core/src/actions.rs`), but the list
+      treats Move to Inbox as leaving the Trash (`leavesView`,
+      `updateSummary`), so the row goes and comes back when the list is
+      read again. The person likely meant to restore the deleted email,
+      which Move to Inbox doesn't do.
+
 ## Later / unscheduled
+
+- Sign-in codes kept out of clipboard history and sync: *moved to
+  0.5.0 as "Sign-in codes kept out of clipboard history", without the
+  sync half (owner, 2026-12-06)*
 
 - [ ] What's new in an available update *(owner idea, 2026-11-08; maybe for
       the Polish Spike, not likely)*: when the update notice says a version
@@ -8577,20 +11472,7 @@ item below is built, the owner has tried it, and the owner has published
       for shared computers
       *(moved from Milestone 16 when it closed, 2026-11-11; to plan)*
 
-- [ ] Pin more of the privacy policy's claims in `check:website`
-      (`scripts/policy.ts`) *(from the review of the first check,
-      2026-11-07)*: it covers the Google permissions and the stated
-      defaults, but not the policy's behavior claims: Spam never loads
-      remote images and Trash doesn't unless the sender is allowed, known
-      tracking pixels are always removed, sign-in tokens are kept in the
-      keychain and never in a file, AI apps can never send and never share
-      Spam or Trash, and removing an account deletes its cache and sign-in.
-      Each is easy to pin to the code that does it (`mail/images.rs`,
-      `auth/tokens.rs`, `mcp/`), or to the test that already proves it. The
-      update check's version and machine details are harder, as they are
-      behavior of the updater, not a setting. The owner decided on
-      2026-11-07 that this is a follow-up, after the Polish Spike's first
-      check lands, and not part of the spike
+- Pinning more of the privacy policy's claims in `check:website`: *moved to 0.5.0 (owner, 2026-11-30)*
 
 - [x] Fuzz the code that reads untrusted text: the email HTML cleaner and
       the MIME and `mailto:` parsers (Scorecard's "Fuzzing" check; cargo-fuzz
@@ -8607,17 +11489,17 @@ item below is built, the owner has tried it, and the owner has published
       provider). Once it works, Codex can go. The same could take a
       Claude API key
 
-- [ ] Third-party notices in the app *(owner, 2026-11-27, from the
-      review of branch `windows-jump-list`)*: the installers ship no
-      license notices for the open-source packages bundled into the app
-      (Hugeicons, React and others), though MIT-style licenses ask for
-      their notice to travel with copies; only the release's software
-      bill of materials lists them, beside the release. Generate one
-      notices file from the licenses `scripts/make-sbom.ts` already
-      reads, ship it in the macOS, Windows and Linux packages, keep it
-      current with a check, and perhaps link it from Settings. The
-      taskbar menu's icons already carry Hugeicons' notice
-      (`jump-list\HUGEICONS-LICENSE.md`)
+- Third-party notices in the app: *moved to 0.5.0 (owner, 2026-11-30)*
+
+- [ ] A fuller audit of the third-party notices *(from the reviews of
+      branch `third-party-notices`, 2026-11-30; best effort, low priority,
+      owner)*: the notices carry each shipped package's license and notice
+      files at any depth, plus notices written inside source files that
+      `EMBEDDED_NOTICES` names. A package can still keep a notice in a place the file scan and `EMBEDDED_NOTICES` both miss, such as another C amalgamation or a file with a different name. Ways to look further: a scan of compiled C sources for
+      "Copyright" comments, and verified copyright lines for the packages
+      that ship no license file and name no authors (13 on macOS, 2 on
+      each Windows target today). If a package's author asks, fix that
+      package's notice then.
 
 - [ ] Task-app integrations: "add to Todoist and archive" *(owner idea,
       2026-10-29; wanted soon after the first release, the owner would use
@@ -8646,8 +11528,9 @@ item below is built, the owner has tried it, and the owner has published
       (the subject, a snippet, or a title and description written by AI) to
       Todoist. That is Google user data going to another app, so the privacy
       policy's "When data leaves your computer" list and its Limited Use
-      paragraph, the feature card and Settings → Privacy would change in the
-      same commit (`AGENTS.md` → Docs to keep current), and Google is
+      paragraph and the feature card would change in the release docs pull
+      request, and Settings → Privacy with the feature (`AGENTS.md` → Docs
+      to keep current), and Google is
       reviewing that policy
       *(planned for 0.3.0 and moved back here the same day, owner,
       2026-11-14: held until Google answers the verification)*
@@ -8766,7 +11649,19 @@ item below is built, the owner has tried it, and the owner has published
         `theme::linux`)*
   - [ ] Remove that workaround once Tauri's runtime takes tao 0.38, which
         reads the desktop's preference itself (check that a chosen theme
-        still holds when the desktop's changes)
+        still holds when the desktop's changes) *(2026-12-07: Tauri 2.13,
+        merged from main, brings tao 0.38 and gtk 0.19; the workaround now
+        builds on gtk 0.19 and stays until it's tried without it in the
+        VMs)*
+  - [ ] Merged from main 2026-12-07 (0.5.0), to try in the VMs: Copy on a
+        sign-in code, a tracking number and a link (Linux copies through
+        GTK's clipboard, and marks a code as a secret with KDE's
+        `x-kde-passwordManagerHint`), Settings → About's third-party
+        notices (now bundled in the Linux packages), and Ctrl+Tab between
+        inbox categories
+  - [ ] Before the first Linux release: list Tauri's GStreamer plugin in
+        the `.deb` and `.rpm` bills of materials and the third-party
+        notices (see the decision in ARCHITECTURE.md, 2026-12-07)
   - [ ] Tests the reviews asked for but the branch doesn't have *(code
         review, round 11, 2026-11-25)*: the theme's timing on Linux (the
         test checks the rule for dropping a late answer from the desktop,
@@ -8892,6 +11787,16 @@ item below is built, the owner has tried it, and the owner has published
       2026-11-07: only if it becomes a problem)*
       *(moved from Milestone 12 when it closed, owner, 2026-11-14)*
       *(moved into 0.3.0 and fixed, owner, 2026-11-18: see its item there)*
+
+- [ ] `check:privacy` misses files git doesn't track yet *(found
+      2026-12-02 on branch `compose-minimize-scale`, PR #312)*.
+      `scripts/check-privacy.ts` scans the files `git ls-files` lists and
+      the commits since `@{upstream}`, so a new file is first checked once
+      it is committed. A full `bun run check` passed with a flagged
+      sentence in a new, untracked file; the check caught it only after the
+      commit, and the commit was amended before it was pushed. A possible fix:
+      also list untracked files that aren't ignored
+      (`git ls-files --others --exclude-standard`).
 
 ### Open bugs (moved from the Bug backlog, owner, 2026-11-14)
 
@@ -9159,6 +12064,34 @@ item below is built, the owner has tried it, and the owner has published
         for. With growth scrolling at once to the end put back, it fails 10
         of 10 (5 of 5 slowed); with the fix it passed 40 of 40 at normal
         speed and 20 of 20 slowed.
+- [x] Find out why browser tests on 4 workers or more often crash macOS's
+      window server on the owner's Mac *(owner, 2026-12-06)*. Until then
+      `bun run check` runs them on 2 workers, and repeated or slowed runs
+      use 2 at most (`AGENTS.md` → Testing). Worth checking first: how
+      many WebKit pages and windows each worker opens, and whether they
+      are headless.
+      - Found and fixed 2026-12-06 (branch `trace-no-screenshots`). All
+        three crash reports (2026-11-30, 2026-12-05, 2026-12-06) are the
+        window server aborting in `WSIOSurfaceDebugTallyAndAbort` while it
+        made a capture surface for a window capture, and each names
+        Playwright as the program that asked. A library loaded into
+        Playwright's WebKit to log those captures found every one came from
+        `InspectorScreencastAgent::encodeFrame`: the screencast Playwright
+        starts for a trace's screenshots, up to 20 frames a second per
+        page. The config records a trace for every test
+        (`retain-on-failure` keeps it only when the test fails), so every
+        test ran the screencast. One test file (35 tests, 2 workers) made
+        1,662 captures with trace screenshots and none without. With
+        several workers or sessions at once, the window server fell behind
+        and kept a capture surface for each frame: one night, tens of
+        thousands of them built up and stayed until a logout. Trace
+        screenshots are now off outside CI (`PW_TRACE_SCREENSHOTS=1` turns
+        them on for one test); traces keep their DOM snapshots.
+      - Back to 4 workers 2026-12-06 (owner; branch `browser-workers-4`).
+        Checked first on `main` with the same library: a full run on 4
+        workers, beside another session's browser tests, made no captures
+        in any of its 8 browser processes, and the system's IOSurfaces
+        went back down after it.
 
 ### Reading
 
@@ -9192,36 +12125,86 @@ item below is built, the owner has tried it, and the owner has published
       its text, where it was. Esc in its text outlines the reply itself,
       so ↑ goes on to the email above. ↓ stops on the reply rather than
       going into the text, so holding ↓ never leaves you typing)*
-- [ ] The conversation's outline for screen readers *(owner, 2026-11-23,
-      from review of the item above)*: the outlined email (or reply) is
-      drawn, not announced. Focus stays on the reader while ↑ / ↓ move
-      the outline, so a screen reader says nothing as it moves. The likely
-      way: move real focus onto each email as it's outlined (its header,
-      or the card itself), so the screen reader reads the sender and
-      date, and leave the outline to follow focus. To check with VoiceOver
-      on macOS and Narrator on Windows.
+- The conversation's outline for screen readers: *moved to 0.5.0 (owner, 2026-11-30)*
 
-- [ ] A card on hover for each person in an email's Details *(owner idea,
-      2026-11-08, from the Details button; maybe for the Polish Spike, not
-      likely)*: hovering over a name or address floats a small card with
-      their name and address, which can be clicked (to start a new message
-      to them) or copied. To decide: whether the card shows anything the
-      email itself doesn't say (Google Contacts data is already read for
-      suggestions; the card must ask for no new permission), and how it
-      works with the keyboard and with a touchpad, where there is no hover.
+- A card on hover for each person in an email's Details: *moved to 0.5.0 (owner, 2026-11-30)*
+
+- More for the shipment card: *moved to 0.5.0 (owner, 2026-11-30), except the carrier's status, which stays below; built in 0.5.0, and three of its ideas came back here (owner, 2026-12-05), the item after the carrier's status*
+
+- [ ] The shipment card shows the carrier's status, fetched in the
+      background *(owner request, 2026-11-29; not built in 0.4.0; kept here
+      when the rest of "More for the shipment card" moved to 0.5.0, owner,
+      2026-11-30: wait for Google's verification)*. It would send each tracking number
+      to its carrier without a click, so it needs its own setting, off by
+      default, and lines in the privacy policy and Settings → Privacy. UPS,
+      USPS, FedEx and DHL each need a developer account and an API key, which
+      the app would have to ship or have the owner bring, and a request
+      schedule within their limits. A service that tracks every carrier
+      would see every number instead. Reading the carriers' web pages
+      instead of their APIs breaks when the pages change.
+
+- [ ] More for the shipment card, left out of 0.5.0 *(owner, 2026-12-05,
+      when the rest was built)*:
+      - AI to fill the gaps in a card (the store, the item, a status the
+        email gives only in words), with only the provider the owner chose
+        for it. It would send shipping emails to that provider for a new
+        purpose, so it needs its own setting and lines in Settings → Privacy
+        and the policy.
+      - A place of its own for packages on the way (a list built from the
+        cards), and how the card sits with the summary above a
+        conversation. A new view, so it needs its own design.
+      - Asking whether the card is correct, as Gmail does. The app has no
+        server to send the answer to; it could only hide the card for that
+        email.
+      - A tracking number written in groups with spaces ("Tracking number:
+        9400 1118 …") is read only up to the first space, as in 0.4.0, so
+        the card shows part of it. Reading the whole number needs to know
+        where it ends (review, round 3, 2026-12-05).
 
 ### Writing (was Milestone 9; moved here, owner, 2026-10-24: "fairly
 niche or extra", so Windows and the Release Spike come first)
 
-- [ ] Images inline in the email being written, as Gmail does *(owner
-      request, 2026-10-22)*: dropping (or pasting) an image into the
-      composer puts it in the body where it lands, while other files
-      (documents, PDFs…) still become attachments. Today every dropped
-      file is an attachment. Sent as inline parts with Content-IDs
-      (`cid:`), the same way forwards already carry the original's
-      embedded images; to decide: resizing in the editor (Gmail offers
-      small / best fit / original), and a large image's share of
-      Gmail's 25 MB limit
+- Images inline in the email being written: *moved to 0.5.0 (owner, 2026-11-30)*
+- [ ] Open a message being written, or a conversation, in a window of its
+      own *(owner, 2026-12-03)*. The app's layout stays as it is; a new
+      button moves the composer or the conversation into a separate
+      window, and several of each can be open at once. Estimated at a few
+      days plus a round of polish. Notes from a first look at the code:
+      - Already in place: Rust can build more windows (`open_window` in
+        `src-tauri/src/lib.rs`), and every window gets the mail events
+        (`MailChangedEvent` and the rest) that refresh its queries
+        (`queries.ts`), so a conversation window stays current with no new
+        sync code. Drafts already save to Gmail's Drafts, so a popped-out
+        message can be handed to its window by its draft ID.
+      - The messages being written live in one window's memory
+        (`useCompose.ts`). Popping one out hands it over: save it, open the
+        window with its ID, take it off the main window's cards, and never
+        let two windows edit the same draft.
+      - The web side needs a second, smaller entry point, because
+        `main.tsx` always renders the whole app. A pop-out needs the query
+        client, the event listeners, the theme and keyboard shortcuts, then
+        only `ComposeForm` or `ThreadReader`. Those may depend on
+        `Shell.tsx` for landing on an email, the card's position and
+        animation, and focus.
+      - Rust assumes one window named `main`: menu bar commands
+        (`MenuCommandEvent`) go to every window, so ⌘N would act in all of
+        them; they should go only to the focused one. The image and link
+        menu (`email_menu.rs`) is attached to the main window only, and the
+        capability file (`capabilities/default.json`) lists only `main`.
+        Notifications, `mailto:`, the Dock badge and the jump list can keep
+        using the main window.
+      - The app asks before closing a window that holds a message being
+        written. Pop-outs aren't reopened after a restart (at first). Each
+        system needs a window frame chosen for pop-outs; the main window
+        uses an overlay title bar and transparency.
+      - Order: the conversation window first (read-only, no handoff), then
+        the message window with menu commands sent to the focused window.
+        The message window's handoff and closing rules start with a design
+        talk and mockups, led by the owner.
+      - The work adds no plugin or Google permission and doesn't change
+        what leaves the computer, so the policy stays as it is. The
+        capability file gains the new window labels, with the reason in the
+        commit.
 - [x] A new reply that needs no follow (first proposed as one that opens
       at its final size) *(moved from Open bugs, owner, 2026-11-22)*: until
       2026-11-23 the reader scrolled to a new reply and followed it for up to 10 s while it grew (the signature, the
@@ -9449,20 +12432,7 @@ Settings → Privacy, as `AGENTS.md` says.
       request contacts the sender's server, which the privacy policy and
       Settings → Privacy must then say; refuse local and private hosts as
       in "Images from local or private hosts")
-- [ ] Act on a single message in a conversation, from a menu on each email in
-      the reader (a "…" button, as Gmail has) *(owner, 2026-11-14, when
-      printing was built for whole conversations: "a per-email menu … for
-      individual email actions, e.g. reply, forward, print, translate, show
-      original, stuff that's in gmail")*. Reply, Reply all, Forward, Print,
-      Translate and Show original for that one email, then the actions
-      below. Every action today works on
-      whole conversations. Gmail also lets you delete one message, mark
-      unread from a message on, and label one message. These use
-      `messages.trash`, `messages.untrash` and `messages.modify`.
-      Permission: existing. Competitors: Apple Mail and Outlook (message
-      by message), Mimestream. Effort: medium to high (per-message state in
-      the cache, the conversation's summary worked out again, menus in the
-      reader, undo)
+- Act on a single message in a conversation: *moved to 0.5.0 (owner, 2026-11-30)*
 - [ ] Create a calendar event from an email. Gmail's "Create event" fills
       the title, guests and description from the email. The app already
       reads and answers invitations through Calendar.

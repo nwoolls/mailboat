@@ -25,6 +25,23 @@ export async function driveTime(page: Page): Promise<void> {
     // Where each running animation was, and the fake clock then, when
     // first seen. One the page itself paused is left alone.
     const seen = new WeakMap<Animation, { from: number; at: number } | null>();
+    // One the page starts with `element.animate()` is held where it starts
+    // at once, its clock starting on the next frame. Left to the next frame,
+    // it ran on real time until then, and a busy page's gap between frames
+    // could outlast the whole animation (docs/ROADMAP.md → Flaky tests,
+    // `compose-minimize.spec.ts`). A CSS animation is still first held on
+    // the frame after it starts.
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (this: Element, ...args) {
+      const a = animate.apply(this, args);
+      if (a.playState === "running") {
+        const from = Number(a.currentTime ?? 0);
+        seen.set(a, { from, at: NaN });
+        a.pause();
+        a.currentTime = from;
+      }
+      return a;
+    } as typeof animate;
     const step = (now: number) => {
       for (const a of document.getAnimations()) {
         if (!seen.has(a))
@@ -34,6 +51,7 @@ export async function driveTime(page: Page): Promise<void> {
           );
         const s = seen.get(a);
         if (!s || a.playState === "finished") continue;
+        if (Number.isNaN(s.at)) s.at = now;
         const t = s.from + (now - s.at) * a.playbackRate;
         // Finished for real, so its end events and `finished` still come.
         if (t >= Number(a.effect?.getComputedTiming().endTime ?? Infinity)) a.finish();

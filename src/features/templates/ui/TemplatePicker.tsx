@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import type { Template } from "../../../platform/tauri/bindings";
 import { recentFirst } from "../model/apply";
 import { previewLine } from "../model/fields";
+import { imeKey } from "../../../shared/lib/platform";
 
 /** Asks the app to open Settings → Templates, at a template's editor or a new one. */
 export const TEMPLATE_SETTINGS_EVENT = "app:template-settings";
@@ -66,7 +67,7 @@ export function TemplatePicker({
         onKeyDown={(e) => {
           // Its keys are its own: ⌘↩ here mustn't send the message.
           e.stopPropagation();
-          if (e.key === "Escape") {
+          if (e.key === "Escape" && !imeKey(e)) {
             e.preventDefault();
             onClose();
           }

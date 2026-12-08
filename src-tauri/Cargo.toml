@@ -60,18 +60,24 @@ tauri-plugin-single-instance = "2"
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
 # Linux: holds a theme chosen in Settings against tao 0.37 changing GTK's
-# "prefer dark" under it (src/theme.rs). Already in the build through Tauri,
-# at the same version.
-gtk = "0.18"
+# "prefer dark" under it (src/theme.rs), and copies text with GTK's
+# clipboard (src/email_menu.rs). Already in the build through Tauri, at the
+# same version.
+gtk = "0.19"
 
 [target.'cfg(windows)'.dependencies]
+# Copy on Windows (sign-in codes, tracking numbers, links: src/email_menu.rs).
+# 1Password's clipboard crate, text only (no images, so no image decoder).
+# The Mac uses NSPasteboard, Linux GTK's own clipboard (which keeps serving
+# the text while the app runs; arboard's lasts only as long as its object).
+arboard = { version = "3.7", default-features = false }
 # Which app Windows sends mailto: links to (src/mail_handler.rs). Microsoft's
 # crate, already in the build through Tauri.
-windows-registry = "0.100"
+windows-registry = "0.101"
 # The taskbar icon's menu, its jump list (src/jump_list.rs): Windows' own
 # ICustomDestinationList, as Tauri has none. Microsoft's crate, at the version
 # Tauri already builds.
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Storage_EnhancedStorage",
   "Win32_System_Com",
@@ -88,7 +94,7 @@ objc2 = "0.6"
 # NSMenu, NSMenuItem, NSView and NSPasteboard: the app's own menu over
 # images and links in emails, and its Copy Image / Copy Link (src/email_menu.rs).
 # NSPrintInfo, NSPrintOperation and NSWindow: printing with margins (src/print.rs).
-objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSDockTile", "NSImage", "NSResponder", "NSEvent", "NSWorkspace", "NSMenu", "NSMenuItem", "NSView", "NSPasteboard", "NSUserInterfaceItemIdentification", "NSPrintInfo", "NSPrintOperation", "NSWindow", "block2"] }
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSDockTile", "NSImage", "NSResponder", "NSEvent", "NSWorkspace", "NSMenu", "NSMenuItem", "NSView", "NSPasteboard", "NSPasteboardItem", "NSUserInterfaceItemIdentification", "NSPrintInfo", "NSPrintOperation", "NSWindow", "block2"] }
 # WKWebView's print operation, with the app's own margins (src/print.rs).
 # Same version as Wry's, which Tauri already builds.
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "objc2-app-kit", "WKWebView"] }
@@ -96,7 +102,9 @@ objc2-web-kit = { version = "0.3", default-features = false, features = ["std", 
 # NSBundle, NSURL, NSString and NSError for src/mail_handler.rs;
 # NSNotification, NSOperation and block2 to watch the tooltip window show
 # (src/tooltips.rs).
-objc2-foundation = { version = "0.3", features = ["NSData", "NSBundle", "NSURL", "NSString", "NSError", "NSArray", "NSGeometry", "NSNotification", "NSOperation", "block2"] }
+# NSUserDefaults, NSDictionary and NSValue (NSNumber): spell checking as
+# you type (src/spelling.rs).
+objc2-foundation = { version = "0.3", features = ["NSData", "NSBundle", "NSURL", "NSString", "NSError", "NSArray", "NSGeometry", "NSNotification", "NSOperation", "NSUserDefaults", "NSDictionary", "NSValue", "block2"] }
 # The trackpad monitor's handler (src/trackpad.rs); same version as Tauri's.
 block2 = "0.6"
 # New-mail notifications through macOS's own notification center, so a

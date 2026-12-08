@@ -58,7 +58,7 @@ jobs:
           fi
 
   macos:
-    name: Mac (Apple silicon)
+    name: Mac (universal)
     needs: check
     runs-on: macos-latest
     environment: release
@@ -71,6 +71,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The app is universal (Apple silicon and Intel), built on Apple
+      # silicon: the Intel half is cross-compiled.
       - name: Check this is an Apple silicon runner
         run: |
           arch="$(uname -m)"
@@ -84,6 +86,8 @@ jobs:
           no-cache: true
       - run: bun install --frozen-lockfile
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
       # No build cache here: a release is built from scratch.
       - name: Import the signing certificate
         env:
@@ -106,7 +110,18 @@ jobs:
           # Tauri reads the path, not the key itself: don't leave the key in
           # the environment of the build.
           unset APPLE_API_KEY_CONTENT
-          bun tauri build --ci --bundles app,dmg --config src-tauri/tauri.updater-artifacts.conf.json
+          bun tauri build --ci --target universal-apple-darwin --bundles app,dmg --config src-tauri/tauri.updater-artifacts.conf.json --config src-tauri/tauri.notices.conf.json
+      # The third-party notices in the app are the ones made for this target
+      # (scripts/make-notices.ts).
+      - name: Check the bundled third-party notices
+        run: |
+          shopt -s nullglob
+          apps=(target/universal-apple-darwin/release/bundle/macos/*.app)
+          if [ "${#apps[@]}" -ne 1 ]; then
+            echo "Expected one app, found ${#apps[@]}" >&2
+            exit 1
+          fi
+          bun scripts/make-notices.ts --verify "${apps[0]}/Contents/Resources/THIRD-PARTY-NOTICES.txt" --target universal-apple-darwin
       - name: Notarize the disk image
         env:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
@@ -116,7 +131,7 @@ jobs:
           # but doesn't notarize the image itself, which Gatekeeper then calls
           # unnotarized. The key file is the one the build step wrote.
           shopt -s nullglob
-          dmgs=(target/release/bundle/dmg/*.dmg)
+          dmgs=(target/universal-apple-darwin/release/bundle/dmg/*.dmg)
           if [ "${#dmgs[@]}" -ne 1 ]; then
             echo "Expected one .dmg, found ${#dmgs[@]}" >&2
             exit 1
@@ -157,8 +172,8 @@ jobs:
         run: |
           # Exactly one app and one disk image, or something is wrong.
           shopt -s nullglob
-          apps=(target/release/bundle/macos/*.app)
-          dmgs=(target/release/bundle/dmg/*.dmg)
+          apps=(target/universal-apple-darwin/release/bundle/macos/*.app)
+          dmgs=(target/universal-apple-darwin/release/bundle/dmg/*.dmg)
           if [ "${#apps[@]}" -ne 1 ] || [ "${#dmgs[@]}" -ne 1 ]; then
             echo "Expected one .app and one .dmg, found ${#apps[@]} and ${#dmgs[@]}" >&2
             exit 1
@@ -168,20 +183,12 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           xcrun stapler validate "$app"
           spctl --assess --type execute -vv "$app"
-          # The app and its helper must both be Apple silicon only.
-          for binary in "$app"/Contents/MacOS/*; do
-            archs="$(lipo -archs "$binary")"
-            if [ "$archs" != "arm64" ]; then
-              echo "$(basename "$binary") is $archs, expected arm64" >&2
-              exit 1
-            fi
-          done
           # The disk image: signed, notarized, ticket attached.
           codesign --verify --verbose=2 "$dmg"
           xcrun stapler validate "$dmg"
           spctl --assess --type open --context context:primary-signature -vv "$dmg"
           # The update payload (the app in a tarball) and its signature.
-          payloads=(target/release/bundle/macos/*.app.tar.gz)
+          payloads=(target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz)
           if [ "${#payloads[@]}" -ne 1 ] || [ ! -s "${payloads[0]}.sig" ]; then
             echo "Expected one .app.tar.gz with a .sig, found ${#payloads[@]}" >&2
             exit 1
@@ -192,8 +199,9 @@ jobs:
           tar -xzf "${payloads[0]}" -C "$unpacked"
           xcrun stapler validate "$unpacked"/*.app
           spctl --assess --type execute -vv "$unpacked"/*.app
-          # Every binary hardened (DASA 3.3.1, 3.3.2, 3.1.1, 1.5.2), in the
-          # app and in the payload updates install.
+          # Every binary universal (Apple silicon and Intel), and each of
+          # its architectures hardened (DASA 3.3.1, 3.3.2, 3.1.1, 1.5.2), in
+          # the app and in the payload updates install.
           bun scripts/check-binaries.ts macos "$app"
           bun scripts/check-binaries.ts macos "$unpacked"/*.app
           mkdir -p release-files
@@ -280,6 +288,12 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: scripts/windows.sh build
+      # The third-party notices the installer takes, made for this target
+      # (scripts/make-notices.ts).
+      - name: Check the bundled third-party notices
+        env:
+          WINDOWS_TARGET: ${{ matrix.target }}
+        run: bun scripts/make-notices.ts --verify "target/$WINDOWS_TARGET/release/THIRD-PARTY-NOTICES.txt" --target "$WINDOWS_TARGET"
       # The program's hardening (DASA 2.1.1 to 2.1.4): ASLR, DEP, Control
       # Flow Guard, high-entropy ASLR, 64-bit. Homebrew's llvm (installed
       # above) reads it.
@@ -354,8 +368,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       - run: scripts/appimage-tools.sh
       # No build cache here: a release is built from scratch. The AppImage's
-      # runtime is the pinned one (appimagetool would download its own).
-      - run: LDAI_RUNTIME_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/tauri/appimage-runtime" bun tauri build --ci --bundles deb,rpm,appimage
+      # runtime is the pinned one (appimagetool would download its own), and
+      # the packages take the third-party notices (scripts/make-notices.ts).
+      - run: LDAI_RUNTIME_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/tauri/appimage-runtime" bun tauri build --ci --bundles deb,rpm,appimage --config src-tauri/tauri.notices.conf.json
+      # The third-party notices the packages take, made for this target.
+      - name: Check the bundled third-party notices
+        run: |
+          bun scripts/make-notices.ts --verify target/release/THIRD-PARTY-NOTICES.txt --target "$(rustc -vV | sed -n 's/^host: //p')"
       - name: Check the packages and keep them
         run: |
           shopt -s nullglob

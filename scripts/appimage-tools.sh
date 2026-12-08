@@ -10,15 +10,19 @@
 #   scripts/appimage-tools.sh        (for this computer's processor)
 #   LDAI_RUNTIME_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/tauri/appimage-runtime" bun tauri build
 #
-# The file names and the linuxdeploy build are the ones Tauri CLI 2.12.5 asks
-# for (crates/tauri-bundler/src/bundle/linux/appimage/linuxdeploy.rs). A newer
-# CLI may ask for others, which it would then download unchecked, so this stops
+# The file names and the linuxdeploy build are the ones Tauri CLI 2.13.0 asks
+# for (crates/tauri-bundler/src/bundle/linux/appimage/linuxdeploy.rs): since
+# 2.13.0 linuxdeploy and its AppImage plugin each sit in a folder of their own
+# in the cache, downloaded from the same addresses as in 2.12.5, so the
+# digests are the same. Its GStreamer plugin is fetched only when the
+# AppImage bundles the media framework, which the app doesn't. A newer CLI
+# may ask for others, which it would then download unchecked, so this stops
 # until the names and digests here are brought up to date.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 cli="$(sed -n 's/.*"@tauri-apps\/cli": \["@tauri-apps\/cli@\([^"]*\)".*/\1/p' bun.lock)"
-if [ "$cli" != "2.12.5" ]; then
+if [ "$cli" != "2.13.0" ]; then
   echo "Tauri CLI is $cli: update the AppImage tools in $0 for it first." >&2
   exit 1
 fi
@@ -48,6 +52,7 @@ mkdir -p "$tools"
 fetch() {
   local url="$1" name="$2" sha="$3"
   local partial="$tools/$name.partial"
+  mkdir -p "$(dirname "$partial")"
   curl --proto '=https' --tlsv1.2 -fsSL -o "$partial" "$url"
   echo "$sha  $partial" | sha256sum -c --quiet
   chmod +x "$partial"
@@ -56,9 +61,9 @@ fetch() {
 fetch "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$arch" \
   "AppRun-$arch" "$apprun"
 fetch "https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/linuxdeploy-$arch.AppImage" \
-  "linuxdeploy-07333c6-$arch.AppImage" "$linuxdeploy"
+  "linuxdeploy-07333c6-$arch/linuxdeploy-07333c6-$arch.AppImage" "$linuxdeploy"
 fetch "https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-appimage-$arch.AppImage" \
-  "linuxdeploy-plugin-appimage.AppImage" "$plugin"
+  "linuxdeploy-plugin-appimage-$arch/linuxdeploy-plugin-appimage.AppImage" "$plugin"
 # The runtime: type2-runtime's dated release, not its moving `continuous`.
 fetch "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$arch" \
   "appimage-runtime" "$runtime"

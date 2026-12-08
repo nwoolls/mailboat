@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { commands } from "../../../platform/tauri/bindings";
-import { IS_TAURI } from "../../../platform/tauri/ipc";
+import { commands, type MessageId, type SafeMessage } from "../../../platform/tauri/bindings";
+import { IS_TAURI, unwrap } from "../../../platform/tauri/ipc";
+import { imageNotice } from "../../reader/model/imageNotice";
+import { ImageNoticeBar, useSenderImages } from "../../reader/ui/ImageNoticeBar";
 
 /**
  * Mail HTML shown as the reader shows email: sanitized in Rust and, where
@@ -9,20 +11,13 @@ import { IS_TAURI } from "../../../platform/tauri/ipc";
  * dark mode (mail with its own style sheet keeps a white card). Sandboxed
  * without scripts; same-origin only so its height can be read.
  */
-export function HtmlPreview({ title, html }: { title: string; html: string }) {
-  const preview = useQuery({
-    queryKey: ["htmlPreview", html],
-    queryFn: () => commands.htmlPreview(html),
-    enabled: IS_TAURI,
-    staleTime: Infinity,
-  });
+function PreviewFrame({ title, preview }: { title: string; preview: SafeMessage }) {
   const [height, setHeight] = useState(0);
-  if (!preview.data) return null;
   return (
     <iframe
       title={title}
       sandbox="allow-same-origin"
-      srcDoc={preview.data.document}
+      srcDoc={preview.document}
       onLoad={(e) => {
         const doc = e.currentTarget.contentDocument;
         if (!doc) return;
@@ -32,8 +27,89 @@ export function HtmlPreview({ title, html }: { title: string; html: string }) {
       }}
       style={{ height }}
       className={`block w-full ${
-        preview.data.adaptive ? "bg-transparent" : "rounded-md bg-white ring-1 ring-stroke"
+        preview.adaptive ? "bg-transparent" : "rounded-md bg-white ring-1 ring-stroke"
       }`}
     />
+  );
+}
+
+/** The person's own signature: its remote images load. */
+export function HtmlPreview({ title, html }: { title: string; html: string }) {
+  const preview = useQuery({
+    queryKey: ["htmlPreview", html],
+    queryFn: () => commands.htmlPreview(html),
+    enabled: IS_TAURI,
+    staleTime: Infinity,
+  });
+  if (!preview.data) return null;
+  return <PreviewFrame title={title} preview={preview.data} />;
+}
+
+/**
+ * A reply's or forward's quote, under the image rule of the email it
+ * quotes (`quote_preview`), with the reader's notice above it: a quote
+ * from Spam loads no remote images, and says why.
+ */
+export function QuotePreview({
+  html,
+  fromMessage,
+}: {
+  html: string;
+  fromMessage: MessageId | null;
+}) {
+  return (
+    <RuledPreview
+      title="Quoted message"
+      // Under "message", so whatever refreshes open emails when the image
+      // rule changes (Settings, a sender's choice, a move to Spam or
+      // Trash, mail changing) refreshes the quote too.
+      queryKey={["message", "quotePreview", html, fromMessage]}
+      read={() => commands.quotePreview(html, fromMessage)}
+    />
+  );
+}
+
+/** Mail HTML under an image rule, with the reader's notice above it. */
+function RuledPreview({
+  title,
+  queryKey,
+  read,
+}: {
+  title: string;
+  queryKey: readonly unknown[];
+  read: () => ReturnType<typeof commands.quotePreview>;
+}) {
+  const preview = useQuery({
+    queryKey,
+    queryFn: () => unwrap(read()),
+    enabled: IS_TAURI,
+    staleTime: Infinity,
+    // Dropped once closed, so one opened again never shows HTML made under
+    // an earlier rule while it checks.
+    gcTime: 0,
+  });
+  const senderImages = useSenderImages();
+  if (!preview.data) return null;
+  const notice = imageNotice({
+    ...preview.data,
+    imagePolicy: preview.data.rule.policy,
+    sender: preview.data.rule.sender,
+  });
+  return (
+    <>
+      {notice && (
+        <ImageNoticeBar
+          className="mb-2"
+          notice={notice}
+          pending={senderImages.isPending}
+          onAction={(action) => {
+            const sender = preview.data.rule.sender;
+            if (action.kind === "sender" && sender)
+              senderImages.mutate({ email: sender.email, allow: action.allow });
+          }}
+        />
+      )}
+      <PreviewFrame title={title} preview={preview.data} />
+    </>
   );
 }

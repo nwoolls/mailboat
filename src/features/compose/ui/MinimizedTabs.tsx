@@ -2,11 +2,13 @@ import type { Account } from "../../../platform/tauri/bindings";
 import { ClearIcon } from "../../../shared/ui/icons";
 import type { ComposeEntry } from "../model/composeState";
 import { hasChanges } from "../model/draft";
+import { restoringFrom } from "./cardMotion";
 import { closeKeepingDraft, expandCard } from "./useCompose";
 
 /**
  * Minimised new messages, side by side along the bottom right (left of
- * the open card, if there is one). Clicking a tab opens it as the card.
+ * the open card, if there is one). Clicking a tab opens it as the card,
+ * growing out of the tab.
  */
 export function MinimizedTabs({
   entries,
@@ -30,13 +32,17 @@ export function MinimizedTabs({
         return (
           <div
             key={draft.id}
+            data-compose-tab={draft.id}
             className="compose-card flex h-9 w-56 items-center rounded-lg pr-1"
             style={{ borderTop: `2px solid ${account?.color ?? "transparent"}` }}
           >
             <button
               type="button"
               title={`Open “${title}”`}
-              onClick={() => expandCard(draft.id)}
+              onClick={(e) => {
+                restoringFrom(draft.id, e.currentTarget.parentElement ?? e.currentTarget);
+                expandCard(draft.id);
+              }}
               className="h-full min-w-0 flex-1 truncate pl-3 text-left text-[13px] font-medium"
             >
               {title}

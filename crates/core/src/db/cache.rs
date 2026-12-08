@@ -137,7 +137,8 @@ pub fn file_state(path: &Path) -> Result<FileState> {
 }
 
 /// The lock every running copy holds, shared (see the module's comment).
-/// Dropping it releases it.
+/// Dropping it releases it, even when a process forked while it was held
+/// still has a copy of its file (see `Drop`).
 pub struct CacheLock {
     file: File,
 }
@@ -178,6 +179,16 @@ impl CacheLock {
 
     fn unlock(&self) {
         let _ = self.file.unlock();
+    }
+}
+
+impl Drop for CacheLock {
+    // Closing the file alone isn't enough: a process forked while it was
+    // open (the relaunch helper, or a test that forks) holds a copy of it,
+    // and with that the lock, until the copy is closed. Unlocking releases
+    // it at once.
+    fn drop(&mut self) {
+        self.unlock();
     }
 }
 
@@ -835,6 +846,28 @@ mod tests {
             assert_eq!(file_state(&path).unwrap(), FileState::Encrypted);
             let _ = std::fs::remove_dir_all(dir);
         }
+    }
+
+    /// A process forked while the cache was open (the relaunch helper,
+    /// `relaunch`'s tests in this same test binary) has a copy of the lock's
+    /// file until it closes it. Dropping the cache still frees the lock: it
+    /// used to stay held, and a later open found "another copy" (`InUse`).
+    /// A clone of the file here is the same kind of copy as a fork's.
+    #[test]
+    fn a_copy_of_the_lock_file_does_not_keep_the_lock_after_a_drop() {
+        let dir = temp_dir("copied");
+        let path = super::super::path_in(&dir);
+        let secrets = MemoryStore::default();
+        let opened = open_cache(&path, &secrets).unwrap();
+        let copy = opened.lock.file.try_clone().unwrap();
+        drop(opened);
+        // Without its key the cache can only be set aside, which needs the
+        // lock to itself.
+        secrets.delete(KEY_ENTRY).unwrap();
+        let reopened = open_cache(&path, &secrets).unwrap();
+        assert!(reopened.reset);
+        drop((reopened, copy));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

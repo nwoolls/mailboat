@@ -143,7 +143,7 @@
 
     <main id="main">
       <div class="hero wrap">
-        <p class="chip" data-reveal>v0.3 · macOS and Windows · free and open source</p>
+        <p class="chip" data-reveal>v0.4 · macOS and Windows · free and open source</p>
         <h1 data-reveal="1">All your Gmail accounts, in one calm inbox.</h1>
         <p class="lede" data-reveal="2">
           A fast, keyboard-first Gmail client that talks to Gmail's API directly. Your mail stays on
@@ -462,7 +462,7 @@
           <p class="eyebrow">Reading and finding mail</p>
           <h2>Every account in one list.</h2>
         </div>
-        <div class="feature-grid n3">
+        <div class="feature-grid n4">
           <article class="feature" data-reveal="1">
             <picture>
               <source srcset="images/cards/inbox-dark.webp" media="(prefers-color-scheme: dark)" />
@@ -485,6 +485,29 @@
           </article>
           <article class="feature" data-reveal="2">
             <picture>
+              <source
+                srcset="images/cards/categories-dark.webp"
+                media="(prefers-color-scheme: dark)"
+              />
+              <img
+                src="images/cards/categories-light.webp"
+                data-zoom="images/full/categories"
+                width="800"
+                height="450"
+                loading="lazy"
+                alt="The Inbox with tabs for Primary, Promotions and Social"
+              />
+            </picture>
+            <div class="feature-text">
+              <h3>Inbox categories</h3>
+              <p>
+                Gmail's Primary, Promotions, Social, Updates and Forums as tabs beside the Inbox,
+                for each account that turns them on. The Inbox count shows Primary only.
+              </p>
+            </div>
+          </article>
+          <article class="feature" data-reveal="1">
+            <picture>
               <source srcset="images/cards/search-dark.webp" media="(prefers-color-scheme: dark)" />
               <img
                 src="images/cards/search-light.webp"
@@ -503,7 +526,7 @@
               </p>
             </div>
           </article>
-          <article class="feature" data-reveal="3">
+          <article class="feature" data-reveal="2">
             <picture>
               <source srcset="images/cards/codes-dark.webp" media="(prefers-color-scheme: dark)" />
               <img
@@ -523,16 +546,67 @@
               </p>
             </div>
           </article>
+          <article class="feature" data-reveal="1">
+            <picture>
+              <source
+                srcset="images/cards/shipment-dark.webp"
+                media="(prefers-color-scheme: dark)"
+              />
+              <img
+                src="images/cards/shipment-light.webp"
+                data-zoom="images/full/shipment"
+                width="800"
+                height="450"
+                loading="lazy"
+                alt="A shipping email with a card at the top: shipped with UPS, the item, the tracking and order numbers, and Track package, View order and Copy number"
+              />
+            </picture>
+            <div class="feature-text">
+              <h3>Shipment cards</h3>
+              <p>
+                An email about a package gets a card with what it says of the status, carrier, item,
+                tracking number and order. Track package opens the carrier's tracking page (UPS,
+                USPS, FedEx, DHL) or Amazon's tracker, and View order the store's order page, named
+                before you click. Found on your computer; nothing goes to a carrier until you click.
+              </p>
+            </div>
+          </article>
         </div>
       </section>
 
       <section class="wrap group">
         <div class="section-head" data-reveal>
           <p class="eyebrow">Writing and sending</p>
-          <h2>Send it again, and see who's outside.</h2>
+          <h2>Start from a template, send it again, see who's outside.</h2>
         </div>
-        <div class="feature-grid n2">
+        <div class="feature-grid n3">
           <article class="feature" data-reveal="1">
+            <picture>
+              <source
+                srcset="images/cards/templates-dark.webp"
+                media="(prefers-color-scheme: dark)"
+              />
+              <img
+                src="images/cards/templates-light.webp"
+                data-zoom="images/full/templates"
+                width="800"
+                height="450"
+                loading="lazy"
+                alt="Fill in for a change-control template, with a date and time, a choice and a list of changes, over a new message"
+              />
+            </picture>
+            <div class="feature-text">
+              <h3>Templates</h3>
+              <p>
+                Save emails you write often, with fields you fill in each time: a date in the format
+                you choose, a multiline list, a choice, a first name. Start a new message from one
+                in the command palette, or put one into what you're writing. A template can also set
+                From, the people it goes to and the subject. Kept on your computer, for all your
+                accounts.
+              </p>
+            </div>
+          </article>
+          <article class="feature" data-reveal="2">
             <picture>
               <source
                 srcset="images/cards/send-again-dark.webp"
@@ -557,7 +631,7 @@
               </p>
             </div>
           </article>
-          <article class="feature" data-reveal="2">
+          <article class="feature" data-reveal="3">
             <picture>
               <source
                 srcset="images/cards/outside-dark.webp"
@@ -872,6 +946,7 @@
           </div>
           <ul class="ticks">
             <li>Sign-in kept in your system's keychain</li>
+            <li>Mail cache encrypted on your computer</li>
             <li>Email cleaned and shown with no scripts</li>
             <li>Known tracking pixels and link tracking codes removed</li>
             <li>Open source, so anyone can read the code</li>

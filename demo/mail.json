@@ -374,6 +374,19 @@
           ]
         },
         {
+          "labels": ["INBOX", "CATEGORY_UPDATES"],
+          "summary": "Your Paperleaf linen planner has shipped with UPS and should arrive Thursday.",
+          "messages": [
+            {
+              "from": "shop",
+              "ago": "20h",
+              "subject": "Your Paperleaf order has shipped",
+              "text": "Good news, Alex! Your linen planner is on its way.\n\nOrder #PL-20417\nUPS tracking number: 1Z999AA10123456784\n\nIt should arrive by Thursday. Thanks for shopping with Paperleaf.",
+              "html": "<div style=\"font-family:Helvetica,Arial,sans-serif;color:#333;padding:24px\">\n<p style=\"color:#999;text-transform:uppercase\">Order #PL-20417</p>\n<h2 style=\"font-weight:normal;margin:0 0 12px\">Your order is on the way</h2>\n<p>Good news, Alex! It should arrive by Thursday.</p>\n<p><a href=\"https://paperleaf.example/orders/PL-20417\" style=\"background:#7a4b2a;color:#fff;text-decoration:none;padding:12px 18px;border-radius:6px\">View your order</a></p>\n<p style=\"color:#999\">UPS tracking number: 1Z999AA10123456784</p>\n<h3 style=\"font-weight:normal\">Items in this shipment</h3>\n<p><span class=\"order-list__item-title\">Linen planner × 1</span></p></div>"
+            }
+          ]
+        },
+        {
           "labels": ["Receipts"],
           "messages": [
             {
@@ -652,6 +665,12 @@
       ]
     }
   ],
+  "savedSearches": [
+    { "name": "Travel in Inbox", "query": "in:inbox label:Travel" },
+    { "name": "From Maya", "query": "from:maya" },
+    { "name": "Fernhill", "query": "label:clients-fernhill", "account": "alex@northwind.example" },
+    { "name": "Attachments", "query": "has:attachment" }
+  ],
   "templates": [
     {
       "name": "Change control",
@@ -741,8 +760,8 @@
     },
     {
       "name": "Out next week",
-      "subject": "<p>Out <span class=\"template-field\" data-field=\"first\" data-format=\"short\">First day</span> to <span class=\"template-field\" data-field=\"last\" data-format=\"short\">Last day</span></p>",
-      "body": "<p>Hi,</p><p>I'm out from <span class=\"template-field\" data-field=\"first\" data-format=\"long\">First day</span> to <span class=\"template-field\" data-field=\"last\" data-format=\"long\">Last day</span>. For anything urgent, Omar can help.</p>",
+      "subject": "<p>Out <span class=\"template-field\" data-field=\"first\" data-format=\"monthDay\">First day</span> to <span class=\"template-field\" data-field=\"last\" data-format=\"monthDay\">Last day</span></p>",
+      "body": "<p>Hi,</p><p>I'm out from <span class=\"template-field\" data-field=\"first\" data-format=\"dayDate\">First day</span> to <span class=\"template-field\" data-field=\"last\" data-format=\"dayDate\">Last day</span>. For anything urgent, Omar can help.</p>",
       "fields": [
         {
           "id": "first",

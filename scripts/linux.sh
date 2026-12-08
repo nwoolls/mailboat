@@ -70,7 +70,7 @@ case "${1:-}" in
   build)
     # Tauri's bundle folder keeps packages from earlier builds, an older
     # version's included: empty it so only this build's are copied out.
-    run 'rm -rf /target/release/bundle && runtime="${XDG_CACHE_HOME:-$HOME/.cache}/tauri/appimage-runtime" && scripts/appimage-tools.sh && LDAI_RUNTIME_FILE="$runtime" bun tauri build --ci && bun scripts/check-appimage-runtime.ts /target/release/bundle/appimage/*.AppImage "$runtime" && rm -rf /out/bundle && mkdir -p /out/bundle && cp /target/release/bundle/deb/*.deb /target/release/bundle/rpm/*.rpm /target/release/bundle/appimage/*.AppImage /out/bundle/'
+    run 'rm -rf /target/release/bundle && runtime="${XDG_CACHE_HOME:-$HOME/.cache}/tauri/appimage-runtime" && scripts/appimage-tools.sh && LDAI_RUNTIME_FILE="$runtime" bun tauri build --ci --config src-tauri/tauri.notices.conf.json && bun scripts/make-notices.ts --verify /target/release/THIRD-PARTY-NOTICES.txt --target "$(rustc -vV | sed -n "s/^host: //p")" && bun scripts/check-appimage-runtime.ts /target/release/bundle/appimage/*.AppImage "$runtime" && rm -rf /out/bundle && mkdir -p /out/bundle && cp /target/release/bundle/deb/*.deb /target/release/bundle/rpm/*.rpm /target/release/bundle/appimage/*.AppImage /out/bundle/'
     echo
     echo "Packages:"
     ls -1 target/linux/bundle/

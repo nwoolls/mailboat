@@ -39,6 +39,7 @@ export type ConversationCommandId =
   | ToggleKind
   | "labels"
   | "filterLike"
+  | "saveAsTemplate"
   | "block"
   | "original"
   | "print";
@@ -120,6 +121,13 @@ export function conversationCommands(
       id: "filterLike",
       title: rows.length > 1 ? "Filter messages like these…" : "Filter messages like this…",
       enabled: some && o.canFilter,
+    },
+    // The first email you sent in the conversation, as Send again takes
+    // it, as a new template. Not for received mail.
+    {
+      id: "saveAsTemplate",
+      title: "Save as template…",
+      enabled: one && rows[0]!.inSent,
     },
     {
       id: "block",
@@ -236,6 +244,7 @@ export const MENU_BAR: MenuSpec[] = [
       "labels",
       "-",
       "filterLike",
+      "saveAsTemplate",
       "block",
       "-",
       "original",

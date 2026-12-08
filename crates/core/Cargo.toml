@@ -21,7 +21,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 specta.workspace = true
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.43.0", features = ["bundled", "functions"] }
 reqwest = { version = "0.13", features = ["json", "form", "query", "gzip"] }
 async-trait = "0.1.92"
 fastrand = "2.5.0"
@@ -79,7 +79,7 @@ keyring = { version = "3.6", default-features = false, features = ["apple-native
 keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
 # Owner-only access lists (`owner_only`): Microsoft's own bindings, already
 # in the build through other crates.
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Security",
   "Win32_Security_Authorization",

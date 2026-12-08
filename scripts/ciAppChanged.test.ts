@@ -1,7 +1,15 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, posix, resolve, win32 } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const script = resolve(__dirname, "ci-app-changed.sh");
@@ -46,10 +54,10 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 /**
  * Each check runs the script, which runs git, several times: on a busy
- * machine one test took longer than Vitest's 5 s. Their own limit, 30 s,
- * fits the work (docs/ROADMAP.md → Flaky tests).
+ * machine one test took longer than 5 s, so `vitest.config.ts`'s 30 s
+ * limit matters here (docs/ROADMAP.md → Flaky tests).
  */
-describe("ci-app-changed.sh", { timeout: 30_000 }, () => {
+describe("ci-app-changed.sh", () => {
   it("says docs when only docs, changesets and top-level Markdown change", () => {
     expect(
       answer(() => {
@@ -66,6 +74,7 @@ describe("ci-app-changed.sh", { timeout: 30_000 }, () => {
   it("reads a non-ASCII file name as it is, so a docs change with one is still docs", () => {
     expect(answer(() => write("docs/café.md"))).toBe("docs");
     expect(answer(() => write("website/café.html"))).toBe("site");
+    expect(answer(() => write("src/café.ts"))).toBe("web");
     expect(answer(() => write("src/café.rs"))).toBe("app");
   });
 
@@ -85,6 +94,107 @@ describe("ci-app-changed.sh", { timeout: 30_000 }, () => {
         write(".changeset/x.md");
       }),
     ).toBe("site");
+  });
+
+  it("says web when only the web view's code and tests change, with or without docs and site files", () => {
+    expect(answer(() => write("src/features/a/model/x.ts"))).toBe("web");
+    expect(answer(() => write("src/app/App.tsx"))).toBe("web");
+    expect(answer(() => write("tests/browser/a.spec.ts"))).toBe("web");
+    expect(answer(() => write("tests/browser/harness.tsx"))).toBe("web");
+    expect(
+      answer(() => {
+        write("src/styles/index.css");
+        write("website/a.html", "changed\n");
+        write("docs/b.md");
+        write(".changeset/x.md");
+      }),
+    ).toBe("web");
+  });
+
+  it("says app for the files under src/ and tests/ that the Rust checks read, and for any Rust file there", () => {
+    expect(answer(() => write("src/platform/tauri/bindings.ts"))).toBe("app");
+    expect(answer(() => write("tests/browser/fixtures/trackers.json"))).toBe("app");
+    expect(answer(() => write("tests/browser/settingsDefaults.json"))).toBe("app");
+    expect(answer(() => write("tests/x.rs"))).toBe("app");
+    expect(
+      answer(() => {
+        write("src/app/App.tsx");
+        write("src/platform/tauri/bindings.ts");
+      }),
+    ).toBe("app");
+  });
+
+  // A Rust test that reads a file under src/ or tests/ (a fixture it writes,
+  // the bindings) must make a change to that file an app change, or a web
+  // run would skip the test that checks it. Each path the Rust code names as
+  // a "../…" string literal is found here and tried (a path built from pieces
+  // is not seen).
+  it("says app for every path under src/ or tests/ that the Rust code names as a literal", () => {
+    const root = resolve(__dirname, "..");
+    const rustFiles = (d: string): string[] =>
+      readdirSync(join(root, d), { withFileTypes: true }).flatMap((e) => {
+        const path = join(d, e.name);
+        if (e.isDirectory()) return e.name === "target" ? [] : rustFiles(path);
+        return e.name.endsWith(".rs") ? [path] : [];
+      });
+    const crateOf = (file: string) => {
+      let d = dirname(file);
+      while (d !== "." && !existsSync(join(root, d, "Cargo.toml"))) d = dirname(d);
+      return d;
+    };
+    const named = new Set<string>();
+    for (const file of [...rustFiles("crates"), ...rustFiles("src-tauri")])
+      for (const path of namedWebPaths(file, crateOf(file), readFileSync(join(root, file), "utf8")))
+        named.add(path);
+    // The three the classifier lists today, so a regex that finds nothing fails too.
+    expect([...named].toSorted()).toEqual(
+      expect.arrayContaining([
+        "src/platform/tauri/bindings.ts",
+        "tests/browser/fixtures",
+        "tests/browser/settingsDefaults.json",
+      ]),
+    );
+    for (const path of named) {
+      // A folder (no extension): a file inside it.
+      const file = /\.[a-z]+$/.test(path) ? path : `${path}/new.json`;
+      expect(
+        answer(() => write(file)),
+        path,
+      ).toBe("app");
+    }
+  });
+
+  it("resolves the paths the Rust code names the way Rust does", () => {
+    // include_str! and include_bytes! read from the file's folder; any other
+    // literal is joined to the crate's folder (CARGO_MANIFEST_DIR, and the
+    // folder tests run in).
+    expect(
+      namedWebPaths(
+        "crates/core/src/mail/x.rs",
+        "crates/core",
+        'include_str!("../../tests/fixtures/a.txt"); include_bytes!(\n  "../../../../src/b.png")',
+      ),
+    ).toEqual(["src/b.png"]);
+    expect(
+      namedWebPaths("crates/core/src/x.rs", "crates/core", 'join("../../tests/c.json")'),
+    ).toEqual(["tests/c.json"]);
+    // The root folders themselves, so a test that reads all of tests/ is caught.
+    expect(
+      namedWebPaths(
+        "crates/core/src/x.rs",
+        "crates/core",
+        'join("../../tests/") join("../../src")',
+      ),
+    ).toEqual(["tests", "src"]);
+    // A Windows path comes back with forward slashes, as Git names files.
+    expect(
+      namedWebPaths(
+        "src-tauri\\src\\x.rs",
+        "src-tauri",
+        'join("../src/platform/tauri/bindings.ts")',
+        win32,
+      ),
+    ).toEqual(["src/platform/tauri/bindings.ts"]);
   });
 
   it("says app when an app file changes, alone or with site and docs files", () => {
@@ -127,3 +237,25 @@ describe("ci-app-changed.sh", { timeout: 30_000 }, () => {
     expect(out.status).toBe(0);
   });
 });
+
+// The paths into the root's src/ or tests/ (the folders themselves included)
+// that a Rust file names as "../…" string literals, relative to the root and
+// with forward slashes. `file` and `crate` are relative to the root.
+function namedWebPaths(
+  file: string,
+  crate: string,
+  text: string,
+  path: typeof posix = process.platform === "win32" ? win32 : posix,
+): string[] {
+  const found: string[] = [];
+  for (const m of text.matchAll(/(include_(?:str|bytes)!\(\s*)?"((?:\.\.\/)+[^"]+)"/g)) {
+    const base = m[1] ? path.dirname(file) : crate;
+    const named = path
+      .normalize(path.join(base, m[2]!))
+      .split(path.sep)
+      .join("/")
+      .replace(/\/$/, "");
+    if (/^(src|tests)(\/|$)/.test(named)) found.push(named);
+  }
+  return found;
+}

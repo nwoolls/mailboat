@@ -48,18 +48,66 @@ jobs:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          # The Mac app is universal, as the release builds it: Apple silicon
+          # and Intel.
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # The AppImage's tools, checked against recorded digests, as the
       # release does.
       - if: runner.os == 'Linux'
         run: scripts/appimage-tools.sh
-      - if: runner.os != 'Linux'
-        run: bun tauri build --ci
-      # With the pinned AppImage runtime, checked afterwards.
-      - if: runner.os == 'Linux'
+      # The third-party notices are made and bundled as the release does
+      # (scripts/make-notices.ts). Linux builds with the pinned AppImage
+      # runtime, checked afterwards.
+      - name: Build
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            bun tauri build --ci --target universal-apple-darwin --config src-tauri/tauri.notices.conf.json
+          elif [ "$RUNNER_OS" = Linux ]; then
+            LDAI_RUNTIME_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/tauri/appimage-runtime" \
+              bun tauri build --ci --config src-tauri/tauri.notices.conf.json
+          else
+            bun tauri build --ci --config src-tauri/tauri.notices.conf.json
+          fi
+      # The notices in the built app (on the Mac) or next to the program (on
+      # Windows and Linux, the packages' source) are the ones made for this
+      # computer's target, or the universal one on the Mac.
+      - name: Check the bundled third-party notices
+        shell: bash
+        run: |
+          target="$(rustc -vV | sed -n 's/^host: //p')"
+          file=target/release/THIRD-PARTY-NOTICES.txt
+          if [ "$RUNNER_OS" = macOS ]; then
+            target=universal-apple-darwin
+            apps=(target/universal-apple-darwin/release/bundle/macos/*.app)
+            file="${apps[0]}/Contents/Resources/THIRD-PARTY-NOTICES.txt"
+          fi
+          bun scripts/make-notices.ts --verify "$file" --target "$target"
+      # Every binary in the Mac app, the Apple Intelligence helper included,
+      # runs on both kinds of Mac.
+      - name: Check the Mac app is universal
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          apps=(target/universal-apple-darwin/release/bundle/macos/*.app)
+          # Exactly these two, as scripts/check-binaries.ts wants of the
+          # release (`lipo -verify_arch` takes one architecture at a time and
+          # would allow an extra one).
+          for binary in "${apps[0]}"/Contents/MacOS/*; do
+            archs="$(lipo -archs "$binary" | tr ' ' '\n' | sort | xargs)"
+            echo "$(basename "$binary"): $archs"
+            if [ "$archs" != "arm64 x86_64" ]; then
+              echo "$(basename "$binary") is $archs, expected arm64 x86_64" >&2
+              exit 1
+            fi
+          done
+      - name: Check the Linux packages
+        if: runner.os == 'Linux'
+        shell: bash
         run: |
           runtime="${XDG_CACHE_HOME:-$HOME/.cache}/tauri/appimage-runtime"
-          LDAI_RUNTIME_FILE="$runtime" bun tauri build --ci
           bun scripts/check-appimage-runtime.ts target/release/bundle/appimage/*.AppImage "$runtime"
           # Each package's program hardened and marked, as the release checks.
           packages="$(mktemp -d)"
@@ -73,8 +121,8 @@ jobs:
         with:
           name: unsigned-build-${{ matrix.os }}
           path: |
-            target/release/bundle/dmg/*.dmg
-            target/release/bundle/macos/*.app
+            target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            target/universal-apple-darwin/release/bundle/macos/*.app
             target/release/bundle/msi/*.msi
             target/release/bundle/nsis/*.exe
             target/release/bundle/deb/*.deb

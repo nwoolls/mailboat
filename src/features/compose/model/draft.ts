@@ -17,6 +17,8 @@ import type {
 } from "../../../platform/tauri/bindings";
 import { PLAIN_STYLE, styleCss, type TextStyle } from "./fonts";
 import { formatAddress, isValidEmail, sameEmail, uniqueAddresses } from "./addresses";
+import { embeddedImageBytes } from "./inlineImages";
+import { splitSignature } from "./signature";
 import { withoutFieldMarks } from "../../templates/model/fields";
 
 export type ComposeKind = "new" | "reply" | "replyAll" | "forward";
@@ -96,11 +98,16 @@ export type Draft = {
    */
   sendAgainNote?: SendAgainNote;
   /**
-   * The signature is already in the text (Send again copies an email as
-   * sent; a reopened draft was saved with it), so changing From doesn't
-   * add one under it.
+   * A signature may be in the text (Send again's copy or a reopened draft
+   * whose signature Gmail didn't mark, so it couldn't be taken apart), so
+   * changing From doesn't add one under it.
    */
   signatureInBody?: boolean;
+  /**
+   * A reopened draft's `In-Reply-To`: the email whose image rule its
+   * images follow (looked for in every account), null when it has none.
+   */
+  inReplyTo?: string | null;
 };
 
 /**
@@ -212,6 +219,19 @@ export function htmlToText(html: string): string {
     .trim();
 }
 
+/** HTML as parsed (quotes, `<br/>` and the white space between tags aside). */
+function parsedHtml(html: string): string {
+  return new DOMParser()
+    .parseFromString(`<body>${html}</body>`, "text/html")
+    .body.innerHTML.replace(/>\s+</g, "><")
+    .trim();
+}
+
+/** The same HTML once parsed. */
+function sameHtml(a: string, b: string): boolean {
+  return parsedHtml(a) === parsedHtml(b);
+}
+
 function signatureOf(identities: Identity[], accountId: AccountId, from: Address): string {
   const found = identities.find((i) => i.accountId === accountId && sameEmail(i.email, from.email));
   return trimSignature(found?.signature ?? "");
@@ -253,9 +273,10 @@ export function newDraft(
 /**
  * Send again (Apple Mail's Message → Send Again): a new message from the
  * same address as an email you sent, to the same people, with its subject,
- * body and files. The body is as it was sent, its signature included, so
- * the current one isn't added again. Not tied to the original's
- * conversation: it's a new message, and the original is untouched.
+ * body and files. The body is as it was sent; its signature, when Gmail's
+ * mark shows where it is, goes under the text as a new message's does (and
+ * changes with From). Not tied to the original's conversation: it's a new
+ * message, and the original is untouched.
  */
 export function sendAgainDraft(
   source: SendAgainSource,
@@ -268,7 +289,10 @@ export function sendAgainDraft(
   // Sent from an address that's no longer yours (an alias since removed):
   // the account's default instead, and the note says so.
   const draft = newDraft(identities, source.accountId, accountEmail);
-  const html = source.html?.trim() ? source.html : textToHtml(source.text);
+  // Its signature apart, as a new message's (none found: it stays in the text).
+  const { html, signature } = splitSignature(
+    source.html?.trim() ? source.html : textToHtml(source.text),
+  );
   const note: SendAgainNote = {
     files: source.attachments.length,
     bccUnknown: source.bccUnknown,
@@ -286,8 +310,10 @@ export function sendAgainDraft(
     subject: source.subject,
     html,
     text: htmlToText(html),
-    signature: "",
-    signatureInBody: true,
+    signature,
+    // A signature without Gmail's mark may still be in the text: then From
+    // changing adds none under it.
+    signatureInBody: signature === "",
     forwarded: source.attachments,
     showCc: source.cc.length > 0,
     showBcc: source.bcc.length > 0,
@@ -479,12 +505,28 @@ export function replyDraft(
 
 /**
  * A saved draft (made here or in Gmail elsewhere) back on screen: a reply
- * goes inline in its conversation, anything else in the card. Its whole
- * saved body goes into the editor (signature and quote included, as
- * saved), so nothing is added again when it's sent.
+ * goes inline in its conversation, anything else in the card. Its saved
+ * body goes into the editor (a quote included, as saved), except a
+ * signature that ends it, which goes under the text as it was when written
+ * (`splitSignature`); nothing is added again when it's sent.
+ *
+ * Only the From address's own signature (in `identities`) is taken apart:
+ * shown apart, its images load as the person's own do. Anything else that
+ * ends with Gmail's mark (a forwarded email's own signature, say) stays in
+ * the text, where the draft's image rule covers it.
  */
-export function resumedDraft(opened: OpenedDraft, from: MessageId): Draft {
+export function resumedDraft(
+  opened: OpenedDraft,
+  from: MessageId,
+  identities: Identity[] = [],
+): Draft {
   const reply = opened.replyingTo !== null;
+  const saved = opened.html || textToHtml(opened.text);
+  // Its signature apart, as when it was written, when it ends the text and is its own.
+  const split = splitSignature(saved);
+  const own = signatureOf(identities, opened.accountId, opened.from);
+  const mine = own !== "" && sameHtml(trimSignature(split.signature), own);
+  const { html: body, signature } = mine ? split : { html: saved, signature: "" };
   return {
     id: nextId++,
     kind: reply ? "reply" : "new",
@@ -494,17 +536,18 @@ export function resumedDraft(opened: OpenedDraft, from: MessageId): Draft {
     cc: opened.cc,
     bcc: opened.bcc,
     subject: opened.subject,
-    html: opened.html || textToHtml(opened.text),
-    text: opened.text,
+    html: body,
+    text: signature ? htmlToText(body) : opened.text,
     edited: false,
     quote: "",
     quoteText: "",
-    signature: "",
-    // Saved with its signature in the text (as sent, or as Send again
-    // copied it), so changing From doesn't add another under it (review).
-    signatureInBody: true,
+    signature,
+    // A signature left in the text (no mark, or something after it): then
+    // changing From doesn't add another under it (review).
+    signatureInBody: signature === "",
     savedId: opened.draft,
     resumedFrom: from,
+    inReplyTo: opened.inReplyTo,
     opened: fieldsKey({ ...opened, attachments: opened.files }),
     // Its saved files, as plain attachments (sent and saved again as is).
     attachments: opened.files,
@@ -543,7 +586,7 @@ export function withIdentity(draft: Draft, identity: Identity): Draft {
     ...draft,
     accountId: identity.accountId,
     from,
-    // Send again's text already ends with the signature it was sent with.
+    // A signature left in the text (no Gmail mark): none added under it.
     signature: draft.signatureInBody ? "" : trimSignature(identity.signature ?? ""),
   };
 }
@@ -595,7 +638,8 @@ export function attachmentSize(a: Pick<OutgoingAttachment, "data">): number {
 export function sendProblem(draft: Draft): string | null {
   const total =
     draft.attachments.reduce((sum, a) => sum + attachmentSize(a), 0) +
-    draft.forwarded.reduce((sum, a) => sum + a.size, 0);
+    draft.forwarded.reduce((sum, a) => sum + a.size, 0) +
+    embeddedImageBytes(draft.html);
   if (total > MAX_ATTACHMENT_BYTES) return "Attachments are over Gmail’s 25 MB limit.";
   const everyone = [...draft.to, ...draft.cc, ...draft.bcc];
   if (everyone.length === 0) return "Add at least one recipient.";
@@ -637,6 +681,7 @@ export function hasChanges(draft: Draft): boolean {
 
 const LIST_STYLE = "margin:0;padding-left:1.5em";
 const TABLE_STYLE = "border-collapse:collapse";
+const IMAGE_STYLE = "max-width:100%;height:auto";
 const CELL_STYLE = "border:1px solid #d0d0d0;padding:2px 8px;text-align:left;vertical-align:top";
 
 /**
@@ -658,7 +703,10 @@ export function emailHtml(html: string, style: TextStyle = PLAIN_STYLE): string 
     // (the editor's own sizing hints mean nothing in an email).
     .replace(/<colgroup>.*?<\/colgroup>/g, "")
     .replace(/<table[^>]*>/g, `<table style="${TABLE_STYLE}">`)
-    .replace(/<(th|td)[^>]*>/g, (_m, tag: string) => `<${tag} style="${CELL_STYLE}">`);
+    .replace(/<(th|td)[^>]*>/g, (_m, tag: string) => `<${tag} style="${CELL_STYLE}">`)
+    // An image placed in the message keeps its size, but never overflows
+    // a narrow screen.
+    .replace(/<img ([^>]*?\bdata-size="[^"]*"[^>]*?)\s*\/?>/g, `<img $1 style="${IMAGE_STYLE}">`);
   // The starting font (Settings → Composing) around what was written, so
   // it reaches the reader; text formatted in the editor keeps its own.
   const css = styleCss(style);

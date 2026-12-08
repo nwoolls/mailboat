@@ -128,6 +128,42 @@ first, or start the built dev copy next to it:
 copy takes the same flag: `open -n -a Mailboat --args --clean-start` on the
 Mac, `mailboat.exe --clean-start` on Windows.
 
+## A universal Mac build (Intel and Apple silicon)
+
+The released Mac app is universal: one app with an Apple silicon half and an
+Intel half. `bun tauri dev` builds only this Mac's half. To build the
+release's kind, once:
+
+```sh
+rustup target add x86_64-apple-darwin
+```
+
+Then:
+
+```sh
+bun tauri build --target universal-apple-darwin --bundles app,dmg --config src-tauri/tauri.notices.conf.json
+```
+
+The app and disk image land in `target/universal-apple-darwin/release/bundle/`.
+To try the Intel half on an Apple silicon Mac, run it under Rosetta:
+`arch -x86_64 <path to the app>/Contents/MacOS/mailboat --clean-start`.
+Rosetta runs it, but it isn't an Intel Mac: Apple Intelligence still works
+there, as the hardware is Apple silicon.
+
+Two things the dev copy and this build share:
+
+- The notices file. A universal build writes it for
+  `universal-apple-darwin`, and the dev app takes only one made for this
+  Mac's own target, so run
+  `bun scripts/make-notices.ts --target aarch64-apple-darwin` again before
+  looking at the licenses in `bun tauri dev`.
+- The Apple Intelligence helper in `src-tauri/binaries/`. Debug and
+  release builds write the same files, and a debug build leaves the
+  helper's symbols in. Before a local release build that follows dev
+  builds, `touch src-tauri/macos/ai-helper.swift`, so the release build
+  makes the helper again and strips it. The release workflow starts from
+  a clean checkout, so this only matters for a local build.
+
 ## Windows (built on the Mac)
 
 Mailboat for Windows is built on the Mac and tried in a Windows VM. One-time
@@ -210,6 +246,24 @@ bun run check:quick   # while working: only what changed, fast tests only
 bun run check         # everything (format, lint, types, Vitest, clippy, cargo test, Playwright); before committing
 ```
 
+`bun run check` (`scripts/check.sh`) runs the web checks and the Rust checks
+side by side and prints each one's output when both are done, then runs the
+browser tests on 4 workers. The browser tests never run beside a Rust build,
+since their timing tests fail more often on a busy Mac. If
+`target/debug/deps` holds more than 200,000 files, it runs `cargo clean`
+first: on macOS, Rust leaves a few thousand object files there with every
+rebuild and never removes the old ones, and a folder that size slows
+anything that lists it. The full build after a clean takes about a minute and
+a half. Set `CHECK_MAX_DEPS` to use a different limit.
+
+On CI, the browser tests run in three parts, each on its own Mac runner with
+one worker (`--shard`): three jobs, `browser-1` to `browser-3`, that each
+call `.github/workflows/browser-tests.yml` with their part's number. The job
+named "Browser tests (WebKit, Chromium)" runs with `always()`, so it still
+runs on a canceled run, though not on a force-cancel. It passes only when
+all three parts passed, or when all three were skipped because the pull
+request changed only docs or the website.
+
 The browser tests (`tests/browser`, Playwright) need WebKit and Chromium once:
 
 ```sh
@@ -236,18 +290,23 @@ of browser tests beside a long one, give it another port:
 These steps come from the fixes written up in `docs/ROADMAP.md` → Flaky
 tests:
 
-1. Read what CI kept. A failed run uploads `playwright-report` with a trace
-   of the failing test: `gh run download <run> -n playwright-report -D <dir>`.
+1. Read what CI kept. A failed part of the browser tests uploads
+   `playwright-report-<part>` (1 to 3) with a trace of the failing test:
+   `gh run download <run> -n playwright-report-<part> -D <dir>`.
    Each `*.trace` file in `trace.zip` is one JSON event per line, and the
    `after` events carry what each step returned (every value a poll read,
    for example). Read with the step times, they usually show what was late.
+   A trace from a run on a Mac has DOM snapshots but no screenshots: they
+   crashed macOS's window server (`playwright.config.ts`). To get them for
+   one test, run it alone on 1 worker with `PW_TRACE_SCREENSHOTS=1`.
 2. Work in a separate worktree (`git worktree add`), branched from `main`
    when the test and the code it covers are on `main`.
 3. Try to make it fail: `--repeat-each=20`, then the slowed page
-   (`bun run test:browser:slow`), then `--workers=8`, then with every core
-   busy. For the last, run `gitleaks git` on the repository in a loop, one
-   per core, beside the tests; ask the owner before starting it, since it
-   takes the whole machine.
+   (`bun run test:browser:slow`), then `--workers=4`, then with the
+   machine busy. For the last, run `gitleaks git` on the repository in a
+   loop beside the tests, with no more than 4 workers and loops in total;
+   ask the owner before starting it. Runs with more, one per core, crashed
+   the owner's Mac (2026-12-02).
 4. If it still passes, force the timing instead of waiting for luck. A
    throwaway spec that sweeps the suspect delay (when a stall starts and
    how long it lasts, a pause before a check) and prints the result of
@@ -264,7 +323,7 @@ tests:
    it fails with its own message instead of the test's timeout.
 6. Make the test fail without the fix (a longer stall, a held answer), so
    it no longer needs a slow runner to catch the problem. Then run it with
-   the fix: repeated, slowed, on 8 workers and under load, and record the
+   the fix: repeated, slowed, on 4 workers and under load, and record the
    counts in the roadmap entry.
 7. Pick the changeset by what the fix changed. A fix only to tests, the
    test harness or docs takes an empty one (`bun run changeset --empty`).
@@ -307,14 +366,18 @@ The mail cache's SQLite is SQLite3 Multiple Ciphers, an encrypting build of
 SQLite. rusqlite doesn't offer it, so `vendor/libsqlite3-sys/` holds a copy
 of rusqlite's `libsqlite3-sys` that compiles it instead of plain SQLite, and
 the workspace's `Cargo.toml` swaps the copy in with `[patch.crates-io]`. The
-copy changes four things, each marked `app:` in its `build.rs` and
+copy changes five things, each marked `app:` in its `build.rs` and
 `Cargo.toml`: the source it compiles (from the `sqlite3mc-src` crate);
 temporary tables and sorts kept in memory (`SQLITE_TEMP_STORE=2`), as
 SQLite3 Multiple Ciphers doesn't encrypt temporary files; for Windows builds
 with clang-cl, a flag that works around
 [utelle/SQLite3MultipleCiphers#319](https://github.com/utelle/SQLite3MultipleCiphers/issues/319);
-and, on Linux, hidden symbols (`-fvisibility=hidden`), so WebKitGTK and
-libsoup keep using the system's SQLite rather than the app's.
+on Linux, hidden symbols (`-fvisibility=hidden`), so WebKitGTK and libsoup
+keep using the system's SQLite rather than the app's; and Cargo watches
+`sqlite3/wasm32-wasi-vfs.c` only when the WASI build compiles it. The copy
+leaves that file out, and Cargo counts a missing watched file as changed;
+while the line watched it always, every Cargo command rebuilt SQLite,
+rusqlite and everything that depends on them.
 The copy leaves out SQLite's own source files. The code for SQLCipher and
 the other build modes stays in its `build.rs` and `Cargo.toml`, unused: the
 app uses only the bundled build.
@@ -562,8 +625,9 @@ and signs the disk image; a separate step notarizes and staples the disk image
 with `notarytool` (Tauri doesn't, and Gatekeeper calls an unnotarized image
 "Unnotarized Developer ID"); the job then checks the signature, the ticket and
 Gatekeeper's verdict on the app and on the disk image, and that every binary
-in the app is Apple silicon only. It always deletes the keychain and the key
-file at the end, and uses no build cache.
+in the app is universal (Apple silicon and Intel, each architecture checked on
+its own by `scripts/check-binaries.ts`). It always deletes the keychain and
+the key file at the end, and uses no build cache.
 
 The Windows jobs cross-build the installers on a Mac runner, as
 `scripts/windows.sh` does on your machine, and sign them with
@@ -754,6 +818,13 @@ notes for people:
   not one per screensaver).
 - Leave out a fix to something new in the same release (people never saw the
   problem) and details only the change's author would notice.
+- For a stable release, roll each feature up across its betas: one entry
+  that describes it as it ships, not one per beta. If a feature came in
+  beta.0, was fixed in beta.1 and gained an option in beta.3, the stable
+  notes have one entry for it with the option in it, and the fix drops out
+  (people on the stable channel never saw the problem).
+  Roll up only what the changesets show to be the same feature; when that
+  isn't clear, keep the entries apart (owner, 2026-11-29).
 - Keep every change people can see or rely on, with its facts: names of
   settings and menus, shortcuts, defaults, platforms. Add nothing the
   changesets don't say.
@@ -775,8 +846,9 @@ notes for people:
    app and for this version (and makes nothing if one is wrong), writes
    `latest.json` and `SHA256SUMS`, attests where the files came from, and makes
    the draft release. The release also carries a software bill of materials
-   for each download, named after it: `<App>_<version>_aarch64.cdx.json` for
-   the Mac app, `…_x64.cdx.json` and `…_arm64.cdx.json` for the Windows
+   for each download, named after it: `<App>_<version>_universal.cdx.json`
+   for the Mac app (both architectures' crates), `…_x64.cdx.json` and
+   `…_arm64.cdx.json` for the Windows
    installers (CycloneDX: every Rust crate that platform's build ships or
    uses, and every JavaScript package, each with its hash; every shipped or
    optional one with its license, while a build-only package not installed
@@ -788,6 +860,31 @@ notes for people:
    changes the app, so a shipped dependency without a license fails there
    first. To make them locally, on a Mac:
    `bun scripts/make-sbom.ts --version <version> --out <folder>`.
+   Each build also puts the license texts of the packages it ships inside
+   the app, as `THIRD-PARTY-NOTICES.txt` (in the app's Resources on the Mac,
+   beside the program on Windows). `src-tauri/tauri.notices.conf.json` runs
+   `scripts/make-notices.ts` to make the file for the target being built,
+   and adds it to the bundle; the release, the test builds and
+   `scripts/windows.sh build` all pass it. A package with no license file
+   gets its license's standard text from `scripts/licenses/`; one whose
+   license has none there stops the build. So does a license text holding
+   a line of exactly 78 `=`, the line that starts each group in the file,
+   since the app splits the file into groups at those lines. Just before bundling, `--verify`
+   checks that the file was made for the target being built, and the
+   release and test-build workflows check it again afterwards: in the
+   finished app on the Mac, and on Windows in the copy beside the program
+   (the installer reads the source file the first check covered). CI
+   checks every download's notices on each pull request that changes the
+   app (`bun scripts/make-notices.ts --check`). A local `bun tauri build`
+   without that config makes an app without the notices. `bun tauri dev`
+   and `bun run demo` on a Mac show them in Settings → General →
+   Open-source licenses once the file has been made with
+   `bun scripts/make-notices.ts --target aarch64-apple-darwin`:
+   `scripts/dev-run.sh` copies it into the dev app when its first line
+   names this Mac's target (screenshots of the sheet need this). Without it, the sheet says the list isn't in this
+   build. Build one target
+   at a time from a checkout: every target writes the same notices file,
+   and two builds at once can bundle each other's.
 4. Read the draft on GitHub (files, notes), then **Publish release**. Only a
    published release is what the update addresses redirect to. Publishing
    also runs `update-channel.yml`, which points the Beta channel at it.
@@ -822,6 +919,72 @@ publishes nothing, to try the builds without a tag.
   checks against it without asking GitHub) and `<App>_<version>.intoto.jsonl`,
   its signed statements, which OpenSSF Scorecard looks for. Both are made
   after the checksums, so `SHA256SUMS` doesn't list them.
+
+### Release docs
+
+While a release is being built, everything people see about it outside the
+app waits for the release in one draft pull request (owner, 2026-11-29;
+#272 did this for 0.4.0). The website deploys when its changes merge, and
+its download buttons give the latest release, so a feature card or a
+policy line for a feature that isn't released yet would describe something
+the app people can download doesn't do.
+
+**What goes in it, and only in it:**
+- the website: the feature cards on its home page, the privacy policy
+  (`website/privacy.html`), other pages, and the images in
+  `website/images/`
+- `docs/FEATURES.md` (the features gallery), and the README's pictures and
+  text about features
+- the pictures in `docs/images/` (the gallery's screenshots, the README's
+  main picture and GitHub's social preview) and the short looping videos in
+  `docs/images/loops/`
+- the trailers (`video/`)
+
+**What a feature's pull request carries:** the code and its tests, the text
+the app shows (Settings → Privacy included, since it ships with the code),
+its changeset, `docs/ARCHITECTURE.md`, and its roadmap item. It doesn't
+touch anything in the list above, with the two exceptions below. Instead
+it adds a line to the release's "Release docs" item in `docs/ROADMAP.md`,
+saying what the docs need: a card, a policy line, a FEATURES.md section, a
+picture, a loop.
+
+Two changes don't wait for the release docs pull request. A check in CI
+compares them with the code on `main`, so they change in the same pull
+request as that code, and go live on the site when it merges, before the
+release:
+- A change to the Google permissions the app asks for (`SCOPES`), to a
+  default the policy states (an entry in `CLAIMS`, `scripts/policy.ts`) or
+  to behavior it states (an entry in `BEHAVIORS`) updates the policy in the
+  feature's pull request: `bun run check:website` compares
+  `website/privacy.html` with the code and fails CI when the two disagree.
+  `check:website` also fails when a function that `BEHAVIORS` pins changes, even if the policy is still true: reread the sentence and
+  update the pin in the same pull request.
+- The version notice in `README.md` and the version chip on the home page
+  change in the release's own version pull request (Releasing → A stable
+  release, step 3): `bun run check:readme` and `check:website` compare them
+  with `package.json`.
+
+**How it runs:**
+1. When the owner says to, an agent session of its own (not the one
+   building a feature) branches
+   `release-docs-<version>` from `main` and opens a draft pull request,
+   with an empty changeset (it changes nothing the app does).
+2. It works through the "Release docs" item as features merge to `main`.
+   Pictures and loops are taken of the merged features, in demo mode
+   (`scripts/screenshots/README.md`), so it rebases on `main` as it goes.
+   Before it merges, each claim and picture is checked against the
+   release's tag: a feature merged to `main` after the tag was cut goes to
+   the next release's docs.
+3. Reviews follow the usual review rounds (`AGENTS.md` → Pull requests). The
+   policy and the cards must say only what the code does, as `bun run
+   check:website` partly checks.
+4. It merges only after the owner publishes the stable release (a beta
+   doesn't count: the site's download buttons link to the latest stable
+   release), and then the release docs session ticks the release's
+   "Release docs" item in `docs/ROADMAP.md`. Anything
+   left for later is said in its description: a picture to retake, or
+   GitHub's social preview image, which is uploaded again by hand in the
+   repository's settings.
 
 ## Versions and the changelog
 

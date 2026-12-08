@@ -1,5 +1,185 @@
 # Changelog
 
+## 0.5.0-beta.5
+
+### Conversations
+
+- On a busy computer, a conversation whose emails take a while to show now still opens at its first unread email instead of at the top.
+- When Gmail refuses a change to a conversation, a change made right after to another one no longer comes undone, and a conversation kept as read in Unread or in a saved search for unread mail now shows the change put back, or leaves once it is gone.
+- In the Trash, a conversation with only some of its emails there no longer offers Move to Trash, which would have sent the rest of it to the Trash too.
+
+### Japanese, Chinese and Korean
+
+- Return and Esc while an input method converts text only confirm or cancel the conversion, and no longer send a Write with AI request, add or clear an address, or close the panel or message.
+- Emails that Gmail hands over in UTF-8 under an older charset's label (such as Windows-31J) now show their text instead of garbled characters. Ones already downloaded with Chinese, Japanese or Korean text are downloaded again when next opened or in the background.
+
+### Security and privacy
+
+- The library the app uses to read JSON is updated with two security fixes for the way it reads untrusted input.
+
+### Libraries
+
+- The libraries that run the app's window and web view are updated to Tauri 2.13, and the ones the app uses for dates, reading email, AI apps and Windows to their latest versions.
+
+## 0.5.0-beta.4
+
+### Conversations
+
+- An email's Reply, Reply all, Forward and ⋯ buttons now fade in over its date, after a short wait, instead of appearing at once.
+- Opening a conversation again after marking it unread with `u` now marks it read again, as the first opening did. With "after a few seconds", closing the conversation before then leaves it unread.
+- In the Trash, Reply and Forward now answer the deleted email shown, not another email of the conversation that's folded away there.
+- An email shown from its folded line, moved back to the Inbox and deleted again now folds away again, instead of staying shown.
+
+### Keyboard and menus
+
+- The arrow keys now move between the choices of a setting, in Settings and when setting up the app, and Space or Enter chooses; each group of choices is a single Tab stop.
+- The label picker now moves with its button when the window is resized, and stays inside the window.
+- On a Mac, the right-click menu no longer offers Translate selection for text selected in the app's own views, such as Show original or a summary card.
+
+### Fixes
+
+- A `mailto:` link opened in the moment the app starts now opens a new message, instead of waiting until another link arrives.
+- Closing the mail cache now releases its lock at once, even if a helper process the app started still has the lock file open.
+
+### Security and privacy
+
+- A sign-in code's Copy button now keeps the code out of Windows' clipboard history and marks it as sensitive for clipboard managers. Clipboard sync to your other devices is left on (on Windows, a code goes only when sync is automatic).
+
+## 0.5.0-beta.3
+
+### New
+
+- **Actions for each email.** In a conversation, hover an email's header for Reply, Reply all and Forward, or open its ⋯ menu (or right-click the header) to print, translate or show the original of that email alone. ⌘K lists the same actions for the email outlined with the arrow keys.
+- **Mark, label or delete one email.** An email's ⋯ menu can also mark it and the emails after it unread, label that email alone, or move it to the Trash, and an email already in the Trash can go back to the Inbox. Deleting and labeling can be undone. In its conversation, a deleted email folds into a line that shows it again when clicked, as in Gmail; in the Trash, the emails that aren't deleted fold instead. Deleting the last email left outside the Trash moves the whole conversation there.
+- The shipment card now shows the store, the expected delivery day and an Ordered status. It recognizes Canada Post, Royal Mail, OnTrac and Australia Post, opens the email's own tracking link when the carrier isn't known, and gathers an account's emails about one package into one card.
+
+### Search
+
+- In the search box, Return or ↓ takes you to the results, Esc clears the search and then goes back to the list, and `/` selects the text so you can type a new search over it.
+
+### Fixes
+
+- Copy works on Windows: sign-in codes, tracking numbers, an email's original, an address from a person's card and the AI apps setup line no longer show an error.
+
+### Security and privacy
+
+- The quote in a reply or forward, and a saved draft opened again, now load remote images only when the email they reply to or forward would load them in the reader, and Load images there remembers the sender, as in the reader. The reader's image notice, and the new ones on quotes and drafts, now say why images are hidden. A reopened draft whose email isn't on this computer keeps its images hidden until you choose Show here.
+
+## 0.5.0-beta.2
+
+### New
+
+- **Intel Macs.** The Mac app now runs on Intel Macs as well as Apple silicon, in one download.
+- **A card for each person.** Rest the pointer on a name on an email, or click one in Details, to copy their address, start a new message to them, or search their emails.
+- **Images in the text.** A PNG, JPEG, GIF or WebP image dropped or pasted into a message now goes into its text instead of being attached: where it's dropped on the text, or at the cursor otherwise. A bar under a selected image offers Small, Best fit and Original size, as in Gmail, and a reopened draft keeps the images in its text.
+- The conversation list now tells screen readers which conversation the arrow keys are on and where it sits in the list, and names each one in words: whether it's unread or starred, who wrote, the subject and the date.
+- The subject and the summary above a conversation can be selected with the mouse, to copy them.
+
+### Search
+
+- In a saved search for unread mail, a conversation you read stays in the list until you leave it, as it does in Unread. After you remove an account, Unread no longer keeps showing that account's mail you had read there.
+- Clearing the search box with its X no longer opens the list of recent searches.
+
+### AI
+
+- ChatGPT works again with Codex 0.173.0, which had paused it with a new switch (daemon_updates) that has now been reviewed.
+
+### Fixes
+
+- A draft reply opens, or is offered, in its conversation after Gmail has saved it again; a conversation says when it holds a draft that didn't open; and deleting a reopened draft no longer shows a false error.
+- When emails took a while to load, a conversation could open at the top; it now opens scrolled to its first unread email.
+- When the computer was busy, ↑ in an open conversation could outline the first email without scrolling to it; the reader now scrolls there.
+- The Undo button after an action shows its keyboard shortcut, and the shortcut no longer presses a toast's other buttons.
+
+## 0.5.0-beta.1
+
+### New
+
+- Screen readers now name each email as you move through a conversation with the arrow keys (its sender, date, and whether it's unread, a draft, or collapsed), and the reply you're writing.
+
+### Sidebar
+
+- The Saved searches section folds away from its header, like an account, and the account and Gmail marks on saved searches line up from row to row.
+
+### Writing
+
+- Minimizing the floating card with a message you're writing now shrinks it into its tab at the bottom of the window, and opening the tab grows it back, so you can see where it went.
+
+### Toybox and screensavers
+
+- The fireflies screensaver spreads out over the screen again after its flies form the boat, instead of staying bunched in the middle, and on a big screen the boat now forms before they scatter.
+
+## 0.5.0-beta.0
+
+### New
+
+- **Saved searches.** Save a search to keep it in the sidebar under Saved searches. One that uses only the common `in:`, `is:`, `label:` and `from:` searches opens at once, works offline, can show a count, and updates as you work: `in:inbox label:Waiting` drops a conversation when you archive it. Edit a saved search in the search box with its results showing, rename it, choose whether it counts unread conversations, all of them or none, move it up or down, or delete it with Undo.
+- **Open-source licenses.** Settings → General has a new Open-source licenses row that lists the open-source packages built into the app, with each one's license. The app also includes their license notices in a file named THIRD-PARTY-NOTICES.txt.
+
+### Sidebar
+
+- A label's ⋮ button now shows only while the pointer or the keyboard is on the label, so a selected label keeps its count in view.
+
+### Fixes
+
+- With the reply outlined in a conversation, Enter or → now always goes back into its text, even when pressed right after an arrow key, before the reader has scrolled down to it.
+
+### Security and privacy
+
+- Saved searches are kept on this computer. When the app asks Gmail for older mail, Gmail gets the saved search's words, as it does for a typed search; Settings → Privacy says so.
+
+## 0.4.0
+
+### New
+
+- **Templates.** Save emails you write often and start from them, from the Templates button while writing (⇧⌘T) or from ⌘K. A template can set From, the people it's to and the subject, and can have fields that you fill in each time it's used: text, a list of items, a date or a date and time in the format you choose (some formats leave out the year, and "Date" spells out the month), a choice, or a first name. A field left empty, in the subject or the message, stays highlighted, and Send asks about it. Make and edit them in Settings → Templates, or save what you're writing or an email you sent (from its menu) as one. They're kept on this computer, for all your accounts.
+- **Inbox categories.** Gmail's inbox categories can show as tabs beside the Inbox's title, per account, from Settings → Viewing. With them on, the Inbox count shows Primary only, and so do the Dock badge and notifications while those are set to Inbox.
+- **Shipment card.** An email about a package on its way shows a card at the top with what the email says of its status, carrier, item, tracking number and order number. "Track package" opens the carrier's own tracking page for the number, or Amazon's tracker for an Amazon order, and "View order" opens the store's page for the order.
+- **Read a conversation with the keyboard.** Press → or Enter on an open conversation (or click it), then ↑ and ↓ move between its emails and the reply you're writing, → and ← open and close an email, → or Enter on the reply goes back into its text, and Esc or ← goes back to the list. Esc in a reply now steps out to the conversation first.
+- A reply you're writing now stays at the bottom of the conversation as it grows, until you scroll up or click or press a key on an email above it. Scroll back down to the end and it stays there again.
+- On the Mac, misspelled words are underlined as you type in a message's subject and text, in a template, in a signature or in a vacation reply.
+- A long subject wraps onto more lines instead of scrolling sideways.
+- When Send again's copy or a reopened draft ends with a signature Gmail marked, it shows under the message, as a new message's does.
+
+### AI
+
+- AI answers in the writing assistant and the summary card now appear a word at a time at an even pace, with an animated ✦ and sweeping placeholders while they're written. Insert and Replace rise in once a draft is finished.
+
+### Windows
+
+- Right-clicking the taskbar icon offers New message and the unified folders (Inbox, Unread, Starred, Drafts, Archive and All Mail).
+- Settings says the theme follows Windows and no longer shows a notification button that only works on a Mac, and the button that shows a saved file says File Explorer instead of Finder.
+
+### Fixes
+
+- Emails that say they're in an older character set no longer show stray characters such as "Â" before a button or "Ã—" in place of "×". Emails already downloaded with them are downloaded again in the background or when opened, and show the fixed text once that download succeeds.
+- On macOS, right-clicking an image or link in an email shows the app's menu again (Save Image, Copy Image, Open Link, Copy Link), Translate selection is back in the menu over text selected in an email, and right-click menus no longer offer Reload, which reloaded the whole app, or Open Frame in New Window over an email.
+- Right after n or p in a conversation, the arrow keys, Space, Page Up and Page Down, Home and End now scroll the email instead of being pulled back, and so does the scroll wheel, unless the pointer is over an email's text.
+- On a busy computer, a reply being written no longer ends up slightly out of place after the writing assistant above it opens or closes.
+- In a narrow window, or with a larger system font, a setting's control moves below its description instead of covering it.
+- Removing an account or deleting all data now says it can also sign those accounts out of the app on your other computers, and Windows no longer says "this Mac" in Settings or in its AI messages.
+
+### Security and privacy
+
+- The mail database on your computer is encrypted, with its key kept in your system keychain. A database from an earlier version is encrypted the first time this version starts with no other copy of the app open; quit any older copy before updating, as it can't read the encrypted database. If the keychain doesn't answer, the app waits for it with Try again and Quit; if the key is missing or doesn't match, the app starts a new cache and asks you to sign in again.
+- Downloaded attachments and images are encrypted on your computer too, with a key derived from the mail database's key. The ones downloaded by an earlier version are deleted and downloaded again when needed. Opening an attachment in another app uses a copy that is deleted when the app quits or starts again (on Windows, a copy still open in another app is deleted at a later start). Settings → Privacy says so.
+- An email deleted while it was opening, being replied to or loading its images can no longer have its text, attachments, invitation or Reply-To saved onto another account's email, or its draft linked to one.
+- On Windows, attachments the app saves are marked as downloaded from the internet, as browsers mark their downloads, so Windows and apps such as Office can apply their protections for files from the internet.
+
+## 0.4.0-beta.2
+
+### New
+
+- **Shipment card.** An email about a package on its way shows a card at the top with what the email gives of its status, carrier, item, tracking number and order number. "Track package" opens the carrier's own tracking page for the number, or Amazon's tracker for an Amazon order, and "View order" opens the store's page for the order.
+- **A template from a sent email.** An email you sent can be saved as a template from its menu. When Send again's copy or a reopened draft ends with a signature Gmail marked, it shows under the message, as a new message's does, so a template saved from them leaves it out.
+- A template's date can leave out the year ("Monday, January 11th", "January 11th", or with the time "Monday, January 11th at 9:00 PM"), and that is what a newly added date field starts with. The "Date" format spells out the month.
+- On the Mac, misspelled words are underlined as you type in a message's subject and text, in a template, in a signature or in a vacation reply.
+
+### Fixes
+
+- Emails that say they're in an older character set no longer show stray characters such as "Â" before a button or "Ã—" in place of "×". Emails already downloaded with them are downloaded again in the background or when opened, and show the fixed text once that download succeeds.
+- On macOS, right-clicking an image or link in an email shows the app's menu again (Save Image, Copy Image, Open Link, Copy Link), Translate selection is back in the menu over text selected in an email, and right-click menus no longer offer Reload, which reloaded the whole app, or Open Frame in New Window over an email.
+
 ## 0.4.0-beta.1
 
 ### New

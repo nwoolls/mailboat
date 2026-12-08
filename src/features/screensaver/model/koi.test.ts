@@ -26,17 +26,22 @@ describe("KoiScene", () => {
     expect(inMiddle / samples).toBeLessThan(0.3);
   });
 
+  // Ten simulated minutes, frame by frame (it ran past a 5 s limit on a busy
+  // machine; `vitest.config.ts` gives every test 30 s).
   it("sends one koi at a time to nibble the letters", () => {
     const scene = new KoiScene(testSetup(460, 260, seeded(2)));
     let visits = 0;
     let wasVisiting = false;
+    let most = 0;
     for (let i = 0; i < 60 * 600; i++) {
       scene.frame(1 / 60, null);
       const visiting = scene.fish.filter((f) => f.target || f.nibble > 0).length;
-      expect(visiting).toBeLessThanOrEqual(1);
+      // Checked once at the end: an `expect` per frame cost more than the pond.
+      most = Math.max(most, visiting);
       if (visiting && !wasVisiting) visits++;
       wasVisiting = visiting > 0;
     }
+    expect(most).toBeLessThanOrEqual(1);
     // They still come to nibble, often.
     expect(visits).toBeGreaterThan(10);
   });

@@ -56,7 +56,7 @@ const PAYLOADS = [
 ];
 /** One bill of materials per download (Linux: one per processor). */
 const SBOMS = [
-  "App_0.1.0_aarch64.cdx.json",
+  "App_0.1.0_universal.cdx.json",
   "App_0.1.0_x64.cdx.json",
   "App_0.1.0_arm64.cdx.json",
   "App_0.1.0_linux_amd64.cdx.json",
@@ -98,7 +98,7 @@ function setup(
       writeFileSync(from(`${name}.sig`), sigFile(bytes, opts.signedBy ?? key, signedFor));
     }
   }
-  writeFileSync(from("App_0.1.0_aarch64.dmg"), "a disk image");
+  writeFileSync(from("App_0.1.0_universal.dmg"), "a disk image");
   writeFileSync(from("App.app.zip"), "the checking zip: not published");
   for (const name of opts.sboms ?? SBOMS) writeFileSync(from(name), "{}");
   writeFileSync(
@@ -146,9 +146,9 @@ describe("making a release's files", () => {
       [
         "App.app.tar.gz",
         "App.app.tar.gz.sig",
-        "App_0.1.0_aarch64.dmg",
         "App_0.1.0_arm64-setup.exe",
         "App_0.1.0_arm64-setup.exe.sig",
+        "App_0.1.0_universal.dmg",
         "App_0.1.0_x64-setup.exe",
         "App_0.1.0_x64-setup.exe.sig",
         ...SBOMS,
@@ -156,6 +156,7 @@ describe("making a release's files", () => {
         ...LINUX.map((f) => `${f}.sig`),
         "App_aarch64.dmg",
         "App_arm64-setup.exe",
+        "App_universal.dmg",
         "App_x64-setup.exe",
         ...LINUX_STABLE,
         "SHA256SUMS",
@@ -166,6 +167,7 @@ describe("making a release's files", () => {
     expect(manifest.version).toBe("0.1.0");
     expect(Object.keys(manifest.platforms)).toEqual([
       "darwin-aarch64",
+      "darwin-x86_64",
       "windows-x86_64",
       "windows-aarch64",
       "linux-x86_64-appimage",
@@ -175,6 +177,8 @@ describe("making a release's files", () => {
       "linux-aarch64-deb",
       "linux-aarch64-rpm",
     ]);
+    // One universal tarball updates both kinds of Mac.
+    expect(manifest.platforms["darwin-x86_64"]).toEqual(manifest.platforms["darwin-aarch64"]);
     expect(manifest.platforms["linux-aarch64-deb"].url).toBe(
       "https://github.com/owner/name/releases/download/v0.1.0/App_0.1.0_arm64.deb",
     );
@@ -185,7 +189,7 @@ describe("making a release's files", () => {
       readFileSync(join(dir, "to", "SHA256SUMS"), "utf8")
         .trim()
         .split("\n"),
-    ).toHaveLength(14 + 4 + 3 * LINUX.length);
+    ).toHaveLength(15 + 4 + 3 * LINUX.length);
     expect(readFileSync(join(dir, "notes.md"), "utf8")).toBe("First release.\n");
   });
 
@@ -193,7 +197,9 @@ describe("making a release's files", () => {
     expect(run().code).toBe(0);
     const to = (f: string) => readFileSync(join(dir, "to", f));
     for (const [stable, versioned] of [
-      ["App_aarch64.dmg", "App_0.1.0_aarch64.dmg"],
+      ["App_universal.dmg", "App_0.1.0_universal.dmg"],
+      // The name links used before the universal build.
+      ["App_aarch64.dmg", "App_0.1.0_universal.dmg"],
       ["App_x64-setup.exe", "App_0.1.0_x64-setup.exe"],
       ["App_arm64-setup.exe", "App_0.1.0_arm64-setup.exe"],
       ...LINUX_STABLE.map((name, i) => [name, LINUX[i]!] as const),
@@ -206,12 +212,12 @@ describe("making a release's files", () => {
     expect(manifest).not.toContain("App_arm64-setup.exe");
     const sums = readFileSync(join(dir, "to", "SHA256SUMS"), "utf8");
     for (const stable of [
+      "App_universal.dmg",
       "App_aarch64.dmg",
       "App_x64-setup.exe",
       "App_arm64-setup.exe",
       ...LINUX_STABLE,
     ]) {
-      expect(manifest).not.toContain(`/${stable}"`);
       expect(sums).toContain(`  ${stable}\n`);
     }
     // the update tarball and the signatures get no copy
@@ -224,18 +230,21 @@ describe("making a release's files", () => {
 describe("a release that must not be made", () => {
   it("is refused, making nothing, when an installer's name has no version to take out", () => {
     setup();
-    renameSync(join(dir, "from", "App_0.1.0_aarch64.dmg"), join(dir, "from", "App_aarch64.dmg"));
+    renameSync(
+      join(dir, "from", "App_0.1.0_universal.dmg"),
+      join(dir, "from", "App_universal.dmg"),
+    );
     const { code, out } = run();
     expect(code).toBe(1);
     expect(out).toContain("doesn't contain");
-    expect(out).toContain("App_aarch64.dmg");
+    expect(out).toContain("App_universal.dmg");
     expect(() => readdirSync(join(dir, "to"))).toThrow();
   });
 
   it("is refused, making nothing, when a version-free name would overwrite another file", () => {
     setup();
     // a doubled version: its version-free name is the other disk image's own name
-    writeFileSync(join(dir, "from", "App_0.1.0_0.1.0_aarch64.dmg"), "another disk image");
+    writeFileSync(join(dir, "from", "App_0.1.0_0.1.0_universal.dmg"), "another disk image");
     const { code, out } = run();
     expect(code).toBe(1);
     expect(out).toContain("would be copied over another file");
@@ -253,10 +262,22 @@ describe("a release that must not be made", () => {
 
   it("is refused, making nothing, when one of the installers is missing", () => {
     setup();
-    rmSync(join(dir, "from", "App_0.1.0_aarch64.dmg"));
+    rmSync(join(dir, "from", "App_0.1.0_universal.dmg"));
     const { code, out } = run();
     expect(code).toBe(1);
-    expect(out).toContain("no installer ending in .dmg");
+    expect(out).toContain("no installer ending in _universal.dmg");
+    expect(() => readdirSync(join(dir, "to"))).toThrow();
+  });
+
+  it("is refused, making nothing, when the Mac's disk image isn't the universal build", () => {
+    setup();
+    renameSync(
+      join(dir, "from", "App_0.1.0_universal.dmg"),
+      join(dir, "from", "App_0.1.0_aarch64.dmg"),
+    );
+    const { code, out } = run();
+    expect(code).toBe(1);
+    expect(out).toContain("no installer ending in _universal.dmg");
     expect(() => readdirSync(join(dir, "to"))).toThrow();
   });
 

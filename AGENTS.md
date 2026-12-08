@@ -92,6 +92,19 @@ How this is enforced:
 - `docs/RELEASE.md`: the release plans (closed and paid, open source,
   hybrid) and the research behind them. The owner chose the hybrid
   (2026-10-25); its work is tracked in the roadmap, Milestones 10–18.
+- Release docs: while a release is being built, the website, the policy,
+  `docs/FEATURES.md`, pictures, loops and trailers for its features wait in
+  one draft pull request of their own, merged after the release
+  (`docs/DEVELOPMENT.md` → Releasing → Release docs; owner, 2026-11-29). A
+  feature's pull request doesn't touch them; it adds what they need to the
+  release's "Release docs" item in the roadmap. The rules below for the
+  website and the policy apply to that pull request, and "in the same
+  commit" below means that pull request for an unreleased feature. Two
+  exceptions stay with the code, since a check ties them to it: a change to
+  `SCOPES`, to a default the policy states or to behavior it states
+  (`BEHAVIORS`) updates the policy in the feature's own pull request, and
+  the version notice and chip change in the release's version pull request
+  (that section says how).
 - `website/`: the public site. Its feature cards and `website/privacy.html`
   must match what the app does, because Google's verification reads the
   policy against the app. A change to what leaves the device, the Google
@@ -99,20 +112,27 @@ How this is enforced:
   in Settings updates the policy in the same commit, and a new or changed
   feature updates its card. Say only what the code does (check it); when the
   app is more private than the policy claims, fix the policy too.
-  `bun run check:website` backs this for two things (`scripts/policy.ts`): it
-  fails when a permission in `SCOPES` has no line in the policy's list (or the
-  list has one `SCOPES` doesn't ask for), and when a default the policy states
+  `bun run check:website` backs this for three things (`scripts/policy.ts`):
+  it fails when a permission in `SCOPES` has no line in the policy's list (or
+  the list has one `SCOPES` doesn't ask for), when a default the policy states
   no longer matches the code (`crates/core/src/settings.rs`, and the update
-  schedule in `src-tauri/src/updates.rs`). A new permission needs a line in
-  `SCOPE_LABELS`; a new stated default needs an entry in `CLAIMS`, which also
-  names the file (`POLICY_SOURCES`).
+  schedule in `src-tauri/src/updates.rs`), and when the code behind a
+  behavior the policy states changes (`BEHAVIORS`: Spam and Trash images,
+  tracking pixels, the keychain, AI apps, removing an account, update checks).
+  A new permission needs a line in `SCOPE_LABELS`; a new stated default needs
+  an entry in `CLAIMS`, and a new stated behavior one in `BEHAVIORS` (the
+  files they name are read through `POLICY_SOURCES`). When a pinned function
+  changes, reread its policy sentence: if it still holds, update its `exact`
+  text; if not, change the policy. The pins are best-effort guardrails
+  (owner, 2026-11-30), not proof.
 - Settings → Privacy (`src/features/settings/model/privacy.ts`, with its
   test): the page in the app that lists everything that leaves the computer
   and the setting behind each part, read from the real settings, and says what
   stays on the computer. A change to what leaves the device, to a setting that
   decides it (a new setting, a changed default or choice), or to what is kept
-  or for how long, updates this page in the same commit as the policy and the
-  cards, and says only what the code does. A test in
+  or for how long, updates this page in the feature's own commit (the policy
+  and the cards follow in the release docs pull request, or in the same
+  commit for the exceptions above), and says only what the code does. A test in
   `crates/core/src/settings.rs` backs it: every setting must be listed as on
   the page or as not about privacy, so a new setting fails until someone
   decides which, and the page's wording for each row has tests of its own.
@@ -553,8 +573,59 @@ stops:
   entries, on the owner's word. To fix one, follow `docs/DEVELOPMENT.md` →
   "A browser test that fails now and then" (CI's trace, a separate
   worktree, reproduce, force the timing, fail without the fix). Loading
-  every core with `gitleaks` is one of its steps: ask the owner each time
-  before running it.
+  the machine with `gitleaks` is one of its steps: ask the owner each time
+  before running it. On the owner's Mac, never use more than 4 workers or
+  load processes in total (owner, 2026-12-06; on 2026-12-02 stress runs
+  with more crashed the machine). Browser tests also crashed macOS's
+  window server, through trace screenshots, which capture the page's
+  window up to 20 times a second: they stay off outside CI
+  (`playwright.config.ts`). Never turn them on for a whole run here;
+  `PW_TRACE_SCREENSHOTS=1` is for one test on 1 worker.
+- Web tests are written robust from the start (owner, 2026-12-02). Most
+  flaky failures so far came from patterns the suite has since replaced,
+  so a new or changed Vitest or browser test must not bring them back.
+  Before writing one, read the tests beside it and reuse their helpers,
+  read `docs/DEVELOPMENT.md` → Check and "A browser test that fails now
+  and then", and skim the "Fixed" lines in `docs/ROADMAP.md` → Flaky
+  tests for the area you're touching. What the suite has adopted:
+  - Wait on the page's state, a frame or an event, never a set time
+    (`waitForTimeout`) before a check. A wait counted in frames has a cap,
+    so it fails with its own message rather than the test's timeout.
+  - Motion and animation run on the test's clock (`tests/browser/time.ts`:
+    `driveTime`, `advance`, `holdTime`). A wait for animations counts only
+    running ones (one that holds its end state stays in `getAnimations()`)
+    and takes start events as motion.
+  - An answer from the faked Rust side that a check races is held until
+    the test releases it (`&ideas=held` and `__releaseIdeas()`), rather
+    than hoping the check comes first. The harness's delays
+    (`&openDelay`, `__listDelay`) are timers: they play a slow answer, but
+    a check that must come before the answer needs a release like
+    `&ideas=held`.
+  - Something short-lived (a fading copy, a first frame) is read from a
+    record the page or test keeps as it happens, not looked for on screen
+    later.
+  - Focus that arrives a frame late (TipTap's editor) is waited for before
+    typing; text goes in as one step (`keyboard.insertText`) when undo or
+    timing depends on it; the pointer is moved away before a check that
+    hover could change.
+  - In the reader, a key pressed during a smooth scroll goes on from where
+    that scroll is heading, so a test waits for the reader to stand still
+    (`scrollSettled`, `atFirstEmail` in `reader-keyboard.spec.ts`) before
+    reading a position or pressing the next key, and forces late or lost
+    scrolls (`lateSmoothScrolls`, `setScrollDelay`,
+    `setDropSmoothScrolls`) when the case depends on them.
+  - A test that depends on a race makes the race happen every run (a held
+    answer, a late scroll, a stall in the test), so it fails without the
+    fix instead of needing a slow runner.
+  - Vitest: a loop over thousands of frames or cells checks once per
+    draw or at the end, not with an `expect` per item.
+
+  The regular suite isn't made slower for this: slowed pages and stalls
+  stay out of `bun run check` unless a test needs one to force its own
+  race. A new or changed browser test that checks timing, motion, scrolling
+  or focus is tried before it's committed: on its own with
+  `--repeat-each` (at most 4 workers), and once on the slowed page
+  (`bun run test:browser:slow` on that file only).
 - Windows-only behavior: `tests/browser/windows-*.spec.ts` run in Chromium
   (WebView2's engine) with `data-platform="windows"` set; the rest stay in
   WebKit. One-time setup: `bunx playwright install chromium`.

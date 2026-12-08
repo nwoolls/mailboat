@@ -9,6 +9,7 @@ import { aiChoices, canWrite } from "../../ai/model/providers";
 import { useAiStatus, useAppSettings } from "../../../shared/lib/queries";
 import { assistantLayout, cardSize, nearestSpot, type Point, spotPosition } from "../model/snap";
 import { usePresence } from "../../../shared/ui/usePresence";
+import { useGrowFromTab } from "./cardMotion";
 
 /** The card's spring (`.compose-snap` in index.css), which the assistant
  * panel opens and closes with. */
@@ -22,13 +23,15 @@ import {
   useCardSpot,
   useViewport,
 } from "./useCompose";
+import { imeKey } from "../../../shared/lib/platform";
 
 /**
  * A new message, in a card floating over the lower right of the window
  * (about Gmail's size). It never blocks the app: the list and reader stay
  * usable beside it. Esc or the – button minimises it to a tab along the
- * bottom (nothing is lost). Dragged by its header, it springs on release
- * to the nearest corner or side middle, like iOS picture-in-picture.
+ * bottom (nothing is lost), shrinking into the tab. Dragged by its header,
+ * it springs on release to the nearest corner or side middle, like iOS
+ * picture-in-picture.
  */
 export function ComposeCard({
   entry,
@@ -66,6 +69,9 @@ export function ComposeCard({
   const [dragAt, setDragAt] = useState<Point | null>(null);
   const drag = useRef<{ grab: Point; last: Point; lastTime: number; velocity: Point } | null>(null);
   const at = dragAt ?? rest;
+  // Restored from its tab: it grows out of it.
+  const self = useRef<HTMLElement>(null);
+  useGrowFromTab(self, draft.id);
   const layout = assistantLayout(at, size, viewport, assistant);
   // Opening or closing the assistant nudges the whole card the way it's
   // growing or shrinking and lets it settle: the bounce, on either side.
@@ -112,6 +118,8 @@ export function ComposeCard({
 
   return (
     <section
+      ref={self}
+      data-compose-card={draft.id}
       aria-label={draft.kind === "new" ? "New message" : "Reply"}
       className={`compose-card compose-snap fixed z-40 flex flex-col overflow-hidden rounded-xl ${
         dragAt ? "dragging" : ""
@@ -131,7 +139,7 @@ export function ComposeCard({
         // Esc minimises, never discards. Fields that use Esc first (the
         // suggestion list) stop it before it gets here.
         // (A dialog inside, like Discard's, handles its own Escape.)
-        if (e.key === "Escape" && !(e.target as Element).closest("dialog")) {
+        if (e.key === "Escape" && !imeKey(e) && !(e.target as Element).closest("dialog")) {
           e.preventDefault();
           e.stopPropagation();
           minimizeCard(draft.id);

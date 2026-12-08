@@ -1,13 +1,18 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  BEHAVIORS,
+  behaviorProblems,
   CLAIMS,
   claimProblems,
   parseScopes,
   plainText,
+  POLICY_FOLDERS,
   policyPermissionItems,
-  POLICY_SOURCES,
+  policyProblems,
+  readPolicySources,
   SCOPE_LABELS,
   scopeProblems,
   withoutComments,
@@ -18,7 +23,11 @@ const read = (path: string) => readFileSync(resolve(__dirname, "..", path), "utf
 // The real files: the policy, and the Rust that decides what the app asks for.
 const POLICY = read("website/privacy.html");
 const OAUTH = read("crates/core/src/auth/oauth.rs");
-const SOURCES = Object.fromEntries(POLICY_SOURCES.map((path) => [path, read(path)]));
+// Read as check:website reads them (readPolicySources), nested folders included.
+const SOURCES = readPolicySources(resolve(__dirname, ".."));
+const IN_FOLDERS = Object.keys(SOURCES).filter((path) =>
+  POLICY_FOLDERS.some((folder) => path.startsWith(folder)),
+);
 const SETTINGS_PATH = "crates/core/src/settings.rs";
 const UPDATES_PATH = "src-tauri/src/updates.rs";
 const PROVIDERS_PATH = "src/features/ai/model/providers.ts";
@@ -389,5 +398,133 @@ ${real.slice(end)}`;
     expect(claimProblems(POLICY, { ...SOURCES, [SETTINGS_PATH]: noDefault })).toEqual([
       expect.stringContaining("McpSettings no longer derives Default"),
     ]);
+  });
+});
+
+describe("the behavior the policy states", () => {
+  const IMAGES = "crates/core/src/mail/images.rs";
+  const SANITIZE = "crates/core/src/mail/sanitize.rs";
+  const TOKENS = "crates/core/src/auth/tokens.rs";
+  const COMMANDS = "src-tauri/src/commands.rs";
+
+  /** behaviorProblems with one file edited (the edit must apply). */
+  function edited(path: string, edit: (source: string) => string): string[] {
+    const source = SOURCES[path]!;
+    const after = edit(source);
+    expect(after, `the edit to ${path} applies`).not.toBe(source);
+    return behaviorProblems(POLICY, { ...SOURCES, [path]: after });
+  }
+
+  it("is what the code does today", () => {
+    expect(behaviorProblems(POLICY, SOURCES)).toEqual([]);
+  });
+
+  it("pins every sentence to code, and every sentence is in the policy", () => {
+    expect(BEHAVIORS.length).toBeGreaterThanOrEqual(6);
+    const text = plainText(POLICY);
+    for (const behavior of BEHAVIORS) {
+      expect(behavior.code.length, behavior.says[0]).toBeGreaterThan(0);
+      for (const sentence of behavior.says) expect(text, sentence).toContain(sentence);
+    }
+    expect(IN_FOLDERS.length).toBeGreaterThan(0);
+  });
+
+  it("fail when the policy stops saying one, or qualifies it", () => {
+    const qualified = POLICY.replace(/(Known\s+tracking pixels are )always/, "$1usually");
+    expect(qualified).not.toBe(POLICY);
+    expect(behaviorProblems(qualified, SOURCES)).toEqual([
+      expect.stringContaining('no longer says "Known tracking pixels are always removed.'),
+    ]);
+  });
+
+  it("fail when the code that does it changes", () => {
+    expect(
+      edited(IMAGES, (s) =>
+        s.replace(
+          "None if c.in_trash => ImagePolicy::BlockedInTrash,",
+          "None if c.in_trash => ImagePolicy::LoadedByDefault,",
+        ),
+      ),
+    ).toEqual([expect.stringContaining("(pub fn image_policy() changed")]);
+    // A function inside an impl is pinned on its own, not with the rest of the impl.
+    expect(
+      edited(IMAGES, (s) =>
+        s.replace(
+          "matches!(self, Self::LoadedByDefault | Self::LoadedForSender)",
+          "!matches!(self, Self::BlockedInSpam)",
+        ),
+      ),
+    ).toEqual([expect.stringContaining("(pub fn allows(self)) changed")]);
+    // Which accounts ask Google to end access.
+    expect(
+      edited(COMMANDS, (s) =>
+        s.replace(
+          "        .is_none()\n        .then_some(mail_core::auth::oauth::GOOGLE_REVOKE_URI)",
+          "        .is_some()\n        .then_some(mail_core::auth::oauth::GOOGLE_REVOKE_URI)",
+        ),
+      ),
+    ).toEqual([expect.stringContaining("(pub async fn account_remove() changed")]);
+    // What tells a tracker.
+    expect(
+      edited(SANITIZE, (s) =>
+        s.replace("        || TRACKER_PATHS.iter()", "        && TRACKER_PATHS.iter()"),
+      ),
+    ).toEqual([expect.stringContaining("(fn looks_like_tracker() changed")]);
+  });
+
+  it("don't count a comment or a change of layout as a change", () => {
+    expect(
+      edited(IMAGES, (s) =>
+        s.replace("    if c.in_spam {\n", "    // Spam first.\n    if c.in_spam {\n"),
+      ),
+    ).toEqual([]);
+    // A call moved onto the line before (as rustfmt might).
+    expect(
+      edited(TOKENS, (s) =>
+        s.replace(
+          "            .and_then(|e| e.set_password(value))\n            .map_err(keychain_err)",
+          "            .and_then(|e| e.set_password(value)).map_err(keychain_err)",
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it("fail when AI apps' code can reach a way to send, in any file of the folder", () => {
+    const mod = "crates/core/src/mcp/mod.rs";
+    expect(
+      edited(mod, (s) => `${s}\nfn oops(g: &GmailClient) { let _ = g.send_message(b"", None); }\n`),
+    ).toEqual([expect.stringContaining(`${mod} has \`send_message\``)]);
+    expect(edited(mod, (s) => `${s}\n// Never calls send_message.\n`)).toEqual([]);
+  });
+
+  it("fail when the updater's address carries the version or the kind of computer", () => {
+    const conf = "src-tauri/tauri.conf.json";
+    for (const placeholder of ["{{current_version}}", "%7B%7Btarget%7D%7D"]) {
+      expect(
+        edited(conf, (s) =>
+          s.replace("/updates/latest.json", `/updates/${placeholder}/latest.json`),
+        ),
+      ).toEqual([expect.stringContaining("has a placeholder the updater fills in")]);
+    }
+  });
+
+  it("are run by check:website's own loader, which reads nested folders", () => {
+    const root = mkdtempSync(join(tmpdir(), "policy-sources-"));
+    try {
+      const nested = "crates/core/src/mcp/deep/inner/sends.rs";
+      mkdirSync(join(root, "crates/core/src/mcp/deep/inner"), { recursive: true });
+      writeFileSync(join(root, nested), "fn f(g: &G) { g.send_message(); }\n");
+      const found = readPolicySources(root);
+      expect(Object.keys(found)).toEqual([nested]);
+      expect(policyProblems(POLICY, { ...SOURCES, ...found })).toEqual([
+        expect.stringContaining(`${nested} has \`send_message\``),
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+    expect(policyProblems(POLICY, SOURCES)).toEqual([]);
+    expect(read("scripts/check-website.ts")).toMatch(
+      /policyProblems\(pages\["privacy\.html"\] \?\? "", readPolicySources\(/,
+    );
   });
 });

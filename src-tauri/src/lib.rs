@@ -17,6 +17,7 @@ mod mode;
 mod navigation;
 mod notifications;
 mod print;
+mod spelling;
 mod startup;
 mod state;
 mod sync_log;
@@ -56,6 +57,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::account_remove,
             commands::data_delete_all,
             commands::threads_list,
+            commands::threads_kept,
             commands::threads_load_older,
             commands::thread_get,
             commands::labels_list,
@@ -77,9 +79,14 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::label_palette,
             commands::label_delete,
             commands::threads_change_labels,
+            commands::messages_set_read,
+            commands::messages_set_trashed,
+            commands::messages_change_labels,
             commands::sender_allow_images,
             commands::sender_original_colors,
             commands::text_copy,
+            commands::code_copy,
+            commands::page_selection_set,
             commands::attachment_open,
             commands::attachment_preview,
             commands::attachment_save,
@@ -109,7 +116,18 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::template_duplicate,
             commands::template_delete,
             commands::template_used,
+            commands::saved_searches_list,
+            commands::saved_search_counts,
+            commands::search_is_local,
+            commands::saved_search_create,
+            commands::saved_search_rename,
+            commands::saved_search_set_search,
+            commands::saved_search_set_count,
+            commands::saved_search_move,
+            commands::saved_search_delete,
+            commands::saved_search_restore,
             commands::reply_source,
+            commands::message_text,
             commands::message_send,
             commands::draft_save,
             commands::draft_delete,
@@ -117,9 +135,13 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::draft_discard,
             commands::link_open,
             commands::html_preview,
+            commands::quote_preview,
+            commands::draft_image_rule,
+            commands::editor_images,
             commands::sync_now,
             commands::sync_status_list,
             commands::app_info,
+            commands::third_party_notices,
             commands::settings_get,
             commands::settings_set,
             commands::image_cache_size,
@@ -218,6 +240,8 @@ pub fn run() {
     export_bindings(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(BINDINGS_PATH));
 
     let mode = mode::Mode::from_args(std::env::args().skip(1));
+    // Before any web view is made, which reads it once.
+    spelling::check_while_typing();
     // Before any window: the app's ID, which the taskbar icon's menu is
     // kept under (Windows).
     #[cfg(windows)]
@@ -287,7 +311,6 @@ pub fn run() {
             menu::install(app.handle())?;
             trackpad::watch(app.handle());
             tooltips::follow_desktop();
-            email_menu::install(app.handle());
             notifications::install(app.handle());
             // Before the mail database and its folders are read or changed
             // (plugins registered above may already have read their own
@@ -569,6 +592,9 @@ fn open_window(app: &tauri::App, mode: mode::Mode) -> tauri::Result<()> {
             }
         })
         .build()?;
+    // Needs the window's web view, so only once it's built: called earlier,
+    // it found no window and did nothing.
+    email_menu::install(app.handle());
     Ok(())
 }
 

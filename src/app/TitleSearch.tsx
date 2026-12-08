@@ -3,9 +3,21 @@ import type { SearchPlacement } from "../features/layout/model/titleSearch";
 import { forget, suggestions } from "../features/search/model/history";
 import { rememberSearch, searchHistory } from "../features/search/ui/history";
 import { ClearIcon, SearchIcon } from "../shared/ui/icons";
+import { imeKey } from "../shared/lib/platform";
 
 /** The search box's DOM id; `/` focuses it from anywhere. */
 export const SEARCH_INPUT_ID = "title-search";
+
+/**
+ * Focuses the search box with its text selected, so typing replaces the
+ * last search (`/` and Search mail), as a browser's address bar does.
+ */
+export function focusSearch() {
+  const box = document.getElementById(SEARCH_INPUT_ID);
+  if (!(box instanceof HTMLInputElement)) return;
+  box.focus();
+  box.select();
+}
 
 /**
  * Search, centered in the title bar as in VS Code. It searches the view
@@ -15,17 +27,29 @@ export const SEARCH_INPUT_ID = "title-search";
  * it is hidden, so it never shows over them.
  *
  * Focused, it offers recent searches below (those containing what's typed):
- * ↑/↓ and Return, or a click, pick one; Esc puts the list away; each can be
- * removed, or all cleared. Return saves the search typed.
+ * ↑/↓ and Return, or a click, pick one; Esc or the clear button puts the
+ * list away; each can be removed, or all cleared. Return saves the search
+ * typed.
+ *
+ * The keys, as search fields on macOS and Windows have them: Return (or ↓
+ * with the list put away) is done typing and hands the search to
+ * `onDone`, which takes the keyboard to the results; Esc goes back a step
+ * at a time: the list put away, then the text cleared, then out of the box.
  */
 export function TitleSearch({
   value,
   onChange,
   placement,
+  onDone,
 }: {
   value: string;
   onChange: (text: string) => void;
   placement: SearchPlacement | null;
+  /**
+   * Done typing (Return, or ↓ with no list): go to the results for `text`.
+   * Called with null when that's called off: the text edited or the box left.
+   */
+  onDone?: (text: string | null) => void;
 }) {
   // Tracked in state rather than with :focus-within, which WebKit doesn't
   // always restyle when the window goes to the background and back.
@@ -36,6 +60,7 @@ export function TitleSearch({
   const [active, setActive] = useState(-1);
   const offered = focused && !dismissed ? suggestions(history, value) : [];
   const change = (text: string) => {
+    onDone?.(null);
     setDismissed(false);
     setActive(-1);
     onChange(text);
@@ -47,8 +72,24 @@ export function TitleSearch({
     setActive(-1);
   };
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // Not during an input method's conversion, which Return confirms and Esc
+    // cancels (229: the key code some engines give a key it used). Its Esc
+    // stays in the box, rather than the window's handler blurring it.
+    if (imeKey(e)) {
+      if (e.key === "Escape") e.stopPropagation();
+      return;
+    }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      if (offered.length === 0) return;
+      if (offered.length === 0) {
+        // ↓ with no list: on to the results, as Return goes. Not with a
+        // modifier, which edits the text (⇧↓ selects to the end).
+        const plain = !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey;
+        if (e.key === "ArrowDown" && plain && value.trim() && onDone) {
+          e.preventDefault();
+          onDone(value.trim());
+        }
+        return;
+      }
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;
       // Through the list and back to what's typed (-1), round and round.
@@ -64,14 +105,23 @@ export function TitleSearch({
         rememberSearch(value);
         setDismissed(true);
       }
+      const text = (chosen ?? value).trim();
+      if (text) onDone?.(text);
       return;
     }
-    // The first Esc only puts the list away; the next leaves the box.
-    if (e.key === "Escape" && offered.length > 0) {
+    if (e.key !== "Escape") return;
+    // The first Esc only puts the list away, the next clears the text (as
+    // macOS and Windows search fields do), and the one after leaves the box.
+    if (offered.length > 0) {
       e.preventDefault();
       e.stopPropagation();
       setDismissed(true);
       setActive(-1);
+    } else if (value) {
+      e.preventDefault();
+      e.stopPropagation();
+      change("");
+      setDismissed(true);
     }
   };
   return (
@@ -105,7 +155,10 @@ export function TitleSearch({
           setDismissed(false);
           setActive(-1);
         }}
-        onBlur={() => setFocused(false)}
+        onBlur={() => {
+          setFocused(false);
+          onDone?.(null);
+        }}
         aria-expanded={offered.length > 0}
         aria-controls={HISTORY_ID}
         aria-activedescendant={active >= 0 ? `${HISTORY_ID}-${active}` : undefined}
@@ -119,9 +172,14 @@ export function TitleSearch({
           type="button"
           aria-label="Clear search"
           title="Clear search"
+          // Keeps the focus in the box, so it doesn't blur and refocus.
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
-            change("");
+            // Focus first: focusing an unfocused box offers the list again,
+            // and clearing puts it away (typing brings it back, as after Esc).
             document.getElementById(SEARCH_INPUT_ID)?.focus();
+            change("");
+            setDismissed(true);
           }}
           className="-mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-content/50 hover:bg-selection hover:text-content"
         >

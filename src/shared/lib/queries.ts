@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  type QueryClient,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -19,6 +20,8 @@ import type {
   RuleActions,
   AccountVacation,
   RuleCriteria,
+  SavedSearch,
+  SavedSearchInput,
   TemplateId,
   TemplateInput,
   ThreadId,
@@ -29,7 +32,31 @@ import { showToast } from "./toast";
 import { newRequestId } from "../../features/ai/ui/stream";
 import { upsertSyncState } from "../../features/accounts/model/accounts";
 import { type Selection, selectionKey, toListQuery } from "../../features/mailbox/model/views";
-import { keepReadRows, type ListData } from "../../features/mailbox/model/unreadList";
+import { keepReadRows, type ListData, withKept } from "../../features/mailbox/model/unreadList";
+
+/**
+ * What a reply's quote and a reopened draft show hang on the image rule
+ * (`["message", "quotePreview", …]`, `["message", "imageRule", …]`).
+ */
+const IMAGE_RULE_KEYS = [
+  ["message", "quotePreview"],
+  ["message", "imageRule"],
+] as const;
+
+/**
+ * Reads open emails again after a change to the image rule (a sender's
+ * choice, the default in Settings, an email moved to Spam or Trash), and,
+ * for certain, the quotes and drafts that follow it. TanStack Query would
+ * keep a first read still on its way (no answer yet to replace), and its
+ * answer, made under the old rule, would then stand: so those are
+ * canceled first and read afresh. `opened: false` leaves open emails
+ * alone (the caller has seen to them).
+ */
+export async function refreshImageRules(qc: QueryClient, { opened = true } = {}) {
+  if (opened) void qc.invalidateQueries({ queryKey: ["message"] });
+  await Promise.all(IMAGE_RULE_KEYS.map((queryKey) => qc.cancelQueries({ queryKey })));
+  await Promise.all(IMAGE_RULE_KEYS.map((queryKey) => qc.invalidateQueries({ queryKey })));
+}
 
 export const keys = {
   accounts: ["accounts"] as const,
@@ -50,7 +77,12 @@ export const keys = {
   outsideRule: (account: AccountId) => ["contacts", "outside", account] as const,
   hiddenContacts: ["contacts", "hidden"] as const,
   templates: ["templates"] as const,
+  savedSearches: ["savedSearches"] as const,
+  // Under the unread counts' key, so whatever refreshes those (new mail,
+  // an action) refreshes these too.
+  savedSearchCounts: ["unreadCounts", "savedSearches"] as const,
   appInfo: ["appInfo"] as const,
+  thirdPartyNotices: ["thirdPartyNotices"] as const,
   defaultMailApp: ["defaultMailApp"] as const,
   appSettings: ["appSettings"] as const,
   imageCache: ["imageCache"] as const,
@@ -142,11 +174,25 @@ export function useCategoryCounts(enabled: boolean) {
   });
 }
 
-/** `ready`: false holds the list back (the Inbox, until the settings say whether it's split). */
-export function useThreads(selection: Selection, ready = true) {
+/**
+ * `ready`: false holds the list back (the Inbox, until the settings say
+ * whether it's split). `keepRead`: a saved search that asks for unread mail
+ * keeps the rows read during the visit, as Unread does (`keepReadRows`).
+ */
+export function useThreads(selection: Selection, ready = true, keepRead = false) {
+  const qc = useQueryClient();
+  const keeps = keepRead || (selection.view.kind === "system" && selection.view.label === "unread");
   return useInfiniteQuery({
     queryKey: keys.threads(selection),
-    queryFn: ({ pageParam }) => unwrap(commands.threadsList(toListQuery(selection, pageParam))),
+    queryFn: async ({ pageParam, queryKey }) => {
+      const page = await unwrap(commands.threadsList(toListQuery(selection, pageParam)));
+      // A list that keeps rows after they're read reads its rows again
+      // with its first page, as listing it leaves those out (`withKept`).
+      if (!keeps || pageParam !== null) return page;
+      return withKept(page, qc.getQueryData<ListData>(queryKey), (ids) =>
+        unwrap(commands.threadsKept(selection.view, ids)),
+      );
+    },
     initialPageParam: null as Parameters<typeof toListQuery>[1],
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     enabled: IS_TAURI && ready,
@@ -157,14 +203,22 @@ export function useThreads(selection: Selection, ready = true) {
     placeholderData: keepPreviousData,
     // Every page loaded stays until the app quits (not 5 minutes after
     // leaving), so a view comes back scrolled as far down as it was left
-    // (`ThreadList`). Not searches: each typed letter is a new one.
-    gcTime: selection.view.kind === "search" ? undefined : Infinity,
-    // Unread keeps what was read during a visit (unreadList.ts).
+    // (`ThreadList`). Not searches, or a saved search's text being edited:
+    // each typed letter is a new one.
+    gcTime:
+      selection.view.kind === "search" || selection.view.kind === "savedSearchDraft"
+        ? undefined
+        : Infinity,
+    // Unread keeps what was read during a visit (unreadList.ts), and so
+    // does a saved search for unread mail, only rows read meanwhile.
     structuralSharing:
       selection.view.kind === "system" && selection.view.label === "unread"
         ? (prev: unknown, next: unknown) =>
             keepReadRows(prev as ListData | undefined, next as ListData)
-        : true,
+        : keepRead
+          ? (prev: unknown, next: unknown) =>
+              keepReadRows(prev as ListData | undefined, next as ListData, true)
+          : true,
   });
 }
 
@@ -199,7 +253,11 @@ export function useOpenedMessage(id: MessageId) {
     queryKey: keys.message(id),
     queryFn: () => unwrap(commands.messageOpen(id)),
     enabled: IS_TAURI,
-    staleTime: Infinity,
+    // An email with a shipment card is read again each time it's shown,
+    // since the account's other emails about the package (`join`) may
+    // have arrived or been downloaded since; the card shown stays until
+    // the new one comes.
+    staleTime: (query) => (query.state.data?.shipment ? 0 : Infinity),
     placeholderData: keepPreviousData,
   });
 }
@@ -297,6 +355,20 @@ export function useAppInfo() {
 }
 
 /**
+ * The licenses of the open-source packages built into the app (Settings →
+ * General → Open-source licenses), or null in a build without them. Read
+ * when the sheet opens; the file doesn't change while the app runs.
+ */
+export function useThirdPartyNotices() {
+  return useQuery({
+    queryKey: keys.thirdPartyNotices,
+    queryFn: () => unwrap(commands.thirdPartyNotices()),
+    enabled: IS_TAURI,
+    staleTime: Infinity,
+  });
+}
+
+/**
  * Which app opens `mailto:` links (Settings → General). Read fresh each
  * time Settings shows it: it can change in another app.
  */
@@ -381,8 +453,7 @@ export function useSaveAppSettings() {
     },
     // Open emails follow a new remote-image default at once.
     onSuccess: (_saved, next, context) => {
-      if (context?.previous?.remoteImages !== next.remoteImages)
-        void qc.invalidateQueries({ queryKey: ["message"] });
+      if (context?.previous?.remoteImages !== next.remoteImages) void refreshImageRules(qc);
       // A smaller limit trims the cache at once.
       if (context?.previous?.imageCacheMb !== next.imageCacheMb)
         void qc.invalidateQueries({ queryKey: keys.imageCache });
@@ -695,6 +766,116 @@ export function useTemplates() {
   });
 }
 
+/** Saved searches, in the sidebar's order. */
+export function useSavedSearches() {
+  return useQuery({
+    queryKey: keys.savedSearches,
+    queryFn: () => unwrap(commands.savedSearchesList()),
+    enabled: IS_TAURI,
+  });
+}
+
+/** The number each saved search shows (those the cache can count). */
+export function useSavedSearchCounts() {
+  return useQuery({
+    queryKey: keys.savedSearchCounts,
+    queryFn: () => unwrap(commands.savedSearchCounts()),
+    enabled: IS_TAURI,
+  });
+}
+
+/**
+ * Runs a change to the saved searches, then reads them and their counts
+ * again (whether it worked or not). It resolves once the list has been read
+ * again, so what follows sees the change: the window opens a new saved
+ * search only when the list has it (one missing from the list counts as
+ * deleted).
+ */
+export function useSavedSearchChange() {
+  const qc = useQueryClient();
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: keys.savedSearchCounts });
+    // A saved search's list reads its text by its ID: a changed text shows
+    // on the next read.
+    void qc.invalidateQueries({
+      queryKey: ["threads"],
+      predicate: ({ queryKey }) => (queryKey[2] as MailView | undefined)?.kind === "savedSearch",
+    });
+    return qc.invalidateQueries({ queryKey: keys.savedSearches });
+  };
+  return async <T>(work: Promise<T>): Promise<T> => {
+    let result: T;
+    try {
+      result = await work;
+    } catch (e) {
+      void refresh();
+      throw e;
+    }
+    await refresh();
+    return result;
+  };
+}
+
+/**
+ * Saves a new saved search and puts it in the list held here at once, then
+ * reads the list again: if that read fails, the new one is still there, so
+ * the window doesn't take it for deleted when it opens it.
+ */
+export function useCreateSavedSearch() {
+  const qc = useQueryClient();
+  const change = useSavedSearchChange();
+  return (input: SavedSearchInput) =>
+    change(
+      unwrap(commands.savedSearchCreate(input)).then((created) => {
+        qc.setQueryData<SavedSearch[]>(keys.savedSearches, (list) =>
+          list && !list.some((s) => s.id === created.id) ? [...list, created] : list,
+        );
+        return created;
+      }),
+    );
+}
+
+/**
+ * Saves a change to one saved search (its name, or its search and
+ * accounts) and puts the row Rust gave back in the list held here at once,
+ * so the heading, its marks and what Gmail is asked follow what's stored
+ * even if reading the list again fails.
+ */
+export function useUpdateSavedSearch() {
+  const qc = useQueryClient();
+  const change = useSavedSearchChange();
+  return (work: Promise<SavedSearch>) =>
+    change(
+      work.then((saved) => {
+        const before = qc
+          .getQueryData<SavedSearch[]>(keys.savedSearches)
+          ?.find((s) => s.id === saved.id);
+        // A new search or accounts: its list starts again, so rows kept from
+        // the old one (a search for unread mail keeps those read) don't stay.
+        if (before?.query !== saved.query || before?.account !== saved.account)
+          forgetSavedSearchList(qc, saved.id);
+        qc.setQueryData<SavedSearch[]>(keys.savedSearches, (list) =>
+          list?.map((s) => (s.id === saved.id ? saved : s)),
+        );
+        return saved;
+      }),
+    );
+}
+
+/**
+ * Drops a saved search's list from the cache: its next read starts fresh,
+ * with nothing kept from before (deleted, or its search changed).
+ */
+export function forgetSavedSearchList(qc: QueryClient, id: SavedSearch["id"]) {
+  qc.removeQueries({
+    queryKey: ["threads"],
+    predicate: ({ queryKey }) => {
+      const view = queryKey[2] as MailView | undefined;
+      return view?.kind === "savedSearch" && view.id === id;
+    },
+  });
+}
+
 /** Saves a template: a new one without `id`. The list is read again after. */
 export function useSaveTemplate() {
   const qc = useQueryClient();
@@ -742,17 +923,27 @@ export function useMailEvents() {
         void qc.invalidateQueries({ queryKey: ["labels"] });
         void qc.invalidateQueries({ queryKey: keys.unreadCounts });
         void qc.invalidateQueries({ queryKey: ["contacts"] });
+        // An email moved to Spam or Trash elsewhere loses its shipment
+        // card: opened emails are read again the next time they're shown,
+        // not now (re-reading the one on screen on every change is wasted).
+        void qc.invalidateQueries({ queryKey: ["message"], refetchType: "none" });
         // An open conversation's AI summary and reply ideas are asked
         // again: Rust answers from its cache unless the conversation
         // changed (an email arrived or left; code review R9-02). A request
         // still being written isn't interrupted. Not when only drafts
         // changed (a reply saving as it's typed): both leave drafts out.
         if (e.payload.draftsOnly) return;
+        // What a quote or a reopened draft shows depends on where the email
+        // it comes from is (moved to Spam or Trash elsewhere, say): cheap
+        // local reads, so the ones on screen are read again now.
+        void refreshImageRules(qc, { opened: false });
         for (const queryKey of [["aiSummary"], ["aiReplyIdeas"]])
           void qc.invalidateQueries({ queryKey }, { cancelRefetch: false });
       }),
       events.accountsChangedEvent.listen(() => {
         void qc.invalidateQueries({ queryKey: keys.accounts });
+        // A removed account's saved searches go with it.
+        void qc.invalidateQueries({ queryKey: keys.savedSearches });
         // A new sign-in may have added the permission rules need.
         void qc.invalidateQueries({ queryKey: keys.rules });
         void qc.invalidateQueries({ queryKey: keys.vacations });

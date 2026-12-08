@@ -11,9 +11,9 @@
 export const REVIEWED_ENTITLEMENTS: readonly string[] = [];
 
 /**
- * What's wrong with one macOS binary, from `codesign -d --verbose=4`
- * (its stderr), `codesign -d --entitlements - --xml`, `otool -hv` and
- * `otool -l`.
+ * What's wrong with one architecture of a macOS binary, from
+ * `codesign -d --verbose=4` (its stderr), `codesign -d --entitlements - --xml`,
+ * `otool -hv` and `otool -l`, each run for that architecture.
  */
 export function macProblems(o: {
   codesign: string;
@@ -36,7 +36,8 @@ export function macProblems(o: {
   // DASA 3.1.1: position-independent, read from the header rows only (the
   // output's first line is the file's path, which could hold "PIE"). One
   // architecture: `codesign -d` shows only the native slice, so another
-  // slice could lack what this checks (review).
+  // slice could lack what this checks (review). A universal binary is
+  // checked one slice at a time (`check-binaries.ts` passes `-arch`).
   const headers = machHeaders(o.header);
   if (headers.length === 0) problems.push("DASA 3.1.1: no Mach-O header found");
   else if (headers.length > 1) {
@@ -49,6 +50,20 @@ export function macProblems(o: {
   // searched for libraries. Today's binaries have none at all.
   for (const path of rpaths(o.loadCommands)) problems.push(`DASA 1.5.2: an RPATH: ${path}`);
   return problems;
+}
+
+/**
+ * The architectures every macOS binary must hold: the app is one universal
+ * build, for Apple silicon and Intel Macs.
+ */
+export const MAC_ARCHS: readonly string[] = ["arm64", "x86_64"];
+
+/** What's wrong with a binary's architectures, from `lipo -archs`. */
+export function macArchProblems(lipoArchs: string): string[] {
+  const found = lipoArchs.trim().split(/\s+/).filter(Boolean).toSorted();
+  const want = MAC_ARCHS.toSorted();
+  if (found.length === want.length && found.every((a, i) => a === want[i])) return [];
+  return [`architectures ${found.join(" ") || "(none)"}, expected ${want.join(" ")}`];
 }
 
 /** The top-level keys of an entitlements plist. */

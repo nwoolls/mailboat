@@ -8,7 +8,7 @@
 # Needs the music and the takes (TRAILERS.md), ffmpeg, cwebp, and what
 # backdrops.sh needs (it makes the Sonoma backdrop). About ten minutes per
 # trailer. Watch each one before committing it.
-# usage: video/render-trailers.sh [Trailer TrailerToybox TrailerGmail TrailerFast]
+# usage: video/render-trailers.sh [Trailer TrailerToybox TrailerGmail TrailerFast TrailerRelease]
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/.." && pwd)"
@@ -20,6 +20,7 @@ name_of() {
     TrailerToybox) echo trailer-toybox ;;
     TrailerGmail) echo trailer-gmail ;;
     TrailerFast) echo trailer-fast ;;
+    TrailerRelease) echo trailer-release ;;
     *) echo "unknown trailer: $1" >&2; exit 1 ;;
   esac
 }

@@ -110,3 +110,38 @@ export function firstOutlined(cards: CardBox[], viewHeight: number, landed: numb
   const showing = cards.findIndex((c) => c.bottom > 0 && c.top < viewHeight);
   return showing < 0 ? 0 : showing;
 }
+
+/**
+ * What a screen reader says when the keyboard reaches an email: keyboard
+ * focus moves onto each email as it's outlined, so its card carries this
+ * as its name. The sender, as its header shows it, and the full date (the
+ * header's tooltip; the header shows a short one), then whether it's
+ * unread, a draft, or closed (→ or Enter opens it).
+ */
+export function emailCardLabel(email: {
+  name: string;
+  date: string;
+  unread: boolean;
+  draft: boolean;
+  open: boolean;
+  /** Shown from its folded line in a conversation outside the Trash. */
+  inTrash?: boolean;
+}): string {
+  return [
+    email.name,
+    email.date,
+    email.unread && "unread",
+    email.draft && "draft",
+    email.inTrash && "in Trash",
+    !email.open && "collapsed",
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+/**
+ * Marks an email's header: the button that opens and closes it, inside
+ * the card beside the email's own buttons (`EmailButtons`), so it isn't
+ * the card's direct child.
+ */
+export const EMAIL_HEADER_ATTR = "data-email-header";

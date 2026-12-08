@@ -12,6 +12,7 @@
 // linked against the videos in website/video/ (trailerLengthProblems).
 // Run by `bun run check:website`, which `bun run check:web` includes.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
   checkSite,
   SECURITY_TXT_PATH,
@@ -23,7 +24,7 @@ import {
   trailerLengthProblems,
   versionChipProblems,
 } from "./website";
-import { claimProblems, parseScopes, POLICY_SOURCES, scopeProblems } from "./policy";
+import { policyProblems, readPolicySources } from "./policy";
 
 const root = new URL("../website/", import.meta.url).pathname;
 const read = (name: string) =>
@@ -45,17 +46,13 @@ const securityTxt = existsSync(`${root}${SECURITY_TXT_PATH}`)
   : undefined;
 
 // The policy against the code: the Google permissions asked for, and the
-// defaults it states (scripts/policy.ts).
+// defaults and behavior it states (scripts/policy.ts).
 const repoFile = (path: string) =>
   readFileSync(new URL(`../${path}`, import.meta.url).pathname, "utf8");
 const policyChecks = (): string[] => {
   try {
-    const policy = pages["privacy.html"] ?? "";
-    const sources = Object.fromEntries(POLICY_SOURCES.map((path) => [path, repoFile(path)]));
-    return [
-      ...scopeProblems(parseScopes(repoFile("crates/core/src/auth/oauth.rs")), policy),
-      ...claimProblems(policy, sources),
-    ];
+    const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+    return policyProblems(pages["privacy.html"] ?? "", readPolicySources(repoRoot));
   } catch (e) {
     return [`policy: ${e instanceof Error ? e.message : String(e)}`];
   }

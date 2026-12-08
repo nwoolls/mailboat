@@ -555,3 +555,72 @@ CREATE TABLE templates (
   used_at INTEGER
 );
 "#;
+
+/// Bodies cached before `gmail::parse` read UTF-8 under a single-byte
+/// header as UTF-8 were decoded twice, so they show `Â ` for a
+/// non-breaking space, `Ã—` for `×`, `â€™` for `’`; an inline calendar
+/// part kept with the body (`calendar`) went through the same decoder.
+/// Mark the cached bodies that look like that as not fetched, the same way
+/// `PARTS_VERSION` refreshes old bodies: each is fetched again when it's
+/// next opened or prefetched, and its search text is replaced then. A
+/// calendar part that looks like it is also marked as not read, so
+/// `calendar::invite_for` doesn't show it before then. The pattern is `Â`,
+/// `Ã` or `Å` (UTF-8 lead bytes C2, C3, C5 read as Windows-1252) followed
+/// by a continuation byte read the same way (U+0080–U+00BF or one of
+/// Windows-1252's characters for 0x80–0x9F), or `â` followed by `€` or
+/// `„` (lead E2: curly quotes, dashes, ™). Other lead bytes aren't looked
+/// for. A body that only looks like it is fetched again for nothing.
+pub const MIGRATION_V28: &str = concat!(
+    "UPDATE message_bodies SET parts_version = 0, calendar_read = 0 WHERE calendar_read AND (",
+    "calendar GLOB '*[ÂÃÅ][\u{80}-¿€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]*' ",
+    "OR calendar GLOB '*â[€„]*');\n",
+    "UPDATE message_bodies SET parts_version = 0 WHERE parts_version > 0 AND (",
+    "html GLOB '*[ÂÃÅ][\u{80}-¿€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]*' ",
+    "OR text GLOB '*[ÂÃÅ][\u{80}-¿€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]*' ",
+    "OR html GLOB '*â[€„]*' OR text GLOB '*â[€„]*');"
+);
+
+/// Saved searches (`crate::saved_searches`): searches kept in the sidebar,
+/// on this computer only (Gmail's API has no saved searches). A folder
+/// covers every account (`account_id` NULL) or one, and goes with that
+/// account. `position` is the sidebar's order. AUTOINCREMENT, so a deleted
+/// folder's ID never comes back for another, and Undo can put it back with
+/// its own. `IF NOT EXISTS`, as the upgrade tests run migrations again on a
+/// database that has them.
+pub const MIGRATION_V29: &str = r#"
+CREATE TABLE IF NOT EXISTS saved_searches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  query TEXT NOT NULL,
+  account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+  count TEXT NOT NULL DEFAULT 'unread',
+  position INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+"#;
+
+/// Messages by account and date, for reading an account's mail near a
+/// given day (the shipment card's other emails, `mail::shipment::join`).
+pub const MIGRATION_V30: &str = r#"
+CREATE INDEX IF NOT EXISTS messages_by_account_date ON messages (account_id, internal_date);
+"#;
+
+/// Bodies cached before `gmail::parse` read UTF-8 under a multi-byte
+/// header (Shift_JIS, EUC-JP, GBK, Big5, EUC-KR, ISO-2022-JP…) as UTF-8
+/// were decoded by the header, which turns the text into other Chinese,
+/// Japanese or Korean characters, or into U+FFFD where a byte made no
+/// character (#380). Mark the cached bodies with any of those as not
+/// fetched, as `MIGRATION_V28` does: each is fetched again when it's next
+/// opened or prefetched. Mail in those languages that was read right is
+/// fetched again too, as the stored text can't tell which was which;
+/// other mail isn't. The characters are CJK (U+2E80–U+9FFF: radicals,
+/// kana, ideographs), Hangul syllables (U+AC00–U+D7AF), compatibility
+/// ideographs (U+F900–U+FAFF), half-width katakana (U+FF61–U+FF9F) and
+/// U+FFFD. A calendar part is marked as not read too, as in V28.
+pub const MIGRATION_V31: &str = concat!(
+    "UPDATE message_bodies SET parts_version = 0, calendar_read = 0 WHERE calendar_read AND ",
+    "calendar GLOB '*[\u{2e80}-\u{9fff}\u{ac00}-\u{d7af}\u{f900}-\u{faff}\u{ff61}-\u{ff9f}\u{fffd}]*';\n",
+    "UPDATE message_bodies SET parts_version = 0 WHERE parts_version > 0 AND (",
+    "html GLOB '*[\u{2e80}-\u{9fff}\u{ac00}-\u{d7af}\u{f900}-\u{faff}\u{ff61}-\u{ff9f}\u{fffd}]*' ",
+    "OR text GLOB '*[\u{2e80}-\u{9fff}\u{ac00}-\u{d7af}\u{f900}-\u{faff}\u{ff61}-\u{ff9f}\u{fffd}]*');"
+);

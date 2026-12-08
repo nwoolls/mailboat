@@ -14,6 +14,10 @@ async function newMessageWith(page: Page, text: string) {
   await page.keyboard.type(text);
 }
 
+// Dates are written in the computer's language and region; these tests
+// read them in US English (review).
+test.use({ locale: "en-US" });
+
 test("a template goes in at the cursor, as one undo step", async ({ page }) => {
   await newMessageWith(page, "Before after");
   // The cursor between the two words.
@@ -56,6 +60,10 @@ test("a template goes in at the cursor, as one undo step", async ({ page }) => {
 
 test("the picker works from the keyboard, and Esc goes back to the text", async ({ page }) => {
   await newMessageWith(page, "Hello");
+  // The pointer off the picker: it opens over the message's click, and
+  // wrapping to the last row scrolls the list, so WebKit's mouse move for
+  // the row that slid under a still pointer selects that row instead.
+  await page.mouse.move(0, 0);
   await page.keyboard.press("ControlOrMeta+Shift+T");
   const list = page.getByRole("listbox");
   await expect(list).toBeVisible();
@@ -148,6 +156,176 @@ test("⌘K starts a new message from a template", async ({ page }) => {
   );
   await expect(message(page)).toContainText("Rollback: Restore the previous image");
   await expect(message(page)).toBeFocused();
+});
+
+test("canceling Fill in after ⌘K leaves a blank message, and it stays closed", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  await expect(page.getByRole("option").first()).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+K");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await page.keyboard.type("change control");
+  await expect(palette.getByRole("option", { selected: true })).toContainText("Change control");
+  await page.keyboard.press("Enter");
+
+  const fill = page.getByRole("dialog", { name: "Change control" });
+  await expect(fill).toBeVisible();
+  await fill.getByRole("button", { name: "Cancel" }).click();
+  await expect(fill).toHaveCount(0);
+  await expect(message(page)).toBeFocused();
+  // Typing (a new render of the card) doesn't bring Fill in back.
+  await page.keyboard.type("Hello");
+  await expect(message(page)).toHaveText("Hello");
+  await expect(card(page).getByRole("textbox", { name: "Subject" })).toHaveText("");
+  await page.waitForTimeout(300);
+  await expect(fill).toHaveCount(0);
+});
+
+type HarnessTemplate = { id: number; name: string; body: string; fields: unknown[] };
+type TemplatesWindow = {
+  __setTemplates: (f: (ts: HarnessTemplate[]) => HarnessTemplate[]) => void;
+  __invalidateAll: () => Promise<void>;
+};
+
+/** The app's start page, then ⌘K and the template whose name is `name`. */
+async function fromPalette(page: Page, name: string) {
+  await expect(page.getByRole("option").first()).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+K");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await page.keyboard.type(name.toLowerCase());
+  await expect(palette.getByRole("option", { selected: true })).toContainText(name);
+  await page.keyboard.press("Enter");
+}
+
+test("Fill in after ⌘K keeps its template when the list is refreshed", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  await fromPalette(page, "Change control");
+  const fill = page.getByRole("dialog", { name: "Change control" });
+  await expect(fill).toBeVisible();
+  await fill.getByLabel("Rollback").fill("Restore the previous image");
+
+  // The template loses its fields meanwhile (edited elsewhere).
+  await page.evaluate(() => {
+    const w = window as unknown as TemplatesWindow;
+    w.__setTemplates((ts) =>
+      ts.map((t) => (t.name === "Change control" ? { ...t, fields: [] } : t)),
+    );
+    return w.__invalidateAll();
+  });
+  await page.waitForTimeout(300);
+  await expect(fill).toBeVisible();
+  await expect(fill.getByLabel("Rollback")).toHaveValue("Restore the previous image");
+  await expect(message(page)).toHaveText("");
+
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(fill).toHaveCount(0);
+  await expect(message(page)).toContainText("Rollback: Restore the previous image");
+});
+
+test("a message minimized during Fill in after ⌘K comes back blank, without Fill in", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  await fromPalette(page, "Change control");
+  const fill = page.getByRole("dialog", { name: "Change control" });
+  await expect(fill).toBeVisible();
+
+  // As opening Settings does: the card folds into its tab, then comes back.
+  await page.evaluate(() =>
+    (window as unknown as { __minimizeOpenCard: () => Promise<void> }).__minimizeOpenCard(),
+  );
+  await expect(card(page)).toHaveCount(0);
+  await expect(fill).toHaveCount(0);
+  await page.getByTitle("Open “New message”").click();
+  await expect(message(page)).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(fill).toHaveCount(0);
+  await expect(message(page)).toHaveText("");
+});
+
+test("⌘K puts in a template without fields at once", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  await expect(page.getByRole("option").first()).toBeVisible();
+  await page.evaluate(() => {
+    const w = window as unknown as TemplatesWindow;
+    w.__setTemplates((ts) => [
+      ...ts,
+      {
+        ...ts[0],
+        id: 99,
+        name: "Quick thanks",
+        subject: "",
+        to: [],
+        cc: [],
+        bcc: [],
+        body: "<p>Thanks, got it.</p>",
+        fields: [],
+      },
+    ]);
+    return w.__invalidateAll();
+  });
+  await fromPalette(page, "Quick thanks");
+  await expect(message(page)).toHaveText("Thanks, got it.");
+  await expect(page.getByRole("dialog", { name: "Quick thanks" })).toHaveCount(0);
+  // Once: a later render doesn't put it in again.
+  await page.waitForTimeout(300);
+  await expect(message(page)).toHaveText("Thanks, got it.");
+  // The message has focus, after the text, so typing carries on from it.
+  await expect(message(page)).toBeFocused();
+  await page.keyboard.type(" More soon.");
+  await expect(message(page)).toHaveText("Thanks, got it. More soon.");
+});
+
+test("a template deleted between ⌘K and the message opening leaves it blank, with a notice", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  await expect(page.getByRole("option").first()).toBeVisible();
+  // The new message waits for its From addresses; the template is deleted
+  // (elsewhere) while it does, and the list is read again before it opens.
+  await page.evaluate(() =>
+    (window as unknown as { __holdIdentities: () => void }).__holdIdentities(),
+  );
+  await fromPalette(page, "Change control");
+  await expect(page.getByRole("dialog", { name: "Command palette" })).toHaveCount(0);
+  // The message is waiting for the held answer (not opened yet, and not
+  // opened from an answer that came before the hold).
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () => (window as unknown as { __identitiesWaiting?: number }).__identitiesWaiting ?? 0,
+        ),
+      { message: "the new message never asked for its From addresses" },
+    )
+    .toBeGreaterThan(0);
+  await expect(card(page)).toHaveCount(0);
+  await page.evaluate(() => {
+    const w = window as unknown as TemplatesWindow & {
+      __invalidateTemplates: () => Promise<void>;
+    };
+    w.__setTemplates((ts) => ts.filter((t) => t.name !== "Change control"));
+    return w.__invalidateTemplates();
+  });
+  // Every toast shown from here on, read from this record: a toast closes
+  // by itself, so it may be gone before a check on the screen comes round.
+  await page.evaluate(() => {
+    const toasts: string[] = [];
+    (window as unknown as { toasts: string[] }).toasts = toasts;
+    new MutationObserver(() => {
+      for (const t of document.querySelectorAll(".toast")) toasts.push(t.textContent ?? "");
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  await page.evaluate(() =>
+    (window as unknown as { __releaseIdentities: () => void }).__releaseIdentities(),
+  );
+
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { toasts: string[] }).toasts))
+    .toContainEqual(expect.stringContaining("That template no longer exists."));
+  await expect(message(page)).toBeVisible();
+  await expect(message(page)).toHaveText("");
+  await expect(card(page).getByRole("textbox", { name: "Subject" })).toHaveText("");
+  await expect(page.getByRole("dialog", { name: "Change control" })).toHaveCount(0);
 });
 
 const sent = (page: Page) =>
@@ -422,10 +600,15 @@ test("a field left empty in the subject is a field there too", async ({ page }) 
   await page.keyboard.type("out next week");
   await page.keyboard.press("Enter");
   const out = page.getByRole("dialog", { name: "Out next week" });
+  await out.getByLabel("First day").fill("2027-01-01");
   await out.getByLabel("Last day").fill("");
   await out.getByRole("button", { name: "Insert" }).click();
   const field = subjectLine(page).locator(".template-field");
   await expect(field).toHaveText("Last day");
+  // The first day as its month and day, the day an English ordinal (in
+  // WebKit's own rules).
+  await expect(subjectLine(page)).toHaveText("Out January 1st to Last day");
+  await expect(message(page)).toContainText("I'm out from Friday, January 1st to");
 
   // Send asks about both (in the text and the subject), and Go to it
   // goes to the text's first; once that's typed over, to the subject's.

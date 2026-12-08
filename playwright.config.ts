@@ -38,7 +38,20 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
     viewport: { width: 1400, height: 900 },
-    trace: "retain-on-failure",
+    // A trace is recorded for every test and kept only when it fails. Its
+    // screenshots come from a screencast: WebKit asks macOS's window server
+    // for a capture of the page's window up to 20 times a second, for every
+    // page in every worker. On a Mac running several workers or sessions at
+    // once, the window server fell behind, kept a capture surface for each
+    // frame, and aborted when it had too many, taking the desktop with it
+    // (2026-11-30 to 2026-12-06; each crash report names Playwright). So on
+    // a Mac the trace keeps its DOM snapshots, which the trace viewer shows,
+    // and no screenshots. CI's runners keep them, as there they help read a
+    // failure; `PW_TRACE_SCREENSHOTS=1` turns them on for a run here.
+    trace: {
+      mode: "retain-on-failure",
+      screenshots: !!process.env.CI || process.env.PW_TRACE_SCREENSHOTS === "1",
+    },
   },
   projects: [
     { name: "webkit", use: { browserName: "webkit" }, testIgnore: WINDOWS_ONLY },

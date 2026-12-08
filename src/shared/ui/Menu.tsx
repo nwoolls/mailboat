@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { nextMenuIndex } from "../lib/menuNavigation";
 import { ChevronIcon, type IconProps } from "./icons";
+import { imeKey } from "../lib/platform";
 
 /** A menu's items, plain or checkable, that can be highlighted. */
 const ITEM = ":is([role=menuitem],[role=menuitemradio],[role=menuitemcheckbox]):not(:disabled)";
@@ -44,11 +45,32 @@ export function Menu({
   onClose,
   label,
   children,
+  takeFocus = true,
+  onPointerEnter,
+  onPointerLeave,
+  kind,
+  trigger,
 }: {
   anchor: MenuAnchor;
   onClose: () => void;
   label: string;
   children: React.ReactNode;
+  /**
+   * Whether the menu takes focus as it opens. A menu opened by hovering
+   * (a person's card) leaves focus where it was until the pointer or the
+   * keyboard goes into it.
+   */
+  takeFocus?: boolean;
+  onPointerEnter?: () => void;
+  onPointerLeave?: () => void;
+  /** Marks this kind of menu in the page (`data-menu`), to find it there. */
+  kind?: string;
+  /**
+   * The button that opened it, whose own click closes it again: a press
+   * there isn't a press outside, or the menu would close on the press
+   * and the click would open it again.
+   */
+  trigger?: Element | null;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   // The latest onClose, so the listeners below don't re-subscribe each render.
@@ -71,10 +93,11 @@ export function Menu({
     if (anchor.y + height > window.innerHeight - 8) el.style.top = `${anchor.y - height}px`;
     // The menu itself takes focus, so keys reach it without highlighting
     // an item.
-    el.focus();
+    if (takeFocus) el.focus();
 
     const onPointerDown = (e: PointerEvent) => {
-      if (!(e.target instanceof Node && el.contains(e.target))) close.current();
+      if (!(e.target instanceof Node)) return close.current();
+      if (!el.contains(e.target) && !trigger?.contains(e.target)) close.current();
     };
     const onBlur = () => close.current();
     // Listeners start after this press, so the press that opened the menu
@@ -86,10 +109,11 @@ export function Menu({
       window.removeEventListener("blur", onBlur);
       if (el.matches(":popover-open")) el.hidePopover();
     };
-  }, [anchor]);
+  }, [anchor, takeFocus, trigger]);
 
   const items = () => ownItems(ref.current);
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (imeKey(e)) return;
     if (e.key === "Escape") {
       e.preventDefault();
       onClose();
@@ -107,6 +131,7 @@ export function Menu({
       ref={ref}
       popover="manual"
       role="menu"
+      data-menu={kind}
       tabIndex={-1}
       aria-label={label}
       onKeyDown={onKeyDown}
@@ -116,7 +141,13 @@ export function Menu({
         const item = (e.target as Element).closest<HTMLElement>(ITEM);
         if (item && item !== document.activeElement) item.focus();
       }}
-      onPointerLeave={() => ref.current?.focus()}
+      onPointerEnter={onPointerEnter}
+      // Back to the menu itself, so no item stays highlighted; only when
+      // focus is in it, so a hover card never takes focus on its own.
+      onPointerLeave={() => {
+        if (ref.current?.contains(document.activeElement)) ref.current.focus();
+        onPointerLeave?.();
+      }}
       // Capped, so a long item ("Block <a very long address>") is cut off
       // with "…" rather than stretching the menu across the window.
       className="menu fixed m-0 max-w-80 min-w-52 rounded-lg p-1 text-[13px] font-normal text-content outline-none"

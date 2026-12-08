@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use rusqlite::types::Value;
 use rusqlite::{params_from_iter, Connection, OptionalExtension, Row};
 
-use super::placeholders;
+use super::{local_search, placeholders};
 use crate::error::{CoreError, Result};
 use crate::model::{
     AccountFilter, AccountId, Address, Category, CategoryCount, Label, LabelId, LabelKind,
@@ -197,12 +197,7 @@ fn thread_from_row(row: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         has_attachments: row.get(9)?,
         in_inbox: row.get(10)?,
         in_trash: row.get(11)?,
-        label_ids: row
-            .get::<_, Option<String>>(12)?
-            .unwrap_or_default()
-            .split(',')
-            .filter_map(|id| id.parse().ok().map(LabelId))
-            .collect(),
+        label_ids: label_ids(row.get(12)?),
         only_draft: row.get(13)?,
         in_spam,
         in_sent: row.get(15)?,
@@ -341,46 +336,24 @@ fn list(
         MailView::Search {
             text,
             with_spam_trash,
-        } => {
-            if !with_spam_trash {
-                clauses.push(IN_ALL_MAIL.into());
-            }
-            // Matches in the cache, plus what Gmail's own search found for
-            // the same text (`search_hits`, filled when Gmail is asked).
-            // Without Spam and Trash, as in Gmail, only an email outside
-            // them can match: a conversation isn't found by words in its
-            // trashed reply (code review R4-01).
-            //
-            // Gmail's hits don't say which email matched, and a hit stays
-            // after an email moves to Trash, so without Spam and Trash a
-            // hit counts only for conversations with nothing there; mixed
-            // ones must match on their visible emails (code review R5-03).
-            let (hits, outside) = if *with_spam_trash {
-                (
-                    "t.id IN (SELECT h.thread_id FROM search_hits h WHERE h.query = ?)".to_string(),
-                    String::new(),
-                )
-            } else {
-                (
-                    format!(
-                        "(t.id IN (SELECT h.thread_id FROM search_hits h WHERE h.query = ?)
-                          AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id
-                                          AND NOT {OUTSIDE_SPAM_TRASH}))"
-                    ),
-                    format!(" AND {OUTSIDE_SPAM_TRASH}"),
-                )
+        } => search_clauses(text, *with_spam_trash, &mut clauses, &mut values),
+        MailView::SavedSearch { id } => {
+            let Some((text, account)) = local_search::saved_row(conn, *id)? else {
+                return Ok(ThreadPage {
+                    threads: vec![],
+                    next_cursor: None,
+                });
             };
-            match fts_query(text) {
-                Some(fts) => {
-                    clauses.push(format!(
-                        "(t.id IN (SELECT m.thread_id FROM messages_fts f JOIN messages m ON m.id = f.rowid
-                                   WHERE messages_fts MATCH ?{outside}) OR {hits})"
-                    ));
-                    values.push(Value::Text(fts));
-                }
-                None => clauses.push(hits),
+            // Its own account, as stored, whatever accounts were asked for:
+            // a one-account saved search never lists another's mail.
+            if let Some(account) = account {
+                clauses.push("t.account_id = ?".into());
+                values.push(Value::Integer(account.0));
             }
-            values.push(Value::Text(search_key(text, *with_spam_trash)));
+            saved_clauses(conn, &text, &mut clauses, &mut values)?;
+        }
+        MailView::SavedSearchDraft { query: text } => {
+            saved_clauses(conn, text, &mut clauses, &mut values)?;
         }
     }
 
@@ -427,6 +400,78 @@ fn list(
         threads,
         next_cursor,
     })
+}
+
+/// The conditions of a search (`MailView::Search`): matches in the cache,
+/// plus what Gmail's own search found for the same text.
+fn search_clauses(
+    text: &str,
+    with_spam_trash: bool,
+    clauses: &mut Vec<String>,
+    values: &mut Vec<Value>,
+) {
+    if !with_spam_trash {
+        clauses.push(IN_ALL_MAIL.into());
+    }
+    // Matches in the cache, plus what Gmail's own search found for
+    // the same text (`search_hits`, filled when Gmail is asked).
+    // Without Spam and Trash, as in Gmail, only an email outside
+    // them can match: a conversation isn't found by words in its
+    // trashed reply (code review R4-01).
+    //
+    // Gmail's hits don't say which email matched, and a hit stays
+    // after an email moves to Trash, so without Spam and Trash a
+    // hit counts only for conversations with nothing there; mixed
+    // ones must match on their visible emails (code review R5-03).
+    let (hits, outside) = if with_spam_trash {
+        (
+            "t.id IN (SELECT h.thread_id FROM search_hits h WHERE h.query = ?)".to_string(),
+            String::new(),
+        )
+    } else {
+        (
+            format!(
+                "(t.id IN (SELECT h.thread_id FROM search_hits h WHERE h.query = ?)
+                  AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id
+                                  AND NOT {OUTSIDE_SPAM_TRASH}))"
+            ),
+            format!(" AND {OUTSIDE_SPAM_TRASH}"),
+        )
+    };
+    match fts_query(text) {
+        Some(fts) => {
+            clauses.push(format!(
+                "(t.id IN (SELECT m.thread_id FROM messages_fts f JOIN messages m ON m.id = f.rowid
+                           WHERE messages_fts MATCH ?{outside}) OR {hits})"
+            ));
+            values.push(Value::Text(fts));
+        }
+        None => clauses.push(hits),
+    }
+    values.push(Value::Text(search_key(text, with_spam_trash)));
+}
+
+/// The conditions of a saved search's text: the cache's own when it can
+/// answer it (`local_search::parse`), else a search, as the search box's,
+/// with Spam and Trash when the text names them.
+fn saved_clauses(
+    conn: &Connection,
+    text: &str,
+    clauses: &mut Vec<String>,
+    values: &mut Vec<Value>,
+) -> Result<()> {
+    match local_search::parse(text) {
+        Some(terms) => {
+            if !local_search::takes_spam_trash(&terms) {
+                clauses.push(IN_ALL_MAIL.into());
+            }
+            let (more, more_values) = local_search::clauses(conn, &terms)?;
+            clauses.extend(more);
+            values.extend(more_values);
+        }
+        None => search_clauses(text, local_search::spam_trash_for(text), clauses, values),
+    }
+    Ok(())
 }
 
 /// Turns user input into a safe FTS5 query: every word must match, as a
@@ -480,6 +525,39 @@ pub fn thread_summary(conn: &Connection, id: ThreadId) -> Result<ThreadSummary> 
         .ok_or_else(|| CoreError::NotFound(format!("thread {}", id.0)))?;
     add_code(conn, &mut summary, &mut 1);
     Ok(summary)
+}
+
+/// The conversations `ids` as the cache has them now, in no set order,
+/// leaving out any no longer there and, unless `with_spam_trash`, any
+/// wholly in Spam or Trash (outside All Mail, as the Unread view and most
+/// saved searches leave them out). For the rows a list keeps after they
+/// were read (`keepReadRows` in the UI): listing the view again doesn't
+/// bring them, so they're read again here, and a refused change on one,
+/// put back by the cache, shows. Sign-in codes aren't looked for: the list
+/// keeps the one a row showed (code review: a budget shared by every kept
+/// row dropped some).
+pub fn threads_still_there(
+    conn: &Connection,
+    ids: &[ThreadId],
+    with_spam_trash: bool,
+) -> Result<Vec<ThreadSummary>> {
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let all_mail = if with_spam_trash {
+        String::new()
+    } else {
+        format!(" AND {IN_ALL_MAIL}")
+    };
+    let sql = format!(
+        "SELECT {THREAD_COLUMNS} FROM threads t WHERE t.id IN ({}){all_mail}",
+        crate::db::placeholders(ids.len())
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let threads = stmt
+        .query_map(params_from_iter(ids.iter().map(|id| id.0)), thread_from_row)?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(threads)
 }
 
 /// A conversation as it is outside Spam and Trash: its subject, snippet,
@@ -586,7 +664,13 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
            EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
                    WHERE ml.message_id = m.id AND l.gmail_label_id = 'STARRED'),
            EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
-                   WHERE ml.message_id = m.id AND l.gmail_label_id = 'DRAFT')
+                   WHERE ml.message_id = m.id AND l.gmail_label_id = 'DRAFT'),
+           EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
+                   WHERE ml.message_id = m.id AND l.gmail_label_id = 'TRASH'),
+           EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
+                   WHERE ml.message_id = m.id AND l.gmail_label_id = 'INBOX'),
+           (SELECT group_concat(ml.label_id) FROM message_labels ml JOIN labels l ON l.id = ml.label_id
+            WHERE ml.message_id = m.id AND l.kind = 'user')
          FROM messages m WHERE m.thread_id = ?1 ORDER BY m.internal_date, m.id",
     )?;
     let messages = stmt
@@ -610,6 +694,9 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
                 unread: r.get(11)?,
                 starred: r.get(12)?,
                 draft: r.get(13)?,
+                trashed: r.get(14)?,
+                in_inbox: r.get(15)?,
+                label_ids: label_ids(r.get(16)?),
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -629,6 +716,15 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
         messages,
         labels,
     })
+}
+
+/// Label IDs from a `group_concat` (None when there are none).
+fn label_ids(joined: Option<String>) -> Vec<LabelId> {
+    joined
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|id| id.parse().ok().map(LabelId))
+        .collect()
 }
 
 fn label_from_row(r: &Row<'_>) -> rusqlite::Result<Label> {
@@ -778,6 +874,51 @@ pub fn unread_threads(conn: &Connection, inbox_only: bool, split: &CategorySplit
         "SELECT COUNT(*) FROM threads t WHERE t.unread_count > 0 {inbox} AND {IN_ALL_MAIL}"
     );
     Ok(conn.query_row(&sql, [], |r| r.get(0))?)
+}
+
+/// How many conversations a saved search's search holds, of every one or
+/// only unread ones, in the cache: `None` when only Gmail can answer it
+/// (`local_search::parse`), so it has no count. The same conditions as its list.
+pub fn saved_search_count(
+    conn: &Connection,
+    accounts: &AccountFilter,
+    text: &str,
+    unread_only: bool,
+) -> Result<Option<u32>> {
+    let Some(terms) = local_search::parse(text) else {
+        return Ok(None);
+    };
+    let mut clauses: Vec<String> = Vec::new();
+    let mut values: Vec<Value> = Vec::new();
+    match accounts {
+        AccountFilter::All => {}
+        AccountFilter::Only(ids) if ids.is_empty() => return Ok(Some(0)),
+        AccountFilter::Only(ids) => {
+            clauses.push(format!("t.account_id IN ({})", placeholders(ids.len())));
+            values.extend(ids.iter().map(|id| Value::Integer(id.0)));
+        }
+    }
+    if !local_search::takes_spam_trash(&terms) {
+        clauses.push(IN_ALL_MAIL.into());
+    }
+    if unread_only {
+        clauses.push("t.unread_count > 0".into());
+    }
+    let (more, more_values) = local_search::clauses(conn, &terms)?;
+    clauses.extend(more);
+    values.extend(more_values);
+    // `in:anywhere` over every account adds no condition at all.
+    let where_sql = if clauses.is_empty() {
+        String::new()
+    } else {
+        format!("WHERE {}", clauses.join(" AND "))
+    };
+    let sql = format!("SELECT COUNT(*) FROM threads t {where_sql}");
+    Ok(Some(conn.query_row(
+        &sql,
+        params_from_iter(values),
+        |r| r.get(0),
+    )?))
 }
 
 #[cfg(test)]

@@ -1,18 +1,33 @@
 import { useRef, useState } from "react";
-import { panels, toggleFold } from "../../layout/ui/panels";
+import { forgetFold, panels, toggleFold } from "../../layout/ui/panels";
 import type {
   Account,
   AccountFilter,
   AccountId,
   AccountSyncState,
   MailView,
+  SavedSearch,
 } from "../../../platform/tauri/bindings";
 import {
   useAppSettings,
   useCategoryCounts,
   useLabels,
+  useCreateSavedSearch,
+  useSavedSearchCounts,
+  useSavedSearches,
   useUnreadCounts,
 } from "../../../shared/lib/queries";
+import {
+  defaultAccount,
+  SAVED_SEARCHES_FOLD,
+  savedSelection,
+} from "../../savedSearches/model/savedSearches";
+import { SavedSearchDialog } from "../../savedSearches/ui/SavedSearchDialog";
+import {
+  type SavedSearchMenuTarget,
+  SavedSearchMenu,
+} from "../../savedSearches/ui/SavedSearchMenu";
+import { SavedSearchSection } from "../../savedSearches/ui/SavedSearchSection";
 import { anyCategoriesOn } from "../../mailbox/model/categories";
 import { AddIcon, ClearIcon, SettingsIcon } from "../../../shared/ui/icons";
 import { type Selection, systemSelection } from "../../mailbox/model/views";
@@ -35,6 +50,8 @@ type Props = {
   signIn: SignIn;
   /** The signed-out notice is up for this sign-in and tells a failure itself. */
   errorInNotice: boolean;
+  /** Edit a saved search's search (in the search box, with its results). */
+  onEditSavedSearch: (folder: SavedSearch) => void;
 };
 
 export function Sidebar({
@@ -47,6 +64,7 @@ export function Sidebar({
   onOpenSettings,
   signIn,
   errorInNotice,
+  onEditSavedSearch,
 }: Props) {
   const labels = useLabels({ kind: "all" }).data ?? [];
   const counts = useUnreadCounts().data ?? [];
@@ -69,6 +87,14 @@ export function Sidebar({
   const open = new Set(panels.use().folds);
   const toggle = toggleFold;
 
+  const folders = useSavedSearches().data ?? [];
+  const folderCounts = useSavedSearchCounts().data ?? [];
+  const createSaved = useCreateSavedSearch();
+  const [folderMenu, setFolderMenu] = useState<SavedSearchMenuTarget | null>(null);
+  // The + of Saved searches: a new one, its search typed in the dialog.
+  const [newFolder, setNewFolder] = useState(false);
+  const [newBusy, setNewBusy] = useState(false);
+  const [newError, setNewError] = useState<string | null>(null);
   const [menu, setMenu] = useState<AccountMenuTarget | null>(null);
   const [labelMenu, setLabelMenu] = useState<LabelMenuTarget | null>(null);
   // Clicking the avatar of an open menu closes it (the click outside),
@@ -100,6 +126,22 @@ export function Sidebar({
           onLabelMenu={(label, anchor) => setLabelMenu({ label, anchor })}
           isOpen={(key) => open.has(key)}
           toggle={toggle}
+          afterUnified={
+            <SavedSearchSection
+              folders={folders}
+              counts={folderCounts}
+              accounts={accounts}
+              selection={selection}
+              onSelect={onSelect}
+              onMenu={(folder, anchor) => setFolderMenu({ folder, anchor })}
+              isOpen={(key) => open.has(key)}
+              toggle={toggle}
+              onNew={() => {
+                setNewError(null);
+                setNewFolder(true);
+              }}
+            />
+          }
         />
       </div>
       {/* A small icon bar, as in Arc's sidebar footer: "Add account" on the
@@ -141,6 +183,39 @@ export function Sidebar({
             onSelect(systemSelection("inbox", label.accountId));
         }}
       />
+      <SavedSearchMenu
+        target={folderMenu}
+        folders={folders}
+        accounts={accounts}
+        onClose={() => setFolderMenu(null)}
+        onEdit={onEditSavedSearch}
+      />
+      {newFolder && (
+        <SavedSearchDialog
+          mode={{
+            kind: "new",
+            input: { name: "", query: "", account: defaultAccount(selection.accounts) },
+            queryEditable: true,
+          }}
+          accounts={accounts}
+          busy={newBusy}
+          error={newError}
+          onCancel={() => setNewFolder(false)}
+          onSave={(input) => {
+            setNewBusy(true);
+            setNewError(null);
+            createSaved(input)
+              .then((folder) => {
+                setNewFolder(false);
+                // A new one shows where it's saved, even if the section was folded.
+                forgetFold(SAVED_SEARCHES_FOLD);
+                onSelect(savedSelection(folder));
+              })
+              .catch((e: unknown) => setNewError(e instanceof Error ? e.message : String(e)))
+              .finally(() => setNewBusy(false));
+          }}
+        />
+      )}
       <AccountMenu
         target={menu}
         state={syncStates.find((s) => s.accountId === menu?.account.id)}

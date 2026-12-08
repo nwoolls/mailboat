@@ -54,6 +54,8 @@ export type ToolbarActions = {
 type Props = {
   search: string;
   onSearch: (text: string) => void;
+  /** Return in the search box: the keyboard goes to the results (null: called off). */
+  onSearchDone: (text: string | null) => void;
   /** Mail actions for the chosen conversations; null when nothing is chosen. */
   actions: ToolbarActions;
   sidebarOpen: boolean;
@@ -104,6 +106,7 @@ type Props = {
 export function Toolbar({
   search,
   onSearch,
+  onSearchDone,
   actions,
   sidebarOpen,
   syncAttention,
@@ -166,7 +169,7 @@ export function Toolbar({
         />
       </div>
       <div data-tauri-drag-region className="flex-1 self-stretch" />
-      <TitleSearch value={search} onChange={onSearch} placement={placement} />
+      <TitleSearch value={search} onChange={onSearch} onDone={onSearchDone} placement={placement} />
       {/* Conversation actions dim with nothing chosen. */}
       <div ref={rightRef} data-toolbar-end className="flex items-center gap-0.5">
         <ToolButton

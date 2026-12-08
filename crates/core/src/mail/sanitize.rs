@@ -1010,6 +1010,47 @@ a{{color:#2f6fde}}
     )
 }
 
+/// What an image in the editor is, from its address as the web view
+/// decoded it (the editor parses a reopened draft itself, so this is the
+/// address it would fetch), its width and height. The editor fetches only
+/// a `Remote` image, from `url`, and only when the image rule allows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum EditorImage {
+    /// Carried in the email itself (`data:`, `cid:`): nothing is fetched.
+    Embedded,
+    /// On the web, loaded from `url` (HTTPS, as the reader loads it).
+    Remote { url: String },
+    /// A known tracker: never loaded, and nothing shown in its place.
+    Tracker,
+    /// On the reader's own computer or network: never loaded.
+    Local,
+    /// Anything else (a relative address would resolve against the app):
+    /// never loaded.
+    Other,
+}
+
+/// Sorts an editor image as the reader would: the same tracker and
+/// local-address checks, on the same reading of the address.
+pub fn editor_image(src: &str, width: Option<String>, height: Option<String>) -> EditorImage {
+    let trimmed = src.trim_matches(|c: char| c <= ' ').to_ascii_lowercase();
+    if trimmed.starts_with("data:") || trimmed.starts_with("cid:") {
+        return EditorImage::Embedded;
+    }
+    if is_remote(src) {
+        if looks_like_tracker(src, width, height, None) {
+            return EditorImage::Tracker;
+        }
+        return EditorImage::Remote {
+            url: remote_image_url(src),
+        };
+    }
+    if web_address(src).is_some() {
+        return EditorImage::Local;
+    }
+    EditorImage::Other
+}
+
 /// A body going into the composer (Send again), with its images as the
 /// reader's rule would show them, since the composer loads an image's
 /// address directly. Only a remote image the rule loads is kept, written
@@ -1059,6 +1100,39 @@ pub fn images_for_editor(html: &str, allow_remote: bool) -> Option<(String, u32)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editor_images_are_sorted_as_the_reader_reads_them() {
+        let kind = |src: &str| editor_image(src, None, None);
+        assert_eq!(kind("data:image/png;base64,AAAA"), EditorImage::Embedded);
+        assert_eq!(kind(" CID:sig@x.example"), EditorImage::Embedded);
+        assert_eq!(
+            kind("http://img.x.example/map.png"),
+            EditorImage::Remote {
+                url: "https://img.x.example/map.png".into()
+            },
+            "upgraded to HTTPS, as the reader loads it"
+        );
+        assert_eq!(
+            kind("//img.x.example/map.png"),
+            EditorImage::Remote {
+                url: "https://img.x.example/map.png".into()
+            }
+        );
+        assert_eq!(kind("http://192.168.1.2/cam.jpg"), EditorImage::Local);
+        assert_eq!(kind("http://localhost/x.png"), EditorImage::Local);
+        assert_eq!(kind("/relative.png"), EditorImage::Other);
+        assert_eq!(kind("javascript:alert(1)"), EditorImage::Other);
+        assert_eq!(
+            editor_image(
+                "https://t.x.example/open.gif",
+                Some("1".into()),
+                Some("1".into())
+            ),
+            EditorImage::Tracker,
+            "a 1×1 image, by its size"
+        );
+    }
 
     #[test]
     fn images_for_the_composer_follow_the_readers_rule() {

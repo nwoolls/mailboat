@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { readerLineStep } from "../../src/features/reader/model/readerKeys";
 import { REPLY_FOLLOW_EVENT } from "../../src/shared/lib/replyFollow";
+import { scrollSettled } from "./reader";
 
 /**
  * An open conversation with the keyboard (owner, 2026-11-23): → or Enter
@@ -21,49 +22,64 @@ const outlinedIndex = (page: Page) =>
   );
 
 /**
- * Waits until the reader has stopped scrolling: ↑ / ↓ scroll smoothly, and
- * a key pressed meanwhile goes on from where that scroll is heading, so a
- * position read mid-scroll isn't where the next key starts from (on a busy
- * runner the test read it before the scroll had moved: docs/ROADMAP.md →
- * Flaky tests).
- */
-async function scrollSettled(page: Page) {
-  await page.evaluate(async () => {
-    const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
-    const frame = () => new Promise((done) => requestAnimationFrame(done));
-    let top = reader.scrollTop;
-    let still = 0;
-    while (still < 10) {
-      await frame();
-      still = reader.scrollTop === top ? still + 1 : 0;
-      top = reader.scrollTop;
-    }
-  });
-}
-
-/**
  * Makes the reader's smooth scrolls start `ms` late while it's set, as
  * WebKit's can on a busy machine: the scroll asked for doesn't move for a
  * while, so a wait for the reader to stand still returns before it has
  * started (docs/ROADMAP.md → Flaky tests, 2026-11-28). Call before `goto`;
- * `setScrollDelay` turns it on and off.
+ * `setScrollDelay` turns it on and off. A later scroll replaces one still
+ * waiting, as in WebKit: kept, each late scroll from a run of keys landed
+ * on its own, and under load the last one pulled the reader back after the
+ * test had moved on (docs/ROADMAP.md → Flaky tests, 2026-11-30).
  */
 async function lateSmoothScrolls(page: Page) {
   await page.addInitScript(() => {
     const original = Element.prototype.scrollTo;
+    const waiting = new WeakMap<Element, number>();
     Element.prototype.scrollTo = function (this: Element, ...args: unknown[]) {
-      const delay = (window as unknown as { __scrollDelay?: number }).__scrollDelay ?? 0;
+      clearTimeout(waiting.get(this));
+      waiting.delete(this);
+      const w = window as unknown as { __scrollDelay?: number; __dropSmoothScrolls?: boolean };
+      const delay = w.__scrollDelay ?? 0;
       const options = args[0];
       const smooth =
         typeof options === "object" && (options as ScrollToOptions | null)?.behavior === "smooth";
+      // Lost, as WebKit can lose one asked for just before the page stalls.
+      if (w.__dropSmoothScrolls && smooth && this.classList.contains("reader-scroll")) return;
       if (delay > 0 && smooth && this.classList.contains("reader-scroll")) {
-        setTimeout(() => original.apply(this, args as never), delay);
+        waiting.set(
+          this,
+          window.setTimeout(() => {
+            waiting.delete(this);
+            const ran = window as unknown as { __lateScrollsRan?: number };
+            ran.__lateScrollsRan = (ran.__lateScrollsRan ?? 0) + 1;
+            original.apply(this, args as never);
+          }, delay),
+        );
         return;
       }
       return original.apply(this, args as never);
     } as typeof Element.prototype.scrollTo;
   });
 }
+
+/**
+ * While on, the reader's smooth scrolls are lost (with `lateSmoothScrolls`
+ * called before `goto`): WebKit lost one asked for just before the page
+ * stalled, and the reader never moved (docs/ROADMAP.md → Flaky tests,
+ * 2026-12-02).
+ */
+const setDropSmoothScrolls = (page: Page, on: boolean) =>
+  page.evaluate((drop) => {
+    (window as unknown as { __dropSmoothScrolls: boolean }).__dropSmoothScrolls = drop;
+  }, on);
+
+/**
+ * How many late smooth scrolls have run (with `lateSmoothScrolls`): a test
+ * that plays a late start checks that one ran, rather than being replaced
+ * by something else that got the reader there (review, 2026-12-02).
+ */
+const lateScrollsRan = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __lateScrollsRan?: number }).__lateScrollsRan ?? 0);
 
 const setScrollDelay = (page: Page, ms: number) =>
   page.evaluate((delay) => {
@@ -88,12 +104,40 @@ async function atFirstEmail(page: Page) {
   await scrollSettled(page);
 }
 
-/** `extra`: more of the harness's options (`&threads=distinct`: j / k open another conversation). */
+/**
+ * `extra`: more of the harness's options (`&threads=distinct`: j / k open
+ * another conversation). The emails' text answers a moment after the
+ * cards show (`&openDelay`), as on a busy runner, so a test that presses a
+ * key before the reader has landed fails every time, not now and then.
+ */
 async function preview(page: Page, extra = "") {
   await page.setViewportSize({ width: 1200, height: 800 });
-  await page.goto(`/tests/browser/harness.html?mode=shell&rows=1&conversation=all${extra}`);
+  await page.goto(
+    `/tests/browser/harness.html?mode=shell&rows=1&conversation=all&openDelay=300${extra}`,
+  );
   await page.getByRole("option").first().click();
   await expect(cards(page).first()).toBeVisible();
+  // Every open email's text loaded and shown (its frame fades in once it
+  // has measured its height), and the reader landed on the first unread
+  // and still. The cards show before the text, and a key stops the
+  // landing: on a busy runner → was pressed while the text was loading,
+  // the reader stayed at the top with the whole conversation in view, and
+  // ↑ had nothing to scroll, so it set no aim (docs/ROADMAP.md → Flaky
+  // tests, 2026-11-29).
+  await expect(page.getByRole("status", { name: "Loading message" })).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const frames = [
+          ...document.querySelectorAll<HTMLIFrameElement>(
+            '.reader-scroll iframe[title="Message content"]',
+          ),
+        ];
+        return frames.length > 0 && frames.every((f) => f.style.opacity === "1");
+      }),
+    )
+    .toBe(true);
+  await scrollSettled(page);
   // Back on the list, as after a click on a row.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 }
@@ -123,7 +167,7 @@ test("→ opens the outlined email, ← closes it, ← again goes back to the li
   // The first email is closed in a conversation opened at its newest.
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
   await expect.poll(() => outlinedIndex(page)).toBe(0);
-  const header = cards(page).first().locator(":scope > button");
+  const header = cards(page).first().locator("[data-email-header]");
   const wasOpen = await header.getAttribute("aria-expanded");
   if (wasOpen === "true") await page.keyboard.press("ArrowLeft");
   await expect(header).toHaveAttribute("aria-expanded", "false");
@@ -159,6 +203,7 @@ test("↓ reads down a long email before outlining the next", async ({ page }) =
   await setScrollDelay(page, 0);
   await expect.poll(() => outlinedIndex(page)).toBe(0);
   await atFirstEmail(page);
+  expect(await lateScrollsRan(page)).toBeGreaterThan(0);
   await page.keyboard.press("ArrowRight");
   // Made long, as a newsletter would be.
   await cards(page)
@@ -185,6 +230,226 @@ test("a click in the conversation gives it the keyboard", async ({ page }) => {
   await expect(page.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
 });
 
+/**
+ * The subject can be selected with the mouse to copy it (owner,
+ * 2026-12-03): the press gave the reader focus, which went straight on to
+ * an email's card and ended the selection before the drag began. A right
+ * click still selected a word, since it doesn't drag. From the list, and
+ * with a card already focused, whose blur reaches the reader first
+ * (review).
+ */
+for (const from of ["the list", "a focused email"] as const) {
+  test(`a drag across the subject selects it, from ${from}, and the keys still work`, async ({
+    page,
+  }) => {
+    await preview(page);
+    if (from === "a focused email") {
+      await page.keyboard.press("ArrowRight");
+      await expect(outlined(page)).toBeFocused();
+    }
+    // Up to the subject: the reader landed on the first unread email, and
+    // keeps landing there for a moment. A scroll then counts as a hand only
+    // with the pointer over an email, and WebKit's hover could still be on
+    // one from when the reader slid in, or not, so the scroll was sometimes
+    // landed again and the drag went above the reader. The pointer is moved
+    // off the emails, so it's never a hand, and a wheel, as a person's
+    // scroll up starts with, ends the landing first.
+    await page.mouse.move(1, 1);
+    await page.evaluate(() => {
+      window.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
+      document.querySelector(".reader-scroll")!.scrollTo({ top: 0, behavior: "instant" });
+    });
+    await scrollSettled(page);
+    const subject = page.locator(".reader-scroll h1");
+    // The text's own box: the heading is as wide as the reader.
+    const box = await subject.evaluate((h) => {
+      const range = document.createRange();
+      range.selectNodeContents(h);
+      const { x, y, width, height } = range.getBoundingClientRect();
+      return { x, y, width, height };
+    });
+    const middle = box.y + box.height / 2;
+    await page.mouse.move(box.x + 1, middle);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 1, middle, { steps: 5 });
+    await page.mouse.up();
+    const text = await subject.innerText();
+    await expect
+      .poll(() => page.evaluate(() => window.getSelection()?.toString() ?? ""))
+      .toBe(text);
+    // The reader kept the focus; the keys still take it on to an email.
+    await expect(page.locator(".reader-scroll")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(outlined(page)).toBeFocused();
+  });
+}
+
+/**
+ * A screen reader reads what has keyboard focus, so focus follows the
+ * outline onto each email's card (owner, 2026-12-01), named by its sender
+ * and date; the outline alone was drawn, never announced.
+ */
+test("focus follows the outline, onto a card named by its sender", async ({ page }) => {
+  await preview(page);
+  await page.keyboard.press("ArrowRight");
+  await expect(outlined(page)).toBeFocused();
+  await expect(outlined(page)).toHaveRole("article");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await expect.poll(() => outlinedIndex(page)).toBe(0);
+  await expect(cards(page).first()).toBeFocused();
+  // Its name, as a screen reader gets it, has the sender its header shows
+  // (matched as text: the role lookup computes the accessible name).
+  const sender = await cards(page)
+    .first()
+    .locator("[data-email-header] span.truncate")
+    .first()
+    .innerText();
+  await expect(
+    cards(page)
+      .first()
+      .and(page.getByRole("article", { name: sender })),
+  ).toHaveCount(1);
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => outlinedIndex(page)).toBe(1);
+  await expect(cards(page).nth(1)).toBeFocused();
+  // Enter on an open email leaves it open: focus is on the card, not on
+  // its header's button, which Enter would press and close.
+  const header = cards(page).nth(1).locator("[data-email-header]");
+  await page.keyboard.press("ArrowRight");
+  await expect(header).toHaveAttribute("aria-expanded", "true");
+  await expect(cards(page).nth(1)).not.toHaveAttribute("aria-label", /collapsed$/);
+  await page.keyboard.press("Enter");
+  await expect(header).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("ArrowLeft");
+  await expect(cards(page).nth(1)).toHaveAttribute("aria-label", /, collapsed$/);
+  await expect(cards(page).nth(1)).toBeFocused();
+});
+
+test("a click on an email's header puts focus on that email", async ({ page }) => {
+  await preview(page);
+  await cards(page).first().locator("[data-email-header]").click();
+  await expect(cards(page).first()).toBeFocused();
+  await expect.poll(() => outlinedIndex(page)).toBe(0);
+});
+
+/**
+ * Back from the list after Space scrolled the outlined email away: focus
+ * goes to an email that shows, as ↑ / ↓ would pick, not to the one out of
+ * view (review). The reader stays where Space put it.
+ */
+test("back from the list, focus goes to an email that shows", async ({ page }) => {
+  await preview(page);
+  await page.keyboard.press("ArrowRight");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await expect.poll(() => outlinedIndex(page)).toBe(0);
+  await atFirstEmail(page);
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[role="listbox"][aria-label="Conversations"]')).toBeFocused();
+  // Scrolled from the list, well past the first email (as Space does).
+  await page.evaluate(() => {
+    const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
+    const first = reader.querySelector<HTMLElement>("section[data-message-id]")!;
+    reader.scrollTop +=
+      first.getBoundingClientRect().bottom - reader.getBoundingClientRect().top + 40;
+  });
+  const scrolled = await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop);
+  await page.keyboard.press("ArrowRight");
+  const focusedShows = () =>
+    page.evaluate(() => {
+      const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
+      const card = document.activeElement;
+      if (!(card instanceof HTMLElement) || !card.matches("section[data-message-id]")) return false;
+      const box = card.getBoundingClientRect();
+      const view = reader.getBoundingClientRect();
+      return box.bottom > view.top && box.top < view.bottom;
+    });
+  await expect.poll(focusedShows).toBe(true);
+  expect(await outlinedIndex(page)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop)).toBe(
+    scrolled,
+  );
+});
+
+/**
+ * WebKit lost the smooth scroll ↑ asked for when the page stalled right
+ * after it: the first email was outlined, but the reader never moved to it
+ * (found in CI). The reader asks again, at once, when its scroll never
+ * started.
+ */
+test("a smooth scroll that never starts is asked for again", async ({ page }) => {
+  await lateSmoothScrolls(page);
+  await preview(page);
+  await page.keyboard.press("ArrowRight");
+  await setDropSmoothScrolls(page, true);
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await expect.poll(() => outlinedIndex(page)).toBe(0);
+  await atFirstEmail(page);
+  await setDropSmoothScrolls(page, false);
+});
+
+/**
+ * Not once the keyboard has left the reader: Esc to the list, where Space
+ * scrolls the reader (or tries to, at its end), so a lost ↑ scroll asked
+ * for again would pull it back (review).
+ */
+test("a lost smooth scroll isn't asked for again once the keyboard is on the list", async ({
+  page,
+}) => {
+  await lateSmoothScrolls(page);
+  await preview(page);
+  await page.keyboard.press("ArrowRight");
+  await setDropSmoothScrolls(page, true);
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await expect.poll(() => outlinedIndex(page)).toBe(0);
+  const before = await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop);
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[role="listbox"][aria-label="Conversations"]')).toBeFocused();
+  // Until the aim is let go (scroll anchoring back on), past the time a
+  // lost scroll is given (LOST_MS): a scroll asked for again comes before.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () => document.querySelector<HTMLElement>(".reader-scroll")!.style.overflowAnchor,
+        ),
+      { timeout: 15_000 },
+    )
+    .toBe("");
+  expect(await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop)).toBe(
+    before,
+  );
+  await setDropSmoothScrolls(page, false);
+});
+
+/**
+ * A sync removes the email that has focus (deleted elsewhere) while the
+ * conversation stays open: focus goes back to the conversation, onto an
+ * email that's left, rather than falling to the page (review).
+ */
+test("the focused email removed by a sync hands focus to one that's left", async ({ page }) => {
+  await preview(page);
+  await page.keyboard.press("ArrowRight");
+  const focused = outlined(page);
+  await expect(focused).toBeFocused();
+  const id = Number(await focused.getAttribute("data-message-id"));
+  const count = await cards(page).count();
+  await page.evaluate(async (gone) => {
+    const w = window as unknown as {
+      __droppedMessages: number[];
+      __invalidateAll: () => Promise<void>;
+    };
+    w.__droppedMessages = [gone];
+    await w.__invalidateAll();
+  }, id);
+  await expect(cards(page)).toHaveCount(count - 1);
+  await expect(page.locator(`section[data-message-id="${id}"]`)).toHaveCount(0);
+  await expect(outlined(page)).toBeFocused();
+  // The keys still work there.
+  const at = await outlinedIndex(page);
+  await page.keyboard.press(at > 0 ? "ArrowUp" : "ArrowDown");
+  await expect.poll(() => outlinedIndex(page)).not.toBe(at);
+});
+
 test("Esc in a reply's text outlines the reply; ↑ / ↓ move from it and Enter goes back in", async ({
   page,
 }) => {
@@ -196,18 +461,21 @@ test("Esc in a reply's text outlines the reply; ↑ / ↓ move from it and Enter
   await expect(text).toBeFocused();
   await page.keyboard.type("Sounds good");
   await page.keyboard.press("Escape");
-  // The reply itself is outlined, not an email.
+  // The reply itself is outlined, not an email, and has the focus.
   await expect(replyOutlined).toHaveCount(1);
   await expect(outlined(page)).toHaveCount(0);
+  await expect(reply).toBeFocused();
   expect(await readerOpen(page)).toBe("true");
   await expect(reply).toContainText("Sounds good");
   // ↑ goes to the last email, ↓ back to the reply.
   await page.keyboard.press("ArrowUp");
   await expect(outlined(page)).toHaveCount(1);
+  await expect(outlined(page)).toBeFocused();
   await expect(replyOutlined).toHaveCount(0);
   expect(await outlinedIndex(page)).toBe((await cards(page).count()) - 1);
   await page.keyboard.press("ArrowDown");
   await expect(replyOutlined).toHaveCount(1);
+  await expect(reply).toBeFocused();
   // Enter puts the cursor back in the text, where the keys type again.
   await page.keyboard.press("Enter");
   await expect(text).toBeFocused();
@@ -215,6 +483,68 @@ test("Esc in a reply's text outlines the reply; ↑ / ↓ move from it and Enter
   await page.keyboard.type(" then");
   await expect(reply).toContainText("then");
 });
+
+/**
+ * Enter on the outlined reply goes into its text even when ↓'s scroll down
+ * to it hasn't arrived: in CI (#304) ↓ came while ↑'s smooth scroll up was
+ * still moving the reader, the reader moved away from ↓'s aim, the aim was
+ * dropped, and Enter took the reply, still below the view, for scrolled
+ * away and went to the email showing instead. Here the reader is put back
+ * up by hand just after ↓, as that last frame of ↑'s scroll did.
+ */
+for (const key of ["Enter", "ArrowRight"]) {
+  test(`${key} on the outlined reply goes into its text before the scroll to it arrives`, async ({
+    page,
+  }) => {
+    await preview(page);
+    await page.getByRole("button", { name: "Reply", exact: true }).click();
+    const reply = page.getByRole("region", { name: "Reply" });
+    const text = reply.getByRole("textbox", { name: "Message" });
+    const replyOutlined = page.locator(".reader-scroll[data-outline-reply]");
+    await expect(text).toBeFocused();
+    await page.keyboard.type("Sounds good");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ArrowUp");
+    await expect(outlined(page)).toHaveCount(1);
+    // ↑'s scroll settles before ↓ (the reader stands still for 10 frames,
+    // within 600).
+    await page.evaluate(
+      () =>
+        new Promise<void>((done, fail) => {
+          const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
+          let last = reader.scrollTop;
+          let still = 0;
+          let frames = 0;
+          const tick = () => {
+            still = reader.scrollTop === last ? still + 1 : 0;
+            last = reader.scrollTop;
+            if (still >= 10) return done();
+            if (++frames > 600) return fail(new Error("the reader never stood still"));
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    await page.keyboard.press("ArrowDown");
+    await expect(replyOutlined).toHaveCount(1);
+    // Moved away from ↓'s aim before it gets there, as the tail of ↑'s
+    // scroll did in CI: far enough up that the reply is wholly below the view.
+    const below = await page.evaluate(() => {
+      const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
+      const replyCard = reader.querySelector<HTMLElement>("[data-inline-reply]")!;
+      const over = replyCard.getBoundingClientRect().top - reader.getBoundingClientRect().bottom;
+      reader.scrollTo({
+        top: Math.max(0, reader.scrollTop + Math.min(0, over) - 50),
+        behavior: "instant",
+      });
+      return replyCard.getBoundingClientRect().top - reader.getBoundingClientRect().bottom;
+    });
+    expect(below).toBeGreaterThan(0);
+    await page.keyboard.press(key);
+    await expect(text).toBeFocused();
+    await expect(replyOutlined).toHaveCount(0);
+  });
+}
 
 /**
  * Esc from the conversation goes through the app's Esc rules: picked
@@ -324,10 +654,19 @@ test("a stall while ↑ is held doesn't send the outline back down", async ({ pa
 test("an arrow after the outline scrolled away outlines the first email showing", async ({
   page,
 }) => {
+  await lateSmoothScrolls(page);
   await preview(page);
   await page.keyboard.press("ArrowRight");
+  // The scroll up to the first email starts late, as it can on a busy CI
+  // runner (docs/ROADMAP.md → Flaky tests, 2026-12-02): unless the test
+  // waits for the reader to get there, it lands after the scroll by hand
+  // below and undoes it, and the first email is the one showing.
+  await setScrollDelay(page, 400);
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await setScrollDelay(page, 0);
   await expect.poll(() => outlinedIndex(page)).toBe(0);
+  await atFirstEmail(page);
+  expect(await lateScrollsRan(page)).toBeGreaterThan(0);
   // Scrolled down by hand (a wheel), well past the outlined email.
   const showing = await page.evaluate(async () => {
     const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
@@ -347,6 +686,8 @@ test("an arrow after the outline scrolled away outlines the first email showing"
   const scrolled = await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop);
   await page.keyboard.press("ArrowDown");
   await expect.poll(() => outlinedIndex(page)).toBe(showing);
+  // Focus goes with it, so a screen reader names the email picked.
+  await expect(cards(page).nth(showing)).toBeFocused();
   // It's showing already, so the reader stays where it was scrolled to.
   await page.waitForTimeout(400);
   expect(await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop)).toBe(
@@ -413,7 +754,7 @@ test("Enter after ↓ from a focused header opens the outlined email", async ({ 
   await page.keyboard.press("ArrowRight");
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
   await expect.poll(() => outlinedIndex(page)).toBe(0);
-  const header = (i: number) => cards(page).nth(i).locator(":scope > button");
+  const header = (i: number) => cards(page).nth(i).locator("[data-email-header]");
   await expect(header(0)).toHaveAttribute("aria-expanded", "false");
   await expect(header(1)).toHaveAttribute("aria-expanded", "false");
   await header(0).focus();
@@ -437,7 +778,7 @@ test("an arrow after the layout moved the reader goes on from where it is", asyn
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
   await expect.poll(() => outlinedIndex(page)).toBe(0);
   await page.keyboard.press("ArrowRight");
-  await expect(cards(page).first().locator(":scope > button")).toHaveAttribute(
+  await expect(cards(page).first().locator("[data-email-header]")).toHaveAttribute(
     "aria-expanded",
     "true",
   );
@@ -500,7 +841,7 @@ test("an arrow after the reply took the reader over goes on from where it is", a
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
   await expect.poll(() => outlinedIndex(page)).toBe(0);
   await page.keyboard.press("ArrowRight");
-  await expect(cards(page).first().locator(":scope > button")).toHaveAttribute(
+  await expect(cards(page).first().locator("[data-email-header]")).toHaveAttribute(
     "aria-expanded",
     "true",
   );
@@ -582,7 +923,11 @@ test("another conversation opened mid-scroll lets go of the arrow's aim", async 
       reader.scrollTop += i % 2 ? -1 : 1;
       await frame();
     }
-    return { aiming, gone: !reader.isConnected, after: reader.style.overflowAnchor };
+    return {
+      aiming,
+      gone: !reader.isConnected,
+      after: reader.style.overflowAnchor,
+    };
   });
   expect(result).toEqual({ aiming: "none", gone: true, after: "" });
 });
@@ -647,13 +992,25 @@ test("back into the reply by keys, it still sticks to the bottom as it grows", a
   expect(fromEnd).toBeLessThanOrEqual(2);
 });
 
-/** The conversation with the keyboard at its first email, every email made long. */
+/**
+ * The conversation with the keyboard at its first email, every email made
+ * long. The scroll up to the first email starts a second late, as it can
+ * on a busy runner, so this waits for the reader to get there, not only to
+ * stand still: `n` pressed short of the top went to the second email
+ * instead, the first, still outlined, was out of view, and the next ↓ only
+ * outlined the email showing (CI, 2026-11-30: docs/ROADMAP.md → Flaky
+ * tests).
+ */
 async function longEmailsFromTheTop(page: Page) {
+  await lateSmoothScrolls(page);
   await preview(page);
   await page.keyboard.press("ArrowRight");
+  await setScrollDelay(page, 1000);
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await setScrollDelay(page, 0);
   await expect.poll(() => outlinedIndex(page)).toBe(0);
-  await scrollSettled(page);
+  await atFirstEmail(page);
+  expect(await lateScrollsRan(page)).toBeGreaterThan(0);
   // Every email long, so the reader has room to scroll down from any.
   await page.evaluate(() => {
     for (const card of document.querySelectorAll(".reader-scroll section[data-message-id]")) {

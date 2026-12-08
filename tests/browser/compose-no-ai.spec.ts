@@ -1,4 +1,29 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+
+/**
+ * Until the AI status and the settings, which decide the AI button, have
+ * been asked for, and a few frames more for the answers (given at once) to
+ * be drawn: the button must stay away, not just be late. A set 800 ms
+ * stood in for this before (docs/ROADMAP.md → Flaky tests, 2026-12-06).
+ */
+async function aiAnswered(page: Page) {
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const asked = (window as unknown as { __asked?: string[] }).__asked ?? [];
+        return asked.includes("ai_status") && asked.includes("settings_get");
+      }),
+    )
+    .toBe(true);
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        let left = 3;
+        const tick = () => (--left === 0 ? done() : requestAnimationFrame(tick));
+        requestAnimationFrame(tick);
+      }),
+  );
+}
 
 /**
  * Windows with no AI set up (owner report, 2026-10-29): "Reply with AI" was
@@ -16,8 +41,7 @@ test("a new message has no AI button when no AI is set up", async ({ page }) => 
   await expect(
     page.getByRole("button", { name: "Attach files" }).or(page.getByText("New message")),
   ).toBeVisible();
-  // Give the status a moment to arrive: the button must stay away, not just be late.
-  await page.waitForTimeout(800);
+  await aiAnswered(page);
   await expect(page.getByRole("button", { name: "Write with AI" })).toHaveCount(0);
 });
 
@@ -34,6 +58,6 @@ test("the inline reply has no AI button when no AI is set up", async ({ page }) 
   await expect(page.getByTitle("Message content").first()).toBeVisible();
   await page.getByRole("button", { name: "Reply", exact: true }).click();
   await expect(page.locator('section[aria-label="Reply"]')).toBeVisible();
-  await page.waitForTimeout(800);
+  await aiAnswered(page);
   await expect(page.getByRole("button", { name: "Write with AI" })).toHaveCount(0);
 });

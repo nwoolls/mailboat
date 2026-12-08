@@ -1,16 +1,22 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 // Keeps the privacy policy (website/privacy.html) true to the code. Google's
 // verification reads the policy against the app, so these fail the checks
 // when the two disagree (run by `bun run check:website`, part of every check;
 // the rules are tested in scripts/policy.test.ts, also against the real files).
 //
-// Two things are guarded:
+// Three things are guarded:
 //  - the Google permissions: every scope in `SCOPES`
 //    (crates/core/src/auth/oauth.rs) has its line in the policy's list, and the
 //    list names no permission the app doesn't ask for;
 //  - the defaults the policy states (remote images, update checks, AI, AI
-//    apps): the code's default still matches the sentence that describes it.
+//    apps): the code's default still matches the sentence that describes it;
+//  - the behavior the policy states (Spam and Trash images, tracking pixels,
+//    sign-in tokens, AI apps, removing an account, update checks): the
+//    functions that do it are unchanged (`BEHAVIORS`).
 //
-// Both read Rust source as text, which is blunt but has no build step, so they
+// They read Rust source as text, which is blunt but has no build step, so they
 // run in the web checks that every pull request gets, site-only ones included.
 
 /** A scope's line in the policy's list of Google permissions: the bold label that opens it. */
@@ -200,13 +206,20 @@ export function scopeProblems(scopes: string[], policyHtml: string): string[] {
   return problems;
 }
 
-/** A Rust item's text: from its opening line to the closing brace at the start of a line. */
+/**
+ * A Rust item's text: from its opening line to the closing brace indented as
+ * far as that line (rustfmt's layout), so an item inside an `impl` or a test
+ * module ends where it ends, not at the end of the block around it.
+ */
 function rustItem(source: string, header: string): string | undefined {
   if (header === "") return source;
   const start = source.indexOf(header);
   if (start === -1) return undefined;
-  const end = source.indexOf("\n}\n", start);
-  return source.slice(start, end === -1 ? undefined : end + 3);
+  const before = source.slice(source.lastIndexOf("\n", start - 1) + 1, start);
+  const indent = /^[ \t]*$/.test(before) ? before : "";
+  const closing = `\n${indent}}\n`;
+  const end = source.indexOf(closing, start);
+  return end === -1 ? undefined : source.slice(start, end + closing.length);
 }
 
 /**
@@ -225,7 +238,8 @@ const UPDATES_RS = "src-tauri/src/updates.rs";
 const TAURI_CONF = "src-tauri/tauri.conf.json";
 // TypeScript: the Settings → AI rule a policy sentence depends on.
 const PROVIDERS_TS = "src/features/ai/model/providers.ts";
-export const POLICY_SOURCES = [SETTINGS_RS, UPDATES_RS, TAURI_CONF, PROVIDERS_TS];
+const SCOPES_RS = "crates/core/src/auth/oauth.rs";
+const DEFAULT_SOURCES = [SCOPES_RS, SETTINGS_RS, UPDATES_RS, TAURI_CONF, PROVIDERS_TS];
 
 type Claim = {
   /**
@@ -474,4 +488,289 @@ export function claimProblems(policyHtml: string, sources: Record<string, string
     );
   }
   return problems;
+}
+
+// The behavior the policy states. A behavior has no one line that makes it
+// true, so each sentence is pinned to the functions that do it, by their whole
+// text (`codeText`: comments and layout aside). Changing one of them fails the
+// check until someone rereads the sentence: if it still holds, update the
+// `exact` text here (the failure says which); if not, change the policy. These
+// are guardrails, best effort (owner, 2026-11-30): they catch a change to the
+// code a sentence rests on, not every way the sentence could stop being true.
+// The tests that prove the behavior run in `cargo test` as usual; they aren't
+// pinned here.
+
+const IMAGES_RS = "crates/core/src/mail/images.rs";
+const SANITIZE_RS = "crates/core/src/mail/sanitize.rs";
+const TOKENS_RS = "crates/core/src/auth/tokens.rs";
+const MODE_RS = "src-tauri/src/mode.rs";
+const COMMANDS_RS = "src-tauri/src/commands.rs";
+const QUERY_RS = "crates/core/src/db/query.rs";
+const MCP_FOLDER = "crates/core/src/mcp/";
+
+/** A function the sentence rests on, and its whole text (`codeText`). */
+type CodePin = { file: string; item: string; exact: string };
+
+type Behavior = {
+  /** Whole sentences of the policy, as in CLAIMS. */
+  says: string[];
+  code: CodePin[];
+  /** Text no Rust file in the folder (or under it) may have, comments aside. */
+  never?: { folder: string; text: string[] };
+  /** Anything else to check, on the sources; a problem, or undefined. */
+  check?: (sources: Record<string, string>) => string | undefined;
+};
+
+/**
+ * A function's text as `itemText` gives it, with the white space beside
+ * punctuation gone too, so moving `.map_err(…)` to the next line, or any
+ * other change of layout, isn't a change.
+ */
+export function codeText(source: string, header: string): string | undefined {
+  return itemText(source, header)?.replace(/\s*([^\w\s])\s*/g, "$1");
+}
+
+/** The updater's addresses, from tauri.conf.json (undefined if they can't be read). */
+function updaterEndpoints(tauriConf: string | undefined): string[] | undefined {
+  try {
+    const conf = JSON.parse(tauriConf ?? "") as {
+      plugins?: { updater?: { endpoints?: unknown } };
+    };
+    const endpoints = conf.plugins?.updater?.endpoints;
+    return Array.isArray(endpoints) && endpoints.every((e) => typeof e === "string")
+      ? endpoints
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export const BEHAVIORS: Behavior[] = [
+  {
+    says: ["Spam never loads them, and Trash doesn't unless you've allowed the sender."],
+    code: [
+      {
+        file: IMAGES_RS,
+        item: "pub fn image_policy(",
+        exact:
+          "pub fn image_policy(default:RemoteImages,c:ImageContext)->ImagePolicy{if c.in_spam{return ImagePolicy::BlockedInSpam;}match c.sender_choice{Some(true)=>ImagePolicy::LoadedForSender,Some(false)=>ImagePolicy::BlockedForSender,None if c.in_trash=>ImagePolicy::BlockedInTrash,None=>match default{RemoteImages::Load=>ImagePolicy::LoadedByDefault,RemoteImages::Correspondents if c.wrote_to_sender=>ImagePolicy::LoadedByDefault,RemoteImages::Correspondents=>ImagePolicy::BlockedNotWrittenTo,RemoteImages::Block=>ImagePolicy::BlockedByDefault,},}}",
+      },
+      {
+        file: IMAGES_RS,
+        item: "pub fn allows(self)",
+        exact:
+          "pub fn allows(self)->bool{matches!(self,Self::LoadedByDefault|Self::LoadedForSender)}",
+      },
+      {
+        file: IMAGES_RS,
+        item: "pub fn policy_for_message(",
+        exact:
+          'pub fn policy_for_message(conn:&Connection,message:MessageId)->Result<(ImagePolicy,String)>{let sender:String=conn.query_row("SELECT from_email FROM messages WHERE id=?1",[message],|r|r.get(0),).map_err(CoreError::from)?;let sender_choice=store::sender_image_choice(conn,&sender)?;let(in_spam,in_trash)=store::message_spam_trash(conn,message)?;let default=crate::settings::load(conn)?.remote_images;let wrote_to_sender=default==RemoteImages::Correspondents&&crate::compose::contacts::wrote_to(conn,&sender)?;let policy=image_policy(default,ImageContext{in_spam,in_trash,sender_choice,wrote_to_sender,},);Ok((policy,sender))}',
+      },
+    ],
+  },
+  {
+    // The function that tells a tracker, whatever the image setting; the
+    // list of trackers it reads can grow without changing it.
+    says: ["Known tracking pixels are always removed."],
+    code: [
+      {
+        file: SANITIZE_RS,
+        item: "fn looks_like_tracker(",
+        exact:
+          'fn looks_like_tracker(src:&str,width:Option<String>,height:Option<String>,style:Option<String>,)->bool{let address=remote_address(src);let lower=address.as_ref().map_or_else(||src.to_string(),|u|u.to_string()).to_ascii_lowercase();let host=address.and_then(|u|{u.host_str().map(|h|h.trim_end_matches(\'.\').to_ascii_lowercase())}).unwrap_or_default();let style=style.unwrap_or_default().replace(\'\',"").to_ascii_lowercase();let hidden=style.contains("display:none")||style.contains("visibility:hidden")||(style.contains("width:1px")&&style.contains("height:1px"))||(style.contains("width:0")&&style.contains("height:0"));(is_tiny(width)&&is_tiny(height))||hidden||TRACKER_HOSTS.iter().any(|t|{host==*t||host.ends_with(&format!(".{t}"))||(t.ends_with(\'.\')&&host.starts_with(t))})||TRACKER_PATHS.iter().any(|p|lower.contains(p))}',
+      },
+    ],
+  },
+  {
+    says: [
+      "Sign-in tokens are kept in your system's keychain (macOS Keychain, Windows Credential Manager, or your Linux desktop's keyring), never in a file.",
+    ],
+    code: [
+      // The demo signs nobody in, so it keeps its made-up tokens in memory.
+      {
+        file: MODE_RS,
+        item: "pub fn secrets(self)",
+        exact:
+          "pub fn secrets(self)->Arc<dyn SecretStore>{match(self,self.suffix()){(Mode::Demo,_)=>Arc::new(MemoryStore::default()),(_,None)=>Arc::new(KeyringStore::default()),(_,Some(suffix))=>Arc::new(KeyringStore::with_service(&keychain_service(suffix))),}}",
+      },
+      {
+        file: TOKENS_RS,
+        item: "impl SecretStore for KeyringStore {",
+        exact:
+          "impl SecretStore for KeyringStore{fn get(&self,key:&str)->Result<Option<String>>{let entry=keyring::Entry::new(&self.service,key).map_err(keychain_err)?;match entry.get_password(){Ok(v)=>Ok(Some(v)),Err(keyring::Error::NoEntry)=>Ok(None),Err(e)=>Err(keychain_err(e)),}}fn set(&self,key:&str,value:&str)->Result<()>{keyring::Entry::new(&self.service,key).and_then(|e|e.set_password(value)).map_err(keychain_err)}fn delete(&self,key:&str)->Result<()>{let entry=keyring::Entry::new(&self.service,key).map_err(keychain_err)?;match entry.delete_credential(){Ok(())|Err(keyring::Error::NoEntry)=>Ok(()),Err(e)=>Err(keychain_err(e)),}}}",
+      },
+    ],
+  },
+  {
+    // Off for every account: CLAIMS pins McpSettings' default. Never sends:
+    // no file of the AI apps' server names a way to send, and the Rust test
+    // `the_tools_are_reading_and_drafts_only` (crates/core/tests/mcp.rs)
+    // checks the tools it offers. Spam and Trash: the filter its reads use.
+    says: [
+      "It is off for every account until you turn it on, it can never send, and Spam and Trash are never shared.",
+    ],
+    code: [
+      {
+        file: QUERY_RS,
+        item: "macro_rules! outside_spam_trash {",
+        exact: 'macro_rules!outside_spam_trash{()=>{""};}',
+      },
+    ],
+    // The ways the app sends: GmailClient::send_message, and compose's send
+    // and send_with_files, which call it.
+    never: {
+      folder: MCP_FOLDER,
+      text: ["send_message", "send_with_files", "compose::send("],
+    },
+  },
+  {
+    says: [
+      "Remove an account in Settings → Accounts to delete its cached mail, summaries, downloaded images and sign-in from your computer, and to ask Google to end its access.",
+    ],
+    code: [
+      {
+        file: TOKENS_RS,
+        item: "pub async fn remove_account_revoking(",
+        exact:
+          "pub async fn remove_account_revoking(db:&crate::db::Db,secrets:&dyn SecretStore,http:&reqwest::Client,endpoint:Option<&str>,account:crate::model::AccountId,images_dir:&std::path::Path,)->Result<bool>{let revoked=match endpoint{Some(endpoint)=>revoke_refresh_token(db,secrets,http,endpoint,account).await,None=>true,};remove_account(db,secrets,account,images_dir)?;Ok(revoked)}",
+      },
+      {
+        file: TOKENS_RS,
+        item: "pub fn remove_account(",
+        exact:
+          "pub fn remove_account(db:&crate::db::Db,secrets:&dyn SecretStore,account:crate::model::AccountId,images_dir:&std::path::Path,)->Result<()>{let sub=crate::db::accounts::google_sub(&db.conn(),account)?;crate::mail::prefetch::remove_account_images(images_dir,account)?;secrets.delete(&refresh_token_key(&sub))?;crate::db::accounts::remove(&db.conn(),account)}",
+      },
+      // Whole: which accounts ask Google to end access is decided here.
+      {
+        file: COMMANDS_RS,
+        item: "pub async fn account_remove(",
+        exact:
+          "pub async fn account_remove(state:State<'_,AppState>,account_id:AccountId,)->CmdResult<AccountRemoved>{state.supervisor.stop_and_wait(account_id).await;state.forget_account(account_id);let endpoint=state.demo.is_none().then_some(mail_core::auth::oauth::GOOGLE_REVOKE_URI);let revoked=tokens::remove_account_revoking(&state.db,state.secrets.as_ref(),&state.http,endpoint,account_id,&state.images.dir,).await?;Ok(AccountRemoved{revoked})}",
+      },
+    ],
+  },
+  {
+    // The updater plugin fills `{{current_version}}`, `{{target}}`, `{{arch}}`
+    // and `{{bundle_type}}` into its address; with none there, and no headers
+    // added here, only its own user agent goes with the request.
+    says: ["The version you run and your kind of computer aren't sent."],
+    code: [
+      {
+        file: UPDATES_RS,
+        item: "async fn look(",
+        exact:
+          'async fn look(app:&AppHandle)->Result<Option<Update>,CoreError>{ensure_enabled(app)?;let mut builder=app.updater_builder().timeout(REQUEST_TIMEOUT);if channel(app)==UpdateChannel::Beta{let url=stable_endpoint().and_then(|stable|beta_endpoint(&stable)).and_then(|beta|beta.parse().ok()).ok_or_else(||CoreError::Other("The update failed.".into()))?;builder=builder.endpoints(vec![url]).map_err(friendly)?;}let updater=builder.build().map_err(friendly)?;updater.check().await.map_err(friendly)}',
+      },
+      {
+        file: UPDATES_RS,
+        item: "fn beta_endpoint(",
+        exact:
+          'fn beta_endpoint(stable:&str)->Option<String>{let(folder,file)=stable.rsplit_once(\'/\')?;stable.starts_with("https://").then(||format!("{folder}/beta/{file}"))}',
+      },
+    ],
+    check: (sources) => {
+      const endpoints = updaterEndpoints(sources[TAURI_CONF]);
+      if (endpoints === undefined || endpoints.length === 0) {
+        return `${TAURI_CONF}: can't read the updater's addresses, which the policy says carry nothing about the computer`;
+      }
+      const filled = endpoints.find((e) => /\{\{|%7B%7B/i.test(e));
+      return filled === undefined
+        ? undefined
+        : `the policy says the version and kind of computer aren't sent, but the updater's address ${filled} has a placeholder the updater fills in`;
+    },
+  },
+];
+
+/** The files the policy checks read, as paths from the repository's root. */
+export const POLICY_SOURCES = [
+  ...new Set([...DEFAULT_SOURCES, ...BEHAVIORS.flatMap((b) => b.code.map((c) => c.file))]),
+];
+
+/** Folders the checks read every Rust file of (`never`), from the repository's root. */
+export const POLICY_FOLDERS = [
+  ...new Set(BEHAVIORS.flatMap((b) => (b.never ? [b.never.folder] : []))),
+];
+
+/**
+ * Problems between the behavior the policy states and the code, one line
+ * each. `sources` holds the files by path (`POLICY_SOURCES`, and every Rust
+ * file under `POLICY_FOLDERS`).
+ */
+export function behaviorProblems(policyHtml: string, sources: Record<string, string>): string[] {
+  const policy = plainText(policyHtml);
+  const problems: string[] = [];
+  const report = (problem: string) => {
+    if (!problems.includes(problem)) problems.push(problem);
+  };
+  for (const behavior of BEHAVIORS) {
+    const said = behavior.says[0]!.slice(0, 70);
+    for (const sentence of behavior.says) {
+      if (!policyHas(policy, sentence, "")) {
+        report(
+          `privacy.html no longer says "${sentence.slice(0, 70)}…" as a whole: update BEHAVIORS in scripts/policy.ts to match`,
+        );
+      }
+    }
+    for (const pin of behavior.code) {
+      const text = sources[pin.file];
+      const now = text === undefined ? undefined : codeText(text, pin.item);
+      if (now === undefined) {
+        report(`${pin.file}: can't find "${pin.item}" for the policy's "${said}…"`);
+      } else if (now !== pin.exact) {
+        report(
+          `the policy says "${said}…", but ${pin.file} (${pin.item}) changed: if it still does what the policy says, update its exact text in BEHAVIORS; if not, change the policy`,
+        );
+      }
+    }
+    if (behavior.never) {
+      const { folder, text: banned } = behavior.never;
+      const files = Object.keys(sources).filter((p) => p.startsWith(folder) && p.endsWith(".rs"));
+      if (files.length === 0) report(`${folder}: no Rust files found for the policy's "${said}…"`);
+      for (const file of files) {
+        const code = withoutComments(sources[file]!);
+        for (const found of banned.filter((t) => code.includes(t))) {
+          report(`the policy says "${said}…", but ${file} has \`${found}\``);
+        }
+      }
+    }
+    const problem = behavior.check?.(sources);
+    if (problem !== undefined) report(problem);
+  }
+  return problems;
+}
+
+/**
+ * The files the checks read, from the repository at `root`, by path from
+ * there: `POLICY_SOURCES`, and every Rust file anywhere under
+ * `POLICY_FOLDERS`. A file that isn't there is left out, so the check that
+ * needs it reports it.
+ */
+export function readPolicySources(root: string): Record<string, string> {
+  const inFolders = POLICY_FOLDERS.flatMap((folder) =>
+    existsSync(join(root, folder))
+      ? readdirSync(join(root, folder), { recursive: true })
+          .map((name) => String(name).replaceAll("\\", "/"))
+          .filter((name) => name.endsWith(".rs"))
+          .map((name) => `${folder}${name}`)
+      : [],
+  );
+  const sources: Record<string, string> = {};
+  for (const path of [...POLICY_SOURCES, ...inFolders]) {
+    if (existsSync(join(root, path))) sources[path] = readFileSync(join(root, path), "utf8");
+  }
+  return sources;
+}
+
+/** Every problem between the policy and the code: permissions, defaults and behavior. */
+export function policyProblems(policyHtml: string, sources: Record<string, string>): string[] {
+  // The source file that lists the Google permissions asked for (`SCOPES`).
+  const scopesSource = sources[SCOPES_RS];
+  return [
+    ...(scopesSource === undefined
+      ? [`${SCOPES_RS}: missing, so the permissions can't be checked`]
+      : scopeProblems(parseScopes(scopesSource), policyHtml)),
+    ...claimProblems(policyHtml, sources),
+    ...behaviorProblems(policyHtml, sources),
+  ];
 }

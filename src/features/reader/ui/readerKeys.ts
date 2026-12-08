@@ -1,5 +1,6 @@
 import { emailStep } from "../model/emailSteps";
 import { isEditable } from "../../../shared/lib/editable";
+import { EMAIL_HEADER_ATTR } from "../model/readerKeys";
 
 /** How long `n` / `p` keep the email at the top: past the 200ms fold animation. */
 const HOLD_MS = 350;
@@ -42,13 +43,15 @@ export function focusReader(at?: "reply"): boolean {
 
 /**
  * Whether a key's target is the conversation holding the keyboard: inside
- * the reader, not a field and not the reply being written (useReaderKeyboard).
+ * the reader, not a field and not inside the reply being written
+ * (useReaderKeyboard). The reply's card itself counts: focus is on it while
+ * it's outlined.
  */
 export function inConversation(target: EventTarget | null): boolean {
   return (
     target instanceof Element &&
     target.closest(".reader-scroll") !== null &&
-    target.closest("[data-inline-reply]") === null &&
+    (target.hasAttribute("data-inline-reply") || target.closest("[data-inline-reply]") === null) &&
     !isEditable(target)
   );
 }
@@ -84,7 +87,10 @@ export function stepEmail(dir: "next" | "prev"): boolean {
   const reader = shownReader();
   if (!reader) return false;
   const top = reader.getBoundingClientRect().top;
-  const cards = [...reader.querySelectorAll<HTMLElement>("section[data-message-id]")];
+  // Emails only: a line standing for folded ones isn't one (code review).
+  const cards = [
+    ...reader.querySelectorAll<HTMLElement>("section[data-message-id]:not([data-folded])"),
+  ];
   const settling = holding && performance.now() < holding.until ? cards.indexOf(holding.card) : -1;
   const i = emailStep(
     cards.map((c) => c.getBoundingClientRect().top - top),
@@ -102,7 +108,7 @@ export function stepEmail(dir: "next" | "prev"): boolean {
     reader.scrollTop += card.getBoundingClientRect().top - reader.getBoundingClientRect().top;
   };
   align();
-  card.querySelector<HTMLButtonElement>(':scope > button[aria-expanded="false"]')?.click();
+  card.querySelector<HTMLButtonElement>(`[${EMAIL_HEADER_ATTR}][aria-expanded="false"]`)?.click();
   const hold = { card, until: performance.now() + HOLD_MS };
   holding = hold;
   const step = () => {

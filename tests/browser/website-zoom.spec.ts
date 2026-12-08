@@ -121,6 +121,22 @@ async function stepsWithoutPopping(page: Page) {
   await openFirst(page);
   const next = await zoomOf(page, 1);
   const held = await slowly(page, `**/${next}-*`);
+  // The incoming picture's fade starting two frames after the leaving
+  // one's, as on a busy machine when an animation waits longer to start:
+  // at the crossing both were under half shown (docs/ROADMAP.md → Flaky
+  // tests). The page has to start them together.
+  await page.evaluate(() => {
+    const animate = Element.prototype.animate;
+    let first = true;
+    Element.prototype.animate = function (...args) {
+      const animation = animate.apply(this, args);
+      if (first && this.matches("dialog.lightbox figure")) {
+        first = false;
+        animation.startTime = Number(document.timeline.currentTime) + 34;
+      }
+      return animation;
+    };
+  });
   // Every frame from the click on: the most visible picture's opacity, and
   // whether the next one is in place with no animation left.
   await page.evaluate((base) => {
@@ -134,10 +150,31 @@ async function stepsWithoutPopping(page: Page) {
         const img = f.querySelector("img")!;
         return img.complete && img.naturalWidth > 0;
       };
+      // A running fade's opacity is read from the animation itself (its
+      // keyframes at its current progress), the timing WebKit hands to the
+      // compositor. WebKit's computed style isn't reliable here: in a frame
+      // that started late, on the frame the leaving fade reached its end
+      // value, it gave the incoming picture's first-frame opacity although
+      // that fade was nearly done, so one frame read under half
+      // (docs/ROADMAP.md → Flaky tests).
+      const opacity = (f: HTMLElement) => {
+        const fade = f
+          .getAnimations()
+          .filter((a) => a.playState === "running")
+          .map((a) => a.effect)
+          .find(
+            (e): e is KeyframeEffect =>
+              e instanceof KeyframeEffect && e.getKeyframes().some((k) => k.opacity !== undefined),
+          );
+        const progress = fade?.getComputedTiming().progress;
+        if (!fade || progress == null) return Number(getComputedStyle(f).opacity);
+        const keyframes = fade.getKeyframes();
+        const from = Number(keyframes[0]!.opacity);
+        const to = Number(keyframes.at(-1)!.opacity);
+        return from + (to - from) * progress;
+      };
       const seen = figures.map((f) =>
-        getComputedStyle(f).visibility === "visible" && loaded(f)
-          ? Number(getComputedStyle(f).opacity)
-          : 0,
+        getComputedStyle(f).visibility === "visible" && loaded(f) ? opacity(f) : 0,
       );
       const arrived = figures.find((f) => f.querySelector("img")!.currentSrc.includes(base));
       w.__steps.push({

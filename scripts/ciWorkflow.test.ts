@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -10,6 +11,8 @@ import { describe, expect, it } from "vitest";
 // one that quietly never runs (`&& false`), fails here. A step nobody listed
 // below fails too, so a new step has to be classified on purpose.
 const ci = readFileSync(resolve(__dirname, "../.github/workflows/ci.yml"), "utf8");
+// The browser tests' parts, which ci.yml calls three times.
+const part = readFileSync(resolve(__dirname, "../.github/workflows/browser-tests.yml"), "utf8");
 
 type Step = { key: string; cond: string | undefined };
 type Job = { name: string; cond: string | undefined; steps: Step[] };
@@ -34,7 +37,7 @@ function parse(text: string): Job[] {
     step = null;
   };
   for (const line of lines) {
-    const jobStart = /^ {2}([a-z]+):\s*$/.exec(line);
+    const jobStart = /^ {2}([a-z0-9-]+):\s*$/.exec(line);
     if (jobStart) {
       closeStep();
       const started: Job = { name: jobStart[1]!, cond: undefined, steps: [] };
@@ -70,12 +73,18 @@ function runs(cond: string | undefined, kind: string, os: string): boolean {
   if (cond === undefined) return true;
   // A condition that never reads the classifier's answer (the changeset check's
   // "is this a pull request" one) is not what this test is about.
-  if (!cond.includes("needs.changes.outputs.kind") && !cond.includes("!cancelled()")) return true;
+  if (
+    !cond.includes("needs.changes.outputs.kind") &&
+    !cond.includes("!cancelled()") &&
+    !cond.includes("always()")
+  )
+    return true;
   const expression = cond
     .replace(/\$\{\{|\}\}/g, "")
     .replace(/needs\.changes\.outputs\.kind/g, "KIND")
     .replace(/runner\.os/g, "OS")
     .replace(/!cancelled\(\)/g, "true")
+    .replace(/\balways\(\)/g, "true")
     .replace(/\bfailure\(\)/g, "true")
     .trim();
   if (!/^[\w\s'!=&|().]+$/.test(expression)) {
@@ -84,19 +93,21 @@ function runs(cond: string | undefined, kind: string, os: string): boolean {
   return Boolean(new Function("KIND", "OS", `return (${expression});`)(kind, os));
 }
 
-const KINDS = ["docs", "site", "app", ""] as const; // "" is the answer when "What changed" fails
+const KINDS = ["docs", "site", "web", "app", ""] as const; // "" is the answer when "What changed" fails
 type Rule = (kind: string, os: string) => boolean;
 const always: Rule = () => true;
 const unlessDocs: Rule = (kind) => kind !== "docs";
 const appOnly: Rule = (kind) => kind !== "docs" && kind !== "site";
-const appOnOs =
+// The Rust checks also skip a change to the web view's code and tests alone.
+const rustOnly: Rule = (kind) => kind !== "docs" && kind !== "site" && kind !== "web";
+const rustOnOs =
   (only: string): Rule =>
   (kind, os) =>
-    appOnly(kind, os) && os === only;
-const appUnlessOs =
+    rustOnly(kind, os) && os === only;
+const rustUnlessOs =
   (not: string): Rule =>
   (kind, os) =>
-    appOnly(kind, os) && os !== not;
+    rustOnly(kind, os) && os !== not;
 
 const EXPECTED: Record<string, { job: Rule; steps: Record<string, Rule> }> = {
   web: {
@@ -122,31 +133,42 @@ const EXPECTED: Record<string, { job: Rule; steps: Record<string, Rule> }> = {
   rust: {
     job: always,
     steps: {
-      "actions/checkout": appOnly,
+      "actions/checkout": rustOnly,
       "sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libdbus-1-dev bubblewrap dbus":
-        appOnOs("Linux"),
-      "oven-sh/setup-bun": appOnly,
-      "bun install --frozen-lockfile": appOnly,
-      "dtolnay/rust-toolchain": appOnly,
-      "Swatinem/rust-cache": appOnly,
-      "cargo fmt --all --check": appOnly,
-      "cargo clippy --workspace --all-targets -- -D warnings": appOnly,
-      "cargo test --workspace": appUnlessOs("Windows"),
-      'bun scripts/make-sbom.ts --version 0.0.0 --out "$RUNNER_TEMP/sbom"': appUnlessOs("Windows"),
-      "cargo test --workspace --exclude desktop --no-fail-fast": appOnOs("Windows"),
+        rustOnOs("Linux"),
+      "oven-sh/setup-bun": rustOnly,
+      "bun install --frozen-lockfile": rustOnly,
+      "dtolnay/rust-toolchain": rustOnly,
+      "Swatinem/rust-cache": rustOnly,
+      "cargo fmt --all --check": rustOnly,
+      "cargo clippy --workspace --all-targets -- -D warnings": rustOnly,
+      "cargo test --workspace": rustUnlessOs("Windows"),
+      'bun scripts/make-sbom.ts --version 0.0.0 --out "$RUNNER_TEMP/sbom"': rustUnlessOs("Windows"),
+      "bun scripts/make-notices.ts --check": rustUnlessOs("Windows"),
+      "cargo test --workspace --exclude desktop --no-fail-fast": rustOnOs("Windows"),
     },
   },
-  browser: {
-    job: appOnly,
+  // The required check's name, after the browser tests' parts: it runs
+  // whatever they did, so it reports on every pull request.
+  browsers: {
+    job: always,
     steps: {
-      "actions/checkout": always,
-      "oven-sh/setup-bun": always,
-      "bun install --frozen-lockfile": always,
-      "bunx playwright install webkit chromium": always,
-      "bun run test:browser": always,
-      "actions/upload-artifact": always,
+      'test "$PARTS" = "success success success" || { test "$PARTS" = "skipped skipped skipped" && { test "$KIND" = docs || test "$KIND" = site; }; }':
+        always,
     },
   },
+};
+
+// The three jobs that run the browser tests' parts, and the steps of
+// browser-tests.yml, which each of them runs when it runs at all.
+const PARTS = ["browser-1", "browser-2", "browser-3"];
+const PART_STEPS: Record<string, Rule> = {
+  "actions/checkout": always,
+  "oven-sh/setup-bun": always,
+  "bun install --frozen-lockfile": always,
+  "bunx playwright install webkit chromium": always,
+  'bun run test:browser --shard="$SHARD/3"': always,
+  "actions/upload-artifact": always,
 };
 
 describe("the CI's skips, evaluated", () => {
@@ -160,9 +182,10 @@ describe("the CI's skips, evaluated", () => {
   };
 
   it("finds the jobs and steps it expects", () => {
-    expect(Object.keys(byName)).toEqual(["changes", "web", "rust", "browser"]);
-    for (const name of Object.keys(EXPECTED))
+    expect(Object.keys(byName)).toEqual(["changes", "web", "rust", ...PARTS, "browsers"]);
+    for (const name of Object.keys(EXPECTED).filter((n) => n !== "browsers"))
       expect(job(name).steps.length, name).toBeGreaterThan(5);
+    expect(job("browsers").steps.length).toBe(1);
   });
 
   it("has no step nobody classified, and no classified step that is gone", () => {
@@ -197,7 +220,81 @@ describe("the CI's skips, evaluated", () => {
     for (const name of ["web", "rust"]) {
       expect(job(name).cond, name).toContain("!cancelled()");
     }
-    expect(job("browser").cond).toContain("!cancelled()");
+    for (const name of PARTS) expect(job(name).cond, name).toContain("!cancelled()");
+    // and the required browser check even when the run is cancelled, so a
+    // cancelled part fails it rather than leaving it skipped
+    expect(job("browsers").cond).toBe("${{ always() }}");
+  });
+
+  it("runs the browser tests' parts for every change but docs and the site (web, app, or no answer), each with its own part number and report", () => {
+    for (const kind of KINDS)
+      for (const name of PARTS)
+        expect(runs(job(name).cond, kind, "macOS"), `${name}, ${kind}`).toBe(
+          appOnly(kind, "macOS"),
+        );
+    PARTS.forEach((name, i) => {
+      // The whole job, so its part number and the workflow it calls are pinned.
+      expect(ci, name).toContain(
+        [
+          `  ${name}:`,
+          `    name: Browser tests (part ${i + 1} of 3)`,
+          "    needs: changes",
+          `    if: ${job(name).cond}`,
+          "    uses: ./.github/workflows/browser-tests.yml",
+          "    with:",
+          `      shard: ${i + 1}`,
+          "",
+          "",
+        ].join("\n"),
+      );
+    });
+    // The part's number goes to Playwright and to the report's name, so
+    // each part runs its own third and keeps its own report.
+    const steps = parse(part);
+    expect(steps.map((j) => j.name)).toEqual(["test"]);
+    expect(steps[0]!.steps.map((s) => s.key).toSorted()).toEqual(
+      Object.keys(PART_STEPS).toSorted(),
+    );
+    expect(part).toContain("SHARD: ${{ inputs.shard }}\n");
+    expect(part).toContain("name: playwright-report-${{ inputs.shard }}\n");
+    for (const kind of KINDS)
+      for (const step of steps[0]!.steps)
+        expect(runs(step.cond, kind, "macOS"), step.key).toBe(PART_STEPS[step.key]!(kind, "macOS"));
+    // `runs` passes conditions it doesn't read (as `${{ false }}`), so the
+    // conditions themselves are pinned: only the report waits for a failure.
+    expect(Object.fromEntries(steps[0]!.steps.map((s) => [s.key, s.cond]))).toEqual({
+      ...Object.fromEntries(Object.keys(PART_STEPS).map((k) => [k, undefined])),
+      "actions/upload-artifact": "failure()",
+    });
+  });
+
+  it("keeps the required browser check's name on the job that sums up the parts, which fails unless all three passed, or all were skipped for docs or the site", () => {
+    expect(ci).toMatch(
+      /^ {2}browsers:\n {4}name: Browser tests \(WebKit, Chromium\)\n {4}needs: \[changes, browser-1, browser-2, browser-3\]\n/m,
+    );
+    expect(ci).toContain("KIND: ${{ needs.changes.outputs.kind }}");
+    expect(ci).toContain(
+      "PARTS: ${{ needs.browser-1.result }} ${{ needs.browser-2.result }} ${{ needs.browser-3.result }}",
+    );
+    // The step's own command, run as the runner would, for every result
+    // GitHub can give each part and every answer from "What changed".
+    // A condition on the step could skip the verdict, and a skipped step passes.
+    expect(job("browsers").steps[0]!.cond).toBeUndefined();
+    const command = job("browsers").steps[0]!.key;
+    const results = ["success", "failure", "cancelled", "skipped"];
+    for (const a of results)
+      for (const b of results)
+        for (const c of results)
+          for (const kind of KINDS) {
+            const parts = `${a} ${b} ${c}`;
+            const passes =
+              parts === "success success success" ||
+              (parts === "skipped skipped skipped" && (kind === "docs" || kind === "site"));
+            const run = spawnSync("sh", ["-c", command], {
+              env: { ...process.env, PARTS: parts, KIND: kind },
+            });
+            expect(run.status === 0, `${parts}, ${kind || "nothing"}`).toBe(passes);
+          }
   });
 
   it("keeps the path filters on the test builds and CodeQL where they belong", () => {
@@ -252,5 +349,30 @@ describe("the CI's skips, evaluated", () => {
       "target/release/bundle/appimage/*.AppImage",
     ])
       expect(build).toContain(bundle);
+  });
+
+  it("runs the Rust scan on a pull request that changes Rust, and on every push to main but docs", () => {
+    const text = readFileSync(resolve(__dirname, "../.github/workflows/codeql-rust.yml"), "utf8");
+    // Each trigger's list: the quoted lines under it, up to the next trigger.
+    const list = (from: string, to: string) =>
+      [...text.slice(text.indexOf(from), text.indexOf(to)).matchAll(/^\s+- "([^"]+)"$/gm)].map(
+        (m) => m[1]!,
+      );
+    expect(list("  pull_request:", "  push:")).toEqual([
+      "**/*.rs",
+      "**/Cargo.toml",
+      "Cargo.lock",
+      ".cargo/**",
+      "vendor/**",
+      ".github/workflows/codeql-rust.yml",
+    ]);
+    expect(list("  push:", "  schedule:")).toEqual(["docs/**", ".changeset/**", "*.md"]);
+    expect(text).toContain("  schedule:\n");
+    // Read as macOS code on its Linux runner, as it was on a Mac.
+    expect(text).toContain("CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET: aarch64-apple-darwin\n");
+    // The JavaScript scan no longer scans Rust, so nothing is scanned twice.
+    const js = readFileSync(resolve(__dirname, "../.github/workflows/codeql.yml"), "utf8");
+    expect(js).toContain("languages: javascript-typescript\n");
+    expect(js).not.toMatch(/languages:.*rust/);
   });
 });

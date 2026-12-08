@@ -2,6 +2,7 @@
 
 pub mod codes;
 pub mod colors;
+pub mod entities;
 pub mod images;
 pub mod invite;
 pub mod links;
@@ -16,6 +17,7 @@ pub mod sanitize;
 #[cfg(any(test, feature = "fuzzing"))]
 pub mod sanitize_check;
 pub mod saved_image;
+pub mod shipment;
 pub mod stylesheet;
 mod windows_zones;
 

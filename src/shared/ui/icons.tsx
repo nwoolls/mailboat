@@ -57,6 +57,9 @@ import MoreHorizontal from "@hugeicons/core-free-icons/MoreHorizontalIcon";
 import PencilEdit02 from "@hugeicons/core-free-icons/PencilEdit02Icon";
 import Refresh01 from "@hugeicons/core-free-icons/Refresh01Icon";
 import Search01 from "@hugeicons/core-free-icons/Search01Icon";
+import FolderSearch01 from "@hugeicons/core-free-icons/FolderSearch01Icon";
+import Bookmark02 from "@hugeicons/core-free-icons/Bookmark02Icon";
+import CloudIconData from "@hugeicons/core-free-icons/CloudIcon";
 import Sent from "@hugeicons/core-free-icons/SentIcon";
 import SquareArrowUpRight from "@hugeicons/core-free-icons/SquareArrowUpRightIcon";
 import Spam from "@hugeicons/core-free-icons/SpamIcon";
@@ -80,6 +83,7 @@ import Settings02 from "@hugeicons/core-free-icons/Settings02Icon";
 import SlidersHorizontal from "@hugeicons/core-free-icons/SlidersHorizontalIcon";
 import Tick02 from "@hugeicons/core-free-icons/Tick02Icon";
 import Calendar03 from "@hugeicons/core-free-icons/Calendar03Icon";
+import Package01 from "@hugeicons/core-free-icons/Package01Icon";
 import UserMultiple from "@hugeicons/core-free-icons/UserMultipleIcon";
 import Sparkles from "@hugeicons/core-free-icons/SparklesIcon";
 import MagicWand01 from "@hugeicons/core-free-icons/MagicWand01Icon";
@@ -133,6 +137,12 @@ export const DraftIcon = wrap(File01);
 // Gmail's Important marker, not a flag (which means something else).
 export const ImportantIcon = wrap(LabelImportant);
 export const LabelIcon = wrap(Tag01);
+/** A saved search: a search kept in the sidebar. */
+export const SavedSearchIcon = wrap(FolderSearch01);
+/** Save a search as a saved search. */
+export const BookmarkIcon = wrap(Bookmark02);
+/** A saved search whose search only Gmail can answer. */
+export const CloudIcon = wrap(CloudIconData);
 export const PrintIcon = wrap(Printer);
 export const MoreVerticalIcon = wrap(MoreVertical);
 export const PaintIcon = wrap(PaintBoard);
@@ -192,6 +202,7 @@ export const BlockIcon = wrap(UserBlock01);
 export const SourceIcon = wrap(SourceCode);
 export const CheckIcon = wrap(Tick02);
 export const CalendarIcon = wrap(Calendar03);
+export const PackageIcon = wrap(Package01);
 /** AI: summaries and writing help. */
 export const AiIcon = wrap(Sparkles);
 /** Rewrite selected text (the composer's formatting bar). */

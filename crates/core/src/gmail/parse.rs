@@ -309,11 +309,31 @@ fn charset_of(content_type: &str) -> Option<String> {
     })
 }
 
+/// A text part's bytes as a string. Gmail often hands a part over already
+/// converted to UTF-8 while its header still names the original charset
+/// (`iso-8859-1`, say), so decoding by the header alone turns a `×` into
+/// `Ã—` and a non-breaking space into `Â `, and Japanese under a
+/// `Windows-31J` header into other Japanese characters (#380). Under any
+/// header whose charset keeps ASCII as it is (the single-byte ones, and
+/// Shift_JIS, EUC-JP, GBK, Big5, EUC-KR and the like), bytes that are
+/// valid UTF-8 and not plain ASCII are read as UTF-8 (a byte-order mark
+/// dropped, as the header's decoder would): text really in one of those
+/// charsets, beyond ASCII, is almost never valid UTF-8. ISO-2022-JP too:
+/// it's written in 7-bit bytes, so any byte beyond ASCII means UTF-8.
+/// UTF-16 goes by its header, since UTF-16 text without a byte-order mark
+/// can be valid UTF-8 too.
 fn decode_charset(bytes: &[u8], charset: Option<&str>) -> String {
-    let encoding = charset
+    let declared = charset
         .and_then(|c| encoding_rs::Encoding::for_label(c.as_bytes()))
         .unwrap_or(encoding_rs::UTF_8);
-    encoding.decode(bytes).0.into_owned()
+    let may_be_utf8 = declared.is_ascii_compatible() || declared == encoding_rs::ISO_2022_JP;
+    if may_be_utf8 && !bytes.is_ascii() && std::str::from_utf8(bytes).is_ok() {
+        return encoding_rs::UTF_8
+            .decode_with_bom_removal(bytes)
+            .0
+            .into_owned();
+    }
+    declared.decode(bytes).0.into_owned()
 }
 
 /// Crude HTML → text for the search index only (never displayed).
@@ -476,5 +496,81 @@ mod tests {
             charset_of("text/plain; charset=\"ISO-8859-1\"").unwrap(),
             "ISO-8859-1"
         );
+    }
+
+    /// Gmail can send a part already in UTF-8 under its original
+    /// `iso-8859-1` header: it's read as UTF-8, not decoded twice.
+    #[test]
+    fn utf8_bytes_under_a_latin1_header_stay_utf8() {
+        let utf8 = "Pen\u{a0}× 1".as_bytes();
+        assert_eq!(decode_charset(utf8, Some("iso-8859-1")), "Pen\u{a0}× 1");
+        assert_eq!(decode_charset(utf8, Some("windows-1252")), "Pen\u{a0}× 1");
+        // Real Latin-1 bytes for the same text still decode by the header.
+        assert_eq!(
+            decode_charset(
+                &[b'P', b'e', b'n', 0xa0, 0xd7, b' ', b'1'],
+                Some("iso-8859-1")
+            ),
+            "Pen\u{a0}× 1"
+        );
+    }
+
+    /// A byte-order mark is dropped on every path, so an inline invitation
+    /// still starts with `BEGIN:VCALENDAR`.
+    #[test]
+    fn a_utf8_byte_order_mark_is_dropped() {
+        let mut bytes = vec![0xef, 0xbb, 0xbf];
+        bytes.extend_from_slice("BEGIN:VCALENDAR\r\nSUMMARY:Café".as_bytes());
+        for header in [Some("iso-8859-1"), Some("utf-8"), None] {
+            assert_eq!(
+                decode_charset(&bytes, header),
+                "BEGIN:VCALENDAR\r\nSUMMARY:Café",
+                "{header:?}"
+            );
+        }
+    }
+
+    /// Gmail can send Japanese, Chinese or Korean already in UTF-8 under
+    /// the original multi-byte header (#380): read as UTF-8. Text really
+    /// in that charset still decodes by the header. Made-up text.
+    #[test]
+    fn utf8_bytes_under_a_multibyte_header_stay_utf8() {
+        for (text, labels) in [
+            (
+                "会議は木曜 3 時から",
+                &["windows-31j", "shift_jis", "euc-jp"][..],
+            ),
+            ("会议在周四下午", &["gbk", "gb2312", "gb18030"][..]),
+            ("會議在週四下午", &["big5"][..]),
+            ("회의는 목요일 오후", &["euc-kr", "windows-949"][..]),
+        ] {
+            for label in labels {
+                assert_eq!(
+                    decode_charset(text.as_bytes(), Some(label)),
+                    text,
+                    "{label}"
+                );
+                let encoding = encoding_rs::Encoding::for_label(label.as_bytes()).unwrap();
+                let (real, _, unmappable) = encoding.encode(text);
+                assert!(!unmappable, "{label}");
+                assert_eq!(decode_charset(&real, Some(label)), text, "{label} bytes");
+            }
+        }
+        // ISO-2022-JP is 7-bit: UTF-8 bytes under its header are read as
+        // UTF-8, and its own escape sequences still decode.
+        let text = "会議は木曜";
+        assert_eq!(decode_charset(text.as_bytes(), Some("iso-2022-jp")), text);
+        let (real, _, _) = encoding_rs::ISO_2022_JP.encode(text);
+        assert!(real.is_ascii());
+        assert_eq!(decode_charset(&real, Some("iso-2022-jp")), text);
+    }
+
+    /// Only an ASCII-keeping header gives way to valid UTF-8: UTF-16 without
+    /// a byte-order mark can be valid UTF-8 too, and still decodes as UTF-16.
+    #[test]
+    fn utf16_without_a_byte_order_mark_goes_by_its_header() {
+        let bytes: Vec<u8> = "계 1".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert!(std::str::from_utf8(&bytes).is_ok());
+        assert_eq!(decode_charset(&bytes, Some("utf-16le")), "계 1");
     }
 }

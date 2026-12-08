@@ -12,10 +12,10 @@
 // computer's processor. Writes `<App>_<version>_<download>.cdx.json` in
 // `--out` for each of those.
 
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import brand from "../brand.json";
+import { cargoTree } from "./cargo";
 import { isVersion, sbomDownloadsBuiltOn, sbomName } from "./releaseFiles";
 import { type BunLock, cargoChecksums, downloadBom, installPath, npmComponents } from "./sbom";
 
@@ -33,28 +33,13 @@ const version = option("version") ?? fail("missing --version");
 const out = option("out") ?? fail("missing --out");
 if (!isVersion(version)) fail(`"${version}" isn't a version like 1.2.3`);
 
-/** `cargo tree` for `target` through `edges`, a line per crate with its license. */
+/** `cargo tree`, stopping the run when it fails. */
 function tree(target: string, edges: string): string {
-  const run = spawnSync(
-    "cargo",
-    [
-      "tree",
-      "--locked",
-      "--manifest-path",
-      "src-tauri/Cargo.toml",
-      "--target",
-      target,
-      "-e",
-      edges,
-      "--prefix",
-      "none",
-      "--format",
-      "{p}\t{l}",
-    ],
-    { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
-  );
-  if (run.status !== 0) fail(`cargo tree for ${target} failed:\n${run.stderr}`);
-  return run.stdout;
+  try {
+    return cargoTree(target, edges);
+  } catch (e) {
+    fail(e instanceof Error ? e.message : String(e));
+  }
 }
 const downloads = sbomDownloadsBuiltOn(process.platform, process.arch);
 if (downloads.length === 0) {

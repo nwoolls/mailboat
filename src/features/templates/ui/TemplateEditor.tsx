@@ -9,7 +9,7 @@ import type {
   Template,
   TemplateField,
 } from "../../../platform/tauri/bindings";
-import { accelLabel, primaryKey } from "../../../shared/lib/platform";
+import { accelLabel, imeKey, primaryKey } from "../../../shared/lib/platform";
 import { useIdentities, useSaveTemplate } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
 import type { AddressLine } from "../../compose/model/addresses";
@@ -54,9 +54,12 @@ const DAYS: { value: DayDefault | null; label: string }[] = [
 
 /** How each date format reads, with an example (a made-up day). */
 export const FORMAT_LABELS: Record<DateFormat, string> = {
+  dayDate: "Day and date: Monday, January 11th",
+  monthDay: "Month and day: January 11th",
   long: "Long date: Monday, January 11, 2027",
-  short: "Short date: Jan 11, 2027",
+  short: "Date: January 11, 2027",
   monthYear: "Month and year: January 2027",
+  dayDateTime: "Day, date and time: Monday, January 11th at 9:00 PM",
   longTime: "Long date and time: Monday, January 11, 2027 at 9:00 PM",
   time: "Time: 9:00 PM",
 };
@@ -198,7 +201,7 @@ export function TemplateEditor({
         if (!save.isPending && !fieldEdit) onClose();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && primaryKey(e) && !save.isPending && !fieldEdit) {
+        if (e.key === "Enter" && primaryKey(e) && !save.isPending && !fieldEdit && !imeKey(e)) {
           e.preventDefault();
           submit();
         }
@@ -458,7 +461,7 @@ function FieldDialog({
         onCancel();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && primaryKey(e)) {
+        if (e.key === "Enter" && primaryKey(e) && !imeKey(e)) {
           e.preventDefault();
           e.stopPropagation();
           done();

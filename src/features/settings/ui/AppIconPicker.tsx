@@ -1,3 +1,4 @@
+import { useRadioGroup } from "../../../shared/lib/radioGroup";
 import { BUILT_IN_ICON, iconLabel } from "../model/appIcon";
 
 // The same SVGs the Dock pictures are rendered from, as previews.
@@ -24,9 +25,17 @@ export function AppIconPicker({
   onChange: (choice: string) => void;
   disabled?: boolean;
 }) {
+  const keys = useRadioGroup(choices, value);
   return (
-    <div role="radiogroup" aria-label="App icon" className="flex flex-wrap gap-1.5 pt-3">
-      {choices.map((choice) => {
+    <div
+      role="radiogroup"
+      aria-label="App icon"
+      onKeyDown={keys.onKeyDown}
+      onFocus={keys.onFocus}
+      onBlur={keys.onBlur}
+      className="flex flex-wrap gap-1.5 pt-3"
+    >
+      {choices.map((choice, i) => {
         const chosen = choice === value;
         const label = iconLabel(choice) + (choice === BUILT_IN_ICON ? " (built in)" : "");
         return (
@@ -35,6 +44,7 @@ export function AppIconPicker({
             type="button"
             role="radio"
             aria-checked={chosen}
+            tabIndex={keys.tabIndex(i)}
             aria-label={label}
             title={label}
             disabled={disabled}

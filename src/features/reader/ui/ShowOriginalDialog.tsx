@@ -23,18 +23,21 @@ const failure = (what: string) => (e: unknown) =>
  * "Show original": an email exactly as it arrived, with Gmail's summary
  * of it above (who it's from, when, and whether SPF, DKIM and DMARC
  * passed), to copy or download as an `.eml` file. Starts on the
- * conversation's newest email; the others can be picked.
+ * conversation's newest email, or the one whose menu opened it; the
+ * others can be picked.
  */
 export function ShowOriginalDialog({
   threadId,
+  messageId: chosen = null,
   onClose,
 }: {
   threadId: ThreadId;
+  messageId?: MessageId | null;
   onClose: () => void;
 }) {
   const thread = useThread(threadId).data;
   const messages = thread?.thread.id === threadId ? thread.messages : [];
-  const [picked, setPicked] = useState<MessageId | null>(null);
+  const [picked, setPicked] = useState<MessageId | null>(chosen);
   const messageId = picked ?? startingEmail(messages)?.id ?? null;
   const original = useOriginal(messageId);
   const [saving, setSaving] = useState(false);

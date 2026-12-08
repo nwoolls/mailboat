@@ -81,6 +81,12 @@ export function leavesRows(
       ? "As recent mail arrives (the last two weeks), so opening it normally makes no request. Older mail, and an image that failed to download, load when you open the email."
       : "When you open an email.";
   }
+  // The quote under a reply or forward, and a reopened draft, follow the
+  // rule of the email they come from (`quote_preview`, `draft_rule`); a
+  // reopened draft whose email isn't here waits for Show here
+  // (`DraftImages.tsx`), whatever the setting.
+  imagesWhen +=
+    " A reply, forward or reopened draft loads the images of the email it comes from as that email would. A reopened draft whose email isn't on this computer loads them only when you choose Show here.";
 
   const uses = cloudUses(settings.ai);
   const exists = new Set(accountIds);
@@ -91,7 +97,7 @@ export function leavesRows(
     {
       id: "google",
       where: "Google",
-      gets: "Your mail, drafts, contacts and meeting invitations, and your search words when a search goes past the mail stored here.",
+      gets: "Your mail, drafts, contacts and meeting invitations, and your search words, typed or saved, when a search goes past the mail stored here.",
       when: "Whenever it syncs, when you act on mail, and when a list or search reaches older mail.",
       now: "Always. It is your mail.",
       section: "accounts",
@@ -176,10 +182,12 @@ export function staysOnThisComputer(
 export const STAYS_ON_THIS_COMPUTER: readonly string[] = [
   "Your mail cache, with the attachments and images it keeps, encrypted with a key kept in the system keychain. An attachment you open in another app gets an unencrypted copy, deleted when the app quits or starts again once no other app has it open.",
   "Sign-in tokens, kept in the system keychain and never in a file.",
-  "Searching the mail stored here, and finding the sign-in codes in it.",
+  "Searching the mail stored here, and finding the sign-in codes and package tracking numbers in it. A package's number or order goes to its carrier, its store or the tracking site its email links to only when you click Track package or View order, which open that page in your browser.",
+  "A sign-in code copied with its Copy button is marked as sensitive, so Windows leaves it out of its clipboard history, and clipboard managers that honor the mark leave it out or hide it. The mark doesn't turn off clipboard sync to your other devices, though on Windows the code goes only when sync is automatic, since manual sync sends what you pick from the history.",
   "Summaries and writing help from Apple Intelligence.",
   "Saved summaries stay until they are written again, cleared, or removed with their conversation or by an update, or until you quit if you turn off Keep saved summaries.",
   "Addresses you removed from compose suggestions, for all your accounts, until you restore them or delete all data. Removing an account keeps them.",
   "Your templates, for all your accounts, until you delete them or delete all data. Removing an account keeps them.",
+  "Your saved searches, until you delete them or delete all data; one saved for a single account is deleted with that account.",
   "No account with us, no analytics and no crash reports.",
 ];

@@ -20,6 +20,14 @@
 # 3. mailto: links. The Info.plist claims the mailto scheme, and the bundle
 #    is registered with Launch Services, so Settings → General can make
 #    this dev build the default email reader.
+#
+# 4. Open-source licenses. Settings → General → Open-source licenses reads
+#    THIRD-PARTY-NOTICES.txt from the app's Resources, which only a
+#    packaged build has. When target/notices/ holds one (made by
+#    `bun scripts/make-notices.ts --target aarch64-apple-darwin`), it is
+#    copied in when it was made for this Mac, so dev and demo runs show
+#    the list (screenshots need it); otherwise the dev app has none and
+#    the sheet says so.
 set -e
 bin="$1"
 shift
@@ -43,6 +51,18 @@ cp "$bin" "$app/Contents/MacOS/$short"
 [ -f "$(dirname "$bin")/ai-helper" ] && cp "$(dirname "$bin")/ai-helper" "$app/Contents/MacOS/ai-helper" || true
 cp "$root/src-tauri/icons/icon.icns" "$app/Contents/Resources/AppIcon.icns"
 cp "$root/src-tauri/macos/Assets.car" "$app/Contents/Resources/Assets.car"
+notices="$root/target/notices/THIRD-PARTY-NOTICES.txt"
+case "$(uname -m)" in
+  arm64) triple=aarch64-apple-darwin ;;
+  *) triple="$(uname -m)-apple-darwin" ;;
+esac
+# Only notices made for this Mac (their first line names the target): the
+# file is shared, and the last build may have been for Windows.
+if [ -f "$notices" ] && head -n 1 "$notices" | grep -q "($triple)\$"; then
+  cp "$notices" "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
+else
+  rm -f "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
+fi
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

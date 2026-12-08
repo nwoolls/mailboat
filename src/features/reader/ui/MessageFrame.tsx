@@ -5,10 +5,21 @@ import type { MessageId } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { useOpenedMessage } from "../../../shared/lib/queries";
 import { imageNotice } from "../model/imageNotice";
+import { ImageNoticeBar, useSenderImages } from "./ImageNoticeBar";
 import { InviteCard } from "./InviteCard";
+import { ShipmentCard } from "./ShipmentCard";
 import { AttachmentList } from "./AttachmentList";
 import { useTextZoom } from "../../settings/ui/textSize";
 import { TranslationCard } from "../../ai/ui/TranslationCard";
+
+/**
+ * On an email's placeholder while its text loads, and on its frame until
+ * the frame has measured it: the reader keeps landing on the first unread
+ * email until none is left (`useLandOn`). Until it's measured, a frame
+ * holds a short place, so on a busy machine the whole conversation could
+ * still fit when the landing stopped (CI, 2026-12-07).
+ */
+export const EMAIL_LOADING_ATTR = "data-email-loading";
 
 /**
  * Shows one message's sanitized HTML.
@@ -110,12 +121,8 @@ export function MessageFrame({ messageId }: { messageId: MessageId }) {
   // fades in, so the white card never pops in short and jumps taller.
   const [ready, setReady] = useState(false);
 
-  const senderImages = useMutation({
-    mutationFn: ({ email, allow }: { email: string; allow: boolean }) =>
-      unwrap(commands.senderAllowImages(email, allow)),
-    // Other open messages from the same sender should follow the choice too.
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["message"] }),
-  });
+  // Other open messages from the same sender follow the choice too.
+  const senderImages = useSenderImages();
   // "Original colors" is remembered per sender, so their other emails (open
   // now, and later) follow it too.
   const senderColors = useMutation({
@@ -157,17 +164,22 @@ export function MessageFrame({ messageId }: { messageId: MessageId }) {
       <div
         role="status"
         aria-label="Loading message"
+        {...{ [EMAIL_LOADING_ATTR]: "" }}
         className="h-32 animate-pulse rounded-lg bg-selection-subtle motion-reduce:animate-none"
       />
     );
-  if (message.error)
+  // A refresh that fails keeps the email already shown.
+  if (message.data === undefined)
     return (
       <div className="selectable px-6 py-4 text-danger">
-        Couldn't load this message: {message.error.message}
+        Couldn't load this message: {message.error?.message}
       </div>
     );
   const m = message.data;
-  const notice = imageNotice(m);
+  const notice = imageNotice({
+    ...m,
+    sender: { email: m.senderEmail, name: m.senderName },
+  });
   const original = m.originalColors;
   // For emails the dark-mode remap gets wrong: their own colors on a white
   // card, or back. In the line above the email, never over it (floating on
@@ -192,42 +204,18 @@ export function MessageFrame({ messageId }: { messageId: MessageId }) {
     // Takes the focus back from the frame (see above); never shows a ring.
     <div ref={holderRef} tabIndex={-1} className="outline-none">
       <InviteCard messageId={m.messageId} accountId={m.accountId} />
+      {m.shipment && <ShipmentCard shipment={m.shipment} />}
       {notice ? (
-        <div
-          // A lighter layer inside the message card, always one line.
-          className={`mb-3 flex items-center gap-3 rounded-lg px-3 py-1.5 text-xs ${
-            notice.quiet
-              ? "message-notice text-content/50"
-              : "message-notice-strong text-content/70"
-          }`}
-        >
-          <span className="min-w-0 truncate">{notice.text}</span>
-          <span className="ml-auto flex shrink-0 items-center gap-3">
-            {notice.action && (
-              <button
-                type="button"
-                title={notice.action.hint}
-                className={`shrink-0 disabled:opacity-50 ${
-                  notice.quiet
-                    ? "hover:text-content hover:underline"
-                    : "text-accent hover:underline"
-                }`}
-                disabled={senderImages.isPending}
-                onClick={() =>
-                  senderImages.mutate({ email: m.senderEmail, allow: notice.action!.allow })
-                }
-              >
-                {notice.action.label}
-              </button>
-            )}
-            {colors && (
-              <span className="text-content/50">
-                {notice.action && <span className="mr-3 text-content/25">·</span>}
-                {colors}
-              </span>
-            )}
-          </span>
-        </div>
+        <ImageNoticeBar
+          className="mb-3"
+          notice={notice}
+          pending={senderImages.isPending}
+          onAction={(action) => {
+            if (action.kind === "sender")
+              senderImages.mutate({ email: m.senderEmail, allow: action.allow });
+          }}
+          trailing={colors}
+        />
       ) : (
         colors && (
           // No notice: just the switch, quietly, at the right.
@@ -237,7 +225,7 @@ export function MessageFrame({ messageId }: { messageId: MessageId }) {
       {/* Above the email, not under it, where a long email hid it (owner,
           2026-10-26). */}
       <TranslationCard messageId={messageId} />
-      <div>
+      <div {...(ready ? {} : { [EMAIL_LOADING_ATTR]: "" })}>
         <iframe
           ref={frameRef}
           title="Message content"

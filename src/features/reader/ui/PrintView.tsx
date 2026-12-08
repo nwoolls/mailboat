@@ -2,7 +2,12 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { commands } from "../../../platform/tauri/bindings";
-import type { MessageMeta, OpenedMessage, ThreadId } from "../../../platform/tauri/bindings";
+import type {
+  MessageId,
+  MessageMeta,
+  OpenedMessage,
+  ThreadId,
+} from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { showToast } from "../../../shared/lib/toast";
 import { messageCount, printedHeader, printedMessages } from "../model/print";
@@ -25,7 +30,16 @@ import { contentHeight } from "./MessageFrame";
  * reader's keys (`useMailEvents`), which would load new emails into a
  * printout nobody asked to update.
  */
-export function PrintView({ threadId, run }: { threadId: ThreadId; run: number }) {
+export function PrintView({
+  threadId,
+  messageId,
+  run,
+}: {
+  threadId: ThreadId;
+  /** Only this email (its own menu), rather than the whole conversation. */
+  messageId?: MessageId;
+  run: number;
+}) {
   const thread = useQuery({
     queryKey: ["print", run, "thread", threadId] as const,
     queryFn: () => unwrap(commands.threadGet(threadId)),
@@ -38,7 +52,7 @@ export function PrintView({ threadId, run }: { threadId: ThreadId; run: number }
     // offline too, instead of waiting with no dialog and no message.
     networkMode: "always",
   });
-  const messages = printedMessages(thread.data?.messages ?? []);
+  const messages = printedMessages(thread.data?.messages ?? [], messageId);
   const bodies = useQueries({
     queries: messages.map((m) => ({
       queryKey: ["print", run, "message", m.id] as const,
@@ -57,7 +71,9 @@ export function PrintView({ threadId, run }: { threadId: ThreadId; run: number }
     : bodies.some((b) => b.isError)
       ? "Couldn't print: an email in this conversation didn't load."
       : thread.isSuccess && !messages.length
-        ? "There's nothing to print in this conversation yet."
+        ? messageId === undefined
+          ? "There's nothing to print in this conversation yet."
+          : "Couldn't print: that email is no longer in this conversation."
         : null;
   const ready =
     thread.isSuccess &&

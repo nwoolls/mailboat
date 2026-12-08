@@ -1,0 +1,62 @@
+name: CodeQL (Rust)
+
+# The Rust scan, apart from the JavaScript one (codeql.yml) so a pull
+# request runs it only when it changes Rust: the Rust code, a manifest or
+# the lockfile, the vendored crate, Cargo's settings, or this workflow.
+# Pushes to main (docs aside) and the weekly run scan everything. Not a
+# required check.
+on:
+  pull_request:
+    paths:
+      - "**/*.rs"
+      - "**/Cargo.toml"
+      - "Cargo.lock"
+      - ".cargo/**"
+      - "vendor/**"
+      - ".github/workflows/codeql-rust.yml"
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - ".changeset/**"
+      - "*.md"
+  schedule:
+    - cron: "41 4 * * 2"
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (rust)
+    # Code scanning isn't available on a private repository (free plan).
+    if: github.event.repository.private == false
+    # Linux: more cores and memory than a Mac runner, and the account's
+    # macOS jobs (at most five at a time) are left to the app's builds and
+    # tests. The code is still read as macOS code (below).
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    env:
+      # Read the code for the Mac, as the scan did on a Mac runner, so the
+      # macOS-only code (`cfg(target_os = "macos")`) is scanned.
+      CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          languages: rust
+          build-mode: none
+          # The fuzzing harnesses are a workspace of their own (fuzz/),
+          # read as a third project, and don't ship.
+          config: |
+            paths-ignore:
+              - fuzz/**
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          category: /language:rust

@@ -24,9 +24,9 @@ import {
   isInstaller,
   sbomProblem,
   isVersion,
-  platformOf,
+  isPayload,
   publishable,
-  stableName,
+  stableNames,
 } from "./releaseFiles";
 import { verifyMinisign } from "./minisign";
 
@@ -66,7 +66,7 @@ if (notes === null) {
 
 const all = readdirSync(from);
 const chosen = all.filter(publishable).toSorted();
-const payloads = chosen.filter((f) => platformOf(f) !== null);
+const payloads = chosen.filter(isPayload);
 const signatures = payloads.map((file) => {
   const sig = chosen.includes(`${file}.sig`) ? readFileSync(join(from, `${file}.sig`), "utf8") : "";
   return { file, signature: sig };
@@ -104,23 +104,25 @@ try {
 // without a link that works: stop here, before anything is made.
 const stableCopies: { file: string; stable: string }[] = [];
 for (const file of chosen.filter(isInstaller)) {
-  const stable = stableName(file, version);
-  if (!stable) {
+  const names = stableNames(file, version);
+  if (!names) {
     fail(
       `${file} doesn't contain the version (${version}) where it should, so it can't have a name without it, ` +
         `and the website's download link for it would break`,
     );
   }
-  // A name that still holds the version, one that is already a file in the
-  // release, or one two installers share would overwrite a different file.
-  if (
-    stable.includes(version) ||
-    chosen.includes(stable) ||
-    stableCopies.some((c) => c.stable === stable)
-  ) {
-    fail(`${file} would be copied over another file as ${stable}`);
+  for (const stable of names) {
+    // A name that still holds the version, one that is already a file in the
+    // release, or one two installers share would overwrite a different file.
+    if (
+      stable.includes(version) ||
+      chosen.includes(stable) ||
+      stableCopies.some((c) => c.stable === stable)
+    ) {
+      fail(`${file} would be copied over another file as ${stable}`);
+    }
+    stableCopies.push({ file, stable });
   }
-  stableCopies.push({ file, stable });
 }
 for (const ending of INSTALLER_ENDINGS) {
   if (!stableCopies.some((c) => c.file.endsWith(ending))) {
@@ -131,7 +133,7 @@ for (const ending of INSTALLER_ENDINGS) {
 // Every release carries a software bill of materials for each download
 // (DASA 1.5.1), and only the ones this version's run made. Checked after the
 // installers, since the app's name is read from the disk image
-// (`App_0.1.0_aarch64.dmg`).
+// (`App_0.1.0_universal.dmg`).
 const app = chosen.find((f) => f.endsWith(".dmg"))?.split("_")[0] ?? "";
 const sbomError = sbomProblem(chosen, app, version);
 if (sbomError) fail(sbomError);
