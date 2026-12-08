@@ -107,6 +107,28 @@ const releaseHeld = (page: Page) =>
     for (const a of held.splice(0)) a.finish();
   });
 
+test("with the page's clock held, hovering an email shows its buttons only as time moves on", async ({
+  page,
+}) => {
+  // `holdTime` and `advance` work with an email open: its frame runs no
+  // script, and `page.clock`'s own calls waited on it forever.
+  await driveTime(page);
+  const { card, header } = await closedEmail(page);
+  await header.hover();
+  await away(page);
+  const reply = card.getByRole("button", { name: /^Reply: / });
+  await expect(reply).toBeHidden();
+  await scrollSettled(page);
+  await holdTime(page);
+  const box = (await header.boundingBox())!;
+  await page.mouse.move(box.x + box.width - 250, box.y + 12);
+  // Inside the wait (80 ms), nothing yet; well past it, the buttons.
+  await advance(page, 40);
+  await expect(reply).toBeHidden();
+  await advance(page, 460);
+  await expect(reply).toBeVisible();
+});
+
 test("the buttons wait a moment on hover, then cross-fade with the date where it was", async ({
   page,
 }) => {
