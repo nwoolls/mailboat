@@ -239,6 +239,9 @@ function ListItem({
   aside: string;
   line: string;
 }) {
+  // The selected row's tint takes contrast from muted text, so it reads
+  // stronger there.
+  const muted = pressed ? "text-content/70" : "text-muted";
   return (
     <div role="listitem">
       <button
@@ -252,9 +255,9 @@ function ListItem({
       >
         <span className="flex items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
-          <span className="shrink-0 text-[11px] text-muted tabular-nums">{aside}</span>
+          <span className={`shrink-0 text-[11px] tabular-nums ${muted}`}>{aside}</span>
         </span>
-        <span className="block truncate text-[11px] text-muted">{line}</span>
+        <span className={`block truncate text-[11px] ${muted}`}>{line}</span>
       </button>
     </div>
   );

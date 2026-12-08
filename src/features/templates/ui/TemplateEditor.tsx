@@ -213,7 +213,7 @@ export function TemplateEditor({
       </h2>
       <div className="rounded-lg px-3 ring-1 ring-stroke">
         <div className="flex h-9 items-center gap-2 border-b border-stroke">
-          <label htmlFor="template-name" className="w-14 shrink-0 text-content/45">
+          <label htmlFor="template-name" className="w-14 shrink-0 text-muted">
             Name
           </label>
           <input
@@ -224,7 +224,7 @@ export function TemplateEditor({
           />
         </div>
         <div className="flex h-9 items-center gap-2 border-b border-stroke">
-          <label htmlFor="template-from" className="w-14 shrink-0 text-content/45">
+          <label htmlFor="template-from" className="w-14 shrink-0 text-muted">
             From
           </label>
           <select
@@ -277,7 +277,7 @@ export function TemplateEditor({
           onFocus={() => (lastFocused.current = "subject")}
           onClick={onFieldClick(subject)}
         >
-          <span className="w-14 shrink-0 text-content/45">Subject</span>
+          <span className="w-14 shrink-0 text-muted">Subject</span>
           <EditorContent editor={subject} className="min-w-0 flex-1" />
         </div>
       </div>

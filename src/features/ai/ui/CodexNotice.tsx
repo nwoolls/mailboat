@@ -28,7 +28,7 @@ export function CodexNoticeCard({ connected }: { connected: boolean }) {
         </p>
       )}
       <div className="mt-3 flex items-center gap-2">
-        <span className="flex-1 text-content/45">Checked {checkedAt}</span>
+        <span className="flex-1 text-muted">Checked {checkedAt}</span>
         <Button onClick={() => void check.refetch()} disabled={check.isFetching}>
           Check again
         </Button>

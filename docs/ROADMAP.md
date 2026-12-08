@@ -11345,10 +11345,13 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       *(Fixed 2026-12-08, branch `settings-muted-text`: the owner picked
       65% in the light theme and 55% in the dark one from a mockup of the
       options, which puts each at about 5:1 against the window's own
-      color. Settings' muted text uses the new `text-muted`
-      utility, whose strength is `--muted-text-strength` per theme in
-      `src/styles/index.css`. The glass behind the window moves the real
-      contrast a little.)*
+      color. Settings' muted text, in its own panels and in the ones
+      from other features (AI, Rules, Signatures, Vacation, Templates),
+      uses the new `text-muted` utility, whose strength is
+      `--muted-text-strength` per theme in `src/styles/index.css`. A
+      selected row in the Open-source licenses sheet uses 70%, since its
+      tint takes some contrast away. The glass behind the window moves the
+      real contrast a little.)*
 
 - [x] Return and Escape during an input method's conversion act on the app
       *(reported in [#381](https://github.com/nwoolls/mailboat/issues/381),

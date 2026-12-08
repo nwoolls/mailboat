@@ -226,7 +226,7 @@ function TrainingNote({ providers }: { providers: AiProvider[] }) {
   return (
     <p
       role="note"
-      className="flex items-start gap-2 px-1 pt-3 text-[12px] leading-relaxed text-content/45"
+      className="flex items-start gap-2 px-1 pt-3 text-[12px] leading-relaxed text-muted"
     >
       <InfoIcon size={14} aria-hidden="true" className="mt-[3px] shrink-0 text-info" />
       <span>{note}</span>

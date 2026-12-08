@@ -55,8 +55,9 @@
   --content-lightness: 92%;
   --warn-ink-lightness: 55%;
   /* Muted text (descriptions under Settings rows): strong enough for
-     WCAG's 4.5:1 on small text in each theme. The light theme needs more
-     (owner's pick from a mockup, 2026-12-08). */
+     WCAG's 4.5:1 on small text against the window's own color in each
+     theme; a tinted surface such as a selected row needs more. The light
+     theme needs more (owner's pick from a mockup, 2026-12-08). */
   --muted-text-strength: 55%;
   /* The owner's pick, found with a temporary transparency slider.
      Settings → Appearance adds `--glass-*-adjust` (set on this element
