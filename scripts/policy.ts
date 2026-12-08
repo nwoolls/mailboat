@@ -584,7 +584,7 @@ export const BEHAVIORS: Behavior[] = [
   },
   {
     says: [
-      "Sign-in tokens are kept in your system's keychain (macOS Keychain or Windows Credential Manager), never in a file.",
+      "Sign-in tokens are kept in your system's keychain (macOS Keychain, Windows Credential Manager, or your Linux desktop's keyring), never in a file.",
     ],
     code: [
       // The demo signs nobody in, so it keeps its made-up tokens in memory.

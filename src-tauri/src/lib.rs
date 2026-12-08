@@ -247,17 +247,24 @@ pub fn run() {
     #[cfg(windows)]
     jump_list::take_app_id(mode);
     let app = tauri::Builder::default();
-    // Windows starts a second copy for a mailto: link clicked while the app
-    // is open: it hands the link over and quits (must be the first
-    // plugin). Not on the Mac, where macOS hands links to the running
-    // copy itself and a dev build may run next to the installed one. A
-    // clean start runs next to the normal copy, so it doesn't hand over.
-    #[cfg(windows)]
+    // Windows and Linux start a second copy for a mailto: link clicked
+    // while the app is open, and Linux for every click on the app's
+    // launcher: it hands its link over (or just brings the window forward)
+    // and quits (must be the first plugin). Not on the Mac, where macOS
+    // hands links to the running copy itself and a dev build may run next
+    // to the installed one. A clean start runs next to the normal copy, so
+    // it doesn't hand over.
+    #[cfg(any(windows, target_os = "linux"))]
     let app = if mode.is_normal() {
         app.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             let args: Vec<String> = argv.into_iter().skip(1).collect();
+            // A folder from the taskbar icon's menu (Windows) brings the
+            // window forward itself; with no mailto: link either, the
+            // launcher clicked again (Linux) just brings it forward.
             jump_list::open_args(app, &args);
-            mail_handler::open_args(app, args);
+            if !mail_handler::open_args(app, args) {
+                mail_handler::bring_forward(app);
+            }
         }))
     } else {
         app
@@ -290,15 +297,17 @@ pub fn run() {
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
-            // Windows passes a mailto: link or a folder from the taskbar
-            // icon's menu that launched the app as arguments, and the menu
-            // is written again (it follows the app after an update).
+            mail_handler::events_ready();
+            // Windows and Linux pass a mailto: link that launched the app as
+            // an argument; Windows also a folder from the taskbar icon's menu,
+            // and the menu is written again (it follows the app after an
+            // update).
             #[cfg(windows)]
-            {
-                jump_list::open_args(app.handle(), std::env::args().skip(1));
-                mail_handler::open_args(app.handle(), std::env::args().skip(1));
-                jump_list::write(app.handle(), mode);
-            }
+            jump_list::open_args(app.handle(), std::env::args().skip(1));
+            #[cfg(any(windows, target_os = "linux"))]
+            mail_handler::open_args(app.handle(), std::env::args().skip(1));
+            #[cfg(windows)]
+            jump_list::write(app.handle(), mode);
             menu::install(app.handle())?;
             trackpad::watch(app.handle());
             tooltips::follow_desktop();
@@ -462,6 +471,8 @@ pub fn run() {
             // Before the window first paints, so it opens in the chosen theme.
             let saved = mail_core::settings::load(&db.conn()).unwrap_or_default();
             theme::apply(app.handle(), saved.theme);
+            #[cfg(target_os = "linux")]
+            theme::linux::watch();
             // Summaries the person chose not to keep: forget what an exit that
             // never ran (a crash, a power cut) left behind, before sync, the
             // window or the AI queue can read or write one.
@@ -712,7 +723,11 @@ mod tests {
             brand::SHORT_NAME,
             "tauri.conf.json mainBinaryName"
         );
-        for file in ["tauri.conf.json", "tauri.windows.conf.json"] {
+        for file in [
+            "tauri.conf.json",
+            "tauri.windows.conf.json",
+            "tauri.linux.conf.json",
+        ] {
             for window in read(file)["app"]["windows"].as_array().unwrap() {
                 assert_eq!(window["title"], brand::NAME, "{file} window title");
             }

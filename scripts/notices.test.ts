@@ -337,6 +337,9 @@ describe("the builds", () => {
     expect(read(".github/workflows/release.yml")).toContain(
       'bun scripts/make-notices.ts --verify "target/$WINDOWS_TARGET/release/THIRD-PARTY-NOTICES.txt" --target "$WINDOWS_TARGET"',
     );
+    expect(read(".github/workflows/release.yml")).toContain(
+      `bun scripts/make-notices.ts --verify target/release/THIRD-PARTY-NOTICES.txt --target "$(rustc -vV | sed -n 's/^host: //p')"`,
+    );
     const build = read(".github/workflows/build.yml");
     expect(build).toContain("file=target/release/THIRD-PARTY-NOTICES.txt");
     expect(build).toContain('file="${apps[0]}/Contents/Resources/THIRD-PARTY-NOTICES.txt"');
