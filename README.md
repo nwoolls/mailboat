@@ -26,7 +26,7 @@ A fast, keyboard-first Gmail client for macOS and Windows. Free and open source.
 
 </div>
 
-> Version 0.4.0 is out, with signed downloads for Mac (Apple silicon) and
+> Version 0.4.0 is out, with signed downloads for Mac (Intel and Apple silicon) and
 > Windows on the [releases page](https://github.com/nwoolls/mailboat/releases/latest),
 > and it offers updates that you install when you choose. You bring your own
 > Google credentials, and the app walks you through it (about ten minutes, once).
@@ -44,6 +44,7 @@ which has since shut down.
   `r`…), and a command palette on <kbd>⌘K</kbd> for everything else.
 - **Instant search.** Local full-text search across all accounts, with Gmail's
   own search (`from:`, `has:attachment`…) merged in as it arrives.
+  Keep a search in the sidebar as a saved search, a folder that updates itself.
 - **Read mail safely.** Email is cleaned in Rust and shown in a sandboxed view
   with no scripts. Known tracking pixels, and known tracking codes in
   links, are removed, and dark mode recolors email instead of inverting it.
@@ -180,7 +181,8 @@ be done. Check each product's site for today's details.*
 
 1. **Download it** from the
    [releases page](https://github.com/nwoolls/mailboat/releases/latest): the
-   `.dmg` for a Mac with Apple silicon, or the `x64-setup.exe` (most PCs) or
+   `universal.dmg` for a Mac (Intel or Apple silicon; Intel Macs are supported
+   until Apple stops their security updates), or the `x64-setup.exe` (most PCs) or
    `arm64-setup.exe` (Windows on Arm) for Windows. macOS asks once whether you
    want to open an app from the internet, as it does for any app that isn't from
    the App Store. Rather build it yourself? See

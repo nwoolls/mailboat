@@ -12,7 +12,9 @@ There are trailers too, about 28 seconds each with music:
 [the main one](https://getmailboat.app/video/trailer.mp4) (the inbox, summaries, the keyboard, Write
 with AI, sign-in codes, the command palette), and one each for
 [Gmail features](https://getmailboat.app/video/trailer-gmail.mp4), [Inbox Zero](https://getmailboat.app/video/trailer-toybox.mp4)
-and [speed](https://getmailboat.app/video/trailer-fast.mp4).
+and [speed](https://getmailboat.app/video/trailer-fast.mp4). [What's new in 0.5](https://getmailboat.app/video/trailer-release.mp4)
+shows the newest release: saved searches, each email's own menu, the person
+card, images in a message, more on the shipment card, and Intel Macs.
 
 ## Gmail features that IMAP clients can't do
 
@@ -239,7 +241,7 @@ Gmail sorts mail into Primary, Promotions, Social, Updates and Forums. Turn the 
   <img src="images/features/codes-light.png" alt="A sign-in code email, with the code shown as a pill on its row in the list and in a panel with a Copy button" width="800">
 </picture>
 
-One-time codes come out of the email as a pill on its row (click it to copy the code), and arrive in a notification that leads with the code and has a Copy button.
+One-time codes come out of the email as a pill on its row (click it to copy the code), and arrive in a notification that leads with the code and has a Copy button. A code copied with its Copy button stays out of Windows' clipboard history and is marked as sensitive for clipboard managers. Clipboard sync to your other devices is left on (on Windows, a code goes only when sync is automatic).
 
 ### Shipment cards
 
@@ -247,10 +249,34 @@ One-time codes come out of the email as a pill on its row (click it to copy the 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/shipment-dark.png">
-  <img src="images/features/shipment-light.png" alt="A shipping email with a card at the top: shipped with UPS, the item, the tracking and order numbers, and Track package, View order and Copy number" width="800">
+  <img src="images/features/shipment-light.png" alt="A shipping email with a card at the top: shipped with UPS from the store, arriving in two days, the item, the tracking and order numbers from two emails, and Track package, View order and Copy number" width="800">
 </picture>
 
-An email about a package gets a card with what the email gives of its status, carrier, item and picture (when the email's images load), tracking number and order number. Track package opens the carrier's tracking page for the number (UPS, USPS, FedEx or DHL), or Amazon's tracker for an Amazon order. View order opens Amazon's order page, or the store's own order link from the email, with the site named first. It's all found on your computer: no carrier is asked for the package's status, and the number or order goes to the carrier or store only when you click. There's no card in Spam or Trash.
+An email about a package gets a card with what the email gives of its status, carrier, store, item and picture (when the email's images load), expected delivery day, tracking number and order number. An order confirmation gets an "Ordered" card when the store's markup says the order is being processed. The card joins the account's other emails about the same package (an order confirmation, then the shipping and delivery emails), shows the furthest status and the newest expected day any of them gives, and says how many it was built from ("From 3 emails"). Track package opens the carrier's tracking page for the number (UPS, USPS, FedEx, DHL, Canada Post, Royal Mail, OnTrac or Australia Post), Amazon's tracker for an Amazon order, or, when the carrier isn't known, the email's own tracking link, with the site named first. View order opens Amazon's order page, or the store's own order link from the email. It's all found on your computer: no carrier is asked for the package's status, and the number or order goes to the carrier, the store or the tracking site the email links to only when you click. There's no card in Spam or Trash.
+
+### Each email's own actions
+
+**Reply to, print, translate or delete one email in a conversation.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/email-menu-dark.png">
+  <img src="images/features/email-menu-light.png" alt="An email in a conversation with Reply, Reply all, Forward and a menu in its header, the menu open with Print this email, Translate, Show original, Mark unread from here, Label this email and Delete this email" width="800">
+</picture>
+
+*Animated:* [GIF](images/loops/email-menu.gif) · [MP4](images/loops/email-menu.mp4)
+
+Rest the pointer on an email's header and its date gives way to Reply, Reply all, Forward and a ⋯ menu (a right-click opens the menu too). The menu works on that email alone: print it, translate it (with Apple's translation on your Mac, or the AI you chose for writing when Apple can't do the language), show its original, mark it and the later ones unread, label it, or delete it, with Undo. A deleted email folds into a "1 deleted email · Show" line. While ↑ and ↓ outline an email, ⌘K lists the same actions under "This email".
+
+### People on an email
+
+**Rest the pointer on a name for a card with the address.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/person-card-dark.png">
+  <img src="images/features/person-card-light.png" alt="A card under the sender's name in an email: her initial, name and address, a New message button and a search button" width="800">
+</picture>
+
+Rest the pointer on a sender's name, or on anyone in an email's Details (or click them there, or press Enter), for a card with their name and address as the email gives them. Copy the address, start a new message to them, or search their emails. The card shows only what the email says.
 
 ### Search
 
@@ -261,7 +287,20 @@ An email about a package gets a card with what the email gives of its status, ca
   <img src="images/features/search-light.png" alt="Search results for a sender, listed from every account" width="800">
 </picture>
 
-Instant local search across all accounts, with Gmail's own operators (from:, has:attachment and the rest) merged in as the answer arrives.
+Instant local search across all accounts, with Gmail's own operators (from:, has:attachment and the rest) merged in as the answer arrives. Return (or ↓, once the recent searches are put away) goes to the results with the first one highlighted, or to the open conversation when it's among them. Esc clears the search, then goes back to the list, and `/` selects the text so typing replaces it.
+
+### Saved searches
+
+**Keep a search in the sidebar as a folder.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/saved-searches-dark.png">
+  <img src="images/features/saved-searches-light.png" alt="A saved search for one account being edited in place, its search in the search box, with an account picker, Cancel, Save as new and Save, under the sidebar's Saved searches" width="800">
+</picture>
+
+*Animated:* [GIF](images/loops/saved-searches.gif) · [MP4](images/loops/saved-searches.mp4)
+
+Save a search such as `in:inbox label:Waiting` from its results (Save search in the list's heading), from ⌘K or from the + beside Saved searches, and it opens like a folder. Unlike a label's view, `in:inbox label:Waiting` lets a conversation go once it's archived. A search made of `in:`, `is:`, `label:` and `from:` opens at once from your computer, works offline and can show a count; any other search asks Gmail, and its row shows a cloud. A saved search covers every account or just one. Its menu (right-click or ⋮) edits the search in place as the results change, renames it, picks its count (unread, all or none), moves it, or deletes it, with Undo. Saved searches are kept on your computer until you delete them or delete all data; one saved for a single account goes when you remove that account.
 
 ## Writing and sending
 
@@ -277,6 +316,19 @@ Instant local search across all accounts, with Gmail's own operators (from:, has
 *Animated:* [GIF](images/loops/templates.gif) · [MP4](images/loops/templates.mp4)
 
 A template holds an email's text, and can also set its From address, the people it goes to and its subject. Its fields are filled in each time it's used: text, a list (each line becomes a paragraph, or a bullet in a list, when the field is alone in its paragraph or bullet; elsewhere the lines are joined by line breaks), a date or a date and time in the format chosen where it appears, a choice, or a first name or today's date filled in for you. Start a new message from one in the command palette (⌘K), or put one into what you're writing from the Templates button (⇧⌘T), where it goes in at the cursor. A field left empty stays highlighted, and Send asks about it first. Make and edit templates in Settings → Templates, or save what you're writing, or an email you sent (from its menu), as one. They're kept on your computer, for all your accounts.
+
+### Images in the message
+
+**Drop or paste an image right into what you're writing.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/compose-image-dark.png">
+  <img src="images/features/compose-image-light.png" alt="A reply with a picture pasted into its text, selected, with a bar under it offering Small, Best fit, Original size and Remove" width="800">
+</picture>
+
+*Animated:* [GIF](images/loops/compose-image.gif) · [MP4](images/loops/compose-image.mp4)
+
+Drop or paste a PNG, JPEG, GIF or WebP into the text and it goes where you dropped it, or at the cursor, inside the email; other files still attach. Click the image for Gmail's three sizes, Small, Best fit (the default) and Original size, or Remove. The image itself is never scaled, and images count toward Gmail's 25 MB limit along with the attachments.
 
 ### Replies that stay in view
 
@@ -377,7 +429,7 @@ command palette (28 seconds, with music)
 
 *Up close, slowed down:* [GIF](images/loops/swipe-archive-closeup.gif) · [MP4](images/loops/swipe-archive-closeup.mp4). The button grows out of the row as one shape, parts from it like liquid glass and springs, then fills until it lights up.
 
-Two fingers to the left on a conversation archives it from the Inbox (anywhere else it moves it to Trash), and a toast offers Undo (or press z). What each swipe does is yours to choose in Settings, List, where rows can also be compact, default or roomy, with no, one or two lines of preview.
+Two fingers to the left on a conversation archives it from the Inbox (anywhere else it moves it to Trash), and a toast offers Undo, with its key, ⌘Z (Ctrl+Z on Windows), shown in the button; z works as well. What each swipe does is yours to choose in Settings, List, where rows can also be compact, default or roomy, with no, one or two lines of preview.
 
 ### Keyboard shortcuts
 
@@ -394,7 +446,7 @@ Gmail's own keys (j and k, e, #, g then i, c, r) plus the extras, in a sheet one
 
 *Animated:* [GIF](images/loops/reader-keyboard.gif) · [MP4](images/loops/reader-keyboard.mp4)
 
-Press → or Enter on an open conversation, then ↑ and ↓ move between its emails and the reply you're writing, and → and ← open and close an email. ← on a closed email or on the reply, or Esc, goes back to the list; in the reply's text, Esc first steps out to the conversation.
+Press → or Enter on an open conversation, then ↑ and ↓ move between its emails and the reply you're writing, and → and ← open and close an email. ← on a closed email or on the reply, or Esc, goes back to the list; in the reply's text, Esc first steps out to the conversation. Screen readers name each email as ↑ and ↓ reach it (its sender and date, and whether it's unread, a draft or collapsed), and the reply too.
 
 ### Keyboard settings
 
@@ -422,4 +474,15 @@ Light, dark or follow macOS; seven accent colors; four text sizes; seventeen app
 
 **Updates that tell you what's new.**
 
-By default the app checks for a new version at launch and about once a day (Settings, General can turn that off), and it never installs one by itself. The update notice links to the version's release notes. Settings, General can switch to the Beta channel, for test versions first.
+By default the app checks for a new version at launch and about once a day (Settings, General can turn that off), and it never installs one by itself. The update notice links to the version's release notes. Settings, General can switch to the Beta channel, for test versions first. The Mac app is one download for Intel and Apple silicon Macs; Intel Macs are supported until Apple stops their security updates.
+
+### Open-source licenses
+
+**Every package the app is built with, and its license.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/licenses-dark.png">
+  <img src="images/features/licenses-light.png" alt="The Open-source licenses sheet over Settings, General: a searchable list of packages, each with its license, and how many Rust crates and JavaScript packages there are" width="800">
+</picture>
+
+Settings, General, Open-source licenses lists each package in the app with its version and license, searchable, and shows each license's text. It reads a file that comes with the app.
