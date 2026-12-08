@@ -33,9 +33,7 @@ export function SignaturesSection({ accounts }: { accounts: Account[] }) {
               <>
                 <AccountAvatar account={account} state={undefined} />
                 <span className="truncate">{name || account.email}</span>
-                {name && (
-                  <span className="truncate font-normal text-content/45">{account.email}</span>
-                )}
+                {name && <span className="truncate font-normal text-muted">{account.email}</span>}
               </>
             }
           >
@@ -62,7 +60,7 @@ export function SignaturesSection({ accounts }: { accounts: Account[] }) {
                     <span className="flex flex-wrap items-baseline gap-x-2">
                       <span>{identity.email}</span>
                       {identity.name && (
-                        <span className="font-normal text-content/45">{identity.name}</span>
+                        <span className="font-normal text-muted">{identity.name}</span>
                       )}
                     </span>
                   }
