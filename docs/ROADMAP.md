@@ -11455,10 +11455,10 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       AI or from ⌘J in a reply already open (pressing `r` again doesn't
       repeat it); the panel's reveal (`InlineReveal`) stops holding the text
       in place at the same point, and never moves the reader above where it
-      was. The panel is never taller than leaves its top, and the Send bar
-      where it pins, in the reader (`.assistant-room` in `index.css`); a
-      capped panel scrolls inside itself, so Send stays pinned to the
-      bottom. In a reader under 24rem, where the Send bar scrolls with the
+      was. The panel's height is capped so that its top, and the Send bar
+      where it pins, both fit in the reader (`.assistant-room` in
+      `index.css`); a capped panel scrolls inside itself, so Send stays
+      pinned to the bottom. In a reader under 24rem, where the Send bar scrolls with the
       reply, the reply's top still comes to the reader's top and Send is a
       scroll away (owner, 2026-12-08, replacing the 2026-10-22 rule that
       Reply with AI ends with Send in view there). A reply that fits with

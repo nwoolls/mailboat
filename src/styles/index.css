@@ -1067,6 +1067,9 @@ html[data-platform="windows"] [class*="overflow-x-auto"] {
    too (below). Owner, 2026-12-08. */
 .assistant-room {
   max-height: min(340px, calc(100cqh - var(--assistant-above)));
+  /* Its chat scrolls first; only with less room than its box and buttons
+     need (a Send bar grown tall with a warning) does the whole panel. */
+  overflow-y: auto;
 }
 @container reader (min-height: 24rem) {
   .reader-foot {

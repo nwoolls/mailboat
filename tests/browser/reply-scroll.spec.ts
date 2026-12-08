@@ -67,7 +67,9 @@ for (const height of [640, 360])
       // where the assistant is, rather than its end (owner, 2026-12-08).
       const inView = async () => {
         const { top, bottom, fits } = await replyInView(page);
-        if (button === "Reply with AI" && !fits) return top >= -1 && top <= 2;
+        // The reply doesn't fit there with the assistant open, so this is the
+        // new rule, not the end.
+        if (button === "Reply with AI" && height === 360) return !fits && top >= -1 && top <= 2;
         return bottom >= -1 && (!fits || top >= -1);
       };
       await expect
@@ -984,4 +986,12 @@ test("Writing a reply scrolled part way: opening the assistant doesn't pull the 
   expect(
     await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop),
   ).toBeGreaterThanOrEqual(start - 1);
+  // And the assistant is in view, not pushed above the reader.
+  expect(
+    await page.evaluate(() => {
+      const reader = document.querySelector(".reader-scroll")!.getBoundingClientRect();
+      const panel = document.querySelector('aside[aria-label="Write with AI"]')!;
+      return panel.getBoundingClientRect().top - reader.top;
+    }),
+  ).toBeGreaterThanOrEqual(-1);
 });

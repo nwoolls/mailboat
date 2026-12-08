@@ -165,10 +165,10 @@ export function ComposeForm({
   const measureFoot = useCallback(
     (el: HTMLDivElement | null) => {
       if (!el || !inline) return;
+      const label = el.closest("section")?.firstElementChild;
+      const back = el.closest(".reader-scroll")?.querySelector(".reader-back");
       const measured = new ResizeObserver(() => {
         setFootHeight(Math.ceil(el.getBoundingClientRect().height));
-        const label = el.closest("section")?.firstElementChild;
-        const back = el.closest(".reader-scroll")?.querySelector(".reader-back");
         setAboveAssistant(
           Math.ceil(
             (label?.getBoundingClientRect().height ?? 0) +
@@ -177,6 +177,10 @@ export function ComposeForm({
         );
       });
       measured.observe(el);
+      // The label row and the way back change height on their own too (a
+      // back label wrapping onto a second line).
+      if (label) measured.observe(label);
+      if (back) measured.observe(back);
       return () => measured.disconnect();
     },
     [inline],
