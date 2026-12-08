@@ -11441,6 +11441,16 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       the list and check that the row never left, that its pick stays, and
       what Undo opens; each fails without its fix.*
 
+- [x] Reply and Reply all looked almost the same *(owner, 2026-12-08)*:
+      both were an envelope with a small arrow in its corner, one arrow or
+      two, and Forward was a fast-forward sign. Fixed 2026-12-08 (branch
+      `reply-icons`) with Gmail's shapes from Hugeicons, the set the app
+      already uses: a bare arrow for Reply, a double arrow for Reply all,
+      and the Reply arrow flipped for Forward (Hugeicons' free set has no
+      such arrow). Lucide, Material Symbols (Gmail's own) and Phosphor were
+      compared; the first adds a second line style, the other two are
+      filled shapes that look heavier beside the app's outline icons.
+
 ## Later / unscheduled
 
 - Sign-in codes kept out of clipboard history and sync: *moved to

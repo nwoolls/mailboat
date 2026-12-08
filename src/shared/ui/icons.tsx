@@ -37,9 +37,8 @@ import Logout01 from "@hugeicons/core-free-icons/Logout01Icon";
 import Mail01 from "@hugeicons/core-free-icons/Mail01Icon";
 import Mail02 from "@hugeicons/core-free-icons/Mail02Icon";
 import MailOpen01 from "@hugeicons/core-free-icons/MailOpen01Icon";
-import MailReply01 from "@hugeicons/core-free-icons/MailReply01Icon";
-import MailReplyAll01 from "@hugeicons/core-free-icons/MailReplyAll01Icon";
-import Forward02 from "@hugeicons/core-free-icons/Forward02Icon";
+import Reply from "@hugeicons/core-free-icons/ReplyIcon";
+import ReplyAll from "@hugeicons/core-free-icons/ReplyAllIcon";
 import TextBold from "@hugeicons/core-free-icons/TextBoldIcon";
 import TextItalic from "@hugeicons/core-free-icons/TextItalicIcon";
 import TextUnderline from "@hugeicons/core-free-icons/TextUnderlineIcon";
@@ -164,9 +163,17 @@ export const SpamIcon = wrap(Spam);
 export const StarIcon = wrap(Star);
 export const ThumbsUpIcon = wrap(ThumbsUp);
 export const TrashIcon = wrap(Delete02);
-export const ReplyIcon = wrap(MailReply01);
-export const ReplyAllIcon = wrap(MailReplyAll01);
-export const ForwardIcon = wrap(Forward02);
+/** The same shape drawn facing the other way (its paths flipped left to right). */
+function mirrored(icon: IconSvgElement): IconSvgElement {
+  return icon.map(([tag, attrs]) => [tag, { ...attrs, transform: "matrix(-1 0 0 1 24 0)" }]);
+}
+
+// Gmail's: a bare arrow for Reply and a double one for Reply all, so the two
+// differ at a glance (the envelope versions differed only in a tiny arrow).
+export const ReplyIcon = wrap(Reply);
+export const ReplyAllIcon = wrap(ReplyAll);
+// Gmail's Forward is its Reply arrow facing right; Hugeicons has no such arrow.
+export const ForwardIcon = wrap(mirrored(Reply));
 export const MinimizeIcon = wrap(MinusSign);
 export const BoldIcon = wrap(TextBold);
 export const ItalicIcon = wrap(TextItalic);
