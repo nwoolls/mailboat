@@ -289,6 +289,15 @@ test("opened at a right-click low in the list, the label picker stays inside a s
     .click();
   const picker = page.getByRole("dialog", { name: "Labels" });
   await expect(picker).toBeVisible();
+  // Read where it opened once its entrance (a slight scale) has ended: read
+  // during it, the box was off by a couple of pixels on a busy machine.
+  await picker.evaluate(async (el) => {
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    for (let n = 0; el.getAnimations().some((a) => a.playState === "running"); n++) {
+      if (n >= 120) throw new Error("the label picker was still animating after 120 frames");
+      await frame();
+    }
+  });
   const opened = (await picker.boundingBox())!;
 
   // Short enough that where it opened would now run past the bottom.

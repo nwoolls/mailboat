@@ -11983,6 +11983,20 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         workers, beside another session's browser tests, made no captures
         in any of its 8 browser processes, and the system's IOSurfaces
         went back down after it.
+- [x] `labels.spec.ts`: "opened at a right-click low in the list, the label
+      picker stays inside a shorter window".
+      - 2026-12-08, local: two repeated runs of the whole browser suite on
+        branch `harness-distinct-threads` (a test harness change that
+        doesn't touch the label picker): the picker's left edge moved
+        2.0005 px across the resize (`toBeLessThan(2)`). It passed 30 runs
+        of 30 alone, on that branch and on `main`.
+      - Fixed 2026-12-08 on the same branch. The picker enters with
+        `pop-in`, a 120 ms scale from 0.97 around its center, which moves
+        its left edge by up to 3.8 px. On a busy machine the test read
+        where it opened during that entrance and where it ended up after
+        it. It now waits for the entrance to end first (at most 120
+        frames). With the entrance stretched to 1.5 s, the old test failed
+        (3.4 px) and the new one passed. Passed 20 runs and the slowed page.
 
 ### Reading
 
