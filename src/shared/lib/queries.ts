@@ -30,6 +30,7 @@ import type {
 import { IS_TAURI, unwrap } from "../../platform/tauri/ipc";
 import { showToast } from "./toast";
 import { newRequestId } from "../../features/ai/ui/stream";
+import type { Draft } from "../../features/compose/model/draft";
 import { replyTarget } from "../../features/compose/model/replyTarget";
 import { selectedInMessage } from "../../features/reader/ui/MessageFrame";
 import { upsertSyncState } from "../../features/accounts/model/accounts";
@@ -569,13 +570,29 @@ export function useAiReplyIdeas(
 
 /**
  * Starts writing a reply's chips now (Reply with AI, while the reply
- * loads), for the email the reply will answer (`replyTarget`, as
- * `startReply` picks it), so the reply finds them under the same key.
+ * loads), for the email the reply will answer, so the reply finds them
+ * under the same key: `kept`, a reply already open there that opening
+ * keeps (`replyKeptIn`), or else the email `startReply` picks
+ * (`replyTarget`).
  */
 export function usePrefetchAiReplyIdeas() {
   const qc = useQueryClient();
-  return (thread: ThreadId, provider: AiProvider, { inTrashView = false } = {}) => {
+  return (
+    thread: ThreadId,
+    provider: AiProvider,
+    {
+      inTrashView = false,
+      kept,
+    }: { inTrashView?: boolean; kept?: Pick<Draft, "kind" | "replyingTo"> } = {},
+  ) => {
     if (!IS_TAURI) return;
+    if (kept) {
+      if (kept.replyingTo !== null)
+        void qc.prefetchQuery(
+          aiReplyIdeasQuery(thread, kept.replyingTo, kept.kind === "forward", provider),
+        );
+      return;
+    }
     // As `startReply` reads it: the selection when asked.
     const selected = selectedInMessage();
     void qc

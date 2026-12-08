@@ -415,6 +415,19 @@ async fn a_reply_from_the_middle_reads_up_to_the_email_answered() {
         Some(vec!["Alpha summary".to_string()]),
         "the newest email named is the same as none"
     );
+
+    // Chips saved for an email that has since left the conversation (one
+    // written while it was deleted) aren't offered for it.
+    summaries::store_ideas(&db.conn(), t, false, m1, &["Old idea".to_string()]).unwrap();
+    db.conn()
+        .execute("DELETE FROM messages WHERE id = ?1", [m1])
+        .unwrap();
+    assert!(
+        summaries::current_ideas(&db.conn(), t, false, Some(m1))
+            .unwrap()
+            .is_none(),
+        "an email no longer there reads as the newest"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 

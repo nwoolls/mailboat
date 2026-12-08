@@ -11454,7 +11454,10 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       kept for the email they were written from, so a reply to the
       newest email and one to an earlier email don't share them. A Rust
       test checks both against a stand-in model and fails without the
-      fix.*
+      fix. From review: chips saved for an email that has since left the
+      conversation aren't offered, Reply with AI starts the chips for a
+      reply already open there when that reply is kept, and Settings →
+      Privacy says writing help sends the conversation being answered.*
 
 ## Later / unscheduled
 

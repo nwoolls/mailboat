@@ -52,6 +52,20 @@ pub fn newest_message(conn: &Connection, thread: ThreadId) -> Result<Option<Mess
         .optional()?)
 }
 
+/// Whether `message` is one of the conversation's emails (not a draft).
+fn is_email_of(conn: &Connection, thread: ThreadId, message: MessageId) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM messages m WHERE m.id = ?2 AND m.thread_id = ?1
+               AND NOT EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
+                               WHERE ml.message_id = m.id AND l.gmail_label_id = 'DRAFT')",
+            params![thread, message],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
 /// The line shown for a conversation that is a sign-in code (`tasks::summarize`).
 pub const SIGN_IN_LINE: &str = "Sign-in code";
 
@@ -168,6 +182,13 @@ pub fn current_ideas(
     forward: bool,
     answered: Option<MessageId>,
 ) -> Result<Option<Vec<String>>> {
+    // An email no longer in the conversation (deleted while chips for it
+    // were written) is read as none, as `ThreadText::up_to` reads it, so
+    // chips saved for it aren't offered.
+    let answered = match answered {
+        Some(m) if is_email_of(conn, thread, m)? => Some(m),
+        _ => None,
+    };
     let newest = match answered {
         Some(m) => m,
         None => match newest_message(conn, thread)? {

@@ -193,6 +193,7 @@ import {
   useComposeActions,
   useComposeState,
   minimizeOpenCard,
+  replyKeptIn,
 } from "../features/compose/ui/useCompose";
 import { useFeatureFlags } from "../shared/lib/featureFlags";
 import { accelMatches, imeKey, IS_MAC, primaryKey } from "../shared/lib/platform";
@@ -1493,7 +1494,10 @@ export function Shell() {
           // As the reader's Reply with AI button: a plain Reply with the
           // writing assistant open, its chips started while it loads.
           openAssistantForNextReply(row.id);
-          prefetchIdeas(row.id, ai.writingProvider, { inTrashView });
+          prefetchIdeas(row.id, ai.writingProvider, {
+            inTrashView,
+            kept: replyKeptIn(row.id)?.draft,
+          });
         }
         void compose.startReply(id === "replyAi" ? "reply" : id, row.id, { inTrashView });
         return;
