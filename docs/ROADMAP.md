@@ -11352,7 +11352,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       ASCII at once and otherwise checks the same ranges. Many times faster
       on a large made-up cache; the remaining time is mostly reading the
       bodies. A test checks it marks the same text as the old `GLOB`, at
-      each range's edges. Copies already on beta.5 have run V31 and don't
+      each range's edges and after a NUL, and that the migration calls it. Copies already on beta.5 have run V31 and don't
       run it again.*
 
 - [ ] In the Trash view, Move to Inbox on a conversation only partly in the

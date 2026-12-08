@@ -2,4 +2,4 @@
 "desktop": patch
 ---
 
-The first start after updating no longer pauses for several seconds before the window shows while the app checks its cached email.
+The first start after updating is faster: the app checks its cached email much more quickly before the window shows.

@@ -155,14 +155,21 @@ fn register_migration_functions(conn: &Connection) -> Result<()> {
     use rusqlite::functions::FunctionFlags;
     use rusqlite::types::ValueRef;
     // `MIGRATION_V31`: text with a Chinese, Japanese or Korean character,
-    // or U+FFFD. Reads the text where SQLite keeps it, without a copy.
+    // or U+FFFD. Reads the text where SQLite keeps it, without a copy. It
+    // marks what the `GLOB` beta.5 shipped marked: it stops at a NUL, as
+    // `GLOB` does, and reads a BLOB as text, as `GLOB` does. Text that isn't
+    // valid UTF-8 is never marked; the app only writes valid text, and
+    // `GLOB` on such bytes follows no rule worth copying.
     conn.create_scalar_function(
         "cjk_or_replacement",
         1,
         FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
         |ctx| {
             Ok(match ctx.get_raw(0) {
-                ValueRef::Text(bytes) => cjk_or_replacement(&String::from_utf8_lossy(bytes)),
+                ValueRef::Text(bytes) | ValueRef::Blob(bytes) => {
+                    let bytes = bytes.split(|&b| b == 0).next().unwrap_or_default();
+                    std::str::from_utf8(bytes).is_ok_and(cjk_or_replacement)
+                }
                 _ => false,
             })
         },
@@ -608,6 +615,28 @@ mod tests {
             // NULL GLOB is NULL, which a WHERE treats as false.
             assert_eq!(glob.unwrap_or(false), function.unwrap(), "{text:?}");
         }
+        // What the app never writes: text after a NUL, bytes that aren't
+        // UTF-8 (alone, and after a match), a BLOB.
+        for value in [
+            "'a' || char(0) || '会'",
+            "'会' || char(0) || 'a'",
+            "CAST(x'80' AS TEXT)",
+            "CAST(x'61e4bc9a80' AS TEXT)",
+            "x'e4bc9a'",
+            "x'616263'",
+        ] {
+            let (glob, function): (Option<bool>, Option<bool>) = conn
+                .query_row(
+                    &format!("SELECT {value} GLOB {GLOB}, cjk_or_replacement({value})"),
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(glob.unwrap_or(false), function.unwrap(), "{value}");
+        }
+        // The migration calls the function: the GLOB is what was slow.
+        assert!(!schema::MIGRATION_V31.contains("GLOB"));
+        assert!(schema::MIGRATION_V31.contains("cjk_or_replacement(html)"));
     }
 
     /// Two list lines and a full summary, as an older version saved them.
