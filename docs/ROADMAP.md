@@ -11222,8 +11222,8 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         `label-undo-exact`: a label change on conversations now answers
         with the emails it changed (`actions::label_changes`), and Undo
         puts back only those, email by email (`labelUndo` in
-        `mailbox/model/threadActions.ts`, sent together through
-        `useThreadAction`, drafts left out). An email that had the label
+        `mailbox/model/threadActions.ts`, sent through `useThreadAction`,
+        drafts left out; one after another since 2026-12-08). An email that had the label
         before keeps it, and one that lacked a removed label stays
         without it. Covered by a Rust test in `crates/core/tests/actions.rs`,
         unit tests, and three browser tests in `email-actions.spec.ts`
@@ -11236,20 +11236,25 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       - A sync that reloads the conversation while an email's second
         change waits shows the first change alone for a moment; and
         email changes wait in one queue for every account. *(Fixed
-        2026-12-08, branch `account-queue`: every change to mail, from a
-        conversation action, an email's own menu or an Undo, goes to Rust
-        through one queue per account (`mailChanges` in
+        2026-12-08, branch `account-queue`: every conversation action, change
+        from an email's own menu and Undo goes to Rust through one queue
+        per account (`mailChanges` in
         `mailbox/model/accountQueue.ts`, with unit tests): split by
         account, each part waits for that account's earlier changes, and
-        accounts don't wait on each other. The screen still changes at
-        once. Conversations and lists are read again, after a change or a
-        sync, only once nothing waits (`readAgainWhenIdle`). This also
+        accounts don't wait on each other. Each action looks its
+        conversations' accounts up before it changes any list, and
+        remembers them for Undo. The screen still changes at once.
+        Conversations, lists and unread counts are read again, after a
+        change or a sync, only once nothing waits, cancelling a read still
+        on its way (`readAgainWhenIdle`, with unit tests). This also
         covers the label given again during an Undo above and the
         mark-read on open below. Browser tests in `account-queue.spec.ts`
-        (`u` after a mark-read on open goes second; one account's change
-        doesn't wait for another's, with the harness's new `&workRows`; a
-        sync while a change waits reads nothing), and the label Undo tests
-        in `email-actions.spec.ts` now check the order.)*
+        (`u` after a mark-read on open goes second; an archive of unopened
+        conversations of two accounts sends one request per account, both
+        at once, with the harness's new `&workRows`; a sync while a change
+        waits doesn't read the lists again), and in `email-actions.spec.ts`
+        (an email's change waits for a conversation action on the same
+        account; the label Undo tests now check the order).)*
       - In the Trash view, Reply and Forward default to the newest email
         outside the Trash, which is folded there. *(Fixed 2026-12-06,
         branch `trash-reply`: opened from the Trash, they answer the

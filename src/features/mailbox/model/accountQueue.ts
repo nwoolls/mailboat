@@ -8,7 +8,6 @@
 export class AccountQueue {
   private tails = new Map<number | null, Promise<unknown>>();
   private waiting = 0;
-  private idle: (() => void)[] = [];
 
   /**
    * Runs `work` after every earlier piece of work for `account` has
@@ -22,7 +21,6 @@ export class AccountQueue {
     // as it settles doesn't count itself.
     const done = previous.then(work, work).finally(() => {
       this.waiting -= 1;
-      if (this.waiting === 0) for (const callback of this.idle.splice(0)) callback();
     });
     const tail = done.catch(() => undefined);
     this.tails.set(account, tail);
@@ -35,12 +33,6 @@ export class AccountQueue {
   /** Whether any account still has work queued or under way. */
   busy(): boolean {
     return this.waiting > 0;
-  }
-
-  /** Calls `callback` once nothing is queued, at once if nothing is. */
-  whenIdle(callback: () => void): void {
-    if (this.waiting === 0) callback();
-    else this.idle.push(callback);
   }
 }
 

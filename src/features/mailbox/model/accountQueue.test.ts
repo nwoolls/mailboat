@@ -73,20 +73,6 @@ describe("AccountQueue", () => {
     await b;
     expect(seen).toEqual([true, false]);
   });
-
-  it("calls whenIdle once the last work settles, or at once when idle", async () => {
-    const queue = new AccountQueue();
-    let calls = 0;
-    queue.whenIdle(() => (calls += 1));
-    expect(calls).toBe(1);
-    const work = held();
-    const done = queue.run(1, () => work.promise);
-    queue.whenIdle(() => (calls += 1));
-    expect(calls).toBe(1);
-    work.reject(new Error("refused"));
-    await done.catch(() => undefined);
-    expect(calls).toBe(2);
-  });
 });
 
 describe("byAccount", () => {

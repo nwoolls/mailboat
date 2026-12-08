@@ -69,14 +69,29 @@ export function rollback(qc: QueryClient, snapshot: Snapshot) {
   }
 }
 
-/** The account a conversation belongs to, from what the app has loaded. */
+/**
+ * Each conversation's account, as last found. A conversation never changes
+ * account, and an action takes its rows off the lists before its request
+ * leaves (`onMutate`), so the request, or a later Undo, asks here.
+ */
+const accounts = new Map<ThreadId, number>();
+
+/**
+ * The account a conversation belongs to: from what the app has loaded, or
+ * from when it was last found there. Each action looks its conversations up
+ * first thing, before it changes any list.
+ */
 export function accountOf(qc: QueryClient, id: ThreadId): number | undefined {
+  const found = (account: number) => {
+    accounts.set(id, account);
+    return account;
+  };
   const detail = qc.getQueryData<ThreadDetail>(keys.thread(id));
-  if (detail) return detail.thread.accountId;
+  if (detail) return found(detail.thread.accountId);
   for (const [, data] of qc.getQueriesData<InfiniteData<ThreadPage>>({ queryKey: ["threads"] }))
     for (const page of data?.pages ?? [])
-      for (const row of page.threads) if (row.id === id) return row.accountId;
-  return undefined;
+      for (const row of page.threads) if (row.id === id) return found(row.accountId);
+  return accounts.get(id);
 }
 
 /**
@@ -126,14 +141,17 @@ function run(qc: QueryClient, { ids, action, exact }: ActionVars): Promise<Label
   if (exact)
     return settleAll(
       exactUndo(exact, action).map((u) =>
-        mailChanges.run(accountOf(qc, u.threadId) ?? null, () =>
-          unwrap(
-            commands.messagesChangeLabels(
-              u.ids,
-              u.add.map((l) => l.id),
-              u.remove.map((l) => l.id),
+        // A label belongs to the conversation's account.
+        mailChanges.run(
+          (u.add[0] ?? u.remove[0])?.accountId ?? accountOf(qc, u.threadId) ?? null,
+          () =>
+            unwrap(
+              commands.messagesChangeLabels(
+                u.ids,
+                u.add.map((l) => l.id),
+                u.remove.map((l) => l.id),
+              ),
             ),
-          ),
         ),
       ),
     ).then(() => null);
@@ -172,6 +190,8 @@ export function useThreadAction() {
   return useMutation<LabelChanged[] | null, Error, ActionVars, Snapshot>({
     mutationFn: (vars) => run(qc, vars),
     onMutate: async ({ ids, action, exact }) => {
+      // Before any list loses its rows: the request finds their accounts.
+      for (const id of ids) accountOf(qc, id);
       await qc.cancelQueries({ queryKey: ["threads"] });
       const lists = qc.getQueriesData<InfiniteData<ThreadPage>>({ queryKey: ["threads"] });
       const cache = qc.getQueryCache();

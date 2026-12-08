@@ -50,6 +50,8 @@ export function useEmailChange() {
   return useMutation<null, Error, EmailChangeVars>({
     mutationFn: (vars) => mailChanges.run(accountOf(qc, vars.threadId) ?? null, () => send(vars)),
     onMutate: async ({ threadId, change }) => {
+      // Before the lists change: the request finds the account.
+      accountOf(qc, threadId);
       await qc.cancelQueries({ queryKey: ["threads"] });
       await qc.cancelQueries({ queryKey: keys.thread(threadId) });
       const next = withEmailChange(qc.getQueryData<ThreadDetail>(keys.thread(threadId)), change);

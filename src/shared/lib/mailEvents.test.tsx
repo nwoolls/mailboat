@@ -49,7 +49,7 @@ describe("useMailEvents", () => {
   // A reply saving as it's typed: asking the summary again made it blink
   // above the reply, which moved the reply under the person's cursor.
   // Both leave drafts out, so their answers can't have changed.
-  it("leaves AI results alone when only drafts changed", () => {
+  it("leaves AI results alone when only drafts changed", async () => {
     const qc = new QueryClient();
     qc.setQueryData(["aiSummary", 7, 14, true], { text: "old" });
     qc.setQueryData(["aiReplyIdeas", 7, false, "apple"], ["old idea"]);
@@ -62,7 +62,8 @@ describe("useMailEvents", () => {
     listeners.mail?.({ payload: { accountId: 1, draftsOnly: true } });
     expect(qc.getQueryState(["aiSummary", 7, 14, true])?.isInvalidated).toBe(false);
     expect(qc.getQueryState(["aiReplyIdeas", 7, false, "apple"])?.isInvalidated).toBe(false);
-    // The conversation still refreshes: it shows the saved draft.
-    expect(qc.getQueryState(["thread", 7])?.isInvalidated).toBe(true);
+    // The conversation still refreshes: it shows the saved draft (once any
+    // read on its way is cancelled, `readAgainWhenIdle`).
+    await vi.waitFor(() => expect(qc.getQueryState(["thread", 7])?.isInvalidated).toBe(true));
   });
 });

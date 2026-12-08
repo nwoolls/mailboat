@@ -55,7 +55,9 @@ test("u after a mark-read on open reaches Gmail after it, not before", async ({ 
   await expect(rows.nth(at).locator(".font-semibold").first()).toBeVisible();
 });
 
-test("a change to one account doesn't wait for another account's", async ({ page }) => {
+test("archiving unopened conversations of two accounts sends each its own, neither waiting", async ({
+  page,
+}) => {
   await page.addInitScript(() =>
     localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),
   );
@@ -63,14 +65,16 @@ test("a change to one account doesn't wait for another account's", async ({ page
   await page.goto("/tests/browser/harness.html?mode=shell&rows=1&accounts=2&workRows=1&strict=0");
   const first = await page.getByRole("option").nth(0).getAttribute("data-thread-id");
   const second = await page.getByRole("option").nth(1).getAttribute("data-thread-id");
+  // Picked, not opened: only the Inbox, which the archive takes them out
+  // of, knows their accounts.
+  await row(page, first).click({ modifiers: ["Meta"] });
+  await row(page, second).click({ modifiers: ["Meta"] });
+  await expect(row(page, second)).toHaveAttribute("aria-selected", "true");
   await page.evaluate(() => (window as unknown as W).__holdChanges());
-  await row(page, first).click();
   await page.keyboard.press("e");
   await expect(row(page, first)).toHaveCount(0);
-  await row(page, second).click();
-  await page.keyboard.press("e");
   await expect(row(page, second)).toHaveCount(0);
-  // The second (the work account's) is on its way while the first waits.
+  // One request per account, both on their way at once.
   await expect
     .poll(() => waiting(page))
     .toEqual(["threads_set_archived:archived=true", "threads_set_archived:archived=true"]);

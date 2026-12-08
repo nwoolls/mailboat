@@ -1104,6 +1104,30 @@ test("Undo of a label change settles only once every conversation's part has", a
   await expect(refused).toBeVisible();
 });
 
+test("an email's change waits for a conversation action on the same account", async ({ page }) => {
+  // Opening it leaves it as it was, so the only changes are the test's.
+  await page.addInitScript(() =>
+    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),
+  );
+  await shell(page, "&strict=0");
+  await hold(page);
+  await page.keyboard.press("s");
+  const kinds = async () => (await waiting(page)).map((c) => c.split(":")[0]);
+  await expect.poll(kinds).toEqual(["threads_set_starred"]);
+  await (
+    await emailMenu(page, shownEmails(page).nth(1))
+  )
+    .getByRole("menuitem", { name: "Mark unread from here" })
+    .click();
+  // Unread on screen at once; the request waits for the star.
+  await expect(shownEmails(page).nth(1)).toHaveAttribute("aria-label", /unread/);
+  await twoFrames(page);
+  expect(await kinds()).toEqual(["threads_set_starred"]);
+  await releaseOne(page);
+  await expect.poll(kinds).toEqual(["messages_set_read"]);
+  await release(page);
+});
+
 test("Undo of a Delete that took the whole conversation waits for it to go through", async ({
   page,
 }) => {
