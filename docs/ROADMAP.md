@@ -12027,6 +12027,26 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         it. It now waits for the entrance to end first (at most 120
         frames). With the entrance stretched to 1.5 s, the old test failed
         (3.4 px) and the new one passed. Passed 20 runs and the slowed page.
+- [x] `email-actions.spec.ts`: "a reply that has to wait on Gmail doesn't
+      replace one asked for after it".
+      - 2026-12-08, CI (browser tests part 1 of 3, pull request #407, which
+        changes only the relaunch tests in Rust): the click on the last
+        email's Forward timed out after 30 s. Playwright found the button
+        "not stable", then the reader's sticky foot "intercepts pointer
+        events", then "element is not visible". The trace's frames show the
+        reader scrolling under the pointer. It passed locally every time.
+      - Fixed 2026-12-08 on the same branch. This is the failure already
+        fixed for ⋯ (`emailMenu`): the buttons grow in after the hover,
+        Playwright retries a click on a button still growing, each retry
+        scrolls it into view another way, and the header moves out from
+        under the pointer (here, behind the sticky foot), so its buttons
+        hide. Forward and ⋯ now share one helper (`emailButton`): it puts
+        the header in the middle of the reader, waits for the reader to
+        stand still, hovers, and clicks only once the button shows and
+        nothing in the header moves. The race couldn't be forced locally
+        (the reader stood still after Reply in every run), so there is no
+        failing run without the fix. Passed 10 runs of the three tests that
+        use the helper, and the whole file on the slowed page.
 
 ### Reading
 
