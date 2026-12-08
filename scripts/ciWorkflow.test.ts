@@ -165,7 +165,10 @@ const PART_STEPS: Record<string, Rule> = {
   "actions/upload-artifact": always,
 };
 
-describe("the CI's skips, evaluated", () => {
+// Two minutes, not the suite's 30 s: a test here runs a shell per case,
+// and on a machine loaded far past its cores one took longer than 30 s
+// (docs/ROADMAP.md → Flaky tests).
+describe("the CI's skips, evaluated", { timeout: 120_000 }, () => {
   const jobs = parse(ci);
   const byName = Object.fromEntries(jobs.map((j) => [j.name, j]));
   // A job by name, or a failure that names the one missing (renamed or gone).

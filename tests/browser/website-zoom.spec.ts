@@ -281,23 +281,39 @@ test("website zoom: a step during a crossfade doesn't snap the leaving picture b
       );
     }
     if (!sliding) return [];
-    for (const a of sliding.getAnimations()) {
+    const held = sliding;
+    for (const a of held.getAnimations()) {
       a.pause();
       a.currentTime = 120;
     }
+    // Its fade out, caught as it starts leaving (marked aria-hidden, in the
+    // same task that starts the fade) and held, then read at set points
+    // along its 240 ms. Read frame by frame, a slow runner's frame outlasted
+    // the whole fade, leaving one reading (found in CI).
+    const out = new Promise<Animation | undefined>((done) => {
+      const watch = new MutationObserver(() => {
+        if (!held.hasAttribute("aria-hidden")) return;
+        watch.disconnect();
+        const fade = held.getAnimations()[0];
+        fade?.pause();
+        done(fade);
+      });
+      watch.observe(held, { attributes: true, attributeFilter: ["aria-hidden"] });
+    });
     next.click();
-    // Its opacity on every frame from when it starts leaving (marked
-    // aria-hidden) until it's gone.
+    const fade = await out;
+    if (!fade) return [];
     const seen: number[] = [];
-    for (let i = 0; i < 40 && sliding.isConnected; i++) {
-      await frame();
-      if (sliding.hasAttribute("aria-hidden")) seen.push(Number(getComputedStyle(sliding).opacity));
+    for (let t = 0; t <= 240; t += 20) {
+      fade.currentTime = t;
+      seen.push(Number(getComputedStyle(held).opacity));
     }
+    fade.finish();
     return seen;
   });
   // It was part way in when it started leaving, then only faded.
   expect(leaving.length).toBeGreaterThan(1);
   expect(leaving[0]).toBeLessThan(1);
   const rises = leaving.slice(1).filter((o, i) => o > leaving[i]! + 0.01);
-  expect(rises.length, "frames where the leaving picture got more visible").toBe(0);
+  expect(rises.length, "points where the leaving picture got more visible").toBe(0);
 });
