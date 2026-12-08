@@ -3,7 +3,9 @@
 # and placed (place.sh). usage: gallery.sh <dark|light> [feature ...]
 # Pictures land in $OUT/gallery/<theme>/<feature>.png (1600x900, 16:9).
 #
-# Positions: the window is at 640,300 (1424x820). The older steps use
+# Positions: the window is at 640,300 (1424x820). Since 0.5.0 the sidebar has the
+# demo's four saved searches under All accounts, so each account's rows sit
+# 152px lower than they did in 0.4.0. The older steps use
 # `click`, in window-capture coordinates: such a capture has 56px of shadow at
 # the sides, and `click` takes 28px above, though it is 38px, so it lands 10px
 # low (harmless on big targets; it missed small ones such as a row's menu
@@ -59,7 +61,7 @@ settings() { focus; esc; key "," command 1.6; dismiss_toast; click 113 "$(settin
 leave_settings() { click 111 830 1.5; }   # the Back button
 
 # Twice: on a fresh demo the first visit to Settings can miss its clicks.
-set_theme() { local i; for i in 1 2; do settings appearance; click "$theme_x" 278 2.5; leave_settings; done; }
+set_theme() { local i; for i in 1 2; do settings appearance; click "$theme_x" 268 2.5; leave_settings; done; }
 # Opening conversations must not change the unread counts shown in the sidebar.
 keep_unread() { settings viewing; click 1108 368 1; leave_settings; }
 
@@ -107,9 +109,9 @@ feature_conversation() { main_view; sclick 600 300 2.2; shoot conversation; }   
 feature_invitation() { main_view; sclick 600 516 2.2; shoot invitation; }         # a meeting invitation, answered in the email
 feature_codes() { main_view; sclick 600 156 2.2; shoot codes; }                   # the sign-in code, on the row and in the reader
 # The shipment card: "Your Paperleaf order has shipped", in the first account's
-# Inbox (sidebar 56,330), the seventh row once the sign-in code email has come
+# Inbox (sidebar 56,482), the seventh row once the sign-in code email has come
 # (about 45 seconds in; every gallery run starts later than that).
-feature_shipment() { main_view; pclick 56 330 1.5; pclick 500 620 2.6; shoot shipment; }
+feature_shipment() { main_view; pclick 56 482 1.5; pclick 500 620 2.6; shoot shipment; }
 
 # Inbox categories: Settings -> Viewing's switch for the first account (off on a
 # fresh demo; turning it on picks Promotions and Social), then back off, so the
@@ -125,7 +127,7 @@ feature_search() { main_view; sclick 800 60 1; ev 'keystroke "from:priya"'; slee
 # Inbox Zero: a toy behind an empty view (the demo's empty "Someday" label).
 # The first account's Labels list must be open in the sidebar (the demo keeps it).
 set_toy() { settings toybox; click "$1" 626 1.2; leave_settings; }   # Glow 662, Pond 806, Bubble wrap 950, Sky 1096
-open_someday() { main_view; click 140 592 2; }
+open_someday() { main_view; click 140 744 2; }
 feature_bubbles() { set_toy 950; open_someday; shoot inbox-zero-bubbles; }
 feature_sky() { set_toy 1096; open_someday; shoot inbox-zero-sky; }
 
@@ -158,8 +160,10 @@ feature_outside() {
   pclick 1386 785 1.2; pclick 831 453 1.2   # the reply's trash, then Discard if it asks
 }
 # A label's color, from its menu in the sidebar (Receipts), over the Inbox and its label chips.
+# The row's ⋮ shows only while the pointer is on the row, so hover it first; the menu opens upward.
 feature_labels() {
-  main_view; scrollup 900; pclick 209 526 1.2; pclick 63 586 1.2; shoot labels; esc; esc
+  main_view; scrollup 900; "$OUT/bin/hover" $((640 + 150)) $((300 + 678)) 300; sleep 0.5
+  pclick 209 678 1.2; pclick 63 581 1.2; shoot labels; esc; esc
 }
 # A new message from the change-control template, from the palette: Fill in,
 # with two changes typed in, over the message. Canceled and discarded after.
@@ -313,11 +317,61 @@ feature_loop_reply() {
   pclick 1386 785 1.2; pclick 831 453 1.2   # the reply's trash, then Discard if it asks
 }
 
+# ---- added for 0.5.0 ----------------------------------------------------------
+# A real hover (mouse-moved events), in window coordinates: `mouse` only warps
+# the pointer, and the page never hears about it.
+hover() { "$OUT/bin/hover" $((640 + $1)) $((300 + $2)) 300; sleep "${3:-1}"; }
+# Saved searches: the single-account "Fernhill" one, edited in place (its
+# search in the box, the account picker, Cancel, Save as new… and Save). Canceled after.
+feature_saved_searches() { main_view; pclick 84 386 1.8; pclick 1380 60 1.5; shoot saved-searches; pclick 1217 60 1.2; esc; }
+# Lisbon's newest email: hovering its header shows Reply, Reply all, Forward and ⋯; then its menu.
+open_lisbon() { main_view; pclick 512 260 2.4; }
+feature_email_menu() { open_lisbon; hover 1050 490 1; pclick 1389 485 1.2; shoot email-menu; esc; }
+# The person card: the pointer resting on the sender's name. The shot keeps the
+# pointer there, or the card would close.
+feature_person_card() { open_lisbon; hover 760 486 1.6; KEEP_POINTER=1 shoot person-card; hover 1000 700 0.5; }
+# An image pasted into a reply to Fernhill (a made-up mockup, pictures/leaf-bag.svg),
+# selected, with its size bar. This replaces what is on the clipboard. Discarded after.
+leaf_bag() {
+  [ -s "$OUT/leaf-bag.png" ] || (cd "$here/../.." && bun "$here/render.mjs" "$here/pictures/leaf-bag.svg" "$OUT/leaf-bag.png") \
+    || { echo "could not draw the leaf bag: stopping"; exit 1; }
+  osascript -e "set the clipboard to (read (POSIX file \"$OUT/leaf-bag.png\") as «class PNGf»)"
+}
+discard_reply() { pclick 1386 785 1.2; pclick 831 453 1.2; }   # the reply's trash, then Discard if it asks
+feature_compose_image() {
+  leaf_bag; main_view; sclick 600 444 2.2; key r "" 1.6
+  ev 'keystroke "Here it is on the bags. I think it works:"'; ev "key code 36"; sleep 0.4
+  key v command 2.5; pclick 1040 380 1.2
+  shoot compose-image; discard_reply
+}
+# Settings -> General -> About -> Open-source licenses. Needs the notices file
+# in the dev app: `bun scripts/make-notices.ts --target aarch64-apple-darwin` first.
+# Closed with its ×: Esc in its search box doesn't close it.
+feature_licenses() { settings general; pclick 1059 777 1.8; shoot licenses; pclick 1127 118 1.2; leave_settings; }
+
+# Loops for 0.5.0 (the release trailer and FEATURES.md).
+saved_steps() {
+  pclick 84 330 1.6; pclick 84 358 1.6; pclick 84 386 1.8   # Travel in Inbox, From Maya, Fernhill
+  pclick 1380 60 1.4; key " is:starred" "" 2.2              # Edit, narrowed to the starred one
+  pclick 1217 60 1.2                                         # Cancel
+}
+feature_loop_saved_searches() { main_view; record saved-searches 16 saved_steps; esc; }
+email_menu_steps() { hover 1050 490 1.4; pclick 1389 485 2.2; esc; hover 1000 700 0.8; }
+feature_loop_email_menu() { open_lisbon; "$OUT/bin/mouse" $((640 + 1000)) $((300 + 700)); record email-menu 10 email_menu_steps; }
+image_steps() {
+  key r "" 1.4; ev 'keystroke "Here it is on the bags. I think it works:"'; ev "key code 36"; sleep 0.6
+  key v command 2; pclick 1040 380 1.4
+  pclick 711 647 2.2   # Small: the bar follows the image up
+  sleep 0.6
+}
+feature_loop_compose_image() { leaf_bag; main_view; sclick 600 444 2.2; record compose-image 18 image_steps; discard_reply; }
+
 features=("$@")
 # The order matters a little: the toys and the screensaver last, since they change settings.
 # `hero` and `codes` are not in it: they need the sign-in popup (KEEP_TOAST=1),
 # which every other feature dismisses. Take them on their own (README).
 [ ${#features[@]} -gt 0 ] || features=( inbox categories conversation invitation shipment palette shortcuts search
+  saved_searches email_menu person_card compose_image licenses
   rules vacation signatures ai ai_apps appearance keyboard list privacy notifications outside labels templates send_again
   toybox screensaver_settings bubbles sky screensaver screensaver_ascii
   write_with_ai )   # last: its discard click does not always work, and a draft would stay open
@@ -326,5 +380,5 @@ set_theme
 keep_unread
 # A fresh demo has its Labels lists closed; the toys need the first one open.
 # (Set LABELS_OPEN=1 when running on a demo that has been through a pass.)
-[ -n "${LABELS_OPEN:-}" ] || { main_view; sclick 148 538 1; }
+[ -n "${LABELS_OPEN:-}" ] || { main_view; sclick 148 690 1; }
 for f in "${features[@]}"; do "feature_$f"; done
