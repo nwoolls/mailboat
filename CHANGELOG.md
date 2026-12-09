@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.0-beta.7
+
+### Reading
+
+- In the light theme, an open email now sits on a white, slightly see-through card instead of gray, and the Window transparency slider changes how much shows through. A new setting, Settings → Viewing → Email colors, can show formatted emails in their original colors, and a sender you switch in the reader keeps that choice.
+- Going to Settings and back while writing a reply no longer leaves the conversation scrolled far above the reply.
+
+### Search
+
+- Search matches words in quotes as a phrase and other words whole, lists conversations whose subject or people match before the rest, and shows a quoted search's quotes once in its heading.
+
+### AI
+
+- ChatGPT works again with Codex 0.175, which had paused it.
+
 ## 0.5.0-beta.6
 
 ### Writing assistant
