@@ -6783,6 +6783,16 @@ the way, and one bug in the app caused flaky failures; all three are in
         the file passed 30 of 30 (6 repeats, 4 workers) and 5 of 5 on the
         slowed page.
 
+- [ ] `email-actions.spec.ts`: "a button acts on its own email, and ⋯
+      opens the email's menu, kept while it's open" (line 247).
+      - 2026-12-09, local `bun run check` on branch `codex-disable` (a
+        Rust-only change to the Codex switches; no UI code): `locator.click:
+        Test timeout of 30000ms exceeded` on the ⋯ button (line 256). The
+        call log shows the email's date in the folded header intercepting
+        the pointer, then the button "not stable", then "not visible" until
+        the timeout. Run again on its own, the test passed 20 of 20 (20
+        repeats, 4 workers). Not fixed yet.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
@@ -6795,6 +6805,22 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.
 While the repository waits in beta mode for the CASA assessment, bugs go
 in the open release's Bugs list instead, and the open ones here moved to
 0.5.0 → Bugs *(owner, 2026-12-07)*.*
+
+- [ ] Two Undo cases left from 0.5.0's "Edge cases left in the per-email
+      actions and Undo" *(found 2026-12-08 in the reviews
+      of branches `account-queue` and `bulk-partial-undo`; moved from
+      0.5.0, owner, 2026-12-08)*:
+      - Undo sends the inverse to every conversation that went through, so
+        archiving an already archived conversation (in All Mail) together
+        with an Inbox one, then pressing Undo, moves both to the Inbox.
+        Fixing it means remembering each conversation's state before the
+        action.
+      - An Undo takes its place in the account's queue only once the
+        change it undoes has gone through, so a label taken off and given
+        again between pressing Undo and that point reaches Gmail before the
+        Undo, and the label ends up off. Fixing it means Undo keeping its
+        place when it's pressed and building its requests when its turn
+        comes.
 
 - [x] The fireflies screensaver never spreads out again after forming the
       boat *(found 2026-12-02 by the owner, in ASCII art; pixel art shares the
@@ -10495,7 +10521,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         `aria-multiselectable`, and the changeset says what the list tells
         screen readers rather than how they behave.
 
-- [ ] Third-party notices in the app *(owner, 2026-11-27, from the
+- [x] Third-party notices in the app *(owner, 2026-11-27, from the
       review of branch `windows-jump-list`)*: the installers ship no
       license notices for the open-source packages bundled into the app
       (Hugeicons, React and others), though MIT-style licenses ask for
@@ -10512,6 +10538,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       Owner's choices (2026-11-30): the file is made by each build, not
       committed; a package with no license file gets its license's
       standard text; the link in Settings gets a mockup first.
+      *(Done for 0.5.0, 2026-12-08: the macOS and Windows packages and the
+      link in Settings below. The Linux packages take the file in #236,
+      the Linux build.)*
       - [x] The notices file in the macOS and Windows builds *(built
         2026-11-30, branch `third-party-notices`)*: `THIRD-PARTY-NOTICES.txt`,
         made for the target being built by `scripts/make-notices.ts` from the
@@ -10858,6 +10887,35 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       the case where Windows refuses the marker is recorded in the
       decisions table, not guarded)*
 
+- [x] Email colors *(requested in
+      [#418](https://github.com/nwoolls/mailboat/issues/418); added by the
+      owner, 2026-12-09, for 0.5.0 if it is ready in time, else the next
+      release; built 2026-12-09, branch `email-colors`)*. In the light
+      theme an open email sits on translucent white instead of the glass's
+      gray tint: nearly every email is made for white, and in light mode
+      adapting leaves an email's colors as they are, so the tint only made
+      it look dull. The white follows Settings → Appearance → Transparency
+      → Window (the owner's pick from a prototype, 2026-12-09): 88% white
+      by default, 58% at the slider's clearest, solid at its most solid.
+      Dark mode keeps the glass. A new setting, Settings →
+      Viewing → Email colors (Adapted, the default, or Original), shows
+      every formatted (HTML) email that could follow the theme in its
+      original colors on the white card; plain text still follows the
+      theme. A sender switched in the reader keeps that choice either way:
+      "Adapted colors" for a sender is now remembered too (a table of its
+      own, so an older build reads the database as before), and it wins
+      over an "Original" default. Settings → Privacy now says that
+      per-sender image and color choices are kept until all data is
+      deleted. A choice of background color
+      (also asked for) wasn't built: with white in the light theme there
+      is little left for it, and the dark-mode remap picks text colors for
+      the app's own dark glass, so another color would bring back text
+      that is hard to read. To try: in the light theme an open email is
+      white with a little of the wallpaper showing, more or less as the
+      Window slider moves; with Email colors on Original, a dark-theme
+      email shows on the white card, and "Adapted colors" on it keeps that
+      sender adapted.
+
 - [ ] Release docs for 0.5.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
       feature's pull request adds what it needs here:
@@ -10900,6 +10958,15 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         website's two download buttons link to `Mailboat_universal.dmg`
         (the release also keeps `Mailboat_aarch64.dmg`, the same file, so
         today's links work until then). No policy change.
+      - [ ] Email colors: a FEATURES.md line where it covers reading in
+        light and dark mode, that an open email sits on white in the light
+        theme and that Settings → Viewing → Email colors can show formatted
+        emails in their original colors. Pictures in the light theme may
+        need taking again where they show an open email. No website card
+        change. The policy must add, where it lists what stays on the
+        computer, that image and color choices made for a sender are kept
+        by address until all data is deleted (Settings → Privacy says so
+        now); nothing new leaves the computer.
       - [ ] The undo key on the Undo toast: a FEATURES.md line where it
         covers Undo after an action (the swipe-to-archive passage), that
         the toast's Undo button shows ⌘Z (Ctrl+Z on Windows), and that z
@@ -10930,8 +10997,15 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         link when the carrier isn't known (the site shown first), and that
         it joins the account's emails about one package ("From 3 emails").
         A new picture needs demo mail with markup for the store and the
-        day. The policy's "A package's tracking number or order goes to its
-        carrier or store only when you click Track package or View order"
+        day. *(Demo mail added 2026-12-08, branch `demo-0-5-0`: the
+        Paperleaf shipping email carries JSON-LD with the store and an
+        expected day two days from the demo's start (a new `{{date:+2d}}`
+        placeholder in demo mail), and an earlier order confirmation in its
+        own conversation, out of the Inbox, joins the shipping email's card,
+        which reads "From 2 emails"; both emails show that card as
+        Shipped, the furthest status.)* The policy's "A package's tracking
+        number or order goes to its carrier or store only when you click
+        Track package or View order"
         adds the tracking site the email links to, as Settings → Privacy's
         line now does: an unknown carrier's Track package opens the email's
         own link, which may lead to neither.
@@ -10943,17 +11017,16 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         goes only when sync is automatic). No picture, website card or policy change: the
         policy doesn't mention the clipboard, and nothing new leaves the
         computer.
-      - [ ] Uninstalling on Windows (found in review of Dependabot's #386,
-        2026-12-07): the uninstaller's "Delete app data" check box deletes
-        the app's folders in `%APPDATA%` and `%LOCALAPPDATA%` (the cache,
-        settings and a saved Google credentials file), and since Tauri 2.13
-        the `/DELETEAPPDATA` flag does the same for an uninstall run
-        without the window. The policy's retention line names only
-        removing the account and Delete all data, so it should say this
-        too; check Settings → Privacy's wording at the same time. The
-        sign-in kept in Windows Credential Manager stays after uninstall
-        (the installer hook doesn't remove it). Try both in the Windows VM
-        with demo data first, and say only what that shows.
+      - [ ] Search matches quoted phrases and lists subject and sender
+        matches first: a FEATURES.md line where it covers search (words in
+        quotes match as a phrase; conversations whose subject or people
+        match come before the rest). The website's search card may say it.
+        No picture or policy change.
+      - [ ] Pages in "What AI apps asked for": a FEATURES.md line where it
+        covers AI apps (Settings lists every request of the last 30 days,
+        10 a page). No picture or policy change.
+      - Uninstalling on Windows: *moved to "Later / unscheduled" (owner,
+        2026-12-08)*
 
 - [ ] Pictures, loops and trailer for 0.5.0 *(owner, 2026-12-08; on the
       held release docs branch, `release-docs-0.5.0`, ticked when it
@@ -11089,8 +11162,71 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         generated bindings, the browser tests' fixtures and the Settings
         defaults) still count as `app`, and a test tries each such path the
         Rust code writes as a literal, so a new one fails the check.
+- [x] Pages in "What AI apps asked for" *(owner, 2026-12-09; built
+      2026-12-09, branch `mcp-log-pages`)*: Settings → AI listed the newest
+      50 requests in one long list, and anything older than those 50 in
+      the 30 days kept couldn't be seen. The list now shows 10 requests a
+      page (a fixed number, not a setting) and pages through every request
+      kept, with "11–20 of 34" beside a pager: previous and next arrows, a
+      button for each page, the current one in the accent color from
+      Appearance, and "…" for the pages left out once there are more than
+      seven (`pagerItems`, always seven slots wide, so the buttons stay
+      put).
+      The database hands over one page and the total
+      (`mcp::log::recent`), counting only the last 30 days: older requests
+      are deleted when a new one is noted, so after a quiet month the list
+      could otherwise still show them. While the next page loads, the rows,
+      range and highlighted button stay on the page shown.
 
 ### Bugs
+
+- [x] A quoted search matched the words anywhere, listing mail that
+      wasn't about the phrase first *(owner report, 2026-12-09)*: the
+      search box dropped the quotes and matched every word as a prefix,
+      anywhere in an email, so a two-word phrase found newsletters that
+      held both words apart (in a footer, say), and results sorted by date
+      put them above the emails about it. Gmail's own results were there
+      too, further down. Fixed 2026-12-09 (branch `search-rank`): words in
+      quotes must appear side by side, and words match whole except a last
+      word that isn't in quotes (`query::fts_query`). Conversations
+      matched by subject, sender or recipients come first
+      (`query::search_rank`). The heading no longer shows a quoted
+      search's quotes twice.
+
+- [x] Settings and back could leave the reader far above a reply being
+      written *(owner report, 2026-12-09)*: in a window whose sidebar is
+      folded or hidden, Settings shows its sections where the sidebar
+      goes, so the hidden reader is narrower until Back, and each email
+      measures itself again at the new width. It measures with its frame
+      collapsed for a moment, and WebKit pulled a reader scrolled further
+      down than that up to the shorter end there and then. A reply stuck
+      to the end found its way back; one scrolled up even a little was
+      left far below. Toggling the sidebar did the same. Fixed 2026-12-09
+      (branch `settings-reply-scroll`): the measure puts back whatever
+      scrolls around the frame (`contentHeight`), and a browser test opens
+      Settings and goes back with the reply scrolled up a little.
+
+- [x] A reply from the writing assistant could end with a name under
+      "Thanks," above the signature, which already has the name *(found
+      2026-12-08 while taking the 0.5.0 pictures)*: Apple's on-device
+      model signs though the instructions say nothing goes after the
+      closing, with the writer's name or with its own ("foundation
+      model"). Fixed 2026-12-08 (branch `ai-sign-off`): when a signature
+      follows, a last line that is the writer's name (first or full, from
+      the From line) or the model's own is taken off the answer when it
+      comes right after a known closing ("Thanks,", "Best regards," and so
+      on) (`prompts::drop_name_after_closing`). Any other line stays, and
+      so do a list item and a name on the closing's own line ("Thanks,
+      Alex"). Text asked for that itself ends in a closing and the
+      writer's name, on lines of their own, would lose the name: an
+      accepted trade-off.
+
+- [x] Esc didn't close the Open-source licenses sheet while its search box
+      had focus *(found 2026-12-08 while taking the 0.5.0 pictures)*. In
+      the app's web view, Esc in a search box never reaches the dialog as
+      a cancel, though it does in the browser tests' WebKit. Fixed
+      2026-12-08 (branch `licenses-esc`): the sheet closes on the Esc key
+      itself, and a browser test sends a key that brings no cancel.
 
 - [x] ↑ could outline the first email without scrolling to it *(found
       2026-12-02 from a flaky browser test, see Flaky tests →
@@ -11233,15 +11369,37 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       that the email folds while Gmail still holds the Delete, which the
       old default couldn't show.)*
 
-- [ ] Edge cases left in the per-email actions and Undo *(found
+- [x] Edge cases left in the per-email actions and Undo *(found
       2026-12-05 in the third review of branch `message-actions`; the owner
-      judged them edge cases and shipped without them; moved from the Bug backlog into 0.5.0, owner, 2026-12-07)*. Most come from
+      judged them edge cases and shipped without them; moved from the Bug backlog into 0.5.0, owner, 2026-12-07;
+      closed for 0.5.0, 2026-12-08: the two cases still open below moved
+      to the Bug backlog, owner)*. Most come from
       one pattern: the screen changes at once, each action has its own
       Undo, and Gmail catches up per account. If they start to matter, one
       ordered queue of actions per account, with Undo built from what
       went through, would cover the first three together.
       - When a bulk action half fails (one conversation changed, another
         refused), Undo does nothing, even for the one that changed.
+        *(Fixed 2026-12-08, branch `bulk-partial-undo`: an action on
+        conversations now answers with the ones Gmail took, the ones it
+        refused and why (`actions::Applied`, `ThreadsChanged`), and fails
+        only when none changed. The app puts each account's answer
+        together (`ActionDone` in `useThreadAction`), says "Couldn’t
+        archive 1 of 3 conversations: …", and that toast keeps Undo for
+        the ones that went through (read and star have no Undo); the lists
+        are read again, which brings back the refused ones. Undo pressed
+        before Gmail answers runs once, on what went through. A
+        conversation a sync removes while Gmail refuses it doesn't stop the
+        rest. Covered by four Rust tests in `crates/core/tests/actions.rs`
+        and one in `actions.rs`, unit tests, and four browser tests in
+        `undo-toast.spec.ts` and `email-actions.spec.ts` (archive, one
+        account failing outright, Undo pressed early, a label change), with
+        the harness's new `__refuseThreads`. Still open, from the branch's
+        review and older than it: Undo sends the inverse to every
+        conversation that went through, so archiving an already archived
+        conversation with an Inbox one (in All Mail) and then pressing Undo
+        moves both to the Inbox. Fixing it means remembering each
+        conversation's state before the action.)*
       - Undo of a label added to several conversations also removes it
         from an email that had it before. *(Fixed 2026-12-07, branch
         `label-undo-exact`: a label change on conversations now answers
@@ -11523,7 +11681,67 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       compared; the first adds a second line style, the other two are
       filled shapes that look heavier beside the app's outline icons.
 
+- [x] Opening the writing assistant on a reply too tall for the reader
+      shows nothing *(owner report, 2026-12-08)*: a reply to an email with
+      a long list of recipients sticks to the end of the reader, and the
+      assistant opens at the top of the reply, above the reader, so Reply
+      with AI seemed to do nothing. *Fixed 2026-12-08, branch
+      `ai-reply-top`: when the assistant opens and the end would leave the
+      reply's top above the reader, the reply's top goes to the reader's
+      top instead (`assistantGoal` in `stickToEnd.ts`, `replyTopShift` in
+      `shared/lib/replyFollow.ts`), and the reply lets go of the end, as if
+      scrolled up by hand; scrolling back to the end sticks it again. This
+      happens once each time the assistant opens, whether from Reply with
+      AI or from ⌘J in a reply already open (pressing `r` again doesn't
+      repeat it); the panel's reveal (`InlineReveal`) stops holding the text
+      in place at the same point, and never moves the reader above where it
+      was. The panel's height is capped so that its top, and the Send bar
+      where it pins, both fit in the reader (`.assistant-room` in
+      `index.css`); a capped panel scrolls inside itself, so Send stays
+      pinned to the bottom. In a reader under 24rem, where the Send bar scrolls with the
+      reply, the reply's top still comes to the reader's top and Send is a
+      scroll away (owner, 2026-12-08, replacing the 2026-10-22 rule that
+      Reply with AI ends with Send in view there). A reply that fits with
+      the assistant open stays as it was. Browser tests in
+      `reply-scroll.spec.ts` ("taller than the reader", "can't fit above",
+      "shrinks to fit", "scrolled part way", and Reply with AI in a 360px
+      reader) fail without the fix.*
+
+- [x] ChatGPT was paused with "Couldn't check ChatGPT's Codex switches"
+      after Codex updated to 0.175 *(owner report, 2026-12-09)*; Check
+      again and signing in again didn't help. Codex 0.175 rejects a `-c`
+      setting it doesn't know, and four switches `codex features list`
+      reports (`pets`, `pets_creation`, `code_mode_all_tools_schema`,
+      `mcp_refresh_reason_telemetry`) can't be set with `-c
+      features.<name>=false`, so the check with every switch off failed
+      and ChatGPT paused, as it should when it can't check. *Fixed
+      2026-12-09, branch `codex-disable`: the check and each request turn
+      switches off with `--disable <name>`, which takes every switch Codex
+      reports (`codex::disable_args`), and only the switches Codex reports
+      are named, since both ways now fail on an unknown name; the fixed
+      list of tool names (`TOOLS_OFF`) is gone, as every name on it is
+      reported and so passed to `--disable` with the rest. The check
+      still pauses ChatGPT when an unreviewed switch stays on, and now
+      also when the listing with every switch off leaves out a switch
+      (`codex::still_on_in`), whose state would otherwise go unchecked
+      (found in this branch's review; the gap was older). On Codex 0.175
+      the switches still on (`unified_exec` among them, as reviewed) and
+      the tools in a request match the reviewed macOS lists
+      (`codex_switches_are_as_reviewed`, `codex_request_tools_are_as_reviewed`).*
+
 ## Later / unscheduled
+
+- [ ] Uninstalling on Windows *(found in review of Dependabot's #386,
+      2026-12-07; moved from 0.5.0's release docs, owner, 2026-12-08)*:
+      the uninstaller's "Delete app data" check box deletes the app's
+      folders in `%APPDATA%` and `%LOCALAPPDATA%` (the cache, settings and a saved Google credentials file), and since Tauri 2.13
+      the `/DELETEAPPDATA` flag does the same for an uninstall run
+      without the window. The policy's retention line names only
+      removing the account and Delete all data, so it should say this
+      too; check Settings → Privacy's wording at the same time. The
+      sign-in kept in Windows Credential Manager stays after uninstall
+      (the installer hook doesn't remove it). Try both in the Windows VM
+      with demo data first, and say only what that shows.
 
 - Sign-in codes kept out of clipboard history and sync: *moved to
   0.5.0 as "Sign-in codes kept out of clipboard history", without the

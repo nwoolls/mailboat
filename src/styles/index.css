@@ -217,6 +217,33 @@ html.resizing iframe {
   outline: 2px solid color-mix(in srgb, var(--color-accent) 70%, transparent);
   outline-offset: -2px;
 }
+/* An open email in the light theme sits on translucent white, not the
+   glass's gray tint: nearly every email is made for white, and in light
+   mode an adapted email keeps its own colors, so on gray it looked dull
+   (#418). It follows Settings → Transparency → Window: 88% white by
+   default; each point clearer makes it 3 points clearer (58% at the
+   slider's clearest, since the window's light tint is only 10%), and more
+   solid it goes in step with the window, reaching solid white together
+   (the light tint can rise 90 points, so 12/90 of each).
+   Dark mode keeps the glass, where the colors are remapped for it. */
+@media (prefers-color-scheme: light) {
+  .message-card.email-sheet {
+    --email-sheet-adjust: var(--glass-sidebar-adjust, 0%);
+    background: color-mix(
+      in srgb,
+      #fff
+        clamp(
+          0%,
+          calc(
+            88% + 3 * min(var(--email-sheet-adjust), 0%) + 12 / 90 *
+              max(var(--email-sheet-adjust), 0%)
+          ),
+          100%
+        ),
+      transparent
+    );
+  }
+}
 .message-card-collapsed {
   background: color-mix(in srgb, var(--color-content) 2.5%, transparent);
 }
@@ -1061,6 +1088,16 @@ html[data-platform="windows"] [class*="overflow-x-auto"] {
 .reader-scroll {
   container: reader / size;
 }
+/* The writing assistant above a reply, never taller than leaves its top
+   in the reader (`100cqh`: the reader's height) when the reply's top is
+   at the reader's top. Where the reply's bar pins, it leaves room for that
+   too (below). Owner, 2026-12-08. */
+.assistant-room {
+  max-height: min(340px, calc(100cqh - var(--assistant-above)));
+  /* Its chat scrolls first; only with less room than its box and buttons
+     need (a Send bar grown tall with a warning) does the whole panel. */
+  overflow-y: auto;
+}
 @container reader (min-height: 24rem) {
   .reader-foot {
     position: sticky;
@@ -1076,6 +1113,11 @@ html[data-platform="windows"] [class*="overflow-x-auto"] {
     -webkit-backdrop-filter: blur(28px) saturate(1.6);
     backdrop-filter: blur(28px) saturate(1.6);
     box-shadow: inset 0 1px 0 var(--color-stroke);
+  }
+  /* The writing assistant above a reply leaves room for the pinned bar
+     (AssistantPanel's `room`). */
+  .assistant-room {
+    max-height: min(340px, calc(100cqh - var(--assistant-above) - var(--assistant-foot)));
   }
   /* Inside the reply's card: keep the card's side edges too. */
   .reader-foot-in-card[data-stuck] {

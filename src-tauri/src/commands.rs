@@ -593,8 +593,9 @@ pub struct OpenedMessage {
     pub image_policy: ImagePolicy,
     /// Files attached to the message (inline images left out).
     pub attachments: Vec<Attachment>,
-    /// Shown with its original colors on the white card, because its
-    /// sender was switched to "Original colors" (remembered by address).
+    /// Shown with its original colors on the white card: its sender was
+    /// switched to "Original colors" (remembered by address), or has no
+    /// choice of its own and Settings → Viewing → Email colors says so.
     pub original_colors: bool,
     /// The package the email says is on its way, for the card above it.
     pub shipment: Option<mail::shipment::Shipment>,
@@ -660,7 +661,8 @@ async fn open_message(
     let (image_policy, sender_email) = images::policy_for_message(&state.db.conn(), message_id)?;
     let images_allowed = image_policy.allows();
     let sender_name = images::sender_name(&state.db.conn(), message_id)?;
-    let original_colors = store::sender_wants_original_colors(&state.db.conn(), &sender_email)?;
+    // The sender's own choice wins; without one, the setting decides.
+    let original_colors = store::opens_in_original_colors(&state.db.conn(), &sender_email)?;
     // Inline images are part of the email, not remote content, so they're
     // fetched (once, then cached) whatever the remote-image choice.
     let inline = match state.gmail_for(account) {
@@ -746,8 +748,9 @@ pub fn code_copy(code: String) -> CmdResult<()> {
     Ok(crate::email_menu::copy_text(&code, true).map_err(CoreError::Other)?)
 }
 
-/// Remembers (or forgets) that a sender's emails open with their original
-/// colors on the white card, for every account.
+/// Remembers whether a sender's emails open with their original colors on
+/// the white card or adapted to the theme, for every account. Either wins
+/// over Settings → Viewing → Email colors.
 #[tauri::command]
 #[specta::specta]
 pub fn sender_original_colors(
@@ -762,24 +765,50 @@ pub fn sender_original_colors(
     )?)
 }
 
+/// What an action on conversations did: the conversations Gmail took, and
+/// those it refused (put back as they were) with why, so Undo can still put
+/// back the ones that changed. A command fails only when none changed.
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadsChanged {
+    pub changed: Vec<ThreadId>,
+    pub refused: Vec<ThreadId>,
+    pub error: Option<AppError>,
+    /// For a label change: the emails it changed in the conversations
+    /// that went through, for an exact Undo (`label_changes`).
+    pub labels: Vec<mail_core::actions::LabelChanged>,
+}
+
+impl From<mail_core::actions::Applied> for ThreadsChanged {
+    fn from(applied: mail_core::actions::Applied) -> Self {
+        Self {
+            changed: applied.changed,
+            refused: applied.refused,
+            error: applied.error.map(AppError::from),
+            labels: Vec::new(),
+        }
+    }
+}
+
 /// Marks threads read or unread. Threads may span accounts; each is sent to
 /// its own account. The local cache changes immediately; anything Gmail
-/// refuses is put back, and the error is returned.
+/// refuses is put back, and reported (`ThreadsChanged`).
 #[tauri::command]
 #[specta::specta]
 pub async fn threads_set_read(
     state: State<'_, AppState>,
     thread_ids: Vec<ThreadId>,
     read: bool,
-) -> CmdResult<()> {
+) -> CmdResult<ThreadsChanged> {
     mail_core::actions::set_read(
         &state.db,
         |account| state.gmail_for(account),
         &thread_ids,
         read,
     )
-    .await?;
-    Ok(())
+    .await
+    .map(ThreadsChanged::from)
+    .map_err(AppError::from)
 }
 
 /// Archives threads (out of the Inbox) or moves them back to the Inbox.
@@ -790,15 +819,16 @@ pub async fn threads_set_archived(
     state: State<'_, AppState>,
     thread_ids: Vec<ThreadId>,
     archived: bool,
-) -> CmdResult<()> {
+) -> CmdResult<ThreadsChanged> {
     mail_core::actions::set_archived(
         &state.db,
         |account| state.gmail_for(account),
         &thread_ids,
         archived,
     )
-    .await?;
-    Ok(())
+    .await
+    .map(ThreadsChanged::from)
+    .map_err(AppError::from)
 }
 
 /// Stars or unstars threads. Routed per account like `threads_set_read`.
@@ -808,15 +838,16 @@ pub async fn threads_set_starred(
     state: State<'_, AppState>,
     thread_ids: Vec<ThreadId>,
     starred: bool,
-) -> CmdResult<()> {
+) -> CmdResult<ThreadsChanged> {
     mail_core::actions::set_starred(
         &state.db,
         |account| state.gmail_for(account),
         &thread_ids,
         starred,
     )
-    .await?;
-    Ok(())
+    .await
+    .map(ThreadsChanged::from)
+    .map_err(AppError::from)
 }
 
 /// Moves threads to the Trash, or restores them. Routed per account like
@@ -827,15 +858,16 @@ pub async fn threads_set_trashed(
     state: State<'_, AppState>,
     thread_ids: Vec<ThreadId>,
     trashed: bool,
-) -> CmdResult<()> {
+) -> CmdResult<ThreadsChanged> {
     mail_core::actions::set_trashed(
         &state.db,
         |account| state.gmail_for(account),
         &thread_ids,
         trashed,
     )
-    .await?;
-    Ok(())
+    .await
+    .map(ThreadsChanged::from)
+    .map_err(AppError::from)
 }
 
 /// Creates a user label in one account.
@@ -985,19 +1017,20 @@ pub async fn threads_set_spam(
     state: State<'_, AppState>,
     thread_ids: Vec<ThreadId>,
     spam: bool,
-) -> CmdResult<()> {
+) -> CmdResult<ThreadsChanged> {
     mail_core::actions::set_spam(
         &state.db,
         |account| state.gmail_for(account),
         &thread_ids,
         spam,
     )
-    .await?;
-    Ok(())
+    .await
+    .map(ThreadsChanged::from)
+    .map_err(AppError::from)
 }
 
 /// Adds and removes user labels. Each label applies only to threads of
-/// the account it belongs to. Returns the emails it changed, per
+/// the account it belongs to. Answers with the emails it changed, per
 /// conversation and label, so Undo puts back only those.
 #[tauri::command]
 #[specta::specta]
@@ -1006,10 +1039,10 @@ pub async fn threads_change_labels(
     thread_ids: Vec<ThreadId>,
     add: Vec<LabelId>,
     remove: Vec<LabelId>,
-) -> CmdResult<Vec<mail_core::actions::LabelChanged>> {
+) -> CmdResult<ThreadsChanged> {
     // Read before the change, for its Undo: which emails it changes.
-    let changed = mail_core::actions::label_changes(&state.db, &thread_ids, &add, &remove)?;
-    mail_core::actions::change_labels(
+    let labels = mail_core::actions::label_changes(&state.db, &thread_ids, &add, &remove)?;
+    let applied = mail_core::actions::change_labels(
         &state.db,
         |account| state.gmail_for(account),
         &thread_ids,
@@ -1017,7 +1050,11 @@ pub async fn threads_change_labels(
         &remove,
     )
     .await?;
-    Ok(changed)
+    let labels = applied.kept(labels);
+    Ok(ThreadsChanged {
+        labels,
+        ..applied.into()
+    })
 }
 
 /// Marks emails read or unread, each alone rather than its whole

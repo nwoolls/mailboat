@@ -780,3 +780,60 @@ async fn a_list_line_keeps_only_what_the_conversation_says() {
     assert_eq!(texts, ["Studio54 sent the proofs for Thursday", ""]);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test]
+async fn a_name_the_model_signs_under_the_closing_goes_when_a_signature_follows() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a", "a@x.example");
+    let t = put_thread(&db, a, vec![message("m1", 1_000, &["INBOX"])], "plans");
+    // Apple's small model signs though told not to, sometimes with its own name.
+    let signed = "Booked.\\n\\nThanks,\\n\\n*foundation model*";
+    let (programs, dir) = fake_apple_answering(signed, signed);
+    let write = |has_signature| {
+        let request = tasks::WriteRequest {
+            thread_id: Some(t),
+            replying_to: None,
+            kind: "reply".into(),
+            writer: "Maya Chen <a@x.example>".into(),
+            to: "Sam <sam@example.com>".into(),
+            subject: "Re: Plans".into(),
+            draft: String::new(),
+            chat: Vec::new(),
+            has_signature,
+        };
+        let programs = &programs;
+        let db = &db;
+        async move {
+            tasks::write(
+                db,
+                None,
+                programs,
+                AiProvider::Apple,
+                Quality::Best,
+                &request,
+                &|_| {},
+            )
+            .await
+            .unwrap()
+            .0
+        }
+    };
+    let signed_off = write(true).await;
+    assert_eq!(
+        signed_off.text, "Booked.\n\nThanks,",
+        "the signature has the name"
+    );
+    // What Insert and Replace put in the message: the text, not the name.
+    assert!(signed_off.html.contains("Booked."), "{}", signed_off.html);
+    assert!(
+        !signed_off.html.contains("foundation model"),
+        "{}",
+        signed_off.html
+    );
+    assert_eq!(
+        write(false).await.text,
+        "Booked.\n\nThanks,\n\n*foundation model*",
+        "without a signature, the last line is the model's to write"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

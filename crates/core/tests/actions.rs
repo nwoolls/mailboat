@@ -75,7 +75,7 @@ async fn marking_read_goes_only_to_the_owning_account() {
         .await
         .unwrap();
 
-    assert_eq!(touched, vec![a]);
+    assert_eq!(touched.accounts, vec![a]);
     assert!(!unread(&db, a_t1), "A's thread is read");
     assert!(
         unread(&db, b_t1),
@@ -110,12 +110,90 @@ async fn a_selection_spanning_accounts_is_split_per_account() {
     let touched = actions::set_read(&db, gmail_for, &[a_t1, b_t1], false)
         .await
         .unwrap();
-    assert_eq!(touched, vec![a, b]);
+    assert_eq!(touched.accounts, vec![a, b]);
     // Every message of both threads is now unread.
     for t in [a_t1, b_t1] {
         let detail = query::thread_detail(&db.conn(), t).unwrap();
         assert!(detail.messages.iter().all(|m| m.unread));
     }
+}
+
+/// Gmail takes one conversation and refuses another: the action reports
+/// both, keeps the one that changed and puts the other back, so Undo can
+/// still put back what went through.
+#[tokio::test]
+async fn a_half_refused_action_reports_what_changed_and_what_was_refused() {
+    let server_a = MockServer::start().await;
+    let server_b = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/threads/t1/modify"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+        .expect(1)
+        .mount(&server_a)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(400).set_body_raw(fixture("error_404.json"), "application/json"),
+        )
+        .mount(&server_b)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let b = add_account(&db, "b");
+    let a_t1 = load_t1(&db, a);
+    let b_t1 = load_t1(&db, b);
+    let servers = HashMap::from([(a, server_a.uri()), (b, server_b.uri())]);
+    let gmail_for = |acct: AccountId| Ok::<GmailClient, CoreError>(client(&servers[&acct]).0);
+
+    let applied = actions::set_read(&db, gmail_for, &[a_t1, b_t1], true)
+        .await
+        .unwrap();
+    assert_eq!(applied.changed, vec![a_t1]);
+    assert_eq!(applied.refused, vec![b_t1]);
+    assert_eq!(applied.accounts, vec![a]);
+    assert!(applied.error.is_some(), "the refusal is reported");
+    assert!(!unread(&db, a_t1), "A's conversation keeps its change");
+    assert!(unread(&db, b_t1), "B's is put back as it was");
+}
+
+/// An account that can't be reached refuses its part, and the other
+/// account's still goes through.
+#[tokio::test]
+async fn an_account_that_cant_be_reached_refuses_only_its_own_part() {
+    let server_a = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/threads/t1/modify"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+        .expect(1)
+        .mount(&server_a)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let b = add_account(&db, "b");
+    let a_t1 = load_t1(&db, a);
+    let b_t1 = load_t1(&db, b);
+    let gmail_for = |acct: AccountId| {
+        if acct == a {
+            Ok(client(&server_a.uri()).0)
+        } else {
+            Err(CoreError::Auth("signed out".into()))
+        }
+    };
+
+    let applied = actions::set_archived(&db, gmail_for, &[a_t1, b_t1], true)
+        .await
+        .unwrap();
+    assert_eq!(applied.changed, vec![a_t1]);
+    assert_eq!(applied.refused, vec![b_t1]);
+    assert!(matches!(applied.error, Some(CoreError::Auth(_))));
+
+    // With every account refusing, nothing changed: an error, as before.
+    let gmail_for = |_: AccountId| -> Result<GmailClient, CoreError> {
+        Err(CoreError::Auth("signed out".into()))
+    };
+    assert!(actions::set_archived(&db, gmail_for, &[b_t1], true)
+        .await
+        .is_err());
 }
 
 #[tokio::test]
@@ -278,6 +356,183 @@ async fn posted(server: &MockServer) -> Vec<String> {
 const TRASH: MailView = MailView::System {
     label: SystemLabel::Trash,
 };
+
+/// A Move to Inbox of a conversation in the Trash and one archived, in two
+/// accounts: the Trash one is refused, the other still goes through, and
+/// the action reports both.
+#[tokio::test]
+async fn a_move_to_inbox_refused_from_the_trash_still_moves_the_archived_one() {
+    let server_a = MockServer::start().await;
+    let server_b = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(400).set_body_raw(fixture("error_404.json"), "application/json"),
+        )
+        .mount(&server_a)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/threads/t1/modify"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+        .expect(1)
+        .mount(&server_b)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let b = add_account(&db, "b");
+    let trashed = load_t1_labeled(&db, a, [&["TRASH"], &["TRASH"]]);
+    let archived = load_t1_labeled(&db, b, [&[], &[]]);
+    let servers = HashMap::from([(a, server_a.uri()), (b, server_b.uri())]);
+    let gmail_for = |acct: AccountId| Ok::<GmailClient, CoreError>(client(&servers[&acct]).0);
+
+    let applied = actions::set_archived(&db, gmail_for, &[trashed, archived], false)
+        .await
+        .unwrap();
+    assert_eq!(applied.changed, vec![archived]);
+    assert_eq!(applied.refused, vec![trashed]);
+    assert!(applied.error.is_some());
+    assert_eq!(in_view(&db, a, TRASH), vec![trashed]);
+    assert_eq!(in_view(&db, b, INBOX), vec![archived]);
+}
+
+/// A conversation a sync removes while Gmail is refusing it doesn't stop
+/// the rest of the action (code review).
+#[tokio::test]
+async fn a_conversation_removed_while_gmail_refuses_it_does_not_stop_the_others() {
+    let server_a = MockServer::start().await;
+    let server_b = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(400)
+                .set_body_string("{}")
+                .set_delay(std::time::Duration::from_millis(300)),
+        )
+        .mount(&server_a)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/threads/t1/modify"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+        .expect(1)
+        .mount(&server_b)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let b = add_account(&db, "b");
+    let a_t1 = load_t1_labeled(&db, a, [&["INBOX"], &["INBOX"]]);
+    let b_t1 = load_t1_labeled(&db, b, [&["INBOX"], &["INBOX"]]);
+    let servers = HashMap::from([(a, server_a.uri()), (b, server_b.uri())]);
+    let gmail_for = |acct: AccountId| Ok::<GmailClient, CoreError>(client(&servers[&acct]).0);
+    let both = [a_t1, b_t1];
+    let action = actions::set_archived(&db, gmail_for, &both, true);
+    // A sync takes A's conversation away while Gmail is still answering.
+    let sync = async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let conn = db.conn();
+        conn.execute("DELETE FROM messages WHERE thread_id = ?1", [a_t1])
+            .unwrap();
+        conn.execute("DELETE FROM threads WHERE id = ?1", [a_t1])
+            .unwrap();
+    };
+    let (result, ()) = tokio::join!(action, sync);
+    let applied = result.unwrap();
+    assert_eq!(applied.changed, vec![b_t1]);
+    assert_eq!(applied.refused, vec![a_t1]);
+    assert!(in_view(&db, b, INBOX).is_empty(), "B's was still archived");
+}
+
+/// A Move to Inbox sends the Trash part first. A conversation of the second
+/// part that a sync removes meanwhile is skipped and counted as refused; the
+/// first part's result stands (code review).
+#[tokio::test]
+async fn a_conversation_removed_before_its_part_is_sent_does_not_undo_the_first_part() {
+    let server_a = MockServer::start().await;
+    let server_b = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_string("{}")
+                .set_delay(std::time::Duration::from_millis(300)),
+        )
+        .mount(&server_a)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+        .expect(0)
+        .mount(&server_b)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let b = add_account(&db, "b");
+    let a_t1 = load_t1_labeled(&db, a, [&["TRASH"], &["TRASH"]]);
+    let b_t1 = load_t1_labeled(&db, b, [&[], &[]]);
+    let servers = HashMap::from([(a, server_a.uri()), (b, server_b.uri())]);
+    let gmail_for = |acct: AccountId| Ok::<GmailClient, CoreError>(client(&servers[&acct]).0);
+    let both = [a_t1, b_t1];
+    let action = actions::set_archived(&db, gmail_for, &both, false);
+    // A sync takes B's conversation away while A's part is with Gmail.
+    let sync = async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let conn = db.conn();
+        conn.execute("DELETE FROM messages WHERE thread_id = ?1", [b_t1])
+            .unwrap();
+        conn.execute("DELETE FROM threads WHERE id = ?1", [b_t1])
+            .unwrap();
+    };
+    let (result, ()) = tokio::join!(action, sync);
+    let applied = result.unwrap();
+    assert_eq!(applied.changed, vec![a_t1]);
+    assert_eq!(applied.refused, vec![b_t1]);
+    assert_eq!(in_view(&db, a, INBOX), vec![a_t1]);
+}
+
+/// Putting labels back after a refusal skips an email a sync deleted
+/// meanwhile, rather than failing on it (code review).
+#[tokio::test]
+async fn a_refusal_puts_labels_back_around_an_email_removed_meanwhile() {
+    let server_a = MockServer::start().await;
+    let server_b = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/threads/t1/modify"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+        .expect(1)
+        .mount(&server_a)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(400)
+                .set_body_string("{}")
+                .set_delay(std::time::Duration::from_millis(300)),
+        )
+        .mount(&server_b)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let b = add_account(&db, "b");
+    let a_t1 = load_t1_labeled(&db, a, [&["INBOX"], &["INBOX"]]);
+    let b_t1 = load_t1_labeled(&db, b, [&["INBOX"], &["INBOX"]]);
+    let servers = HashMap::from([(a, server_a.uri()), (b, server_b.uri())]);
+    let gmail_for = |acct: AccountId| Ok::<GmailClient, CoreError>(client(&servers[&acct]).0);
+    let both = [a_t1, b_t1];
+    let action = actions::set_archived(&db, gmail_for, &both, true);
+    // A sync deletes one of B's two emails while Gmail is still answering.
+    let sync = async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        db.conn()
+            .execute(
+                "DELETE FROM messages WHERE id = (SELECT MIN(id) FROM messages WHERE thread_id = ?1)",
+                [b_t1],
+            )
+            .unwrap();
+    };
+    let (result, ()) = tokio::join!(action, sync);
+    let applied = result.unwrap();
+    assert_eq!(applied.changed, vec![a_t1]);
+    assert_eq!(applied.refused, vec![b_t1]);
+    assert_eq!(
+        in_view(&db, b, INBOX),
+        vec![b_t1],
+        "the email left is back in the Inbox"
+    );
+}
 
 /// A refused untrash sends no add and changes nothing locally: the
 /// conversation stays in the Trash (code review).

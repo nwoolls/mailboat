@@ -436,7 +436,7 @@ async fn every_request_is_logged_without_content() {
     )
     .await;
 
-    let entries = log::recent(&m.db.conn(), 10).unwrap();
+    let entries = log::recent(&m.db.conn(), 0, 10).unwrap().entries;
     let seen: Vec<(&str, bool)> = entries.iter().map(|e| (e.tool.as_str(), e.ok)).collect();
     assert_eq!(
         seen,
@@ -517,7 +517,7 @@ async fn through_the_proxy_with_server_closed_then_open() {
     let found = ok(&r);
     assert_eq!(found["conversations"][0]["conversation_id"], m.a_thread.0);
     // The log names the AI app, not the proxy.
-    let entries = log::recent(&m.db.conn(), 1).unwrap();
+    let entries = log::recent(&m.db.conn(), 0, 1).unwrap().entries;
     assert_eq!(entries[0].client, "claude-ai");
 
     app.abort();

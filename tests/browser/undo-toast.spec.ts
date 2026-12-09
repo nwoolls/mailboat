@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { openMoreView } from "./sidebar";
 
 /**
@@ -105,4 +105,89 @@ test("a refused archive leaves a later archive's change in the list", async ({ p
   // lists archived rows too, so the second isn't checked there).
   await page.evaluate(() => (window as unknown as W).__releaseLists());
   await expect(row(first)).toHaveCount(1);
+});
+
+type Partly = {
+  __refuseThreads?: number[];
+  __threadsSent?: string[];
+  __holdChanges(): void;
+  __releaseChanges(): void;
+  __changesWaiting?: string[];
+};
+const sent = (page: Page) =>
+  page.evaluate(() => [...((window as unknown as Partly).__threadsSent ?? [])]);
+
+/**
+ * Two unopened conversations picked in the Inbox, the second refused by
+ * Gmail. `extra` adds to the harness's URL.
+ */
+async function pickTwoAndRefuseOne(page: Page, extra = "") {
+  await page.addInitScript(() =>
+    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),
+  );
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.goto(`/tests/browser/harness.html?mode=shell&rows=1&strict=0${extra}`);
+  const rows = page.getByRole("option");
+  const first = Number(await rows.nth(0).getAttribute("data-thread-id"));
+  const second = Number(await rows.nth(1).getAttribute("data-thread-id"));
+  await rows.nth(0).click({ modifiers: ["Meta"] });
+  await rows.nth(1).click({ modifiers: ["Meta"] });
+  await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
+  await page.evaluate((id) => ((window as unknown as Partly).__refuseThreads = [id]), second);
+  return { first, second };
+}
+
+test("an archive Gmail takes only partly says so, and Undo puts back what went through", async ({
+  page,
+}) => {
+  const { first, second } = await pickTwoAndRefuseOne(page);
+  await page.keyboard.press("e");
+  const toast = page.getByRole("status");
+  await expect(toast).toContainText(
+    "Couldn’t archive 1 of 2 conversations: Gmail refused the change",
+  );
+  // The lists are read again, and the refused one is back.
+  await expect(page.locator(`[role=option][data-thread-id="${second}"]`)).toHaveCount(1);
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect
+    .poll(() => sent(page))
+    .toEqual([`archived=true:${first}`, `archived=false:${first}`]);
+  // Undo's own line stays, not cleared with the toast it came from.
+  await expect(toast).toContainText("Conversation moved to Inbox");
+});
+
+test("one account refusing its part of an archive doesn't stop the other's", async ({ page }) => {
+  // The two rows belong to different accounts, so each sends its own
+  // request, and the second account's fails outright.
+  const { first } = await pickTwoAndRefuseOne(page, "&accounts=2&workRows=1");
+  await page.evaluate(() => (window as unknown as Partly).__holdChanges());
+  await page.keyboard.press("e");
+  // One request per account, so the refusal is a whole request's.
+  await expect
+    .poll(() => page.evaluate(() => [...((window as unknown as Partly).__changesWaiting ?? [])]))
+    .toEqual(["threads_set_archived:archived=true", "threads_set_archived:archived=true"]);
+  await page.evaluate(() => (window as unknown as Partly).__releaseChanges());
+  const toast = page.getByRole("status");
+  await expect(toast).toContainText("Couldn’t archive 1 of 2 conversations");
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect
+    .poll(() => sent(page))
+    .toEqual([`archived=true:${first}`, `archived=false:${first}`]);
+});
+
+test("Undo pressed before Gmail answers puts back only what went through, once", async ({
+  page,
+}) => {
+  const { first } = await pickTwoAndRefuseOne(page);
+  await page.evaluate(() => (window as unknown as Partly).__holdChanges());
+  await page.keyboard.press("e");
+  const toast = page.getByRole("status");
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.evaluate(() => (window as unknown as Partly).__releaseChanges());
+  // The refusal still shows, with no second Undo.
+  await expect(toast).toContainText("Couldn’t archive 1 of 2 conversations");
+  await expect(toast.getByRole("button", { name: "Undo", exact: true })).toHaveCount(0);
+  await expect
+    .poll(() => sent(page))
+    .toEqual([`archived=true:${first}`, `archived=false:${first}`]);
 });

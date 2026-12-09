@@ -410,6 +410,27 @@ const ruleLoads = (rule: FakeImageRule) =>
   rule.policy === "loadedByDefault" || rule.policy === "loadedForSender";
 
 /** The fake Rust side's answer to each command. */
+
+/**
+ * Rust's answer to a change to conversations (`ThreadsChanged`).
+ * `window.__refuseThreads = [ids]`: Gmail refuses those conversations, each
+ * once, and takes the rest, as it can when it takes each on its own; with
+ * every one refused, the change fails, as Rust's does. A request refuses
+ * only its own (each account sends its own). `window.__threadsSent`
+ * records each change (`what`, the flag it sets) and the conversations it
+ * changed: `archived=true:3,5` (none for a change refused outright).
+ */
+function threadsChanged(ids: number[], what: string) {
+  const w = window as unknown as { __refuseThreads?: number[]; __threadsSent?: string[] };
+  const refused = ids.filter((id) => w.__refuseThreads?.includes(id));
+  w.__refuseThreads = w.__refuseThreads?.filter((id) => !refused.includes(id));
+  const changed = ids.filter((id) => !refused.includes(id));
+  const error = { kind: "network", message: "Gmail refused the change" };
+  if (refused.length > 0 && changed.length === 0) throw error;
+  (w.__threadsSent ??= []).push(`${what}:${changed.join(",")}`);
+  return { changed, refused, error: refused.length > 0 ? error : null, labels: [] };
+}
+
 const answer = (cmd: string, args: unknown): unknown => {
   switch (cmd) {
     case "oauth_setup":
@@ -720,6 +741,14 @@ const answer = (cmd: string, args: unknown): unknown => {
         .map((t) => ({ ...t, ...shellChanges.get(t.id) }))
         .filter((t) => !t.inTrash);
     }
+    case "threads_set_trashed":
+    case "threads_set_spam": {
+      const { threadIds, ...flag } = args as { threadIds: number[] } & Record<string, unknown>;
+      const what = Object.entries(flag)
+        .map(([k, v]) => `${k}=${String(v)}`)
+        .join(",");
+      return threadsChanged(threadIds, what);
+    }
     case "threads_set_starred":
     case "threads_set_archived":
     case "threads_set_read": {
@@ -738,7 +767,14 @@ const answer = (cmd: string, args: unknown): unknown => {
         refuse.__refuseThreadChange = false;
         throw { kind: "network", message: "Gmail refused the change" };
       }
-      for (const id of a.threadIds) {
+      const result = threadsChanged(
+        a.threadIds,
+        Object.entries({ starred: a.starred, read: a.read, archived: a.archived })
+          .filter(([, v]) => v !== undefined)
+          .map(([k, v]) => `${k}=${String(v)}`)
+          .join(","),
+      );
+      for (const id of result.changed) {
         const now = shellChanges.get(id) ?? {};
         if (a.starred !== undefined) now.starred = a.starred;
         if (a.read !== undefined) now.unread = !a.read;
@@ -749,7 +785,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           now.inTrash = false;
         shellChanges.set(id, now);
       }
-      return null;
+      return result;
     }
     case "threads_change_labels": {
       // As Rust: each label goes on (or off) every email of the
@@ -759,6 +795,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       // (its ID times 1000, plus 1 and 2), so Undo's changes to it show.
       const a = args as { threadIds: number[]; add: number[]; remove: number[] };
       record(`threads_change_labels:${a.threadIds.join(",")}`);
+      const result = threadsChanged(a.threadIds, "labels");
       const changed: {
         thread: number;
         label: number;
@@ -766,7 +803,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         messages: number[];
         alreadyOn: boolean;
       }[] = [];
-      for (const id of a.threadIds) {
+      for (const id of result.changed) {
         const ids: number[] =
           id === openedThread
             ? detail.messages.map((m: { id: number }) => m.id)
@@ -790,7 +827,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           emailChanges.set(m, now);
         }
       }
-      return changed;
+      return { ...result, labels: changed };
     }
     case "messages_set_read":
     case "messages_set_trashed":

@@ -7,6 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { refreshOpenedMessages } from "./refreshMessages";
 import { commands, events } from "../../platform/tauri/bindings";
 import type {
   AiProvider,
@@ -458,6 +459,8 @@ export function useSaveAppSettings() {
     // Open emails follow a new remote-image default at once.
     onSuccess: (_saved, next, context) => {
       if (context?.previous?.remoteImages !== next.remoteImages) void refreshImageRules(qc);
+      // Open emails follow a new color default at once too.
+      if (context?.previous?.emailColors !== next.emailColors) void refreshOpenedMessages(qc);
       // A smaller limit trims the cache at once.
       if (context?.previous?.imageCacheMb !== next.imageCacheMb)
         void qc.invalidateQueries({ queryKey: keys.imageCache });
@@ -639,13 +642,22 @@ export function useMcpSetup() {
   });
 }
 
-/** What AI apps asked for lately, kept fresh while Settings shows it. */
-export function useMcpLog() {
+/**
+ * What AI apps asked for lately, a page at a time, kept fresh while
+ * Settings shows it. Each answer says which page it is, since the page
+ * shown stays while the next one loads.
+ */
+export function useMcpLog(page: number, pageSize: number) {
   return useQuery({
-    queryKey: ["mcpLog"],
-    queryFn: () => unwrap(commands.mcpLog(50)),
+    queryKey: ["mcpLog", page, pageSize],
+    queryFn: async () => ({ ...(await unwrap(commands.mcpLog(page * pageSize, pageSize))), page }),
     enabled: IS_TAURI,
     refetchInterval: 5_000,
+    // The page shown stays while the next one loads, so the list doesn't blink.
+    placeholderData: keepPreviousData,
+    // A page left isn't kept: one cached while the log was shorter could
+    // look empty when opened again and send the list back a page.
+    gcTime: 0,
   });
 }
 

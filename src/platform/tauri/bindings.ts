@@ -105,26 +105,26 @@ export const commands = {
 	/**
 	 *  Marks threads read or unread. Threads may span accounts; each is sent to
 	 *  its own account. The local cache changes immediately; anything Gmail
-	 *  refuses is put back, and the error is returned.
+	 *  refuses is put back, and reported (`ThreadsChanged`).
 	 */
-	threadsSetRead: (threadIds: ThreadId[], read: boolean) => typedError<null, AppError>(__TAURI_INVOKE("threads_set_read", { threadIds, read })),
+	threadsSetRead: (threadIds: ThreadId[], read: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_read", { threadIds, read })),
 	/**
 	 *  Archives threads (out of the Inbox) or moves them back to the Inbox.
 	 *  Routed per account like `threads_set_read`.
 	 */
-	threadsSetArchived: (threadIds: ThreadId[], archived: boolean) => typedError<null, AppError>(__TAURI_INVOKE("threads_set_archived", { threadIds, archived })),
+	threadsSetArchived: (threadIds: ThreadId[], archived: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_archived", { threadIds, archived })),
 	/**  Stars or unstars threads. Routed per account like `threads_set_read`. */
-	threadsSetStarred: (threadIds: ThreadId[], starred: boolean) => typedError<null, AppError>(__TAURI_INVOKE("threads_set_starred", { threadIds, starred })),
+	threadsSetStarred: (threadIds: ThreadId[], starred: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_starred", { threadIds, starred })),
 	/**
 	 *  Moves threads to the Trash, or restores them. Routed per account like
 	 *  `threads_set_read`.
 	 */
-	threadsSetTrashed: (threadIds: ThreadId[], trashed: boolean) => typedError<null, AppError>(__TAURI_INVOKE("threads_set_trashed", { threadIds, trashed })),
+	threadsSetTrashed: (threadIds: ThreadId[], trashed: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_trashed", { threadIds, trashed })),
 	/**
 	 *  Reports threads as spam or not spam. Routed per account like
 	 *  `threads_set_read`.
 	 */
-	threadsSetSpam: (threadIds: ThreadId[], spam: boolean) => typedError<null, AppError>(__TAURI_INVOKE("threads_set_spam", { threadIds, spam })),
+	threadsSetSpam: (threadIds: ThreadId[], spam: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_spam", { threadIds, spam })),
 	/**  Creates a user label in one account. */
 	labelCreate: (accountId: AccountId, name: string) => typedError<Label, AppError>(__TAURI_INVOKE("label_create", { accountId, name })),
 	/**  Renames a user label (and the labels nested under it). */
@@ -144,10 +144,10 @@ export const commands = {
 	labelDelete: (labelId: LabelId) => typedError<null, AppError>(__TAURI_INVOKE("label_delete", { labelId })),
 	/**
 	 *  Adds and removes user labels. Each label applies only to threads of
-	 *  the account it belongs to. Returns the emails it changed, per
+	 *  the account it belongs to. Answers with the emails it changed, per
 	 *  conversation and label, so Undo puts back only those.
 	 */
-	threadsChangeLabels: (threadIds: ThreadId[], add: LabelId[], remove: LabelId[]) => typedError<LabelChanged[], AppError>(__TAURI_INVOKE("threads_change_labels", { threadIds, add, remove })),
+	threadsChangeLabels: (threadIds: ThreadId[], add: LabelId[], remove: LabelId[]) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_change_labels", { threadIds, add, remove })),
 	/**
 	 *  Marks emails read or unread, each alone rather than its whole
 	 *  conversation ("Mark unread from here"). Routed per account like
@@ -170,8 +170,9 @@ export const commands = {
 	 */
 	senderAllowImages: (senderEmail: string, allow: boolean) => typedError<null, AppError>(__TAURI_INVOKE("sender_allow_images", { senderEmail, allow })),
 	/**
-	 *  Remembers (or forgets) that a sender's emails open with their original
-	 *  colors on the white card, for every account.
+	 *  Remembers whether a sender's emails open with their original colors on
+	 *  the white card or adapted to the theme, for every account. Either wins
+	 *  over Settings → Viewing → Email colors.
 	 */
 	senderOriginalColors: (senderEmail: string, original: boolean) => typedError<null, AppError>(__TAURI_INVOKE("sender_original_colors", { senderEmail, original })),
 	/**  Copies text to the clipboard (a tracking number, an address). */
@@ -571,8 +572,8 @@ export const commands = {
 	mcpConnectClaudeCode: () => typedError<null, AppError>(__TAURI_INVOKE("mcp_connect_claude_code")),
 	/**  Adds the app to Claude Desktop's config (it needs restarting to see it). */
 	mcpConnectClaudeDesktop: () => typedError<null, AppError>(__TAURI_INVOKE("mcp_connect_claude_desktop")),
-	/**  What AI apps asked for, newest first. */
-	mcpLog: (limit: number) => typedError<McpLogEntry[], AppError>(__TAURI_INVOKE("mcp_log", { limit })),
+	/**  What AI apps asked for, newest first: a page of `limit` after `offset`. */
+	mcpLog: (offset: number, limit: number) => typedError<McpLogPage, AppError>(__TAURI_INVOKE("mcp_log", { offset, limit })),
 	/**
 	 *  Suggestions for the writing assistant's chips, from the conversation
 	 *  being answered or forwarded, read up to the email answered (with the
@@ -802,6 +803,8 @@ export type AppSettings_Deserialize = {
 	 *  own dark styles all follow it, from the first paint.
 	 */
 	theme?: Theme,
+	/**  How emails are colored, for senders without a choice of their own. */
+	emailColors?: EmailColors,
 	/**
 	 *  Which of the app icon choices shows in the Dock, by name (e.g.
 	 *  "C10-orange"); `None` is the icon the app is built with.
@@ -858,6 +861,8 @@ export type AppSettings_Serialize = {
 	 *  own dark styles all follow it, from the first paint.
 	 */
 	theme: Theme,
+	/**  How emails are colored, for senders without a choice of their own. */
+	emailColors: EmailColors,
 	/**
 	 *  Which of the app icon choices shows in the Dock, by name (e.g.
 	 *  "C10-orange"); `None` is the icon the app is built with.
@@ -1179,6 +1184,14 @@ export type EditorImageQuery = {
 };
 
 /**
+ *  How emails that can follow the theme are shown, for senders without a
+ *  choice of their own (the reader's "Original colors" / "Adapted colors",
+ *  which wins): adapted to the theme (the default), or in their original
+ *  colors on a white card.
+ */
+export type EmailColors = "adapted" | "original";
+
+/**
  *  A right-click on an image or link inside an email, at `x`, `y` in the
  *  window's page coordinates. `image` / `link`: what WebKit found there.
  */
@@ -1398,6 +1411,11 @@ export type LabelUnread = {
 export type ListCursor = {
 	lastMessageAt: number,
 	threadId: ThreadId,
+	/**
+	 *  A search's group of the last row (`query::search_rank`): a search
+	 *  is ordered by it first. `None` for every other view.
+	 */
+	rank?: number | null,
 };
 
 export type ListQuery = {
@@ -1500,6 +1518,12 @@ export type McpLogEntry = {
 	subject: string | null,
 	detail: string,
 	ok: boolean,
+};
+
+/**  One page of requests, newest first, and how many there are in all. */
+export type McpLogPage = {
+	entries: McpLogEntry[],
+	total: number,
 };
 
 /**
@@ -1717,8 +1741,9 @@ export type OpenedMessage = {
 	/**  Files attached to the message (inline images left out). */
 	attachments: Attachment[],
 	/**
-	 *  Shown with its original colors on the white card, because its
-	 *  sender was switched to "Original colors" (remembered by address).
+	 *  Shown with its original colors on the white card: its sender was
+	 *  switched to "Original colors" (remembered by address), or has no
+	 *  choice of its own and Settings → Viewing → Email colors says so.
 	 */
 	originalColors: boolean,
 	/**  The package the email says is on its way, for the card above it. */
@@ -2290,6 +2315,22 @@ export type ThreadSummary = {
 	 *  (`mail::codes`), shown on the row to copy.
 	 */
 	signInCode: string | null,
+};
+
+/**
+ *  What an action on conversations did: the conversations Gmail took, and
+ *  those it refused (put back as they were) with why, so Undo can still put
+ *  back the ones that changed. A command fails only when none changed.
+ */
+export type ThreadsChanged = {
+	changed: ThreadId[],
+	refused: ThreadId[],
+	error: AppError | null,
+	/**
+	 *  For a label change: the emails it changed in the conversations
+	 *  that went through, for an exact Undo (`label_changes`).
+	 */
+	labels: LabelChanged[],
 };
 
 /**

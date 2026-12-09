@@ -218,6 +218,12 @@ describe("what stays on the computer", () => {
     expect(STAYS_ON_THIS_COMPUTER).toContain(
       "Your saved searches, until you delete them or delete all data; one saved for a single account is deleted with that account.",
     );
+    // Per-sender choices for images and colors are kept by address, both
+    // ways (`sender_image_prefs`, `sender_color_prefs`,
+    // `sender_color_adapted`): erased with all data, kept with an account.
+    expect(STAYS_ON_THIS_COMPUTER).toContain(
+      "The image and color choices you make for a sender, for all your accounts, until you delete all data. Removing an account keeps them.",
+    );
   });
 
   it("says what notifications show, as Settings → Notifications has it", () => {
