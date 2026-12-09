@@ -1226,7 +1226,7 @@ export function AppearanceSection({
                 "sidebarTint",
                 "Window",
                 "--glass-sidebar-base",
-                "The glass behind everything: sidebar, reader and list.",
+                "The glass behind everything: sidebar, reader and list. In the light theme, also how much shows through under an open email.",
               ],
               [
                 "listTint",

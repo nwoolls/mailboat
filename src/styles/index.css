@@ -217,13 +217,30 @@ html.resizing iframe {
   outline: 2px solid color-mix(in srgb, var(--color-accent) 70%, transparent);
   outline-offset: -2px;
 }
-/* An open email in the light theme is white, not glass: nearly every email
-   is made for white, and in light mode an adapted email keeps its own
-   colors, so on the gray tint it only looked dull (#418). Dark mode keeps
-   the glass, where the colors are remapped for it. */
+/* An open email in the light theme sits on translucent white, not the
+   glass's gray tint: nearly every email is made for white, and in light
+   mode an adapted email keeps its own colors, so on gray it looked dull
+   (#418). It follows Settings → Transparency → Window: 88% white by
+   default; each point clearer makes it 3 points clearer (58% at the
+   slider's clearest, since the window's light tint is only 10%), and more
+   solid it goes in step with the window, reaching solid white together.
+   Dark mode keeps the glass, where the colors are remapped for it. */
 @media (prefers-color-scheme: light) {
   .message-card.email-sheet {
-    background: #fff;
+    --email-sheet-adjust: var(--glass-sidebar-adjust, 0%);
+    background: color-mix(
+      in srgb,
+      #fff
+        clamp(
+          0%,
+          calc(
+            88% + 3 * min(var(--email-sheet-adjust), 0%) + 0.1283 *
+              max(var(--email-sheet-adjust), 0%)
+          ),
+          100%
+        ),
+      transparent
+    );
   }
 }
 .message-card-collapsed {

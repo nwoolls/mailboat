@@ -10881,10 +10881,13 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       [#418](https://github.com/nwoolls/mailboat/issues/418); added by the
       owner, 2026-12-09, for 0.5.0 if it is ready in time, else the next
       release; built 2026-12-09, branch `email-colors`)*. In the light
-      theme an open email sits on white instead of the glass's gray tint:
-      nearly every email is made for white, and in light mode adapting
-      leaves an email's colors as they are, so the tint only made it look
-      dull. Dark mode keeps the glass. A new setting, Settings →
+      theme an open email sits on translucent white instead of the glass's
+      gray tint: nearly every email is made for white, and in light mode
+      adapting leaves an email's colors as they are, so the tint only made
+      it look dull. The white follows Settings → Appearance → Transparency
+      → Window (the owner's pick from a prototype, 2026-12-09): 88% white
+      by default, 58% at the slider's clearest, solid at its most solid.
+      Dark mode keeps the glass. A new setting, Settings →
       Appearance → Email colors (Adapted, the default, or Original), shows
       every email that could follow the theme in its original colors on
       the white card. A sender switched in the reader keeps that choice
@@ -10894,7 +10897,8 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       is little left for it, and the dark-mode remap picks text colors for
       the app's own dark glass, so another color would bring back text
       that is hard to read. To try: in the light theme an open email is
-      white; with Email colors on Original, a dark-theme email shows on the
+      white with a little of the wallpaper showing, more or less as the
+      Window slider moves; with Email colors on Original, a dark-theme email shows on the
       white card, and "Adapted colors" on it keeps that sender adapted.
 
 - [ ] Release docs for 0.5.0: one draft pull request, merged after the

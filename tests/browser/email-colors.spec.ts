@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /**
  * "Original colors" floated over the top right of the email and hid the
@@ -25,20 +25,48 @@ for (const [colors, what] of [
   });
 
 /**
- * In the light theme an open email sits on white, as nearly every email is
- * made for (#418): on the glass's gray tint it looked dull. Dark mode keeps
- * the glass, where its colors are remapped for it.
+ * In the light theme an open email sits on translucent white, as nearly
+ * every email is made for (#418): on the glass's gray tint it looked dull.
+ * The white follows the Window transparency slider (`--glass-sidebar-adjust`,
+ * -10 to +93.5 points): 88% by default, 58% at its clearest, solid at its
+ * most solid. Dark mode keeps the glass, where its colors are remapped.
  */
-for (const scheme of ["light", "dark"] as const)
-  test(`an open email in the ${scheme} theme sits on ${scheme === "light" ? "white" : "the glass"}`, async ({
-    page,
-  }) => {
-    await page.emulateMedia({ colorScheme: scheme });
-    await page.goto("/tests/browser/harness.html?mode=inline&colors=2");
-    const frame = page.getByTitle("Message content");
-    await expect(frame).toBeVisible();
-    const card = page.locator("section.message-card").filter({ has: frame });
-    await expect(card).toHaveCount(1);
-    if (scheme === "light") await expect(card).toHaveCSS("background-color", "rgb(255, 255, 255)");
-    else await expect(card).not.toHaveCSS("background-color", "rgb(255, 255, 255)");
-  });
+async function openCard(page: Page, scheme: "light" | "dark") {
+  await page.emulateMedia({ colorScheme: scheme });
+  await page.goto("/tests/browser/harness.html?mode=inline&colors=2");
+  const frame = page.getByTitle("Message content");
+  await expect(frame).toBeVisible();
+  const card = page.locator("section.message-card").filter({ has: frame });
+  await expect(card).toHaveCount(1);
+  return card;
+}
+
+/** The card's background as white and alpha, or null if it isn't white. */
+function whiteAlpha(card: Locator, adjust?: string) {
+  return card.evaluate((el: HTMLElement, value) => {
+    // The card eases its color (transition-colors); read where it lands.
+    el.style.transition = "none";
+    if (value !== undefined) el.style.setProperty("--glass-sidebar-adjust", value);
+    const bg = getComputedStyle(el).backgroundColor;
+    const srgb = /^(?:color\(srgb 1 1 1|oklab\(1 0 0)(?: \/ ([\d.]+))?\)$/.exec(bg);
+    if (srgb) return srgb[1] === undefined ? 1 : Number(srgb[1]);
+    const rgb = /^rgba?\(255, 255, 255(?:, ([\d.]+))?\)$/.exec(bg);
+    if (rgb) return rgb[1] === undefined ? 1 : Number(rgb[1]);
+    return null;
+  }, adjust);
+}
+
+test("an open email in the light theme sits on white that follows the Window slider", async ({
+  page,
+}) => {
+  const card = await openCard(page, "light");
+  expect(await whiteAlpha(card)).toBeCloseTo(0.88, 2);
+  expect(await whiteAlpha(card, "-10%")).toBeCloseTo(0.58, 2);
+  expect(await whiteAlpha(card, "93.5%")).toBeCloseTo(1, 2);
+  expect(await whiteAlpha(card, "0%")).toBeCloseTo(0.88, 2);
+});
+
+test("an open email in the dark theme sits on the glass", async ({ page }) => {
+  const card = await openCard(page, "dark");
+  expect(await whiteAlpha(card)).toBeNull();
+});
