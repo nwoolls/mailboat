@@ -171,6 +171,34 @@ test("Esc with focus left on the page closes only the sheet", async ({ page }) =
   expect(await closes(page)).toEqual([]);
 });
 
+test("Esc in the search box closes the sheet even when no cancel comes", async ({ page }) => {
+  const sheet = await open(page);
+  const search = sheet.getByRole("searchbox");
+  await expect(search).toBeFocused();
+  const escape = (isComposing: boolean) =>
+    search.evaluate(
+      (el, composing) =>
+        el.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            isComposing: composing,
+            bubbles: true,
+            cancelable: true,
+          }),
+        ),
+      isComposing,
+    );
+  // Esc that ends an IME composition is the input method's: the sheet stays.
+  expect(await escape(true)).toBe(true);
+  await expect(sheet).toBeVisible();
+  // The app's web view keeps Esc in a search box: the key arrives, the
+  // dialog's cancel doesn't. A key sent from the page does the same here.
+  // The sheet takes the key (false: its default is stopped) and closes.
+  expect(await escape(false)).toBe(false);
+  await expect(sheet).toBeHidden();
+  expect(await closes(page)).toEqual([]);
+});
+
 test("a switched tab starts at the top of its text", async ({ page }) => {
   const sheet = await open(page);
   await sheet.getByRole("searchbox").fill("alpha");
