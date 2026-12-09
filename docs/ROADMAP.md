@@ -6783,6 +6783,16 @@ the way, and one bug in the app caused flaky failures; all three are in
         the file passed 30 of 30 (6 repeats, 4 workers) and 5 of 5 on the
         slowed page.
 
+- [ ] `email-actions.spec.ts`: "a button acts on its own email, and ⋯
+      opens the email's menu, kept while it's open" (line 247).
+      - 2026-12-09, local `bun run check` on branch `codex-disable` (a
+        Rust-only change to the Codex switches; no UI code): `locator.click:
+        Test timeout of 30000ms exceeded` on the ⋯ button (line 256). The
+        call log shows the email's date in the folded header intercepting
+        the pointer, then the button "not stable", then "not visible" until
+        the timeout. Run again on its own, the test passed 20 of 20 (20
+        repeats, 4 workers). Not fixed yet.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
