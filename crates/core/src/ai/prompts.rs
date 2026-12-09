@@ -232,10 +232,10 @@ pub fn split_subject(answer: &str) -> (Option<String>, String) {
 /// Takes off a name the model wrote under the closing when a signature
 /// follows: the instructions say "nothing after it", but Apple's small
 /// model often signs anyway, with the writer's name or its own ("foundation
-/// model"), above the signature that already has the name. Only a short
-/// plain line right after a closing from `CLOSINGS` goes, so the message's
-/// own text never does.
-pub fn drop_name_after_closing(text: &str) -> String {
+/// model"), above the signature that already has the name. The last line
+/// goes only when it is one of those names and the line before it is a
+/// closing from `CLOSINGS`; any other text stays.
+pub fn drop_name_after_closing(text: &str, writer: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let filled: Vec<usize> = (0..lines.len())
         .filter(|&i| !lines[i].trim().is_empty())
@@ -243,8 +243,7 @@ pub fn drop_name_after_closing(text: &str) -> String {
     let [.., closing, last] = filled[..] else {
         return text.to_string();
     };
-    let plain = |s: &str| s.trim().trim_matches(['*', '_']).trim().to_string();
-    let closing_line = plain(lines[closing]);
+    let closing_line = unemphasize(lines[closing]);
     let is_closing = CLOSINGS.contains(
         &closing_line
             .trim_end_matches([',', '.', '!'])
@@ -252,20 +251,40 @@ pub fn drop_name_after_closing(text: &str) -> String {
             .to_lowercase()
             .as_str(),
     );
-    let name = plain(lines[last]);
-    // A name is a few plain words: not a sentence, a link, a list item, a
-    // table row, a quote or a P.S.
-    let is_name = name.split_whitespace().count() <= 4
-        && !name.ends_with(['.', ',', ':', ';', '!', '?'])
-        && !name.contains(['[', ']', '(', ')', '|', '<', '>', '/', '@'])
-        && !name.starts_with(['-', '+', '#', '>', '`'])
-        && !name.chars().next().is_some_and(|c| c.is_ascii_digit())
-        && !name.to_uppercase().starts_with("P.S")
-        && !name.to_uppercase().starts_with("PS ");
+    // "Alex", "*Alex Rivera*" or "— Alex".
+    let signed = unemphasize(lines[last])
+        .trim_start_matches(['—', '–'])
+        .trim()
+        .to_lowercase();
+    let mut names = vec![MODEL_NAME.to_string()];
+    names.extend(first_name(writer));
+    names.extend(display_name(writer));
+    let is_name = names.iter().any(|n| n.to_lowercase() == signed);
     if !(is_closing && is_name) {
         return text.to_string();
     }
     lines[..=closing].join("\n")
+}
+
+/// The name Apple's model has signed with.
+const MODEL_NAME: &str = "foundation model";
+
+/// A line without the Markdown emphasis around all of it: `*Alex*`,
+/// `**Alex**`, `_Alex_`. A lone marker (a `*` bullet) stays.
+fn unemphasize(line: &str) -> String {
+    let mut s = line.trim();
+    for mark in ["**", "__", "*", "_"] {
+        if s.len() > 2 * mark.len() && s.starts_with(mark) && s.ends_with(mark) {
+            s = s[mark.len()..s.len() - mark.len()].trim();
+        }
+    }
+    s.to_string()
+}
+
+/// "Jordan Lee" from "Jordan Lee <n@x.example>"; none for a bare address.
+fn display_name(writer: &str) -> Option<String> {
+    let name = writer.split('<').next()?.trim().trim_matches('"').trim();
+    (!name.is_empty() && !name.contains('@')).then(|| name.to_string())
 }
 
 /// Closings a name goes under, without their comma or full stop.
@@ -1123,7 +1142,7 @@ mod tests {
 
     #[test]
     fn a_name_under_the_closing_goes_when_a_signature_follows() {
-        let drop = drop_name_after_closing;
+        let drop = |text: &str| drop_name_after_closing(text, "Alex Rivera <alex@x.example>");
         // The model's own name, or the writer's, in Markdown or not.
         assert_eq!(
             drop("Hi Maya,\n\nBooked for 16–23 May.\n\nThanks,\n\n*foundation model*"),
@@ -1134,11 +1153,15 @@ mod tests {
             "Sounds good.\n\nBest regards,"
         );
         assert_eq!(
-            drop("Sounds good.\n\nThanks!\nAlex"),
+            drop("Sounds good.\n\nThanks!\n**Alex Rivera**"),
             "Sounds good.\n\nThanks!"
         );
+        assert_eq!(
+            drop("Sounds good.\n\nCheers,\n— alex"),
+            "Sounds good.\n\nCheers,"
+        );
         // A whole answer of a closing and a name, too.
-        assert_eq!(drop("Thanks,\nMaya"), "Thanks,");
+        assert_eq!(drop("Thanks,\nAlex"), "Thanks,");
         // Nothing after the closing: unchanged.
         assert_eq!(drop("Sounds good.\n\nThanks,"), "Sounds good.\n\nThanks,");
         assert_eq!(drop("Thanks,"), "Thanks,");
@@ -1146,18 +1169,31 @@ mod tests {
 
     #[test]
     fn the_messages_own_text_after_a_closing_like_line_stays() {
-        let keep = |text: &str| assert_eq!(drop_name_after_closing(text), text, "{text}");
-        // Not a closing: a short line ending in a comma, or a sentence.
-        keep("The files are ready.\n\nIf you can,\nplease confirm");
-        keep("Booked.\n\nSounds good.\nLet me know");
-        keep("Booked.\n\nHi Maya,\nSounds great");
-        keep("Booked.\n\nThanks for checking!\nSee you then");
-        // After a closing, but a sentence, a P.S., a link, a list item or a table row.
-        keep("Booked.\n\nThanks,\nSee you on Thursday.");
-        keep("Booked.\n\nThanks,\nP.S. bring the map");
+        let keep = |text: &str| {
+            assert_eq!(
+                drop_name_after_closing(text, "Alex Rivera <alex@x.example>"),
+                text,
+                "{text}"
+            )
+        };
+        // Not a closing.
+        keep("The files are ready.\n\nIf you can,\nAlex");
+        keep("Booked.\n\nSounds good.\nAlex");
+        // After a closing, but not the writer's name or the model's.
+        keep("Booked.\n\nThank you\nfor checking on this");
+        keep("Booked.\n\nThanks,\nPlease confirm by Friday");
+        keep("Booked.\n\nThanks,\n* Bring the itinerary");
+        keep("Booked.\n\nThanks,\nPS: bring the itinerary");
         keep("Booked.\n\nThanks,\n[the itinerary](https://example.com/trip)");
-        keep("Booked.\n\nThanks,\n- the map");
-        keep("Booked.\n\nThanks,\n| Day | Room |");
+        keep("Booked.\n\nThanks,\nMaya");
+        keep("Booked.\n\nThanks,\nAlex Jr.");
+        // A name on the closing's own line may be the person thanked.
+        keep("Booked.\n\nThanks, Alex");
+        // A bare address gives no name to match but the model's.
+        assert_eq!(
+            drop_name_after_closing("Booked.\n\nThanks,\nalex", "alex@x.example"),
+            "Booked.\n\nThanks,\nalex"
+        );
     }
 
     #[test]

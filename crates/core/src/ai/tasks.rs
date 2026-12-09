@@ -250,7 +250,7 @@ pub async fn write(
         (None, prompts::split_subject(&answer.text).1)
     };
     let text = if request.has_signature {
-        prompts::drop_name_after_closing(&text)
+        prompts::drop_name_after_closing(&text, &request.writer)
     } else {
         text
     };
