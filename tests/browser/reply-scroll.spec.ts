@@ -1027,6 +1027,9 @@ test("Writing a reply: Settings and back leaves the reader where it was", async 
     return reader.scrollTop;
   });
   expect(start).toBeGreaterThan(0);
+  // Still let go, short of the end: a reply stuck there finds its way back
+  // on its own, which isn't the case this test is about (found in review).
+  expect(await fromEnd(page)).toBeGreaterThan(100);
   // The folded sidebar floats over the list; its Settings button.
   await page.locator("[data-toolbar-start] button").first().click();
   await page.locator(".sidebar-peek").getByRole("button", { name: "Settings" }).click();
