@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Notices } from "../../../platform/tauri/bindings";
 import { APP_NAME } from "../../../shared/lib/brand";
+import { imeKey } from "../../../shared/lib/platform";
 import { useThirdPartyNotices } from "../../../shared/lib/queries";
 import { ClearIcon, SearchIcon } from "../../../shared/ui/icons";
 import {
@@ -42,6 +43,14 @@ export function LicensesDialog({ onClose }: { onClose: () => void }) {
       ref={ref}
       aria-labelledby="licenses-title"
       onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onKeyDown={(e) => {
+        // The app's web view keeps Esc in a search box for itself, so the
+        // dialog's cancel never comes: close on the key. Handling it here
+        // stops the cancel too, where a browser would send one.
+        if (e.key !== "Escape" || e.defaultPrevented || imeKey(e)) return;
         e.preventDefault();
         onClose();
       }}

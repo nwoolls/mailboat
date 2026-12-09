@@ -11084,6 +11084,13 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
 
 ### Bugs
 
+- [x] Esc didn't close the Open-source licenses sheet while its search box
+      had focus *(found 2026-12-08 while taking the 0.5.0 pictures)*. In
+      the app's web view, Esc in a search box never reaches the dialog as
+      a cancel, though it does in the browser tests' WebKit. Fixed
+      2026-12-08 (branch `licenses-esc`): the sheet closes on the Esc key
+      itself, and a browser test sends a key that brings no cancel.
+
 - [x] ↑ could outline the first email without scrolling to it *(found
       2026-12-02 from a flaky browser test, see Flaky tests →
       "back from the list, focus goes to an email that shows")*: when the
