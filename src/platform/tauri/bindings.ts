@@ -1398,6 +1398,11 @@ export type LabelUnread = {
 export type ListCursor = {
 	lastMessageAt: number,
 	threadId: ThreadId,
+	/**
+	 *  A search's group of the last row (`query::search_rank`): a search
+	 *  is ordered by it first. `None` for every other view.
+	 */
+	rank?: number | null,
 };
 
 export type ListQuery = {

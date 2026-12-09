@@ -349,25 +349,36 @@ fn addresses(list: &[String]) -> Outcome<Vec<Address>> {
         .collect()
 }
 
+/// `at:id`, and `:rank` for a search's page (`ListCursor::rank`).
 fn page_token(cursor: &ListCursor) -> String {
-    format!("{}:{}", cursor.last_message_at, cursor.thread_id.0)
+    match cursor.rank {
+        Some(rank) => format!("{}:{}:{rank}", cursor.last_message_at, cursor.thread_id.0),
+        None => format!("{}:{}", cursor.last_message_at, cursor.thread_id.0),
+    }
 }
 
 fn parse_page(page: Option<&str>) -> Outcome<Option<ListCursor>> {
+    const NOT_OURS: &str = concat!("That page isn't one of ", env!("BRAND_NAME"), "'s.");
     let Some(p) = page.filter(|p| !p.is_empty()) else {
         return Ok(None);
     };
-    let (at, id) = p.split_once(':').ok_or(concat!(
-        "That page isn't one of ",
-        env!("BRAND_NAME"),
-        "'s."
-    ))?;
+    let mut parts = p.split(':');
+    let (Some(at), Some(id), rank, None) = (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(NOT_OURS.into());
+    };
+    let rank = match rank.map(str::parse) {
+        None => None,
+        Some(Ok(rank)) => Some(rank),
+        Some(Err(_)) => return Err(NOT_OURS.into()),
+    };
     match (at.parse(), id.parse()) {
         (Ok(at), Ok(id)) => Ok(Some(ListCursor {
             last_message_at: at,
             thread_id: ThreadId(id),
+            rank,
         })),
-        _ => Err(concat!("That page isn't one of ", env!("BRAND_NAME"), "'s.").into()),
+        _ => Err(NOT_OURS.into()),
     }
 }
 
@@ -722,8 +733,9 @@ allows drafts."
     }
 
     #[tool(
-        description = "Search the user's email (every shared account, or one) by words, \
-newest first. Spam and Trash aren't searched."
+        description = "Search the user's email (every shared account, or one) by words; \
+words in double quotes match as a phrase. Conversations whose subject or people match come \
+first, then the rest, each newest first. Spam and Trash aren't searched."
     )]
     async fn search_mail(
         &self,
@@ -1001,8 +1013,16 @@ mod tests {
         let c = ListCursor {
             last_message_at: 1_700,
             thread_id: ThreadId(42),
+            rank: None,
         };
         assert_eq!(parse_page(Some(&page_token(&c))).unwrap(), Some(c));
+        let ranked = ListCursor { rank: Some(1), ..c };
+        assert_eq!(
+            parse_page(Some(&page_token(&ranked))).unwrap(),
+            Some(ranked)
+        );
+        assert!(parse_page(Some("1:2:x")).is_err());
+        assert!(parse_page(Some("1:2:3:4")).is_err());
         assert!(parse_page(Some("drop table")).is_err());
         assert_eq!(parse_page(None).unwrap(), None);
     }
