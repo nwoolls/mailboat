@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.5.0-beta.6
+
+### Writing assistant
+
+- Replying to an email in the middle of a conversation, the writing assistant and its suggestions now answer that email instead of the newest one.
+- The writing assistant now shows when it opens on a reply that's taller than the window, such as a reply to many people: the reply scrolls to its top instead of staying at its end.
+- A draft from the writing assistant no longer puts your name, or the AI's own, on a line under "Thanks," when your signature follows.
+
+### Changes to mail and Undo
+
+- Changes to mail now reach Gmail one after another for each account, so a quick Mark as unread after opening a conversation is no longer overtaken by the mark-read, and one account no longer waits for another.
+- When Gmail refuses some of the conversations in an action, the error now says how many, and Undo (for archive, Move to Inbox, Trash, Spam and labels) still puts back the ones that changed.
+- Undo of a label change on conversations now changes only the emails that change touched: an email that already had an added label keeps it, and one that didn't have a removed label doesn't get it.
+- In the Trash, Move to Inbox on a conversation with only some of its emails deleted no longer takes it out of the list for a moment. On a mix of conversations it keeps the picks on the ones that stay, and Undo no longer reopens a conversation the move left where it was.
+
+### Window and Settings
+
+- Reply, Reply all and Forward now use Gmail's arrows: one arrow for Reply, a double arrow for Reply all, and the arrow turned right for Forward, so they're easy to tell apart.
+- The label picker stays with its button when the toolbar shifts after a window resize, and stays inside the window when its list grows.
+- The gray descriptions in Settings are darker in the light theme and a little brighter in the dark one, so they are easier to read.
+- Esc now closes the Open-source licenses sheet while its search box has focus.
+
+### Speed
+
+- The first start after updating is faster: the app checks its cached email much more quickly before the window shows.
+
 ## 0.5.0-beta.5
 
 ### Conversations
