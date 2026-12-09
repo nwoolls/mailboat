@@ -11592,6 +11592,23 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       "shrinks to fit", "scrolled part way", and Reply with AI in a 360px
       reader) fail without the fix.*
 
+- [x] ChatGPT was paused with "Couldn't check ChatGPT's Codex switches"
+      after Codex updated to 0.175 *(owner report, 2026-12-09)*; Check
+      again and signing in again didn't help. Codex 0.175 rejects a `-c`
+      setting it doesn't know, and four switches `codex features list`
+      reports (`pets`, `pets_creation`, `code_mode_all_tools_schema`,
+      `mcp_refresh_reason_telemetry`) can't be set with `-c
+      features.<name>=false`, so the check with every switch off failed
+      and ChatGPT paused, as it should when it can't check. *Fixed
+      2026-12-09, branch `codex-disable`: the check and each request turn
+      switches off with `--disable <name>`, which takes every switch Codex
+      reports (`codex::disable_args`), and only the switches Codex reports
+      are named, since both ways now fail on an unknown name; the fixed
+      list of tool names (`TOOLS_OFF`) is gone, as every name on it is
+      reported and turned off anyway. On Codex 0.175 the switches still on
+      and the tools in a request match the reviewed macOS lists
+      (`codex_switches_are_as_reviewed`, `codex_request_tools_are_as_reviewed`).*
+
 ## Later / unscheduled
 
 - [ ] Uninstalling on Windows *(found in review of Dependabot's #386,
