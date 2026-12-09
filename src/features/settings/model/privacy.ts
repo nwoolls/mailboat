@@ -189,5 +189,6 @@ export const STAYS_ON_THIS_COMPUTER: readonly string[] = [
   "Addresses you removed from compose suggestions, for all your accounts, until you restore them or delete all data. Removing an account keeps them.",
   "Your templates, for all your accounts, until you delete them or delete all data. Removing an account keeps them.",
   "Your saved searches, until you delete them or delete all data; one saved for a single account is deleted with that account.",
+  "The image and color choices you make for a sender, for all your accounts, until you delete all data. Removing an account keeps them.",
   "No account with us, no analytics and no crash reports.",
 ];

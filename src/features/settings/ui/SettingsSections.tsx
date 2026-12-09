@@ -39,6 +39,7 @@ import { SHORTCUTS } from "../../mailbox/model/shortcuts";
 import type {
   AppSettings,
   DockBadge,
+  EmailColors,
   NotificationContent,
   NotifyFor,
   RemoteImages,
@@ -812,6 +813,18 @@ export function ViewingSection() {
             onChange={(order) => viewingPrefs.set({ ...prefs, order })}
           />
         </Row>
+        <Row
+          label="Email colors"
+          description="Adapted emails follow the theme, with their colors adjusted in dark mode. Original shows formatted emails on white, as their senders made them; plain text still follows the theme. A sender you switch in the reader keeps that choice."
+        >
+          <Segmented
+            label="Email colors"
+            value={settings?.emailColors ?? "adapted"}
+            options={EMAIL_COLORS}
+            onChange={(emailColors) => update({ emailColors })}
+            disabled={!settings}
+          />
+        </Row>
       </Group>
       <InboxCategoriesGroup settings={settings} update={update} />
       <Group title="Search">
@@ -1102,6 +1115,11 @@ const THEMES: { value: Theme; label: string }[] = [
   { value: "dark", label: "Dark" },
 ];
 
+const EMAIL_COLORS: { value: EmailColors; label: string }[] = [
+  { value: "adapted", label: "Adapted" },
+  { value: "original", label: "Original" },
+];
+
 export function AppearanceSection({
   header,
 }: {
@@ -1203,7 +1221,7 @@ export function AppearanceSection({
                 "sidebarTint",
                 "Window",
                 "--glass-sidebar-base",
-                "The glass behind everything: sidebar, reader and list.",
+                "The glass behind everything: sidebar, reader and list. In the light theme, also how much shows through under an open email.",
               ],
               [
                 "listTint",

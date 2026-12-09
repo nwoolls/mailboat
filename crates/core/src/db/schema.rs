@@ -628,3 +628,16 @@ pub const MIGRATION_V31: &str = concat!(
     "UPDATE message_bodies SET parts_version = 0 WHERE parts_version > 0 AND (",
     "cjk_or_replacement(html) OR cjk_or_replacement(text));"
 );
+
+/// Senders whose emails open adapted to the theme, chosen in the reader
+/// ("Adapted colors"), so the choice wins over Settings → Viewing → Email
+/// colors on "Original" (#418). Kept apart from `sender_color_prefs`, whose
+/// rows still mean "Original", so an older build reading the database sees
+/// what it always did; when both tables hold a sender (an older build chose
+/// "Original" again), the newer row wins (`store::sender_color_choice`).
+pub const MIGRATION_V32: &str = r#"
+CREATE TABLE IF NOT EXISTS sender_color_adapted (
+  sender_email TEXT PRIMARY KEY COLLATE NOCASE,
+  updated_at INTEGER NOT NULL
+);
+"#;

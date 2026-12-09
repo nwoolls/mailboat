@@ -10887,6 +10887,35 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       the case where Windows refuses the marker is recorded in the
       decisions table, not guarded)*
 
+- [x] Email colors *(requested in
+      [#418](https://github.com/nwoolls/mailboat/issues/418); added by the
+      owner, 2026-12-09, for 0.5.0 if it is ready in time, else the next
+      release; built 2026-12-09, branch `email-colors`)*. In the light
+      theme an open email sits on translucent white instead of the glass's
+      gray tint: nearly every email is made for white, and in light mode
+      adapting leaves an email's colors as they are, so the tint only made
+      it look dull. The white follows Settings → Appearance → Transparency
+      → Window (the owner's pick from a prototype, 2026-12-09): 88% white
+      by default, 58% at the slider's clearest, solid at its most solid.
+      Dark mode keeps the glass. A new setting, Settings →
+      Viewing → Email colors (Adapted, the default, or Original), shows
+      every formatted (HTML) email that could follow the theme in its
+      original colors on the white card; plain text still follows the
+      theme. A sender switched in the reader keeps that choice either way:
+      "Adapted colors" for a sender is now remembered too (a table of its
+      own, so an older build reads the database as before), and it wins
+      over an "Original" default. Settings → Privacy now says that
+      per-sender image and color choices are kept until all data is
+      deleted. A choice of background color
+      (also asked for) wasn't built: with white in the light theme there
+      is little left for it, and the dark-mode remap picks text colors for
+      the app's own dark glass, so another color would bring back text
+      that is hard to read. To try: in the light theme an open email is
+      white with a little of the wallpaper showing, more or less as the
+      Window slider moves; with Email colors on Original, a dark-theme
+      email shows on the white card, and "Adapted colors" on it keeps that
+      sender adapted.
+
 - [ ] Release docs for 0.5.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
       feature's pull request adds what it needs here:
@@ -10929,6 +10958,15 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         website's two download buttons link to `Mailboat_universal.dmg`
         (the release also keeps `Mailboat_aarch64.dmg`, the same file, so
         today's links work until then). No policy change.
+      - [ ] Email colors: a FEATURES.md line where it covers reading in
+        light and dark mode, that an open email sits on white in the light
+        theme and that Settings → Viewing → Email colors can show formatted
+        emails in their original colors. Pictures in the light theme may
+        need taking again where they show an open email. No website card
+        change. The policy must add, where it lists what stays on the
+        computer, that image and color choices made for a sender are kept
+        by address until all data is deleted (Settings → Privacy says so
+        now); nothing new leaves the computer.
       - [ ] The undo key on the Undo toast: a FEATURES.md line where it
         covers Undo after an action (the swipe-to-archive passage), that
         the toast's Undo button shows ⌘Z (Ctrl+Z on Windows), and that z

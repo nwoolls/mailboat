@@ -170,8 +170,9 @@ export const commands = {
 	 */
 	senderAllowImages: (senderEmail: string, allow: boolean) => typedError<null, AppError>(__TAURI_INVOKE("sender_allow_images", { senderEmail, allow })),
 	/**
-	 *  Remembers (or forgets) that a sender's emails open with their original
-	 *  colors on the white card, for every account.
+	 *  Remembers whether a sender's emails open with their original colors on
+	 *  the white card or adapted to the theme, for every account. Either wins
+	 *  over Settings → Viewing → Email colors.
 	 */
 	senderOriginalColors: (senderEmail: string, original: boolean) => typedError<null, AppError>(__TAURI_INVOKE("sender_original_colors", { senderEmail, original })),
 	/**  Copies text to the clipboard (a tracking number, an address). */
@@ -802,6 +803,8 @@ export type AppSettings_Deserialize = {
 	 *  own dark styles all follow it, from the first paint.
 	 */
 	theme?: Theme,
+	/**  How emails are colored, for senders without a choice of their own. */
+	emailColors?: EmailColors,
 	/**
 	 *  Which of the app icon choices shows in the Dock, by name (e.g.
 	 *  "C10-orange"); `None` is the icon the app is built with.
@@ -858,6 +861,8 @@ export type AppSettings_Serialize = {
 	 *  own dark styles all follow it, from the first paint.
 	 */
 	theme: Theme,
+	/**  How emails are colored, for senders without a choice of their own. */
+	emailColors: EmailColors,
 	/**
 	 *  Which of the app icon choices shows in the Dock, by name (e.g.
 	 *  "C10-orange"); `None` is the icon the app is built with.
@@ -1177,6 +1182,14 @@ export type EditorImageQuery = {
 	width: string | null,
 	height: string | null,
 };
+
+/**
+ *  How emails that can follow the theme are shown, for senders without a
+ *  choice of their own (the reader's "Original colors" / "Adapted colors",
+ *  which wins): adapted to the theme (the default), or in their original
+ *  colors on a white card.
+ */
+export type EmailColors = "adapted" | "original";
 
 /**
  *  A right-click on an image or link inside an email, at `x`, `y` in the
@@ -1722,8 +1735,9 @@ export type OpenedMessage = {
 	/**  Files attached to the message (inline images left out). */
 	attachments: Attachment[],
 	/**
-	 *  Shown with its original colors on the white card, because its
-	 *  sender was switched to "Original colors" (remembered by address).
+	 *  Shown with its original colors on the white card: its sender was
+	 *  switched to "Original colors" (remembered by address), or has no
+	 *  choice of its own and Settings → Viewing → Email colors says so.
 	 */
 	originalColors: boolean,
 	/**  The package the email says is on its way, for the card above it. */
