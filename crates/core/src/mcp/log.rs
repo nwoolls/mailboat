@@ -71,16 +71,25 @@ pub fn record(conn: &Connection, request: &Request<'_>, ok: bool) -> Result<()> 
     Ok(())
 }
 
-/// The newest requests first, `limit` of them after skipping `offset`.
+/// The newest requests of the last 30 days first, `limit` of them after
+/// skipping `offset`, and how many there are.
 pub fn recent(conn: &Connection, offset: u32, limit: u32) -> Result<McpLogPage> {
-    let total: u32 = conn.query_row("SELECT COUNT(*) FROM mcp_log", [], |r| r.get(0))?;
+    // Older ones are deleted only when a new request is noted, so a quiet
+    // month would otherwise still show them.
+    let since = now_millis() - KEEP_MS;
+    let total: u32 = conn.query_row(
+        "SELECT COUNT(*) FROM mcp_log WHERE at >= ?1",
+        [since],
+        |r| r.get(0),
+    )?;
     let mut stmt = conn.prepare(
         "SELECT g.id, g.at, g.client, g.tool, g.account_id, g.thread_id, t.subject, g.detail, g.ok
          FROM mcp_log g LEFT JOIN threads t ON t.id = g.thread_id
+         WHERE g.at >= ?3
          ORDER BY g.at DESC, g.id DESC LIMIT ?1 OFFSET ?2",
     )?;
     let entries = stmt
-        .query_map([limit, offset], |r| {
+        .query_map(params![limit, offset, since], |r| {
             Ok(McpLogEntry {
                 id: r.get(0)?,
                 at: r.get(1)?,
@@ -126,6 +135,21 @@ mod tests {
         assert_eq!(tools, ["list_labels", "search_mail"]);
         assert!(!log[0].ok);
         assert_eq!(log[1].detail, "\"invoice\": 3 results");
+    }
+
+    #[test]
+    fn a_quiet_month_still_hides_older_requests() {
+        let db = Db::open_in_memory().unwrap();
+        let conn = db.conn();
+        // Nothing new is noted, so nothing deletes it.
+        conn.execute(
+            "INSERT INTO mcp_log (at, client, tool, detail, ok) VALUES (?1, 'x', 'old', '', 1)",
+            [now_millis() - KEEP_MS - 1],
+        )
+        .unwrap();
+        let page = recent(&conn, 0, 10).unwrap();
+        assert_eq!(page.total, 0);
+        assert!(page.entries.is_empty());
     }
 
     #[test]

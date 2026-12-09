@@ -52,7 +52,10 @@ export function Pager({
             aria-current={item === page ? "page" : undefined}
             onClick={() => onChange(item)}
             className={`${BUTTON} ${
-              item === page ? "border-accent bg-accent font-medium text-white" : PLAIN
+              // The focus ring is the accent too, so on this one it goes outside.
+              item === page
+                ? "border-accent bg-accent font-medium text-white focus-visible:outline-offset-2"
+                : PLAIN
             }`}
           >
             {item + 1}

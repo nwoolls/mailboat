@@ -11022,6 +11022,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         quotes match as a phrase; conversations whose subject or people
         match come before the rest). The website's search card may say it.
         No picture or policy change.
+      - [ ] Pages in "What AI apps asked for": a FEATURES.md line where it
+        covers AI apps (Settings lists every request of the last 30 days,
+        10 a page). No picture or policy change.
       - Uninstalling on Windows: *moved to "Later / unscheduled" (owner,
         2026-12-08)*
 
@@ -11152,7 +11155,10 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       seven (`pagerItems`, always seven slots wide, so the buttons stay
       put).
       The database hands over one page and the total
-      (`mcp::log::recent`), so only that page is read.
+      (`mcp::log::recent`), counting only the last 30 days: older requests
+      are deleted when a new one is noted, so after a quiet month the list
+      could otherwise still show them. While the next page loads, the rows,
+      range and highlighted button stay on the page shown.
 
 ### Bugs
 

@@ -34,13 +34,19 @@ export function AiAppsGroups() {
   const access = mcpAccess(settings?.mcp);
   const setup = useMcpSetup().data;
   const connect = useMcpConnect();
-  // The page asked for, newest first. Old requests can be forgotten while
-  // it's open (30 days), so a page past the end goes back to the last one.
-  const [page, setPage] = useState(0);
-  const logPage = useMcpLog(page, LOG_PAGE_SIZE).data;
+  // The page asked for, newest first, and the page shown: the one the
+  // rows came from, which is the last page until the next one arrives.
+  // Old requests can be forgotten while it's open (30 days), so when the
+  // answer for the page asked for finds it past the end, it goes back to
+  // the last page.
+  const [wanted, setPage] = useState(0);
+  const logQuery = useMcpLog(wanted, LOG_PAGE_SIZE);
+  const logPage = logQuery.data;
+  const page = logPage?.page ?? wanted;
   const log = logPage?.entries ?? [];
   const total = logPage?.total ?? 0;
-  if (logPage && page > lastLogPage(total)) setPage(lastLogPage(total));
+  if (logPage && !logQuery.isPlaceholderData && page === wanted && page > lastLogPage(total))
+    setPage(lastLogPage(total));
 
   const change = (next: typeof access) =>
     settings &&
