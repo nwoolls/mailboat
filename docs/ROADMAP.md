@@ -11084,6 +11084,21 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
 
 ### Bugs
 
+- [x] A reply from the writing assistant could end with a name under
+      "Thanks," above the signature, which already has the name *(found
+      2026-12-08 while taking the 0.5.0 pictures)*: Apple's on-device
+      model signs though the instructions say nothing goes after the
+      closing, with the writer's name or with its own ("foundation
+      model"). Fixed 2026-12-08 (branch `ai-sign-off`): when a signature
+      follows, a last line that is the writer's name (first or full, from
+      the From line) or the model's own is taken off the answer when it
+      comes right after a known closing ("Thanks,", "Best regards," and so
+      on) (`prompts::drop_name_after_closing`). Any other line stays, and
+      so do a list item and a name on the closing's own line ("Thanks,
+      Alex"). Text asked for that itself ends in a closing and the
+      writer's name, on lines of their own, would lose the name: an
+      accepted trade-off.
+
 - [x] Esc didn't close the Open-source licenses sheet while its search box
       had focus *(found 2026-12-08 while taking the 0.5.0 pictures)*. In
       the app's web view, Esc in a search box never reaches the dialog as
