@@ -995,3 +995,52 @@ test("Writing a reply scrolled part way: opening the assistant doesn't pull the 
     }),
   ).toBeGreaterThanOrEqual(-1);
 });
+
+/**
+ * Settings and back while writing a reply, scrolled up a little from it
+ * (owner report, 2026-12-09). In a window whose sidebar is folded, Settings
+ * shows its sections where the sidebar goes, so the hidden reader is
+ * narrower until Back. Each email measures itself again at the new width,
+ * with its frame collapsed for a moment, and WebKit pulled the reader up
+ * to the shorter end there and then: Back left it far above the reply.
+ */
+test("Writing a reply: Settings and back leaves the reader where it was", async ({ page }) => {
+  // Folds the sidebar (narrow-window.spec.ts).
+  await page.setViewportSize({ width: 700, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&conversation=all");
+  await page.getByRole("option").first().click();
+  await expect(page.getByTitle("Message content").first()).toBeVisible();
+  await contentSettled(page);
+  await page.getByRole("button", { name: "Reply", exact: true }).last().click();
+  await contentSettled(page, 'section[aria-label="Reply"]');
+  await expect.poll(() => fromEnd(page), { timeout: 15_000 }).toBeLessThanOrEqual(2);
+  await page.keyboard.insertText("A few words.");
+  const readerWidth = () =>
+    page.evaluate(() => document.querySelector(".reader-scroll")!.getBoundingClientRect().width);
+  const width = await readerWidth();
+  const start = await page.evaluate(async () => {
+    const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
+    // By hand, a little way up: the reply lets go of the end.
+    window.dispatchEvent(new WheelEvent("wheel"));
+    reader.scrollTop -= 150;
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    return reader.scrollTop;
+  });
+  expect(start).toBeGreaterThan(0);
+  // Still let go, short of the end: a reply stuck there finds its way back
+  // on its own, which isn't the case this test is about (found in review).
+  expect(await fromEnd(page)).toBeGreaterThan(100);
+  // The folded sidebar floats over the list; its Settings button.
+  await page.locator("[data-toolbar-start] button").first().click();
+  await page.locator(".sidebar-peek").getByRole("button", { name: "Settings" }).click();
+  await expect(page.locator("[aria-label^='Settings: ']")).toBeVisible();
+  // The hidden reader narrowed, and its emails measured again.
+  await expect.poll(readerWidth).toBeLessThan(width - 50);
+  await contentSettled(page);
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect.poll(readerWidth).toBe(width);
+  await contentSettled(page);
+  expect(
+    await page.evaluate(() => document.querySelector(".reader-scroll")!.scrollTop),
+  ).toBeCloseTo(start, 0);
+});
