@@ -628,3 +628,10 @@ pub const MIGRATION_V31: &str = concat!(
     "UPDATE message_bodies SET parts_version = 0 WHERE parts_version > 0 AND (",
     "cjk_or_replacement(html) OR cjk_or_replacement(text));"
 );
+
+/// A sender's color choice can now be either way (#418): with Settings →
+/// Appearance → Email colors on "Original", "Adapted colors" for a sender
+/// has to be remembered too. Rows saved before were all "Original".
+pub const MIGRATION_V32: &str = r#"
+ALTER TABLE sender_color_prefs ADD COLUMN original INTEGER NOT NULL DEFAULT 1;
+"#;

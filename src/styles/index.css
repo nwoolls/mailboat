@@ -217,6 +217,15 @@ html.resizing iframe {
   outline: 2px solid color-mix(in srgb, var(--color-accent) 70%, transparent);
   outline-offset: -2px;
 }
+/* An open email in the light theme is white, not glass: nearly every email
+   is made for white, and in light mode an adapted email keeps its own
+   colors, so on the gray tint it only looked dull (#418). Dark mode keeps
+   the glass, where the colors are remapped for it. */
+@media (prefers-color-scheme: light) {
+  .message-card.email-sheet {
+    background: #fff;
+  }
+}
 .message-card-collapsed {
   background: color-mix(in srgb, var(--color-content) 2.5%, transparent);
 }

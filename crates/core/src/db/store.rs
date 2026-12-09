@@ -1134,35 +1134,31 @@ pub fn set_sender_allows_images(conn: &Connection, sender_email: &str, allow: bo
     Ok(())
 }
 
-/// Whether the sender's emails open with their original colors (the
-/// reader's "Original colors"), remembered by address for every account.
-pub fn sender_wants_original_colors(conn: &Connection, sender_email: &str) -> Result<bool> {
-    Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM sender_color_prefs WHERE sender_email = ?1)",
-        [sender_email],
-        |r| r.get(0),
-    )?)
+/// The sender's own color choice (the reader's "Original colors" or
+/// "Adapted colors"), remembered by address for every account: `Some(true)`
+/// for original colors, `Some(false)` for adapted, `None` when the sender
+/// follows Settings → Appearance → Email colors.
+pub fn sender_color_choice(conn: &Connection, sender_email: &str) -> Result<Option<bool>> {
+    Ok(conn
+        .query_row(
+            "SELECT original FROM sender_color_prefs WHERE sender_email = ?1",
+            [sender_email],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
 
-/// Remembers (or forgets) that a sender's emails open with their original
-/// colors.
+/// Remembers a sender's color choice: original colors, or adapted.
 pub fn set_sender_original_colors(
     conn: &Connection,
     sender_email: &str,
     original: bool,
 ) -> Result<()> {
-    if original {
-        conn.execute(
-            "INSERT INTO sender_color_prefs (sender_email, updated_at) VALUES (?1, ?2)
-             ON CONFLICT (sender_email) DO UPDATE SET updated_at = excluded.updated_at",
-            params![sender_email, now_millis()],
-        )?;
-    } else {
-        conn.execute(
-            "DELETE FROM sender_color_prefs WHERE sender_email = ?1",
-            [sender_email],
-        )?;
-    }
+    conn.execute(
+        "INSERT INTO sender_color_prefs (sender_email, original, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT (sender_email) DO UPDATE SET original = excluded.original, updated_at = excluded.updated_at",
+        params![sender_email, original, now_millis()],
+    )?;
     Ok(())
 }
 
@@ -1454,15 +1450,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn original_colors_are_remembered_per_sender_whatever_the_case() {
+    fn color_choices_are_remembered_per_sender_whatever_the_case() {
         let db = crate::db::Db::open_in_memory().unwrap();
         let conn = db.conn();
-        assert!(!sender_wants_original_colors(&conn, "news@key.example").unwrap());
+        assert_eq!(
+            sender_color_choice(&conn, "news@key.example").unwrap(),
+            None
+        );
         set_sender_original_colors(&conn, "News@Key.example", true).unwrap();
         set_sender_original_colors(&conn, "news@key.example", true).unwrap();
-        assert!(sender_wants_original_colors(&conn, "news@key.example").unwrap());
-        assert!(!sender_wants_original_colors(&conn, "other@key.example").unwrap());
+        assert_eq!(
+            sender_color_choice(&conn, "news@key.example").unwrap(),
+            Some(true)
+        );
+        assert_eq!(
+            sender_color_choice(&conn, "other@key.example").unwrap(),
+            None
+        );
+        // "Adapted colors" is remembered too, so it wins over an "Original"
+        // default in Settings.
         set_sender_original_colors(&conn, "news@key.example", false).unwrap();
-        assert!(!sender_wants_original_colors(&conn, "NEWS@key.example").unwrap());
+        assert_eq!(
+            sender_color_choice(&conn, "NEWS@key.example").unwrap(),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn choices_saved_before_either_way_was_kept_stay_original() {
+        let db = crate::db::Db::open_in_memory().unwrap();
+        let conn = db.conn();
+        // A row as saved before MIGRATION_V32: no `original` column given.
+        conn.execute(
+            "INSERT INTO sender_color_prefs (sender_email, updated_at) VALUES ('news@key.example', 1)",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            sender_color_choice(&conn, "news@key.example").unwrap(),
+            Some(true)
+        );
     }
 }

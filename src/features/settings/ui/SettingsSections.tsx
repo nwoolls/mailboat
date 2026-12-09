@@ -39,6 +39,7 @@ import { SHORTCUTS } from "../../mailbox/model/shortcuts";
 import type {
   AppSettings,
   DockBadge,
+  EmailColors,
   NotificationContent,
   NotifyFor,
   RemoteImages,
@@ -1102,6 +1103,11 @@ const THEMES: { value: Theme; label: string }[] = [
   { value: "dark", label: "Dark" },
 ];
 
+const EMAIL_COLORS: { value: EmailColors; label: string }[] = [
+  { value: "adapted", label: "Adapted" },
+  { value: "original", label: "Original" },
+];
+
 export function AppearanceSection({
   header,
 }: {
@@ -1115,6 +1121,7 @@ export function AppearanceSection({
   const save = useSaveAppSettings();
   const iconChoices = useAppInfo().data?.iconChoices ?? [];
   const theme = settings?.theme ?? "system";
+  const emailColors = settings?.emailColors ?? "adapted";
   const icon = shownIcon(settings?.appIcon);
   const change = (next: Partial<AppSettings>) =>
     settings &&
@@ -1133,10 +1140,14 @@ export function AppearanceSection({
           onClick={() => {
             setAppearance(DEFAULT_APPEARANCE);
             textSize.set("default");
-            change({ theme: "system", appIcon: null });
+            change({ theme: "system", emailColors: "adapted", appIcon: null });
           }}
           disabled={
-            isDefault(appearance) && size === "default" && theme === "system" && !settings?.appIcon
+            isDefault(appearance) &&
+            size === "default" &&
+            theme === "system" &&
+            emailColors === "adapted" &&
+            !settings?.appIcon
           }
         >
           Restore defaults
@@ -1161,6 +1172,18 @@ export function AppearanceSection({
             value={appearance.accent}
             options={ACCENTS.map((a) => ({ value: a.id, label: a.label, color: a.color }))}
             onChange={(accent) => setAppearance({ ...appearance, accent })}
+          />
+        </Row>
+        <Row
+          label="Email colors"
+          description="Adapted emails follow the theme, with their colors adjusted in dark mode. Original shows every email on white, as its sender made it. A sender you switch in the reader keeps that choice."
+        >
+          <Segmented
+            label="Email colors"
+            value={emailColors}
+            options={EMAIL_COLORS}
+            onChange={(next) => change({ emailColors: next })}
+            disabled={!settings}
           />
         </Row>
       </Group>

@@ -238,6 +238,7 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         (29, schema::MIGRATION_V29),
         (30, schema::MIGRATION_V30),
         (31, schema::MIGRATION_V31),
+        (32, schema::MIGRATION_V32),
     ];
     for (version, sql) in steps {
         if current < *version {
@@ -337,7 +338,7 @@ mod tests {
         let versions: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(versions, 31);
+        assert_eq!(versions, 32);
         // Migration 22's columns, with Gmail's defaults.
         conn.execute("INSERT INTO accounts (id, google_sub, email, color, oauth_client, created_at) VALUES (1, 's', 'a@example.com', '#5b8def', 'default', 0)", []).unwrap();
         conn.execute("INSERT INTO labels (account_id, gmail_label_id, name, kind) VALUES (1, 'L', 'L', 'user')", []).unwrap();
@@ -373,6 +374,7 @@ mod tests {
         conn.execute_batch(
             "DROP TABLE account_id_seq;
              DELETE FROM schema_migrations WHERE version >= 19;
+             ALTER TABLE sender_color_prefs DROP COLUMN original;
              ALTER TABLE labels DROP COLUMN list_visibility;
              ALTER TABLE labels DROP COLUMN message_visibility;
              ALTER TABLE sync_state DROP COLUMN labels_synced_at;
@@ -411,7 +413,8 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let mut conn = db.conn();
         conn.execute_batch(
-            "DROP TABLE templates; DELETE FROM schema_migrations WHERE version >= 24",
+            "DROP TABLE templates; DELETE FROM schema_migrations WHERE version >= 24;
+             ALTER TABLE sender_color_prefs DROP COLUMN original;",
         )
         .unwrap();
         saved_summaries(&conn);
@@ -554,8 +557,11 @@ mod tests {
             .unwrap();
         }
         // A database at version 30, upgraded.
-        conn.execute("DELETE FROM schema_migrations WHERE version = 31", [])
-            .unwrap();
+        conn.execute_batch(
+            "DELETE FROM schema_migrations WHERE version >= 31;
+             ALTER TABLE sender_color_prefs DROP COLUMN original;",
+        )
+        .unwrap();
         migrate(&mut conn).unwrap();
         let ids = |sql: &str| -> Vec<i64> {
             conn.prepare(sql)
@@ -672,6 +678,7 @@ mod tests {
         let mut conn = db.conn();
         conn.execute_batch(
             "DROP TABLE image_cache; DROP TABLE templates; DELETE FROM schema_migrations WHERE version >= 21;
+             ALTER TABLE sender_color_prefs DROP COLUMN original;
              ALTER TABLE labels DROP COLUMN list_visibility;
              ALTER TABLE labels DROP COLUMN message_visibility;
              ALTER TABLE sync_state DROP COLUMN labels_synced_at;

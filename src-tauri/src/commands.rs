@@ -593,8 +593,9 @@ pub struct OpenedMessage {
     pub image_policy: ImagePolicy,
     /// Files attached to the message (inline images left out).
     pub attachments: Vec<Attachment>,
-    /// Shown with its original colors on the white card, because its
-    /// sender was switched to "Original colors" (remembered by address).
+    /// Shown with its original colors on the white card: its sender was
+    /// switched to "Original colors" (remembered by address), or has no
+    /// choice of its own and Settings → Appearance → Email colors says so.
     pub original_colors: bool,
     /// The package the email says is on its way, for the card above it.
     pub shipment: Option<mail::shipment::Shipment>,
@@ -660,7 +661,15 @@ async fn open_message(
     let (image_policy, sender_email) = images::policy_for_message(&state.db.conn(), message_id)?;
     let images_allowed = image_policy.allows();
     let sender_name = images::sender_name(&state.db.conn(), message_id)?;
-    let original_colors = store::sender_wants_original_colors(&state.db.conn(), &sender_email)?;
+    // The sender's own choice wins; without one, the setting decides.
+    let sender_colors = store::sender_color_choice(&state.db.conn(), &sender_email)?;
+    let original_colors = match sender_colors {
+        Some(original) => original,
+        None => {
+            mail_core::settings::load(&state.db.conn())?.email_colors
+                == mail_core::settings::EmailColors::Original
+        }
+    };
     // Inline images are part of the email, not remote content, so they're
     // fetched (once, then cached) whatever the remote-image choice.
     let inline = match state.gmail_for(account) {
@@ -746,8 +755,9 @@ pub fn code_copy(code: String) -> CmdResult<()> {
     Ok(crate::email_menu::copy_text(&code, true).map_err(CoreError::Other)?)
 }
 
-/// Remembers (or forgets) that a sender's emails open with their original
-/// colors on the white card, for every account.
+/// Remembers whether a sender's emails open with their original colors on
+/// the white card or adapted to the theme, for every account. Either wins
+/// over Settings → Appearance → Email colors.
 #[tauri::command]
 #[specta::specta]
 pub fn sender_original_colors(

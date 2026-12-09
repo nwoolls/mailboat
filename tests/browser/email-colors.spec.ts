@@ -23,3 +23,22 @@ for (const [colors, what] of [
     const f = (await frame.boundingBox())!;
     expect(b.y + b.height).toBeLessThanOrEqual(f.y);
   });
+
+/**
+ * In the light theme an open email sits on white, as nearly every email is
+ * made for (#418): on the glass's gray tint it looked dull. Dark mode keeps
+ * the glass, where its colors are remapped for it.
+ */
+for (const scheme of ["light", "dark"] as const)
+  test(`an open email in the ${scheme} theme sits on ${scheme === "light" ? "white" : "the glass"}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/tests/browser/harness.html?mode=inline&colors=2");
+    const frame = page.getByTitle("Message content");
+    await expect(frame).toBeVisible();
+    const card = page.locator("section.message-card").filter({ has: frame });
+    await expect(card).toHaveCount(1);
+    if (scheme === "light") await expect(card).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    else await expect(card).not.toHaveCSS("background-color", "rgb(255, 255, 255)");
+  });

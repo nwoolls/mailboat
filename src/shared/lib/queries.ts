@@ -458,6 +458,9 @@ export function useSaveAppSettings() {
     // Open emails follow a new remote-image default at once.
     onSuccess: (_saved, next, context) => {
       if (context?.previous?.remoteImages !== next.remoteImages) void refreshImageRules(qc);
+      // Open emails follow a new color default at once too.
+      if (context?.previous?.emailColors !== next.emailColors)
+        void qc.invalidateQueries({ queryKey: ["message"] });
       // A smaller limit trims the cache at once.
       if (context?.previous?.imageCacheMb !== next.imageCacheMb)
         void qc.invalidateQueries({ queryKey: keys.imageCache });
