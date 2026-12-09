@@ -10889,10 +10889,14 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       by default, 58% at the slider's clearest, solid at its most solid.
       Dark mode keeps the glass. A new setting, Settings →
       Viewing → Email colors (Adapted, the default, or Original), shows
-      every email that could follow the theme in its original colors on
-      the white card. A sender switched in the reader keeps that choice
-      either way: "Adapted colors" for a sender is now remembered too, so
-      it wins over an "Original" default. A choice of background color
+      every formatted (HTML) email that could follow the theme in its
+      original colors on the white card; plain text still follows the
+      theme. A sender switched in the reader keeps that choice either way:
+      "Adapted colors" for a sender is now remembered too (a table of its
+      own, so an older build reads the database as before), and it wins
+      over an "Original" default. Settings → Privacy now says that
+      per-sender image and color choices are kept until all data is
+      deleted. A choice of background color
       (also asked for) wasn't built: with white in the light theme there
       is little left for it, and the dark-mode remap picks text colors for
       the app's own dark glass, so another color would bring back text
@@ -10946,10 +10950,13 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         today's links work until then). No policy change.
       - [ ] Email colors: a FEATURES.md line where it covers reading in
         light and dark mode, that an open email sits on white in the light
-        theme and that Settings → Viewing → Email colors can show every
-        email in its original colors. Pictures in the light theme may need
-        taking again where they show an open email. No website card or
-        policy change: nothing new leaves the computer.
+        theme and that Settings → Viewing → Email colors can show formatted
+        emails in their original colors. Pictures in the light theme may
+        need taking again where they show an open email. No website card
+        change. The policy may add, where it lists what stays on the
+        computer, that image and color choices made for a sender are kept
+        by address until all data is deleted (Settings → Privacy says so
+        now); nothing new leaves the computer.
       - [ ] The undo key on the Undo toast: a FEATURES.md line where it
         covers Undo after an action (the swipe-to-archive passage), that
         the toast's Undo button shows ⌘Z (Ctrl+Z on Windows), and that z

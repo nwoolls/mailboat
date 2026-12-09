@@ -28,8 +28,9 @@ for (const [colors, what] of [
  * In the light theme an open email sits on translucent white, as nearly
  * every email is made for (#418): on the glass's gray tint it looked dull.
  * The white follows the Window transparency slider (`--glass-sidebar-adjust`,
- * -10 to +93.5 points): 88% by default, 58% at its clearest, solid at its
- * most solid. Dark mode keeps the glass, where its colors are remapped.
+ * which runs from -10 to +90 points in the light theme, its tint being
+ * 10%): 88% by default, 58% at its clearest, solid at its most solid. Dark
+ * mode keeps the glass, where its colors are remapped.
  */
 async function openCard(page: Page, scheme: "light" | "dark") {
   await page.emulateMedia({ colorScheme: scheme });
@@ -41,18 +42,20 @@ async function openCard(page: Page, scheme: "light" | "dark") {
   return card;
 }
 
-/** The card's background as white and alpha, or null if it isn't white. */
-function whiteAlpha(card: Locator, adjust?: string) {
+/** The card's background color and alpha, with the slider set to `adjust`. */
+function background(card: Locator, adjust?: string) {
   return card.evaluate((el: HTMLElement, value) => {
     // The card eases its color (transition-colors); read where it lands.
     el.style.transition = "none";
     if (value !== undefined) el.style.setProperty("--glass-sidebar-adjust", value);
     const bg = getComputedStyle(el).backgroundColor;
-    const srgb = /^(?:color\(srgb 1 1 1|oklab\(1 0 0)(?: \/ ([\d.]+))?\)$/.exec(bg);
-    if (srgb) return srgb[1] === undefined ? 1 : Number(srgb[1]);
-    const rgb = /^rgba?\(255, 255, 255(?:, ([\d.]+))?\)$/.exec(bg);
-    if (rgb) return rgb[1] === undefined ? 1 : Number(rgb[1]);
-    return null;
+    // The same color drawn by the browser on a 1px canvas gives its sRGB
+    // channels and alpha, whatever notation the browser reports it in.
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r = 0, g = 0, b = 0, a = 0] = ctx.getImageData(0, 0, 1, 1).data;
+    return { white: r === 255 && g === 255 && b === 255, alpha: a / 255 };
   }, adjust);
 }
 
@@ -60,13 +63,23 @@ test("an open email in the light theme sits on white that follows the Window sli
   page,
 }) => {
   const card = await openCard(page, "light");
-  expect(await whiteAlpha(card)).toBeCloseTo(0.88, 2);
-  expect(await whiteAlpha(card, "-10%")).toBeCloseTo(0.58, 2);
-  expect(await whiteAlpha(card, "93.5%")).toBeCloseTo(1, 2);
-  expect(await whiteAlpha(card, "0%")).toBeCloseTo(0.88, 2);
+  for (const [adjust, alpha] of [
+    [undefined, 0.88],
+    ["-10%", 0.58],
+    ["0%", 0.88],
+  ] as const) {
+    const bg = await background(card, adjust);
+    expect(bg.white).toBe(true);
+    expect(bg.alpha).toBeCloseTo(alpha, 2);
+  }
+  // The slider's most solid in the light theme: fully opaque.
+  expect(await background(card, "90%")).toEqual({ white: true, alpha: 1 });
 });
 
 test("an open email in the dark theme sits on the glass", async ({ page }) => {
   const card = await openCard(page, "dark");
-  expect(await whiteAlpha(card)).toBeNull();
+  // The glass's own tint: the content color at 7%, as before.
+  const bg = await background(card);
+  expect(bg.white).toBe(false);
+  expect(bg.alpha).toBeCloseTo(0.07, 2);
 });

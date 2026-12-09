@@ -629,9 +629,15 @@ pub const MIGRATION_V31: &str = concat!(
     "cjk_or_replacement(html) OR cjk_or_replacement(text));"
 );
 
-/// A sender's color choice can now be either way (#418): with Settings →
-/// Viewing → Email colors on "Original", "Adapted colors" for a sender
-/// has to be remembered too. Rows saved before were all "Original".
+/// Senders whose emails open adapted to the theme, chosen in the reader
+/// ("Adapted colors"), so the choice wins over Settings → Viewing → Email
+/// colors on "Original" (#418). Kept apart from `sender_color_prefs`, whose
+/// rows still mean "Original", so an older build reading the database sees
+/// what it always did; when both tables hold a sender (an older build chose
+/// "Original" again), the newer row wins (`store::sender_color_choice`).
 pub const MIGRATION_V32: &str = r#"
-ALTER TABLE sender_color_prefs ADD COLUMN original INTEGER NOT NULL DEFAULT 1;
+CREATE TABLE IF NOT EXISTS sender_color_adapted (
+  sender_email TEXT PRIMARY KEY COLLATE NOCASE,
+  updated_at INTEGER NOT NULL
+);
 "#;

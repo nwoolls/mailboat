@@ -374,7 +374,6 @@ mod tests {
         conn.execute_batch(
             "DROP TABLE account_id_seq;
              DELETE FROM schema_migrations WHERE version >= 19;
-             ALTER TABLE sender_color_prefs DROP COLUMN original;
              ALTER TABLE labels DROP COLUMN list_visibility;
              ALTER TABLE labels DROP COLUMN message_visibility;
              ALTER TABLE sync_state DROP COLUMN labels_synced_at;
@@ -413,8 +412,7 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let mut conn = db.conn();
         conn.execute_batch(
-            "DROP TABLE templates; DELETE FROM schema_migrations WHERE version >= 24;
-             ALTER TABLE sender_color_prefs DROP COLUMN original;",
+            "DROP TABLE templates; DELETE FROM schema_migrations WHERE version >= 24",
         )
         .unwrap();
         saved_summaries(&conn);
@@ -557,11 +555,8 @@ mod tests {
             .unwrap();
         }
         // A database at version 30, upgraded.
-        conn.execute_batch(
-            "DELETE FROM schema_migrations WHERE version >= 31;
-             ALTER TABLE sender_color_prefs DROP COLUMN original;",
-        )
-        .unwrap();
+        conn.execute("DELETE FROM schema_migrations WHERE version >= 31", [])
+            .unwrap();
         migrate(&mut conn).unwrap();
         let ids = |sql: &str| -> Vec<i64> {
             conn.prepare(sql)
@@ -678,7 +673,6 @@ mod tests {
         let mut conn = db.conn();
         conn.execute_batch(
             "DROP TABLE image_cache; DROP TABLE templates; DELETE FROM schema_migrations WHERE version >= 21;
-             ALTER TABLE sender_color_prefs DROP COLUMN original;
              ALTER TABLE labels DROP COLUMN list_visibility;
              ALTER TABLE labels DROP COLUMN message_visibility;
              ALTER TABLE sync_state DROP COLUMN labels_synced_at;
@@ -778,5 +772,30 @@ mod changed_elsewhere_tests {
         assert!(mine.changed_elsewhere().unwrap());
         assert!(!mine.changed_elsewhere().unwrap(), "reported once");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// `MIGRATION_V32` on a database from before it: a sender saved with
+    /// "Original colors" stays Original, and "Adapted" can be kept too.
+    #[test]
+    fn upgrading_keeps_senders_saved_with_original_colors() {
+        let db = Db::open_in_memory().unwrap();
+        let mut conn = db.conn();
+        conn.execute_batch(
+            "DROP TABLE sender_color_adapted;
+             DELETE FROM schema_migrations WHERE version >= 32;
+             INSERT INTO sender_color_prefs (sender_email, updated_at)
+               VALUES ('news@key.example', 1);",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        assert_eq!(
+            crate::db::store::sender_color_choice(&conn, "news@key.example").unwrap(),
+            Some(true)
+        );
+        crate::db::store::set_sender_original_colors(&conn, "news@key.example", false).unwrap();
+        assert_eq!(
+            crate::db::store::sender_color_choice(&conn, "news@key.example").unwrap(),
+            Some(false)
+        );
     }
 }

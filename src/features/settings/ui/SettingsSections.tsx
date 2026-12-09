@@ -815,7 +815,7 @@ export function ViewingSection() {
         </Row>
         <Row
           label="Email colors"
-          description="Adapted emails follow the theme, with their colors adjusted in dark mode. Original shows every email on white, as its sender made it. A sender you switch in the reader keeps that choice."
+          description="Adapted emails follow the theme, with their colors adjusted in dark mode. Original shows formatted emails on white, as their senders made them; plain text still follows the theme. A sender you switch in the reader keeps that choice."
         >
           <Segmented
             label="Email colors"

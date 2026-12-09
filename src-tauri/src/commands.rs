@@ -662,14 +662,7 @@ async fn open_message(
     let images_allowed = image_policy.allows();
     let sender_name = images::sender_name(&state.db.conn(), message_id)?;
     // The sender's own choice wins; without one, the setting decides.
-    let sender_colors = store::sender_color_choice(&state.db.conn(), &sender_email)?;
-    let original_colors = match sender_colors {
-        Some(original) => original,
-        None => {
-            mail_core::settings::load(&state.db.conn())?.email_colors
-                == mail_core::settings::EmailColors::Original
-        }
-    };
+    let original_colors = store::opens_in_original_colors(&state.db.conn(), &sender_email)?;
     // Inline images are part of the email, not remote content, so they're
     // fetched (once, then cached) whatever the remote-image choice.
     let inline = match state.gmail_for(account) {
