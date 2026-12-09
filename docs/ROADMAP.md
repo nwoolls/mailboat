@@ -11022,6 +11022,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         quotes match as a phrase; conversations whose subject or people
         match come before the rest). The website's search card may say it.
         No picture or policy change.
+      - [ ] Pages in "What AI apps asked for": a FEATURES.md line where it
+        covers AI apps (Settings lists every request of the last 30 days,
+        10 a page). No picture or policy change.
       - Uninstalling on Windows: *moved to "Later / unscheduled" (owner,
         2026-12-08)*
 
@@ -11141,6 +11144,21 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         generated bindings, the browser tests' fixtures and the Settings
         defaults) still count as `app`, and a test tries each such path the
         Rust code writes as a literal, so a new one fails the check.
+- [x] Pages in "What AI apps asked for" *(owner, 2026-12-09; built
+      2026-12-09, branch `mcp-log-pages`)*: Settings → AI listed the newest
+      50 requests in one long list, and anything older than those 50 in
+      the 30 days kept couldn't be seen. The list now shows 10 requests a
+      page (a fixed number, not a setting) and pages through every request
+      kept, with "11–20 of 34" beside a pager: previous and next arrows, a
+      button for each page, the current one in the accent color from
+      Appearance, and "…" for the pages left out once there are more than
+      seven (`pagerItems`, always seven slots wide, so the buttons stay
+      put).
+      The database hands over one page and the total
+      (`mcp::log::recent`), counting only the last 30 days: older requests
+      are deleted when a new one is noted, so after a quiet month the list
+      could otherwise still show them. While the next page loads, the rows,
+      range and highlighted button stay on the page shown.
 
 ### Bugs
 
