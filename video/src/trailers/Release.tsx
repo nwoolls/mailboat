@@ -88,7 +88,7 @@ export const RELEASE = themed(
       s: 1.5,
       y: 60,
       eyebrow: "Shipment cards",
-      title: "The store, the day, every email about it",
+      title: "The store and the day, in one card",
     },
   ],
   {

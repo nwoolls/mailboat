@@ -249,10 +249,10 @@ One-time codes come out of the email as a pill on its row (click it to copy the 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/shipment-dark.png">
-  <img src="images/features/shipment-light.png" alt="A shipping email with a card at the top: shipped with UPS from the store, arriving in two days, the item, the tracking and order numbers from two emails, and Track package, View order and Copy number" width="800">
+  <img src="images/features/shipment-light.png" alt="A shipping email with a card at the top: shipped with UPS from the store, its expected delivery day, the item, the tracking and order numbers from two emails, and Track package, View order and Copy number" width="800">
 </picture>
 
-An email about a package gets a card with what the email gives of its status, carrier, store, item and picture (when the email's images load), expected delivery day, tracking number and order number. An order confirmation gets an "Ordered" card when the store's markup says the order is being processed. The card joins the account's other emails about the same package (an order confirmation, then the shipping and delivery emails), shows the furthest status and the newest expected day any of them gives, and says how many it was built from ("From 3 emails"). Track package opens the carrier's tracking page for the number (UPS, USPS, FedEx, DHL, Canada Post, Royal Mail, OnTrac or Australia Post), Amazon's tracker for an Amazon order, or, when the carrier isn't known, the email's own tracking link, with the site named first. View order opens Amazon's order page, or the store's own order link from the email. It's all found on your computer: no carrier is asked for the package's status, and the number or order goes to the carrier, the store or the tracking site the email links to only when you click. There's no card in Spam or Trash.
+An email about a package gets a card with what the email gives of its status, carrier, store, item and picture (when the email's images load), expected delivery day, tracking number and order number. An order confirmation gets an "Ordered" card when the store's markup says the order is being processed. The card joins the account's other emails about the same package (an order confirmation, then the shipping and delivery emails), shows the furthest status and the newest expected day any of them gives, and says how many it was built from ("From 3 emails"). Track package opens the carrier's tracking page for the number (UPS, USPS, FedEx, DHL, Canada Post, Royal Mail, OnTrac or Australia Post), Amazon's tracker for an Amazon order, or, when the carrier isn't known, the email's own tracking link, with the site named first. View order opens Amazon's order page, or the store's own order link from the email. It's all found on your computer: no carrier or store is asked for the package's status, and the buttons open their page in your browser only when you click them. There's no card in Spam or Trash.
 
 ### Each email's own actions
 
@@ -287,7 +287,7 @@ Rest the pointer on a sender's name, or on anyone in an email's Details (or clic
   <img src="images/features/search-light.png" alt="Search results for a sender, listed from every account" width="800">
 </picture>
 
-Instant local search across all accounts, with Gmail's own operators (from:, has:attachment and the rest) merged in as the answer arrives. Return (or ↓, once the recent searches are put away) goes to the results with the first one highlighted, or to the open conversation when it's among them. Esc clears the search, then goes back to the list, and `/` selects the text so typing replaces it.
+Instant local search across all accounts, with Gmail's own operators (from:, has:attachment and the rest) merged in as the answer arrives. Return (or ↓, once the recent searches are put away) goes to the results with the first one highlighted, or to the open conversation when it's among them; with no results it stays in the box. Esc puts away the recent searches when they show, then clears the search, then goes back to the list, and `/` selects the text so typing replaces it.
 
 ### Saved searches
 
@@ -300,7 +300,7 @@ Instant local search across all accounts, with Gmail's own operators (from:, has
 
 *Animated:* [GIF](images/loops/saved-searches.gif) · [MP4](images/loops/saved-searches.mp4)
 
-Save a search such as `in:inbox label:Waiting` from its results (Save search in the list's heading), from ⌘K or from the + beside Saved searches, and it opens like a folder. Unlike a label's view, `in:inbox label:Waiting` lets a conversation go once it's archived. A search made of `in:`, `is:`, `label:` and `from:` opens at once from your computer, works offline and can show a count; any other search asks Gmail, and its row shows a cloud. A saved search covers every account or just one. Its menu (right-click or ⋮) edits the search in place as the results change, renames it, picks its count (unread, all or none), moves it, or deletes it, with Undo. Saved searches are kept on your computer until you delete them or delete all data; one saved for a single account goes when you remove that account.
+Save a search such as `in:inbox label:Waiting` from its results (Save search in the list's heading), from ⌘K or from the + beside Saved searches, and it opens like a folder. Unlike a label's view, `in:inbox label:Waiting` lets a conversation go once it's archived. A search the cache can answer (`in:`, `is:`, `label:` and `from:` terms, without `OR` or brackets) opens at once from your computer, works offline and can show a count, and asks Gmail only for older matches as you scroll past the cached ones; any other search asks Gmail, and its row shows a cloud. A saved search covers every account or just one. Its menu (right-click or ⋮) edits the search in place as the results change, renames it, picks its count (unread, all or none), moves it, or deletes it, with Undo. Saved searches are kept on your computer until you delete them or delete all data; one saved for a single account goes when you remove that account.
 
 ## Writing and sending
 
@@ -328,7 +328,7 @@ A template holds an email's text, and can also set its From address, the people 
 
 *Animated:* [GIF](images/loops/compose-image.gif) · [MP4](images/loops/compose-image.mp4)
 
-Drop or paste a PNG, JPEG, GIF or WebP into the text and it goes where you dropped it, or at the cursor, inside the email; other files still attach. Click the image for Gmail's three sizes, Small, Best fit (the default) and Original size, or Remove. The image itself is never scaled, and images count toward Gmail's 25 MB limit along with the attachments.
+Drop a PNG, JPEG, GIF or WebP into the text, or paste one copied on its own (a screenshot, say), and it goes where you dropped it, or at the cursor, inside the email. Other dropped files still attach, and copied web content pastes as it is. Click the image for Gmail's three sizes, Small, Best fit (the default) and Original size, or Remove. The image itself is never scaled, and images count toward Gmail's 25 MB limit along with the attachments.
 
 ### Replies that stay in view
 

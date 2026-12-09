@@ -265,11 +265,11 @@ the six features in `src/trailers/Release.tsx`.
 |---|---|---|---|
 | 1–2 | The unified Inbox, with the sidebar's saved searches | `inbox-dark.png` | New in 0.5 / What's new in (the app's name) |
 | 3 | Saved searches opened one after another, then Fernhill edited in place | loop `saved-searches.mp4` from 1.4 s at 1.5x | Saved searches / A search, kept in the sidebar |
-| 4 | An email's header showing its buttons, then its ⋯ menu | loop `email-menu.mp4` from 0.6 s at 1.3x | Each email / Reply, print or translate just one |
+| 4 | An email's header showing its buttons, then its ⋯ menu | loop `email-menu.mp4` from 1.3 s at 1.3x | Each email / Reply, print or translate just one |
 | 5 | A picture pasted into a reply, then made Small | loop `compose-image.mp4` from 2.2 s at 1.4x | Images / Paste a picture into the message |
 | 6 | A chip over the dimmed Inbox, then "Apple silicon" and "Intel" under it, the second on beat 2 (`Chip`) | `inbox-dark.png` | Intel Macs / One download, for every Mac |
 | 7 | The person card under the sender's name | `person-card-light.png`, close on the card | People / A card for everyone on an email |
-| 8 | The shipment card, with the store, the day and "From 2 emails" | `shipment-light.png`, close on the card | Shipment cards / The store, the day, every email about it |
+| 8 | The shipment card, with the store, the day and "From 2 emails" | `shipment-light.png`, close on the card | Shipment cards / The store and the day, in one card |
 
 The new loops come from `gallery.sh` (`loop_saved_searches`,
 `loop_email_menu` and `loop_compose_image`, dark). 0.4's trailer showed

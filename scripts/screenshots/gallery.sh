@@ -335,7 +335,8 @@ feature_person_card() { open_lisbon; hover 760 486 1.6; KEEP_POINTER=1 shoot per
 leaf_bag() {
   [ -s "$OUT/leaf-bag.png" ] || (cd "$here/../.." && bun "$here/render.mjs" "$here/pictures/leaf-bag.svg" "$OUT/leaf-bag.png") \
     || { echo "could not draw the leaf bag: stopping"; exit 1; }
-  osascript -e "set the clipboard to (read (POSIX file \"$OUT/leaf-bag.png\") as «class PNGf»)"
+  osascript -e "set the clipboard to (read (POSIX file \"$OUT/leaf-bag.png\") as «class PNGf»)" \
+    || { echo "could not put the leaf bag on the clipboard: stopping before a paste"; exit 1; }
 }
 discard_reply() { pclick 1386 785 1.2; pclick 831 453 1.2; }   # the reply's trash, then Discard if it asks
 feature_compose_image() {
@@ -346,7 +347,7 @@ feature_compose_image() {
 }
 # Settings -> General -> About -> Open-source licenses. Needs the notices file
 # in the dev app: `bun scripts/make-notices.ts --target aarch64-apple-darwin` first.
-# Closed with its ×: Esc in its search box doesn't close it.
+# Closed with its ×.
 feature_licenses() { settings general; pclick 1059 777 1.8; shoot licenses; pclick 1127 118 1.2; leave_settings; }
 
 # Loops for 0.5.0 (the release trailer and FEATURES.md).
