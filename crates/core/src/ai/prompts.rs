@@ -251,16 +251,20 @@ pub fn drop_name_after_closing(text: &str, writer: &str) -> String {
             .to_lowercase()
             .as_str(),
     );
-    // "Alex", "*Alex Rivera*" or "— Alex".
-    let signed = unemphasize(lines[last])
-        .trim_start_matches(['—', '–'])
-        .trim()
-        .to_lowercase();
+    // A list item is the message's, whatever it says.
+    let raw = lines[last].trim();
+    let list_item = ["* ", "- ", "+ "].iter().any(|m| raw.starts_with(m))
+        || raw
+            .split_once(". ")
+            .is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+    // "Alex", "*Alex Rivera*", "— Alex", "*— Alex*" or "— **Alex**".
+    let undash = |s: &str| s.trim_start_matches(['—', '–']).trim().to_string();
+    let signed = undash(&unemphasize(&undash(&unemphasize(raw)))).to_lowercase();
     let mut names = vec![MODEL_NAME.to_string()];
     names.extend(first_name(writer));
     names.extend(display_name(writer));
     let is_name = names.iter().any(|n| n.to_lowercase() == signed);
-    if !(is_closing && is_name) {
+    if list_item || !(is_closing && is_name) {
         return text.to_string();
     }
     lines[..=closing].join("\n")
@@ -1183,6 +1187,10 @@ mod tests {
         keep("Booked.\n\nThank you\nfor checking on this");
         keep("Booked.\n\nThanks,\nPlease confirm by Friday");
         keep("Booked.\n\nThanks,\n* Bring the itinerary");
+        // A list item, even one that is the name.
+        keep("Booked.\n\nThanks,\n\n* Alex *");
+        keep("Booked.\n\nThanks,\n- Alex");
+        keep("Booked.\n\nThanks,\n1. Alex");
         keep("Booked.\n\nThanks,\nPS: bring the itinerary");
         keep("Booked.\n\nThanks,\n[the itinerary](https://example.com/trip)");
         keep("Booked.\n\nThanks,\nMaya");

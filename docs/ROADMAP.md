@@ -11093,9 +11093,11 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       follows, a last line that is the writer's name (first or full, from
       the From line) or the model's own is taken off the answer when it
       comes right after a known closing ("Thanks,", "Best regards," and so
-      on) (`prompts::drop_name_after_closing`). Any other line stays, so
-      the message's own text can't be cut; a name on the closing's own
-      line ("Thanks, Alex") stays too.
+      on) (`prompts::drop_name_after_closing`). Any other line stays, and
+      so do a list item and a name on the closing's own line ("Thanks,
+      Alex"). Text asked for that itself ends in a closing and the
+      writer's name, on lines of their own, would lose the name: an
+      accepted trade-off.
 
 - [x] ↑ could outline the first email without scrolling to it *(found
       2026-12-02 from a flaky browser test, see Flaky tests →
