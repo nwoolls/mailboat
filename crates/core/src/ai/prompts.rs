@@ -233,38 +233,62 @@ pub fn split_subject(answer: &str) -> (Option<String>, String) {
 /// follows: the instructions say "nothing after it", but Apple's small
 /// model often signs anyway, with the writer's name or its own ("foundation
 /// model"), above the signature that already has the name. Only a short
-/// last line right after a short closing such as "Thanks," goes.
+/// plain line right after a closing from `CLOSINGS` goes, so the message's
+/// own text never does.
 pub fn drop_name_after_closing(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let filled: Vec<usize> = (0..lines.len())
         .filter(|&i| !lines[i].trim().is_empty())
         .collect();
-    // Something comes before the closing, so a short answer's only line stays.
-    let [_, .., closing, last] = filled[..] else {
+    let [.., closing, last] = filled[..] else {
         return text.to_string();
     };
     let plain = |s: &str| s.trim().trim_matches(['*', '_']).trim().to_string();
-    let words = |s: &str| s.split_whitespace().count();
     let closing_line = plain(lines[closing]);
+    let is_closing = CLOSINGS.contains(
+        &closing_line
+            .trim_end_matches([',', '.', '!'])
+            .trim()
+            .to_lowercase()
+            .as_str(),
+    );
     let name = plain(lines[last]);
-    let greeting = ["hi", "hello", "hey", "dear"]
-        .iter()
-        .any(|g| closing_line.to_lowercase().starts_with(g));
-    // "Thanks," and the like; "Thanks." or "Cheers!" too, but no other
-    // short sentence, which a short line after it may well finish.
-    let lower = closing_line.to_lowercase();
-    let thanks = ["thank", "cheers"].iter().any(|t| lower.starts_with(t));
-    let ends = closing_line.ends_with(',') || (thanks && closing_line.ends_with(['.', '!']));
-    let is_closing = ends && words(&closing_line) <= 4 && !greeting;
-    let is_name = words(&name) <= 4
+    // A name is a few plain words: not a sentence, a link, a list item, a
+    // table row, a quote or a P.S.
+    let is_name = name.split_whitespace().count() <= 4
         && !name.ends_with(['.', ',', ':', ';', '!', '?'])
-        && !name.to_ascii_uppercase().starts_with("P.S")
-        && !name.to_ascii_uppercase().starts_with("PS");
+        && !name.contains(['[', ']', '(', ')', '|', '<', '>', '/', '@'])
+        && !name.starts_with(['-', '+', '#', '>', '`'])
+        && !name.chars().next().is_some_and(|c| c.is_ascii_digit())
+        && !name.to_uppercase().starts_with("P.S")
+        && !name.to_uppercase().starts_with("PS ");
     if !(is_closing && is_name) {
         return text.to_string();
     }
     lines[..=closing].join("\n")
 }
+
+/// Closings a name goes under, without their comma or full stop.
+const CLOSINGS: &[&str] = &[
+    "thanks",
+    "thank you",
+    "thanks again",
+    "thanks so much",
+    "thank you so much",
+    "many thanks",
+    "best",
+    "best wishes",
+    "best regards",
+    "all the best",
+    "regards",
+    "kind regards",
+    "warm regards",
+    "warmly",
+    "cheers",
+    "sincerely",
+    "take care",
+    "talk soon",
+];
 
 /// Most suggestions the writing assistant offers.
 pub const MAX_IDEAS: usize = 4;
@@ -1109,28 +1133,31 @@ mod tests {
             drop("Sounds good.\n\nBest regards,\nAlex"),
             "Sounds good.\n\nBest regards,"
         );
-        // Nothing after the closing: unchanged.
-        assert_eq!(drop("Sounds good.\n\nThanks,"), "Sounds good.\n\nThanks,");
         assert_eq!(
             drop("Sounds good.\n\nThanks!\nAlex"),
             "Sounds good.\n\nThanks!"
         );
-        // A short sentence isn't a closing: the line after it stays.
-        let sentence_then = "Booked.\n\nSounds good.\nLet me know";
-        assert_eq!(drop(sentence_then), sentence_then);
-        // A last line that is a sentence, or a P.S., stays.
-        let sentence = "Thanks,\nSee you on Thursday.";
-        assert_eq!(drop(sentence), sentence);
-        let ps = "Thanks,\nP.S. bring the map";
-        assert_eq!(drop(ps), ps);
-        // A comma that ends a long line isn't a closing.
-        let long = "I looked at the dates and the flights again,\nAlex";
-        assert_eq!(drop(long), long);
-        // A one-line answer is left alone, and so is a greeting's line.
+        // A whole answer of a closing and a name, too.
+        assert_eq!(drop("Thanks,\nMaya"), "Thanks,");
+        // Nothing after the closing: unchanged.
+        assert_eq!(drop("Sounds good.\n\nThanks,"), "Sounds good.\n\nThanks,");
         assert_eq!(drop("Thanks,"), "Thanks,");
-        assert_eq!(drop("Thanks,\nAlex"), "Thanks,\nAlex");
-        let short = "Thanks again!\n\nHi Maya,\nSounds great";
-        assert_eq!(drop(short), short);
+    }
+
+    #[test]
+    fn the_messages_own_text_after_a_closing_like_line_stays() {
+        let keep = |text: &str| assert_eq!(drop_name_after_closing(text), text, "{text}");
+        // Not a closing: a short line ending in a comma, or a sentence.
+        keep("The files are ready.\n\nIf you can,\nplease confirm");
+        keep("Booked.\n\nSounds good.\nLet me know");
+        keep("Booked.\n\nHi Maya,\nSounds great");
+        keep("Booked.\n\nThanks for checking!\nSee you then");
+        // After a closing, but a sentence, a P.S., a link, a list item or a table row.
+        keep("Booked.\n\nThanks,\nSee you on Thursday.");
+        keep("Booked.\n\nThanks,\nP.S. bring the map");
+        keep("Booked.\n\nThanks,\n[the itinerary](https://example.com/trip)");
+        keep("Booked.\n\nThanks,\n- the map");
+        keep("Booked.\n\nThanks,\n| Day | Room |");
     }
 
     #[test]

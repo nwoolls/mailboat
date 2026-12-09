@@ -816,16 +816,22 @@ async fn a_name_the_model_signs_under_the_closing_goes_when_a_signature_follows(
             .await
             .unwrap()
             .0
-            .text
         }
     };
+    let signed_off = write(true).await;
     assert_eq!(
-        write(true).await,
-        "Booked.\n\nThanks,",
+        signed_off.text, "Booked.\n\nThanks,",
         "the signature has the name"
     );
+    // What Insert and Replace put in the message: the text, not the name.
+    assert!(signed_off.html.contains("Booked."), "{}", signed_off.html);
+    assert!(
+        !signed_off.html.contains("foundation model"),
+        "{}",
+        signed_off.html
+    );
     assert_eq!(
-        write(false).await,
+        write(false).await.text,
         "Booked.\n\nThanks,\n\n*foundation model*",
         "without a signature, the last line is the model's to write"
     );

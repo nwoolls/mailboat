@@ -2,4 +2,4 @@
 "desktop": patch
 ---
 
-A reply from the writing assistant no longer signs a name above your signature.
+A draft from the writing assistant no longer puts a name on its own line under "Thanks," when your signature follows.

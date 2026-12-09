@@ -11090,8 +11090,10 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       model signs though the instructions say nothing goes after the
       closing, with the writer's name or with its own ("foundation
       model"). Fixed 2026-12-08 (branch `ai-sign-off`): when a signature
-      follows, a short line right after a short closing is taken off the
-      answer (`prompts::drop_name_after_closing`).
+      follows, a short plain line right after a known closing ("Thanks,",
+      "Best regards," and so on) is taken off the answer
+      (`prompts::drop_name_after_closing`). A name on the closing's own
+      line ("Thanks, Maya") stays: it may be the person thanked.
 
 - [x] ↑ could outline the first email without scrolling to it *(found
       2026-12-02 from a flaky browser test, see Flaky tests →
