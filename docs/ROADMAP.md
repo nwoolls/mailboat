@@ -10888,7 +10888,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       → Window (the owner's pick from a prototype, 2026-12-09): 88% white
       by default, 58% at the slider's clearest, solid at its most solid.
       Dark mode keeps the glass. A new setting, Settings →
-      Appearance → Email colors (Adapted, the default, or Original), shows
+      Viewing → Email colors (Adapted, the default, or Original), shows
       every email that could follow the theme in its original colors on
       the white card. A sender switched in the reader keeps that choice
       either way: "Adapted colors" for a sender is now remembered too, so
@@ -10898,8 +10898,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       the app's own dark glass, so another color would bring back text
       that is hard to read. To try: in the light theme an open email is
       white with a little of the wallpaper showing, more or less as the
-      Window slider moves; with Email colors on Original, a dark-theme email shows on the
-      white card, and "Adapted colors" on it keeps that sender adapted.
+      Window slider moves; with Email colors on Original, a dark-theme
+      email shows on the white card, and "Adapted colors" on it keeps that
+      sender adapted.
 
 - [ ] Release docs for 0.5.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
@@ -10945,7 +10946,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         today's links work until then). No policy change.
       - [ ] Email colors: a FEATURES.md line where it covers reading in
         light and dark mode, that an open email sits on white in the light
-        theme and that Settings → Appearance → Email colors can show every
+        theme and that Settings → Viewing → Email colors can show every
         email in its original colors. Pictures in the light theme may need
         taking again where they show an open email. No website card or
         policy change: nothing new leaves the computer.

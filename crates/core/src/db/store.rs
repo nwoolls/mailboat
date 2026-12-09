@@ -1137,7 +1137,7 @@ pub fn set_sender_allows_images(conn: &Connection, sender_email: &str, allow: bo
 /// The sender's own color choice (the reader's "Original colors" or
 /// "Adapted colors"), remembered by address for every account: `Some(true)`
 /// for original colors, `Some(false)` for adapted, `None` when the sender
-/// follows Settings → Appearance → Email colors.
+/// follows Settings → Viewing → Email colors.
 pub fn sender_color_choice(conn: &Connection, sender_email: &str) -> Result<Option<bool>> {
     Ok(conn
         .query_row(

@@ -595,7 +595,7 @@ pub struct OpenedMessage {
     pub attachments: Vec<Attachment>,
     /// Shown with its original colors on the white card: its sender was
     /// switched to "Original colors" (remembered by address), or has no
-    /// choice of its own and Settings → Appearance → Email colors says so.
+    /// choice of its own and Settings → Viewing → Email colors says so.
     pub original_colors: bool,
     /// The package the email says is on its way, for the card above it.
     pub shipment: Option<mail::shipment::Shipment>,
@@ -757,7 +757,7 @@ pub fn code_copy(code: String) -> CmdResult<()> {
 
 /// Remembers whether a sender's emails open with their original colors on
 /// the white card or adapted to the theme, for every account. Either wins
-/// over Settings → Appearance → Email colors.
+/// over Settings → Viewing → Email colors.
 #[tauri::command]
 #[specta::specta]
 pub fn sender_original_colors(

@@ -172,7 +172,7 @@ export const commands = {
 	/**
 	 *  Remembers whether a sender's emails open with their original colors on
 	 *  the white card or adapted to the theme, for every account. Either wins
-	 *  over Settings → Appearance → Email colors.
+	 *  over Settings → Viewing → Email colors.
 	 */
 	senderOriginalColors: (senderEmail: string, original: boolean) => typedError<null, AppError>(__TAURI_INVOKE("sender_original_colors", { senderEmail, original })),
 	/**  Copies text to the clipboard (a tracking number, an address). */
@@ -1732,7 +1732,7 @@ export type OpenedMessage = {
 	/**
 	 *  Shown with its original colors on the white card: its sender was
 	 *  switched to "Original colors" (remembered by address), or has no
-	 *  choice of its own and Settings → Appearance → Email colors says so.
+	 *  choice of its own and Settings → Viewing → Email colors says so.
 	 */
 	originalColors: boolean,
 	/**  The package the email says is on its way, for the card above it. */

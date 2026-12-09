@@ -813,6 +813,18 @@ export function ViewingSection() {
             onChange={(order) => viewingPrefs.set({ ...prefs, order })}
           />
         </Row>
+        <Row
+          label="Email colors"
+          description="Adapted emails follow the theme, with their colors adjusted in dark mode. Original shows every email on white, as its sender made it. A sender you switch in the reader keeps that choice."
+        >
+          <Segmented
+            label="Email colors"
+            value={settings?.emailColors ?? "adapted"}
+            options={EMAIL_COLORS}
+            onChange={(emailColors) => update({ emailColors })}
+            disabled={!settings}
+          />
+        </Row>
       </Group>
       <InboxCategoriesGroup settings={settings} update={update} />
       <Group title="Search">
@@ -1121,7 +1133,6 @@ export function AppearanceSection({
   const save = useSaveAppSettings();
   const iconChoices = useAppInfo().data?.iconChoices ?? [];
   const theme = settings?.theme ?? "system";
-  const emailColors = settings?.emailColors ?? "adapted";
   const icon = shownIcon(settings?.appIcon);
   const change = (next: Partial<AppSettings>) =>
     settings &&
@@ -1140,14 +1151,10 @@ export function AppearanceSection({
           onClick={() => {
             setAppearance(DEFAULT_APPEARANCE);
             textSize.set("default");
-            change({ theme: "system", emailColors: "adapted", appIcon: null });
+            change({ theme: "system", appIcon: null });
           }}
           disabled={
-            isDefault(appearance) &&
-            size === "default" &&
-            theme === "system" &&
-            emailColors === "adapted" &&
-            !settings?.appIcon
+            isDefault(appearance) && size === "default" && theme === "system" && !settings?.appIcon
           }
         >
           Restore defaults
@@ -1172,18 +1179,6 @@ export function AppearanceSection({
             value={appearance.accent}
             options={ACCENTS.map((a) => ({ value: a.id, label: a.label, color: a.color }))}
             onChange={(accent) => setAppearance({ ...appearance, accent })}
-          />
-        </Row>
-        <Row
-          label="Email colors"
-          description="Adapted emails follow the theme, with their colors adjusted in dark mode. Original shows every email on white, as its sender made it. A sender you switch in the reader keeps that choice."
-        >
-          <Segmented
-            label="Email colors"
-            value={emailColors}
-            options={EMAIL_COLORS}
-            onChange={(next) => change({ emailColors: next })}
-            disabled={!settings}
           />
         </Row>
       </Group>
