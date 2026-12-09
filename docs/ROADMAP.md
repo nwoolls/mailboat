@@ -11091,6 +11091,19 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
 
 ### Bugs
 
+- [x] Settings and back could leave the reader far above a reply being
+      written *(owner report, 2026-12-09)*: in a window whose sidebar is
+      folded or hidden, Settings shows its sections where the sidebar
+      goes, so the hidden reader is narrower until Back, and each email
+      measures itself again at the new width. It measures with its frame
+      collapsed for a moment, and WebKit pulled a reader scrolled further
+      down than that up to the shorter end there and then. A reply stuck
+      to the end found its way back; one scrolled up even a little was
+      left far below. Toggling the sidebar did the same. Fixed 2026-12-09
+      (branch `settings-reply-scroll`): the measure puts back whatever
+      scrolls around the frame (`contentHeight`), and a browser test opens
+      Settings and goes back with the reply scrolled up a little.
+
 - [x] A reply from the writing assistant could end with a name under
       "Thanks," above the signature, which already has the name *(found
       2026-12-08 while taking the 0.5.0 pictures)*: Apple's on-device
