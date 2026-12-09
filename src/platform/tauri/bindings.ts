@@ -572,8 +572,8 @@ export const commands = {
 	mcpConnectClaudeCode: () => typedError<null, AppError>(__TAURI_INVOKE("mcp_connect_claude_code")),
 	/**  Adds the app to Claude Desktop's config (it needs restarting to see it). */
 	mcpConnectClaudeDesktop: () => typedError<null, AppError>(__TAURI_INVOKE("mcp_connect_claude_desktop")),
-	/**  What AI apps asked for, newest first. */
-	mcpLog: (limit: number) => typedError<McpLogEntry[], AppError>(__TAURI_INVOKE("mcp_log", { limit })),
+	/**  What AI apps asked for, newest first: a page of `limit` after `offset`. */
+	mcpLog: (offset: number, limit: number) => typedError<McpLogPage, AppError>(__TAURI_INVOKE("mcp_log", { offset, limit })),
 	/**
 	 *  Suggestions for the writing assistant's chips, from the conversation
 	 *  being answered or forwarded, read up to the email answered (with the
@@ -1518,6 +1518,12 @@ export type McpLogEntry = {
 	subject: string | null,
 	detail: string,
 	ok: boolean,
+};
+
+/**  One page of requests, newest first, and how many there are in all. */
+export type McpLogPage = {
+	entries: McpLogEntry[],
+	total: number,
 };
 
 /**

@@ -642,13 +642,15 @@ export function useMcpSetup() {
   });
 }
 
-/** What AI apps asked for lately, kept fresh while Settings shows it. */
-export function useMcpLog() {
+/** What AI apps asked for lately, a page at a time, kept fresh while Settings shows it. */
+export function useMcpLog(page: number, pageSize: number) {
   return useQuery({
-    queryKey: ["mcpLog"],
-    queryFn: () => unwrap(commands.mcpLog(50)),
+    queryKey: ["mcpLog", page, pageSize],
+    queryFn: () => unwrap(commands.mcpLog(page * pageSize, pageSize)),
     enabled: IS_TAURI,
     refetchInterval: 5_000,
+    // The page shown stays while the next one loads, so the list doesn't blink.
+    placeholderData: keepPreviousData,
   });
 }
 

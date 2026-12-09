@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { commands, type AppSettings } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import {
@@ -10,9 +11,11 @@ import {
 } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
 import { AccountDot } from "../../../shared/ui/AccountDot";
+import { Pager } from "../../../shared/ui/Pager";
 import { formatListDate } from "../../mailbox/model/format";
 import { Button, Group, Row, Toggle } from "../../settings/ui/controls";
 import { clientName, describeRequest, mcpAccess, setAccess } from "../model/access";
+import { LOG_PAGE_SIZE, lastLogPage, logPageRange } from "../model/logPages";
 import { APP_NAME } from "../../../shared/lib/brand";
 
 function errorText(e: unknown): string {
@@ -31,7 +34,13 @@ export function AiAppsGroups() {
   const access = mcpAccess(settings?.mcp);
   const setup = useMcpSetup().data;
   const connect = useMcpConnect();
-  const log = useMcpLog().data ?? [];
+  // The page asked for, newest first. Old requests can be forgotten while
+  // it's open (30 days), so a page past the end goes back to the last one.
+  const [page, setPage] = useState(0);
+  const logPage = useMcpLog(page, LOG_PAGE_SIZE).data;
+  const log = logPage?.entries ?? [];
+  const total = logPage?.total ?? 0;
+  if (logPage && page > lastLogPage(total)) setPage(lastLogPage(total));
 
   const change = (next: typeof access) =>
     settings &&
@@ -156,6 +165,19 @@ export function AiAppsGroups() {
                 .join(" · ")}
             />
           ))
+        )}
+        {total > LOG_PAGE_SIZE && log.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
+            <span className="mr-auto text-[12px] text-muted tabular-nums">
+              {logPageRange(page, log.length, total)}
+            </span>
+            <Pager
+              label="Requests from AI apps"
+              page={page}
+              last={lastLogPage(total)}
+              onChange={setPage}
+            />
+          </div>
         )}
       </Group>
     </>

@@ -33,6 +33,14 @@ pub struct McpLogEntry {
     pub ok: bool,
 }
 
+/// One page of requests, newest first, and how many there are in all.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct McpLogPage {
+    pub entries: Vec<McpLogEntry>,
+    pub total: u32,
+}
+
 /// What one request was about.
 #[derive(Debug, Clone, Default)]
 pub struct Request<'a> {
@@ -63,15 +71,16 @@ pub fn record(conn: &Connection, request: &Request<'_>, ok: bool) -> Result<()> 
     Ok(())
 }
 
-/// The newest requests first.
-pub fn recent(conn: &Connection, limit: u32) -> Result<Vec<McpLogEntry>> {
+/// The newest requests first, `limit` of them after skipping `offset`.
+pub fn recent(conn: &Connection, offset: u32, limit: u32) -> Result<McpLogPage> {
+    let total: u32 = conn.query_row("SELECT COUNT(*) FROM mcp_log", [], |r| r.get(0))?;
     let mut stmt = conn.prepare(
         "SELECT g.id, g.at, g.client, g.tool, g.account_id, g.thread_id, t.subject, g.detail, g.ok
          FROM mcp_log g LEFT JOIN threads t ON t.id = g.thread_id
-         ORDER BY g.at DESC, g.id DESC LIMIT ?1",
+         ORDER BY g.at DESC, g.id DESC LIMIT ?1 OFFSET ?2",
     )?;
-    let rows = stmt
-        .query_map([limit], |r| {
+    let entries = stmt
+        .query_map([limit, offset], |r| {
             Ok(McpLogEntry {
                 id: r.get(0)?,
                 at: r.get(1)?,
@@ -85,7 +94,7 @@ pub fn recent(conn: &Connection, limit: u32) -> Result<Vec<McpLogEntry>> {
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
-    Ok(rows)
+    Ok(McpLogPage { entries, total })
 }
 
 #[cfg(test)]
@@ -110,10 +119,40 @@ mod tests {
         };
         record(&conn, &ask("search_mail", "\"invoice\": 3 results"), true).unwrap();
         record(&conn, &ask("list_labels", ""), false).unwrap();
-        let log = recent(&conn, 10).unwrap();
+        let page = recent(&conn, 0, 10).unwrap();
+        assert_eq!(page.total, 2);
+        let log = page.entries;
         let tools: Vec<_> = log.iter().map(|e| e.tool.as_str()).collect();
         assert_eq!(tools, ["list_labels", "search_mail"]);
         assert!(!log[0].ok);
         assert_eq!(log[1].detail, "\"invoice\": 3 results");
+    }
+
+    #[test]
+    fn pages_newest_first_with_the_total() {
+        let db = Db::open_in_memory().unwrap();
+        let conn = db.conn();
+        for i in 0..25 {
+            let tool = format!("tool_{i}");
+            let ask = Request {
+                client: "claude-ai",
+                tool: &tool,
+                ..Default::default()
+            };
+            record(&conn, &ask, true).unwrap();
+        }
+        let tools = |offset| {
+            let page = recent(&conn, offset, 10).unwrap();
+            assert_eq!(page.total, 25);
+            page.entries.into_iter().map(|e| e.tool).collect::<Vec<_>>()
+        };
+        let first = tools(0);
+        assert_eq!(first.len(), 10);
+        assert_eq!(first[0], "tool_24");
+        assert_eq!(tools(10)[0], "tool_14");
+        let last = tools(20);
+        assert_eq!(last.len(), 5);
+        assert_eq!(last[4], "tool_0");
+        assert!(tools(30).is_empty());
     }
 }
