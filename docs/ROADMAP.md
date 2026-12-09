@@ -11605,8 +11605,13 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       reports (`codex::disable_args`), and only the switches Codex reports
       are named, since both ways now fail on an unknown name; the fixed
       list of tool names (`TOOLS_OFF`) is gone, as every name on it is
-      reported and turned off anyway. On Codex 0.175 the switches still on
-      and the tools in a request match the reviewed macOS lists
+      reported and so passed to `--disable` with the rest. The check
+      still pauses ChatGPT when an unreviewed switch stays on, and now
+      also when the listing with every switch off leaves out a switch
+      (`codex::still_on_in`), whose state would otherwise go unchecked
+      (found in this branch's review; the gap was older). On Codex 0.175
+      the switches still on (`unified_exec` among them, as reviewed) and
+      the tools in a request match the reviewed macOS lists
       (`codex_switches_are_as_reviewed`, `codex_request_tools_are_as_reviewed`).*
 
 ## Later / unscheduled

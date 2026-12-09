@@ -130,12 +130,26 @@ async fn checked(program: &Path) -> Result<(Vec<String>, Vec<String>)> {
     Ok((super::codex_review::unreviewed(&still_on), off))
 }
 
-/// The switches still on after `off` are turned off.
+/// The switches still on after `off` are turned off. An error when the
+/// listing leaves out a switch in `off`, whose state would go unchecked.
 async fn still_on_after(program: &Path, off: &[String]) -> Result<Vec<String>> {
-    Ok(switches(program, off)
-        .await?
-        .into_iter()
-        .filter_map(|(name, on)| on.then_some(name))
+    still_on_in(&switches(program, off).await?, off)
+}
+
+/// The switches on in `listed`, if it names every switch in `off`.
+fn still_on_in(listed: &[(String, bool)], off: &[String]) -> Result<Vec<String>> {
+    if off
+        .iter()
+        .any(|name| !listed.iter().any(|(n, _)| n == name))
+    {
+        return Err(CoreError::Ai(
+            "Couldn't check ChatGPT's Codex switches.".into(),
+        ));
+    }
+    Ok(listed
+        .iter()
+        .filter(|(_, on)| *on)
+        .map(|(name, _)| name.clone())
         .collect())
 }
 
@@ -611,12 +625,14 @@ brand_new_tool                           stable             true
 shell_tool                               stable             false
 ";
 
-    /// A shell line that answers `features list` like Codex: `FEATURES`,
-    /// or `after` when switches are turned off (`--disable`).
+    /// A shell line that answers `features list` like Codex: `after`
+    /// when every switch in `FEATURES` is turned off (`--disable <name>`),
+    /// else `FEATURES`, so a dropped `--disable` leaves a switch on.
     #[cfg(unix)]
     fn features_answer(after: &str) -> String {
+        let all = "apps agent_message_board brand_new_tool shell_tool";
         format!(
-            "if [ \"$1\" = features ]; then if [ \"$3\" = --disable ]; then printf '%s' '{after}'; else printf '%s' '{FEATURES}'; fi; exit 0; fi\n"
+            "if [ \"$1\" = features ]; then all=1; for n in {all}; do case \" $* \" in *\" --disable $n \"*) ;; *) all=0 ;; esac; done; if [ $all = 1 ]; then printf '%s' '{after}'; else printf '%s' '{FEATURES}'; fi; exit 0; fi\n"
         )
     }
 
@@ -642,6 +658,21 @@ shell_tool                               stable             false
         ] {
             assert_eq!(parse_switches(odd), None, "{odd:?}");
         }
+    }
+
+    /// A listing with every switch off that leaves one out can't vouch
+    /// for it, so the check fails rather than pass it unchecked.
+    #[cfg(unix)]
+    #[test]
+    fn a_listing_that_leaves_out_a_switch_fails_the_check() {
+        let off = switches_off(&parse_switches(FEATURES).unwrap());
+        let all = parse_switches(FEATURES_OFF).unwrap();
+        assert_eq!(still_on_in(&all, &off).unwrap(), Vec::<String>::new());
+        let partial: Vec<_> = all
+            .into_iter()
+            .filter(|(n, _)| n != "brand_new_tool")
+            .collect();
+        assert!(still_on_in(&partial, &off).is_err());
     }
 
     /// Whether `a` turns `name` off (`--disable <name>`).
@@ -706,7 +737,14 @@ shell_tool                               stable             false
             .unwrap();
         assert_eq!(answer.text, "Done.");
         let ran = std::fs::read_to_string(&log).unwrap();
-        assert!(ran.contains("--disable brand_new_tool"), "{ran}");
+        for name in [
+            "apps",
+            "agent_message_board",
+            "brand_new_tool",
+            "shell_tool",
+        ] {
+            assert!(ran.contains(&format!("--disable {name} ")), "{name}: {ran}");
+        }
         assert!(!ran.contains("AI_ENV_PROBE_CODEX"), "{ran}");
         let _ = std::fs::remove_dir_all(&dir);
     }
