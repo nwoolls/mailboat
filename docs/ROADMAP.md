@@ -6783,6 +6783,16 @@ the way, and one bug in the app caused flaky failures; all three are in
         the file passed 30 of 30 (6 repeats, 4 workers) and 5 of 5 on the
         slowed page.
 
+- [ ] `email-actions.spec.ts`: "a button acts on its own email, and ⋯
+      opens the email's menu, kept while it's open" (line 247).
+      - 2026-12-09, local `bun run check` on branch `codex-disable` (a
+        Rust-only change to the Codex switches; no UI code): `locator.click:
+        Test timeout of 30000ms exceeded` on the ⋯ button (line 256). The
+        call log shows the email's date in the folded header intercepting
+        the pointer, then the button "not stable", then "not visible" until
+        the timeout. Run again on its own, the test passed 20 of 20 (20
+        repeats, 4 workers). Not fixed yet.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
@@ -11604,6 +11614,28 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       `reply-scroll.spec.ts` ("taller than the reader", "can't fit above",
       "shrinks to fit", "scrolled part way", and Reply with AI in a 360px
       reader) fail without the fix.*
+
+- [x] ChatGPT was paused with "Couldn't check ChatGPT's Codex switches"
+      after Codex updated to 0.175 *(owner report, 2026-12-09)*; Check
+      again and signing in again didn't help. Codex 0.175 rejects a `-c`
+      setting it doesn't know, and four switches `codex features list`
+      reports (`pets`, `pets_creation`, `code_mode_all_tools_schema`,
+      `mcp_refresh_reason_telemetry`) can't be set with `-c
+      features.<name>=false`, so the check with every switch off failed
+      and ChatGPT paused, as it should when it can't check. *Fixed
+      2026-12-09, branch `codex-disable`: the check and each request turn
+      switches off with `--disable <name>`, which takes every switch Codex
+      reports (`codex::disable_args`), and only the switches Codex reports
+      are named, since both ways now fail on an unknown name; the fixed
+      list of tool names (`TOOLS_OFF`) is gone, as every name on it is
+      reported and so passed to `--disable` with the rest. The check
+      still pauses ChatGPT when an unreviewed switch stays on, and now
+      also when the listing with every switch off leaves out a switch
+      (`codex::still_on_in`), whose state would otherwise go unchecked
+      (found in this branch's review; the gap was older). On Codex 0.175
+      the switches still on (`unified_exec` among them, as reviewed) and
+      the tools in a request match the reviewed macOS lists
+      (`codex_switches_are_as_reviewed`, `codex_request_tools_are_as_reviewed`).*
 
 ## Later / unscheduled
 
