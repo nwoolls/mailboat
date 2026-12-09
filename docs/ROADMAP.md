@@ -10949,8 +10949,15 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         link when the carrier isn't known (the site shown first), and that
         it joins the account's emails about one package ("From 3 emails").
         A new picture needs demo mail with markup for the store and the
-        day. The policy's "A package's tracking number or order goes to its
-        carrier or store only when you click Track package or View order"
+        day. *(Demo mail added 2026-12-08, branch `demo-0-5-0`: the
+        Paperleaf shipping email carries JSON-LD with the store and an
+        expected day two days from the demo's start (a new `{{date:+2d}}`
+        placeholder in demo mail), and an earlier order confirmation in its
+        own conversation, out of the Inbox, joins the shipping email's card,
+        which reads "From 2 emails"; both emails show that card as
+        Shipped, the furthest status.)* The policy's "A package's tracking
+        number or order goes to its carrier or store only when you click
+        Track package or View order"
         adds the tracking site the email links to, as Settings → Privacy's
         line now does: an unknown carrier's Track package opens the email's
         own link, which may lead to neither.
