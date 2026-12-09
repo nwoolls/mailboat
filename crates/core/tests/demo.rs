@@ -664,3 +664,45 @@ async fn one_email_can_be_labeled_trashed_and_brought_back_in_demo_mode() {
     sync(&db, &gmail, id).await;
     assert!(!view(&db, trash).iter().any(|t| t.id == thread.id));
 }
+
+/// The shipment as the reader shows it, from the stored emails: the order
+/// confirmation joins the shipping email's card, which keeps the furthest
+/// status, Shipped, on both.
+#[tokio::test]
+async fn the_demo_shipment_card_joins_its_order_email() {
+    use mail_core::mail::shipment::{self, ShipmentStatus};
+    let (google, data) = start().await;
+    let db = Db::open_in_memory().unwrap();
+    let email = &data.accounts[0].email;
+    let id = add_account(&db, email);
+    let gmail = demo::client(http(), &google, email);
+    sync(&db, &gmail, id).await;
+    let message = |subject: &str| -> MessageId {
+        db.conn()
+            .query_row(
+                "SELECT id FROM messages WHERE subject = ?1",
+                [subject],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    let ordered = message("Thanks for your Paperleaf order");
+    let shipped = message("Your Paperleaf order has shipped");
+    for m in [ordered, shipped] {
+        fetch_body(&db, &gmail, m).await.unwrap();
+    }
+    for (m, subject) in [
+        (ordered, "Thanks for your Paperleaf order"),
+        (shipped, "Your Paperleaf order has shipped"),
+    ] {
+        let body = mail_core::db::store::get_body(&db.conn(), m)
+            .unwrap()
+            .unwrap();
+        let own = shipment::from_body(subject, &body).expect(subject);
+        let card = shipment::join(&db, m, own).unwrap();
+        assert_eq!(card.status, Some(ShipmentStatus::Shipped), "{subject}");
+        assert_eq!(card.emails, 2, "{subject}");
+        assert_eq!(card.store.as_deref(), Some("Paperleaf"), "{subject}");
+        assert!(card.expected.is_some(), "{subject}");
+    }
+}

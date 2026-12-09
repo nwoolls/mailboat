@@ -10934,9 +10934,11 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         Paperleaf shipping email carries JSON-LD with the store and an
         expected day two days from the demo's start (a new `{{date:+2d}}`
         placeholder in demo mail), and an earlier order confirmation in its
-        own conversation, out of the Inbox, gives an "Ordered" card and
-        makes the shipping email's card "From 2 emails".)* The policy's "A package's tracking number or order goes to its
-        carrier or store only when you click Track package or View order"
+        own conversation, out of the Inbox, joins the shipping email's card,
+        which reads "From 2 emails"; both emails show that card as
+        Shipped, the furthest status.)* The policy's "A package's tracking
+        number or order goes to its carrier or store only when you click
+        Track package or View order"
         adds the tracking site the email links to, as Settings → Privacy's
         line now does: an unknown carrier's Track package opens the email's
         own link, which may lead to neither.

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use jiff::civil::Date;
 use jiff::tz::{AmbiguousOffset, TimeZone};
-use jiff::{Timestamp, ToSpan};
+use jiff::{Span, Timestamp};
 use mail_builder::headers::address::Address as MimeAddress;
 use mail_builder::MessageBuilder;
 use serde::Deserialize;
@@ -367,7 +367,11 @@ fn expand(text: &str, now_ms: u64) -> String {
         } else if let Some(spec) = inner.strip_prefix("date:") {
             out.push_str(&local_day(spec, now_ms).unwrap_or_default());
         } else {
-            out.push_str(&rest[start..start + 2 + end + 2]);
+            // Not a placeholder: keep its `{{` and look again after it, so
+            // one inside it ("{{literal {{ics:…}}") is still found.
+            out.push_str("{{");
+            rest = after;
+            continue;
         }
         rest = &after[end + 2..];
     }
@@ -377,17 +381,13 @@ fn expand(text: &str, now_ms: u64) -> String {
 
 /// `+2d` → the local date that many days from today.
 fn days_from_today(spec: &str, now_ms: u64) -> Option<Date> {
-    let days: i64 = spec
-        .trim()
-        .trim_start_matches('+')
-        .trim_end_matches('d')
-        .parse()
-        .ok()?;
+    let spec = spec.trim().strip_suffix('d')?;
+    let days: i64 = spec.strip_prefix('+').unwrap_or(spec).parse().ok()?;
     let today = Timestamp::from_millisecond(i64::try_from(now_ms).ok()?)
         .ok()?
         .to_zoned_datetime(TimeZone::system())
         .date();
-    today.checked_add(days.days()).ok()
+    today.checked_add(Span::new().try_days(days).ok()?).ok()
 }
 
 /// `+2d` → `2026-12-10`: that many days from today, as a local date.
@@ -483,6 +483,15 @@ mod tests {
         let filled = expand("DTSTART:{{ics:+1d 10:00}}\r\nX", now);
         assert!(filled.starts_with("DTSTART:20"), "{filled}");
         assert!(filled.ends_with("00Z\r\nX"), "{filled}");
+        let inner = expand("é {{literal {{ics:+1d 10:00}} tail", now);
+        assert!(
+            inner.starts_with("é {{literal 20") && inner.ends_with("00Z tail"),
+            "{inner}"
+        );
+        assert_eq!(
+            expand("{{date:++2dd}} {{date:+9223372036854775807d}}", now),
+            " "
+        );
         let day = expand("\"{{date:+2d}}\" {{other}}", now);
         assert!(
             day.len() == 22 && day.starts_with("\"20") && day.ends_with("\" {{other}}"),
