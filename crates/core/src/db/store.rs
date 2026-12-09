@@ -1168,17 +1168,20 @@ pub fn set_sender_original_colors(
     } else {
         ("sender_color_adapted", "sender_color_prefs")
     };
-    conn.execute(
+    // Both or neither: a half-done switch would leave both rows.
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
         &format!(
             "INSERT INTO {keep} (sender_email, updated_at) VALUES (?1, ?2)
              ON CONFLICT (sender_email) DO UPDATE SET updated_at = excluded.updated_at"
         ),
         params![sender_email, now_millis()],
     )?;
-    conn.execute(
+    tx.execute(
         &format!("DELETE FROM {drop} WHERE sender_email = ?1"),
         [sender_email],
     )?;
+    tx.commit()?;
     Ok(())
 }
 

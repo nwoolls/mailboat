@@ -235,7 +235,7 @@ html.resizing iframe {
         clamp(
           0%,
           calc(
-            88% + 3 * min(var(--email-sheet-adjust), 0%) + 0.13333 *
+            88% + 3 * min(var(--email-sheet-adjust), 0%) + 12 / 90 *
               max(var(--email-sheet-adjust), 0%)
           ),
           100%

@@ -10953,7 +10953,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         theme and that Settings → Viewing → Email colors can show formatted
         emails in their original colors. Pictures in the light theme may
         need taking again where they show an open email. No website card
-        change. The policy may add, where it lists what stays on the
+        change. The policy must add, where it lists what stays on the
         computer, that image and color choices made for a sender are kept
         by address until all data is deleted (Settings → Privacy says so
         now); nothing new leaves the computer.

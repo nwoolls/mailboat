@@ -33,4 +33,22 @@ describe("refreshOpenedMessages", () => {
     unsubscribe();
     qc.clear();
   });
+
+  it('leaves the compose queries under "message" alone', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let quoteReads = 0;
+    const quote = new QueryObserver(qc, {
+      queryKey: ["message", "quotePreview", "<p>x</p>", 1],
+      staleTime: Infinity,
+      queryFn: () => Promise.resolve(++quoteReads),
+    });
+    const unsubscribe = quote.subscribe(() => {});
+    await qc.getQueryCache().find({ queryKey: ["message", "quotePreview"] })?.promise;
+    expect(quoteReads).toBe(1);
+    await refreshOpenedMessages(qc);
+    expect(quoteReads).toBe(1);
+    expect(qc.getQueryState(["message", "quotePreview", "<p>x</p>", 1])?.isInvalidated).toBe(false);
+    unsubscribe();
+    qc.clear();
+  });
 });
