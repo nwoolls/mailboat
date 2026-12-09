@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { refreshOpenedMessages } from "../../../shared/lib/refreshMessages";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { commands } from "../../../platform/tauri/bindings";
 import type { MessageId } from "../../../platform/tauri/bindings";
@@ -140,7 +141,7 @@ export function MessageFrame({ messageId }: { messageId: MessageId }) {
   const senderColors = useMutation({
     mutationFn: ({ email, original }: { email: string; original: boolean }) =>
       unwrap(commands.senderOriginalColors(email, original)),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["message"] }),
+    onSuccess: () => refreshOpenedMessages(qc),
   });
 
   // Settings → Appearance → Text size, applied inside the email (WebKit

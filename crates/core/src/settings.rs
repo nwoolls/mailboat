@@ -26,6 +26,18 @@ pub enum Theme {
     Dark,
 }
 
+/// How emails that can follow the theme are shown, for senders without a
+/// choice of their own (the reader's "Original colors" / "Adapted colors",
+/// which wins): adapted to the theme (the default), or in their original
+/// colors on a white card.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum EmailColors {
+    #[default]
+    Adapted,
+    Original,
+}
+
 /// Which releases the updater offers: only finished ones (the default), or
 /// test versions ("betas") too, which come first and may have bugs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -129,6 +141,8 @@ pub struct AppSettings {
     /// Set on the window from Rust, so the glass, the page and emails'
     /// own dark styles all follow it, from the first paint.
     pub theme: Theme,
+    /// How emails are colored, for senders without a choice of their own.
+    pub email_colors: EmailColors,
     /// Which of the app icon choices shows in the Dock, by name (e.g.
     /// "C10-orange"); `None` is the icon the app is built with.
     pub app_icon: Option<String>,
@@ -270,6 +284,7 @@ impl Default for AppSettings {
             notification_content: NotificationContent::Everything,
             quiet_hours: QuietHours::default(),
             theme: Theme::System,
+            email_colors: EmailColors::Adapted,
             app_icon: None,
             dock_badge: DockBadge::Inbox,
             remote_images: RemoteImages::Load,
@@ -379,6 +394,7 @@ mod tests {
         "quietHours.start",
         "quietHours.end",
         "theme",
+        "emailColors",
         "appIcon",
         "dockBadge",
         "ai.connected",
@@ -450,6 +466,7 @@ mod tests {
                 end: 120,
             },
             theme: Theme::Dark,
+            email_colors: EmailColors::Original,
             app_icon: Some("C10-orange".into()),
             dock_badge: DockBadge::Off,
             remote_images: RemoteImages::Correspondents,
@@ -493,6 +510,7 @@ mod tests {
         .unwrap();
         let loaded = load(&conn).unwrap();
         assert_eq!(loaded.theme, Theme::Light);
+        assert_eq!(loaded.email_colors, EmailColors::Adapted);
         assert!(loaded.new_mail_notifications);
         assert_eq!(loaded.notification_content, NotificationContent::Everything);
         assert_eq!(loaded.app_icon, None);

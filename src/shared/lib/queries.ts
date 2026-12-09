@@ -7,6 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { refreshOpenedMessages } from "./refreshMessages";
 import { commands, events } from "../../platform/tauri/bindings";
 import type {
   AiProvider,
@@ -458,6 +459,8 @@ export function useSaveAppSettings() {
     // Open emails follow a new remote-image default at once.
     onSuccess: (_saved, next, context) => {
       if (context?.previous?.remoteImages !== next.remoteImages) void refreshImageRules(qc);
+      // Open emails follow a new color default at once too.
+      if (context?.previous?.emailColors !== next.emailColors) void refreshOpenedMessages(qc);
       // A smaller limit trims the cache at once.
       if (context?.previous?.imageCacheMb !== next.imageCacheMb)
         void qc.invalidateQueries({ queryKey: keys.imageCache });
