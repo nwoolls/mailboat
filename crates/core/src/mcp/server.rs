@@ -369,8 +369,9 @@ fn parse_page(page: Option<&str>) -> Outcome<Option<ListCursor>> {
     };
     let rank = match rank.map(str::parse) {
         None => None,
-        Some(Ok(rank)) => Some(rank),
-        Some(Err(_)) => return Err(NOT_OURS.into()),
+        // A search has two groups (`query::search_rank`).
+        Some(Ok(rank @ (0 | 1))) => Some(rank),
+        Some(_) => return Err(NOT_OURS.into()),
     };
     match (at.parse(), id.parse()) {
         (Ok(at), Ok(id)) => Ok(Some(ListCursor {
@@ -1022,6 +1023,7 @@ mod tests {
             Some(ranked)
         );
         assert!(parse_page(Some("1:2:x")).is_err());
+        assert!(parse_page(Some("1:2:2")).is_err());
         assert!(parse_page(Some("1:2:3:4")).is_err());
         assert!(parse_page(Some("drop table")).is_err());
         assert_eq!(parse_page(None).unwrap(), None);

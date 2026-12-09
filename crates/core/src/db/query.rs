@@ -372,12 +372,19 @@ fn list(
         match &rank {
             Some((rank_sql, fts)) => {
                 // Later rows have a higher group, or the same group and an
-                // older date, or the same date and a lower id.
-                clauses.push(format!("({rank_sql}, -{last}, -t.id) > (?, ?, ?)"));
+                // older date, or the same date and a lower id. Compared
+                // directly: negating a cursor's values could overflow.
+                let group = i64::from(cursor.rank.unwrap_or(0));
+                clauses.push(format!(
+                    "({rank_sql} > ? OR ({rank_sql} = ? AND ({last} < ? OR ({last} = ? AND t.id < ?))))"
+                ));
                 values.push(fts.clone());
-                values.push(Value::Integer(cursor.rank.unwrap_or(0).into()));
-                values.push(Value::Integer(-cursor.last_message_at));
-                values.push(Value::Integer(-cursor.thread_id.0));
+                values.push(Value::Integer(group));
+                values.push(fts.clone());
+                values.push(Value::Integer(group));
+                values.push(Value::Integer(cursor.last_message_at));
+                values.push(Value::Integer(cursor.last_message_at));
+                values.push(Value::Integer(cursor.thread_id.0));
             }
             None => {
                 clauses.push(format!("({last} < ? OR ({last} = ? AND t.id < ?))"));
@@ -517,8 +524,8 @@ fn saved_clauses(
 }
 
 /// Turns user input into a safe FTS5 query. Every word must match; text in
-/// double quotes is a phrase, its words side by side, as in Gmail. Words
-/// match whole, except the last one when it isn't quoted, which matches as a
+/// double quotes must match as a phrase, its words side by side. Words
+/// match whole, except a last word that isn't in quotes, which matches as a
 /// prefix too, so a word still being typed finds something. Quotes only
 /// mark phrases, so input can never be parsed as FTS syntax (`OR`, `NEAR`,
 /// `*` and column names are plain words inside a quoted FTS string).
@@ -537,8 +544,11 @@ fn fts_query(text: &str) -> Option<String> {
         if c == '"' {
             flush(&mut word, quoted);
             quoted = !quoted;
-        } else if c.is_whitespace() && !quoted {
+        } else if (c.is_whitespace() || c.is_control()) && !quoted {
             flush(&mut word, false);
+        } else if c.is_control() {
+            // Inside a phrase too: SQLite refuses a NUL in an FTS query.
+            word.push(' ');
         } else {
             word.push(c);
         }
@@ -1033,5 +1043,6 @@ mod tests {
         assert_eq!(fts_query("a\"b OR").unwrap(), "\"a\" \"b OR\"");
         assert_eq!(fts_query("\"\" OR").unwrap(), "\"OR\"*");
         assert_eq!(fts_query("\""), None);
+        assert_eq!(fts_query("a\0b \"c\0d\"").unwrap(), "\"a\" \"b\" \"c d\"");
     }
 }

@@ -10979,6 +10979,11 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         goes only when sync is automatic). No picture, website card or policy change: the
         policy doesn't mention the clipboard, and nothing new leaves the
         computer.
+      - [ ] Search matches quoted phrases and lists subject and sender
+        matches first: a FEATURES.md line where it covers search (words in
+        quotes match as a phrase; conversations whose subject or people
+        match come before the rest). The website's search card may say it.
+        No picture or policy change.
       - Uninstalling on Windows: *moved to "Later / unscheduled" (owner,
         2026-12-08)*
 
@@ -11107,11 +11112,12 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       anywhere in an email, so a two-word phrase found newsletters that
       held both words apart (in a footer, say), and results sorted by date
       put them above the emails about it. Gmail's own results were there
-      too, further down. Fixed 2026-12-09 (branch `search-rank`): a quoted
-      phrase is a phrase, words match whole except the last unquoted one
-      (`query::fts_query`), and conversations matched by subject, sender
-      or recipients come first (`query::search_rank`). The heading no
-      longer shows a quoted search's quotes twice.
+      too, further down. Fixed 2026-12-09 (branch `search-rank`): words in
+      quotes must appear side by side, and words match whole except a last
+      word that isn't in quotes (`query::fts_query`). Conversations
+      matched by subject, sender or recipients come first
+      (`query::search_rank`). The heading no longer shows a quoted
+      search's quotes twice.
 
 - [x] Settings and back could leave the reader far above a reply being
       written *(owner report, 2026-12-09)*: in a window whose sidebar is

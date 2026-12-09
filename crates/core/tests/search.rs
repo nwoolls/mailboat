@@ -291,3 +291,173 @@ fn other_views_page_without_a_rank() {
     .unwrap();
     assert_eq!(page.next_cursor.unwrap().rank, None);
 }
+
+/// A conversation of several emails: `(id, subject, snippet, date, label)`.
+fn add_emails(db: &Db, account: AccountId, id: &str, emails: &[(&str, &str, &str, i64, &str)]) {
+    store::upsert_thread(
+        &mut db.conn(),
+        account,
+        &IncomingThread {
+            gmail_thread_id: id.into(),
+            messages: emails
+                .iter()
+                .map(|(m, subject, snippet, date, label)| IncomingMessage {
+                    gmail_message_id: (*m).into(),
+                    label_ids: vec![(*label).into()],
+                    internal_date: *date,
+                    snippet: (*snippet).into(),
+                    subject: (*subject).into(),
+                    from: Some(Address {
+                        name: Some("Jordan Park".into()),
+                        email: "jordan@x.example".into(),
+                    }),
+                    ..Default::default()
+                })
+                .collect(),
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn ai_apps_page_a_ranked_search_by_visible_date_in_one_account_with_gmails_hits() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db).id;
+    let b = accounts::upsert(
+        &db.conn(),
+        &accounts::NewAccount {
+            google_sub: "sub-b",
+            email: "priya@x.example",
+            display_name: None,
+            avatar_url: None,
+            oauth_client: "default",
+        },
+    )
+    .unwrap()
+    .id;
+    // A subject match whose newer email, in Trash, is left out of its date.
+    add_emails(
+        &db,
+        a,
+        "t1",
+        &[
+            ("m1", "Budget review", "Attached.", 1_000, "INBOX"),
+            (
+                "m1b",
+                "Re: Budget review",
+                "About the budget.",
+                9_000,
+                "TRASH",
+            ),
+        ],
+    );
+    add_emails(
+        &db,
+        a,
+        "t2",
+        &[("m2", "Notes", "About the budget.", 2_000, "INBOX")],
+    );
+    add_emails(
+        &db,
+        a,
+        "t3",
+        &[("m3", "Budget plan", "Attached.", 1_500, "INBOX")],
+    );
+    // Found by Gmail alone: nothing in the cache matches.
+    add_emails(
+        &db,
+        a,
+        "t4",
+        &[("m4", "Numbers", "Attached.", 5_000, "INBOX")],
+    );
+    db.conn()
+        .execute(
+            "INSERT INTO search_hits (account_id, query, thread_id)
+             SELECT ?1, ?2, id FROM threads WHERE account_id = ?1 AND gmail_thread_id = 't4'",
+            rusqlite::params![a, query::search_key("budget", false)],
+        )
+        .unwrap();
+    // Another account's match, newer than them all, isn't asked for.
+    add_emails(
+        &db,
+        b,
+        "t5",
+        &[("m5", "Budget", "Attached.", 8_000, "INBOX")],
+    );
+
+    let mut paged = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = query::list_threads_outside_spam_trash(
+            &db.conn(),
+            &ListQuery {
+                accounts: AccountFilter::Only(vec![a]),
+                view: MailView::Search {
+                    text: "budget".into(),
+                    with_spam_trash: false,
+                },
+                cursor,
+                limit: 1,
+            },
+        )
+        .unwrap();
+        paged.extend(
+            page.threads
+                .iter()
+                .map(|t| (t.subject.clone(), t.last_message_at)),
+        );
+        match page.next_cursor {
+            Some(next) => cursor = Some(next),
+            None => break,
+        }
+    }
+    let expected = [
+        ("Budget plan", 1_500),
+        ("Budget review", 1_000),
+        ("Numbers", 5_000),
+        ("Notes", 2_000),
+    ];
+    assert_eq!(paged, expected.map(|(s, d)| (s.to_string(), d)).to_vec());
+}
+
+#[test]
+fn odd_cursors_and_control_characters_are_harmless() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db).id;
+    add(
+        &db,
+        a,
+        "t1",
+        "Priya Raman",
+        "Budget plan",
+        "Attached.",
+        1_000,
+    );
+    add(
+        &db,
+        a,
+        "t2",
+        "Priya Raman",
+        "Notes",
+        "About the budget plan.",
+        2_000,
+    );
+
+    // The lowest values a token can carry don't overflow: the cursor is
+    // before nothing in group 0, so the page is group 1.
+    let cursor = ListCursor {
+        last_message_at: i64::MIN,
+        thread_id: ThreadId(i64::MIN),
+        rank: Some(0),
+    };
+    assert_eq!(
+        subjects(&search_page(&db, "budget", Some(cursor), 50)),
+        vec!["Notes"]
+    );
+    // SQLite refuses a NUL in an FTS query; it's a space here.
+    assert_eq!(search(&db, "budget\0plan"), vec!["Budget plan", "Notes"]);
+    assert_eq!(
+        search(&db, "\"budget\0plan\""),
+        vec!["Budget plan", "Notes"]
+    );
+}
