@@ -10919,14 +10919,14 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
 - [ ] Release docs for 0.5.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
       feature's pull request adds what it needs here:
-      - [ ] Saved searches: a feature card on the website's home page, a
+      - [x] Saved searches: a feature card on the website's home page, a
         line in the privacy policy (saved searches are kept on the computer
         until they're deleted or Delete all data is used in Settings; one
         saved for a single account is deleted when that account is
         removed), a FEATURES.md section with its pictures, and gallery
         screenshots that show the demo's saved searches in the app's
         sidebar.
-      - [ ] Open-source licenses: a FEATURES.md line for the
+      - [x] Open-source licenses: a FEATURES.md line for the
         "Open-source licenses" row in Settings → General → About and its
         sheet. A picture of the sheet comes from demo mode after
         `bun scripts/make-notices.ts --target aarch64-apple-darwin`
@@ -10934,31 +10934,31 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         The website's cards and the privacy policy need no change: the
         sheet reads a file bundled with the app and makes no network
         request.
-      - [ ] The conversation's outline for screen readers: a FEATURES.md
+      - [x] The conversation's outline for screen readers: a FEATURES.md
         line, where it covers the keyboard in an open conversation, that
         screen readers name each email (sender, date, unread, draft,
         collapsed) and the reply as ↑ / ↓ move through them. No picture,
         website card or policy change.
-      - [ ] Images in the message being written: a FEATURES.md line where
+      - [x] Images in the message being written: a FEATURES.md line where
         it covers writing (drop or paste an image into the text; Small,
         Best fit and Original size), and perhaps a picture from demo mode
         of an image with its size bar. The website's compose card may say
         it. No policy change: the images go to the recipients with the
         email, as attachments do, and nothing else leaves the computer.
-      - [ ] A card for each person on an email: a FEATURES.md line where
+      - [x] A card for each person on an email: a FEATURES.md line where
         it covers reading (rest the pointer on a name, or click it in
         Details, to copy the address, start a new message or search their
         emails),
         and perhaps a picture from demo mode of the card open. No website
         card or policy change: the card shows only what the email says.
-      - [ ] Intel Macs: the website's download and system requirements say
+      - [x] Intel Macs: the website's download and system requirements say
         the Mac app runs on Intel and Apple silicon, and that Intel support
         ends when Apple stops security updates for Intel Macs. FEATURES.md
         and README.md say the same wherever they name Apple silicon. The
         website's two download buttons link to `Mailboat_universal.dmg`
         (the release also keeps `Mailboat_aarch64.dmg`, the same file, so
         today's links work until then). No policy change.
-      - [ ] Email colors: a FEATURES.md line where it covers reading in
+      - [x] Email colors: a FEATURES.md line where it covers reading in
         light and dark mode, that an open email sits on white in the light
         theme and that Settings → Viewing → Email colors can show formatted
         emails in their original colors. Pictures in the light theme may
@@ -10967,17 +10967,17 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         computer, that image and color choices made for a sender are kept
         by address until all data is deleted (Settings → Privacy says so
         now); nothing new leaves the computer.
-      - [ ] The undo key on the Undo toast: a FEATURES.md line where it
+      - [x] The undo key on the Undo toast: a FEATURES.md line where it
         covers Undo after an action (the swipe-to-archive passage), that
         the toast's Undo button shows ⌘Z (Ctrl+Z on Windows), and that z
         works as well. No picture, website card or policy change.
-      - [ ] Keys in the search box: a FEATURES.md line where it covers
+      - [x] Keys in the search box: a FEATURES.md line where it covers
         search, that Return (or ↓, with the recent searches put away) goes
         to the results with the first one highlighted (or the open
         conversation, when it's among them), Esc clears the search and
         then returns to the list, and `/` selects the text so typing
         replaces it. No picture, website card or policy change.
-      - [ ] Each email's own actions: a FEATURES.md line where it covers
+      - [x] Each email's own actions: a FEATURES.md line where it covers
         reading (hover an email's header for Reply, Reply all and Forward;
         its ⋯ menu, or a right-click, to print, translate or show the
         original of that email alone; ⌘K's "This email" for the outlined
@@ -10990,7 +10990,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         Delete this email, and a deleted email folds into a "1 deleted
         email · Show" line. The policy doesn't change: the app uses the same
         Gmail permission, and nothing new leaves the computer.
-      - [ ] More for the shipment card: the website's card and FEATURES.md
+      - [x] More for the shipment card: the website's card and FEATURES.md
         say the card also shows the store and the expected delivery day, an
         "Ordered" card for an order confirmation, Canada Post, Royal Mail,
         OnTrac and Australia Post, "Track package" through the email's own
@@ -11009,7 +11009,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         adds the tracking site the email links to, as Settings → Privacy's
         line now does: an unknown carrier's Track package opens the email's
         own link, which may lead to neither.
-      - [ ] Sign-in codes kept out of clipboard history: a FEATURES.md
+      - [x] Sign-in codes kept out of clipboard history: a FEATURES.md
         line where it covers sign-in codes, that a code copied with its
         Copy button stays out of Windows' clipboard history and is marked
         as sensitive for clipboard managers, and that the app leaves
@@ -11017,12 +11017,12 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         goes only when sync is automatic). No picture, website card or policy change: the
         policy doesn't mention the clipboard, and nothing new leaves the
         computer.
-      - [ ] Search matches quoted phrases and lists subject and sender
+      - [x] Search matches quoted phrases and lists subject and sender
         matches first: a FEATURES.md line where it covers search (words in
         quotes match as a phrase; conversations whose subject or people
         match come before the rest). The website's search card may say it.
         No picture or policy change.
-      - [ ] Pages in "What AI apps asked for": a FEATURES.md line where it
+      - [x] Pages in "What AI apps asked for": a FEATURES.md line where it
         covers AI apps (Settings lists every request of the last 30 days,
         10 a page). No picture or policy change.
       - Uninstalling on Windows: *moved to "Later / unscheduled" (owner,

@@ -115,7 +115,7 @@ A few points above a long conversation, and a one-line summary in place of each 
   <img src="images/features/ai-apps-light.png" alt="Settings, AI: the writing provider, and the AI apps section with the first account's switches for reading mail and creating drafts" width="800">
 </picture>
 
-Let Claude Desktop, Claude Code or another MCP app search and read your mail through Mailboat, while Mailboat is open, and save drafts. One click adds Mailboat to Claude. It is off for every account until you turn it on, Spam and Trash are never shared, and nothing is ever sent for you.
+Let Claude Desktop, Claude Code or another MCP app search and read your mail through Mailboat, while Mailboat is open, and save drafts. One click adds Mailboat to Claude. It is off for every account until you turn it on, Spam and Trash are never shared, and nothing is ever sent for you. Settings, AI lists what AI apps asked for over the last 30 days, 10 requests a page.
 
 ### Providers
 
@@ -287,7 +287,7 @@ Rest the pointer on a sender's name, or on anyone in an email's Details (or clic
   <img src="images/features/search-light.png" alt="Search results for a sender, listed from every account" width="800">
 </picture>
 
-Instant local search across all accounts, with Gmail's own operators (from:, has:attachment and the rest) merged in as the answer arrives. Return (or ↓, once the recent searches are put away) goes to the results with the first one highlighted, or to the open conversation when it's among them; with no results it stays in the box. Esc puts away the recent searches when they show, then clears the search, then goes back to the list, and `/` selects the text so typing replaces it.
+Instant local search across all accounts, with Gmail's own operators (from:, has:attachment and the rest) merged in as the answer arrives. Return (or ↓, once the recent searches are put away) goes to the results with the first one highlighted, or to the open conversation when it's among them; with no results it stays in the box. Esc puts away the recent searches when they show, then clears the search, then goes back to the list, and `/` selects the text so typing replaces it. Words in quotes match as a phrase, and conversations whose subject or people match are listed first.
 
 ### Saved searches
 
@@ -469,6 +469,8 @@ Press → or Enter on an open conversation, then ↑ and ↓ move between its em
 </picture>
 
 Light, dark or follow macOS; seven accent colors; four text sizes; seventeen app icons for the Dock; and a transparency control for how much of what's behind the window shows through.
+
+In the light theme an open email sits on white, which nearly every email is made for, with a little of the wallpaper showing as the transparency control allows. In dark mode an email's colors are adjusted to match. Settings, Viewing, Email colors set to Original shows formatted emails on white as their senders made them, in either theme; plain text still follows the theme. A sender you switch to original or adapted colors in the reader keeps that choice.
 
 ### Updates
 
