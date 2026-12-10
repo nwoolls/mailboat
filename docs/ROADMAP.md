@@ -6827,21 +6827,7 @@ While the repository waits in beta mode for the CASA assessment, bugs go
 in the open release's Bugs list instead, and the open ones here moved to
 0.5.0 → Bugs *(owner, 2026-12-07)*.*
 
-- [ ] Two Undo cases left from 0.5.0's "Edge cases left in the per-email
-      actions and Undo" *(found 2026-12-08 in the reviews
-      of branches `account-queue` and `bulk-partial-undo`; moved from
-      0.5.0, owner, 2026-12-08)*:
-      - Undo sends the inverse to every conversation that went through, so
-        archiving an already archived conversation (in All Mail) together
-        with an Inbox one, then pressing Undo, moves both to the Inbox.
-        Fixing it means remembering each conversation's state before the
-        action.
-      - An Undo takes its place in the account's queue only once the
-        change it undoes has gone through, so a label taken off and given
-        again between pressing Undo and that point reaches Gmail before the
-        Undo, and the label ends up off. Fixing it means Undo keeping its
-        place when it's pressed and building its requests when its turn
-        comes.
+- Two Undo cases left from 0.5.0: *moved to 0.6.0, owner, 2026-12-10*
 
 - [x] The fireflies screensaver never spreads out again after forming the
       boat *(found 2026-12-02 by the owner, in ASCII art; pixel art shares the
@@ -11750,6 +11736,203 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       the tools in a request match the reviewed macOS lists
       (`codex_switches_are_as_reviewed`, `codex_request_tools_are_as_reviewed`).*
 
+## 0.6.0
+
+*The owner opened 0.6.0 on 2026-12-10, while Google's verification is
+still under way. As in 0.5.0, nothing in it asks for a new Google
+permission, contacts a new host or changes what the privacy policy says;
+Linux and sending through your own mail server still wait on Google. Done
+when: each item below is built, the owner has tried it, the release docs
+are ready, and the owner has published 0.6.0 (`docs/DEVELOPMENT.md` →
+Releasing).*
+
+### Features that work only while the app is open
+
+Gmail's API has no Mute, Snooze or Schedule send, so the app can only make
+its own, and they act only while it runs. The owner held them back for
+that reason, since the app is meant to stay close to Gmail, and agreed to
+them on 2026-12-10 under these rules:
+
+1. What the person chose is kept in Gmail, as a label they can see. Gmail's
+   web and phone apps show it, and removing the label there undoes it. The
+   app keeps nothing about it on the computer that Gmail can't see.
+2. While the app is closed, things only wait. Nothing is lost, sent or
+   hidden for good.
+3. When the app opens, it catches up on anything that came due while it
+   was closed.
+4. The app says that the feature works only while it is open.
+
+Mute fits the rules, and so would Snooze and "Remind me if no reply" (a
+sent email comes back at a time the person picks; in the GotEmail and
+bytemail notes), both in "Later / unscheduled" for now.
+Schedule send doesn't: if the app is closed or the computer asleep at the
+time, the email isn't sent and nothing says so. It stays in "Later /
+unscheduled".
+
+Mimestream, checked 2026-12-10 (version 1.10.8, from the text in its
+program file): it has no Mute. Snooze is a Labs feature called
+"Client-side Snoozing". Its own wording says snoozes take effect only
+within Mimestream and can't sync with Gmail.
+
+- [ ] Keep running when the window closes, and open at login *(owner,
+      2026-12-10)*: today closing the window quits the app, which stops
+      sync and notifications too. On macOS, closing the window keeps the
+      app running in the Dock, as Apple Mail does, and clicking the Dock
+      icon opens the window again. On Windows the choice needs a mockup:
+      an icon in the notification area, or quit as today. A setting, Open
+      at login, off by default, listed in the settings test as about
+      privacy or not. First in this section, since Mute relies on the
+      app running.
+
+- [ ] Mute a conversation *(owner request, 2026-10-21; moved here from Milestone 8, owner,
+      2026-10-24: "leave it for now")*: later replies
+      skip the Inbox and don't notify, as Gmail's Mute does
+      *Tried with the owner (2026-10-24, on a test email in a personal
+      account): Gmail's API refuses the label
+      (`400 Invalid label: MUTED`), and `labels.list` has no MUTED. So
+      Mailboat can't set Gmail's own Mute. Muted in Gmail's web app, the
+      conversation only lost INBOX (and IMPORTANT) through the API, with
+      no label Mailboat can see, so a Gmail-muted conversation looks archived
+      and Mailboat can't tell. A reply sent from another of the owner's
+      addresses to them alone, came back to the Inbox, as Google's help says it
+      does when you're the only recipient or in To/Cc. So Mute would have
+      to be Mailboat's own: a "Muted" label it adds, with later replies
+      archived and kept quiet as they sync (only while Mailboat runs; the
+      Gmail phone app would still notify). Offered, not chosen yet*
+      *(moved to 0.6.0, owner, 2026-12-10, as Mailboat's own Mute under the rules above: see
+      the plan below)*
+      Plan, to settle with a mockup first:
+      - Mute adds a label (name to settle, such as "Muted") to the
+        conversation in that account, and Unmute takes it off. Removing the
+        label in Gmail unmutes it too. Each account has its own label
+        (multi-account rule 3).
+      - As mail syncs, a new email in a conversation with the label is
+        archived (loses INBOX) before any notification is shown, so it never
+        notifies. When the app opens, it does the same for emails that
+        arrived while it was closed.
+      - The app says it archives new replies to muted conversations while
+        it's open, and that Gmail's phone app still notifies.
+      - Open: where Mute goes (the conversation's menu, ⌘K, a key); how a
+        muted conversation looks; whether the label shows in the sidebar;
+        whether, like Gmail, an email sent to the person alone, or with them
+        in To or Cc, still comes back to the Inbox.
+
+### Other items
+
+- [ ] A search builder *(owner, 2026-12-10, after Gmail's own)*: a form
+      under the search box, opened by a button at its right end or from
+      ⌘K, for people who don't know the search words. Fields as in
+      Gmail's: From, To, Subject, Has the words, Doesn't have, Size,
+      Date within, Search in (a view or label), Has attachment. Two of
+      the app's own: which accounts to search, and Save search beside
+      Search, since saved searches already exist. Create rule opens the
+      rule editor filled in, as Gmail's Create filter does (date and
+      Search in don't carry over, since a rule has neither). Most of it
+      exists: `rules::search_query` already writes From through size
+      and attachment as a Gmail search, and the rule editor has the
+      fields. Opening it with text in the box fills the fields it can
+      read (`local_search::parse` reads `from:`, `in:`, `is:` and
+      `label:`) and puts the rest in Has the words. The search it builds
+      runs as a typed one does: on the cache when it can, otherwise in
+      Gmail. Mockup first.
+
+- [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply
+      from the GotEmail and bytemail notes in "Later / unscheduled", and
+      nudges from "Only in Gmail's own app"; owner, 2026-12-10)*. Gmail
+      brings an old conversation back to the top of the Inbox with
+      "Received 3 days ago. Reply?" or "Sent 5 days ago. Follow up?". It
+      works them out on its own servers, and the API has nothing for
+      them: no label, field or setting. The app can work out the same
+      from mail it already has, so nothing is kept and nothing runs on a
+      timer: a nudge is there the next time the person looks, as in Gmail.
+      - Waiting on you (To Reply): the last email is from someone else,
+        addressed to the person, a few days old, and not answered.
+      - Waiting on them: the last email is one the person sent, a few
+        days old, and nobody has replied.
+      - Each is a view (a query on the cache, like a saved search that
+        runs locally), and its conversations' rows can show how long
+        they've waited.
+      Gmail decides which emails deserve a nudge in ways it doesn't
+      publish, so the app uses plain rules, settled with the owner first:
+      the number of days, and what to leave out (mailing lists, receipts,
+      newsletters, automatic replies).
+
+- [ ] Optional *(moved from Milestone 15, 2026-11-05; moved from
+      Milestone 17 when it closed, owner, 2026-11-14)*: a Homebrew tap of
+      the owner's own (the main Homebrew list needs an app to be popular
+      first) and `winget` for Windows
+      *(moved to 0.6.0, owner, 2026-12-10)*
+
+### Bugs
+
+- [ ] Two Undo cases left from 0.5.0's "Edge cases left in the per-email
+      actions and Undo" *(found 2026-12-08 in the reviews
+      of branches `account-queue` and `bulk-partial-undo`; moved from
+      0.5.0, owner, 2026-12-08)*:
+      - Undo sends the inverse to every conversation that went through, so
+        archiving an already archived conversation (in All Mail) together
+        with an Inbox one, then pressing Undo, moves both to the Inbox.
+        Fixing it means remembering each conversation's state before the
+        action.
+      - An Undo takes its place in the account's queue only once the
+        change it undoes has gone through, so a label taken off and given
+        again between pressing Undo and that point reaches Gmail before the
+        Undo, and the label ends up off. Fixing it means Undo keeping its
+        place when it's pressed and building its requests when its turn
+        comes.
+      *(moved to 0.6.0, owner, 2026-12-10)*
+
+- [ ] A tracking number written in groups with spaces is read only up
+      to the first space *(moved from "More for the shipment card, left
+      out of 0.5.0" in "Later / unscheduled", owner, 2026-12-10)*:
+      ("Tracking number: 9400 1118 …"), as in 0.4.0, so the card shows
+      part of it. Reading the whole number needs to know where it ends
+      (review, round 3, 2026-12-05).
+
+- [ ] `check:privacy` misses files git doesn't track yet *(found
+      2026-12-02 on branch `compose-minimize-scale`, PR #312)*.
+      `scripts/check-privacy.ts` scans the files `git ls-files` lists and
+      the commits since `@{upstream}`, so a new file is first checked once
+      it is committed. A full `bun run check` passed with a flagged
+      sentence in a new, untracked file; the check caught it only after the
+      commit, and the commit was amended before it was pushed. A possible fix:
+      also list untracked files that aren't ignored
+      (`git ls-files --others --exclude-standard`).
+      *(moved to 0.6.0, owner, 2026-12-10)*
+
+- [ ] The Gmail quota costs the pacer charges are older than Google's
+      current table *(found 2026-12-04 in the review of branch
+      `draft-reopen`; moved from the Bug backlog into 0.5.0, owner,
+      2026-12-07; moved back here, owner, 2026-12-08)*: `cost` in
+      `crates/core/src/gmail/pacer.rs` predates Google's quota page; so
+      far only `drafts.get` uses the current figure.
+      *(2026-12-08: every row checked against Google's quota page,
+      <https://developers.google.com/workspace/gmail/api/reference/quota>.
+      Five calls differ: `threads.get` (metadata) 10, page 40 (120 with
+      `format=full`); `messages.get` 5, page 20 for metadata and 60 for
+      `full` or `raw` (opening an email, Show original);
+      `messages.attachments.get` 5, page 20; `messages.trash` 5, page 20
+      (`untrash` stays 5); `threads.trash` 10, page 20 (`untrash` stays
+      10). The rest match. The page gives 6,000 units per minute per user.
+      This is more than a table edit, for two reasons. The pacer's
+      defaults (60 units/s, 60-unit bursts) were tuned by watching when
+      Google refused requests, with each request counted at the old
+      prices. At the page's prices that speed would be well over 6,000
+      units a minute and be refused constantly, but it isn't, so Google
+      may not yet charge this project the listed prices. Also, `acquire`
+      caps one charge at the burst size, so a batch of five `threads.get`
+      (200 at the new price) would still be charged 60. New prices would
+      barely slow sync but would make single calls, such as opening an
+      email, much dearer. Options put to the owner: (A) compare the Cloud
+      console's per-user usage with the log's "quota: N units used" lines
+      for the same minute, which tells whether the new prices apply; (B)
+      take the page's prices, with 100 units/s and 200-unit bursts so a
+      batch fits, which slows background sync; (C) keep the measured
+      prices, note why in the code, and recheck after Google's
+      verification. Whichever is chosen, charge a batch its full price.
+      Update the limits in `AGENTS.md` if they change.)*
+      *(moved to 0.6.0, owner, 2026-12-10: start with option A, then the owner picks B or C)*
+
 ## Later / unscheduled
 
 - [ ] Uninstalling on Windows *(found in review of Dependabot's #386,
@@ -11980,6 +12163,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       translation, the provider) shown again when the email opens, and
       deleted when the card is closed. Stores translated mail text on
       disk, as summaries already do
+      *(owner, 2026-12-10: left out of 0.6.0. The privacy policy lists what
+      is saved, summaries among it, so saved translations would add a
+      line there, which waits for Google's verification)*
 
 - [ ] AI apps can label and archive conversations through the MCP server
       *(moved from AI Spike 2 when it closed, owner, 2026-10-25)*: each
@@ -11989,26 +12175,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       *(moved here from the Release Spike, 2026-10-25: not needed for
       the open-source release, and real mail, however scrubbed, is a
       leak risk in a public repository)*
-- [ ] Mute a conversation *(owner request, 2026-10-21; moved here from Milestone 8, owner,
-      2026-10-24: "leave it for now")*: later replies
-      skip the Inbox and don't notify, as Gmail's Mute does
-      *Tried with the owner (2026-10-24, on a test email in a personal
-      account): Gmail's API refuses the label
-      (`400 Invalid label: MUTED`), and `labels.list` has no MUTED. So
-      Mailboat can't set Gmail's own Mute. Muted in Gmail's web app, the
-      conversation only lost INBOX (and IMPORTANT) through the API, with
-      no label Mailboat can see, so a Gmail-muted conversation looks archived
-      and Mailboat can't tell. A reply sent from another of the owner's
-      addresses to them alone, came back to the Inbox, as Google's help says it
-      does when you're the only recipient or in To/Cc. So Mute would have
-      to be Mailboat's own: a "Muted" label it adds, with later replies
-      archived and kept quiet as they sync (only while Mailboat runs; the
-      Gmail phone app would still notify). Offered, not chosen yet*
+- Mute a conversation: *moved to 0.6.0, owner, 2026-12-10*
 
-- [ ] Optional *(moved from Milestone 15, 2026-11-05; moved from
-      Milestone 17 when it closed, owner, 2026-11-14)*: a Homebrew tap of
-      the owner's own (the main Homebrew list needs an app to be popular
-      first) and `winget` for Windows
+- A Homebrew tap and `winget`: *moved to 0.6.0, owner, 2026-12-10*
 
 - [x] "Use a different file" on "Google Cloud is set up" goes back to
       the start of the walkthrough *(owner, 2026-10-30: fine for now;
@@ -12017,15 +12186,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       *(moved from Milestone 12 when it closed, owner, 2026-11-14)*
       *(moved into 0.3.0 and fixed, owner, 2026-11-18: see its item there)*
 
-- [ ] `check:privacy` misses files git doesn't track yet *(found
-      2026-12-02 on branch `compose-minimize-scale`, PR #312)*.
-      `scripts/check-privacy.ts` scans the files `git ls-files` lists and
-      the commits since `@{upstream}`, so a new file is first checked once
-      it is committed. A full `bun run check` passed with a flagged
-      sentence in a new, untracked file; the check caught it only after the
-      commit, and the commit was amended before it was pushed. A possible fix:
-      also list untracked files that aren't ignored
-      (`git ls-files --others --exclude-standard`).
+- `check:privacy` misses files git doesn't track yet: *moved to 0.6.0, owner, 2026-12-10*
 
 ### Open bugs (moved from the Bug backlog, owner, 2026-11-14)
 
@@ -12187,37 +12348,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       itself. No automated test: CI can't assign an app to a desktop or
       switch desktops)*
 
-- [ ] The Gmail quota costs the pacer charges are older than Google's
-      current table *(found 2026-12-04 in the review of branch
-      `draft-reopen`; moved from the Bug backlog into 0.5.0, owner,
-      2026-12-07; moved back here, owner, 2026-12-08)*: `cost` in
-      `crates/core/src/gmail/pacer.rs` predates Google's quota page; so
-      far only `drafts.get` uses the current figure.
-      *(2026-12-08: every row checked against Google's quota page,
-      <https://developers.google.com/workspace/gmail/api/reference/quota>.
-      Five calls differ: `threads.get` (metadata) 10, page 40 (120 with
-      `format=full`); `messages.get` 5, page 20 for metadata and 60 for
-      `full` or `raw` (opening an email, Show original);
-      `messages.attachments.get` 5, page 20; `messages.trash` 5, page 20
-      (`untrash` stays 5); `threads.trash` 10, page 20 (`untrash` stays
-      10). The rest match. The page gives 6,000 units per minute per user.
-      This is more than a table edit, for two reasons. The pacer's
-      defaults (60 units/s, 60-unit bursts) were tuned by watching when
-      Google refused requests, with each request counted at the old
-      prices. At the page's prices that speed would be well over 6,000
-      units a minute and be refused constantly, but it isn't, so Google
-      may not yet charge this project the listed prices. Also, `acquire`
-      caps one charge at the burst size, so a batch of five `threads.get`
-      (200 at the new price) would still be charged 60. New prices would
-      barely slow sync but would make single calls, such as opening an
-      email, much dearer. Options put to the owner: (A) compare the Cloud
-      console's per-user usage with the log's "quota: N units used" lines
-      for the same minute, which tells whether the new prices apply; (B)
-      take the page's prices, with 100 units/s and 200-unit bursts so a
-      batch fits, which slows background sync; (C) keep the measured
-      prices, note why in the code, and recheck after Google's
-      verification. Whichever is chosen, charge a batch its full price.
-      Update the limits in `AGENTS.md` if they change.)*
+- The Gmail quota costs the pacer charges: *moved to 0.6.0, owner, 2026-12-10*
 
 ### Flaky tests (moved from the Flaky tests section, owner, 2026-11-14)
 
@@ -12498,10 +12629,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       - Asking whether the card is correct, as Gmail does. The app has no
         server to send the answer to; it could only hide the card for that
         email.
-      - A tracking number written in groups with spaces ("Tracking number:
-        9400 1118 …") is read only up to the first space, as in 0.4.0, so
-        the card shows part of it. Reading the whole number needs to know
-        where it ends (review, round 3, 2026-12-05).
+      - A tracking number written in groups with spaces: *moved to 0.6.0, owner, 2026-12-10*
 
 ### Writing (was Milestone 9; moved here, owner, 2026-10-24: "fairly
 niche or extra", so Windows and the Release Spike come first)
@@ -12724,8 +12852,18 @@ niche or extra", so Windows and the Release Spike come first)
 - [ ] Snooze. No Gmail API: Mailboat would do it itself (likely a "Snoozed"
       label plus a timer, acting only while Mailboat runs), so it would
       differ from Gmail's own. Design to agree first
+      *(moved to 0.6.0 and back here the same day, owner, 2026-12-10:
+      "for now". If it comes back, it follows 0.6.0's rules for features
+      that work only while the app is open, on Mute's label. Open: where
+      the wake-up time is kept so a second computer knows it, in the
+      label's name (such as `Snoozed/…`) or only on the computer that
+      snoozed it, as a known gap)*
 - [ ] Schedule send. No Gmail API either: a draft Mailboat sends at the time,
       only while it's running. Design to agree first
+      *(owner, 2026-12-10: stays here. It fails 0.6.0's rules for features
+      that work only while the app is open: if the app is closed or the
+      computer asleep at the time, the email isn't sent and nothing says
+      so)*
 - "Send mail as" aliases and forwarding: *moved to "Gmail and Google features
   not built yet" below, under "Workspace administrators only" (2026-11-14)*
 - Inbox category tabs (Promotions, Social…): *moved to "Gmail and Google
@@ -12895,15 +13033,17 @@ For people, they stay in Gmail's own settings.
 Mailboat could only build its own versions of these, working while the app
 runs, as with Snooze and Schedule send above.
 
-- Mute: listed above ("Mute a conversation"). The API refuses Gmail's
+- Mute: in 0.6.0, as Mailboat's own ("Mute a conversation"). The API refuses Gmail's
   MUTED label.
 - Report phishing: no API. Mailboat has Report spam; the "Phishing
   warnings" idea in the bytemail notes is the nearest.
 - Confidential mode: can't be built outside Gmail, and such emails arrive
   as a link to read in Gmail.
 - Templates: Mailboat's own, in 0.4.0 ("Templates").
-- Nudges (Gmail brings back mail you haven't answered): see "Remind me if
-  no reply" in the bytemail notes.
+- Nudges (Gmail brings back mail you haven't answered): in 0.6.0, worked
+  out from the cache ("Waiting on you and waiting on them"). "Remind me if
+  no reply" in the bytemail notes is the version with a time the person
+  picks.
 - Smart Compose: the AI writing features cover a similar need.
 
 ### Considered, not planned (settings comparison, 2026-10-19)
