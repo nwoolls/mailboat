@@ -10937,7 +10937,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       email shows on the white card, and "Adapted colors" on it keeps that
       sender adapted.
 
-- [ ] Release docs for 0.5.0: one draft pull request, merged after the
+- [x] Release docs for 0.5.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
       feature's pull request adds what it needs here:
       - [x] Saved searches: a feature card on the website's home page, a
@@ -11049,7 +11049,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       - Uninstalling on Windows: *moved to "Later / unscheduled" (owner,
         2026-12-08)*
 
-- [ ] Pictures, loops and trailer for 0.5.0 *(owner, 2026-12-08; on the
+- [x] Pictures, loops and trailer for 0.5.0 *(owner, 2026-12-08; on the
       held release docs branch, `release-docs-0.5.0`, ticked when it
       merges)*. Every gallery picture retaken in both themes, since the
       sidebar gained Saved searches and the reply buttons changed, and every
