@@ -962,9 +962,10 @@ GitHub keeps only running totals, so the history is the snapshots. Run
 `bun run downloads schedule` once to take one every day at 9:00 (launchd;
 if the Mac is asleep then, it runs on wake), from the checkout you want it
 to keep running: it runs the script where it is when scheduled, so use the
-main checkout, not a worktree. `bun run downloads snapshot` takes one by
-hand, `report --offline` makes the page without fetching, and
-`unschedule` stops the daily one. Snapshots, the report and the job's log
+main checkout, not a worktree. Each snapshot also rewrites the report, so
+a report left open in the browser shows the new day when reloaded.
+`bun run downloads snapshot` takes one by hand, `report --offline` makes
+the page without fetching, and `unschedule` stops the daily one. Snapshots, the report and the job's log
 live in `~/.config/mailboat/download-stats/` (`DOWNLOAD_STATS_DIR` moves
 them), never in the repository.
 
