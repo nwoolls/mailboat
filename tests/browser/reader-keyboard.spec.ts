@@ -105,6 +105,26 @@ async function atFirstEmail(page: Page) {
 }
 
 /**
+ * Waits until every open email's text has loaded and shows: its frame
+ * fades in once it has measured its height.
+ */
+async function openTextShown(page: Page) {
+  await expect(page.getByRole("status", { name: "Loading message" })).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const frames = [
+          ...document.querySelectorAll<HTMLIFrameElement>(
+            '.reader-scroll iframe[title="Message content"]',
+          ),
+        ];
+        return frames.length > 0 && frames.every((f) => f.style.opacity === "1");
+      }),
+    )
+    .toBe(true);
+}
+
+/**
  * `extra`: more of the harness's options. The emails' text answers a moment after the
  * cards show (`&openDelay`), as on a busy runner, so a test that presses a
  * key before the reader has landed fails every time, not now and then.
@@ -123,19 +143,7 @@ async function preview(page: Page, extra = "") {
   // the reader stayed at the top with the whole conversation in view, and
   // ↑ had nothing to scroll, so it set no aim (docs/ROADMAP.md → Flaky
   // tests, 2026-11-29).
-  await expect(page.getByRole("status", { name: "Loading message" })).toHaveCount(0);
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const frames = [
-          ...document.querySelectorAll<HTMLIFrameElement>(
-            '.reader-scroll iframe[title="Message content"]',
-          ),
-        ];
-        return frames.length > 0 && frames.every((f) => f.style.opacity === "1");
-      }),
-    )
-    .toBe(true);
+  await openTextShown(page);
   await scrollSettled(page);
   // Back on the list, as after a click on a row.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -1010,6 +1018,17 @@ async function longEmailsFromTheTop(page: Page) {
   await expect.poll(() => outlinedIndex(page)).toBe(0);
   await atFirstEmail(page);
   expect(await lateScrollsRan(page)).toBeGreaterThan(0);
+  // The first email open, its text in, before the test presses `n`. Left
+  // closed, `n` opened it, and its text arrived while the next key's
+  // smooth scroll was moving: WebKit stopped the scroll where it was, short
+  // of where the test looks for it (CI, 2026-12-09: docs/ROADMAP.md →
+  // Flaky tests).
+  const first = cards(page).first().locator("[data-email-header]");
+  if ((await first.getAttribute("aria-expanded")) === "false")
+    await page.keyboard.press("ArrowRight");
+  await expect(first).toHaveAttribute("aria-expanded", "true");
+  await openTextShown(page);
+  await atFirstEmail(page);
   // Every email long, so the reader has room to scroll down from any.
   await page.evaluate(() => {
     for (const card of document.querySelectorAll(".reader-scroll section[data-message-id]")) {
