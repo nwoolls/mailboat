@@ -6378,6 +6378,27 @@ the way, and one bug in the app caused flaky failures; all three are in
         browser tests passed 225 of 225 (3 runs, 4 workers), and
         `reader-keyboard.spec.ts` and `land-on-unread.spec.ts` passed 74
         of 74 on the slowed page (2 runs).
+      - 2026-12-09, CI on `main` after #425 (which doesn't touch the
+        reader),
+        https://github.com/nwoolls/mailboat/actions/runs/48426462977,
+        WebKit: the reader stopped at 140 after Space (expected more than
+        157, with `n` leaving it at 57); 186 others in that part passed.
+        The trace's DOM snapshots show `n` opening the first email, which
+        was closed, and its text still loading when Space was pressed.
+        The text arrived while Space's smooth scroll was moving, and
+        WebKit stopped the scroll there. Locally the text (300 ms late,
+        `&openDelay`) arrived after the scroll had ended, so the test
+        passed. With the text 60 ms late, the reader stopped at about 155.
+      - Fixed 2026-12-09 (branch `flaky-space-after-n`), in the test.
+        `longEmailsFromTheTop` now opens the first email and waits for its
+        text before the test presses `n`, so `n` opens nothing and no text
+        arrives during the next key's scroll. With all text 60 ms late,
+        the old setup failed Space 1 of 3; with the new setup the five
+        "straight after n" tests passed 15 of 15. With `endHold()` taken
+        out of Space, Page Down and End, those three tests still fail 6 of
+        6. The tests that use the setup passed 100 of 100 (20 runs, 4
+        workers) and 25 of 25 on the slowed page (5 runs). Not run with
+        the machine loaded (`gitleaks`), which needs the owner's OK.
 
 - [x] `reply-scroll.spec.ts`: "Reply with AI: after letting go of the
       slide, growth at the end is instant" (line 545).
