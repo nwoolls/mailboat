@@ -9,7 +9,7 @@
 // `~/.config/<short name>/privacy-denylist` (the short name is in brand.json),
 // or the file named by <ENV PREFIX>_PRIVACY_DENYLIST. Put in it the real names,
 // companies and domains you have seen in your own mail.
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import brand from "../brand.json";
 import {
@@ -50,12 +50,40 @@ const report = (where: string, kind: string, text: string) => {
   console.error(`check:privacy: ${where}: ${kind}: ${text}`);
 };
 
-const files = git("ls-files", "-z").split("\0").filter(Boolean);
-for (const file of files) {
+// The tracked files, plus new ones git doesn't track yet (and doesn't ignore),
+// so a new file is checked before its first commit, not after it. An untracked
+// folder holding its own repository is listed as `dir/`; it isn't ours to read.
+const tracked = git("ls-files", "-z").split("\0").filter(Boolean);
+const untracked = new Set(
+  git("ls-files", "-z", "--others", "--exclude-standard")
+    .split("\0")
+    .filter((f) => f && !f.endsWith("/")),
+);
+// Larger untracked files aren't read (a forgotten archive or build would fill
+// memory); they fail the check instead, since a mail export is just as large.
+const MAX_UNTRACKED_BYTES = 10 * 1024 * 1024;
+for (const file of [...tracked, ...untracked]) {
   if (SKIP.test(file)) continue;
   let content: string;
   try {
-    content = readFileSync(file, "utf8");
+    if (untracked.has(file)) {
+      const stat = lstatSync(file);
+      if (stat.isSymbolicLink()) {
+        // Git would commit the link's text, not what it points to.
+        content = readlinkSync(file);
+      } else if (stat.size > MAX_UNTRACKED_BYTES) {
+        report(
+          file,
+          "too large to scan",
+          "a new file over 10 MB; ignore it in .gitignore or remove it",
+        );
+        continue;
+      } else {
+        content = readFileSync(file, "utf8");
+      }
+    } else {
+      content = readFileSync(file, "utf8");
+    }
   } catch (e) {
     // Deleted in the working tree (not committed yet) is fine, but a dangling
     // symlink or any other failure is not.

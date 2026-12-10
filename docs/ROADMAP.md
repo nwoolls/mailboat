@@ -11889,16 +11889,21 @@ within Mimestream and can't sync with Gmail.
       part of it. Reading the whole number needs to know where it ends
       (review, round 3, 2026-12-05).
 
-- [ ] `check:privacy` misses files git doesn't track yet *(found
+- [x] `check:privacy` misses files git doesn't track yet *(found
       2026-12-02 on branch `compose-minimize-scale`, PR #312)*.
-      `scripts/check-privacy.ts` scans the files `git ls-files` lists and
-      the commits since `@{upstream}`, so a new file is first checked once
-      it is committed. A full `bun run check` passed with a flagged
+      `scripts/check-privacy.ts` scanned the files `git ls-files` lists and
+      the commits since `@{upstream}`, so a new file was first checked once
+      it was committed. A full `bun run check` passed with a flagged
       sentence in a new, untracked file; the check caught it only after the
       commit, and the commit was amended before it was pushed. A possible fix:
       also list untracked files that aren't ignored
       (`git ls-files --others --exclude-standard`).
       *(moved to 0.6.0, owner, 2026-12-10)*
+      *(Done 2026-12-10, branch `privacy-untracked`: the check also scans
+      new files git doesn't track or ignore, so it catches them before the
+      first commit. A folder holding a repository of its own is left out,
+      an untracked symlink is checked by its link text (what git would
+      commit), and a new file over 10 MB fails the check unread.)*
 
 - [ ] The Gmail quota costs the pacer charges are older than Google's
       current table *(found 2026-12-04 in the review of branch
