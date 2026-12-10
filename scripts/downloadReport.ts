@@ -63,12 +63,15 @@ function lineChart(points: Point[], kinds: Kind[], title: string): string {
   const ticks = niceTicks(Math.max(...points.flatMap((p) => kinds.map((k) => p[k]))));
   const top = ticks.at(-1)!;
   const y = (v: number) => H - pad.b - (v / top) * (H - pad.t - pad.b);
+  // Labels keep as many decimals as the step has, so small rates don't all read 0.0.
+  const step = ticks[1]! - ticks[0]!;
+  const decimals = step < 1 ? Math.ceil(-Math.log10(step)) : 0;
 
   const grid = ticks
     .map(
       (v) =>
         `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" class="grid"/>` +
-        `<text x="${pad.l - 8}" y="${y(v) + 4}" text-anchor="end" class="axis">${fmt(v)}</text>`,
+        `<text x="${pad.l - 8}" y="${y(v) + 4}" text-anchor="end" class="axis">${v.toFixed(decimals)}</text>`,
     )
     .join("");
   const every = Math.max(1, Math.ceil(points.length / 6));
@@ -91,12 +94,12 @@ function lineChart(points: Point[], kinds: Kind[], title: string): string {
             `<circle cx="${x(p.at)}" cy="${y(p[k])}" r="12" class="hit"><title>${shortDate(p.at)}: ${fmt(p[k])} ${LABELS[k].toLowerCase()} a day</title></circle></g>`,
         )
         .join("");
-      return `<path d="${d}" fill="none" stroke="var(${COLORS[k]})" stroke-width="2" stroke-linejoin="round"/>${dots}`;
+      return `<path d="${d}" fill="none" stroke="var(${COLORS[k]})" stroke-width="2" stroke-linejoin="round"${k === "update" ? ' stroke-dasharray="6 4"' : ""}/>${dots}`;
     })
     .join("");
   const legend =
     kinds.length > 1
-      ? `<div class="legend">${kinds.map((k) => `<span><i style="background:var(${COLORS[k]})"></i>${LABELS[k]}</span>`).join("")}</div>`
+      ? `<div class="legend">${kinds.map((k) => `<span><svg class="key" viewBox="0 0 16 10"><line x1="0" x2="16" y1="5" y2="5" stroke="var(${COLORS[k]})" stroke-width="2"${k === "update" ? ' stroke-dasharray="6 4"' : ""}/></svg>${LABELS[k]}</span>`).join("")}</div>`
       : "";
   return `<figure><figcaption>${esc(title)}</figcaption>${legend}<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">${grid}${xLabels}${lines}</svg></figure>`;
 }
@@ -235,7 +238,7 @@ h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:36px 0 8px}
 figure{margin:28px 0 0}figcaption{font-weight:600;margin-bottom:4px}svg{width:100%;height:auto;display:block}
 .grid{stroke:var(--line);stroke-width:1}.axis{font-size:11px;fill:var(--muted)}.axis.pre{opacity:.75}.value{font-size:11px;fill:var(--text)}
 .hit{fill:transparent}.pt:hover .dot{stroke:var(--text);stroke-width:1.5}
-.legend{display:flex;gap:16px;font-size:12px;margin-bottom:6px}.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.legend{display:flex;gap:16px;font-size:12px;margin-bottom:6px}.legend .key{display:inline-block;width:16px;height:10px;margin-right:6px;vertical-align:-1px}.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:4px 8px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}th{font-weight:600}
 tr.pre td{color:var(--muted)}.scroll{overflow-x:auto}
 .toggle{display:inline-flex;align-items:center;gap:8px;margin:0 0 20px;cursor:pointer;user-select:none}
@@ -251,6 +254,7 @@ ${body(snapshots, true)}
 <footer><ul>
 <li>Copies in use: each running copy checks for updates shortly after it starts and then about once a day, so a copy restarted during the day counts more than once, and a copy with automatic checks turned off doesn't count. The Beta channel's checks count whether betas are shown or not.</li>
 <li>Update downloads are the Mac app's update file and the versioned Windows installers; someone can also pick a versioned Windows installer from the release page, which counts there too.</li>
+<li>When a new beta goes out, the Beta channel's <code>latest.json</code> is replaced, and the checks the old one got since the last snapshot are lost, so that day reads low.</li>
 <li>Any download counts: tests by hand, bots and the release workflow itself, which is why each beta shows a few. A beta's own <code>latest.json</code> is left out, because only the workflow reads it.</li>
 </ul></footer>
 </main></body></html>

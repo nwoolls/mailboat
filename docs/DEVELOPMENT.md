@@ -976,7 +976,9 @@ The counts, as `scripts/downloadStats.ts` reads them:
   starts and then daily, so checks a day is close to the copies in use
   each day; a copy restarted during the day counts more than once, and one
   with automatic checks off isn't counted. A test version's own
-  `latest.json` is left out: only the release workflow reads it.
+  `latest.json` is left out: only the release workflow reads it. A new
+  beta replaces the Beta channel's `latest.json`, so the checks the old one
+  got since the last snapshot are lost and that day reads low.
 - **Installer downloads** are the version-free names the website's buttons
   link to, and the versioned disk image.
 - **Update downloads** are the Mac app's `.app.tar.gz` and the versioned

@@ -24,7 +24,8 @@ export const BETA_CHANNEL_TAG = "updates-beta";
 
 export type Asset = { id: number; name: string; count: number; createdAt: string };
 export type Release = { tag: string; prerelease: boolean; publishedAt: string; assets: Asset[] };
-export type Snapshot = { at: string; releases: Release[] };
+/** `latest`: the tag GitHub called latest then (older snapshots don't have it). */
+export type Snapshot = { at: string; latest?: string; releases: Release[] };
 
 export type Kind = "install" | "update" | "check";
 export type Platform = "Mac" | "Windows (x64)" | "Windows (Arm)";
@@ -140,9 +141,12 @@ export type Rate = { channel: "stable" | "beta"; tag: string; perDay: number; si
  * gives no rate.
  */
 export function checkRates(snapshot: Snapshot): Rate[] {
-  const stable = snapshot.releases
-    .filter((r) => !r.prerelease && r.tag !== BETA_CHANNEL_TAG)
-    .toSorted((a, b) => b.publishedAt.localeCompare(a.publishedAt))[0];
+  // The website's address follows GitHub's "latest"; without it, the newest stable release.
+  const stable =
+    snapshot.releases.find((r) => r.tag === snapshot.latest) ??
+    snapshot.releases
+      .filter((r) => !r.prerelease && r.tag !== BETA_CHANNEL_TAG)
+      .toSorted((a, b) => b.publishedAt.localeCompare(a.publishedAt))[0];
   const beta = snapshot.releases.find((r) => r.tag === BETA_CHANNEL_TAG);
   const rates: Rate[] = [];
   for (const [channel, release] of [
@@ -216,16 +220,53 @@ export function series(snapshots: Snapshot[], betas = true): Point[] {
   return points;
 }
 
-/** The average of a kind's per-day rate over the last `window` days of points. */
+/**
+ * The average of a kind's per-day rate over the last `window` days of
+ * points. A point covers the days before it, so one that starts before the
+ * window counts only for the part inside it.
+ */
 export function recentAverage(points: Point[], kind: Kind, window = 7): number | null {
   if (!points.length) return null;
   const end = Date.parse(points.at(-1)!.at);
   let sum = 0;
   let span = 0;
   for (const p of points.toReversed()) {
-    if ((end - Date.parse(p.at)) / DAY >= window) break;
-    sum += p[kind] * p.days;
-    span += p.days;
+    const ago = (end - Date.parse(p.at)) / DAY;
+    if (ago >= window) break;
+    const inside = Math.min(p.days, window - ago);
+    sum += p[kind] * inside;
+    span += inside;
   }
   return span ? sum / span : null;
+}
+
+const xmlEscape = (s: string) =>
+  s.replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!,
+  );
+
+const str = (s: string) => `<string>${xmlEscape(s)}</string>`;
+
+/** The launchd job that takes the daily snapshot: at 9:00, or on wake if the Mac slept through it. */
+export function plistXml(job: {
+  label: string;
+  program: string[];
+  env: Record<string, string>;
+  log: string;
+}): string {
+  const env = Object.entries(job.env)
+    .map(([k, v]) => `<key>${xmlEscape(k)}</key>${str(v)}`)
+    .join("");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key>${str(job.label)}
+  <key>ProgramArguments</key><array>${job.program.map(str).join("")}</array>
+  <key>EnvironmentVariables</key><dict>${env}</dict>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardOutPath</key>${str(job.log)}
+  <key>StandardErrorPath</key>${str(job.log)}
+</dict></plist>
+`;
 }

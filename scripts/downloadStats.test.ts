@@ -7,6 +7,7 @@ import {
   fromGitHub,
   lastPerDay,
   parseSnapshots,
+  plistXml,
   recentAverage,
   series,
   type Snapshot,
@@ -112,6 +113,17 @@ function snap(
   };
 }
 
+function withTestVersion(at: string, dmg: number, betaChecks: number): Snapshot {
+  const s = snap(at, { checks: 10, dmg: 1, tar: 0, betaChecks });
+  s.releases.push({
+    tag: "v1.3.0-beta.1",
+    prerelease: true,
+    publishedAt: "2026-01-02T00:00:00Z",
+    assets: [asset(8, "App_universal.dmg", dmg), asset(9, "App.app.tar.gz", 4)],
+  });
+  return s;
+}
+
 describe("totals", () => {
   it("adds up each kind per release and per platform, newest release first", () => {
     const t = totals(snap("2026-01-05T00:00:00Z", { checks: 40, dmg: 7, tar: 3 }));
@@ -123,17 +135,6 @@ describe("totals", () => {
 });
 
 describe("leaving test versions out", () => {
-  function withTestVersion(at: string, dmg: number, betaChecks: number): Snapshot {
-    const s = snap(at, { checks: 10, dmg: 1, tar: 0, betaChecks });
-    s.releases.push({
-      tag: "v1.3.0-beta.1",
-      prerelease: true,
-      publishedAt: "2026-01-02T00:00:00Z",
-      assets: [asset(8, "App_universal.dmg", dmg), asset(9, "App.app.tar.gz", 4)],
-    });
-    return s;
-  }
-
   it("drops their downloads from the totals", () => {
     const s = withTestVersion("2026-01-05T00:00:00Z", 3, 0);
     expect(totals(s).all).toMatchObject({ install: 4, update: 4 });
@@ -164,6 +165,12 @@ describe("update checks a day from one snapshot", () => {
     ]);
   });
 
+  it("follows the release GitHub calls latest when the snapshot has it", () => {
+    const s = snap("2026-01-05T00:00:00Z", { checks: 40, dmg: 0, tar: 0 });
+    s.latest = "v1.1.0";
+    expect(checkRates(s)[0]).toMatchObject({ channel: "stable", tag: "v1.1.0" });
+  });
+
   it("gives no rate for a file up less than an hour", () => {
     expect(checkRates(snap("2026-01-01T00:30:00Z", { checks: 5, dmg: 0, tar: 0 }))).toEqual([]);
   });
@@ -183,9 +190,10 @@ describe("history", () => {
   });
 
   it("counts a file put up since the last snapshot in full, and a lower total as zero", () => {
-    const before = snap("2026-01-02T00:00:00Z", { checks: 10, dmg: 5, tar: 0 });
+    const before = snap("2026-01-02T00:00:00Z", { checks: 10, dmg: 5, tar: 0, betaChecks: 9 });
     const after = snap("2026-01-03T00:00:00Z", { checks: 12, dmg: 2, tar: 0 });
-    // The Beta channel's latest.json was replaced (a new id) after the first snapshot.
+    // The Beta channel's latest.json was replaced (a new id, a lower count) after the first
+    // snapshot; matched by name instead of id, its 6 would read as a drop from 9.
     after.releases[2]!.assets = [asset(7, "latest.json", 6, "2026-01-02T12:00:00Z")];
     expect(series([before, after])[0]).toMatchObject({ check: 2 + 6, install: 0 });
   });
@@ -195,6 +203,18 @@ describe("history", () => {
     const b = snap("2026-01-02T20:00:00Z", { checks: 2, dmg: 0, tar: 0 });
     const c = snap("2026-01-03T08:00:00Z", { checks: 3, dmg: 0, tar: 0 });
     expect(lastPerDay([a, b, c], (iso) => iso.slice(0, 10))).toEqual([b, c]);
+  });
+
+  it("counts only the part of a long gap inside the week", () => {
+    const p = (at: string, days: number, check: number) => ({
+      at,
+      days,
+      check,
+      install: 0,
+      update: 0,
+    });
+    const points = [p("2026-01-10T00:00:00Z", 10, 100), p("2026-01-11T00:00:00Z", 1, 0)];
+    expect(recentAverage(points, "check")).toBeCloseTo(600 / 7);
   });
 
   it("averages the last week, weighted by days", () => {
@@ -253,6 +273,20 @@ describe("GitHub's release list", () => {
   });
 });
 
+describe("the daily job", () => {
+  it("escapes paths and passes the stats folder on", () => {
+    const xml = plistXml({
+      label: "app.download-stats",
+      program: ["/bin/bun", "/src/a&b/<x>.ts", "snapshot"],
+      env: { DOWNLOAD_STATS_DIR: "/data/a&b" },
+      log: "/data/a&b/snapshot.log",
+    });
+    expect(xml).toContain("<string>/src/a&amp;b/&lt;x&gt;.ts</string>");
+    expect(xml).toContain("<key>DOWNLOAD_STATS_DIR</key><string>/data/a&amp;b</string>");
+    expect(xml).not.toMatch(/&(?!amp;|lt;|gt;|quot;|apos;)/);
+  });
+});
+
 describe("the report", () => {
   it("rounds gridlines to steps of 1, 2 or 5", () => {
     expect(niceTicks(43)).toEqual([0, 20, 40, 60]);
@@ -276,13 +310,15 @@ describe("the report", () => {
   });
 
   it("holds the page with and without test versions, behind one checkbox", () => {
-    const html = renderReport(
-      [snap("2026-01-02T12:00:00Z", { checks: 1, dmg: 1, tar: 0 })],
-      "owner/app",
-    );
+    const html = renderReport([withTestVersion("2026-01-05T00:00:00Z", 3, 2)], "owner/app");
     expect(html).toContain('<input type="checkbox" id="betas">');
-    expect(html).toContain('class="stable-only"');
-    expect(html).toContain('class="with-betas"');
+    const [, stableOnly, withBetas] = html.split(/<div class="(?:stable-only|with-betas)">/);
+    expect(stableOnly).not.toContain("v1.3.0-beta.1");
+    expect(withBetas).toContain("v1.3.0-beta.1");
+    // The Beta channel's checks count either way.
+    const rate = /<td>beta<\/td>.*?<\/tr>/;
+    expect(stableOnly!.match(rate)![0]).toBe(withBetas!.match(rate)![0]);
+    expect(html).toMatch(/body:has\(#betas:checked\) \.with-betas\{display:block\}/);
     expect(html).not.toContain("<script");
   });
 
