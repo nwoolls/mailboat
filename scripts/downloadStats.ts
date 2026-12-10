@@ -248,6 +248,16 @@ const xmlEscape = (s: string) =>
 
 const str = (s: string) => `<string>${xmlEscape(s)}</string>`;
 
+/**
+ * The Bun the daily job runs: the one found on PATH (Homebrew's
+ * `/opt/homebrew/bin/bun`, a link that follows upgrades) rather than the
+ * running one's resolved path, which names a versioned folder that an upgrade
+ * deletes. Without one on PATH, the running one.
+ */
+export function bunForJob(running: string, onPath: string | null | undefined): string {
+  return onPath || running;
+}
+
 /** The launchd job that takes the daily snapshot: at 9:00, or on wake if the Mac slept through it. */
 export function plistXml(job: {
   label: string;
