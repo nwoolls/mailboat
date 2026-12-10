@@ -8,7 +8,7 @@ use std::sync::Arc;
 use mail_core::ai::process;
 use mail_core::db::Db;
 use mail_core::gmail::GmailClient;
-use mail_core::mcp::{self, log::McpLogEntry, setup, Host};
+use mail_core::mcp::{self, log::McpLogPage, setup, Host};
 use mail_core::model::AccountId;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -174,9 +174,9 @@ pub fn mcp_connect_claude_desktop() -> CmdResult<()> {
     Ok(())
 }
 
-/// What AI apps asked for, newest first.
+/// What AI apps asked for, newest first: a page of `limit` after `offset`.
 #[tauri::command]
 #[specta::specta]
-pub fn mcp_log(state: State<'_, AppState>, limit: u32) -> CmdResult<Vec<McpLogEntry>> {
-    Ok(mcp::log::recent(&state.db.conn(), limit.min(500))?)
+pub fn mcp_log(state: State<'_, AppState>, offset: u32, limit: u32) -> CmdResult<McpLogPage> {
+    Ok(mcp::log::recent(&state.db.conn(), offset, limit.min(500))?)
 }

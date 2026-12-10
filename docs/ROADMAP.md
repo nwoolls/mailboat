@@ -6378,6 +6378,27 @@ the way, and one bug in the app caused flaky failures; all three are in
         browser tests passed 225 of 225 (3 runs, 4 workers), and
         `reader-keyboard.spec.ts` and `land-on-unread.spec.ts` passed 74
         of 74 on the slowed page (2 runs).
+      - 2026-12-09, CI on `main` after #425 (which doesn't touch the
+        reader),
+        https://github.com/nwoolls/mailboat/actions/runs/48426462977,
+        WebKit: the reader stopped at 140 after Space (expected more than
+        157, with `n` leaving it at 57); 186 others in that part passed.
+        The trace's DOM snapshots show `n` opening the first email, which
+        was closed, and its text still loading when Space was pressed.
+        The text arrived while Space's smooth scroll was moving, and
+        WebKit stopped the scroll there. Locally the text (300 ms late,
+        `&openDelay`) arrived after the scroll had ended, so the test
+        passed. With the text 60 ms late, the reader stopped at about 155.
+      - Fixed 2026-12-09 (branch `flaky-space-after-n`), in the test.
+        `longEmailsFromTheTop` now opens the first email and waits for its
+        text before the test presses `n`, so `n` opens nothing and no text
+        arrives during the next key's scroll. With all text 60 ms late,
+        the old setup failed Space 1 of 3; with the new setup the five
+        "straight after n" tests passed 15 of 15. With `endHold()` taken
+        out of Space, Page Down and End, those three tests still fail 6 of
+        6. The tests that use the setup passed 100 of 100 (20 runs, 4
+        workers) and 25 of 25 on the slowed page (5 runs). Not run with
+        the machine loaded (`gitleaks`), which needs the owner's OK.
 
 - [x] `reply-scroll.spec.ts`: "Reply with AI: after letting go of the
       slide, growth at the end is instant" (line 545).
@@ -6782,6 +6803,16 @@ the way, and one bug in the app caused flaky failures; all three are in
         Without the app fix it guards (#391) it still fails. With the fix
         the file passed 30 of 30 (6 repeats, 4 workers) and 5 of 5 on the
         slowed page.
+
+- [ ] `email-actions.spec.ts`: "a button acts on its own email, and ⋯
+      opens the email's menu, kept while it's open" (line 247).
+      - 2026-12-09, local `bun run check` on branch `codex-disable` (a
+        Rust-only change to the Codex switches; no UI code): `locator.click:
+        Test timeout of 30000ms exceeded` on the ⋯ button (line 256). The
+        call log shows the email's date in the folded header intercepting
+        the pointer, then the button "not stable", then "not visible" until
+        the timeout. Run again on its own, the test passed 20 of 20 (20
+        repeats, 4 workers). Not fixed yet.
 
 ## Bug backlog
 
@@ -10877,6 +10908,35 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       the case where Windows refuses the marker is recorded in the
       decisions table, not guarded)*
 
+- [x] Email colors *(requested in
+      [#418](https://github.com/nwoolls/mailboat/issues/418); added by the
+      owner, 2026-12-09, for 0.5.0 if it is ready in time, else the next
+      release; built 2026-12-09, branch `email-colors`)*. In the light
+      theme an open email sits on translucent white instead of the glass's
+      gray tint: nearly every email is made for white, and in light mode
+      adapting leaves an email's colors as they are, so the tint only made
+      it look dull. The white follows Settings → Appearance → Transparency
+      → Window (the owner's pick from a prototype, 2026-12-09): 88% white
+      by default, 58% at the slider's clearest, solid at its most solid.
+      Dark mode keeps the glass. A new setting, Settings →
+      Viewing → Email colors (Adapted, the default, or Original), shows
+      every formatted (HTML) email that could follow the theme in its
+      original colors on the white card; plain text still follows the
+      theme. A sender switched in the reader keeps that choice either way:
+      "Adapted colors" for a sender is now remembered too (a table of its
+      own, so an older build reads the database as before), and it wins
+      over an "Original" default. Settings → Privacy now says that
+      per-sender image and color choices are kept until all data is
+      deleted. A choice of background color
+      (also asked for) wasn't built: with white in the light theme there
+      is little left for it, and the dark-mode remap picks text colors for
+      the app's own dark glass, so another color would bring back text
+      that is hard to read. To try: in the light theme an open email is
+      white with a little of the wallpaper showing, more or less as the
+      Window slider moves; with Email colors on Original, a dark-theme
+      email shows on the white card, and "Adapted colors" on it keeps that
+      sender adapted.
+
 - [ ] Release docs for 0.5.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
       feature's pull request adds what it needs here:
@@ -10919,6 +10979,15 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         website's two download buttons link to `Mailboat_universal.dmg`
         (the release also keeps `Mailboat_aarch64.dmg`, the same file, so
         today's links work until then). No policy change.
+      - [ ] Email colors: a FEATURES.md line where it covers reading in
+        light and dark mode, that an open email sits on white in the light
+        theme and that Settings → Viewing → Email colors can show formatted
+        emails in their original colors. Pictures in the light theme may
+        need taking again where they show an open email. No website card
+        change. The policy must add, where it lists what stays on the
+        computer, that image and color choices made for a sender are kept
+        by address until all data is deleted (Settings → Privacy says so
+        now); nothing new leaves the computer.
       - [ ] The undo key on the Undo toast: a FEATURES.md line where it
         covers Undo after an action (the swipe-to-archive passage), that
         the toast's Undo button shows ⌘Z (Ctrl+Z on Windows), and that z
@@ -10969,6 +11038,14 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         goes only when sync is automatic). No picture, website card or policy change: the
         policy doesn't mention the clipboard, and nothing new leaves the
         computer.
+      - [ ] Search matches quoted phrases and lists subject and sender
+        matches first: a FEATURES.md line where it covers search (words in
+        quotes match as a phrase; conversations whose subject or people
+        match come before the rest). The website's search card may say it.
+        No picture or policy change.
+      - [ ] Pages in "What AI apps asked for": a FEATURES.md line where it
+        covers AI apps (Settings lists every request of the last 30 days,
+        10 a page). No picture or policy change.
       - Uninstalling on Windows: *moved to "Later / unscheduled" (owner,
         2026-12-08)*
 
@@ -11088,8 +11165,49 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         generated bindings, the browser tests' fixtures and the Settings
         defaults) still count as `app`, and a test tries each such path the
         Rust code writes as a literal, so a new one fails the check.
+- [x] Pages in "What AI apps asked for" *(owner, 2026-12-09; built
+      2026-12-09, branch `mcp-log-pages`)*: Settings → AI listed the newest
+      50 requests in one long list, and anything older than those 50 in
+      the 30 days kept couldn't be seen. The list now shows 10 requests a
+      page (a fixed number, not a setting) and pages through every request
+      kept, with "11–20 of 34" beside a pager: previous and next arrows, a
+      button for each page, the current one in the accent color from
+      Appearance, and "…" for the pages left out once there are more than
+      seven (`pagerItems`, always seven slots wide, so the buttons stay
+      put).
+      The database hands over one page and the total
+      (`mcp::log::recent`), counting only the last 30 days: older requests
+      are deleted when a new one is noted, so after a quiet month the list
+      could otherwise still show them. While the next page loads, the rows,
+      range and highlighted button stay on the page shown.
 
 ### Bugs
+
+- [x] A quoted search matched the words anywhere, listing mail that
+      wasn't about the phrase first *(owner report, 2026-12-09)*: the
+      search box dropped the quotes and matched every word as a prefix,
+      anywhere in an email, so a two-word phrase found newsletters that
+      held both words apart (in a footer, say), and results sorted by date
+      put them above the emails about it. Gmail's own results were there
+      too, further down. Fixed 2026-12-09 (branch `search-rank`): words in
+      quotes must appear side by side, and words match whole except a last
+      word that isn't in quotes (`query::fts_query`). Conversations
+      matched by subject, sender or recipients come first
+      (`query::search_rank`). The heading no longer shows a quoted
+      search's quotes twice.
+
+- [x] Settings and back could leave the reader far above a reply being
+      written *(owner report, 2026-12-09)*: in a window whose sidebar is
+      folded or hidden, Settings shows its sections where the sidebar
+      goes, so the hidden reader is narrower until Back, and each email
+      measures itself again at the new width. It measures with its frame
+      collapsed for a moment, and WebKit pulled a reader scrolled further
+      down than that up to the shorter end there and then. A reply stuck
+      to the end found its way back; one scrolled up even a little was
+      left far below. Toggling the sidebar did the same. Fixed 2026-12-09
+      (branch `settings-reply-scroll`): the measure puts back whatever
+      scrolls around the frame (`contentHeight`), and a browser test opens
+      Settings and goes back with the reply scrolled up a little.
 
 - [x] A reply from the writing assistant could end with a name under
       "Thanks," above the signature, which already has the name *(found
@@ -11591,6 +11709,28 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       `reply-scroll.spec.ts` ("taller than the reader", "can't fit above",
       "shrinks to fit", "scrolled part way", and Reply with AI in a 360px
       reader) fail without the fix.*
+
+- [x] ChatGPT was paused with "Couldn't check ChatGPT's Codex switches"
+      after Codex updated to 0.175 *(owner report, 2026-12-09)*; Check
+      again and signing in again didn't help. Codex 0.175 rejects a `-c`
+      setting it doesn't know, and four switches `codex features list`
+      reports (`pets`, `pets_creation`, `code_mode_all_tools_schema`,
+      `mcp_refresh_reason_telemetry`) can't be set with `-c
+      features.<name>=false`, so the check with every switch off failed
+      and ChatGPT paused, as it should when it can't check. *Fixed
+      2026-12-09, branch `codex-disable`: the check and each request turn
+      switches off with `--disable <name>`, which takes every switch Codex
+      reports (`codex::disable_args`), and only the switches Codex reports
+      are named, since both ways now fail on an unknown name; the fixed
+      list of tool names (`TOOLS_OFF`) is gone, as every name on it is
+      reported and so passed to `--disable` with the rest. The check
+      still pauses ChatGPT when an unreviewed switch stays on, and now
+      also when the listing with every switch off leaves out a switch
+      (`codex::still_on_in`), whose state would otherwise go unchecked
+      (found in this branch's review; the gap was older). On Codex 0.175
+      the switches still on (`unified_exec` among them, as reviewed) and
+      the tools in a request match the reviewed macOS lists
+      (`codex_switches_are_as_reviewed`, `codex_request_tools_are_as_reviewed`).*
 
 ## Later / unscheduled
 

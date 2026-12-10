@@ -310,6 +310,10 @@ pub enum MailView {
 pub struct ListCursor {
     pub last_message_at: i64,
     pub thread_id: ThreadId,
+    /// A search's group of the last row (`query::search_rank`): a search
+    /// is ordered by it first. `None` for every other view.
+    #[serde(default)]
+    pub rank: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

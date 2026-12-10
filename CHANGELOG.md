@@ -13,6 +13,11 @@
 - **Open-source licenses.** Settings → General has a new Open-source licenses row that lists the open-source packages built into the app, with each one's license. The app also includes their license notices in a file named THIRD-PARTY-NOTICES.txt.
 - The shipment card now shows the store, the expected delivery day and an Ordered status. It recognizes Canada Post, Royal Mail, OnTrac and Australia Post, opens the email's own tracking link when the carrier isn't known, and gathers an account's emails about one package into one card.
 
+### Reading
+
+- In the light theme, an open email now sits on a white, slightly see-through card instead of gray, and the Window transparency slider changes how much shows through. A new setting, Settings → Viewing → Email colors, can show formatted emails in their original colors, and a sender you switch in the reader keeps that choice.
+- Going to Settings and back while writing a reply no longer leaves the conversation scrolled far above the reply.
+
 ### Screen readers
 
 - The conversation list now tells screen readers which conversation the arrow keys are on and where it sits in the list, and names each one in words: whether it's unread or starred, who wrote, the subject and the date.
@@ -20,6 +25,7 @@
 
 ### Search and sidebar
 
+- Search matches words in quotes as a phrase and other words whole, lists conversations whose subject or people match before the rest, and shows a quoted search's quotes once in its heading.
 - In the search box, Return or ↓ takes you to the results, Esc clears the search and then goes back to the list, and `/` selects the text so you can type a new search over it.
 - Clearing the search box with its X no longer opens the list of recent searches.
 - A label's ⋮ button now shows only while the pointer or the keyboard is on the label, so a selected label keeps its count in view.
@@ -40,7 +46,8 @@
 - Replying to an email in the middle of a conversation, the writing assistant and its suggestions now answer that email instead of the newest one.
 - The writing assistant now shows when it opens on a reply that's taller than the window, such as a reply to many people: the reply scrolls to its top instead of staying at its end.
 - A draft from the writing assistant no longer puts your name, or the AI's own, on a line under "Thanks," when your signature follows.
-- ChatGPT works again with Codex 0.173.0, which had paused it with a new switch (daemon_updates) that has now been reviewed.
+- ChatGPT works again with Codex 0.173.0 and 0.175, which had paused it. Codex 0.173.0 had added a new switch (daemon_updates), which has now been reviewed.
+- Settings → AI shows what AI apps asked for 10 requests at a time, with buttons to page back through the last 30 days.
 
 ### Changes to mail and Undo
 
@@ -85,6 +92,21 @@
 ### Libraries
 
 - The libraries that run the app's window and web view are updated to Tauri 2.13, and the ones the app uses for dates, reading email, AI apps and Windows to their latest versions.
+
+## 0.5.0-beta.7
+
+### Reading
+
+- In the light theme, an open email now sits on a white, slightly see-through card instead of gray, and the Window transparency slider changes how much shows through. A new setting, Settings → Viewing → Email colors, can show formatted emails in their original colors, and a sender you switch in the reader keeps that choice.
+- Going to Settings and back while writing a reply no longer leaves the conversation scrolled far above the reply.
+
+### Search
+
+- Search matches words in quotes as a phrase and other words whole, lists conversations whose subject or people match before the rest, and shows a quoted search's quotes once in its heading.
+
+### AI
+
+- ChatGPT works again with Codex 0.175, which had paused it.
 
 ## 0.5.0-beta.6
 

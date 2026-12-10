@@ -525,7 +525,7 @@ function ThreadBody({
                 })}
                 className={`rounded-[10px] outline-none ring-inset transition-colors duration-[120ms] ${
                   keyboard.outlined === m.id ? "ring-2 ring-accent/70" : "ring-1 ring-stroke"
-                } ${isOpen ? "message-card" : "message-card-collapsed"}`}
+                } ${isOpen ? "message-card email-sheet" : "message-card-collapsed"}`}
               >
                 {/* The first line (avatar, name, date) is identical open or
                   closed, so nothing jumps; the snippet fades, and the

@@ -38,7 +38,7 @@ pub struct PlatformReview {
 pub struct Review {
     /// Each system reviewed so far; one not listed was never reviewed.
     pub platforms: BTreeMap<String, PlatformReview>,
-    /// Switches that stay on after `-c features.<name>=false`, on any
+    /// Switches that stay on after `--disable <name>`, on any
     /// reviewed system.
     pub stays_on: Vec<String>,
     /// The tools in Codex's request with every switch off, on any
