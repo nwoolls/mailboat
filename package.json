@@ -26,6 +26,7 @@
     "fmt:check": "oxfmt --check",
     "check": "scripts/check.sh",
     "check:quick": "scripts/check-quick.sh",
+    "downloads": "bun scripts/download-stats.ts",
     "check:brand": "bun scripts/check-brand.ts",
     "check:website": "bun scripts/check-website.ts",
     "check:readme": "bun scripts/check-readme.ts",
