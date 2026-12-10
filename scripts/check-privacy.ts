@@ -50,7 +50,13 @@ const report = (where: string, kind: string, text: string) => {
   console.error(`check:privacy: ${where}: ${kind}: ${text}`);
 };
 
-const files = git("ls-files", "-z").split("\0").filter(Boolean);
+// The tracked files, plus new ones git doesn't track yet (and doesn't ignore),
+// so a new file is checked before its first commit, not after it. An untracked
+// folder holding its own repository is listed as `dir/`; it isn't ours to read.
+const files = [
+  ...git("ls-files", "-z").split("\0"),
+  ...git("ls-files", "-z", "--others", "--exclude-standard").split("\0"),
+].filter((f) => f && !f.endsWith("/"));
 for (const file of files) {
   if (SKIP.test(file)) continue;
   let content: string;
