@@ -103,6 +103,8 @@ python3 scripts/screenshots/social.py docs/images/hero-dark.png docs/images/soci
 | `click.swift` | A real click with a click count, which WebKit needs to fire `click` (`pclick` in `gallery.sh`) |
 | `find_button.py` | Finds the writing assistant's Replace button by its color, in the right-hand strip of the window |
 | `backdrop.swift`, `windows.swift`, `mouse.swift`, `scroll.swift`, `drag.swift`, `swipe.swift`, `frame.swift`, `render.mjs` | Small helpers: a picture behind the window, window positions, the pointer, scrolling, a hand-like drag, a trackpad swipe, a frame of a video wallpaper, an SVG to PNG |
+| `hover.swift` | Glides the pointer with real mouse-moved events, so the page sees a hover (`mouse` only warps it): an email's header buttons, the person card (`hover` in `gallery.sh`) |
+| `pictures/` | Made-up pictures the gallery puts into the app: `leaf-bag.svg`, pasted into a reply for `compose_image` |
 
 ## Adding a feature
 
@@ -123,3 +125,11 @@ a new conversation one if its row shows in a picture, and check it against
 the email's text.
 Native dialogs show the real Mac (the print sheet names the printer), so
 they stay out of the pictures.
+
+A card that shows only while the pointer rests on something (the person
+card) needs `KEEP_POINTER=1` on its `shoot`: a capture never draws the
+pointer, and moving it away would close the card. `compose_image` puts
+`pictures/leaf-bag.svg` on the clipboard to paste it, so whatever was on the
+clipboard is gone after a run. The licenses picture needs the notices file
+in the dev app: run `bun scripts/make-notices.ts --target
+aarch64-apple-darwin` before starting the demo.

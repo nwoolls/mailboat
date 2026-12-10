@@ -152,7 +152,7 @@
         <div class="buttons" id="download" data-reveal="3">
           <a
             class="button button-primary"
-            href="https://github.com/nwoolls/mailboat/releases/latest/download/Mailboat_aarch64.dmg"
+            href="https://github.com/nwoolls/mailboat/releases/latest/download/Mailboat_universal.dmg"
             ><svg class="icon" aria-hidden="true"><use href="#i-apple" /></svg>Download for Mac</a
           >
           <a
@@ -163,7 +163,8 @@
           >
         </div>
         <p class="fine" data-reveal="4">
-          Apple silicon Macs · 64-bit Windows · the app walks you through setup, about ten minutes
+          Intel and Apple silicon Macs · 64-bit Windows · the app walks you through setup, about ten
+          minutes
         </p>
         <p class="fine more-downloads" data-reveal="4">
           <a
@@ -526,6 +527,31 @@
               </p>
             </div>
           </article>
+          <article class="feature" data-reveal="1">
+            <picture>
+              <source
+                srcset="images/cards/saved-searches-dark.webp"
+                media="(prefers-color-scheme: dark)"
+              />
+              <img
+                src="images/cards/saved-searches-light.webp"
+                data-zoom="images/full/saved-searches"
+                width="800"
+                height="450"
+                loading="lazy"
+                alt="A saved search for one account being edited in place, its search in the search box, with Cancel, Save as new and Save, under the sidebar's Saved searches"
+              />
+            </picture>
+            <div class="feature-text">
+              <h3>Saved searches</h3>
+              <p>
+                Keep a search such as in:inbox label:Waiting in the sidebar as a folder, for every
+                account or one. A simple search by folder, label, sender or read state opens at once
+                from your computer and can show a count, asking Gmail only for older matches; any
+                other asks Gmail. Kept on your computer.
+              </p>
+            </div>
+          </article>
           <article class="feature" data-reveal="2">
             <picture>
               <source srcset="images/cards/codes-dark.webp" media="(prefers-color-scheme: dark)" />
@@ -558,16 +584,20 @@
                 width="800"
                 height="450"
                 loading="lazy"
-                alt="A shipping email with a card at the top: shipped with UPS, the item, the tracking and order numbers, and Track package, View order and Copy number"
+                alt="A shipping email with a card at the top: shipped with UPS from the store, its expected delivery day, the item, the tracking and order numbers from two emails, and Track package, View order and Copy number"
               />
             </picture>
             <div class="feature-text">
               <h3>Shipment cards</h3>
               <p>
-                An email about a package gets a card with what it says of the status, carrier, item,
-                tracking number and order. Track package opens the carrier's tracking page (UPS,
-                USPS, FedEx, DHL) or Amazon's tracker, and View order the store's order page, named
-                before you click. Found on your computer; nothing goes to a carrier until you click.
+                An email about a package gets a card with what it says of the status, carrier,
+                store, item, expected delivery day, tracking number and order, joined from the
+                account's other emails about the same package. An order confirmation gets an Ordered
+                card when the store's markup says the order is being processed. Track package opens
+                the carrier's tracking page (UPS, USPS, FedEx, DHL, Canada Post, Royal Mail, OnTrac,
+                Australia Post), Amazon's tracker, or the email's own tracking link, and View order
+                the store's order page, each named before you click. Found on your computer; no
+                carrier or store is asked for the status.
               </p>
             </div>
           </article>
@@ -959,7 +989,7 @@
         <div class="buttons" data-reveal="1">
           <a
             class="button button-primary"
-            href="https://github.com/nwoolls/mailboat/releases/latest/download/Mailboat_aarch64.dmg"
+            href="https://github.com/nwoolls/mailboat/releases/latest/download/Mailboat_universal.dmg"
             ><svg class="icon" aria-hidden="true"><use href="#i-apple" /></svg>Download for Mac</a
           >
           <a
@@ -969,6 +999,10 @@
             Windows</a
           >
         </div>
+        <p class="fine" data-reveal="2">
+          One Mac download runs on Intel and Apple silicon. Intel Macs are supported until Apple
+          stops their security updates.
+        </p>
         <p class="fine more-downloads" data-reveal="2">
           <a
             href="https://github.com/nwoolls/mailboat/releases/latest/download/Mailboat_arm64-setup.exe"
