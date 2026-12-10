@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { niceTicks, renderReport } from "./downloadReport";
 import {
   BETA_CHANNEL_TAG,
+  bunForJob,
   checkRates,
   classify,
   fromGitHub,
@@ -274,6 +275,12 @@ describe("GitHub's release list", () => {
 });
 
 describe("the daily job", () => {
+  it("runs the Bun on PATH, which survives an upgrade, over the versioned one", () => {
+    const running = "/opt/homebrew/Cellar/bun/1.4.3/bin/bun";
+    expect(bunForJob(running, "/opt/homebrew/bin/bun")).toBe("/opt/homebrew/bin/bun");
+    expect(bunForJob(running, null)).toBe(running);
+  });
+
   it("escapes paths and passes the stats folder on", () => {
     const xml = plistXml({
       label: "app.download-stats",

@@ -1,6 +1,6 @@
 // Download stats from GitHub, kept and charted on this computer only.
 //
-//   bun run downloads snapshot     add today's totals to the history
+//   bun run downloads snapshot     add today's totals to the history and rewrite the report
 //   bun run downloads report       take a snapshot, write the report and open it
 //   bun run downloads report --offline   the report from the history alone
 //   bun run downloads schedule     take a snapshot every day (macOS launchd)
@@ -23,7 +23,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import brand from "../brand.json";
 import { renderReport } from "./downloadReport";
-import { fromGitHub, parseSnapshots, plistXml, type Snapshot } from "./downloadStats";
+import { bunForJob, fromGitHub, parseSnapshots, plistXml, type Snapshot } from "./downloadStats";
 
 const repo = new URL(brand.repository).pathname.replace(/^\/|\/$/g, "");
 const dir = resolve(
@@ -86,8 +86,7 @@ function history(): Snapshot[] {
   return existsSync(historyFile) ? parseSnapshots(readFileSync(historyFile, "utf8")) : [];
 }
 
-async function report(offline: boolean) {
-  if (!offline) await snapshot();
+function writeReport() {
   const snapshots = history();
   if (!snapshots.length) {
     console.error(
@@ -99,6 +98,11 @@ async function report(offline: boolean) {
   writeFileSync(`${reportFile}.tmp`, renderReport(snapshots, repo));
   renameSync(`${reportFile}.tmp`, reportFile);
   console.log(`download-stats: report written to ${reportFile}`);
+}
+
+async function report(offline: boolean) {
+  if (!offline) await snapshot();
+  writeReport();
   if (process.platform === "darwin") Bun.spawnSync(["open", reportFile]);
 }
 
@@ -108,7 +112,7 @@ function schedule() {
   const script = resolve(import.meta.dir, "download-stats.ts");
   const xml = plistXml({
     label,
-    program: [process.execPath, script, "snapshot"],
+    program: [bunForJob(process.execPath, Bun.which("bun")), script, "snapshot"],
     // The job keeps the folder this run uses, so its snapshots land where the reports read them.
     env: { DOWNLOAD_STATS_DIR: dir },
     log: join(dir, "snapshot.log"),
@@ -144,7 +148,9 @@ function unschedule(quiet = false) {
 const [command, ...flags] = process.argv.slice(2);
 switch (command) {
   case "snapshot":
+    // The page is rewritten too, so a report left open shows the new day on reload.
     await snapshot();
+    writeReport();
     break;
   case "report":
     await report(flags.includes("--offline"));
