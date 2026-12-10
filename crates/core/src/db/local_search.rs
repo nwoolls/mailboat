@@ -1,6 +1,7 @@
 //! The part of Gmail's search language the cache can answer itself, for
 //! saved searches (`crate::saved_searches`): `in:`, `is:`, `label:` and
-//! `from:`, each optionally negated with `-`. A search made only of these
+//! `from:`, each optionally negated with `-`, plus the app's own
+//! `account:`, which Gmail never sees (`split_accounts`). A search made only of these
 //! opens from the cache at once, works offline and has an unread count; a
 //! search with anything else (words, `OR`, groups, `has:`, dates) is left
 //! to Gmail, as the search box does (`MailView::Search`).
@@ -39,6 +40,11 @@ pub enum TermKind {
     From(String),
     /// `from:me`: emails the account sent.
     FromMe,
+    /// `account:`, the app's own term (Gmail has none, as each of its
+    /// searches covers one account): the accounts whose address holds this
+    /// piece, in lower case. Written more than once, it means any of them,
+    /// since an email belongs to one account; `-account:` leaves one out.
+    Account(String),
 }
 
 /// The terms of `text`, or `None` when any part of it is something only
@@ -86,11 +92,87 @@ pub fn parse(text: &str) -> Option<Vec<Term>> {
             }
             "from" if lower == "me" => TermKind::FromMe,
             "from" => TermKind::From(lower),
+            "account" => TermKind::Account(lower),
             _ => return None,
         };
         terms.push(Term { negated, kind });
     }
     (!terms.is_empty()).then_some(terms)
+}
+
+/// Takes the `account:` terms out of a search the cache can't answer
+/// whole, so the rest can go to Gmail and the cache's full-text search:
+/// the terms, and the text without them (as typed when it has none). The
+/// terms always apply to the whole search, outside any `OR` or group; one
+/// inside a group (`(account:work OR …)`) isn't taken out, and Gmail reads
+/// it as words.
+pub fn split_accounts(text: &str) -> (Vec<Term>, String) {
+    let Some(words) = tokens(text) else {
+        return (Vec::new(), text.to_string());
+    };
+    let mut terms = Vec::new();
+    let mut rest = Vec::new();
+    for word in words {
+        let (negated, bare) = match word.strip_prefix('-') {
+            Some(after) => (true, after),
+            None => (false, word.as_str()),
+        };
+        let value = bare
+            .split_once(':')
+            .filter(|(key, _)| key.eq_ignore_ascii_case("account"))
+            .and_then(|(_, value)| unquote(value))
+            .filter(|value| !value.is_empty());
+        match value {
+            Some(value) => terms.push(Term {
+                negated,
+                kind: TermKind::Account(value.to_lowercase()),
+            }),
+            None => rest.push(word),
+        }
+    }
+    if terms.is_empty() {
+        return (terms, text.to_string());
+    }
+    (terms, rest.join(" "))
+}
+
+/// Whether the `account:` terms among `terms` let `account` in: its
+/// address holds one of the pieces written (any, when none is), and none
+/// of those written with `-`.
+pub fn account_allowed(
+    conn: &Connection,
+    account: crate::model::AccountId,
+    terms: &[Term],
+) -> Result<bool> {
+    use rusqlite::OptionalExtension;
+    if !terms.iter().any(|t| matches!(t.kind, TermKind::Account(_))) {
+        return Ok(true);
+    }
+    let Some(email) = conn
+        .query_row("SELECT email FROM accounts WHERE id = ?1", [account], |r| {
+            r.get::<_, String>(0)
+        })
+        .optional()?
+    else {
+        return Ok(false);
+    };
+    let email = email.to_lowercase();
+    let mut wanted = false;
+    let mut matched = false;
+    for term in terms {
+        if let TermKind::Account(piece) = &term.kind {
+            let holds = email.contains(piece.as_str());
+            if term.negated {
+                if holds {
+                    return Ok(false);
+                }
+            } else {
+                wanted = true;
+                matched |= holds;
+            }
+        }
+    }
+    Ok(!wanted || matched)
 }
 
 /// A system label's Gmail ID by the name `in:` and `label:` take.
@@ -273,9 +355,34 @@ pub fn spam_trash_for(text: &str) -> bool {
 pub(crate) fn clauses(conn: &Connection, terms: &[Term]) -> Result<(Vec<String>, Vec<Value>)> {
     let mut clauses = Vec::new();
     let mut values = Vec::new();
+    // The accounts written without `-` make one condition (any of them).
+    let wanted: Vec<&String> = terms
+        .iter()
+        .filter_map(|t| match &t.kind {
+            TermKind::Account(piece) if !t.negated => Some(piece),
+            _ => None,
+        })
+        .collect();
+    if !wanted.is_empty() {
+        let any = vec!["instr(casefold(a.email), ?) > 0"; wanted.len()].join(" OR ");
+        clauses.push(format!(
+            "t.account_id IN (SELECT a.id FROM accounts a WHERE {any})"
+        ));
+        values.extend(wanted.into_iter().map(|p| Value::Text(p.clone())));
+    }
     for term in terms {
         let clause = match &term.kind {
             TermKind::Anywhere => continue,
+            TermKind::Account(_) if !term.negated => continue,
+            TermKind::Account(piece) => {
+                values.push(Value::Text(piece.clone()));
+                clauses.push(
+                    "t.account_id NOT IN (SELECT a.id FROM accounts a
+                       WHERE instr(casefold(a.email), ?) > 0)"
+                        .to_string(),
+                );
+                continue;
+            }
             TermKind::System(id) => {
                 values.push(Value::Text((*id).into()));
                 "EXISTS (SELECT 1 FROM thread_labels tl JOIN labels l ON l.id = tl.label_id
@@ -386,6 +493,42 @@ mod tests {
                 (false, TermKind::System("INBOX")),
                 (false, TermKind::Anywhere),
             ])
+        );
+    }
+
+    #[test]
+    fn reads_the_apps_own_account_term() {
+        assert_eq!(
+            kinds("account:Work -account:\"home\" from:maya"),
+            Some(vec![
+                (false, TermKind::Account("work".into())),
+                (true, TermKind::Account("home".into())),
+                (false, TermKind::From("maya".into())),
+            ])
+        );
+    }
+
+    #[test]
+    fn takes_account_terms_out_of_a_search_for_gmail() {
+        let (terms, rest) = split_accounts("invoice account:work \"board deck\" -Account:home");
+        assert_eq!(
+            terms
+                .into_iter()
+                .map(|t| (t.negated, t.kind))
+                .collect::<Vec<_>>(),
+            vec![
+                (false, TermKind::Account("work".into())),
+                (true, TermKind::Account("home".into())),
+            ]
+        );
+        assert_eq!(rest, "invoice \"board deck\"");
+        // Without one, the text stays exactly as typed.
+        assert_eq!(split_accounts("a  b").1, "a  b");
+        // In a group or a phrase it's Gmail's words; empty, it's nothing.
+        assert!(
+            split_accounts("(account:work OR x) \"account:home\" account:")
+                .0
+                .is_empty()
         );
     }
 

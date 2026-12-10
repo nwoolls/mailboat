@@ -11819,22 +11819,37 @@ within Mimestream and can't sync with Gmail.
 
 ### Other items
 
-- [ ] A search builder *(owner, 2026-12-10, after Gmail's own)*: a form
-      under the search box, opened by a button at its right end or from
-      ⌘K, for people who don't know the search words. Fields as in
-      Gmail's: From, To, Subject, Has the words, Doesn't have, Size,
-      Date within, Search in (a view or label), Has attachment. Two of
-      the app's own: which accounts to search, and Save search beside
-      Search, since saved searches already exist. Create rule opens the
-      rule editor filled in, as Gmail's Create filter does (date and
-      Search in don't carry over, since a rule has neither). Most of it
-      exists: `rules::search_query` already writes From through size
-      and attachment as a Gmail search, and the rule editor has the
-      fields. Opening it with text in the box fills the fields it can
-      read (`local_search::parse` reads `from:`, `in:`, `is:` and
-      `label:`) and puts the rest in Has the words. The search it builds
-      runs as a typed one does: on the cache when it can, otherwise in
-      Gmail. Mockup first.
+- [x] A search builder *(owner, 2026-12-10, after Gmail's own)*: a form
+      under the search box, opened by a button at its right end, by ⌘/
+      (Ctrl+/ on Windows; Gmail has no key for its own) or from ⌘K, for
+      people who don't know the search words. Fields as in Gmail's:
+      From, To, Subject, Has the words, Doesn't have, Size, Date within,
+      Search in (a view or label, All Mail first, as in Gmail) and Has an
+      attachment. The accounts to search are chips at the top. Search and Save
+      search… at the bottom, the second opening the saved-search dialog
+      as the bar's Save search does. Settled with the owner from mockups
+      on 2026-12-10:
+      - The form and the box write each other. Each field writes its
+        part of the search into the box as it's filled in. Opening the
+        form, or typing in the box while it's open, fills the fields it
+        can read; the rest stays in Has the words as typed.
+      - The accounts are part of the text, as `account:`, a term of the
+        app's own (Gmail has none, since each of its searches covers one
+        account). Any piece of the address works, as with `from:`;
+        written twice it means either account, and `-account:` leaves one
+        out. The app takes it out before asking Gmail and asks only those
+        accounts. A search with it covers those accounts whatever the
+        sidebar picks; without it, the sidebar's, as before. The chips
+        start from the sidebar: its account, or all of them in a view
+        that spans accounts. The cache answers `account:` itself, so a
+        saved search can cover two accounts of three.
+      - No Create rule: it would mix searching with automation, and
+        raise the same question for saved searches (owner). Rules start
+        from an email or Settings → Rules, as before.
+      - From and To offer people from cached mail as they're typed, as
+        the compose window's address lines do.
+      Gmail-style layout picked over "add a condition" rows because Gmail
+      users know it (owner).
 
 - [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply
       from the GotEmail and bytemail notes in "Later / unscheduled", and

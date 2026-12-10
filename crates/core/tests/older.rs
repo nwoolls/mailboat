@@ -828,3 +828,44 @@ async fn a_saved_search_gmail_answers_that_names_trash_keeps_trashed_matches() {
     .unwrap();
     assert_eq!(shown.threads.len(), 1);
 }
+
+#[test]
+fn account_terms_stay_out_of_gmails_search() {
+    use mail_core::sync::older::gmail_filter;
+    let db = Db::open_in_memory().unwrap();
+    let home = add_account(&db, "sub-home");
+    let view = |text: &str| MailView::Search {
+        text: text.into(),
+        with_spam_trash: false,
+    };
+    let email: String = db
+        .conn()
+        .query_row("SELECT email FROM accounts WHERE id = ?1", [home], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let piece = email.split('@').next().unwrap().to_string();
+    // Its own account: Gmail gets the rest, or All Mail when nothing's left.
+    assert_eq!(
+        gmail_filter(&db.conn(), home, &view(&format!("account:{piece} invoice"))).unwrap(),
+        Some((None, Some("invoice".into())))
+    );
+    assert_eq!(
+        gmail_filter(&db.conn(), home, &view(&format!("account:{piece}"))).unwrap(),
+        Some((None, None))
+    );
+    // Another account's, or left out with `-`: nothing to ask Gmail.
+    assert_eq!(
+        gmail_filter(&db.conn(), home, &view("account:nowhere.example invoice")).unwrap(),
+        None
+    );
+    assert_eq!(
+        gmail_filter(
+            &db.conn(),
+            home,
+            &view(&format!("-account:{piece} invoice"))
+        )
+        .unwrap(),
+        None
+    );
+}

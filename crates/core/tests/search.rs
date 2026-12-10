@@ -461,3 +461,142 @@ fn odd_cursors_and_control_characters_are_harmless() {
         vec!["Budget plan", "Notes"]
     );
 }
+
+fn add_named_account(db: &Db, sub: &str, email: &str) -> AccountId {
+    accounts::upsert(
+        &db.conn(),
+        &accounts::NewAccount {
+            google_sub: sub,
+            email,
+            display_name: None,
+            avatar_url: None,
+            oauth_client: "default",
+        },
+    )
+    .unwrap()
+    .id
+}
+
+fn list(db: &Db, accounts: AccountFilter, view: MailView) -> Vec<String> {
+    let mut found = subjects(
+        &query::list_threads(
+            &db.conn(),
+            &ListQuery {
+                accounts,
+                view,
+                cursor: None,
+                limit: 50,
+            },
+        )
+        .unwrap(),
+    );
+    found.sort();
+    found
+}
+
+fn three_accounts() -> Db {
+    let db = Db::open_in_memory().unwrap();
+    let home = add_named_account(&db, "sub-home", "alex@rivera.example");
+    let work = add_named_account(&db, "sub-work", "alex@northwind.example");
+    let club = add_named_account(&db, "sub-club", "alex@runclub.example");
+    add(
+        &db,
+        home,
+        "t1",
+        "Maya Chen",
+        "Home invoice",
+        "Due soon.",
+        1_000,
+    );
+    add(
+        &db,
+        work,
+        "t1",
+        "Maya Chen",
+        "Work invoice",
+        "Due soon.",
+        2_000,
+    );
+    add(
+        &db,
+        club,
+        "t1",
+        "Sam Okafor",
+        "Club invoice",
+        "Due soon.",
+        3_000,
+    );
+    db
+}
+
+fn boxed(text: &str) -> MailView {
+    MailView::Search {
+        text: text.into(),
+        with_spam_trash: false,
+    }
+}
+
+#[test]
+fn account_picks_the_accounts_a_search_covers() {
+    let db = three_accounts();
+    let all = || AccountFilter::All;
+    assert_eq!(
+        list(&db, all(), boxed("account:northwind invoice")),
+        ["Work invoice"]
+    );
+    // Written twice, either account; case doesn't matter.
+    assert_eq!(
+        list(
+            &db,
+            all(),
+            boxed("invoice ACCOUNT:northwind account:Rivera")
+        ),
+        ["Home invoice", "Work invoice"]
+    );
+    // `-account:` leaves one out: two of three.
+    assert_eq!(
+        list(&db, all(), boxed("-account:runclub invoice")),
+        ["Home invoice", "Work invoice"]
+    );
+    // Alone, it lists the account's mail, as All Mail does.
+    assert_eq!(list(&db, all(), boxed("account:runclub")), ["Club invoice"]);
+    // A piece no account has matches nothing.
+    assert!(list(&db, all(), boxed("account:nowhere invoice")).is_empty());
+}
+
+#[test]
+fn account_only_narrows_the_accounts_asked_for() {
+    let db = three_accounts();
+    let home = AccountFilter::Only(vec![AccountId(1)]);
+    assert!(list(&db, home, boxed("account:northwind invoice")).is_empty());
+}
+
+#[test]
+fn a_saved_search_with_account_is_answered_by_the_cache() {
+    let db = three_accounts();
+    let draft = |q: &str| MailView::SavedSearchDraft { query: q.into() };
+    assert!(mail_core::db::local_search::parse("account:northwind from:maya").is_some());
+    assert_eq!(
+        list(
+            &db,
+            AccountFilter::All,
+            draft("-account:northwind from:maya")
+        ),
+        ["Home invoice"]
+    );
+    assert_eq!(
+        query::saved_search_count(
+            &db.conn(),
+            &AccountFilter::All,
+            "account:rivera account:runclub in:inbox",
+            false
+        )
+        .unwrap(),
+        Some(2)
+    );
+    // Gmail's part (a word) still searches; the account narrows it.
+    assert_eq!(
+        list(&db, AccountFilter::All, draft("account:rivera invoice")),
+        ["Home invoice"]
+    );
+}

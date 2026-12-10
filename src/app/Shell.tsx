@@ -199,6 +199,7 @@ import {
 import { useFeatureFlags } from "../shared/lib/featureFlags";
 import { accelMatches, imeKey, IS_MAC, primaryKey } from "../shared/lib/platform";
 import { focusSearch, SEARCH_INPUT_ID } from "./TitleSearch";
+import { hasAccountTerm } from "../features/search/model/builder";
 import { rememberSearch } from "../features/search/ui/history";
 import { LABEL_BUTTON_ID, MORE_BUTTON_ID, Toolbar, type ToolbarActions } from "./Toolbar";
 
@@ -458,6 +459,7 @@ export function Shell() {
   const updateSaved = useUpdateSavedSearch();
   // Saving a search as a saved search (or Save as new while editing one).
   const [savedDialog, setSavedDialog] = useState<SavedSearchDialogMode | null>(null);
+  const [searchOptionsOpen, setSearchOptionsOpen] = useState(false);
   const [savedBusy, setSavedBusy] = useState(false);
   const [savedError, setSavedError] = useState<string | null>(null);
   const { searchSpamTrash, markRead } = viewingPrefs.use();
@@ -514,7 +516,9 @@ export function Shell() {
       draftSelection(search.trim() || editingSearch.query, editAccount)
     : search.trim()
       ? {
-          accounts: baseSelection.accounts,
+          // A search that names its accounts (`account:`) covers those,
+          // whichever the sidebar picks.
+          accounts: hasAccountTerm(search) ? { kind: "all" } : baseSelection.accounts,
           view: { kind: "search", text: search.trim(), withSpamTrash: searchSpamTrash },
         }
       : allTabs
@@ -795,7 +799,11 @@ export function Shell() {
       input: {
         name: suggestedName(query, labels),
         query,
-        account: editingSearch ? editAccount : defaultAccount(baseSelection.accounts),
+        account: editingSearch
+          ? editAccount
+          : hasAccountTerm(query)
+            ? null
+            : defaultAccount(baseSelection.accounts),
       },
       queryEditable: false,
     });
@@ -1620,6 +1628,9 @@ export function Shell() {
       case "search":
         focusSearch();
         return;
+      case "searchOptions":
+        setSearchOptionsOpen(true);
+        return;
       case "sync":
         void commands.syncNow(null);
         return;
@@ -1715,7 +1726,15 @@ export function Shell() {
         openPalette();
         return;
       }
-      if (e.key === "/" && !isEditable(e.target)) {
+      // ⌘/ (Ctrl+/): the search options. Matched here too, as ⌘K is: the
+      // menu bar only sees it once the page lets the key go.
+      if (accelMatches(e, "Cmd+/")) {
+        e.preventDefault();
+        setSearchOptionsOpen(true);
+        return;
+      }
+      // `/` alone: with a modifier it's another shortcut (⌘/ above).
+      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditable(e.target)) {
         e.preventDefault();
         focusSearch();
         return;
@@ -2081,6 +2100,18 @@ export function Shell() {
           search={search}
           onSearch={setSearch}
           onSearchDone={setToResults}
+          searchOptions={{
+            open: searchOptionsOpen,
+            onOpen: setSearchOptionsOpen,
+            scope:
+              baseSelection.accounts.kind === "all"
+                ? accountList.map((a) => a.id)
+                : baseSelection.accounts.ids,
+            onSave: () => {
+              setSearchOptionsOpen(false);
+              saveSearch();
+            },
+          }}
           actions={toolbarActions}
           sidebarOpen={sidebarDocked}
           syncAttention={syncAttention(syncStates)}

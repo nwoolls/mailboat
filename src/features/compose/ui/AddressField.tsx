@@ -22,7 +22,7 @@ type Anchor = { left: number; top: number; width: number };
  * transformed ancestor (the card's entrance animation) can move it: a
  * plain `position: fixed` list ended up off to the side, out of sight.
  */
-function SuggestionList({
+export function SuggestionList({
   id,
   anchor,
   suggestions,
@@ -94,6 +94,33 @@ function SuggestionList({
       ))}
     </ul>
   );
+}
+
+/**
+ * Takes a person out of the address suggestions for good (Settings →
+ * Composing brings them back), with Undo for a slip. The rest of the list
+ * moves up.
+ */
+export function useRemoveSuggestion() {
+  const hideContact = useHideContact();
+  return (a: Address) => {
+    const email = a.email;
+    // Said once it's saved (a failure says so instead: `useHideContact`).
+    hideContact.mutate(
+      { email, hidden: true },
+      {
+        onSuccess: () =>
+          showToast({
+            message: `${email} won't be suggested`,
+            action: {
+              label: "Undo",
+              undo: true,
+              run: () => hideContact.mutate({ email, hidden: false }),
+            },
+          }),
+      },
+    );
+  };
 }
 
 /**
@@ -169,27 +196,7 @@ export function AddressField({
   const commitText = () => {
     if (text.trim()) add(parseAddresses(text));
   };
-  const hideContact = useHideContact();
-  // Taken out of the suggestions for good (Settings → Composing brings it
-  // back), with Undo for a slip. The rest of the list moves up.
-  const remove = (a: Address) => {
-    const email = a.email;
-    // Said once it's saved (a failure says so instead: `useHideContact`).
-    hideContact.mutate(
-      { email, hidden: true },
-      {
-        onSuccess: () =>
-          showToast({
-            message: `${email} won't be suggested`,
-            action: {
-              label: "Undo",
-              undo: true,
-              run: () => hideContact.mutate({ email, hidden: false }),
-            },
-          }),
-      },
-    );
-  };
+  const remove = useRemoveSuggestion();
   const pick = (a: Address) => {
     // Just the address (suggestions carry ranking fields too).
     add([{ name: a.name, email: a.email }]);

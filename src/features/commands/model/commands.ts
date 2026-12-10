@@ -47,6 +47,7 @@ export type ConversationCommandId =
 export type AppCommandId =
   | "new"
   | "search"
+  | "searchOptions"
   | "sync"
   | "sidebar"
   | "reader"
@@ -180,6 +181,13 @@ export function appCommands(o: {
   return [
     { id: "new", title: "New message", key: "c", accel: "Cmd+N", enabled: hasAccounts },
     { id: "search", title: "Search mail", key: "/", enabled: true },
+    {
+      id: "searchOptions",
+      title: "Search with options…",
+      key: accelLabel("Cmd+/"),
+      accel: "Cmd+/",
+      enabled: true,
+    },
     { id: "sync", title: "Sync now", accel: "Shift+Cmd+N", enabled: hasAccounts },
     {
       id: "sidebar",
@@ -225,7 +233,19 @@ export const MENU_BAR: MenuSpec[] = [
   { title: "View", items: ["sidebar", "reader", "-", "palette", "shortcuts"] },
   {
     title: "Mailbox",
-    items: ["sync", "search", "-", "go:i", "go:u", "go:s", "go:t", "go:d", "go:e", "go:a"],
+    items: [
+      "sync",
+      "search",
+      "searchOptions",
+      "-",
+      "go:i",
+      "go:u",
+      "go:s",
+      "go:t",
+      "go:d",
+      "go:e",
+      "go:a",
+    ],
   },
   {
     title: "Message",
