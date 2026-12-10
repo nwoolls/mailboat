@@ -11762,8 +11762,9 @@ them on 2026-12-10 under these rules:
    was closed.
 4. The app says that the feature works only while it is open.
 
-Mute, Snooze and "Remind me if no reply" (in the GotEmail and bytemail
-notes in "Later / unscheduled"; next, if Mute works out) fit the rules.
+Mute fits the rules, and so would Snooze and "Remind me if no reply" (a
+sent email comes back at a time the person picks; in the GotEmail and
+bytemail notes), both in "Later / unscheduled" for now.
 Schedule send doesn't: if the app is closed or the computer asleep at the
 time, the email isn't sent and nothing says so. It stays in "Later /
 unscheduled".
@@ -11780,8 +11781,8 @@ within Mimestream and can't sync with Gmail.
       icon opens the window again. On Windows the choice needs a mockup:
       an icon in the notification area, or quit as today. A setting, Open
       at login, off by default, listed in the settings test as about
-      privacy or not. First in this section, since Mute and Snooze rely
-      on the app running.
+      privacy or not. First in this section, since Mute relies on the
+      app running.
 
 - [ ] Mute a conversation *(owner request, 2026-10-21; moved here from Milestone 8, owner,
       2026-10-24: "leave it for now")*: later replies
@@ -11816,14 +11817,6 @@ within Mimestream and can't sync with Gmail.
         whether, like Gmail, an email sent to the person alone, or with them
         in To or Cc, still comes back to the Inbox.
 
-- [ ] Snooze. No Gmail API: Mailboat would do it itself (likely a "Snoozed"
-      label plus a timer, acting only while Mailboat runs), so it would
-      differ from Gmail's own. Design to agree first
-      *(moved to 0.6.0, owner, 2026-12-10: built after Mute, on the same label and the
-      rules above. Open: where the wake-up time is kept so a second computer
-      knows it, in the label's name (such as `Snoozed/…`) or only on the
-      computer that snoozed it, as a known gap)*
-
 ### Other items
 
 - [ ] A search builder *(owner, 2026-12-10, after Gmail's own)*: a form
@@ -11843,13 +11836,26 @@ within Mimestream and can't sync with Gmail.
       runs as a typed one does: on the cache when it can, otherwise in
       Gmail. Mockup first.
 
-- [ ] To Reply *(from the GotEmail and bytemail notes in "Later /
-      unscheduled"; owner, 2026-12-10)*: a view of conversations where
-      someone is waiting on the person, leaving out newsletters and
-      receipts. A query on the cache, like a saved search that
-      runs locally. What counts as waiting is settled with the owner
-      first (for example: the last email is from someone else and
-      addressed to the person, and isn't from a mailing list).
+- [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply
+      from the GotEmail and bytemail notes in "Later / unscheduled", and
+      nudges from "Only in Gmail's own app"; owner, 2026-12-10)*. Gmail
+      brings an old conversation back to the top of the Inbox with
+      "Received 3 days ago. Reply?" or "Sent 5 days ago. Follow up?". It
+      works them out on its own servers, and the API has nothing for
+      them: no label, field or setting. The app can work out the same
+      from mail it already has, so nothing is kept and nothing runs on a
+      timer: a nudge is there the next time the person looks, as in Gmail.
+      - Waiting on you (To Reply): the last email is from someone else,
+        addressed to the person, a few days old, and not answered.
+      - Waiting on them: the last email is one the person sent, a few
+        days old, and nobody has replied.
+      - Each is a view (a query on the cache, like a saved search that
+        runs locally), and its conversations' rows can show how long
+        they've waited.
+      Gmail decides which emails deserve a nudge in ways it doesn't
+      publish, so the app uses plain rules, settled with the owner first:
+      the number of days, and what to leave out (mailing lists, receipts,
+      newsletters, automatic replies).
 
 - [ ] Optional *(moved from Milestone 15, 2026-11-05; moved from
       Milestone 17 when it closed, owner, 2026-11-14)*: a Homebrew tap of
@@ -12843,7 +12849,15 @@ niche or extra", so Windows and the Release Spike come first)
       moves onto the menu
 ### From Milestone 6 (moved unbuilt when it closed, 2026-10-19; the owner uses none of these)
 
-- Snooze: *moved to 0.6.0, owner, 2026-12-10*
+- [ ] Snooze. No Gmail API: Mailboat would do it itself (likely a "Snoozed"
+      label plus a timer, acting only while Mailboat runs), so it would
+      differ from Gmail's own. Design to agree first
+      *(moved to 0.6.0 and back here the same day, owner, 2026-12-10:
+      "for now". If it comes back, it follows 0.6.0's rules for features
+      that work only while the app is open, on Mute's label. Open: where
+      the wake-up time is kept so a second computer knows it, in the
+      label's name (such as `Snoozed/…`) or only on the computer that
+      snoozed it, as a known gap)*
 - [ ] Schedule send. No Gmail API either: a draft Mailboat sends at the time,
       only while it's running. Design to agree first
       *(owner, 2026-12-10: stays here. It fails 0.6.0's rules for features
@@ -13026,8 +13040,10 @@ runs, as with Snooze and Schedule send above.
 - Confidential mode: can't be built outside Gmail, and such emails arrive
   as a link to read in Gmail.
 - Templates: Mailboat's own, in 0.4.0 ("Templates").
-- Nudges (Gmail brings back mail you haven't answered): see "Remind me if
-  no reply" in the bytemail notes.
+- Nudges (Gmail brings back mail you haven't answered): in 0.6.0, worked
+  out from the cache ("Waiting on you and waiting on them"). "Remind me if
+  no reply" in the bytemail notes is the version with a time the person
+  picks.
 - Smart Compose: the AI writing features cover a similar need.
 
 ### Considered, not planned (settings comparison, 2026-10-19)
