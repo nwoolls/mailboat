@@ -12100,7 +12100,7 @@ within Mimestream and can't sync with Gmail.
       just before `RunEvent::Ready` (Architecture decisions,
       2026-12-11).)*
 
-- [ ] Label names don't show as Gmail spells them, and a new label loses
+- [x] Label names don't show as Gmail spells them, and a new label loses
       the spaces typed around a "/" *(found 2026-12-11 by the owner in
       0.6.0-beta.0)*. The label picker, the command palette and the rule
       editor join a name's parts with " / ", so "Acme: Review" shows as
@@ -12110,16 +12110,12 @@ within Mimestream and can't sync with Gmail.
       search named after a nested label takes only its last part. Creating
       "Foo / Bar" makes "Foo/Bar" in Gmail, while the sidebar shows
       "Foo / Bar".
-      *(Built 2026-12-11, branch `label-names`: every place that shows a
-      label as one name shows it as Gmail has it; the sidebar keeps
-      nesting on "/" and grouping on "Prefix: ", and a row that stands for
-      a whole chain shows that part of the name as it is. Two labels with
-      the same sidebar path ("Acme: Review" and "Acme/Review") each get a
-      row of their own; before, one of them had no row. Create and
-      Rename trim only the ends of what's typed and refuse a part with
-      nothing in it. Waiting on the owner: how Gmail itself treats
-      "Foo / Bar" (tried in the app), and whether "Prefix: Name" labels
-      stay grouped in the sidebar.)*
+      *(Done 2026-12-11, branch `label-names`: every place that shows a
+      label as one name shows it as Gmail has it. The sidebar nests on
+      "/" only, splitting the name as it is, with nothing trimmed and no
+      grouping on "Prefix: ", and a lone chain shows its whole name.
+      Create and Rename send the name as typed, trimmed only at the ends,
+      and Create keeps the name Gmail answers with.)*
 
 ## Later / unscheduled
 
