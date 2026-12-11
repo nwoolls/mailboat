@@ -11791,7 +11791,7 @@ program file): it has no Mute. Snooze is a Labs feature called
 "Client-side Snoozing". Its own wording says snoozes take effect only
 within Mimestream and can't sync with Gmail.
 
-- [ ] Keep running when the window closes, and open at login *(owner,
+- [x] Keep running when the window closes, and open at login *(owner,
       2026-12-10)*: closing the window used to quit the app, which stopped
       sync and notifications too (it still does on Windows). On macOS, closing the window keeps the
       app running in the Dock, as Apple Mail does, and clicking the Dock
@@ -11814,8 +11814,12 @@ within Mimestream and can't sync with Gmail.
       the window comes back to the front, so it isn't in `settings.rs` or
       its privacy test: the person can change it in
       System Settings or Task Manager too (Architecture decisions,
-      2026-12-10). Left: Windows' choice for closing the window, after a
-      mockup.)*
+      2026-12-10).)*
+      *(Windows' choice moved to "Later / unscheduled" as an optional
+      setting, owner, 2026-12-11: on Windows closing the window quits by
+      convention, and keeping running in the notification area is
+      something an app offers as a choice. Windows keeps quitting on close
+      for now.)*
 
 - [ ] Mute a conversation *(owner request, 2026-10-21; moved here from Milestone 8, owner,
       2026-10-24: "leave it for now")*: later replies
@@ -12048,6 +12052,15 @@ within Mimestream and can't sync with Gmail.
       *(moved to 0.6.0, owner, 2026-12-10: start with option A, then the owner picks B or C)*
 
 ## Later / unscheduled
+
+- [ ] Keep running in the notification area on Windows *(moved from
+      0.6.0's "Keep running when the window closes", owner, 2026-12-11)*:
+      a setting, off by default, that makes closing the window keep the
+      app running with an icon in the notification area (open the window,
+      quit), so sync, notifications and features that act only while the
+      app runs (Mute) go on. Closing the window quits on Windows by
+      convention, so it's a choice and not the default as on the Mac.
+      Mockup first.
 
 - [ ] Uninstalling on Windows *(found in review of Dependabot's #386,
       2026-12-07; moved from 0.5.0's release docs, owner, 2026-12-08)*:
