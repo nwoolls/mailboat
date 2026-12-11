@@ -411,7 +411,7 @@ fn related(
 ) -> Result<Vec<(MessageId, i64, String, StoredBody)>> {
     use rusqlite::types::Value as Sql;
     // A tracking number is kept in capitals without spaces
-    // (`plausible_number`, `grouped_number`), so the text is compared the
+    // (`plausible_number`, `groups_at`), so the text is compared the
     // same way, without the spaces a number's groups may be written with;
     // an order number as written.
     let squeezed = |col: &str| {
@@ -600,12 +600,30 @@ fn merge(this: &Shipment, date: i64, others: &[(i64, Shipment)]) -> Shipment {
 /// plain part, or the HTML's text).
 pub fn from_body(subject: &str, body: &StoredBody) -> Option<Shipment> {
     let html = body.html.as_deref().filter(|h| !h.trim().is_empty());
+    // The text kept for an email with only an HTML part is that HTML's text
+    // on one line (`parse::extract_body`), which would join a number to
+    // what the next paragraph starts with. Read from the HTML with its
+    // lines kept instead.
     let text = match (&body.text, html) {
+        (Some(text), Some(html)) if !text.contains('\n') => text_with_lines(html),
         (Some(text), _) if !text.trim().is_empty() => text.clone(),
-        (_, Some(html)) => crate::gmail::parse::html_to_text(html),
+        (_, Some(html)) => text_with_lines(html),
         _ => String::new(),
     };
     find(subject, html, &text)
+}
+
+/// An HTML part's text, as `parse::html_to_text` gives it but with a line
+/// break where each tag was, so text in different elements stays apart.
+fn text_with_lines(html: &str) -> String {
+    const MARK: char = '\u{e000}';
+    let marked = html.replace('<', &format!("{MARK}<"));
+    crate::gmail::parse::html_to_text(&marked)
+        .split(MARK)
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// What the store's markup says: a `ParcelDelivery`, or an `Order`, in
@@ -1202,7 +1220,9 @@ const TRACKING_LABELS: &[&str] = &["number", "no", "nr", "num", "id", "code", "i
 /// The number labeled as a tracking number ("Tracking number: …",
 /// "tracking #…", "USPS tracking number: …", "Tracking: …"): "tracking" as a
 /// word of its own, then only label words and punctuation, then the number,
-/// read whole.
+/// read whole. A label word may also be the start of a number ("NO 1234
+/// 5678 9GB"), so a number in a carrier's shape is looked for at each word
+/// first, and otherwise the number after the last label word is taken.
 fn number_after_tracking(text: &str) -> Option<String> {
     let lower = text.to_ascii_lowercase();
     let mut from = 0;
@@ -1213,9 +1233,17 @@ fn number_after_tracking(text: &str) -> Option<String> {
         if !stands_alone(&lower, begin, start) {
             continue;
         }
-        let rest = skip_labels(&text[start..], TRACKING_LABELS);
-        if let Some(number) = grouped_number(rest) {
-            return Some(number);
+        let stops = label_stops(&text[start..], TRACKING_LABELS);
+        let groups: Vec<Option<Vec<&str>>> = stops.iter().map(|rest| groups_at(rest)).collect();
+        let shaped = groups.iter().flatten().find_map(|g| shaped_number(g));
+        let found = shaped.or_else(|| {
+            groups
+                .last()
+                .and_then(Option::as_ref)
+                .and_then(|g| loose_number(g))
+        });
+        if found.is_some() {
+            return found;
         }
     }
     None
@@ -1224,16 +1252,14 @@ fn number_after_tracking(text: &str) -> Option<String> {
 /// The most groups a number is written in; a longer run isn't one number.
 const MAX_GROUPS: usize = 10;
 
-/// The number at the start of `rest`, which may be written in groups
-/// ("9400 1118 9922 3456 7890 12", "1Z 999 AA1 01 2345 6784"). Groups are
-/// joined only across one space (a newline or punctuation ends the number),
-/// and every group after the first has a digit, so a word such as "via" or
-/// "UPS" ends it too (the first may be a country's two capitals). Where it
-/// ends: the longest run of groups in a shape a
-/// carrier uses (`carrier_by_format`); otherwise the first word alone when it
-/// is a number by itself, as before groups were read; otherwise the longest
-/// run that is plausible.
-fn grouped_number(rest: &str) -> Option<String> {
+/// The groups a number at the start of `rest` may be written in ("9400 1118
+/// 9922 3456 7890 12", "1Z 999 AA1 01 2345 6784"). Groups are joined only
+/// across one space (a newline or punctuation ends the number), and every
+/// group after the first has a digit, so a word such as "via" or "UPS" ends
+/// it too. Only the first group may be letters alone, and only two capitals,
+/// the start of the postal union's shape ("EC 1234 5678 9GB"). None when there
+/// are more groups than any number has, rather than a cut number.
+fn groups_at(rest: &str) -> Option<Vec<&str>> {
     let is_gap = |c: char| matches!(c, ' ' | '\u{a0}' | '\u{2009}' | '\u{202f}');
     let mut groups: Vec<&str> = Vec::new();
     let mut tail = rest;
@@ -1243,8 +1269,6 @@ fn grouped_number(rest: &str) -> Option<String> {
             .unwrap_or(tail.len());
         let group = &tail[..len];
         let has_digit = group.bytes().any(|b| b.is_ascii_digit());
-        // Only the first group may be letters alone, and only a country's
-        // two capitals ("AB 1234 5678 9GB"), so a word isn't read as a start.
         let prefix = groups.is_empty() && len == 2 && group.bytes().all(|b| b.is_ascii_uppercase());
         if !has_digit && !prefix {
             break;
@@ -1257,20 +1281,30 @@ fn grouped_number(rest: &str) -> Option<String> {
             _ => break,
         }
     }
-    // More groups than any number has: not one number, so none rather than
-    // a cut one.
-    if groups.len() > MAX_GROUPS {
-        return None;
-    }
-    let runs: Vec<String> = (1..=groups.len()).map(|n| groups[..n].concat()).collect();
-    let shaped = runs
-        .iter()
+    (groups.len() <= MAX_GROUPS).then_some(groups)
+}
+
+/// The longest run of the groups in a shape a carrier uses
+/// (`carrier_by_format`).
+fn shaped_number(groups: &[&str]) -> Option<String> {
+    (1..=groups.len())
         .rev()
-        .filter_map(|run| plausible_number(run))
-        .find(|n| carrier_by_format(n).is_some());
-    shaped
-        .or_else(|| runs.first().and_then(|first| plausible_number(first)))
-        .or_else(|| runs.iter().rev().find_map(|run| plausible_number(run)))
+        .filter_map(|n| plausible_number(&groups[..n].concat()))
+        .find(|n| carrier_by_format(n).is_some())
+}
+
+/// A number in no carrier's shape: the first group when it is a number by
+/// itself, as before groups were read; otherwise the longest plausible run
+/// whose groups, but the last, have three characters or more, so a date
+/// ("2025 03 08") isn't read as one. The same rule leaves out a first group of
+/// two letters, which counts only in a carrier's shape.
+fn loose_number(groups: &[&str]) -> Option<String> {
+    plausible_number(groups.first()?).or_else(|| {
+        (1..=groups.len())
+            .rev()
+            .filter(|&n| groups[..n - 1].iter().all(|g| g.len() >= 3))
+            .find_map(|n| plausible_number(&groups[..n].concat()))
+    })
 }
 
 /// Whether `text[begin..end]` is a word of its own.
@@ -1287,7 +1321,14 @@ fn stands_alone(text: &str, begin: usize, end: usize) -> bool {
 
 /// What follows a label, with punctuation (`#`, `:`, `.`), spaces and any of
 /// `labels` as whole words ("number", "no.") skipped.
-fn skip_labels<'a>(mut rest: &'a str, labels: &[&str]) -> &'a str {
+fn skip_labels<'a>(rest: &'a str, labels: &[&str]) -> &'a str {
+    label_stops(rest, labels).pop().unwrap_or(rest)
+}
+
+/// Each place `skip_labels` stops at on its way: after the punctuation and
+/// spaces, before each label word it skips, and last what follows them all.
+fn label_stops<'a>(mut rest: &'a str, labels: &[&str]) -> Vec<&'a str> {
+    let mut stops = Vec::new();
     loop {
         rest = rest.trim_start_matches(|c: char| {
             c.is_whitespace()
@@ -1296,13 +1337,14 @@ fn skip_labels<'a>(mut rest: &'a str, labels: &[&str]) -> &'a str {
                     '#' | ':' | '.' | '[' | '\u{200b}' | '\u{200c}' | '\u{feff}'
                 )
         });
+        stops.push(rest);
         let len = rest
             .find(|c: char| !c.is_ascii_alphanumeric())
             .unwrap_or(rest.len());
         if len > 0 && labels.iter().any(|l| rest[..len].eq_ignore_ascii_case(l)) {
             rest = &rest[len..];
         } else {
-            return rest;
+            return stops;
         }
     }
 }
@@ -1921,6 +1963,54 @@ mod tests {
         assert_eq!(read("Tracking: on 2024 12 05 12"), None);
         // Too many groups to be one number: no card, rather than a cut one.
         assert_eq!(read(&format!("Tracking: {}", "1 ".repeat(40))), None);
+        let groups = |n: usize| vec!["123"; n].join(" ");
+        assert_eq!(
+            read(&format!("Tracking: {}", groups(10))),
+            Some("123".repeat(10))
+        );
+        assert_eq!(read(&format!("Tracking: {}", groups(11))), None);
+        // A date written in groups isn't a number, with or without letters
+        // before it.
+        assert_eq!(read("Tracking: 2025 03 08"), None);
+        assert_eq!(read("Tracking: AT 2025 03 08"), None);
+    }
+
+    #[test]
+    fn a_label_word_can_start_a_number_in_a_carriers_shape() {
+        // "NO" is also a label word ("Tracking no."), but here it starts
+        // the postal union's shape.
+        let s = find("", None, "Tracking number: NO 1234 5678 9GB").unwrap();
+        assert_eq!(number(&s), "NO123456789GB");
+        assert_eq!(s.carrier, Some(Carrier::RoyalMail));
+        // Not in a carrier's shape: still a label word.
+        let s = find("", None, "Tracking NO 12345678901").unwrap();
+        assert_eq!(number(&s), "12345678901");
+    }
+
+    #[test]
+    fn an_html_only_email_keeps_its_paragraphs_apart() {
+        // The text kept for an email with only an HTML part is on one line;
+        // the next paragraph's number mustn't join the tracking number,
+        // though both would be in USPS's shape.
+        let html = "<p>Tracking: 94001000000000000000</p><p>2 packages</p>";
+        let body = StoredBody {
+            html: Some(html.into()),
+            text: Some(crate::gmail::parse::html_to_text(html)),
+        };
+        let s = from_body("Your order has shipped", &body).unwrap();
+        assert_eq!(number(&s), "94001000000000000000");
+        let body = StoredBody {
+            html: Some(html.into()),
+            text: None,
+        };
+        let s = from_body("Your order has shipped", &body).unwrap();
+        assert_eq!(number(&s), "94001000000000000000");
+        // A plain part with lines of its own is read as it is.
+        let body = StoredBody {
+            html: Some("<p>Tracking: 1Z999AA10123456784</p>".into()),
+            text: Some(format!("Hello.\nTracking: {USPS}\n")),
+        };
+        assert_eq!(number(&from_body("", &body).unwrap()), USPS);
     }
 
     #[test]

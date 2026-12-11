@@ -11906,9 +11906,14 @@ within Mimestream and can't sync with Gmail.
       country's two capitals. Where the number ends: the longest run in
       a shape a carrier uses (USPS, UPS, the postal union's), otherwise
       the first word when it's a number by itself, as before, otherwise
-      the longest run that could be one. More than ten groups gives no
-      number. Finding the account's other emails about the package skips
-      those spaces too, so an email that writes the number in groups
+      the longest run that could be one whose groups, all but the last,
+      have three characters or more, so a date in groups isn't read as a
+      number. More than ten groups gives no number. A label word can start a
+      number in a carrier's shape ("NO 1234 5678 9GB"). An email with only
+      an HTML part is read with its paragraphs on separate lines, since the
+      text kept for it is all on one line and would join the number to the
+      next paragraph. Finding the account's other emails about the package
+      skips those spaces too, so an email that writes the number in groups
       joins the card.)*
 
 - [x] `check:privacy` misses files git doesn't track yet *(found
