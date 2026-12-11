@@ -247,7 +247,7 @@ fn top_tokens(text: &str) -> Vec<String> {
         } else if !quoted && (c == ')' || c == '}') {
             depth = depth.saturating_sub(1);
         }
-        if c.is_whitespace() && !quoted && depth == 0 {
+        if is_space(c) && !quoted && depth == 0 {
             if !current.is_empty() {
                 out.push(std::mem::take(&mut current));
             }
@@ -259,6 +259,13 @@ fn top_tokens(text: &str) -> Vec<String> {
         out.push(current);
     }
     out
+}
+
+/// A space between words, the same set as the form's (`SPACE` in
+/// `builder.ts`, JavaScript's `\s` plus U+0085): Rust's whitespace plus
+/// U+FEFF, which JavaScript counts and Rust doesn't.
+fn is_space(c: char) -> bool {
+    c.is_whitespace() || c == '\u{feff}'
 }
 
 /// Splits on spaces outside quotes. `None` for an unclosed quote.
@@ -297,7 +304,7 @@ fn unquote(value: &str) -> Option<String> {
     if inner.contains(['"', '(', ')', '{', '}']) {
         return None;
     }
-    Some(inner.trim().to_string())
+    Some(inner.trim_matches(is_space).to_string())
 }
 
 /// Whether the terms take in Spam and Trash, as `in:spam`, `in:trash` and
@@ -352,12 +359,25 @@ pub fn saved_row(
         .optional()?)
 }
 
-/// Whether a search from the search box takes in Spam and Trash: when
-/// Settings → Viewing says so, and when its text names them, as a saved
-/// search's does (`spam_trash_for`), so Search in → Trash searches the
-/// Trash whatever the setting.
-pub fn search_spam_trash(text: &str, setting: bool) -> bool {
-    setting || spam_trash_for(text)
+/// The desktop's search-box view as it's listed and paged: one whose text
+/// names Spam or Trash (`spam_trash_for`) takes them in whatever Settings →
+/// Viewing says, as a saved search with that text does, so Search in →
+/// Trash searches the Trash. Applied by the desktop's commands only: an AI
+/// app's search (`mcp`) never takes in Spam or Trash, whatever its text.
+pub fn search_box_view(view: crate::model::MailView) -> crate::model::MailView {
+    match view {
+        crate::model::MailView::Search {
+            text,
+            with_spam_trash,
+        } => {
+            let with_spam_trash = with_spam_trash || spam_trash_for(&text);
+            crate::model::MailView::Search {
+                text,
+                with_spam_trash,
+            }
+        }
+        view => view,
+    }
 }
 
 /// Whether a saved search's text takes in Spam and Trash: as
@@ -377,7 +397,7 @@ pub fn spam_trash_for(text: &str) -> bool {
     let mut negated: Vec<bool> = Vec::new();
     let mut found = false;
     for word in &words {
-        let mut w = word.to_lowercase().replace('"', "");
+        let mut w = word.to_lowercase();
         let mut minus = false;
         if let Some(rest) = w.strip_prefix('-') {
             minus = true;
@@ -397,10 +417,15 @@ pub fn spam_trash_for(text: &str) -> bool {
         let core = w
             .trim_start_matches(['(', '{'])
             .trim_end_matches([')', '}']);
+        // A phrase (`"in:trash"`) is words to look for, not an operator;
+        // a quoted value (`in:"trash"`) is still one.
+        let phrase = core.starts_with('"');
+        let core = core.replace('"', "");
         let is_negated = inside || (opens == 0 && minus);
         if !is_negated
+            && !phrase
             && matches!(
-                core,
+                core.as_str(),
                 "in:trash" | "in:spam" | "in:anywhere" | "label:trash" | "label:spam"
             )
         {
@@ -606,6 +631,9 @@ mod tests {
         let (terms, rest) = split_accounts("account:work invoice OR receipt");
         assert_eq!(terms.len(), 1);
         assert_eq!(rest, "invoice OR receipt");
+        // Words split on the same spaces as the form's.
+        assert_eq!(split_accounts("invoice\u{85}account:work").0.len(), 1);
+        assert_eq!(split_accounts("invoice\u{feff}account:work").0.len(), 1);
         // A quote still being typed leaves the accounts in force.
         let (terms, rest) = split_accounts("account:work invoice \"draft");
         assert_eq!(terms.len(), 1);
@@ -671,6 +699,11 @@ mod tests {
         assert!(!spam_trash_for("-{larger:5M (has:attachment in:spam)}"));
         assert!(spam_trash_for("-(has:attachment) in:trash"));
         assert!(!spam_trash_for("in:inbox from:maya"));
+        // A phrase is words; a quoted value is still the operator.
+        assert!(!spam_trash_for("\"in:trash\" has:attachment"));
+        assert!(!spam_trash_for("(\"in:trash\" x)"));
+        assert!(spam_trash_for("in:\"trash\" has:attachment"));
+        assert!(!spam_trash_for("-(x in:\"trash\")"));
     }
 
     #[test]

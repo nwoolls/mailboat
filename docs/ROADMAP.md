@@ -11904,6 +11904,17 @@ within Mimestream and can't sync with Gmail.
         comes.
       *(moved to 0.6.0, owner, 2026-12-10)*
 
+- [ ] The search box's cache search reads Gmail's operators as words
+      *(found 2026-12-10 in review round 2 of branch `search-builder`)*.
+      A search from the box matches the cache's text and adds what Gmail
+      found for it. Text such as `in:trash` or `has:attachment` is looked
+      for as the words "in trash" or "has attachment", so offline the
+      search options' Search in → Trash finds only what Gmail matched
+      earlier, plus any email with those words. Saved searches already
+      answer these operators from the cache (`local_search::parse`); the
+      search box could do the same when every part of its text is one,
+      keeping an AI app's search out of Spam and Trash as it is now.
+
 - [ ] A tracking number written in groups with spaces is read only up
       to the first space *(moved from "More for the shipment card, left
       out of 0.5.0" in "Later / unscheduled", owner, 2026-12-10)*:

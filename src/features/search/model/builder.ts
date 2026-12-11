@@ -126,6 +126,12 @@ export function formToText(form: SearchForm, accounts: FormAccount[], scope: num
   }
   if (form.searchIn) parts.push(form.searchIn);
   if (form.attachment) parts.push("has:attachment");
+  // A quote or group still being typed runs to the end of the search, so
+  // it goes last, where it can't take in the terms after it.
+  if (words && unfinished(words)) {
+    parts.splice(parts.indexOf(words), 1);
+    parts.push(words);
+  }
   return parts.join(" ");
 }
 
@@ -149,9 +155,15 @@ export function textToForm(text: string, labels: string[], date = today()): Sear
       form.accountText = form.accountText ? `${form.accountText} ${word}` : word;
       continue;
     }
-    // One side of an `OR` (or the `OR` itself): only "Has the words" can
-    // hold it without changing what the search means.
-    if (isOperator(all[i]) || isOperator(all[i - 1]) || isOperator(all[i + 1])) {
+    // One side of an `OR` (or the `OR` itself), or a quote or group still
+    // being typed: only "Has the words" can hold it without changing what
+    // the search means.
+    if (
+      isOperator(all[i]) ||
+      isOperator(all[i - 1]) ||
+      isOperator(all[i + 1]) ||
+      unfinished(word)
+    ) {
       words.push(word);
       continue;
     }
@@ -295,8 +307,27 @@ function accountValue(word: string): string | null {
     v = v.slice(1, -1);
   }
   if (/["(){}]/.test(v)) return null;
-  v = v.trim().toLowerCase();
+  v = v.replace(SPACE_AT_ENDS, "").toLowerCase();
   return v || null;
+}
+
+/**
+ * A space between words, the same set as Rust's (`is_space` in
+ * `db::local_search`): JavaScript's `\s` plus U+0085, which Rust counts.
+ */
+const SPACE = /[\s\u0085]/;
+const SPACE_AT_ENDS = /^[\s\u0085]+|[\s\u0085]+$/g;
+
+/** Whether text ends inside a quote or group, as one still being typed does. */
+function unfinished(text: string): boolean {
+  let quoted = false;
+  let depth = 0;
+  for (const c of text) {
+    if (c === '"') quoted = !quoted;
+    else if (!quoted && (c === "(" || c === "{")) depth++;
+    else if (!quoted && (c === ")" || c === "}")) depth = Math.max(0, depth - 1);
+  }
+  return quoted || depth > 0;
 }
 
 function isOperator(word: string | undefined): boolean {
@@ -316,7 +347,7 @@ export function tokens(text: string): string[] {
     if (c === '"') quoted = !quoted;
     else if (!quoted && (c === "(" || c === "{")) depth++;
     else if (!quoted && (c === ")" || c === "}")) depth = Math.max(0, depth - 1);
-    if (/\s/.test(c) && !quoted && depth === 0) {
+    if (SPACE.test(c) && !quoted && depth === 0) {
       if (current) out.push(current);
       current = "";
     } else current += c;

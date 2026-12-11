@@ -903,10 +903,11 @@ async fn a_search_with_account_asks_only_that_account_and_keeps_its_trash() {
         m.label_ids = vec!["TRASH".into()];
     }
     store::upsert_thread(&mut db.conn(), a, &parse::thread_to_incoming(&thread)).unwrap();
-    let view = MailView::Search {
+    // As the desktop's commands pass it on (`search_box_view`).
+    let view = mail_core::db::local_search::search_box_view(MailView::Search {
         text: format!("account:{email} in:trash has:attachment"),
         with_spam_trash: false,
-    };
+    });
     let (gmail, _) = client(&server.uri());
     for account in [a, b] {
         let mut cursor = OlderCursor::default();

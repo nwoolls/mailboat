@@ -636,3 +636,66 @@ fn a_whole_address_picks_that_account_only() {
         ["Home invoice", "Other invoice"]
     );
 }
+
+/// The desktop takes in Spam and Trash for a search that names them
+/// (`search_box_view`); the view as an AI app sends it (Spam and Trash
+/// off) never does, whatever its text: a conversation matched only by its
+/// trashed reply stays out.
+#[test]
+fn naming_trash_never_takes_it_in_for_an_ai_app() {
+    use mail_core::db::local_search::search_box_view;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_named_account(&db, "sub-a", "alex@rivera.example");
+    store::upsert_thread(
+        &mut db.conn(),
+        a,
+        &IncomingThread {
+            gmail_thread_id: "t1".into(),
+            messages: vec![
+                IncomingMessage {
+                    gmail_message_id: "m1".into(),
+                    label_ids: vec!["INBOX".into()],
+                    internal_date: 1_000,
+                    snippet: "Public notes.".into(),
+                    subject: "Public notes".into(),
+                    ..Default::default()
+                },
+                IncomingMessage {
+                    gmail_message_id: "m2".into(),
+                    label_ids: vec!["TRASH".into()],
+                    internal_date: 2_000,
+                    snippet: "A private keyword.".into(),
+                    subject: "Public notes".into(),
+                    ..Default::default()
+                },
+            ],
+        },
+    )
+    .unwrap();
+    let text = "in:trash keyword";
+    // Gmail matched the conversation (its trashed reply), under either key.
+    for with_spam_trash in [false, true] {
+        db.conn()
+            .execute(
+                "INSERT INTO search_hits (account_id, query, thread_id)
+                 SELECT ?1, ?2, id FROM threads",
+                rusqlite::params![a, query::search_key(text, with_spam_trash)],
+            )
+            .unwrap();
+    }
+    let ai = boxed(text);
+    assert!(list(&db, AccountFilter::All, ai.clone()).is_empty());
+    // The desktop's search, which names Trash, does show it.
+    assert_eq!(
+        list(&db, AccountFilter::All, search_box_view(ai.clone())),
+        ["Public notes"]
+    );
+    assert_eq!(
+        search_box_view(ai),
+        MailView::Search {
+            text: text.into(),
+            with_spam_trash: true
+        }
+    );
+    assert_eq!(search_box_view(boxed("keyword")), boxed("keyword"));
+}

@@ -181,4 +181,9 @@ test("a click in the search box keeps the form open, and typing there fills it",
   await expect(form).toBeVisible();
   await expect(form.getByLabel("Has the words")).toHaveValue("invoice");
   await expect(form.getByLabel("From")).toHaveValue("maya");
+  // Esc in the box puts the form away and keeps the text.
+  await page.keyboard.press("Escape");
+  await expect(form).toBeHidden();
+  await expect(box).toHaveValue("from:maya invoice");
+  await expect(box).toBeFocused();
 });

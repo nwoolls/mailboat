@@ -378,6 +378,11 @@ async fn delete_everything(
 #[tauri::command]
 #[specta::specta]
 pub fn threads_list(state: State<'_, AppState>, query: ListQuery) -> CmdResult<ThreadPage> {
+    // A search naming Spam or Trash takes them in (as `threads_load_older`).
+    let query = ListQuery {
+        view: mail_core::db::local_search::search_box_view(query.view),
+        ..query
+    };
     let conn = state.db.conn();
     let split = mail_core::settings::load(&conn)?.category_split();
     Ok(query::list_threads_split(&conn, &query, &split)?)
@@ -449,7 +454,8 @@ pub async fn threads_load_older(
             };
             (accounts, MailView::SavedSearchDraft { query })
         }
-        view => (accounts, view),
+        // A search naming Spam or Trash takes them in (as `threads_list`).
+        view => (accounts, mail_core::db::local_search::search_box_view(view)),
     };
     let ids: Vec<AccountId> = match accounts {
         AccountFilter::All => accounts::list(&state.db.conn())?

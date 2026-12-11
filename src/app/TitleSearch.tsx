@@ -128,6 +128,14 @@ export function TitleSearch({
       return;
     }
     if (e.key !== "Escape") return;
+    // With the search options open, Esc puts them away and keeps the text,
+    // as it does from the form's own fields.
+    if (options && optionsOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      options.onOpen(false);
+      return;
+    }
     // The first Esc only puts the list away, the next clears the text (as
     // macOS and Windows search fields do), and the one after leaves the box.
     if (offered.length > 0) {

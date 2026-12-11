@@ -147,6 +147,21 @@ describe("textToForm", () => {
     expect(read("account:northwind invoice OR receipt").accountText).toBe("account:northwind");
   });
 
+  it("keeps a quote or group still being typed at the end", () => {
+    const f = read('in:trash "draft');
+    expect(f.searchIn).toBe("in:trash");
+    expect(f.words).toBe('"draft');
+    expect(formToText({ ...f, attachment: true }, accounts, all)).toBe(
+      'in:trash has:attachment "draft',
+    );
+    const g = read('subject:"board deck');
+    expect(g.subject).toBe("");
+    expect(formToText({ ...g, attachment: true }, accounts, all)).toBe(
+      'has:attachment subject:"board deck',
+    );
+    expect(formToText(read("from:maya (a b"), accounts, all)).toBe("from:maya (a b");
+  });
+
   it("keeps a phrase's quotes", () => {
     const f = read('subject:"board deck"');
     expect(f.subject).toBe('"board deck"');
@@ -202,6 +217,9 @@ describe("hasAccountTerm", () => {
     expect(hasAccountTerm('account:"" x')).toBe(false);
     expect(hasAccountTerm("(invoice OR account:work receipt)")).toBe(false);
     expect(hasAccountTerm("invoice OR account:work")).toBe(false);
+    // Words split on the same spaces as Rust's.
+    expect(hasAccountTerm("invoice\u0085account:work")).toBe(true);
+    expect(hasAccountTerm("invoice\ufeffaccount:work")).toBe(true);
     // …and still there while a quote is being typed.
     expect(hasAccountTerm('account:work invoice "draft')).toBe(true);
   });

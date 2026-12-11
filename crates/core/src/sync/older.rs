@@ -117,17 +117,16 @@ pub async fn load_older(
         let conn = db.conn();
         crate::db::local_search::view_text(&conn, view)?
     };
-    // Spam and Trash too: a search set to take them in, and a search or
-    // saved search whose text takes them in (`in:trash`, `in:anywhere`), so
-    // an older conversation only there isn't left out of what's fetched.
+    // Spam and Trash too: a search set to take them in, and a saved search
+    // whose text takes them in (`in:trash`, `in:anywhere`), so an older
+    // conversation only there isn't left out of what's fetched.
     let with_spam_trash = match (view, &saved_text) {
         (
             MailView::Search {
-                text,
-                with_spam_trash,
+                with_spam_trash, ..
             },
             _,
-        ) => crate::db::local_search::search_spam_trash(text, *with_spam_trash),
+        ) => *with_spam_trash,
         (_, Some(text)) => crate::db::local_search::spam_trash_for(text),
         _ => false,
     };

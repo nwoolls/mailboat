@@ -336,13 +336,7 @@ fn list(
         MailView::Search {
             text,
             with_spam_trash,
-        } => box_search_clauses(
-            conn,
-            text,
-            local_search::search_spam_trash(text, *with_spam_trash),
-            &mut clauses,
-            &mut values,
-        )?,
+        } => box_search_clauses(conn, text, *with_spam_trash, &mut clauses, &mut values)?,
         MailView::SavedSearch { id } => {
             let Some((text, account)) = local_search::saved_row(conn, *id)? else {
                 return Ok(ThreadPage {
@@ -370,10 +364,7 @@ fn list(
         MailView::Search {
             text,
             with_spam_trash,
-        } => search_rank(
-            &local_search::split_accounts(text).1,
-            local_search::search_spam_trash(text, *with_spam_trash),
-        ),
+        } => search_rank(&local_search::split_accounts(text).1, *with_spam_trash),
         _ => None,
     };
 
