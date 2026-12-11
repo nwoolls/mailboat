@@ -566,6 +566,36 @@ async fn new_mail_notifies_even_when_the_body_download_after_it_fails() {
     let (_, thread, _) = store::message_ref(&db.conn(), inbox[0]).unwrap();
     let summary = query::thread_summary(&db.conn(), thread).unwrap();
     assert_eq!(summary.subject, "Hello there");
+
+    // The next pass starts after t3 and fails the same way: t3 isn't
+    // announced a second time.
+    Mock::given(path("/gmail/v1/users/me/history"))
+        .and(wiremock::matchers::query_param("startHistoryId", "9005"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({ "historyId": "9005" })),
+        )
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    supervisor.sync_now(Some(&[account]));
+    let failures = || {
+        events
+            .lines
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| l.starts_with("sync failed"))
+            .count()
+    };
+    while failures() < 2 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the second pass didn't run: {:?}",
+            events.lines.lock().unwrap()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(events.new_mail.lock().unwrap().len(), 1, "no second call");
 }
 
 #[tokio::test]

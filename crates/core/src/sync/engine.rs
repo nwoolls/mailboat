@@ -147,8 +147,8 @@ impl SyncEngine<'_> {
     }
 
     /// The rest of a pass, after `sync_mail`: widening the sync scope,
-    /// marking attachments once, and downloading recent bodies. Each picks
-    /// up where it stopped on the next pass if it fails.
+    /// marking attachments once, and downloading recent bodies. A step that
+    /// fails is tried again on the next pass.
     pub async fn upkeep(&self, outcome: &mut SyncOutcome) -> Result<()> {
         let scope = store::scope_version(&self.db.conn(), self.account)?;
         if outcome.kind == SyncKind::Incremental && scope < SCOPE_VERSION {
