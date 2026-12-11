@@ -41,6 +41,25 @@ pub struct OlderCursor {
 
 /// The `threads.list` filter for a view in one account, or `None` if the
 /// view has nothing to load there (local search, or another account's label).
+/// The accounts among `ids` that a view asks Gmail about: those
+/// `gmail_filter` has a filter for. One a search's `account:` terms leave
+/// out isn't asked, so it can't fail the request either (no Gmail client
+/// is looked up for it).
+pub fn accounts_to_ask(
+    conn: &Connection,
+    ids: &[AccountId],
+    view: &MailView,
+) -> Result<Vec<AccountId>> {
+    let mut asked = Vec::new();
+    for &id in ids {
+        let filter = gmail_filter(conn, id, view)?;
+        if filter.is_some() {
+            asked.push(id);
+        }
+    }
+    Ok(asked)
+}
+
 pub fn gmail_filter(
     conn: &Connection,
     account: AccountId,
@@ -66,14 +85,33 @@ pub fn gmail_filter(
         MailView::Archive => Some((None, Some("-in:inbox".into()))),
         // Gmail's own search, with the text as typed (its operators, like
         // `from:` or `has:attachment`, work too).
-        MailView::Search { text, .. } => Some((None, Some(text.clone()))),
+        MailView::Search { text, .. } => gmail_search(conn, account, text)?,
         // A saved search asks Gmail with its text too: what arrives is
         // checked by the cache like the rest, or, for a search only Gmail
         // can answer, joins its hits. Nothing for one deleted meanwhile.
         MailView::SavedSearch { .. } | MailView::SavedSearchDraft { .. } => {
-            crate::db::local_search::view_text(conn, view)?.map(|text| (None, Some(text)))
+            match crate::db::local_search::view_text(conn, view)? {
+                Some(text) => gmail_search(conn, account, &text)?,
+                None => None,
+            }
         }
     })
+}
+
+/// A search's filter in one account: nothing when its `account:` terms
+/// leave the account out, else the text without them (Gmail has no such
+/// term), and All Mail when nothing else is left.
+fn gmail_search(
+    conn: &Connection,
+    account: AccountId,
+    text: &str,
+) -> Result<Option<(Option<String>, Option<String>)>> {
+    let (accounts, rest) = crate::db::local_search::split_accounts(text);
+    if !crate::db::local_search::account_allowed(conn, account, &accounts)? {
+        return Ok(None);
+    }
+    let rest = rest.trim();
+    Ok(Some((None, (!rest.is_empty()).then(|| rest.to_string()))))
 }
 
 /// Fetches up to `want` threads of `view` that the cache doesn't have yet,
@@ -113,13 +151,15 @@ pub async fn load_older(
     };
     // What Gmail matched is recorded for a search, and for a saved search
     // only Gmail can answer, under the key its list reads.
+    // Keyed by the text without its `account:` terms, as the list reads
+    // them; text that is only those terms is listed without hits.
+    let hits_for = |text: &str| {
+        let rest = crate::db::local_search::split_accounts(text).1;
+        (!rest.trim().is_empty()).then(|| crate::db::query::search_key(&rest, with_spam_trash))
+    };
     let hit_key = match (view, &saved_text) {
-        (MailView::Search { text, .. }, _) => {
-            Some(crate::db::query::search_key(text, with_spam_trash))
-        }
-        (_, Some(text)) if crate::db::local_search::parse(text).is_none() => {
-            Some(crate::db::query::search_key(text, with_spam_trash))
-        }
+        (MailView::Search { text, .. }, _) => hits_for(text),
+        (_, Some(text)) if crate::db::local_search::parse(text).is_none() => hits_for(text),
         _ => None,
     };
 

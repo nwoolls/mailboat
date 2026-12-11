@@ -679,6 +679,7 @@ const answer = (cmd: string, args: unknown): unknown => {
             : v.kind === "savedSearchDraft"
               ? v.query
               : undefined;
+        if (v.kind === "search") record(`threads_list search:${v.text} ${scope}`);
         if (v.kind === "savedSearch") record(`threads_list savedSearch:${v.id} ${scope}`);
         if (v.kind === "savedSearchDraft")
           record(`threads_list savedSearchDraft:${v.query} ${scope}`);
