@@ -26,7 +26,7 @@ export type Command = {
   action?: ThreadAction;
 };
 
-export type ToggleKind = "archive" | "trash" | "read" | "star" | "spam";
+export type ToggleKind = "archive" | "trash" | "read" | "star" | "spam" | "mute";
 
 export type ConversationCommandId =
   | "reply"
@@ -61,7 +61,7 @@ export type CommandId = ConversationCommandId | AppCommandId;
 
 type Rows = Pick<
   ThreadSummary,
-  "unread" | "inInbox" | "starred" | "inTrash" | "inSpam" | "onlyDraft" | "inSent"
+  "unread" | "inInbox" | "starred" | "inTrash" | "inSpam" | "onlyDraft" | "inSent" | "muted"
 >[];
 
 const TOGGLES: { kind: ToggleKind; key: string; accel?: string; idle: string }[] = [
@@ -105,19 +105,23 @@ export function conversationCommands(
       enabled: one && rows[0]!.inSent,
     },
   ];
-  for (const t of TOGGLES) {
+  const toggle = (t: (typeof TOGGLES)[number]): Command => {
     const action = toggleFor(t.kind, rows) ?? undefined;
-    commands.push({
+    return {
       id: t.kind,
       title: action ? actionLabel(action) : t.idle,
       key: t.key,
       accel: t.accel,
       enabled: some && action !== undefined,
       action,
-    });
-  }
+    };
+  };
+  commands.push(...TOGGLES.map(toggle));
   commands.push(
     { id: "labels", title: "Labels…", key: "l", enabled: some },
+    // The app's own Mute, kept in Gmail as a label (`mail_core::mute`).
+    // Gmail's key; Mail has no Mute, so no menu bar shortcut.
+    toggle({ kind: "mute", key: "m", idle: "Mute" }),
     {
       id: "filterLike",
       title: rows.length > 1 ? "Filter messages like these…" : "Filter messages like this…",
@@ -262,6 +266,7 @@ export const MENU_BAR: MenuSpec[] = [
       "star",
       "spam",
       "labels",
+      "mute",
       "-",
       "filterLike",
       "saveAsTemplate",

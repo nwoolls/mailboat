@@ -355,6 +355,8 @@ pub struct ThreadSummary {
     /// A sign-in code in its newest mail, if it arrived in the last day
     /// (`mail::codes`), shown on the row to copy.
     pub sign_in_code: Option<String>,
+    /// Muted (`mute`): carries the app's mute label in its account.
+    pub muted: bool,
 }
 
 /// Someone who wrote in a conversation, for its list row.

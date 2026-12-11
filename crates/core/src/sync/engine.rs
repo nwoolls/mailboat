@@ -370,6 +370,11 @@ impl SyncEngine<'_> {
         self.fetch_chunks(&ids, None, !commit).await?;
         let (new_inbox, new_unread) = if commit {
             store::set_history_id(&self.db.conn(), self.account, Some(latest), false)?;
+            // Replies in muted conversations leave the Inbox before anything
+            // notifies about them, and don't notify at all (`mute`).
+            let muted =
+                crate::mute::archive_arrivals(self.db, self.gmail, self.account, &added).await?;
+            added.retain(|id| !muted.contains(id));
             // One lock at a time: two in one expression would wait on each other.
             let new_inbox = store::new_inbox_messages(&self.db.conn(), self.account, &added)?;
             let new_unread = store::new_unread_messages(&self.db.conn(), self.account, &added)?;

@@ -17,11 +17,13 @@ export type ThreadAction =
   | { kind: "star"; starred: boolean }
   | { kind: "trash"; trashed: boolean }
   | { kind: "spam"; spam: boolean }
+  | { kind: "mute"; muted: boolean }
   | { kind: "labels"; add: Label[]; remove: Label[] };
 
-type Flags = Pick<ThreadSummary, "unread" | "starred" | "inInbox" | "inTrash" | "inSpam"> & {
-  partlyTrashed?: true;
-};
+type Flags = Pick<ThreadSummary, "unread" | "starred" | "inInbox" | "inTrash" | "inSpam"> &
+  Partial<Pick<ThreadSummary, "muted">> & {
+    partlyTrashed?: true;
+  };
 
 /**
  * The Trash view's rows, with each conversation only some of whose emails
@@ -73,7 +75,7 @@ export function labelToggle(
  * (e.g. star all unless every one is already starred).
  */
 export function toggleFor(
-  kind: "read" | "archive" | "star" | "trash" | "spam",
+  kind: "read" | "archive" | "star" | "trash" | "spam" | "mute",
   threads: Flags[],
 ): ThreadAction | null {
   if (threads.length === 0) return null;
@@ -91,6 +93,8 @@ export function toggleFor(
       return { kind, trashed: threads.some((t) => !t.inTrash) };
     case "spam":
       return { kind, spam: threads.some((t) => !t.inSpam) };
+    case "mute":
+      return { kind, muted: threads.some((t) => !t.muted) };
   }
 }
 
@@ -134,6 +138,10 @@ export function leavesView(action: ThreadAction, view: MailView): boolean {
       return action.spam ? system !== "spam" : system === "spam";
     case "star":
       return !action.starred && system === "starred";
+    // Muting archives, as Gmail's Mute does; unmuting leaves it where it
+    // is (the mute label's own view is read again after the action).
+    case "mute":
+      return action.muted && system === "inbox";
     case "labels":
       return view.kind === "userLabel" && action.remove.some((l) => l.id === view.labelId);
     case "read":
@@ -178,6 +186,8 @@ export function updateSummary(action: ThreadAction, t: ThreadSummary): ThreadSum
       return { ...t, inTrash: action.trashed, inInbox: action.trashed ? false : t.inInbox };
     case "spam":
       return { ...t, inSpam: action.spam, inInbox: !action.spam };
+    case "mute":
+      return { ...t, muted: action.muted, inInbox: action.muted ? false : t.inInbox };
     case "labels": {
       const removed = new Set(action.remove.map((l) => l.id));
       const kept = t.labelIds.filter((id) => !removed.has(id));
@@ -280,6 +290,10 @@ export function withDetailAction(
         thread,
         messages: detail.messages.map((m) => ({ ...m, inInbox: !action.spam })),
       };
+    case "mute":
+      return action.muted
+        ? { ...detail, thread, messages: detail.messages.map((m) => ({ ...m, inInbox: false })) }
+        : { ...detail, thread };
     default:
       return { ...detail, thread };
   }
@@ -289,13 +303,25 @@ export function withDetailAction(
  * What Undo runs for `action` on `ids`: its inverse, except for Move to
  * Inbox, which takes conversations in the Trash (`wasInTrash`, noted when
  * it ran) out of it too: those go back to the Trash, which also takes them
- * out of the Inbox; the rest are archived (owner, 2026-11-12).
+ * out of the Inbox; the rest are archived (owner, 2026-11-12). And Mute,
+ * which archives too: Undo unmutes, and moves back to the Inbox the ones
+ * that were there (`wasInInbox`).
  */
 export function undoActions(
   action: ThreadAction,
   ids: readonly ThreadId[],
   wasInTrash: ReadonlySet<ThreadId>,
+  wasInInbox: ReadonlySet<ThreadId> = new Set(),
 ): { action: ThreadAction; ids: ThreadId[] }[] {
+  if (action.kind === "mute" && action.muted) {
+    const inbox = ids.filter((i) => wasInInbox.has(i));
+    return [
+      { action: inverse(action), ids: [...ids] },
+      ...(inbox.length > 0
+        ? [{ action: { kind: "archive", archived: false } as const, ids: inbox }]
+        : []),
+    ];
+  }
   if (action.kind !== "archive" || action.archived)
     return [{ action: inverse(action), ids: [...ids] }];
   const trashed = ids.filter((i) => wasInTrash.has(i));
@@ -356,6 +382,8 @@ export function inverse(action: ThreadAction): ThreadAction {
       return { kind: "trash", trashed: !action.trashed };
     case "spam":
       return { kind: "spam", spam: !action.spam };
+    case "mute":
+      return { kind: "mute", muted: !action.muted };
     case "labels":
       return { kind: "labels", add: action.remove, remove: action.add };
   }
@@ -377,6 +405,10 @@ export function actionMessage(action: ThreadAction, count: number): string | nul
       return action.trashed ? `${what} moved to Trash` : `${what} restored from Trash`;
     case "spam":
       return action.spam ? `${what} reported as spam` : `${what} marked not spam`;
+    // Short, as the other actions' lines are: the open conversation's
+    // banner says what Mute does and that it needs the app open (owner).
+    case "mute":
+      return action.muted ? `${what} muted` : `${what} unmuted`;
     case "labels": {
       const parts = [
         action.add.length > 0 && `Labeled ${quoted(action.add)}`,
@@ -402,6 +434,8 @@ export function actionLabel(action: ThreadAction): string {
       return action.trashed ? "Move to Trash" : "Restore from Trash";
     case "spam":
       return action.spam ? "Report spam" : "Not spam";
+    case "mute":
+      return action.muted ? "Mute" : "Unmute";
     case "labels":
       return "Labels…";
   }
@@ -420,6 +454,8 @@ export function actionVerb(action: ThreadAction): string {
       return action.trashed ? "move to Trash" : "restore from Trash";
     case "spam":
       return action.spam ? "report spam" : "mark as not spam";
+    case "mute":
+      return action.muted ? "mute" : "unmute";
     case "labels":
       return "change labels";
   }
@@ -449,6 +485,8 @@ export function partlyRefusedMessage(
         return action.trashed ? `move ${n} to Trash` : `restore ${n} from Trash`;
       case "spam":
         return action.spam ? `report ${n} as spam` : `mark ${n} as not spam`;
+      case "mute":
+        return `${action.muted ? "mute" : "unmute"} ${n}`;
       case "labels":
         return `change labels on ${n}`;
     }

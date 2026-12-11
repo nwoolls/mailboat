@@ -150,6 +150,8 @@ function send(ids: ThreadId[], action: ThreadAction): Promise<ThreadsChanged> {
       return unwrap(commands.threadsSetTrashed(ids, action.trashed));
     case "spam":
       return unwrap(commands.threadsSetSpam(ids, action.spam));
+    case "mute":
+      return unwrap(commands.threadsSetMuted(ids, action.muted));
     case "labels":
       return unwrap(
         commands.threadsChangeLabels(

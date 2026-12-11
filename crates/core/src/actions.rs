@@ -370,6 +370,57 @@ pub async fn set_trashed(
     }
 }
 
+/// Mutes conversations, or unmutes them (`mute`). Muting puts the app's
+/// mute label on them, made in each account the first time, and archives
+/// them, as Gmail's Mute does; unmuting only takes the label off, leaving
+/// them where they are, as Gmail's does. Routed per account.
+pub async fn set_muted(
+    db: &Db,
+    gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
+    threads: &[ThreadId],
+    muted: bool,
+) -> Result<Applied> {
+    let mut applied = Applied::default();
+    let mut plans: BTreeMap<AccountId, AccountPlan> = BTreeMap::new();
+    for (account, threads) in by_account(db, threads)? {
+        let label = if muted {
+            match gmail_for(account) {
+                Ok(gmail) => crate::mute::ensure_label(db, &gmail.interactive(), account)
+                    .await
+                    .map(Some),
+                Err(e) => Err(e),
+            }
+        } else {
+            crate::mute::label_gmail_id(&db.conn(), account)
+        };
+        let plan = match label {
+            Ok(Some(label)) if muted => AccountPlan {
+                threads,
+                add: vec![label],
+                remove: vec![INBOX.to_string()],
+            },
+            Ok(Some(label)) => AccountPlan {
+                threads,
+                add: Vec::new(),
+                remove: vec![label],
+            },
+            // No mute label in the account: nothing there is muted.
+            Ok(None) => {
+                applied.changed.extend(threads.iter().map(|(t, _)| *t));
+                continue;
+            }
+            Err(e) => {
+                applied.refused.extend(threads.iter().map(|(t, _)| *t));
+                applied.error.get_or_insert(e);
+                continue;
+            }
+        };
+        plans.insert(account, plan);
+    }
+    applied.merge(apply(db, gmail_for, plans, Remote::Modify).await?);
+    applied.finish()
+}
+
 /// Adds and removes user labels. A user label belongs to one account, so
 /// each label only applies to that account's threads in the selection; a
 /// label whose account has no thread in the selection is an error (it

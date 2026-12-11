@@ -16,6 +16,7 @@ const row = (over: Partial<Parameters<typeof conversationCommands>[0][number]> =
   inTrash: false,
   inSpam: false,
   signInCode: null,
+  muted: false,
   onlyDraft: false,
   inSent: false,
   ...over,
@@ -80,6 +81,18 @@ describe("conversationCommands", () => {
 
 const byId = (rows: ReturnType<typeof row>[], o = none) =>
   new Map(conversationCommands(rows, o).map((c) => [c.id, c]));
+
+describe("Mute", () => {
+  it("follows Labels, on Gmail's key, and names what it will do", () => {
+    const list = conversationCommands([row()], none);
+    const at = list.findIndex((c) => c.id === "mute");
+    expect(list[at - 1]?.id).toBe("labels");
+    expect(list[at]).toMatchObject({ title: "Mute", key: "m", enabled: true });
+    const again = conversationCommands([row({ muted: true })], none);
+    expect(again.find((c) => c.id === "mute")?.title).toBe("Unmute");
+    expect(MENU_BAR.find((m) => m.title === "Message")?.items).toContain("mute");
+  });
+});
 
 describe("Print", () => {
   it("prints one conversation with mail in it, even while typing", () => {
