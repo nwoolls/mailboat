@@ -277,7 +277,7 @@ fn tokens(text: &str) -> Option<Vec<String>> {
         if c == '"' {
             quoted = !quoted;
             current.push(c);
-        } else if c.is_whitespace() && !quoted {
+        } else if is_space(c) && !quoted {
             if !current.is_empty() {
                 out.push(std::mem::take(&mut current));
             }
@@ -634,6 +634,14 @@ mod tests {
         // Words split on the same spaces as the form's.
         assert_eq!(split_accounts("invoice\u{85}account:work").0.len(), 1);
         assert_eq!(split_accounts("invoice\u{feff}account:work").0.len(), 1);
+        // And so does the cache's own reading of a saved search.
+        assert_eq!(
+            kinds("-account:work\u{feff}in:inbox"),
+            Some(vec![
+                (true, TermKind::Account("work".into())),
+                (false, TermKind::System("INBOX")),
+            ])
+        );
         // A quote still being typed leaves the accounts in force.
         let (terms, rest) = split_accounts("account:work invoice \"draft");
         assert_eq!(terms.len(), 1);

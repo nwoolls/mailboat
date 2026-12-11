@@ -464,6 +464,9 @@ pub async fn threads_load_older(
             .collect(),
         AccountFilter::Only(ids) => ids,
     };
+    // Only the accounts the view asks Gmail about: one a search's
+    // `account:` terms leave out isn't tried, so it can't fail the request.
+    let ids = mail_core::sync::older::accounts_to_ask(&state.db.conn(), &ids, &view)?;
     let mut tasks = tokio::task::JoinSet::new();
     for account in ids {
         let mut cursor = state.take_older_cursor(account, &view);

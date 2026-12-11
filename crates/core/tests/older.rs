@@ -830,6 +830,30 @@ async fn a_saved_search_gmail_answers_that_names_trash_keeps_trashed_matches() {
 }
 
 #[test]
+fn only_the_accounts_a_search_names_are_asked() {
+    use mail_core::sync::older::accounts_to_ask;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "sub-a");
+    let b = add_account(&db, "sub-b");
+    let email: String = db
+        .conn()
+        .query_row("SELECT email FROM accounts WHERE id = ?1", [a], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let view = MailView::Search {
+        text: format!("account:{email} invoice"),
+        with_spam_trash: false,
+    };
+    assert_eq!(accounts_to_ask(&db.conn(), &[a, b], &view).unwrap(), [a]);
+    let all = MailView::Search {
+        text: "invoice".into(),
+        with_spam_trash: false,
+    };
+    assert_eq!(accounts_to_ask(&db.conn(), &[a, b], &all).unwrap(), [a, b]);
+}
+
+#[test]
 fn account_terms_stay_out_of_gmails_search() {
     use mail_core::sync::older::gmail_filter;
     let db = Db::open_in_memory().unwrap();

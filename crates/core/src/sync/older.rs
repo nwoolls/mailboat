@@ -41,6 +41,25 @@ pub struct OlderCursor {
 
 /// The `threads.list` filter for a view in one account, or `None` if the
 /// view has nothing to load there (local search, or another account's label).
+/// The accounts among `ids` that a view asks Gmail about: those
+/// `gmail_filter` has a filter for. One a search's `account:` terms leave
+/// out isn't asked, so it can't fail the request either (no Gmail client
+/// is looked up for it).
+pub fn accounts_to_ask(
+    conn: &Connection,
+    ids: &[AccountId],
+    view: &MailView,
+) -> Result<Vec<AccountId>> {
+    let mut asked = Vec::new();
+    for &id in ids {
+        let filter = gmail_filter(conn, id, view)?;
+        if filter.is_some() {
+            asked.push(id);
+        }
+    }
+    Ok(asked)
+}
+
 pub fn gmail_filter(
     conn: &Connection,
     account: AccountId,
