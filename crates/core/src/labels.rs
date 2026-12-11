@@ -13,9 +13,12 @@ use crate::error::{CoreError, Result};
 use crate::gmail::GmailClient;
 use crate::model::{AccountId, Label, LabelId, LabelKind, LabelSidebar};
 
+/// A label name as typed, without the spaces at either end. Spaces around
+/// a "/" stay (`"Foo / Bar"`), so Gmail gets the name that was typed; a
+/// part between slashes with nothing in it is refused.
 fn clean(name: &str) -> Result<String> {
-    let name = name.split('/').map(str::trim).collect::<Vec<_>>().join("/");
-    if name.is_empty() || name.split('/').any(str::is_empty) {
+    let name = name.trim().to_string();
+    if name.is_empty() || name.split('/').any(|part| part.trim().is_empty()) {
         return Err(CoreError::Invalid("A label needs a name.".into()));
     }
     Ok(name)

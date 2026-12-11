@@ -88,8 +88,8 @@ export function suggestedName(query: string, labels: Label[]): string {
     if (!name) continue;
     const key = labelKey(name);
     const label = labels.find((l) => l.kind === "user" && labelKey(l.name) === key);
-    // A nested label's last part ("Clients/Fernhill" → "Fernhill").
-    return label ? (label.name.split("/").at(-1) ?? label.name) : name;
+    // The label's name as Gmail spells it ("Clients/Fernhill").
+    return label ? label.name : name;
   }
   if (parts.length === 1) {
     const from = value(parts[0]!, "from");

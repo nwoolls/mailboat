@@ -67,7 +67,9 @@ describe("defaultAccount", () => {
 describe("suggestedName", () => {
   it("names a label search after the label", () => {
     expect(suggestedName("in:inbox label:waiting", [label("Waiting")])).toBe("Waiting");
-    expect(suggestedName("label:clients-fernhill", [label("Clients/Fernhill")])).toBe("Fernhill");
+    expect(suggestedName("label:clients-fernhill", [label("Clients/Fernhill")])).toBe(
+      "Clients/Fernhill",
+    );
     expect(suggestedName('label:"On hold"', [])).toBe("On hold");
   });
   it("names one sender, else uses the search", () => {
