@@ -41,11 +41,7 @@ pub fn open(app: &AppHandle, link: &str) -> bool {
         return false;
     };
     app.state::<MailtoQueue>().0.lock().unwrap().push(parsed);
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    crate::keep_running::show_window(app);
     let _ = MailtoEvent.emit(app);
     true
 }
@@ -61,7 +57,7 @@ pub fn open_args(app: &AppHandle, args: impl IntoIterator<Item = String>) {
 /// The program in a registry command line: `"C:\…\app.exe" "%1"` gives
 /// `C:\…\app.exe`.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn program_in_command(command: &str) -> Option<&str> {
+pub(crate) fn program_in_command(command: &str) -> Option<&str> {
     let command = command.trim();
     match command.strip_prefix('"') {
         Some(rest) => rest.split('"').next(),

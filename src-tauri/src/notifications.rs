@@ -92,7 +92,7 @@ mod mac {
         UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
         UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
     };
-    use tauri::{AppHandle, Manager};
+    use tauri::AppHandle;
     use tauri_specta::Event;
 
     use super::{identifier, thread_of, NotificationOpenedEvent};
@@ -138,11 +138,7 @@ mod mac {
             ) {
                 let id = response.notification().request().identifier().to_string();
                 if let Some(app) = APP.get() {
-                    if let Some(window) = app.get_webview_window("main") {
-                        let _ = window.unminimize();
-                        let _ = window.show();
-                        let _ = window.set_focus();
-                    }
+                    crate::keep_running::show_window(app);
                     let _ = NotificationOpenedEvent {
                         thread_id: thread_of(&id),
                     }

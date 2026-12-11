@@ -89,6 +89,7 @@ export const keys = {
   appInfo: ["appInfo"] as const,
   thirdPartyNotices: ["thirdPartyNotices"] as const,
   defaultMailApp: ["defaultMailApp"] as const,
+  openAtLogin: ["openAtLogin"] as const,
   appSettings: ["appSettings"] as const,
   imageCache: ["imageCache"] as const,
   cacheSize: ["cacheSize"] as const,
@@ -395,6 +396,28 @@ export function useMakeDefaultMailApp() {
   return useMutation({
     mutationFn: () => unwrap(commands.mailAppMakeDefault()),
     onSettled: () => qc.invalidateQueries({ queryKey: keys.defaultMailApp }),
+  });
+}
+
+/**
+ * Whether the app opens at login (Settings → General). Read fresh each
+ * time Settings shows it: it can change in the system's settings.
+ */
+export function useOpenAtLogin() {
+  return useQuery({
+    queryKey: keys.openAtLogin,
+    queryFn: () => commands.openAtLogin(),
+    enabled: IS_TAURI,
+    staleTime: 0,
+  });
+}
+
+/** Turns opening at login on or off. */
+export function useSetOpenAtLogin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (on: boolean) => unwrap(commands.openAtLoginSet(on)),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.openAtLogin }),
   });
 }
 

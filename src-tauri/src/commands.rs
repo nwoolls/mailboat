@@ -2143,6 +2143,37 @@ pub async fn mail_app_make_default(app: tauri::AppHandle) -> CmdResult<()> {
         })
 }
 
+/// Whether the app opens at login (Settings → General), read from the
+/// system each time: it can be changed there too.
+#[tauri::command]
+#[specta::specta]
+pub fn open_at_login(
+    offered: State<'_, crate::login_item::Offered>,
+) -> crate::login_item::OpenAtLogin {
+    crate::login_item::status(&offered)
+}
+
+/// Turns opening at login on or off; returns the system's state after.
+#[tauri::command]
+#[specta::specta]
+pub fn open_at_login_set(
+    offered: State<'_, crate::login_item::Offered>,
+    on: bool,
+) -> CmdResult<crate::login_item::OpenAtLogin> {
+    crate::login_item::set(&offered, on).map_err(|message| AppError {
+        kind: "platform".into(),
+        message,
+    })
+}
+
+/// Opens System Settings → General → Login Items (macOS), where the person
+/// allows the app to open at login.
+#[tauri::command]
+#[specta::specta]
+pub fn open_at_login_settings() {
+    crate::login_item::open_system_settings();
+}
+
 /// Puts the window's commands in the menu bar (see `menu.rs`).
 #[tauri::command]
 #[specta::specta]

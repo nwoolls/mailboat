@@ -11800,6 +11800,19 @@ within Mimestream and can't sync with Gmail.
       at login, off by default, listed in the settings test as about
       privacy or not. First in this section, since Mute relies on the
       app running.
+      *(macOS and Open at login built 2026-12-10, branch `keep-running`.
+      Closing the window (its button, ⌘W, File → Close Window) hides it
+      and the app keeps running. Clicking the Dock icon, a notification or
+      an email link opens it again, and Quit (⌘Q, the Dock icon's menu)
+      ends the app. A window in full screen leaves full screen first and
+      hides once it has. Settings → General → Running has Open at login
+      (macOS 13 and later, and Windows) and a line saying what closing the
+      window does on the Mac. The switch reads the system's own setting
+      rather than one kept in the app's settings, so it isn't in
+      `settings.rs` or its privacy test: the person can change it in
+      System Settings or Task Manager too (Architecture decisions,
+      2026-12-10). Left: Windows' choice for closing the window, after a
+      mockup.)*
 
 - [ ] Mute a conversation *(owner request, 2026-10-21; moved here from Milestone 8, owner,
       2026-10-24: "leave it for now")*: later replies
@@ -11901,6 +11914,16 @@ within Mimestream and can't sync with Gmail.
       the owner's own (the main Homebrew list needs an app to be popular
       first) and `winget` for Windows
       *(moved to 0.6.0, owner, 2026-12-10)*
+
+- [ ] Release docs for 0.6.0: one draft pull request, merged after the
+      release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
+      feature's pull request adds what it needs here:
+      - [ ] Keep running and Open at login: a FEATURES.md line for
+        Settings → General → Running (Open at login, and on the Mac that
+        closing the window keeps the app running until Quit), and a
+        sentence on the website's cards if one fits. Nothing in the
+        privacy policy changes: nothing new leaves the computer, and the
+        login item is kept by the system.
 
 - [x] The sync log says how long ago new mail arrived *(issue #433;
       owner, 2026-12-10)*. When a sync picks up new mail, its log line

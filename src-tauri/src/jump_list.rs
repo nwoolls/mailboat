@@ -181,11 +181,7 @@ pub fn open_args<S: AsRef<str>>(app: &AppHandle, args: impl IntoIterator<Item = 
         return;
     };
     *app.state::<ViewRequest>().0.lock().unwrap() = Some(view);
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    crate::keep_running::show_window(app);
     let _ = ViewRequestEvent.emit(app);
 }
 

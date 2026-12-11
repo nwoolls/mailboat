@@ -25,6 +25,8 @@ import {
   useIdentities,
   useOutsideRule,
   useMakeDefaultMailApp,
+  useOpenAtLogin,
+  useSetOpenAtLogin,
   useSaveAppSettings,
   useSetAccountColor,
 } from "../../../shared/lib/queries";
@@ -93,6 +95,7 @@ import { AppIconPicker } from "./AppIconPicker";
 import { IS_MAC, PLATFORM, revealLabel, systemName } from "../../../shared/lib/platform";
 import { iconSetting, shownIcon } from "../model/appIcon";
 import { defaultMailAppRow } from "../model/mailApp";
+import { runningRows } from "../model/openAtLogin";
 import { describeImageCache, IMAGE_CACHE_SIZES } from "../model/imageCache";
 import { APP_NAME } from "../../../shared/lib/brand";
 import { leavesRows, staysOnThisComputer } from "../model/privacy";
@@ -113,6 +116,7 @@ export function GeneralSection() {
   return (
     <>
       <DefaultMailAppGroup />
+      <RunningGroup />
       <Group title="About">
         <Row label={`${APP_NAME}`} description={info ? `Version ${info.version}` : undefined} />
         <Row label="Updates" description={describeUpdate(update)}>
@@ -259,6 +263,44 @@ function DefaultMailAppGroup() {
           </Button>
         )}
       </Row>
+    </Group>
+  );
+}
+
+/**
+ * Open at login, and on the Mac what closing the window does
+ * (`runningRows`).
+ */
+function RunningGroup() {
+  const current = useOpenAtLogin().data;
+  const setOn = useSetOpenAtLogin();
+  if (!current) return null;
+  const rows = runningRows(current);
+  if (!rows.login && !rows.closing) return null;
+  return (
+    <Group title="Running">
+      {rows.login && (
+        <Row label="Open at login" description={rows.login.description}>
+          {rows.login.action && (
+            <Button onClick={() => void commands.openAtLoginSettings()}>{rows.login.action}</Button>
+          )}
+          <Toggle
+            label="Open at login"
+            on={rows.login.on}
+            disabled={setOn.isPending}
+            onChange={(on) =>
+              setOn.mutate(on, {
+                onError: (e) =>
+                  showToast({
+                    tone: "error",
+                    message: `Open at login didn’t change: ${errorText(e)}`,
+                  }),
+              })
+            }
+          />
+        </Row>
+      )}
+      {rows.closing && <Row label="Closing the window" description={rows.closing} />}
     </Group>
   );
 }

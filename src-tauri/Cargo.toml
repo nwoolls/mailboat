@@ -86,6 +86,9 @@ objc2-web-kit = { version = "0.3", default-features = false, features = ["std", 
 # NSUserDefaults, NSDictionary and NSValue (NSNumber): spell checking as
 # you type (src/spelling.rs).
 objc2-foundation = { version = "0.3", features = ["NSData", "NSBundle", "NSURL", "NSString", "NSError", "NSArray", "NSGeometry", "NSNotification", "NSOperation", "NSUserDefaults", "NSDictionary", "NSValue", "block2"] }
+# SMAppService: the app opening at login (src/login_item.rs), macOS 13 and
+# later. Same family and version as above; only the one class.
+objc2-service-management = { version = "0.3", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
 # The trackpad monitor's handler (src/trackpad.rs); same version as Tauri's.
 block2 = "0.6"
 # New-mail notifications through macOS's own notification center, so a
