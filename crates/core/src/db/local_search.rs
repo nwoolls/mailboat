@@ -1,10 +1,12 @@
 //! The part of Gmail's search language the cache can answer itself, for
-//! saved searches (`crate::saved_searches`): `in:`, `is:`, `label:` and
+//! saved searches (`crate::saved_searches`) and for search-box text made
+//! only of it (`query::box_search_clauses`): `in:`, `is:`, `label:` and
 //! `from:`, each optionally negated with `-`, plus the app's own
 //! `account:`, which Gmail never sees (`split_accounts`). A search made only of these
 //! opens from the cache at once, works offline and has an unread count; a
 //! search with anything else (words, `OR`, groups, `has:`, dates) is left
-//! to Gmail, as the search box does (`MailView::Search`).
+//! to Gmail and the cache's full-text search, as the search box does
+//! (`MailView::Search`).
 //!
 //! Terms are checked against the conversation as the app's own views are:
 //! a label on any of its emails (`thread_labels`), a sender of any of them.

@@ -699,3 +699,75 @@ fn naming_trash_never_takes_it_in_for_an_ai_app() {
     );
     assert_eq!(search_box_view(boxed("keyword")), boxed("keyword"));
 }
+
+/// Text made only of terms the cache answers (`in:`, `is:`, `label:`,
+/// `from:`) is answered by the cache, as a saved search's is: offline,
+/// with nothing from Gmail, it finds what those terms mean rather than
+/// emails holding the words ("in", "trash").
+#[test]
+fn the_box_answers_the_caches_own_terms_from_the_cache() {
+    use mail_core::db::local_search::search_box_view;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_named_account(&db, "sub-a", "alex@rivera.example");
+    let email = |id: &str, label: &str, subject: &str, snippet: &str, date: i64| IncomingThread {
+        gmail_thread_id: id.into(),
+        messages: vec![IncomingMessage {
+            gmail_message_id: id.into(),
+            label_ids: vec![label.into()],
+            internal_date: date,
+            snippet: snippet.into(),
+            subject: subject.into(),
+            from: Some(Address {
+                name: Some("Maya Chen".into()),
+                email: "maya@x.example".into(),
+            }),
+            ..Default::default()
+        }],
+    };
+    for t in [
+        email("t1", "TRASH", "Old draft", "Thrown away.", 1_000),
+        email(
+            "t2",
+            "INBOX",
+            "Words only",
+            "Left in trash by mistake.",
+            2_000,
+        ),
+        email("t3", "UNREAD", "Unread one", "Not read yet.", 3_000),
+    ] {
+        store::upsert_thread(&mut db.conn(), a, &t).unwrap();
+    }
+    let desktop = |text: &str| list(&db, AccountFilter::All, search_box_view(boxed(text)));
+    assert_eq!(desktop("in:trash"), ["Old draft"]);
+    assert_eq!(desktop("is:unread from:maya"), ["Unread one"]);
+    assert_eq!(desktop("-in:inbox"), ["Unread one"]);
+    // With an `account:` term too, which is taken out first.
+    assert_eq!(desktop("account:rivera in:trash"), ["Old draft"]);
+    assert!(desktop("account:northwind in:trash").is_empty());
+    // A word is looked for as before (mixed with these terms too: only
+    // text made of them alone is the cache's).
+    assert_eq!(desktop("trash"), ["Words only"]);
+    // An AI app's search (Spam and Trash off) never takes in the Trash.
+    assert!(list(&db, AccountFilter::All, boxed("in:trash")).is_empty());
+    // Settings → Viewing's choice to search Spam and Trash still holds.
+    assert_eq!(
+        list(
+            &db,
+            AccountFilter::All,
+            MailView::Search {
+                text: "from:maya".into(),
+                with_spam_trash: true,
+            }
+        ),
+        ["Old draft", "Unread one", "Words only"]
+    );
+    // Listed newest first, with no rank to page by.
+    let page = search_page(&db, "from:maya", None, 1);
+    assert_eq!(subjects(&page), ["Unread one"]);
+    let cursor = page.next_cursor.unwrap();
+    assert_eq!(cursor.rank, None);
+    assert_eq!(
+        subjects(&search_page(&db, "from:maya", Some(cursor), 5)),
+        ["Words only"]
+    );
+}

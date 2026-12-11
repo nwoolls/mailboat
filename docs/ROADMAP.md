@@ -11958,7 +11958,7 @@ within Mimestream and can't sync with Gmail.
         comes.
       *(moved to 0.6.0, owner, 2026-12-10)*
 
-- [ ] The search box's cache search reads Gmail's operators as words
+- [x] The search box's cache search reads Gmail's operators as words
       *(found 2026-12-10 in review round 2 of branch `search-builder`)*.
       A search from the box matches the cache's text and adds what Gmail
       found for it. Text such as `in:trash` or `has:attachment` is looked
@@ -11968,6 +11968,16 @@ within Mimestream and can't sync with Gmail.
       answer these operators from the cache (`local_search::parse`); the
       search box could do the same when every part of its text is one,
       keeping an AI app's search out of Spam and Trash as it is now.
+      *(Done 2026-12-11, branch `search-operators`: when the box's text,
+      after its `account:` terms, is all terms the cache answers (`in:`,
+      `is:`, `label:`, `from:`), the cache answers it as it does a saved
+      search's, listed newest first, and Gmail's matches aren't recorded
+      for it, since the cache checks what Gmail sends. Spam and Trash still
+      follow the search, not the text: the desktop takes them in for text
+      that names them, an AI app's search never does. Text with anything
+      else, `has:attachment` included, is searched as before: the cache
+      doesn't answer `has:`, and a word next to an operator still reads
+      the operator as words, offline.)*
 
 - [x] A tracking number written in groups with spaces is read only up
       to the first space *(moved from "More for the shipment card, left

@@ -364,7 +364,14 @@ fn list(
         MailView::Search {
             text,
             with_spam_trash,
-        } => search_rank(&local_search::split_accounts(text).1, *with_spam_trash),
+        } => {
+            let rest = local_search::split_accounts(text).1;
+            // Text the cache answers itself has no words to rank by.
+            match local_search::parse(&rest) {
+                Some(_) => None,
+                None => search_rank(&rest, *with_spam_trash),
+            }
+        }
         _ => None,
     };
 
@@ -502,7 +509,13 @@ fn search_clauses(
 
 /// The conditions of the search box's text: its `account:` terms, the
 /// cache's own, and a search for the rest (`search_clauses`). Text that is
-/// only `account:` terms lists those accounts' mail, as All Mail does.
+/// only `account:` terms lists those accounts' mail, as All Mail does. When
+/// the rest is all terms the cache answers (`local_search::parse`), such as
+/// `in:trash` or `is:unread`, the cache answers it as a saved search's, so
+/// it works offline and isn't looked for as words. Spam and Trash still
+/// follow `with_spam_trash`, not the text: an AI app's search
+/// (`with_spam_trash` off) stays out of them even with `in:trash`, and the
+/// desktop turns it on for text that names them (`search_box_view`).
 fn box_search_clauses(
     conn: &Connection,
     text: &str,
@@ -518,6 +531,13 @@ fn box_search_clauses(
         if !with_spam_trash {
             clauses.push(IN_ALL_MAIL.into());
         }
+    } else if let Some(terms) = local_search::parse(&rest) {
+        if !with_spam_trash {
+            clauses.push(IN_ALL_MAIL.into());
+        }
+        let (more, more_values) = local_search::clauses(conn, &terms)?;
+        clauses.extend(more);
+        values.extend(more_values);
     } else {
         search_clauses(&rest, with_spam_trash, clauses, values);
     }
