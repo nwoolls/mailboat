@@ -603,9 +603,14 @@ pub fn from_body(subject: &str, body: &StoredBody) -> Option<Shipment> {
     // The text kept for an email with only an HTML part is that HTML's text
     // on one line (`parse::extract_body`), which would join a number to
     // what the next paragraph starts with. Read from the HTML with its
-    // lines kept instead.
+    // lines kept instead. A plain part of its own, even on one line, is
+    // read as it is.
     let text = match (&body.text, html) {
-        (Some(text), Some(html)) if !text.contains('\n') => text_with_lines(html),
+        (Some(text), Some(html))
+            if !text.contains('\n') && *text == crate::gmail::parse::html_to_text(html) =>
+        {
+            text_with_lines(html)
+        }
         (Some(text), _) if !text.trim().is_empty() => text.clone(),
         (_, Some(html)) => text_with_lines(html),
         _ => String::new(),
@@ -1284,13 +1289,18 @@ fn groups_at(rest: &str) -> Option<Vec<&str>> {
     (groups.len() <= MAX_GROUPS).then_some(groups)
 }
 
-/// The longest run of the groups in a shape a carrier uses
-/// (`carrier_by_format`).
+/// The groups in a shape a carrier uses (`carrier_by_format`): the first
+/// group alone when it is in one already, so a quantity after a whole
+/// number ("… 2 packages") doesn't lengthen it into another of the same
+/// carrier's lengths; otherwise the longest run that is.
 fn shaped_number(groups: &[&str]) -> Option<String> {
-    (1..=groups.len())
-        .rev()
-        .filter_map(|n| plausible_number(&groups[..n].concat()))
-        .find(|n| carrier_by_format(n).is_some())
+    let shaped = |n: usize| {
+        plausible_number(&groups[..n].concat()).filter(|n| carrier_by_format(n).is_some())
+    };
+    (!groups.is_empty())
+        .then(|| shaped(1))
+        .flatten()
+        .or_else(|| (1..=groups.len()).rev().find_map(shaped))
 }
 
 /// A number in no carrier's shape: the first group when it is a number by
@@ -1698,10 +1708,13 @@ fn carrier_by_format(number: &str) -> Option<Carrier> {
 
 /// The carrier the email names, when it names exactly one.
 fn carrier_named_in(text: &str) -> Option<Carrier> {
+    // On one line, so a name split across lines ("Royal <b>Mail</b>", read
+    // with a line break at each tag) still counts.
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let lower = text.to_lowercase();
     let named: Vec<Carrier> = NAMED_CARRIERS
         .into_iter()
-        .filter(|c| names(text, &lower, *c))
+        .filter(|c| names(&text, &lower, *c))
         .collect();
     match named.as_slice() {
         [one] => Some(*one),
@@ -1936,6 +1949,12 @@ mod tests {
             read("Tracking: 9400 1000 0000 0000 0000 17 2 boxes").as_deref(),
             Some(USPS)
         );
+        // A whole number already in a shape isn't lengthened into another
+        // length of the same carrier (USPS takes 20 to 22 digits).
+        assert_eq!(
+            read("Tracking: 94001000000000000000 2 packages").as_deref(),
+            Some("94001000000000000000")
+        );
         // A shape no carrier owns: groups when the first is too short alone.
         assert_eq!(
             read("Shipped with FedEx. Tracking number 1234 5678 9012").as_deref(),
@@ -2005,6 +2024,22 @@ mod tests {
         };
         let s = from_body("Your order has shipped", &body).unwrap();
         assert_eq!(number(&s), "94001000000000000000");
+        // A carrier's name split by a tag still names it.
+        let html = "<p>Shipped with Royal <b>Mail</b></p><p>Tracking: 123456789012</p>";
+        let body = StoredBody {
+            html: Some(html.into()),
+            text: Some(crate::gmail::parse::html_to_text(html)),
+        };
+        assert_eq!(
+            from_body("", &body).unwrap().carrier,
+            Some(Carrier::RoyalMail)
+        );
+        // A plain part of its own on one line is read, not the HTML.
+        let body = StoredBody {
+            html: Some("<p>Your order has shipped.</p>".into()),
+            text: Some(format!("Tracking: {UPS}")),
+        };
+        assert_eq!(number(&from_body("", &body).unwrap()), UPS);
         // A plain part with lines of its own is read as it is.
         let body = StoredBody {
             html: Some("<p>Tracking: 1Z999AA10123456784</p>".into()),

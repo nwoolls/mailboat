@@ -11902,19 +11902,25 @@ within Mimestream and can't sync with Gmail.
       *(Done 2026-12-10, branch `tracking-spaces`: after "tracking", the
       groups are joined across single spaces (a no-break or thin space
       counts as one); a newline, punctuation or a group without a digit
-      ends them, and only the first group may be letters alone, as a
-      country's two capitals. Where the number ends: the longest run in
-      a shape a carrier uses (USPS, UPS, the postal union's), otherwise
-      the first word when it's a number by itself, as before, otherwise
-      the longest run that could be one whose groups, all but the last,
+      ends them, and only the first group may be letters alone: the two
+      capitals the postal union's shape starts with. Where the number
+      ends: the longest run in a shape a carrier uses (USPS, UPS, the postal union's), with the
+      first group alone winning when it's already in one, otherwise the
+      first word when it's a number by itself, as before, otherwise the
+      longest run that could be one whose groups, all but the last,
       have three characters or more, so a date in groups isn't read as a
       number. More than ten groups gives no number. A label word can start a
       number in a carrier's shape ("NO 1234 5678 9GB"). An email with only
       an HTML part is read with its paragraphs on separate lines, since the
       text kept for it is all on one line and would join the number to the
-      next paragraph. Finding the account's other emails about the package
-      skips those spaces too, so an email that writes the number in groups
-      joins the card.)*
+      next paragraph (a plain part of its own is read as it is). Finding the
+      account's other emails about the package skips those spaces too, so
+      an email that writes the number in groups joins the card. Left as
+      they are, from review round 2 (rare, and they give no card or the
+      number as before): a number in `<pre>` text or with `&#160;` or
+      `&thinsp;` between groups, and a postal number with its last two
+      letters in a group of their own (Architecture decisions,
+      2026-12-10).)*
 
 - [x] `check:privacy` misses files git doesn't track yet *(found
       2026-12-02 on branch `compose-minimize-scale`, PR #312)*.
