@@ -89,6 +89,7 @@ export const keys = {
   appInfo: ["appInfo"] as const,
   thirdPartyNotices: ["thirdPartyNotices"] as const,
   defaultMailApp: ["defaultMailApp"] as const,
+  openAtLogin: ["openAtLogin"] as const,
   appSettings: ["appSettings"] as const,
   imageCache: ["imageCache"] as const,
   cacheSize: ["cacheSize"] as const,
@@ -395,6 +396,38 @@ export function useMakeDefaultMailApp() {
   return useMutation({
     mutationFn: () => unwrap(commands.mailAppMakeDefault()),
     onSettled: () => qc.invalidateQueries({ queryKey: keys.defaultMailApp }),
+  });
+}
+
+/**
+ * Whether the app opens at login (Settings → General). Read fresh each
+ * time Settings shows it, and again whenever the window comes back to the
+ * front: it can change in the system's settings (approving it in System
+ * Settings, or Task Manager), and focus refetches are off app-wide.
+ */
+export function useOpenAtLogin() {
+  const query = useQuery({
+    queryKey: keys.openAtLogin,
+    queryFn: () => commands.openAtLogin(),
+    enabled: IS_TAURI,
+    staleTime: 0,
+  });
+  const { refetch } = query;
+  useEffect(() => {
+    if (!IS_TAURI) return;
+    const again = () => void refetch();
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [refetch]);
+  return query;
+}
+
+/** Turns opening at login on or off. */
+export function useSetOpenAtLogin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (on: boolean) => unwrap(commands.openAtLoginSet(on)),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.openAtLogin }),
   });
 }
 

@@ -9,7 +9,9 @@ mod error;
 mod events;
 mod files;
 mod jump_list;
+mod keep_running;
 mod links;
+mod login_item;
 mod mail_handler;
 mod mcp;
 mod menu;
@@ -163,6 +165,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::view_request_take,
             commands::mail_app_default,
             commands::mail_app_make_default,
+            commands::open_at_login,
+            commands::open_at_login_set,
+            commands::open_at_login_settings,
             commands::menu_bar_set,
             commands::menu_bar_update,
             ai::ai_status,
@@ -284,6 +289,9 @@ pub fn run() {
         .manage(jump_list::ViewRequest::default())
         .manage(menu::MenuItems::default())
         .manage(ai::AiState::new())
+        .manage(login_item::Offered(mode.is_normal()))
+        // macOS: closing the window keeps the app running (keep_running.rs).
+        .on_window_event(keep_running::on_window_event)
         .register_uri_scheme_protocol(mail_core::mail::links::SCHEME, |ctx, request| {
             links::handle(ctx.app_handle(), &request)
         })
@@ -302,6 +310,7 @@ pub fn run() {
             menu::install(app.handle())?;
             trackpad::watch(app.handle());
             tooltips::follow_desktop();
+            keep_running::watch_full_screen_exit(app.handle());
             notifications::install(app.handle());
             // Before the mail database and its folders are read or changed
             // (plugins registered above may already have read their own
@@ -496,6 +505,19 @@ pub fn run() {
             if let tauri::RunEvent::Opened { urls } = &event {
                 for url in urls {
                     mail_handler::open(app, url.as_str());
+                }
+            }
+            // The Dock icon clicked with the window closed (keep_running.rs).
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows,
+                ..
+            } = event
+            {
+                if has_visible_windows {
+                    keep_running::keep_shown();
+                } else {
+                    keep_running::show_window(app);
                 }
             }
             if let tauri::RunEvent::Exit = event {

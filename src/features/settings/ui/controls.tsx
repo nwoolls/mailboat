@@ -66,10 +66,13 @@ export function Group({
 export function Row({
   label,
   description,
+  descriptionId,
   children,
 }: {
   label: React.ReactNode;
   description?: React.ReactNode;
+  /** An `id` for the description, for a control to point at. */
+  descriptionId?: string;
   children?: React.ReactNode;
 }) {
   return (
@@ -81,7 +84,9 @@ export function Row({
       <div data-settings-row-text className="min-w-0 flex-[1_1_14rem]">
         <div className="text-[13px] font-medium text-content">{label}</div>
         {description && (
-          <div className="mt-1 text-[12px] leading-relaxed text-muted">{description}</div>
+          <div id={descriptionId} className="mt-1 text-[12px] leading-relaxed text-muted">
+            {description}
+          </div>
         )}
       </div>
       {children !== undefined && (
@@ -101,17 +106,21 @@ export function Toggle({
   on,
   onChange,
   disabled = false,
+  describedBy,
 }: {
   label: string;
   on: boolean;
   onChange: (on: boolean) => void;
   disabled?: boolean;
+  /** The `id` of the text a screen reader reads after the switch's name. */
+  describedBy?: string;
 }) {
   return (
     <button
       type="button"
       role="switch"
       aria-label={label}
+      aria-describedby={describedBy}
       aria-checked={on}
       disabled={disabled}
       onClick={() => onChange(!on)}

@@ -66,6 +66,11 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     app.set_menu(standard_menu(app)?)?;
     app.on_menu_event(|app, event| {
         let id = event.id().as_ref();
+        // With the window closed (keep_running.rs), a command from the menu
+        // bar would act out of sight: bring the window back first.
+        if id == OPEN_SETTINGS || id.starts_with(COMMAND_PREFIX) {
+            crate::keep_running::show_window(app);
+        }
         if id == OPEN_SETTINGS {
             let _ = crate::events::OpenSettingsEvent.emit(app);
         } else if let Some(command) = id.strip_prefix(COMMAND_PREFIX) {

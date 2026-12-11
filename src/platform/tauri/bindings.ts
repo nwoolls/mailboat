@@ -504,6 +504,18 @@ export const commands = {
 	 *  asks the user to confirm.
 	 */
 	mailAppMakeDefault: () => typedError<null, AppError>(__TAURI_INVOKE("mail_app_make_default")),
+	/**
+	 *  Whether the app opens at login (Settings → General), read from the
+	 *  system each time: it can be changed there too.
+	 */
+	openAtLogin: () => __TAURI_INVOKE<OpenAtLogin>("open_at_login"),
+	/**  Turns opening at login on or off; returns the system's state after. */
+	openAtLoginSet: (on: boolean) => typedError<OpenAtLogin, AppError>(__TAURI_INVOKE("open_at_login_set", { on })),
+	/**
+	 *  Opens System Settings → General → Login Items (macOS), where the person
+	 *  allows the app to open at login.
+	 */
+	openAtLoginSettings: () => __TAURI_INVOKE<void>("open_at_login_settings"),
 	/**  Puts the window's commands in the menu bar (see `menu.rs`). */
 	menuBarSet: (menus: MenuSpec[]) => typedError<null, AppError>(__TAURI_INVOKE("menu_bar_set", { menus })),
 	/**  New names and on/off states for the menu bar's commands. */
@@ -1692,6 +1704,16 @@ export type OlderLoaded = {
 	 */
 	failed: number,
 };
+
+/**  Whether the app opens at login. */
+export type OpenAtLogin = { kind: "on" } | { kind: "off" } | 
+/**
+ *  Turned on, but macOS waits for the person to allow it in System
+ *  Settings → General → Login Items.
+ */
+{ kind: "needsApproval" } | 
+/**  Not on this system or in this mode. */
+{ kind: "unsupported" };
 
 /**  The app → Settings… (⌘,) in the menu bar: open the Settings page. */
 export type OpenSettingsEvent = null;
