@@ -5088,6 +5088,22 @@ the way, and one bug in the app caused flaky failures; all three are in
         frames, with the CSS drift animation kept on the same clock. The
         old test failed on a slowed page; the new one passed 20 runs and 4
         slowed, plus the whole suite slowed.
+      - 2026-12-11, CI on #441 (`search-operators`, a Rust-only search
+        change), browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/48723583839/job/149775706335)):
+        `page.evaluate: Error: Cannot fast-forward to the past` in
+        `holdTime` (`time.ts:114`), called from line 160; 184 others
+        passed. Failed job re-run requested.
+      - Fixed 2026-12-11 (branch `flaky-hold-time`), in the test helper.
+        `holdTime` chose its pause time in the test (`Date.now()` plus a
+        second) and sent it to the page, whose clock runs on until the
+        pause reaches it; when more than a second passed between the two,
+        the moment had gone by. It now reads the time from the page's own
+        clock as the call runs there, so the moment is always ahead. With
+        a 1.2 s wait between choosing the time and pausing, the old way
+        failed 3 of 3 with CI's error and the new `holdTime` passed 3 of 3.
+        Every file that uses `holdTime` passed 303 of 303 (3 repeats, 4
+        workers), and `ascii-glow.spec.ts` 7 of 7 on the slowed page.
 - [x] `icon-motion.spec.ts`: "buttons fade out into the More menu and fade
       back in" (line 104).
       - 2026-11-16, CI on #155 (`notification-content`), WebKit, attempt 1,
@@ -12064,6 +12080,25 @@ within Mimestream and can't sync with Gmail.
       verification. Whichever is chosen, charge a batch its full price.
       Update the limits in `AGENTS.md` if they change.)*
       *(moved to 0.6.0, owner, 2026-12-10: start with option A, then the owner picks B or C)*
+
+- [x] The unread count never shows on the Dock icon on macOS *(found
+      2026-12-11 by the owner in 0.5.0)*. With Settings → Notifications →
+      Dock set to Inbox and unread mail in the Inbox, the Dock shows no
+      badge, and System Settings → Notifications has no "Badge app icon"
+      switch for the app. `badge.rs` sets the count and gets Ok back, but
+      the app asked macOS only for alerts and sounds, and since macOS 12
+      the Dock ignores the badge of an app that never asked for it.
+      *(Done 2026-12-11, branch `dock-badge`: `notifications::install`
+      asks for the badge too, and when macOS answers, the Dock badge
+      watcher sets the count again, in case it was set before the badge
+      was allowed. Someone who answered the earlier request
+      isn't asked again; the system adds the option on the next launch.
+      Tried by the owner in a dev build that had answered the earlier
+      request: the badge shows, and the "Badge app icon" switch appears,
+      already on.
+      The request stays in `setup`, which Tauri runs on the main thread
+      just before `RunEvent::Ready` (Architecture decisions,
+      2026-12-11).)*
 
 ## Later / unscheduled
 

@@ -109,11 +109,15 @@ type WithClock = {
  * Stops the page's time; from here only `advance` moves it on. It stops a
  * second ahead (anything due meanwhile runs): Playwright refuses to stop at
  * a moment that has passed, and the page's clock runs on until it stops.
+ * The moment is read from the page's own clock (its `Date`, which the
+ * fake clock answers) as the call runs there. Read in the test, it could
+ * pass before a busy page got to the call, and the pause failed with
+ * "Cannot fast-forward to the past" (docs/ROADMAP.md → Flaky tests,
+ * `ascii-glow.spec.ts`).
  */
 export async function holdTime(page: Page): Promise<void> {
-  await page.evaluate(
-    (at) => (globalThis as unknown as WithClock).__pwClock.controller.pauseAt(at),
-    Date.now() + 1000,
+  await page.evaluate(() =>
+    (globalThis as unknown as WithClock).__pwClock.controller.pauseAt(Date.now() + 1000),
   );
 }
 
