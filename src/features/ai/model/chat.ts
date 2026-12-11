@@ -46,6 +46,8 @@ export function writeRequest(draft: Draft, messages: ChatMessage[]): WriteReques
     chat: toTurns(messages),
     // Its signature carries the name, so the sign-off leaves it out.
     hasSignature: draft.signature.trim() !== "",
+    // The draft follows the writing style of the account it's from.
+    account: draft.accountId,
   };
 }
 

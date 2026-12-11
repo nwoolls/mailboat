@@ -364,6 +364,7 @@ async fn a_reply_from_the_middle_reads_up_to_the_email_answered() {
             draft: String::new(),
             chat: Vec::new(),
             has_signature: false,
+            account: a,
         };
         let programs = &programs;
         let db = &db;
@@ -800,6 +801,7 @@ async fn a_name_the_model_signs_under_the_closing_goes_when_a_signature_follows(
             draft: String::new(),
             chat: Vec::new(),
             has_signature,
+            account: a,
         };
         let programs = &programs;
         let db = &db;
@@ -835,5 +837,104 @@ async fn a_name_the_model_signs_under_the_closing_goes_when_a_signature_follows(
         "Booked.\n\nThanks,\n\n*foundation model*",
         "without a signature, the last line is the model's to write"
     );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A draft follows the writing style of the account it's written from,
+/// read from that account when the request is made; another account's
+/// style, or none, doesn't reach it.
+#[tokio::test]
+async fn a_draft_follows_the_writing_style_of_its_account() {
+    let db = Db::open_in_memory().unwrap();
+    let work = add_account(&db, "a", "a@x.example");
+    let home = add_account(&db, "b", "b@x.example");
+    // The stand-in answers "styled" when the prompt holds the word "proofs".
+    accounts::set_writing_style(&db.conn(), work, "Formal, and mention the proofs.").unwrap();
+    let (programs, dir) = fake_apple_answering("styled", "plain");
+    let write = |account| {
+        let request = tasks::WriteRequest {
+            thread_id: None,
+            replying_to: None,
+            kind: "new message".into(),
+            writer: "Maya Chen <a@x.example>".into(),
+            to: "Sam <sam@example.com>".into(),
+            subject: "Plans".into(),
+            draft: String::new(),
+            chat: Vec::new(),
+            has_signature: false,
+            account,
+        };
+        let programs = &programs;
+        let db = &db;
+        async move {
+            tasks::write(
+                db,
+                None,
+                programs,
+                AiProvider::Apple,
+                Quality::Best,
+                &request,
+                &|_| {},
+            )
+            .await
+            .unwrap()
+            .0
+            .text
+        }
+    };
+    assert_eq!(write(work).await, "styled");
+    assert_eq!(write(home).await, "plain");
+    // Cleared: the default style again.
+    accounts::set_writing_style(&db.conn(), work, "").unwrap();
+    assert_eq!(write(work).await, "plain");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A reply (or a forward's note) follows the style of the account it's
+/// written from, not of the account the conversation is in (From can be
+/// another of the owner's accounts).
+#[tokio::test]
+async fn a_reply_follows_the_style_of_its_from_account() {
+    let db = Db::open_in_memory().unwrap();
+    let owner = add_account(&db, "a", "a@x.example");
+    let other = add_account(&db, "b", "b@x.example");
+    let t = put_thread(&db, owner, vec![message("m1", 1_000, &["INBOX"])], "plans");
+    accounts::set_writing_style(&db.conn(), other, "Formal, and mention the proofs.").unwrap();
+    let (programs, dir) = fake_apple_answering("styled", "plain");
+    let write = |account, kind: &str| {
+        let request = tasks::WriteRequest {
+            thread_id: Some(t),
+            replying_to: None,
+            kind: kind.into(),
+            writer: "Maya Chen <b@x.example>".into(),
+            to: "Sam <sam@example.com>".into(),
+            subject: "Re: Plans".into(),
+            draft: String::new(),
+            chat: Vec::new(),
+            has_signature: false,
+            account,
+        };
+        let programs = &programs;
+        let db = &db;
+        async move {
+            tasks::write(
+                db,
+                None,
+                programs,
+                AiProvider::Apple,
+                Quality::Best,
+                &request,
+                &|_| {},
+            )
+            .await
+            .unwrap()
+            .0
+            .text
+        }
+    };
+    assert_eq!(write(other, "reply").await, "styled");
+    assert_eq!(write(owner, "reply").await, "plain");
+    // A forward's note is written from the account too.
+    assert_eq!(write(other, "forward").await, "styled");
     let _ = std::fs::remove_dir_all(dir);
 }

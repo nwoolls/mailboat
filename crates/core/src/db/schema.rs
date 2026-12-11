@@ -641,3 +641,11 @@ CREATE TABLE IF NOT EXISTS sender_color_adapted (
   updated_at INTEGER NOT NULL
 );
 "#;
+
+/// Each account's writing style for the AI writing assistant (Settings →
+/// AI → Writing style): how drafts from that account should sound, in the
+/// owner's words. Empty is no style (the assistant's own default). Kept on
+/// the account's row, so removing the account removes it.
+pub const MIGRATION_V33: &str = r#"
+ALTER TABLE accounts ADD COLUMN writing_style TEXT NOT NULL DEFAULT '';
+"#;

@@ -51,6 +51,9 @@ pub struct Account {
     /// Features this account's sign-in doesn't cover yet (it signed in
     /// before the app asked for them); signing in again adds them.
     pub missing_permissions: Vec<Permission>,
+    /// How the AI writing assistant should write for this account, in the
+    /// owner's words (Settings → AI → Writing style); empty is none.
+    pub writing_style: String,
 }
 
 /// Optional Google permissions, by the feature that needs them.

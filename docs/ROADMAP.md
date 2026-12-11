@@ -11970,6 +11970,30 @@ within Mimestream and can't sync with Gmail.
       first) and `winget` for Windows
       *(moved to 0.6.0, owner, 2026-12-10)*
 
+- [x] A writing style for each account *(owner, 2026-12-11)*: a few words
+      on how the AI should write drafts from that account, such as
+      "Friendly and professional" for work and "Friendly and casual" for
+      personal mail. Settled with the owner from mockups on 2026-12-11:
+      - Called Writing style, in Settings → AI → Writing, a box for each
+        account with phrases to add with a click (Friendly, Professional,
+        Casual, Brief, No exclamation marks). It saves when the box loses
+        focus or a phrase is added.
+      - One per account; one per Send-as address could come later if it's
+        ever needed (owner: keep it simple).
+      - It applies when the AI writes an email in the ✦ chat: a new
+        message, a reply or a forward's note, in the From account's style. Not Rewrite, whose choices
+        (Shorter, Friendlier, More formal, Fix grammar) are themselves a
+        direction, and not the reply suggestions, which are short notes on
+        what to say.
+      - At most 300 characters, so it fits beside the conversation in
+        Apple's on-device model, and the same for every provider.
+      - Empty keeps the assistant's own style (natural, friendly,
+        concise). When set, it takes that wording's place in the
+        instructions.
+      Kept on the account's row, so it goes with the account; Settings →
+      Privacy says it stays on the computer and goes out only with that
+      account's writing requests.
+
 - [ ] Release docs for 0.6.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
       feature's pull request adds what it needs here:
@@ -11991,6 +12015,13 @@ within Mimestream and can't sync with Gmail.
         line on when images load saying that the menu's Save, Copy and
         Open download an image again if it wasn't downloaded already, as
         Settings → Privacy already says.
+      - [ ] Writing style: a FEATURES.md line under the writing assistant
+        (a style for each account in Settings → AI → Writing), and a few
+        words on the AI card if one fits. The privacy policy stays as it
+        is: a style is a setting the person types, and it goes only inside
+        a writing request, which the policy's AI paragraph covers ("the
+        text that feature works on … what you are writing"). The policy
+        doesn't list settings among what's kept on the computer.
 
 - [x] The sync log says how long ago new mail arrived *(issue #433;
       owner, 2026-12-10)*. When a sync picks up new mail, its log line
@@ -12013,6 +12044,17 @@ within Mimestream and can't sync with Gmail.
       the worker never gets the pass's new-mail lists, and the next pass
       starts after those emails, so they never notify. Keeping the pass's
       outcome when a later step fails would fix it.
+
+- [ ] Settings changes made in the window wait for a network connection
+      *(found 2026-12-11 in the review of branch `writing-style`)*: the
+      app's query client keeps TanStack Query's default `networkMode`
+      (`"online"`), so while the computer is offline a mutation pauses
+      before it calls the Rust command, even one that only writes the
+      local database (an account's color, for example). It runs once the
+      connection is back, and is lost if the app quits first. The writing
+      style's save sets `networkMode: "always"` on its own; setting it as
+      the default for mutations in `src/app/App.tsx`, after checking that
+      none depends on pausing, would fix the rest.
 
 - [ ] Two Undo cases left from 0.5.0's "Edge cases left in the per-email
       actions and Undo" *(found 2026-12-08 in the reviews

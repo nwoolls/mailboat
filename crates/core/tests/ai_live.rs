@@ -96,6 +96,7 @@ async fn write_with(provider: AiProvider) {
         subject: "Re: Quarterly review".into(),
         draft: String::new(),
         has_signature: true,
+        style: String::new(),
     };
     let chat = vec![ChatTurn {
         role: ChatRole::User,

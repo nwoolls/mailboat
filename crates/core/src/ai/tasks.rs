@@ -10,10 +10,10 @@ use super::prompts::{self, ChatTurn, RewriteStyle, WritingContext};
 use super::summaries::{self, Summary, SummaryKind};
 use super::usage::{self, Purpose};
 use super::{ask, AiProvider, Answer, Programs, Prompt, Quality};
-use crate::db::Db;
+use crate::db::{accounts, Db};
 use crate::error::{CoreError, Result};
 use crate::gmail::GmailClient;
-use crate::model::{MessageId, ThreadId};
+use crate::model::{AccountId, MessageId, ThreadId};
 use crate::sync::fetch_body;
 
 /// Below this many characters of email, a conversation is short enough to
@@ -193,6 +193,8 @@ pub struct WriteRequest {
     pub chat: Vec<ChatTurn>,
     /// A signature follows the text (so no name in the sign-off).
     pub has_signature: bool,
+    /// The account it's written from, whose writing style the draft follows.
+    pub account: AccountId,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -216,6 +218,7 @@ pub async fn write(
     request: &WriteRequest,
     on_text: &(dyn Fn(&str) + Send + Sync),
 ) -> Result<(WriteAnswer, Answer)> {
+    let style = accounts::get(&db.conn(), request.account)?.writing_style;
     let thread = match request.thread_id {
         Some(t) => Some(read_thread_to(db, gmail, t, request.replying_to).await?),
         None => None,
@@ -229,6 +232,7 @@ pub async fn write(
         subject: request.subject.clone(),
         draft: request.draft.clone(),
         has_signature: request.has_signature,
+        style,
     };
     let prompt = Prompt {
         quality,

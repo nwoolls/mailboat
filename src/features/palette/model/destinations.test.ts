@@ -10,6 +10,7 @@ const account = (id: number, email: string): Account => ({
   color: "#000",
   oauthClient: "default",
   missingPermissions: [],
+  writingStyle: "",
 });
 const label = (id: number, accountId: number, name: string): Label => ({
   id,

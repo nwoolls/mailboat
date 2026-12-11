@@ -100,6 +100,9 @@ pub struct WritingContext {
     pub draft: String,
     /// Their signature (with their name) follows the text.
     pub has_signature: bool,
+    /// How they want drafts from this account to sound, in their words
+    /// (Settings → AI → Writing style); empty is the default style.
+    pub style: String,
 }
 
 /// A draft from the owner's request and the chat so far. The model's
@@ -108,8 +111,7 @@ pub struct WritingContext {
 pub fn write(ctx: &WritingContext, chat: &[ChatTurn], provider: AiProvider) -> Prompt {
     let new_message = ctx.thread.is_none();
     let instructions = format!(
-        "You help {writer} write an email ({kind}). Write in the first person as them, in a natural, \
-friendly, concise style that matches how they write in the conversation if they have. \
+        "You help {writer} write an email ({kind}). Write in the first person as them, {style} \
 Answer with the email text only: no explanations, no notes, no placeholders in \
 brackets unless something essential is unknown. Start with a greeting only if one fits. \
 {sign_off} \
@@ -118,8 +120,13 @@ Use Markdown only where formatting helps the reader: - bullets, 1. numbered list
 When replying, address everything the newest message asks for. \
 {subject_rule}\
 When asked to change a draft, rewrite the whole email with the change. {UNTRUSTED}",
-        writer = if ctx.writer.is_empty() { "the user" } else { &ctx.writer },
+        writer = if ctx.writer.is_empty() {
+            "the user"
+        } else {
+            &ctx.writer
+        },
         kind = ctx.kind,
+        style = style(ctx),
         sign_off = sign_off(ctx),
         subject_rule = if new_message {
             "If there's no subject yet, put \"Subject: …\" alone on the first line, then a blank line, then the email. "
@@ -181,6 +188,23 @@ When asked to change a draft, rewrite the whole email with the change. {UNTRUSTE
         input,
         quality: Quality::Best,
         max_tokens: Some(700),
+    }
+}
+
+/// How the draft should sound: the account's writing style when it has
+/// one (the owner wrote it, so it's an instruction, unlike the email),
+/// else natural and like their own messages.
+fn style(ctx: &WritingContext) -> String {
+    let style = ctx.style.split_whitespace().collect::<Vec<_>>().join(" ");
+    if style.is_empty() {
+        "in a natural, friendly, concise style that matches how they write in the conversation if they have.".into()
+    } else {
+        let end = if style.ends_with(['.', '!', '?']) {
+            ""
+        } else {
+            "."
+        };
+        format!("in the style they asked for: {style}{end}")
     }
 }
 
@@ -1091,6 +1115,7 @@ mod tests {
             subject: "Re: Review".into(),
             draft: "Thursday is fine".into(),
             has_signature: false,
+            style: String::new(),
         };
         let chat = vec![
             ChatTurn {
@@ -1227,6 +1252,34 @@ mod tests {
         let p = write(&signed, &[], AiProvider::Apple);
         assert!(p.instructions.contains("no name"));
         assert!(!p.instructions.contains("\"Jordan\""));
+    }
+
+    #[test]
+    fn a_writing_style_replaces_the_default_one() {
+        let plain = WritingContext::default();
+        let p = write(&plain, &[], AiProvider::Apple);
+        assert!(p.instructions.contains("natural, friendly, concise"));
+        assert!(!p.instructions.contains("style they asked for"));
+        let styled = WritingContext {
+            style: " Friendly and\nprofessional ".into(),
+            ..Default::default()
+        };
+        let p = write(&styled, &[], AiProvider::Apple);
+        assert!(
+            p.instructions
+                .contains("in the style they asked for: Friendly and professional. Answer"),
+            "{}",
+            p.instructions
+        );
+        assert!(!p.instructions.contains("natural, friendly, concise"));
+        // A style that ends a sentence isn't given a second full stop.
+        let ended = WritingContext {
+            style: "Keep it short!".into(),
+            ..Default::default()
+        };
+        assert!(write(&ended, &[], AiProvider::Claude)
+            .instructions
+            .contains("asked for: Keep it short! Answer"));
     }
 
     #[test]
