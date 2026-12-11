@@ -150,6 +150,8 @@ function send(ids: ThreadId[], action: ThreadAction): Promise<ThreadsChanged> {
       return unwrap(commands.threadsSetTrashed(ids, action.trashed));
     case "spam":
       return unwrap(commands.threadsSetSpam(ids, action.spam));
+    case "mute":
+      return unwrap(commands.threadsSetMuted(ids, action.muted));
     case "labels":
       return unwrap(
         commands.threadsChangeLabels(
@@ -297,6 +299,10 @@ export function useThreadAction() {
     onSettled: (_data, _error, { action }) => {
       if (changesOpenedEmails(action)) void refreshImageRules(qc);
       readAgainWhenIdle(qc);
+      // The first Mute in an account makes its label, which the sidebar
+      // lists, even when the archiving that follows fails.
+      if (action.kind === "mute" && action.muted)
+        void qc.invalidateQueries({ queryKey: ["labels"] });
     },
   });
 }

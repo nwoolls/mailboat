@@ -10,6 +10,8 @@ import {
   LabelIcon,
   MarkReadIcon,
   MarkUnreadIcon,
+  MutedIcon,
+  NotificationIcon,
   PrintIcon,
   ReaderToggleIcon,
   ReplyAllIcon,
@@ -41,6 +43,7 @@ const COMMAND_ICONS: Partial<Record<CommandId, (props: IconProps) => React.React
   star: StarIcon,
   spam: SpamIcon,
   labels: LabelIcon,
+  mute: MutedIcon,
   filterLike: RulesIcon,
   saveAsTemplate: TemplateIcon,
   block: BlockIcon,
@@ -59,5 +62,6 @@ const COMMAND_ICONS: Partial<Record<CommandId, (props: IconProps) => React.React
  */
 export function commandIcon(c: Pick<Command, "id" | "action">) {
   if (c.id === "read" && c.action?.kind === "read" && !c.action.read) return MarkUnreadIcon;
+  if (c.id === "mute" && c.action?.kind === "mute" && !c.action.muted) return NotificationIcon;
   return COMMAND_ICONS[c.id];
 }

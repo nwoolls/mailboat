@@ -3,6 +3,7 @@ import {
   accelLabel,
   appCommands,
   conversationCommands,
+  muteTargets,
   isCommandId,
   MENU_BAR,
   menuBarSpecs,
@@ -16,6 +17,7 @@ const row = (over: Partial<Parameters<typeof conversationCommands>[0][number]> =
   inTrash: false,
   inSpam: false,
   signInCode: null,
+  muted: false,
   onlyDraft: false,
   inSent: false,
   ...over,
@@ -80,6 +82,30 @@ describe("conversationCommands", () => {
 
 const byId = (rows: ReturnType<typeof row>[], o = none) =>
   new Map(conversationCommands(rows, o).map((c) => [c.id, c]));
+
+describe("Mute", () => {
+  it("follows Labels, on Gmail's key, and names what it will do", () => {
+    const list = conversationCommands([row()], none);
+    const at = list.findIndex((c) => c.id === "mute");
+    expect(list[at - 1]?.id).toBe("labels");
+    expect(list[at]).toMatchObject({ title: "Mute", key: "m", enabled: true });
+    const again = conversationCommands([row({ muted: true })], none);
+    expect(again.find((c) => c.id === "mute")?.title).toBe("Unmute");
+    expect(MENU_BAR.find((m) => m.title === "Message")?.items).toContain("mute");
+  });
+
+  it("leaves out a conversation that is only a draft, since Gmail labels no draft", () => {
+    expect(byId([row({ onlyDraft: true })]).get("mute")?.enabled).toBe(false);
+    // A muted conversation with a draft-only one picked too still unmutes.
+    expect(byId([row({ muted: true }), row({ onlyDraft: true })]).get("mute")?.title).toBe(
+      "Unmute",
+    );
+    // The `m` key and the menus act on the same rows.
+    const draft = row({ onlyDraft: true });
+    expect(muteTargets([row(), draft])).toHaveLength(1);
+    expect(muteTargets([draft])).toEqual([]);
+  });
+});
 
 describe("Print", () => {
   it("prints one conversation with mail in it, even while typing", () => {
