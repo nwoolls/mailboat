@@ -16,7 +16,8 @@ browser and uses your subscription (no API key):
 Settings → AI → Writing style gives each account a few words on how drafts
 from it should sound ("Friendly and professional" for work, "Friendly and
 casual" for personal mail). The writing assistant follows the style of the
-account in From when it writes a reply or new message. It stays on the
+account in From when it writes an email: a new message, a reply or a
+forward's note. It stays on the
 computer, and goes to the provider only with that account's writing
 requests.
 

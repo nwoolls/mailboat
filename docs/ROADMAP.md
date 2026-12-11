@@ -11948,8 +11948,8 @@ within Mimestream and can't sync with Gmail.
         focus or a phrase is added.
       - One per account; one per Send-as address could come later if it's
         ever needed (owner: keep it simple).
-      - It applies when the AI writes a new message or a reply (the ✦
-        chat), and it's the From account's style. Not Rewrite, whose choices
+      - It applies when the AI writes an email in the ✦ chat: a new
+        message, a reply or a forward's note, in the From account's style. Not Rewrite, whose choices
         (Shorter, Friendlier, More formal, Fix grammar) are themselves a
         direction, and not the reply suggestions, which are short notes on
         what to say.

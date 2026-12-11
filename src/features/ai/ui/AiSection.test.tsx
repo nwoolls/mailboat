@@ -17,7 +17,9 @@ vi.mock("../../../shared/lib/queries", () => ({
   useChatgptModels: () => ({ data: [] }),
 }));
 vi.mock("./CodexNotice", () => ({ CodexNoticeCard: () => null }));
-vi.mock("./WritingStyles", () => ({ WritingStyles: () => null }));
+vi.mock("./WritingStyles", () => ({
+  WritingStyles: () => <div data-testid="writing-styles" />,
+}));
 vi.mock("../../mcp/ui/AiAppsGroups", () => ({ AiAppsGroups: () => null }));
 
 const { AiSection } = await import("./AiSection");
@@ -121,6 +123,15 @@ describe("AiSection's summary above a conversation", () => {
     render(<AiSection />);
     chooseReader("apple");
     expect(saved()).toMatchObject({ readerProvider: "apple", readerSummary: "auto" });
+  });
+});
+
+describe("AiSection's writing styles", () => {
+  it("sit in the Writing group", () => {
+    ai = {};
+    render(<AiSection />);
+    const group = screen.getByTestId("writing-styles").closest("section");
+    expect(group?.querySelector("h2")?.textContent).toBe("Writing");
   });
 });
 

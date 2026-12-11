@@ -890,9 +890,9 @@ async fn a_draft_follows_the_writing_style_of_its_account() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// A reply follows the style of the account it's written from, not of the
-/// account the conversation is in (From can be another of the owner's
-/// accounts).
+/// A reply (or a forward's note) follows the style of the account it's
+/// written from, not of the account the conversation is in (From can be
+/// another of the owner's accounts).
 #[tokio::test]
 async fn a_reply_follows_the_style_of_its_from_account() {
     let db = Db::open_in_memory().unwrap();
@@ -901,11 +901,11 @@ async fn a_reply_follows_the_style_of_its_from_account() {
     let t = put_thread(&db, owner, vec![message("m1", 1_000, &["INBOX"])], "plans");
     accounts::set_writing_style(&db.conn(), other, "Formal, and mention the proofs.").unwrap();
     let (programs, dir) = fake_apple_answering("styled", "plain");
-    let write = |account| {
+    let write = |account, kind: &str| {
         let request = tasks::WriteRequest {
             thread_id: Some(t),
             replying_to: None,
-            kind: "reply".into(),
+            kind: kind.into(),
             writer: "Maya Chen <b@x.example>".into(),
             to: "Sam <sam@example.com>".into(),
             subject: "Re: Plans".into(),
@@ -932,7 +932,9 @@ async fn a_reply_follows_the_style_of_its_from_account() {
             .text
         }
     };
-    assert_eq!(write(other).await, "styled");
-    assert_eq!(write(owner).await, "plain");
+    assert_eq!(write(other, "reply").await, "styled");
+    assert_eq!(write(owner, "reply").await, "plain");
+    // A forward's note is written from the account too.
+    assert_eq!(write(other, "forward").await, "styled");
     let _ = std::fs::remove_dir_all(dir);
 }
