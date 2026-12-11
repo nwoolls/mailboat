@@ -149,13 +149,15 @@ pub async fn load_older(
         (_, Some(text)) => crate::db::local_search::spam_trash_for(text),
         _ => false,
     };
-    // What Gmail matched is recorded for a search, and for a saved search
-    // only Gmail can answer, under the key its list reads.
+    // What Gmail matched is recorded for a search only Gmail can answer
+    // (from the box or saved), under the key its list reads.
     // Keyed by the text without its `account:` terms, as the list reads
-    // them; text that is only those terms is listed without hits.
+    // them; text that is only those terms, or that the cache answers
+    // itself (`local_search::parse`), is listed without hits.
     let hits_for = |text: &str| {
         let rest = crate::db::local_search::split_accounts(text).1;
-        (!rest.trim().is_empty()).then(|| crate::db::query::search_key(&rest, with_spam_trash))
+        (!rest.trim().is_empty() && crate::db::local_search::parse(&rest).is_none())
+            .then(|| crate::db::query::search_key(&rest, with_spam_trash))
     };
     let hit_key = match (view, &saved_text) {
         (MailView::Search { text, .. }, _) => hits_for(text),

@@ -1,13 +1,18 @@
 //! The part of Gmail's search language the cache can answer itself, for
-//! saved searches (`crate::saved_searches`): `in:`, `is:`, `label:` and
+//! saved searches (`crate::saved_searches`) and for search-box text made
+//! only of it (`query::box_search_clauses`): `in:`, `is:`, `label:` and
 //! `from:`, each optionally negated with `-`, plus the app's own
 //! `account:`, which Gmail never sees (`split_accounts`). A search made only of these
-//! opens from the cache at once, works offline and has an unread count; a
+//! opens from the cache at once and works offline (and, saved, has an
+//! unread count); a
 //! search with anything else (words, `OR`, groups, `has:`, dates) is left
-//! to Gmail, as the search box does (`MailView::Search`).
+//! to Gmail and the cache's full-text search, as the search box does
+//! (`MailView::Search`).
 //!
 //! Terms are checked against the conversation as the app's own views are:
 //! a label on any of its emails (`thread_labels`), a sender of any of them.
+//! The search box, when it leaves Spam and Trash out, counts only the
+//! emails outside them (`clauses_on`).
 //! Gmail checks each email on its own, which differs only for a
 //! conversation whose emails carry different labels; the folder then
 //! agrees with the label's own view in the sidebar.
@@ -442,6 +447,32 @@ pub fn spam_trash_for(text: &str) -> bool {
 /// A `label:` is looked up by name in every account (the account filter
 /// narrows it); one no account has matches nothing.
 pub(crate) fn clauses(conn: &Connection, terms: &[Term]) -> Result<(Vec<String>, Vec<Value>)> {
+    clauses_on(conn, terms, None)
+}
+
+/// `clauses`, with each term but `account:` checked only on the emails
+/// `m` that meet `only` (SQL on the message `m`), when given: the search
+/// box passes "not in Spam or Trash" when it leaves them out, so a hidden
+/// email never makes a conversation match, as with its words
+/// (`query::search_clauses`).
+pub(crate) fn clauses_on(
+    conn: &Connection,
+    terms: &[Term],
+    only: Option<&str>,
+) -> Result<(Vec<String>, Vec<Value>)> {
+    // A label on one of the emails that count.
+    let labeled = |label: &str| match only {
+        Some(only) => format!(
+            "EXISTS (SELECT 1 FROM messages m JOIN message_labels ml ON ml.message_id = m.id
+               JOIN labels l ON l.id = ml.label_id
+               WHERE m.thread_id = t.id AND {label} AND {only})"
+        ),
+        None => format!(
+            "EXISTS (SELECT 1 FROM thread_labels tl JOIN labels l ON l.id = tl.label_id
+               WHERE tl.thread_id = t.id AND {label})"
+        ),
+    };
+    let and_only = only.map(|o| format!(" AND {o}")).unwrap_or_default();
     let mut clauses = Vec::new();
     let mut values = Vec::new();
     // The accounts written without `-` make one condition (any of them).
@@ -474,21 +505,16 @@ pub(crate) fn clauses(conn: &Connection, terms: &[Term]) -> Result<(Vec<String>,
             }
             TermKind::System(id) => {
                 values.push(Value::Text((*id).into()));
-                "EXISTS (SELECT 1 FROM thread_labels tl JOIN labels l ON l.id = tl.label_id
-                   WHERE tl.thread_id = t.id AND l.kind = 'system' AND l.gmail_label_id = ?)"
-                    .to_string()
+                labeled("l.kind = 'system' AND l.gmail_label_id = ?")
             }
-            TermKind::Unread => "t.unread_count > 0".to_string(),
+            TermKind::Unread if only.is_none() => "t.unread_count > 0".to_string(),
+            TermKind::Unread => labeled("l.kind = 'system' AND l.gmail_label_id = 'UNREAD'"),
             TermKind::UserLabel(key) => {
                 let ids = user_labels_named(conn, key)?;
                 if ids.is_empty() {
                     "0".to_string()
                 } else {
-                    let sql = format!(
-                        "EXISTS (SELECT 1 FROM thread_labels tl
-                           WHERE tl.thread_id = t.id AND tl.label_id IN ({}))",
-                        placeholders(ids.len())
-                    );
+                    let sql = labeled(&format!("l.id IN ({})", placeholders(ids.len())));
                     values.extend(ids.into_iter().map(Value::Integer));
                     sql
                 }
@@ -498,16 +524,23 @@ pub(crate) fn clauses(conn: &Connection, terms: &[Term]) -> Result<(Vec<String>,
                 // (SQLite's own LIKE and lower() fold only A to Z).
                 values.push(Value::Text(text.clone()));
                 values.push(Value::Text(text.clone()));
-                "EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id
-                   AND (instr(casefold(m.from_email), ?) > 0
-                        OR instr(casefold(COALESCE(m.from_name, '')), ?) > 0))"
-                    .to_string()
+                format!(
+                    "EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id
+                       AND (instr(casefold(m.from_email), ?) > 0
+                            OR instr(casefold(COALESCE(m.from_name, '')), ?) > 0){and_only})"
+                )
             }
-            TermKind::FromMe => {
+            // The account's own address or one of its "Send mail as"
+            // addresses (`send_as`, which holds the main one too once
+            // compose has read them), as Gmail's `from:me` counts mail sent
+            // from an alias.
+            TermKind::FromMe => format!(
                 "EXISTS (SELECT 1 FROM messages m JOIN accounts a ON a.id = m.account_id
-                   WHERE m.thread_id = t.id AND m.from_email = a.email COLLATE NOCASE)"
-                    .to_string()
-            }
+                   WHERE m.thread_id = t.id
+                     AND (m.from_email = a.email COLLATE NOCASE
+                          OR EXISTS (SELECT 1 FROM send_as s WHERE s.account_id = m.account_id
+                                     AND s.email = m.from_email COLLATE NOCASE)){and_only})"
+            ),
         };
         clauses.push(if term.negated {
             format!("NOT ({clause})")

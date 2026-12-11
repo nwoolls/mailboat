@@ -699,3 +699,227 @@ fn naming_trash_never_takes_it_in_for_an_ai_app() {
     );
     assert_eq!(search_box_view(boxed("keyword")), boxed("keyword"));
 }
+
+/// Text made only of terms the cache answers (`in:`, `is:`, `label:`,
+/// `from:`) is answered by the cache, as a saved search's is: offline,
+/// with nothing from Gmail, it finds what those terms mean rather than
+/// emails holding the words ("in", "trash").
+#[test]
+fn the_box_answers_the_caches_own_terms_from_the_cache() {
+    use mail_core::db::local_search::search_box_view;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_named_account(&db, "sub-a", "alex@rivera.example");
+    let email = |id: &str, label: &str, subject: &str, snippet: &str, date: i64| IncomingThread {
+        gmail_thread_id: id.into(),
+        messages: vec![IncomingMessage {
+            gmail_message_id: id.into(),
+            label_ids: vec![label.into()],
+            internal_date: date,
+            snippet: snippet.into(),
+            subject: subject.into(),
+            from: Some(Address {
+                name: Some("Maya Chen".into()),
+                email: "maya@x.example".into(),
+            }),
+            ..Default::default()
+        }],
+    };
+    for t in [
+        email("t1", "TRASH", "Old draft", "Thrown away.", 1_000),
+        email(
+            "t2",
+            "INBOX",
+            "Words only",
+            "Left in trash by mistake.",
+            2_000,
+        ),
+        email("t3", "UNREAD", "Unread one", "Not read yet.", 3_000),
+    ] {
+        store::upsert_thread(&mut db.conn(), a, &t).unwrap();
+    }
+    let desktop = |text: &str| list(&db, AccountFilter::All, search_box_view(boxed(text)));
+    assert_eq!(desktop("in:trash"), ["Old draft"]);
+    assert_eq!(desktop("is:unread from:maya"), ["Unread one"]);
+    assert_eq!(desktop("-in:inbox"), ["Unread one"]);
+    // With an `account:` term too, which is taken out first.
+    assert_eq!(desktop("account:rivera in:trash"), ["Old draft"]);
+    assert!(desktop("account:northwind in:trash").is_empty());
+    // A word is looked for as before (mixed with these terms too: only
+    // text made of them alone is the cache's).
+    assert_eq!(desktop("trash"), ["Words only"]);
+    // An AI app's search (Spam and Trash off) never takes in the Trash.
+    assert!(list(&db, AccountFilter::All, boxed("in:trash")).is_empty());
+    // Settings → Viewing's choice to search Spam and Trash still holds.
+    assert_eq!(
+        list(
+            &db,
+            AccountFilter::All,
+            MailView::Search {
+                text: "from:maya".into(),
+                with_spam_trash: true,
+            }
+        ),
+        ["Old draft", "Unread one", "Words only"]
+    );
+    // Listed newest first, with no rank to page by.
+    let page = search_page(&db, "from:maya", None, 1);
+    assert_eq!(subjects(&page), ["Unread one"]);
+    let cursor = page.next_cursor.unwrap();
+    assert_eq!(cursor.rank, None);
+    assert_eq!(
+        subjects(&search_page(&db, "from:maya", Some(cursor), 5)),
+        ["Words only"]
+    );
+}
+
+/// Without Spam and Trash (an AI app's search, or the desktop's by
+/// default), the cache's terms are checked only on the emails outside them,
+/// as words are: a conversation never matches on its trashed reply alone.
+#[test]
+fn a_trashed_reply_alone_never_matches_the_caches_terms() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_named_account(&db, "sub-a", "alex@rivera.example");
+    db.conn()
+        .execute(
+            "INSERT INTO labels (account_id, gmail_label_id, name, kind)
+             VALUES (?1, 'Label_1', 'Projects', 'user')",
+            [a],
+        )
+        .unwrap();
+    let from = |name: &str, email: &str| {
+        Some(Address {
+            name: Some(name.into()),
+            email: email.into(),
+        })
+    };
+    store::upsert_thread(
+        &mut db.conn(),
+        a,
+        &IncomingThread {
+            gmail_thread_id: "t1".into(),
+            messages: vec![
+                IncomingMessage {
+                    gmail_message_id: "m1".into(),
+                    label_ids: vec!["INBOX".into()],
+                    internal_date: 1_000,
+                    subject: "Plans".into(),
+                    from: from("Maya Chen", "maya@x.example"),
+                    ..Default::default()
+                },
+                IncomingMessage {
+                    gmail_message_id: "m2".into(),
+                    label_ids: vec![
+                        "TRASH".into(),
+                        "UNREAD".into(),
+                        "STARRED".into(),
+                        "Label_1".into(),
+                    ],
+                    internal_date: 2_000,
+                    subject: "Plans".into(),
+                    from: from("Jordan Park", "jordan@x.example"),
+                    ..Default::default()
+                },
+            ],
+        },
+    )
+    .unwrap();
+    let hidden = |text: &str| list(&db, AccountFilter::All, boxed(text));
+    for text in [
+        "in:trash",
+        "from:jordan",
+        "is:unread",
+        "is:starred",
+        "label:projects",
+    ] {
+        assert!(hidden(text).is_empty(), "{text} matched a trashed reply");
+    }
+    assert_eq!(hidden("from:maya in:inbox"), ["Plans"]);
+    assert_eq!(hidden("is:read"), ["Plans"]);
+    // Taking Spam and Trash in, the reply counts.
+    let shown = |text: &str| {
+        list(
+            &db,
+            AccountFilter::All,
+            MailView::Search {
+                text: text.into(),
+                with_spam_trash: true,
+            },
+        )
+    };
+    for text in ["in:trash", "from:jordan", "is:unread", "label:projects"] {
+        assert_eq!(shown(text), ["Plans"], "{text}");
+    }
+}
+
+/// `from:me` counts mail sent from one of the account's own "Send mail as"
+/// addresses, as Gmail does, and never another account's.
+#[test]
+fn from_me_counts_the_accounts_own_send_as_addresses() {
+    let db = Db::open_in_memory().unwrap();
+    let home = add_named_account(&db, "sub-home", "alex@rivera.example");
+    let work = add_named_account(&db, "sub-work", "alex@northwind.example");
+    for (account, email) in [
+        (home, "alex@rivera.example"),
+        (home, "hello@rivera.example"),
+        (work, "team@northwind.example"),
+    ] {
+        db.conn()
+            .execute(
+                "INSERT INTO send_as (account_id, email) VALUES (?1, ?2)",
+                rusqlite::params![account, email],
+            )
+            .unwrap();
+    }
+    let sent = |id: &str, email: &str, subject: &str, date: i64| IncomingThread {
+        gmail_thread_id: id.into(),
+        messages: vec![IncomingMessage {
+            gmail_message_id: id.into(),
+            label_ids: vec!["SENT".into()],
+            internal_date: date,
+            subject: subject.into(),
+            from: Some(Address {
+                name: None,
+                email: email.into(),
+            }),
+            ..Default::default()
+        }],
+    };
+    for t in [
+        sent("t1", "Alex@Rivera.example", "Main address", 1_000),
+        sent("t2", "hello@rivera.example", "Alias", 2_000),
+        sent(
+            "t3",
+            "team@northwind.example",
+            "Other account's alias",
+            3_000,
+        ),
+    ] {
+        store::upsert_thread(&mut db.conn(), home, &t).unwrap();
+    }
+    store::upsert_thread(
+        &mut db.conn(),
+        work,
+        &sent("t1", "team@northwind.example", "Work alias", 4_000),
+    )
+    .unwrap();
+    let all = || AccountFilter::All;
+    assert_eq!(
+        list(&db, all(), boxed("from:me")),
+        ["Alias", "Main address", "Work alias"]
+    );
+    assert_eq!(
+        list(&db, all(), boxed("-from:me")),
+        ["Other account's alias"]
+    );
+    // Saved searches read it the same way.
+    assert_eq!(
+        list(
+            &db,
+            all(),
+            MailView::SavedSearchDraft {
+                query: "from:me account:rivera".into()
+            }
+        ),
+        ["Alias", "Main address"]
+    );
+}
