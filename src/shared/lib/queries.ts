@@ -739,8 +739,6 @@ export function useSetWritingStyle() {
   return useMutation({
     mutationFn: ({ account, style }: { account: AccountId; style: string }) =>
       unwrap(commands.accountSetWritingStyle(account, style)),
-    // A local setting: saved offline too (the default waits for a network).
-    networkMode: "always",
     onSuccess: () => void qc.invalidateQueries({ queryKey: keys.accounts }),
   });
 }

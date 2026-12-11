@@ -12045,7 +12045,7 @@ within Mimestream and can't sync with Gmail.
       starts after those emails, so they never notify. Keeping the pass's
       outcome when a later step fails would fix it.
 
-- [ ] Settings changes made in the window wait for a network connection
+- [x] Settings changes made in the window wait for a network connection
       *(found 2026-12-11 in the review of branch `writing-style`)*: the
       app's query client keeps TanStack Query's default `networkMode`
       (`"online"`), so while the computer is offline a mutation pauses
@@ -12055,6 +12055,27 @@ within Mimestream and can't sync with Gmail.
       style's save sets `networkMode: "always"` on its own; setting it as
       the default for mutations in `src/app/App.tsx`, after checking that
       none depends on pausing, would fix the rest.
+      *(Done 2026-12-11, branch `network-mode`: the client's options moved
+      to `src/app/queryClient.ts`, where mutations default to
+      `networkMode: "always"`, and the writing style's own setting went
+      with it. Every mutation calls a Rust command, Rust does its own
+      networking, and none reads `isPaused` or `onlineManager`, so none
+      depended on pausing. While offline, one that needs Gmail (a filter,
+      the vacation reply, a signature, an invitation's answer) now fails
+      with its command's error instead of waiting with no message. A test
+      goes offline and checks that a mutation still runs.)*
+
+- [ ] Lists and other reads wait for a network connection too *(found
+      2026-12-11 on branch `network-mode`)*: queries keep TanStack Query's
+      default `networkMode` (`"online"`), so while the computer is offline
+      a query that has to fetch pauses, even though it reads the local
+      cache through a Rust command. Print already sets `"always"` on its
+      own queries for this reason. A list marked out of date while offline
+      (after an action, say) may wait for the connection before it's read
+      again. Setting `"always"` as the default for queries in
+      `src/app/queryClient.ts` would fix it, after checking what the few
+      queries that ask Gmail (a remote search, an invitation's calendar)
+      show when they fail instead of waiting.
 
 - [ ] Two Undo cases left from 0.5.0's "Edge cases left in the per-email
       actions and Undo" *(found 2026-12-08 in the reviews
