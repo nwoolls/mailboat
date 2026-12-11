@@ -3,6 +3,7 @@ import {
   accelLabel,
   appCommands,
   conversationCommands,
+  muteTargets,
   isCommandId,
   MENU_BAR,
   menuBarSpecs,
@@ -99,6 +100,10 @@ describe("Mute", () => {
     expect(byId([row({ muted: true }), row({ onlyDraft: true })]).get("mute")?.title).toBe(
       "Unmute",
     );
+    // The `m` key and the menus act on the same rows.
+    const draft = row({ onlyDraft: true });
+    expect(muteTargets([row(), draft])).toHaveLength(1);
+    expect(muteTargets([draft])).toEqual([]);
   });
 });
 

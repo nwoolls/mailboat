@@ -274,12 +274,12 @@ label, and a user label named "Muted" too. So a muted conversation carries
 a user label of the app's, `<app name>: Muted` (`mute::LABEL`), made in an
 account the first time something there is muted. Gmail's web and phone
 apps show the label, and removing it there unmutes. Muting adds the label
-and removes INBOX, as Gmail's Mute archives; unmuting only takes the label
+and removes INBOX, since Gmail's Mute archives too; unmuting only takes the label
 off (`actions::set_muted`). Each incremental sync, before it works out what
 to notify about and before it saves its place in Gmail's history, archives
 the new emails of conversations that carry the label
-(`mute::archive_arrivals`), so a muted reply never notifies; a pass that
-stops partway is read again. Only those emails lose INBOX, never the whole
+(`mute::archive_arrivals`), so a muted reply doesn't notify; a pass that
+stops before it saves its place is read again. Only those emails lose INBOX, never the whole
 conversation, so one that came back keeps it in the Inbox. A new email a
 Gmail filter kept out of the Inbox needs no archiving but still doesn't
 notify. The first sync after launch does the same for what arrived while

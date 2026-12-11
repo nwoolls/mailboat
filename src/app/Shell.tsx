@@ -159,6 +159,7 @@ import {
   appCommands,
   type CommandId,
   conversationCommands,
+  muteTargets,
   isCommandId,
   MENU_BAR,
   menuBarSpecs,
@@ -1575,12 +1576,13 @@ export function Shell() {
       case "read":
       case "star":
       case "spam":
+        if (command.action) act(command.action, ids);
+        return;
       case "mute":
-        // Not conversations that are only a draft (`conversationCommands`).
         if (command.action)
           act(
             command.action,
-            rows.filter((t) => !t.onlyDraft).map((t) => t.id),
+            muteTargets(rows).map((t) => t.id),
           );
         return;
       case "labels": {
@@ -1881,12 +1883,14 @@ export function Shell() {
       }
       const kind = plain ? toggles[e.key] : undefined;
       if (kind) {
-        const action = toggleFor(kind, targets);
+        // Mute leaves out conversations that are only a draft, as its menu does.
+        const rows = kind === "mute" ? muteTargets(targets) : targets;
+        const action = rows.length > 0 ? toggleFor(kind, rows) : null;
         if (action) {
           e.preventDefault();
           act(
             action,
-            targets.map((t) => t.id),
+            rows.map((t) => t.id),
           );
         }
         return;

@@ -11984,6 +11984,15 @@ within Mimestream and can't sync with Gmail.
 
 ### Bugs
 
+- [ ] New mail can miss its notification when a later step of the same
+      sync fails *(found 2026-12-11 in the review of branch `mute`)*: an
+      incremental pass saves its place in Gmail's history, then widens the
+      sync scope, marks attachments and prefetches bodies
+      (`SyncEngine::run`). If one of those fails, `run` returns the error,
+      the worker never gets the pass's new-mail lists, and the next pass
+      starts after those emails, so they never notify. Keeping the pass's
+      outcome when a later step fails would fix it.
+
 - [ ] Two Undo cases left from 0.5.0's "Edge cases left in the per-email
       actions and Undo" *(found 2026-12-08 in the reviews
       of branches `account-queue` and `bulk-partial-undo`; moved from

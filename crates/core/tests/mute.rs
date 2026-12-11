@@ -182,8 +182,11 @@ async fn arrivals_outside_muted_conversations_are_left_alone() {
 #[tokio::test]
 async fn a_reply_gmail_wont_archive_stays_and_notifies() {
     let server = MockServer::start().await;
+    // A refusal Gmail means (not one retried): the request is made, once.
     Mock::given(method("POST"))
-        .respond_with(ResponseTemplate::new(500))
+        .and(path("/gmail/v1/users/me/messages/m2/modify"))
+        .respond_with(ResponseTemplate::new(400))
+        .expect(1)
         .mount(&server)
         .await;
     let db = Db::open_in_memory().unwrap();
@@ -196,6 +199,28 @@ async fn a_reply_gmail_wont_archive_stays_and_notifies() {
         .unwrap();
     assert!(archived.is_empty());
     assert!(query::thread_summary(&db.conn(), t1).unwrap().in_inbox);
+    let notified = store::new_inbox_messages(&db.conn(), a, &["m2".into()]).unwrap();
+    assert_eq!(notified.len(), 1, "it notifies as any other");
+}
+
+#[tokio::test]
+async fn a_reply_deleted_in_gmail_meanwhile_is_quiet() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/messages/m2/modify"))
+        .respond_with(ResponseTemplate::new(404))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db);
+    add_mute_label(&db, a);
+    load_t1(&db, a, [&["Label_9"], &["INBOX", "UNREAD"]]);
+    let (gmail, _) = client(&server.uri());
+    let quiet = mute::archive_arrivals(&db, &gmail, a, &["m2".into()])
+        .await
+        .unwrap();
+    assert_eq!(quiet, vec!["m2".to_string()]);
 }
 
 #[tokio::test]

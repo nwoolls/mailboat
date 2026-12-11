@@ -43,7 +43,8 @@ pub fn label_gmail_id(conn: &Connection, account: AccountId) -> Result<Option<St
 /// One made meanwhile in Gmail (another copy of the app, or by hand) that
 /// the cache hasn't seen yet is found by reading the labels again.
 pub async fn ensure_label(db: &Db, gmail: &GmailClient, account: AccountId) -> Result<String> {
-    if let Some(id) = label_gmail_id(&db.conn(), account)? {
+    let cached = label_gmail_id(&db.conn(), account)?;
+    if let Some(id) = cached {
         return Ok(id);
     }
     match crate::labels::create(db, gmail, account, LABEL).await {
@@ -190,15 +191,19 @@ fn quiet_arrivals(conn: &Connection, account: AccountId, added: &[String]) -> Re
     Ok(out)
 }
 
-/// Whether the email's conversation still carries the mute label in the
-/// cache: Unmute takes it off here before it asks Gmail, so an Unmute made
-/// while this sync waited on Gmail wins.
+/// Whether the email is still cached and its conversation still carries
+/// the mute label: Unmute takes it off here before it asks Gmail, so an
+/// Unmute made while this sync waited on Gmail wins, and an email removed
+/// meanwhile is skipped.
 fn still_muted(conn: &Connection, message: MessageId, label: &str) -> Result<bool> {
-    Ok(conn.query_row(
-        &format!("SELECT {THREAD_MUTED} FROM messages m WHERE m.id = ?1"),
-        params![message, label],
-        |r| r.get(0),
-    )?)
+    Ok(conn
+        .query_row(
+            &format!("SELECT {THREAD_MUTED} FROM messages m WHERE m.id = ?1"),
+            params![message, label],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or(false))
 }
 
 /// Archives the just-added emails (Gmail IDs) of muted conversations, in
@@ -224,12 +229,18 @@ pub async fn archive_arrivals(
             continue;
         }
         if arrival.in_inbox {
-            if gmail
+            match gmail
                 .modify_message(&arrival.gmail_id, &[], &["INBOX"])
                 .await
-                .is_err()
             {
-                continue;
+                Ok(()) => {}
+                // Deleted in Gmail since: the next pass removes it from the
+                // cache, and it mustn't notify meanwhile.
+                Err(CoreError::NotFound(_)) => {
+                    quiet.push(arrival.gmail_id);
+                    continue;
+                }
+                Err(_) => continue,
             }
             match store::set_message_label(&mut db.conn(), arrival.message, "INBOX", false) {
                 Ok(()) | Err(CoreError::NotFound(_)) => {}

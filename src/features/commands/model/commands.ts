@@ -80,6 +80,12 @@ const TOGGLES: { kind: ToggleKind; key: string; accel?: string; idle: string }[]
  * them are off, so a menu shortcut can't archive mid-sentence. The AI ones
  * are on while their provider is ready (Settings → AI).
  */
+/** The rows Mute acts on: Gmail puts no label on a draft, so a
+ *  conversation that is only a draft is left out (menus, ⌘K and `m`). */
+export function muteTargets<T extends Pick<ThreadSummary, "onlyDraft">>(rows: readonly T[]): T[] {
+  return rows.filter((r) => !r.onlyDraft);
+}
+
 export function conversationCommands(
   rows: Rows,
   o: {
@@ -123,10 +129,7 @@ export function conversationCommands(
     // Gmail's key; Mail has no Mute, so no menu bar shortcut. Gmail puts
     // no label on a draft, so a conversation that is only a draft can't
     // be muted.
-    toggle(
-      { kind: "mute", key: "m", idle: "Mute" },
-      rows.filter((r) => !r.onlyDraft),
-    ),
+    toggle({ kind: "mute", key: "m", idle: "Mute" }, muteTargets(rows)),
     {
       id: "filterLike",
       title: rows.length > 1 ? "Filter messages like these…" : "Filter messages like this…",
