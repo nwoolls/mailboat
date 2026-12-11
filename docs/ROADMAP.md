@@ -11867,11 +11867,12 @@ within Mimestream and can't sync with Gmail.
       owner, 2026-12-10)*. When a sync picks up new mail, its log line
       adds a note such as "; 2 new, received 40s–3m ago", read from each
       email's internal date, so a report of late mail shows whether Gmail
-      or the app's sync was slow. It counts the same mail that notifies
-      (new unread mail outside Sent, Drafts, Spam and Trash), gives one
-      age or the shortest and longest, and holds only the count and the
-      ages, never a subject, sender or content. Nothing new is stored or
-      sent.
+      or the app's sync was slow. It counts new unread mail outside Sent,
+      Drafts, Spam and Trash (after a full sync, the mail that arrived
+      while it ran, which it catches up on as it ends), gives one age or the shortest and longest,
+      and holds only the count and the ages, never a subject, sender or
+      content. The note goes only in the local sync log: nothing is added
+      to the cache and no request is made for it.
 
 ### Bugs
 

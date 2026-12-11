@@ -487,7 +487,7 @@ fn age(millis: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::arrival_note;
+    use super::{age, arrival_note};
 
     const NOW: i64 = 1_800_000_000_000;
 
@@ -517,22 +517,23 @@ mod tests {
     }
 
     #[test]
-    fn units_step_up_and_a_clock_ahead_counts_as_now() {
-        assert_eq!(
-            arrival_note(NOW, &[NOW + 5_000]),
-            "; 1 new, received 0s ago"
-        );
-        assert_eq!(
-            arrival_note(NOW, &[NOW - 59 * 60_000]),
-            "; 1 new, received 59m ago"
-        );
-        assert_eq!(
-            arrival_note(NOW, &[NOW - 47 * 3_600_000]),
-            "; 1 new, received 47h ago"
-        );
-        assert_eq!(
-            arrival_note(NOW, &[NOW - 3 * 86_400_000]),
-            "; 1 new, received 3d ago"
-        );
+    fn a_clock_ahead_counts_as_now() {
+        assert_eq!(age(-5_000), "0s");
+    }
+
+    #[test]
+    fn units_step_up_exactly_at_each_cutoff() {
+        let cases = [
+            (59_999, "59s"),
+            (60_000, "1m"),
+            (3_599_999, "59m"),
+            (3_600_000, "1h"),
+            (2 * 86_400_000 - 1, "47h"),
+            (2 * 86_400_000, "2d"),
+            (3 * 86_400_000, "3d"),
+        ];
+        for (millis, text) in cases {
+            assert_eq!(age(millis), text, "{millis} ms");
+        }
     }
 }

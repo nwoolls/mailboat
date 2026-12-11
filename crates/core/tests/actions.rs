@@ -1079,31 +1079,35 @@ fn all_new_mail_includes_archived_but_not_spam_or_trash() {
         .is_empty());
 }
 
-/// The sync log's note on new mail reads each email's internal date.
+/// The sync log's note on new mail reads the internal date of exactly the
+/// emails asked for, by surrogate ID, even when another account caches the
+/// same Gmail IDs.
 #[test]
-fn internal_dates_read_each_cached_email() {
+fn internal_dates_read_only_the_emails_asked_for() {
     let db = Db::open_in_memory().unwrap();
     let a = add_account(&db, "a");
+    let b = add_account(&db, "b");
     load_t1(&db, a);
-    let rows: Vec<(MessageId, i64)> = {
-        let conn = db.conn();
-        let mut stmt = conn
-            .prepare("SELECT id, internal_date FROM messages WHERE account_id = ?1 ORDER BY id")
-            .unwrap();
-        let rows = stmt
-            .query_map([a], |r| Ok((r.get(0)?, r.get(1)?)))
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap();
-        rows
-    };
-    assert!(!rows.is_empty());
-    let ids: Vec<MessageId> = rows.iter().map(|(id, _)| *id).collect();
-    let mut dates = store::internal_dates(&db.conn(), &ids).unwrap();
-    dates.sort_unstable();
-    let mut expected: Vec<i64> = rows.iter().map(|(_, d)| *d).collect();
-    expected.sort_unstable();
-    assert_eq!(dates, expected);
+    load_t1(&db, b);
+    db.conn()
+        .execute(
+            "UPDATE messages SET internal_date = internal_date + 5000 WHERE account_id = ?1",
+            [b],
+        )
+        .unwrap();
+    let (m1, date): (MessageId, i64) = db
+        .conn()
+        .query_row(
+            "SELECT id, internal_date FROM messages
+             WHERE account_id = ?1 AND gmail_message_id = 'm1'",
+            [a],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        store::internal_dates(&db.conn(), &[m1]).unwrap(),
+        vec![date]
+    );
     assert!(store::internal_dates(&db.conn(), &[]).unwrap().is_empty());
 }
 
