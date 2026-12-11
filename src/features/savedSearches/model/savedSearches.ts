@@ -88,12 +88,10 @@ export function suggestedName(query: string, labels: Label[]): string {
     if (!name) continue;
     const key = labelKey(name);
     const label = labels.find((l) => l.kind === "user" && labelKey(l.name) === key);
-    // The label's name as Gmail spells it ("Clients/Fernhill"), or its
-    // last part when the whole name is longer than a saved search's name
-    // may be (`MAX_NAME` in Rust, counted in characters).
-    if (!label) return name;
-    if ([...label.name].length <= 100) return label.name;
-    return [...(label.name.split("/").at(-1)?.trim() ?? "")].slice(0, 100).join("");
+    // The label's name as Gmail spells it ("Clients/Fernhill"), cut to the
+    // length a saved search's name may have (`MAX_NAME` in Rust, counted
+    // in characters).
+    return label ? [...label.name].slice(0, 100).join("") : name;
   }
   if (parts.length === 1) {
     const from = value(parts[0]!, "from");

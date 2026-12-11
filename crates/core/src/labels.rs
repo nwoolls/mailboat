@@ -127,10 +127,13 @@ pub async fn rename(
         let conn = db.conn();
         let mut stmt = conn.prepare(
             "SELECT id, gmail_label_id, name FROM labels
-             WHERE account_id = ?1 AND kind = 'user' AND substr(name, 1, ?3) = ?2",
+             WHERE account_id = ?1 AND kind = 'user' AND substr(name, 1, ?3) = ?2
+               AND id != ?4",
         )?;
+        // Not the label itself, renamed under its old name ("A" to "A/B"):
+        // its own turn is held already.
         let rows = stmt.query_map(
-            params![account, prefix, prefix.chars().count() as i64],
+            params![account, prefix, prefix.chars().count() as i64, id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
         rows.collect::<rusqlite::Result<_>>()?
