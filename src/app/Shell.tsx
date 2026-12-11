@@ -159,6 +159,7 @@ import {
   appCommands,
   type CommandId,
   conversationCommands,
+  muteTargets,
   isCommandId,
   MENU_BAR,
   menuBarSpecs,
@@ -1131,6 +1132,14 @@ export function Shell() {
       const wasInTrash = new Set(
         threads.filter((t) => t.inTrash && ids.includes(t.id)).map((t) => t.id),
       );
+      // And in the Inbox, and muted, for Undo of a Mute or Unmute, since
+      // muting archives too.
+      const wasInInbox = new Set(
+        threads.filter((t) => t.inInbox && ids.includes(t.id)).map((t) => t.id),
+      );
+      const wasMuted = new Set(
+        threads.filter((t) => t.muted && ids.includes(t.id)).map((t) => t.id),
+      );
       // What went through. Undo waits for it, so Gmail never gets the undo
       // first, does nothing to an action that failed (code review), and
       // puts back only the conversations that changed when Gmail refused
@@ -1146,7 +1155,7 @@ export function Shell() {
         if (undoWith) undoWith();
         else if (action.kind === "labels") undoLabels(done.labels, action, done.changed.length);
         else
-          for (const undo of undoActions(action, done.changed, wasInTrash))
+          for (const undo of undoActions(action, done.changed, wasInTrash, wasInInbox, wasMuted))
             run(undo.action, undo.ids, true);
       };
       // Back to the conversation that was open, if this moved on from it
@@ -1569,6 +1578,13 @@ export function Shell() {
       case "spam":
         if (command.action) act(command.action, ids);
         return;
+      case "mute":
+        if (command.action)
+          act(
+            command.action,
+            muteTargets(rows).map((t) => t.id),
+          );
+        return;
       case "labels": {
         const button = labelPickerButton();
         const at = labelsAt ?? (button ? anchorBelow(button) : null);
@@ -1834,13 +1850,15 @@ export function Shell() {
         return;
       }
       const plain = !isEditable(e.target) && !e.metaKey && !e.ctrlKey && !e.altKey;
-      const toggles: Record<string, "read" | "archive" | "star" | "trash" | "spam"> = {
+      const toggles: Record<string, "read" | "archive" | "star" | "trash" | "spam" | "mute"> = {
         u: "read",
         e: "archive",
         s: "star",
         "#": "trash",
         // Gmail's key for Report spam.
         "!": "spam",
+        // Gmail's key for Mute.
+        m: "mute",
       };
       // `g` then a letter: go to a view (Gmail's keys), keeping the
       // accounts being viewed. The letter after `g` isn't its usual key.
@@ -1865,12 +1883,14 @@ export function Shell() {
       }
       const kind = plain ? toggles[e.key] : undefined;
       if (kind) {
-        const action = toggleFor(kind, targets);
+        // Mute leaves out conversations that are only a draft, as its menu does.
+        const rows = kind === "mute" ? muteTargets(targets) : targets;
+        const action = rows.length > 0 ? toggleFor(kind, rows) : null;
         if (action) {
           e.preventDefault();
           act(
             action,
-            targets.map((t) => t.id),
+            rows.map((t) => t.id),
           );
         }
         return;
@@ -2514,6 +2534,7 @@ export function Shell() {
                       }
                       people={people}
                       onEmailAction={onEmailAction}
+                      onUnmute={(id) => act({ kind: "mute", muted: false }, [id])}
                       renderFooter={(detail) => (
                         <ReplyArea
                           detail={detail}
@@ -2712,7 +2733,7 @@ export function Shell() {
             ),
             ...conversationList.filter(
               (c) =>
-                ["filterLike", "block", "original", "print"].includes(c.id) ||
+                ["mute", "filterLike", "block", "original", "print"].includes(c.id) ||
                 // Only for an email you sent, as in the right-click menu.
                 (c.id === "saveAsTemplate" && c.enabled),
             ),

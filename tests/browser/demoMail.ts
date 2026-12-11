@@ -127,6 +127,7 @@ export function threadOf(c: DemoConversation, id: number) {
     inSent: c.messages.some((m) => m.from === "me"),
     inSpam: false,
     signInCode: null,
+    muted: false,
   };
 }
 

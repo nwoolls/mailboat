@@ -11837,7 +11837,7 @@ within Mimestream and can't sync with Gmail.
       something an app offers as a choice. Windows keeps quitting on close
       for now.)*
 
-- [ ] Mute a conversation *(owner request, 2026-10-21; moved here from Milestone 8, owner,
+- [x] Mute a conversation *(owner request, 2026-10-21; moved here from Milestone 8, owner,
       2026-10-24: "leave it for now")*: later replies
       skip the Inbox and don't notify, as Gmail's Mute does
       *Tried with the owner (2026-10-24, on a test email in a personal
@@ -11869,6 +11869,24 @@ within Mimestream and can't sync with Gmail.
         muted conversation looks; whether the label shows in the sidebar;
         whether, like Gmail, an email sent to the person alone, or with them
         in To or Cc, still comes back to the Inbox.
+      *(Done 2026-12-11, branch `mute`. Settled with the owner on a
+      mockup: Mute and Unmute are in the conversation's ⋯ menu, ⌘K, the
+      menu bar's Message menu and the M key; a muted row shows a
+      crossed-out bell in place of the label's chip; the open conversation
+      shows a line saying new replies skip the Inbox and don't notify while
+      the app is open, with Unmute; the toast says only "Conversation
+      muted", with Undo. The label is `Mailboat: Muted`, made from the
+      app's name in `brand.json`, since Gmail refuses a label named
+      "Muted"; it shows in the sidebar like other labels. As in Gmail, an
+      email sent to the person alone, or one that newly puts them in To or
+      Cc, still comes back to the Inbox and notifies. Muting archives the
+      conversation. Each incremental sync archives a muted conversation's
+      new emails (only those, so one that came back keeps the conversation
+      in the Inbox) before working out notifications, and the first sync
+      after launch catches up on what came while the app was closed. Left
+      as a limit: after a full sync (a new account, or history Gmail no
+      longer keeps), replies that came before it stay in the Inbox. See
+      `docs/ARCHITECTURE.md` → Actions → Mute.)*
 
 ### Other items
 
@@ -11971,6 +11989,11 @@ within Mimestream and can't sync with Gmail.
         sentence on the website's cards if one fits. Nothing in the
         privacy policy changes: nothing new leaves the computer, and the
         login item is kept by the system.
+      - [ ] Mute: a FEATURES.md line (Mute and Unmute, the M key, the
+        `Mailboat: Muted` label, and that it works only while the app is
+        open), and a sentence on the website's cards if one fits. Nothing
+        in the privacy policy changes: no new permission, host or setting,
+        and the state is a label in the person's own Gmail.
       - [ ] Writing style: a FEATURES.md line under the writing assistant
         (a style for each account in Settings → AI → Writing), and a few
         words on the AI card if one fits. The privacy policy stays as it
@@ -11991,6 +12014,15 @@ within Mimestream and can't sync with Gmail.
       to the cache and no request is made for it.
 
 ### Bugs
+
+- [ ] New mail can miss its notification when a later step of the same
+      sync fails *(found 2026-12-11 in the review of branch `mute`)*: an
+      incremental pass saves its place in Gmail's history, then widens the
+      sync scope, marks attachments and prefetches bodies
+      (`SyncEngine::run`). If one of those fails, `run` returns the error,
+      the worker never gets the pass's new-mail lists, and the next pass
+      starts after those emails, so they never notify. Keeping the pass's
+      outcome when a later step fails would fix it.
 
 - [ ] Two Undo cases left from 0.5.0's "Edge cases left in the per-email
       actions and Undo" *(found 2026-12-08 in the reviews

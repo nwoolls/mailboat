@@ -78,6 +78,7 @@ import Signature from "@hugeicons/core-free-icons/SignatureIcon";
 import Beach from "@hugeicons/core-free-icons/BeachIcon";
 import UserBlock01 from "@hugeicons/core-free-icons/UserBlock01Icon";
 import Notification01 from "@hugeicons/core-free-icons/Notification01Icon";
+import NotificationOff01 from "@hugeicons/core-free-icons/NotificationOff01Icon";
 import Palette from "@hugeicons/core-free-icons/PaletteIcon";
 import Settings02 from "@hugeicons/core-free-icons/Settings02Icon";
 import SlidersHorizontal from "@hugeicons/core-free-icons/SlidersHorizontalIcon";
@@ -194,6 +195,8 @@ export const BackIcon = wrap(ArrowLeft01);
 export const GeneralIcon = wrap(SlidersHorizontal);
 export const AccountsIcon = wrap(UserMultiple);
 export const NotificationIcon = wrap(Notification01);
+/** A muted conversation (`mail_core::mute`), and Mute. */
+export const MutedIcon = wrap(NotificationOff01);
 export const AppearanceIcon = wrap(Palette);
 export const KeyboardIcon = wrap(Keyboard);
 export const RulesIcon = wrap(Filter);
