@@ -323,7 +323,14 @@ fn checked(conn: &Connection, input: &SavedSearchInput) -> Result<SavedSearchInp
     if query.chars().count() > MAX_QUERY {
         return invalid("That search is too long.");
     }
-    if let Some(account) = input.account {
+    // A search that names its own accounts (`account:`) covers those: kept
+    // for every account, so a stored one can't narrow it to none.
+    let account = if crate::db::local_search::split_accounts(&query).0.is_empty() {
+        input.account
+    } else {
+        None
+    };
+    if let Some(account) = account {
         let known: Option<i64> = conn
             .query_row("SELECT id FROM accounts WHERE id = ?1", [account], |r| {
                 r.get(0)
@@ -336,6 +343,6 @@ fn checked(conn: &Connection, input: &SavedSearchInput) -> Result<SavedSearchInp
     Ok(SavedSearchInput {
         name,
         query,
-        account: input.account,
+        account,
     })
 }

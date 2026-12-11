@@ -828,3 +828,126 @@ async fn a_saved_search_gmail_answers_that_names_trash_keeps_trashed_matches() {
     .unwrap();
     assert_eq!(shown.threads.len(), 1);
 }
+
+#[test]
+fn only_the_accounts_a_search_names_are_asked() {
+    use mail_core::sync::older::accounts_to_ask;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "sub-a");
+    let b = add_account(&db, "sub-b");
+    let email: String = db
+        .conn()
+        .query_row("SELECT email FROM accounts WHERE id = ?1", [a], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let view = MailView::Search {
+        text: format!("account:{email} invoice"),
+        with_spam_trash: false,
+    };
+    assert_eq!(accounts_to_ask(&db.conn(), &[a, b], &view).unwrap(), [a]);
+    let all = MailView::Search {
+        text: "invoice".into(),
+        with_spam_trash: false,
+    };
+    assert_eq!(accounts_to_ask(&db.conn(), &[a, b], &all).unwrap(), [a, b]);
+}
+
+#[test]
+fn account_terms_stay_out_of_gmails_search() {
+    use mail_core::sync::older::gmail_filter;
+    let db = Db::open_in_memory().unwrap();
+    let home = add_account(&db, "sub-home");
+    let view = |text: &str| MailView::Search {
+        text: text.into(),
+        with_spam_trash: false,
+    };
+    let email: String = db
+        .conn()
+        .query_row("SELECT email FROM accounts WHERE id = ?1", [home], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let piece = email.split('@').next().unwrap().to_string();
+    // Its own account: Gmail gets the rest, or All Mail when nothing's left.
+    assert_eq!(
+        gmail_filter(&db.conn(), home, &view(&format!("account:{piece} invoice"))).unwrap(),
+        Some((None, Some("invoice".into())))
+    );
+    assert_eq!(
+        gmail_filter(&db.conn(), home, &view(&format!("account:{piece}"))).unwrap(),
+        Some((None, None))
+    );
+    // Another account's, or left out with `-`: nothing to ask Gmail.
+    assert_eq!(
+        gmail_filter(&db.conn(), home, &view("account:nowhere.example invoice")).unwrap(),
+        None
+    );
+    assert_eq!(
+        gmail_filter(
+            &db.conn(),
+            home,
+            &view(&format!("-account:{piece} invoice"))
+        )
+        .unwrap(),
+        None
+    );
+}
+
+/// A search from the box with `account:` and `in:trash`, with Spam and
+/// Trash off in Settings: only the account it names asks Gmail, without
+/// the account term and with Spam and Trash (the text names Trash), and
+/// the list shows the match that's wholly in Trash, under the key it was
+/// recorded with.
+#[tokio::test]
+async fn a_search_with_account_asks_only_that_account_and_keeps_its_trash() {
+    use mail_core::db::query;
+    let server = MockServer::start().await;
+    Mock::given(path("/gmail/v1/users/me/threads"))
+        .and(query_param("q", "in:trash has:attachment"))
+        .and(query_param("includeSpamTrash", "true"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "threads": [{ "id": "t1" }]
+        })))
+        // One request: the account left out asks nothing.
+        .expect(1)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let b = add_account(&db, "b");
+    let email: String = db
+        .conn()
+        .query_row("SELECT email FROM accounts WHERE id = ?1", [a], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let mut thread: Thread = serde_json::from_str(&fixture("thread_t1.json")).unwrap();
+    for m in thread.messages.iter_mut() {
+        m.label_ids = vec!["TRASH".into()];
+    }
+    store::upsert_thread(&mut db.conn(), a, &parse::thread_to_incoming(&thread)).unwrap();
+    // As the desktop's commands pass it on (`search_box_view`).
+    let view = mail_core::db::local_search::search_box_view(MailView::Search {
+        text: format!("account:{email} in:trash has:attachment"),
+        with_spam_trash: false,
+    });
+    let (gmail, _) = client(&server.uri());
+    for account in [a, b] {
+        let mut cursor = OlderCursor::default();
+        load_older(&db, &gmail, account, &view, 25, &mut cursor, &|| {})
+            .await
+            .unwrap();
+    }
+    let shown = query::list_threads(
+        &db.conn(),
+        &ListQuery {
+            accounts: AccountFilter::All,
+            view,
+            cursor: None,
+            limit: 50,
+        },
+    )
+    .unwrap();
+    assert_eq!(shown.threads.len(), 1);
+}

@@ -26,6 +26,7 @@ import Note01 from "@hugeicons/core-free-icons/Note01Icon";
 import Image01 from "@hugeicons/core-free-icons/Image01Icon";
 import Pdf01 from "@hugeicons/core-free-icons/Pdf01Icon";
 import Printer from "@hugeicons/core-free-icons/PrinterIcon";
+import PreferenceHorizontal from "@hugeicons/core-free-icons/PreferenceHorizontalIcon";
 import MoreVertical from "@hugeicons/core-free-icons/MoreVerticalIcon";
 import PaintBoard from "@hugeicons/core-free-icons/PaintBoardIcon";
 import Eye from "@hugeicons/core-free-icons/EyeIcon";
@@ -156,6 +157,7 @@ export const RemoveAccountIcon = wrap(Logout01);
 export const SyncIcon = wrap(Refresh01);
 export const ReaderToggleIcon = wrap(SidebarRight);
 export const SearchIcon = wrap(Search01);
+export const SearchOptionsIcon = wrap(PreferenceHorizontal);
 export const SentIcon = wrap(Sent);
 export const SidebarToggleIcon = wrap(SidebarLeft);
 // Gmail's sign for spam, an octagon with "!" (owner: a shield said "safe").

@@ -6279,6 +6279,23 @@ the way, and one bug in the app caused flaky failures; all three are in
         20 of 20 on 4 workers, 4 of 4 on the slowed page, 4 of 4 with the
         stall, and the whole file 78 of 78 (`--repeat-each=3`, 4
         workers).
+      - 2026-12-11, CI on #435 (branch `search-builder`, which doesn't touch
+        the reply or the reader's scrolling),
+        https://github.com/nwoolls/mailboat/actions/runs/48684680665,
+        browser tests part 2: the same error, received 0. The other 186
+        tests in that part passed. It passed 20 of 20 locally.
+      - Fixed 2026-12-11 (branch `flaky-reply-slide`). The test went back to
+        the end with a wheel event as its sign of a hand on the scroll, and
+        the app counts a wheel as a hand for 600 ms (`HAND_MS`). A runner
+        stalled longer than that before the scroll event made the scroll
+        not by hand, so the reply stayed let go and asked for no scroll
+        when it grew. The test now holds the scroll bar (a press on the
+        reader, released once the scroll has been seen), which counts as a
+        hand for as long as it's held. With the page stalled 700 ms before
+        the scroll event: the old test failed 4 of 4, the new one passed 8
+        of 8. Without the stall: 20 of 20 on 4 workers, 4 of 4 on the
+        slowed page, and the whole file 99 of 99 (`--repeat-each=3`, 4
+        workers).
 
 - [x] `reader-keyboard.spec.ts`: "back from the list, focus goes to an
       email that shows".
@@ -11819,22 +11836,44 @@ within Mimestream and can't sync with Gmail.
 
 ### Other items
 
-- [ ] A search builder *(owner, 2026-12-10, after Gmail's own)*: a form
-      under the search box, opened by a button at its right end or from
-      ⌘K, for people who don't know the search words. Fields as in
-      Gmail's: From, To, Subject, Has the words, Doesn't have, Size,
-      Date within, Search in (a view or label), Has attachment. Two of
-      the app's own: which accounts to search, and Save search beside
-      Search, since saved searches already exist. Create rule opens the
-      rule editor filled in, as Gmail's Create filter does (date and
-      Search in don't carry over, since a rule has neither). Most of it
-      exists: `rules::search_query` already writes From through size
-      and attachment as a Gmail search, and the rule editor has the
-      fields. Opening it with text in the box fills the fields it can
-      read (`local_search::parse` reads `from:`, `in:`, `is:` and
-      `label:`) and puts the rest in Has the words. The search it builds
-      runs as a typed one does: on the cache when it can, otherwise in
-      Gmail. Mockup first.
+- [x] A search builder *(owner, 2026-12-10, after Gmail's own)*: a form
+      under the search box, opened by a button at its right end, by ⌘/
+      (Ctrl+/ on Windows; Gmail has no key for its own) or from ⌘K, for
+      people who don't know the search words. Fields as in Gmail's:
+      From, To, Subject, Has the words, Doesn't have, Size, Date within,
+      Search in (a view or label, All Mail first, as in Gmail) and Has an
+      attachment. The accounts to search are chips at the top. Search and Save
+      search… at the bottom, the second opening the saved-search dialog
+      as the bar's Save search does. Settled with the owner from mockups
+      on 2026-12-10:
+      - The form and the box write each other. Each field writes its
+        part of the search into the box as it's filled in. Opening the
+        form, or typing in the box while it's open, fills the fields it
+        can read; the rest stays in Has the words as typed. Terms on
+        either side of an `OR` stay there too, and a phrase keeps its
+        quotes, so the search means the same after another field is
+        filled in.
+      - The accounts are part of the text, as `account:`, a term of the
+        app's own (Gmail has none, since each of its searches covers one
+        account). Any piece of the address works, as with `from:`;
+        written twice it means either account, and `-account:` leaves one
+        out. The app takes it out before asking Gmail and asks only those
+        accounts. A search with it covers those accounts whatever the
+        sidebar picks; without it, the sidebar's, as before. The chips
+        start from the sidebar: its account, or all of them in a view
+        that spans accounts, or a saved search's account while it's
+        edited. A chip writes the account's whole address, which means
+        that account only. The cache answers `account:` itself, so a
+        saved search can cover two accounts of three.
+      - Search in → Spam, Trash, or All Mail, Spam and Trash searches
+        there, whatever Settings → Viewing says for other searches.
+      - No Create rule: it would mix searching with automation, and
+        raise the same question for saved searches (owner). Rules start
+        from an email or Settings → Rules, as before.
+      - From and To offer people from cached mail as they're typed, as
+        the compose window's address lines do.
+      Gmail-style layout picked over "add a condition" rows because Gmail
+      users know it (owner).
 
 - [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply
       from the GotEmail and bytemail notes in "Later / unscheduled", and
@@ -11892,6 +11931,17 @@ within Mimestream and can't sync with Gmail.
         place when it's pressed and building its requests when its turn
         comes.
       *(moved to 0.6.0, owner, 2026-12-10)*
+
+- [ ] The search box's cache search reads Gmail's operators as words
+      *(found 2026-12-10 in review round 2 of branch `search-builder`)*.
+      A search from the box matches the cache's text and adds what Gmail
+      found for it. Text such as `in:trash` or `has:attachment` is looked
+      for as the words "in trash" or "has attachment", so offline the
+      search options' Search in → Trash finds only what Gmail matched
+      earlier, plus any email with those words. Saved searches already
+      answer these operators from the cache (`local_search::parse`); the
+      search box could do the same when every part of its text is one,
+      keeping an AI app's search out of Spam and Trash as it is now.
 
 - [x] A tracking number written in groups with spaces is read only up
       to the first space *(moved from "More for the shipment card, left

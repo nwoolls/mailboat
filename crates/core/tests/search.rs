@@ -461,3 +461,241 @@ fn odd_cursors_and_control_characters_are_harmless() {
         vec!["Budget plan", "Notes"]
     );
 }
+
+fn add_named_account(db: &Db, sub: &str, email: &str) -> AccountId {
+    accounts::upsert(
+        &db.conn(),
+        &accounts::NewAccount {
+            google_sub: sub,
+            email,
+            display_name: None,
+            avatar_url: None,
+            oauth_client: "default",
+        },
+    )
+    .unwrap()
+    .id
+}
+
+fn list(db: &Db, accounts: AccountFilter, view: MailView) -> Vec<String> {
+    let mut found = subjects(
+        &query::list_threads(
+            &db.conn(),
+            &ListQuery {
+                accounts,
+                view,
+                cursor: None,
+                limit: 50,
+            },
+        )
+        .unwrap(),
+    );
+    found.sort();
+    found
+}
+
+fn three_accounts() -> Db {
+    let db = Db::open_in_memory().unwrap();
+    let home = add_named_account(&db, "sub-home", "alex@rivera.example");
+    let work = add_named_account(&db, "sub-work", "alex@northwind.example");
+    let club = add_named_account(&db, "sub-club", "alex@runclub.example");
+    add(
+        &db,
+        home,
+        "t1",
+        "Maya Chen",
+        "Home invoice",
+        "Due soon.",
+        1_000,
+    );
+    add(
+        &db,
+        work,
+        "t1",
+        "Maya Chen",
+        "Work invoice",
+        "Due soon.",
+        2_000,
+    );
+    add(
+        &db,
+        club,
+        "t1",
+        "Sam Okafor",
+        "Club invoice",
+        "Due soon.",
+        3_000,
+    );
+    db
+}
+
+fn boxed(text: &str) -> MailView {
+    MailView::Search {
+        text: text.into(),
+        with_spam_trash: false,
+    }
+}
+
+#[test]
+fn account_picks_the_accounts_a_search_covers() {
+    let db = three_accounts();
+    let all = || AccountFilter::All;
+    assert_eq!(
+        list(&db, all(), boxed("account:northwind invoice")),
+        ["Work invoice"]
+    );
+    // Written twice, either account; case doesn't matter.
+    assert_eq!(
+        list(
+            &db,
+            all(),
+            boxed("invoice ACCOUNT:northwind account:Rivera")
+        ),
+        ["Home invoice", "Work invoice"]
+    );
+    // `-account:` leaves one out: two of three.
+    assert_eq!(
+        list(&db, all(), boxed("-account:runclub invoice")),
+        ["Home invoice", "Work invoice"]
+    );
+    // Alone, it lists the account's mail, as All Mail does.
+    assert_eq!(list(&db, all(), boxed("account:runclub")), ["Club invoice"]);
+    // A piece no account has matches nothing.
+    assert!(list(&db, all(), boxed("account:nowhere invoice")).is_empty());
+}
+
+#[test]
+fn account_only_narrows_the_accounts_asked_for() {
+    let db = three_accounts();
+    let home = AccountFilter::Only(vec![AccountId(1)]);
+    assert!(list(&db, home, boxed("account:northwind invoice")).is_empty());
+}
+
+#[test]
+fn a_saved_search_with_account_is_answered_by_the_cache() {
+    let db = three_accounts();
+    let draft = |q: &str| MailView::SavedSearchDraft { query: q.into() };
+    assert!(mail_core::db::local_search::parse("account:northwind from:maya").is_some());
+    assert_eq!(
+        list(
+            &db,
+            AccountFilter::All,
+            draft("-account:northwind from:maya")
+        ),
+        ["Home invoice"]
+    );
+    assert_eq!(
+        query::saved_search_count(
+            &db.conn(),
+            &AccountFilter::All,
+            "account:rivera account:runclub in:inbox",
+            false
+        )
+        .unwrap(),
+        Some(2)
+    );
+    // Gmail's part (a word) still searches; the account narrows it.
+    assert_eq!(
+        list(&db, AccountFilter::All, draft("account:rivera invoice")),
+        ["Home invoice"]
+    );
+}
+
+#[test]
+fn a_whole_address_picks_that_account_only() {
+    let db = three_accounts();
+    let other = add_named_account(&db, "sub-other", "malex@rivera.example");
+    add(
+        &db,
+        other,
+        "t1",
+        "Maya Chen",
+        "Other invoice",
+        "Due soon.",
+        4_000,
+    );
+    assert_eq!(
+        list(
+            &db,
+            AccountFilter::All,
+            boxed("account:alex@rivera.example invoice")
+        ),
+        ["Home invoice"]
+    );
+    assert_eq!(
+        list(
+            &db,
+            AccountFilter::All,
+            boxed("-account:alex@rivera.example invoice")
+        ),
+        ["Club invoice", "Other invoice", "Work invoice"]
+    );
+    // A piece still takes in both.
+    assert_eq!(
+        list(&db, AccountFilter::All, boxed("account:rivera invoice")),
+        ["Home invoice", "Other invoice"]
+    );
+}
+
+/// The desktop takes in Spam and Trash for a search that names them
+/// (`search_box_view`); the view as an AI app sends it (Spam and Trash
+/// off) never does, whatever its text: a conversation matched only by its
+/// trashed reply stays out.
+#[test]
+fn naming_trash_never_takes_it_in_for_an_ai_app() {
+    use mail_core::db::local_search::search_box_view;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_named_account(&db, "sub-a", "alex@rivera.example");
+    store::upsert_thread(
+        &mut db.conn(),
+        a,
+        &IncomingThread {
+            gmail_thread_id: "t1".into(),
+            messages: vec![
+                IncomingMessage {
+                    gmail_message_id: "m1".into(),
+                    label_ids: vec!["INBOX".into()],
+                    internal_date: 1_000,
+                    snippet: "Public notes.".into(),
+                    subject: "Public notes".into(),
+                    ..Default::default()
+                },
+                IncomingMessage {
+                    gmail_message_id: "m2".into(),
+                    label_ids: vec!["TRASH".into()],
+                    internal_date: 2_000,
+                    snippet: "A private keyword.".into(),
+                    subject: "Public notes".into(),
+                    ..Default::default()
+                },
+            ],
+        },
+    )
+    .unwrap();
+    let text = "in:trash keyword";
+    // Gmail matched the conversation (its trashed reply), under either key.
+    for with_spam_trash in [false, true] {
+        db.conn()
+            .execute(
+                "INSERT INTO search_hits (account_id, query, thread_id)
+                 SELECT ?1, ?2, id FROM threads",
+                rusqlite::params![a, query::search_key(text, with_spam_trash)],
+            )
+            .unwrap();
+    }
+    let ai = boxed(text);
+    assert!(list(&db, AccountFilter::All, ai.clone()).is_empty());
+    // The desktop's search, which names Trash, does show it.
+    assert_eq!(
+        list(&db, AccountFilter::All, search_box_view(ai.clone())),
+        ["Public notes"]
+    );
+    assert_eq!(
+        search_box_view(ai),
+        MailView::Search {
+            text: text.into(),
+            with_spam_trash: true
+        }
+    );
+    assert_eq!(search_box_view(boxed("keyword")), boxed("keyword"));
+}

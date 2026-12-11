@@ -336,7 +336,7 @@ fn list(
         MailView::Search {
             text,
             with_spam_trash,
-        } => search_clauses(text, *with_spam_trash, &mut clauses, &mut values),
+        } => box_search_clauses(conn, text, *with_spam_trash, &mut clauses, &mut values)?,
         MailView::SavedSearch { id } => {
             let Some((text, account)) = local_search::saved_row(conn, *id)? else {
                 return Ok(ThreadPage {
@@ -364,7 +364,7 @@ fn list(
         MailView::Search {
             text,
             with_spam_trash,
-        } => search_rank(text, *with_spam_trash),
+        } => search_rank(&local_search::split_accounts(text).1, *with_spam_trash),
         _ => None,
     };
 
@@ -500,6 +500,30 @@ fn search_clauses(
     values.push(Value::Text(search_key(text, with_spam_trash)));
 }
 
+/// The conditions of the search box's text: its `account:` terms, the
+/// cache's own, and a search for the rest (`search_clauses`). Text that is
+/// only `account:` terms lists those accounts' mail, as All Mail does.
+fn box_search_clauses(
+    conn: &Connection,
+    text: &str,
+    with_spam_trash: bool,
+    clauses: &mut Vec<String>,
+    values: &mut Vec<Value>,
+) -> Result<()> {
+    let (accounts, rest) = local_search::split_accounts(text);
+    let (more, more_values) = local_search::clauses(conn, &accounts)?;
+    clauses.extend(more);
+    values.extend(more_values);
+    if rest.trim().is_empty() {
+        if !with_spam_trash {
+            clauses.push(IN_ALL_MAIL.into());
+        }
+    } else {
+        search_clauses(&rest, with_spam_trash, clauses, values);
+    }
+    Ok(())
+}
+
 /// The conditions of a saved search's text: the cache's own when it can
 /// answer it (`local_search::parse`), else a search, as the search box's,
 /// with Spam and Trash when the text names them.
@@ -518,7 +542,13 @@ fn saved_clauses(
             clauses.extend(more);
             values.extend(more_values);
         }
-        None => search_clauses(text, local_search::spam_trash_for(text), clauses, values),
+        None => box_search_clauses(
+            conn,
+            text,
+            local_search::spam_trash_for(text),
+            clauses,
+            values,
+        )?,
     }
     Ok(())
 }
