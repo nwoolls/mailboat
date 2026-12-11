@@ -36,6 +36,7 @@ import {
 } from "../model/providers";
 import { describeLimit, describeTotals, startOfToday } from "../model/usage";
 import { CodexNoticeCard } from "./CodexNotice";
+import { WritingStyles } from "./WritingStyles";
 import { AiAppsGroups } from "../../mcp/ui/AiAppsGroups";
 import { clearLineSummaries } from "./lineSummaries";
 import { accelLabel } from "../../../shared/lib/platform";
@@ -178,7 +179,7 @@ export function AiSection() {
               it: ask for a draft, refine it, then Insert or Replace. It reads the conversation
               you’re answering. Nothing is sent until you ask.
               {leavesMac(ai.writingProvider) &&
-                ` Your request and the conversation go to ${PROVIDER_NAMES[ai.writingProvider]}.`}
+                ` Your request, the conversation and the account’s writing style go to ${PROVIDER_NAMES[ai.writingProvider]}.`}
             </>
           }
         >
@@ -211,6 +212,7 @@ export function AiSection() {
             onChange={(chatgptModel) => update({ chatgptModel })}
           />
         )}
+        <WritingStyles />
       </Group>
       <TrainingNote providers={writingTrainingProviders(ai)} />
       <AiAppsGroups />

@@ -239,6 +239,7 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         (30, schema::MIGRATION_V30),
         (31, schema::MIGRATION_V31),
         (32, schema::MIGRATION_V32),
+        (33, schema::MIGRATION_V33),
     ];
     for (version, sql) in steps {
         if current < *version {
@@ -252,6 +253,27 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// For tests that rewind `schema_migrations` to replay an upgrade: drops
+/// the columns later migrations add, as `ADD COLUMN` can't run twice (the
+/// other steps since V22 are written to be replayed). Each is dropped only
+/// when its migration is no longer recorded, so replaying adds it back.
+#[cfg(test)]
+pub(crate) fn undo_added_columns(conn: &Connection) {
+    let applied = |v: i64| -> bool {
+        conn.query_row(
+            "SELECT COUNT(*) FROM schema_migrations WHERE version = ?1",
+            [v],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+            > 0
+    };
+    if !applied(33) {
+        conn.execute_batch("ALTER TABLE accounts DROP COLUMN writing_style")
+            .unwrap();
+    }
 }
 
 pub fn now_millis() -> i64 {
@@ -338,7 +360,7 @@ mod tests {
         let versions: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(versions, 32);
+        assert_eq!(versions, 33);
         // Migration 22's columns, with Gmail's defaults.
         conn.execute("INSERT INTO accounts (id, google_sub, email, color, oauth_client, created_at) VALUES (1, 's', 'a@example.com', '#5b8def', 'default', 0)", []).unwrap();
         conn.execute("INSERT INTO labels (account_id, gmail_label_id, name, kind) VALUES (1, 'L', 'L', 'user')", []).unwrap();
@@ -385,6 +407,7 @@ mod tests {
                VALUES ('app', '{\"theme\":\"dark\",\"mcp\":{\"read\":[1,2],\"drafts\":[2]}}');",
         )
         .unwrap();
+        undo_added_columns(&conn);
         migrate(&mut conn).unwrap();
         let s = crate::settings::load(&conn).unwrap();
         assert_eq!(s.mcp.read, [crate::model::AccountId(1)]);
@@ -416,6 +439,7 @@ mod tests {
         )
         .unwrap();
         saved_summaries(&conn);
+        undo_added_columns(&conn);
         migrate(&mut conn).unwrap();
         assert_eq!(summaries_left(&conn), [(1, "full".to_string())]);
     }
@@ -557,6 +581,7 @@ mod tests {
         // A database at version 30, upgraded.
         conn.execute("DELETE FROM schema_migrations WHERE version >= 31", [])
             .unwrap();
+        undo_added_columns(&conn);
         migrate(&mut conn).unwrap();
         let ids = |sql: &str| -> Vec<i64> {
             conn.prepare(sql)
@@ -687,6 +712,7 @@ mod tests {
                VALUES (7, 'https://x.example/a.png', 'image/png', 1, 0, 0);",
         )
         .unwrap();
+        undo_added_columns(&conn);
         migrate(&mut conn).unwrap();
         let old: i64 = conn
             .query_row("SELECT COUNT(*) FROM image_cache", [], |r| r.get(0))
@@ -787,6 +813,7 @@ mod changed_elsewhere_tests {
                VALUES ('news@key.example', 1);",
         )
         .unwrap();
+        undo_added_columns(&conn);
         migrate(&mut conn).unwrap();
         assert_eq!(
             crate::db::store::sender_color_choice(&conn, "news@key.example").unwrap(),

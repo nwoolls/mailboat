@@ -733,6 +733,16 @@ export function useSetAccountColor() {
   });
 }
 
+/** Saves how the AI writing assistant writes for an account. */
+export function useSetWritingStyle() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ account, style }: { account: AccountId; style: string }) =>
+      unwrap(commands.accountSetWritingStyle(account, style)),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.accounts }),
+  });
+}
+
 /**
  * The meeting invitation in an opened message, if any, with what Google
  * Calendar says. Asked once the message is open (its body, which holds

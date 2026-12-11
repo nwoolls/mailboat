@@ -1823,6 +1823,8 @@ pub struct AppInfo {
     pub account_colors: Vec<String>,
     /// The app icons Settings offers, by name (see `app_icon`).
     pub icon_choices: Vec<String>,
+    /// The longest writing style an account can have, in characters.
+    pub writing_style_max: u32,
 }
 
 #[tauri::command]
@@ -1835,6 +1837,7 @@ pub fn app_info() -> AppInfo {
             .map(|c| (*c).to_string())
             .collect(),
         icon_choices: crate::app_icon::names(),
+        writing_style_max: accounts::WRITING_STYLE_MAX as u32,
     }
 }
 
@@ -1900,6 +1903,22 @@ pub fn account_set_color(
     color: String,
 ) -> CmdResult<Account> {
     Ok(accounts::set_color(&state.db.conn(), account_id, &color)?)
+}
+
+/// Saves how the AI writing assistant writes for an account (Settings → AI
+/// → Writing style); at most `AppInfo::writing_style_max` characters.
+#[tauri::command]
+#[specta::specta]
+pub fn account_set_writing_style(
+    state: State<'_, AppState>,
+    account_id: AccountId,
+    style: String,
+) -> CmdResult<Account> {
+    Ok(accounts::set_writing_style(
+        &state.db.conn(),
+        account_id,
+        &style,
+    )?)
 }
 
 /// Opens the app's page in System Settings → Notifications, where macOS

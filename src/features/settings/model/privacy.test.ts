@@ -218,6 +218,12 @@ describe("what stays on the computer", () => {
     expect(STAYS_ON_THIS_COMPUTER).toContain(
       "Your saved searches, until you delete them or delete all data; one saved for a single account is deleted with that account.",
     );
+    // Writing styles live on the account's row (`accounts.writing_style`),
+    // so they go with the account and with all data, and are sent only
+    // inside a writing request (`ai::tasks::write`).
+    expect(STAYS_ON_THIS_COMPUTER).toContain(
+      "Each account's writing style, until you change it, remove the account or delete all data. It goes out only with that account's requests for writing help, when Claude or ChatGPT writes.",
+    );
     // Per-sender choices for images and colors are kept by address, both
     // ways (`sender_image_prefs`, `sender_color_prefs`,
     // `sender_color_adapted`): erased with all data, kept with an account.

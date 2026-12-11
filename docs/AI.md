@@ -13,6 +13,13 @@ browser and uses your subscription (no API key):
 | Claude | [Claude Code](https://claude.com/product/claude-code) (`claude`) | `claude auth login` |
 | ChatGPT | [Codex CLI](https://developers.openai.com/codex/cli) (`codex`) | `codex login` |
 
+Settings → AI → Writing style gives each account a few words on how drafts
+from it should sound ("Friendly and professional" for work, "Friendly and
+casual" for personal mail). The writing assistant follows the style of the
+account in From when it writes a reply or new message. It stays on the
+computer, and goes to the provider only with that account's writing
+requests.
+
 If Connect's browser sign-in doesn't finish, run the sign-in command in
 Terminal once, then press Connect again. Disconnecting only stops Mailboat
 using it; the tool stays signed in.

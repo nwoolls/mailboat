@@ -39,4 +39,8 @@ describe("writing assistant chat", () => {
     expect(fresh.draft).toBe("");
     expect(suggestions("new").length).toBeGreaterThan(0);
   });
+
+  it("asks from the draft's account, whose writing style it follows", () => {
+    expect(writeRequest({ ...blankDraft(), accountId: 2 }, []).account).toBe(2);
+  });
 });

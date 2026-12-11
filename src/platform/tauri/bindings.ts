@@ -404,6 +404,11 @@ export const commands = {
 	/**  Marks an account's rows with another colour from `AppInfo::account_colors`. */
 	accountSetColor: (accountId: AccountId, color: string) => typedError<Account, AppError>(__TAURI_INVOKE("account_set_color", { accountId, color })),
 	/**
+	 *  Saves how the AI writing assistant writes for an account (Settings → AI
+	 *  → Writing style); at most `AppInfo::writing_style_max` characters.
+	 */
+	accountSetWritingStyle: (accountId: AccountId, style: string) => typedError<Account, AppError>(__TAURI_INVOKE("account_set_writing_style", { accountId, style })),
+	/**
 	 *  Opens the app's page in System Settings → Notifications, where macOS
 	 *  keeps whether notifications may show and in what style.
 	 */
@@ -679,6 +684,11 @@ export type Account = {
 	 *  before the app asked for them); signing in again adds them.
 	 */
 	missingPermissions: Permission[],
+	/**
+	 *  How the AI writing assistant should write for this account, in the
+	 *  owner's words (Settings → AI → Writing style); empty is none.
+	 */
+	writingStyle: string,
 };
 
 /**  Which accounts a query covers. A single-account view is `Only` with one ID. */
@@ -797,6 +807,8 @@ export type AppInfo = {
 	accountColors: string[],
 	/**  The app icons Settings offers, by name (see `app_icon`). */
 	iconChoices: string[],
+	/**  The longest writing style an account can have, in characters. */
+	writingStyleMax: number,
 };
 
 export type AppSettings = AppSettings_Serialize | AppSettings_Deserialize;
@@ -2468,6 +2480,8 @@ export type WriteRequest = {
 	chat: ChatTurn[],
 	/**  A signature follows the text (so no name in the sign-off). */
 	hasSignature: boolean,
+	/**  The account it's written from, whose writing style the draft follows. */
+	account: AccountId,
 };
 
 /* Tauri Specta runtime */

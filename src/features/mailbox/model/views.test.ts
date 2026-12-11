@@ -27,6 +27,7 @@ const accounts: Account[] = [
     color: "#5b8def",
     oauthClient: "default",
     missingPermissions: [],
+    writingStyle: "",
   },
   {
     id: 2,
@@ -36,6 +37,7 @@ const accounts: Account[] = [
     color: "#e0795b",
     oauthClient: "default",
     missingPermissions: [],
+    writingStyle: "",
   },
 ];
 const work = (id: number, accountId: number): Label => ({

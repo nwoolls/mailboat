@@ -17,6 +17,7 @@ vi.mock("../../../shared/lib/queries", () => ({
   useChatgptModels: () => ({ data: [] }),
 }));
 vi.mock("./CodexNotice", () => ({ CodexNoticeCard: () => null }));
+vi.mock("./WritingStyles", () => ({ WritingStyles: () => null }));
 vi.mock("../../mcp/ui/AiAppsGroups", () => ({ AiAppsGroups: () => null }));
 
 const { AiSection } = await import("./AiSection");

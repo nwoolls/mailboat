@@ -37,6 +37,7 @@ export const account = {
   color: personal.color ?? "#5b8def",
   oauthClient: "demo",
   missingPermissions: [],
+  writingStyle: "",
 };
 export const me: Person = { name: personal.name, email: personal.email };
 export const identity = {
