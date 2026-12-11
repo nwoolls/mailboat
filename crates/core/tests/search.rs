@@ -771,3 +771,82 @@ fn the_box_answers_the_caches_own_terms_from_the_cache() {
         ["Words only"]
     );
 }
+
+/// Without Spam and Trash (an AI app's search, or the desktop's by
+/// default), the cache's terms are checked only on the emails outside them,
+/// as words are: a conversation never matches on its trashed reply alone.
+#[test]
+fn a_trashed_reply_alone_never_matches_the_caches_terms() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_named_account(&db, "sub-a", "alex@rivera.example");
+    db.conn()
+        .execute(
+            "INSERT INTO labels (account_id, gmail_label_id, name, kind)
+             VALUES (?1, 'Label_1', 'Projects', 'user')",
+            [a],
+        )
+        .unwrap();
+    let from = |name: &str, email: &str| {
+        Some(Address {
+            name: Some(name.into()),
+            email: email.into(),
+        })
+    };
+    store::upsert_thread(
+        &mut db.conn(),
+        a,
+        &IncomingThread {
+            gmail_thread_id: "t1".into(),
+            messages: vec![
+                IncomingMessage {
+                    gmail_message_id: "m1".into(),
+                    label_ids: vec!["INBOX".into()],
+                    internal_date: 1_000,
+                    subject: "Plans".into(),
+                    from: from("Maya Chen", "maya@x.example"),
+                    ..Default::default()
+                },
+                IncomingMessage {
+                    gmail_message_id: "m2".into(),
+                    label_ids: vec![
+                        "TRASH".into(),
+                        "UNREAD".into(),
+                        "STARRED".into(),
+                        "Label_1".into(),
+                    ],
+                    internal_date: 2_000,
+                    subject: "Plans".into(),
+                    from: from("Jordan Park", "jordan@x.example"),
+                    ..Default::default()
+                },
+            ],
+        },
+    )
+    .unwrap();
+    let hidden = |text: &str| list(&db, AccountFilter::All, boxed(text));
+    for text in [
+        "in:trash",
+        "from:jordan",
+        "is:unread",
+        "is:starred",
+        "label:projects",
+    ] {
+        assert!(hidden(text).is_empty(), "{text} matched a trashed reply");
+    }
+    assert_eq!(hidden("from:maya in:inbox"), ["Plans"]);
+    assert_eq!(hidden("is:read"), ["Plans"]);
+    // Taking Spam and Trash in, the reply counts.
+    let shown = |text: &str| {
+        list(
+            &db,
+            AccountFilter::All,
+            MailView::Search {
+                text: text.into(),
+                with_spam_trash: true,
+            },
+        )
+    };
+    for text in ["in:trash", "from:jordan", "is:unread", "label:projects"] {
+        assert_eq!(shown(text), ["Plans"], "{text}");
+    }
+}

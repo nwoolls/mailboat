@@ -304,6 +304,59 @@ async fn searching_gmail_shows_what_it_matched_in_the_search_view() {
     assert!(cursor.exhausted);
 }
 
+/// A search the cache answers (`in:`, `is:`, `label:`, `from:` alone)
+/// checks what Gmail sends against the cache and records no hits: a cached
+/// conversation Gmail matched shows only once the cache agrees, as for a
+/// saved search; the next sync brings a change made in Gmail meanwhile.
+#[tokio::test]
+async fn a_search_the_cache_answers_records_no_hits() {
+    use mail_core::db::query;
+    let server = MockServer::start().await;
+    // Gmail says both are starred; the cache's t1 isn't (not synced yet).
+    Mock::given(path("/gmail/v1/users/me/threads"))
+        .and(query_param("q", "is:starred"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "threads": [{ "id": "t2" }, { "id": "t1" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/batch/gmail/v1"))
+        .respond_with(batch())
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    cache(&db, a, "thread_t1.json");
+    let view = MailView::Search {
+        text: "is:starred".into(),
+        with_spam_trash: false,
+    };
+    let (gmail, _) = client(&server.uri());
+    let mut cursor = OlderCursor::default();
+    let added = load_older(&db, &gmail, a, &view, 25, &mut cursor, &|| {})
+        .await
+        .unwrap();
+    assert_eq!(added, 1, "t2 fetched");
+    let hits: i64 = db
+        .conn()
+        .query_row("SELECT COUNT(*) FROM search_hits", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(hits, 0);
+    let page = query::list_threads(
+        &db.conn(),
+        &ListQuery {
+            accounts: AccountFilter::All,
+            view,
+            cursor: None,
+            limit: 50,
+        },
+    )
+    .unwrap();
+    let subjects: Vec<&str> = page.threads.iter().map(|t| t.subject.as_str()).collect();
+    assert_eq!(subjects, ["Invoice #42"], "t2 only");
+}
+
 #[tokio::test]
 async fn searching_spam_and_trash_asks_gmail_for_them() {
     let server = MockServer::start().await;

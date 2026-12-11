@@ -512,10 +512,11 @@ fn search_clauses(
 /// only `account:` terms lists those accounts' mail, as All Mail does. When
 /// the rest is all terms the cache answers (`local_search::parse`), such as
 /// `in:trash` or `is:unread`, the cache answers it as a saved search's, so
-/// it works offline and isn't looked for as words. Spam and Trash still
-/// follow `with_spam_trash`, not the text: an AI app's search
+/// it works offline and isn't looked for as words, listed by date. Spam and
+/// Trash still follow `with_spam_trash`, not the text: an AI app's search
 /// (`with_spam_trash` off) stays out of them even with `in:trash`, and the
-/// desktop turns it on for text that names them (`search_box_view`).
+/// desktop turns it on for text that names them (`search_box_view`). With
+/// it off, each term is checked on the emails outside Spam and Trash only.
 fn box_search_clauses(
     conn: &Connection,
     text: &str,
@@ -532,10 +533,16 @@ fn box_search_clauses(
             clauses.push(IN_ALL_MAIL.into());
         }
     } else if let Some(terms) = local_search::parse(&rest) {
-        if !with_spam_trash {
+        // Without Spam and Trash, each term must hold on an email outside
+        // them, as words must (`search_clauses`): a trashed reply alone
+        // never makes a conversation match.
+        let only = if with_spam_trash {
+            None
+        } else {
             clauses.push(IN_ALL_MAIL.into());
-        }
-        let (more, more_values) = local_search::clauses(conn, &terms)?;
+            Some(OUTSIDE_SPAM_TRASH)
+        };
+        let (more, more_values) = local_search::clauses_on(conn, &terms, only)?;
         clauses.extend(more);
         values.extend(more_values);
     } else {

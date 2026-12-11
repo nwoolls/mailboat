@@ -11974,7 +11974,9 @@ within Mimestream and can't sync with Gmail.
       search's, listed newest first, and Gmail's matches aren't recorded
       for it, since the cache checks what Gmail sends. Spam and Trash still
       follow the search, not the text: the desktop takes them in for text
-      that names them, an AI app's search never does. Text with anything
+      that names them, an AI app's search never does. When they're left
+      out, each term is checked only on the emails outside them, so a
+      trashed reply alone never makes a conversation match. Text with anything
       else, `has:attachment` included, is searched as before: the cache
       doesn't answer `has:`, and a word next to an operator still reads
       the operator as words, offline.)*
