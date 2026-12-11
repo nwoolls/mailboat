@@ -11976,7 +11976,9 @@ within Mimestream and can't sync with Gmail.
       follow the search, not the text: the desktop takes them in for text
       that names them, an AI app's search never does. When they're left
       out, each term is checked only on the emails outside them, so a
-      trashed reply alone never makes a conversation match. Text with anything
+      trashed reply alone never makes a conversation match. `from:me`
+      also counts the account's own "Send mail as" addresses, in saved
+      searches too, as Gmail does. Text with anything
       else, `has:attachment` included, is searched as before: the cache
       doesn't answer `has:`, and a word next to an operator still reads
       the operator as words, offline.)*

@@ -850,3 +850,76 @@ fn a_trashed_reply_alone_never_matches_the_caches_terms() {
         assert_eq!(shown(text), ["Plans"], "{text}");
     }
 }
+
+/// `from:me` counts mail sent from one of the account's own "Send mail as"
+/// addresses, as Gmail does, and never another account's.
+#[test]
+fn from_me_counts_the_accounts_own_send_as_addresses() {
+    let db = Db::open_in_memory().unwrap();
+    let home = add_named_account(&db, "sub-home", "alex@rivera.example");
+    let work = add_named_account(&db, "sub-work", "alex@northwind.example");
+    for (account, email) in [
+        (home, "alex@rivera.example"),
+        (home, "hello@rivera.example"),
+        (work, "team@northwind.example"),
+    ] {
+        db.conn()
+            .execute(
+                "INSERT INTO send_as (account_id, email) VALUES (?1, ?2)",
+                rusqlite::params![account, email],
+            )
+            .unwrap();
+    }
+    let sent = |id: &str, email: &str, subject: &str, date: i64| IncomingThread {
+        gmail_thread_id: id.into(),
+        messages: vec![IncomingMessage {
+            gmail_message_id: id.into(),
+            label_ids: vec!["SENT".into()],
+            internal_date: date,
+            subject: subject.into(),
+            from: Some(Address {
+                name: None,
+                email: email.into(),
+            }),
+            ..Default::default()
+        }],
+    };
+    for t in [
+        sent("t1", "Alex@Rivera.example", "Main address", 1_000),
+        sent("t2", "hello@rivera.example", "Alias", 2_000),
+        sent(
+            "t3",
+            "team@northwind.example",
+            "Other account's alias",
+            3_000,
+        ),
+    ] {
+        store::upsert_thread(&mut db.conn(), home, &t).unwrap();
+    }
+    store::upsert_thread(
+        &mut db.conn(),
+        work,
+        &sent("t1", "team@northwind.example", "Work alias", 4_000),
+    )
+    .unwrap();
+    let all = || AccountFilter::All;
+    assert_eq!(
+        list(&db, all(), boxed("from:me")),
+        ["Alias", "Main address", "Work alias"]
+    );
+    assert_eq!(
+        list(&db, all(), boxed("-from:me")),
+        ["Other account's alias"]
+    );
+    // Saved searches read it the same way.
+    assert_eq!(
+        list(
+            &db,
+            all(),
+            MailView::SavedSearchDraft {
+                query: "from:me account:rivera".into()
+            }
+        ),
+        ["Alias", "Main address"]
+    );
+}

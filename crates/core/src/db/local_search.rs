@@ -11,6 +11,8 @@
 //!
 //! Terms are checked against the conversation as the app's own views are:
 //! a label on any of its emails (`thread_labels`), a sender of any of them.
+//! The search box, when it leaves Spam and Trash out, counts only the
+//! emails outside them (`clauses_on`).
 //! Gmail checks each email on its own, which differs only for a
 //! conversation whose emails carry different labels; the folder then
 //! agrees with the label's own view in the sidebar.
@@ -528,9 +530,16 @@ pub(crate) fn clauses_on(
                             OR instr(casefold(COALESCE(m.from_name, '')), ?) > 0){and_only})"
                 )
             }
+            // The account's own address or one of its "Send mail as"
+            // addresses (`send_as`, which holds the main one too once
+            // compose has read them), as Gmail's `from:me` counts mail sent
+            // from an alias.
             TermKind::FromMe => format!(
                 "EXISTS (SELECT 1 FROM messages m JOIN accounts a ON a.id = m.account_id
-                   WHERE m.thread_id = t.id AND m.from_email = a.email COLLATE NOCASE{and_only})"
+                   WHERE m.thread_id = t.id
+                     AND (m.from_email = a.email COLLATE NOCASE
+                          OR EXISTS (SELECT 1 FROM send_as s WHERE s.account_id = m.account_id
+                                     AND s.email = m.from_email COLLATE NOCASE)){and_only})"
             ),
         };
         clauses.push(if term.negated {
