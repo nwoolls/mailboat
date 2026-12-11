@@ -1079,6 +1079,38 @@ fn all_new_mail_includes_archived_but_not_spam_or_trash() {
         .is_empty());
 }
 
+/// The sync log's note on new mail reads the internal date of exactly the
+/// emails asked for, by surrogate ID, even when another account caches the
+/// same Gmail IDs.
+#[test]
+fn internal_dates_read_only_the_emails_asked_for() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let b = add_account(&db, "b");
+    load_t1(&db, a);
+    load_t1(&db, b);
+    db.conn()
+        .execute(
+            "UPDATE messages SET internal_date = internal_date + 5000 WHERE account_id = ?1",
+            [b],
+        )
+        .unwrap();
+    let (m1, date): (MessageId, i64) = db
+        .conn()
+        .query_row(
+            "SELECT id, internal_date FROM messages
+             WHERE account_id = ?1 AND gmail_message_id = 'm1'",
+            [a],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        store::internal_dates(&db.conn(), &[m1]).unwrap(),
+        vec![date]
+    );
+    assert!(store::internal_dates(&db.conn(), &[]).unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn senders_say_who_has_unread_mail_and_follow_read_changes() {
     let server = MockServer::start().await;
