@@ -116,23 +116,29 @@ mod imp {
         super::windows_state(run.as_deref(), approved.as_deref(), &exe)
     }
 
+    /// Deletes the value named after the app under `path`, if it's there.
+    /// A missing key or value counts as deleted. `Key::open` asks only to
+    /// read, which can't delete, so the key is opened to write too.
+    fn remove(path: &str) -> Result<(), String> {
+        let Ok(key) = CURRENT_USER.options().read().write().open(path) else {
+            return Ok(());
+        };
+        if key.get_type(name()).is_err() {
+            return Ok(());
+        }
+        key.remove_value(name()).map_err(|e| e.message())
+    }
+
     pub fn set(on: bool) -> Result<(), String> {
-        let text = |e: windows_registry::Result<()>| e.map_err(|e| e.message());
         if on {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             let run = CURRENT_USER.create(RUN).map_err(|e| e.message())?;
-            text(run.set_string(name(), format!("\"{}\"", exe.display())))?;
+            run.set_string(name(), format!("\"{}\"", exe.display()))
+                .map_err(|e| e.message())?;
             // Task Manager's "Disabled" mark would keep it off.
-            if let Ok(approved) = CURRENT_USER.open(APPROVED) {
-                let _ = approved.remove_value(name());
-            }
-            Ok(())
+            remove(APPROVED)
         } else {
-            match CURRENT_USER.open(RUN) {
-                // Already gone counts as off.
-                Ok(run) if run.get_type(name()).is_ok() => text(run.remove_value(name())),
-                _ => Ok(()),
-            }
+            remove(RUN)
         }
     }
 
@@ -221,15 +227,17 @@ mod tests {
     fn windows_off_when_task_manager_turned_it_off() {
         let run = format!("\"{EXE}\"");
         let disabled = [3u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-        let enabled = [2u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         assert_eq!(
             windows_state(Some(&run), Some(&disabled), EXE),
             OpenAtLogin::Off
         );
-        assert_eq!(
-            windows_state(Some(&run), Some(&enabled), EXE),
-            OpenAtLogin::On
-        );
+        for first in [2u8, 6] {
+            let enabled = [first, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            assert_eq!(
+                windows_state(Some(&run), Some(&enabled), EXE),
+                OpenAtLogin::On
+            );
+        }
     }
 
     #[test]

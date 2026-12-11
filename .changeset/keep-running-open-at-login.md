@@ -2,4 +2,4 @@
 "desktop": minor
 ---
 
-On the Mac, closing the window keeps the app running so mail keeps syncing and notifying, and a new Open at login switch in Settings → General starts it when you log in.
+A new Open at login switch in Settings → General starts the app when you log in (Mac and Windows), and on the Mac closing the window keeps the app running, so it keeps syncing mail and showing notifications until you quit.

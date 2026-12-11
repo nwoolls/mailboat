@@ -60,7 +60,7 @@ export const REVIEWED_UNSAFE: Record<string, number> = {
   "src-tauri/src/dock.rs": 3,
   "src-tauri/src/email_menu.rs": 16,
   "src-tauri/src/jump_list.rs": 5,
-  "src-tauri/src/keep_running.rs": 1,
+  "src-tauri/src/keep_running.rs": 2,
   "src-tauri/src/login_item.rs": 4,
   "src-tauri/src/mail_handler.rs": 1,
   "src-tauri/src/notifications.rs": 6,

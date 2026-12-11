@@ -510,11 +510,15 @@ pub fn run() {
             // The Dock icon clicked with the window closed (keep_running.rs).
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen {
-                has_visible_windows: false,
+                has_visible_windows,
                 ..
             } = event
             {
-                keep_running::show_window(app);
+                if has_visible_windows {
+                    keep_running::keep_shown();
+                } else {
+                    keep_running::show_window(app);
+                }
             }
             if let tauri::RunEvent::Exit = event {
                 ai::forget_unkept_summaries(app);

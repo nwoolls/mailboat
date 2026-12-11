@@ -11792,8 +11792,8 @@ program file): it has no Mute. Snooze is a Labs feature called
 within Mimestream and can't sync with Gmail.
 
 - [ ] Keep running when the window closes, and open at login *(owner,
-      2026-12-10)*: today closing the window quits the app, which stops
-      sync and notifications too. On macOS, closing the window keeps the
+      2026-12-10)*: closing the window used to quit the app, which stopped
+      sync and notifications too (it still does on Windows). On macOS, closing the window keeps the
       app running in the Dock, as Apple Mail does, and clicking the Dock
       icon opens the window again. On Windows the choice needs a mockup:
       an icon in the notification area, or quit as today. A setting, Open
@@ -11802,14 +11802,16 @@ within Mimestream and can't sync with Gmail.
       app running.
       *(macOS and Open at login built 2026-12-10, branch `keep-running`.
       Closing the window (its button, ⌘W, File → Close Window) hides it
-      and the app keeps running. Clicking the Dock icon, a notification or
-      an email link opens it again, and Quit (⌘Q, the Dock icon's menu)
-      ends the app. A window in full screen leaves full screen first and
-      hides once it has. Settings → General → Running has Open at login
+      and the app keeps running. Clicking the Dock icon, a notification, an
+      email link or a command in the menu bar opens it again, and Quit (⌘Q,
+      the Dock icon's menu) ends the app. A window in full screen leaves
+      full screen first and hides once it has, unless it's brought back or
+      put in full screen again meanwhile. Settings → General → Running has Open at login
       (macOS 13 and later, and Windows) and a line saying what closing the
       window does on the Mac. The switch reads the system's own setting
-      rather than one kept in the app's settings, so it isn't in
-      `settings.rs` or its privacy test: the person can change it in
+      rather than one kept in the app's settings, and reads it again when
+      the window comes back to the front, so it isn't in `settings.rs` or
+      its privacy test: the person can change it in
       System Settings or Task Manager too (Architecture decisions,
       2026-12-10). Left: Windows' choice for closing the window, after a
       mockup.)*

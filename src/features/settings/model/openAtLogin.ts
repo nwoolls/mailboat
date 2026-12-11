@@ -20,10 +20,10 @@ export function runningRows(
 } {
   const closing =
     platform === "mac"
-      ? `${APP_NAME} keeps running, so mail syncs and notifies. Click its Dock icon to open the window again, and choose Quit (⌘Q) to end it.`
+      ? `${APP_NAME} keeps running and goes on syncing mail and showing notifications. Click its Dock icon to open the window again, and choose Quit (⌘Q) to end it.`
       : undefined;
   const loginWhen = platform === "windows" ? "sign in to Windows" : "log in";
-  const description = `Opens when you ${loginWhen}, so mail syncs and notifies from the start.`;
+  const description = `Opens when you ${loginWhen}, so it syncs mail and shows notifications from the start.`;
   switch (state.kind) {
     case "on":
       return { login: { on: true, description }, closing };

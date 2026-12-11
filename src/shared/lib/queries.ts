@@ -401,15 +401,25 @@ export function useMakeDefaultMailApp() {
 
 /**
  * Whether the app opens at login (Settings → General). Read fresh each
- * time Settings shows it: it can change in the system's settings.
+ * time Settings shows it, and again whenever the window comes back to the
+ * front: it can change in the system's settings (approving it in System
+ * Settings, or Task Manager), and focus refetches are off app-wide.
  */
 export function useOpenAtLogin() {
-  return useQuery({
+  const query = useQuery({
     queryKey: keys.openAtLogin,
     queryFn: () => commands.openAtLogin(),
     enabled: IS_TAURI,
     staleTime: 0,
   });
+  const { refetch } = query;
+  useEffect(() => {
+    if (!IS_TAURI) return;
+    const again = () => void refetch();
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [refetch]);
+  return query;
 }
 
 /** Turns opening at login on or off. */
