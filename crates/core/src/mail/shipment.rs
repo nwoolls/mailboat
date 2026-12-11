@@ -411,9 +411,15 @@ fn related(
 ) -> Result<Vec<(MessageId, i64, String, StoredBody)>> {
     use rusqlite::types::Value as Sql;
     // A tracking number is kept in capitals without spaces
-    // (`plausible_number`), so the text is compared the same way; an
-    // order number as written.
-    let squeezed = |col: &str| format!("replace(upper(coalesce({col}, '')), ' ', '')");
+    // (`plausible_number`, `grouped_number`), so the text is compared the
+    // same way, without the spaces a number's groups may be written with;
+    // an order number as written.
+    let squeezed = |col: &str| {
+        format!(
+            "replace(replace(replace(replace(upper(coalesce({col}, '')), ' ', ''), \
+             char(160), ''), char(8201), ''), char(8239), '')"
+        )
+    };
     let tracking = keys.tracking.iter().enumerate().map(|(i, _)| {
         let k = i + 5;
         format!(
@@ -1208,15 +1214,63 @@ fn number_after_tracking(text: &str) -> Option<String> {
             continue;
         }
         let rest = skip_labels(&text[start..], TRACKING_LABELS);
-        let word: String = rest
-            .chars()
-            .take_while(char::is_ascii_alphanumeric)
-            .collect();
-        if let Some(number) = plausible_number(&word) {
+        if let Some(number) = grouped_number(rest) {
             return Some(number);
         }
     }
     None
+}
+
+/// The most groups a number is written in; a longer run isn't one number.
+const MAX_GROUPS: usize = 10;
+
+/// The number at the start of `rest`, which may be written in groups
+/// ("9400 1118 9922 3456 7890 12", "1Z 999 AA1 01 2345 6784"). Groups are
+/// joined only across one space (a newline or punctuation ends the number),
+/// and every group after the first has a digit, so a word such as "via" or
+/// "UPS" ends it too (the first may be a country's two capitals). Where it
+/// ends: the longest run of groups in a shape a
+/// carrier uses (`carrier_by_format`); otherwise the first word alone when it
+/// is a number by itself, as before groups were read; otherwise the longest
+/// run that is plausible.
+fn grouped_number(rest: &str) -> Option<String> {
+    let is_gap = |c: char| matches!(c, ' ' | '\u{a0}' | '\u{2009}' | '\u{202f}');
+    let mut groups: Vec<&str> = Vec::new();
+    let mut tail = rest;
+    loop {
+        let len = tail
+            .find(|c: char| !c.is_ascii_alphanumeric())
+            .unwrap_or(tail.len());
+        let group = &tail[..len];
+        let has_digit = group.bytes().any(|b| b.is_ascii_digit());
+        // Only the first group may be letters alone, and only a country's
+        // two capitals ("AB 1234 5678 9GB"), so a word isn't read as a start.
+        let prefix = groups.is_empty() && len == 2 && group.bytes().all(|b| b.is_ascii_uppercase());
+        if !has_digit && !prefix {
+            break;
+        }
+        groups.push(group);
+        tail = &tail[len..];
+        let mut chars = tail.chars();
+        match chars.next() {
+            Some(c) if is_gap(c) && groups.len() <= MAX_GROUPS => tail = chars.as_str(),
+            _ => break,
+        }
+    }
+    // More groups than any number has: not one number, so none rather than
+    // a cut one.
+    if groups.len() > MAX_GROUPS {
+        return None;
+    }
+    let runs: Vec<String> = (1..=groups.len()).map(|n| groups[..n].concat()).collect();
+    let shaped = runs
+        .iter()
+        .rev()
+        .filter_map(|run| plausible_number(run))
+        .find(|n| carrier_by_format(n).is_some());
+    shaped
+        .or_else(|| runs.first().and_then(|first| plausible_number(first)))
+        .or_else(|| runs.iter().rev().find_map(|run| plausible_number(run)))
 }
 
 /// Whether `text[begin..end]` is a word of its own.
@@ -1808,6 +1862,65 @@ mod tests {
         assert_eq!(find("", None, "Tracking pixels removed: 12345678901"), None);
         // "tracking" inside another word doesn't count.
         assert_eq!(find("", None, "Backtracking: 12345678901"), None);
+    }
+
+    #[test]
+    fn a_number_written_in_groups_is_read_whole() {
+        let read = |text: &str| find("", None, text).map(|s| number(&s).to_string());
+        // USPS in fours, UPS as UPS prints it, and the postal union's shape.
+        assert_eq!(
+            read("Tracking number: 9400 1000 0000 0000 0000 17").as_deref(),
+            Some(USPS)
+        );
+        assert_eq!(
+            read("Tracking #: 1Z 999 AA1 01 2345 6784").as_deref(),
+            Some(UPS)
+        );
+        assert_eq!(
+            read("Tracking: EC 1234 5678 9GB").as_deref(),
+            Some("EC123456789GB")
+        );
+        // A no-break or thin space between groups, as a page may set it.
+        assert_eq!(
+            read("Tracking number:\u{a0}9400\u{a0}1000\u{2009}0000\u{202f}0000 0000 17").as_deref(),
+            Some(USPS)
+        );
+        // A carrier's shape ends the number before a group that would spoil it.
+        assert_eq!(
+            read(&format!("Tracking: {USPS} 2 boxes")).as_deref(),
+            Some(USPS)
+        );
+        assert_eq!(
+            read("Tracking: 9400 1000 0000 0000 0000 17 2 boxes").as_deref(),
+            Some(USPS)
+        );
+        // A shape no carrier owns: groups when the first is too short alone.
+        assert_eq!(
+            read("Shipped with FedEx. Tracking number 1234 5678 9012").as_deref(),
+            Some("123456789012")
+        );
+        // A first word that is a number by itself stays as it was read.
+        assert_eq!(
+            read("Tracking number 123456789012 12 items").as_deref(),
+            Some("123456789012")
+        );
+    }
+
+    #[test]
+    fn groups_end_at_a_word_a_newline_or_punctuation() {
+        let read = |text: &str| find("", None, text).map(|s| number(&s).to_string());
+        assert_eq!(
+            read("Tracking: 1234 5678 9012 via UPS 2024").as_deref(),
+            Some("123456789012")
+        );
+        assert_eq!(read("Tracking: 1234\n5678 9012"), None);
+        assert_eq!(read("Tracking: 1234, 5678 9012"), None);
+        assert_eq!(read("Tracking: 1234  5678 9012"), None);
+        // A word first, even one followed by numbers, isn't a number's start.
+        assert_eq!(read("Tracking: delivered 2024 12 05"), None);
+        assert_eq!(read("Tracking: on 2024 12 05 12"), None);
+        // Too many groups to be one number: no card, rather than a cut one.
+        assert_eq!(read(&format!("Tracking: {}", "1 ".repeat(40))), None);
     }
 
     #[test]

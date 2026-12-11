@@ -11893,12 +11893,23 @@ within Mimestream and can't sync with Gmail.
         comes.
       *(moved to 0.6.0, owner, 2026-12-10)*
 
-- [ ] A tracking number written in groups with spaces is read only up
+- [x] A tracking number written in groups with spaces is read only up
       to the first space *(moved from "More for the shipment card, left
       out of 0.5.0" in "Later / unscheduled", owner, 2026-12-10)*:
       ("Tracking number: 9400 1118 …"), as in 0.4.0, so the card shows
       part of it. Reading the whole number needs to know where it ends
       (review, round 3, 2026-12-05).
+      *(Done 2026-12-10, branch `tracking-spaces`: after "tracking", the
+      groups are joined across single spaces (a no-break or thin space
+      counts as one); a newline, punctuation or a group without a digit
+      ends them, and only the first group may be letters alone, as a
+      country's two capitals. Where the number ends: the longest run in
+      a shape a carrier uses (USPS, UPS, the postal union's), otherwise
+      the first word when it's a number by itself, as before, otherwise
+      the longest run that could be one. More than ten groups gives no
+      number. Finding the account's other emails about the package skips
+      those spaces too, so an email that writes the number in groups
+      joins the card.)*
 
 - [x] `check:privacy` misses files git doesn't track yet *(found
       2026-12-02 on branch `compose-minimize-scale`, PR #312)*.

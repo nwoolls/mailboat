@@ -1515,6 +1515,28 @@ fn shipment_cards_join_emails_about_one_package_within_one_account() {
     store::set_body(&mut db.conn(), id, &body, &[]).unwrap();
     assert_eq!(open(a.id, "m1").emails, 4);
 
+    // And one that writes it in groups, with no-break spaces between some.
+    store::upsert_thread(
+        &mut db.conn(),
+        a.id,
+        &thread(
+            "t13",
+            "m13",
+            "store@x.example",
+            "Out for delivery",
+            start + 2 * DAY,
+            &["INBOX"],
+        ),
+    )
+    .unwrap();
+    let id = message_id(&db, a.id, "m13");
+    let body = StoredBody {
+        html: None,
+        text: Some("Arriving today. Tracking number: 1Z\u{a0}999\u{a0}AA1 01 2345 6784".into()),
+    };
+    store::set_body(&mut db.conn(), id, &body, &[]).unwrap();
+    assert_eq!(open(a.id, "m1").emails, 5);
+
     // Many nearer emails about orders whose bodies aren't cached don't
     // crowd out the ones that are.
     for i in 0..250 {
@@ -1526,7 +1548,7 @@ fn shipment_cards_join_emails_about_one_package_within_one_account() {
         )
         .unwrap();
     }
-    assert_eq!(open(a.id, "m1").emails, 4);
+    assert_eq!(open(a.id, "m1").emails, 5);
 
     // The order ships as a second package too: the order confirmation
     // can't tell which is its own, so it keeps its own card.
@@ -1554,7 +1576,7 @@ fn shipment_cards_join_emails_about_one_package_within_one_account() {
     assert_eq!(card.status, Some(ShipmentStatus::Ordered));
     assert_eq!(card.tracking_number, None);
     // The shipping email still joins its own package's emails.
-    assert_eq!(open(a.id, "m2").emails, 4);
+    assert_eq!(open(a.id, "m2").emails, 5);
 }
 
 fn message_id(db: &Db, account: AccountId, gmail: &str) -> MessageId {
