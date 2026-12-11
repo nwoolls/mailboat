@@ -206,6 +206,21 @@ describe("history", () => {
     expect(lastPerDay([a, b, c], (iso) => iso.slice(0, 10))).toEqual([b, c]);
   });
 
+  it("gives no average until the history covers a day", () => {
+    const p = (at: string, days: number, check: number) => ({
+      at,
+      days,
+      check,
+      install: 0,
+      update: 0,
+    });
+    // Two snapshots a couple of hours apart, either side of midnight.
+    expect(recentAverage([p("2026-01-11T00:15:00Z", 0.1, 0)], "check")).toBeNull();
+    expect(
+      recentAverage([p("2026-01-11T00:15:00Z", 0.1, 0), p("2026-01-12T00:15:00Z", 1, 20)], "check"),
+    ).toBeCloseTo(20 / 1.1);
+  });
+
   it("counts only the part of a long gap inside the week", () => {
     const p = (at: string, days: number, check: number) => ({
       at,
