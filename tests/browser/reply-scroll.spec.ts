@@ -796,10 +796,15 @@ test("Reply with AI: scrolling up during the slide ends the opening", async ({ p
       still = reader.scrollHeight === height ? still + 1 : 0;
       height = reader.scrollHeight;
     }
-    window.dispatchEvent(new WheelEvent("wheel"));
+    // Back down by the scroll bar, held until the scroll has been seen: a
+    // wheel counts as a hand for only 600 ms, and a runner stalled longer
+    // before the scroll event left the reply let go (docs/ROADMAP.md →
+    // Flaky tests).
+    reader.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     moved = scrolled();
     reader.scrollTop = reader.scrollHeight;
     await moved;
+    window.dispatchEvent(new PointerEvent("pointerup"));
     const asked: string[] = [];
     const scrollTo = reader.scrollTo.bind(reader);
     reader.scrollTo = ((options: ScrollToOptions) => {

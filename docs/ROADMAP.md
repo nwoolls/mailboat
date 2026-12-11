@@ -6279,6 +6279,23 @@ the way, and one bug in the app caused flaky failures; all three are in
         20 of 20 on 4 workers, 4 of 4 on the slowed page, 4 of 4 with the
         stall, and the whole file 78 of 78 (`--repeat-each=3`, 4
         workers).
+      - 2026-12-11, CI on #435 (branch `search-builder`, which doesn't touch
+        the reply or the reader's scrolling),
+        https://github.com/nwoolls/mailboat/actions/runs/48684680665,
+        browser tests part 2: the same error, received 0. The other 186
+        tests in that part passed. It passed 20 of 20 locally.
+      - Fixed 2026-12-11 (branch `flaky-reply-slide`). The test went back to
+        the end with a wheel event as its sign of a hand on the scroll, and
+        the app counts a wheel as a hand for 600 ms (`HAND_MS`). A runner
+        stalled longer than that before the scroll event made the scroll
+        not by hand, so the reply stayed let go and asked for no scroll
+        when it grew. The test now holds the scroll bar (a press on the
+        reader, released once the scroll has been seen), which counts as a
+        hand for as long as it's held. With the page stalled 700 ms before
+        the scroll event: the old test failed 4 of 4, the new one passed 8
+        of 8. Without the stall: 20 of 20 on 4 workers, 4 of 4 on the
+        slowed page, and the whole file 99 of 99 (`--repeat-each=3`, 4
+        workers).
 
 - [x] `reader-keyboard.spec.ts`: "back from the list, focus goes to an
       email that shows".
