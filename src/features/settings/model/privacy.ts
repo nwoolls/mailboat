@@ -85,8 +85,11 @@ export function leavesRows(
   // rule of the email they come from (`quote_preview`, `draft_rule`); a
   // reopened draft whose email isn't here waits for Show here
   // (`DraftImages.tsx`), whatever the setting.
+  // The menu over an email's image fetches a web image again
+  // (`email_image` in commands.rs); an inline or downloaded one is already
+  // in the email.
   imagesWhen +=
-    " A reply, forward or reopened draft loads the images of the email it comes from as that email would. A reopened draft whose email isn't on this computer loads them only when you choose Show here.";
+    " A reply, forward or reopened draft loads the images of the email it comes from as that email would. A reopened draft whose email isn't on this computer loads them only when you choose Show here. Saving, copying or opening an image from its right-click menu downloads it again if it wasn't downloaded already.";
 
   const uses = cloudUses(settings.ai);
   const exists = new Set(accountIds);
@@ -180,7 +183,7 @@ export function staysOnThisComputer(
 
 /** What never leaves the computer, whatever the settings. */
 export const STAYS_ON_THIS_COMPUTER: readonly string[] = [
-  "Your mail cache, with the attachments and images it keeps, encrypted with a key kept in the system keychain. An attachment you open in another app gets an unencrypted copy, deleted when the app quits or starts again once no other app has it open.",
+  "Your mail cache, with the attachments and images it keeps, encrypted with a key kept in the system keychain. An attachment or an email's image you open in another app gets an unencrypted copy, deleted when the app quits or starts again once no other app has it open.",
   "Sign-in tokens, kept in the system keychain and never in a file.",
   "Searching the mail stored here, and finding the sign-in codes and package tracking numbers in it. A package's number or order goes to its carrier, its store or the tracking site its email links to only when you click Track package or View order, which open that page in your browser.",
   "A sign-in code copied with its Copy button is marked as sensitive, so Windows leaves it out of its clipboard history, and clipboard managers that honor the mark leave it out or hide it. The mark doesn't turn off clipboard sync to your other devices, though on Windows the code goes only when sync is automatic, since manual sync sends what you pick from the history.",

@@ -16,7 +16,10 @@ const SAVABLE = /^(data:image\/|https?:)/i;
  */
 export function emailMenuTarget(el: Element | null): EmailMenuTarget {
   const img = el?.closest("img");
-  const src = img?.getAttribute("src") ?? "";
+  // A blocked or missing image is shown as the sanitizer's placeholder
+  // box (`mail::sanitize`), whose address is a 1×1 stand-in, not the image.
+  const placeholder = img?.matches("[data-safe-blocked], [data-safe-inline]") ?? false;
+  const src = placeholder ? "" : (img?.getAttribute("src") ?? "");
   const a = el?.closest("a[href]");
   const href = a?.getAttribute("href") ?? "";
   return {
@@ -25,12 +28,12 @@ export function emailMenuTarget(el: Element | null): EmailMenuTarget {
   };
 }
 
-/** The menu's items, image ones first, in Safari's order. */
+/** The menu's items, image ones first, after Open in Preview in Safari's order. */
 export function emailMenuItems(
   t: EmailMenuTarget,
-): ("saveImage" | "copyImage" | "openLink" | "copyLink")[] {
+): ("openImage" | "saveImage" | "copyImage" | "openLink" | "copyLink")[] {
   return [
-    ...(t.image ? (["saveImage", "copyImage"] as const) : []),
+    ...(t.image ? (["openImage", "saveImage", "copyImage"] as const) : []),
     ...(t.link ? (["openLink", "copyLink"] as const) : []),
   ];
 }

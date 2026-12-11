@@ -95,6 +95,16 @@ impl Prefetch {
     }
 }
 
+/// A client for fetching an image from an email again (its right-click
+/// menu's Save, Copy and Open), with the same guards as prefetching: HTTPS
+/// only, public addresses only, no redirect to the local network.
+pub fn image_client() -> Result<reqwest::Client> {
+    client_builder()
+        .https_only(true)
+        .build()
+        .map_err(|e| crate::CoreError::Other(format!("image client: {e}")))
+}
+
 /// The image client's settings: see `Prefetch::new`, and the top for the
 /// resolver and redirect rule.
 fn client_builder() -> reqwest::ClientBuilder {

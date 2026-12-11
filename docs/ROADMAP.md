@@ -11950,6 +11950,20 @@ within Mimestream and can't sync with Gmail.
       the number of days, and what to leave out (mailing lists, receipts,
       newsletters, automatic replies).
 
+- [x] Open an image in an email in Preview, to print it *(owner request,
+      2026-12-11; Gmail has this)*. On the Mac, right-clicking an image in
+      an email shows Open in Preview first, which opens it in the system's
+      image app, where it can be printed. Windows has no change yet: the
+      app's menu over email images is the Mac's only, and comes to Windows
+      with the rest of that menu. The copy it
+      opens is a PNG, JPEG, GIF, WebP or BMP, told by the image's own
+      bytes, and goes where opened attachments go. A blocked or missing
+      image's placeholder box gets no image items. *First built as a left
+      click on large images, which wrapped each one in a link inside the
+      email; the reviews found that this could change how an email looks
+      and what a copy of its text holds, so the owner chose the menu item
+      instead (2026-12-11). A bar on hover is in "Later / unscheduled".*
+
 - [ ] Optional *(moved from Milestone 15, 2026-11-05; moved from
       Milestone 17 when it closed, owner, 2026-11-14)*: a Homebrew tap of
       the owner's own (the main Homebrew list needs an app to be popular
@@ -11994,6 +12008,13 @@ within Mimestream and can't sync with Gmail.
         open), and a sentence on the website's cards if one fits. Nothing
         in the privacy policy changes: no new permission, host or setting,
         and the state is a label in the person's own Gmail.
+      - [ ] Open in Preview: a FEATURES.md line (an image's right-click
+        menu in an email opens it in Preview, to print), and FEATURES.md's
+        and the privacy policy's sentence on unencrypted copies of opened
+        attachments extended to images opened this way, and the policy's
+        line on when images load saying that the menu's Save, Copy and
+        Open download an image again if it wasn't downloaded already, as
+        Settings → Privacy already says.
       - [ ] Writing style: a FEATURES.md line under the writing assistant
         (a style for each account in Settings → AI → Writing), and a few
         words on the AI card if one fits. The privacy policy stays as it
@@ -12174,7 +12195,39 @@ within Mimestream and can't sync with Gmail.
       just before `RunEvent::Ready` (Architecture decisions,
       2026-12-11).)*
 
+- [x] Label names don't show as Gmail spells them, and a new label loses
+      the spaces typed around a "/" *(found 2026-12-11 by the owner in
+      0.6.0-beta.0)*. The label picker, the command palette and the rule
+      editor join a name's parts with " / ", so "Acme: Review" shows as
+      "Acme / Review" and "Projects/2026" as "Projects / 2026", and they
+      drop brackets, so "[Imap]/Outbox" shows as "Imap / Outbox". The
+      sidebar does the same for a lone chain shown as one row. A saved
+      search named after a nested label takes only its last part. Creating
+      "Foo / Bar" makes "Foo/Bar" in Gmail, while the sidebar shows
+      "Foo / Bar".
+      *(Done 2026-12-11, branch `label-names`: every place that shows a
+      label as one name shows it as Gmail has it. The sidebar nests on
+      "/" only, splitting the name as it is, with nothing trimmed and no
+      grouping on "Prefix: ", and a lone chain shows its whole name.
+      Create and Rename send the name as typed, trimmed only at the ends,
+      and Create keeps the name Gmail answers with.)*
+
+- [ ] The attachment eye's Quick Look shows "[DEBUG]" in its title bar
+      *(found by the owner, 2026-12-11, while trying Open in Preview,
+      in "Other items" above)*. `files::quick_look` runs `qlmanage -p`, Apple's tool for
+      debugging Quick Look, release builds included. The real Quick Look
+      panel (`QLPreviewPanel`) needs native code; the other choice is to
+      open the attachment in its default app, as clicking its name does.
+      Neither prints from the preview: Quick Look has no print button.
+
 ## Later / unscheduled
+
+- [ ] A bar on an email's image when the pointer rests on it, with Open
+      in Preview, Save and Copy *(owner, 2026-12-11; mockup: the artifact
+      "Email image hover bar")*. Nothing runs inside an email, so the app
+      would ask the email what's under the pointer several times a second
+      and place the bar over the image on its own page, following scrolls
+      and text size. The right-click menu has the same items meanwhile.
 
 - [ ] Keep running in the notification area on Windows *(moved from
       0.6.0's "Keep running when the window closes", owner, 2026-12-11)*:
