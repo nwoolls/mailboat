@@ -12132,6 +12132,23 @@ within Mimestream and can't sync with Gmail.
       just before `RunEvent::Ready` (Architecture decisions,
       2026-12-11).)*
 
+- [x] Label names don't show as Gmail spells them, and a new label loses
+      the spaces typed around a "/" *(found 2026-12-11 by the owner in
+      0.6.0-beta.0)*. The label picker, the command palette and the rule
+      editor join a name's parts with " / ", so "Acme: Review" shows as
+      "Acme / Review" and "Projects/2026" as "Projects / 2026", and they
+      drop brackets, so "[Imap]/Outbox" shows as "Imap / Outbox". The
+      sidebar does the same for a lone chain shown as one row. A saved
+      search named after a nested label takes only its last part. Creating
+      "Foo / Bar" makes "Foo/Bar" in Gmail, while the sidebar shows
+      "Foo / Bar".
+      *(Done 2026-12-11, branch `label-names`: every place that shows a
+      label as one name shows it as Gmail has it. The sidebar nests on
+      "/" only, splitting the name as it is, with nothing trimmed and no
+      grouping on "Prefix: ", and a lone chain shows its whole name.
+      Create and Rename send the name as typed, trimmed only at the ends,
+      and Create keeps the name Gmail answers with.)*
+
 ## Later / unscheduled
 
 - [ ] Keep running in the notification area on Windows *(moved from
