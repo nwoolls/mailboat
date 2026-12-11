@@ -261,8 +261,25 @@ Nothing goes to `main` directly. For each piece of work:
 
 1. Branch from an up-to-date `main` (`git switch -c <topic>`), commit there
    (the checks and commit rules above still apply), and push the branch.
+   Before every push (the first one too), bring the branch up to date:
+   `git fetch origin`, then `git merge origin/main`, resolve any conflict,
+   and run the checks again if the merge brought in anything. Merge, don't
+   rebase: a rebased branch needs a force push, which is never allowed.
+   Other sessions merge work all day, and a branch is often hours old by
+   the time its reviews are done, so a branch pushed without this tends to
+   open as a pull request that already conflicts (owner, 2026-12-11). The
+   shared logs conflict most: `docs/ROADMAP.md` (items ticked in the same
+   section) and the end of the decisions table in `docs/ARCHITECTURE.md`
+   (rows appended last). Keep both sides: every row and note from each,
+   rows in date order.
 2. Open a pull request with `gh pr create`: what changed and why, and the
-   roadmap item it ticks. One topic per pull request.
+   roadmap item it ticks. One topic per pull request. Then check that
+   GitHub sees no conflict (`gh pr view --json mergeable` says
+   `MERGEABLE`; `UNKNOWN` means it's still working it out, so ask again).
+   Right after a push it can still answer for the commit before, so
+   believe it only once `gh pr view --json headRefOid` names the commit
+   you pushed. If it says `CONFLICTING`, merge `origin/main` again as
+   above and push.
 3. Wait for the checks (`gh pr checks`) and for Copilot's review. Deal with
    every review comment: fix it, or reply with why not. A failing check is
    never "flaky" until the logs show it.
