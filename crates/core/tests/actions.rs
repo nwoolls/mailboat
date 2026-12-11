@@ -1079,6 +1079,34 @@ fn all_new_mail_includes_archived_but_not_spam_or_trash() {
         .is_empty());
 }
 
+/// The sync log's note on new mail reads each email's internal date.
+#[test]
+fn internal_dates_read_each_cached_email() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    load_t1(&db, a);
+    let rows: Vec<(MessageId, i64)> = {
+        let conn = db.conn();
+        let mut stmt = conn
+            .prepare("SELECT id, internal_date FROM messages WHERE account_id = ?1 ORDER BY id")
+            .unwrap();
+        let rows = stmt
+            .query_map([a], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        rows
+    };
+    assert!(!rows.is_empty());
+    let ids: Vec<MessageId> = rows.iter().map(|(id, _)| *id).collect();
+    let mut dates = store::internal_dates(&db.conn(), &ids).unwrap();
+    dates.sort_unstable();
+    let mut expected: Vec<i64> = rows.iter().map(|(_, d)| *d).collect();
+    expected.sort_unstable();
+    assert_eq!(dates, expected);
+    assert!(store::internal_dates(&db.conn(), &[]).unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn senders_say_who_has_unread_mail_and_follow_read_changes() {
     let server = MockServer::start().await;

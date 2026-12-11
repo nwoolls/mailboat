@@ -11863,6 +11863,16 @@ within Mimestream and can't sync with Gmail.
       first) and `winget` for Windows
       *(moved to 0.6.0, owner, 2026-12-10)*
 
+- [x] The sync log says how long ago new mail arrived *(issue #433;
+      owner, 2026-12-10)*. When a sync picks up new mail, its log line
+      adds a note such as "; 2 new, received 40s–3m ago", read from each
+      email's internal date, so a report of late mail shows whether Gmail
+      or the app's sync was slow. It counts the same mail that notifies
+      (new unread mail outside Sent, Drafts, Spam and Trash), gives one
+      age or the shortest and longest, and holds only the count and the
+      ages, never a subject, sender or content. Nothing new is stored or
+      sent.
+
 ### Bugs
 
 - [ ] Two Undo cases left from 0.5.0's "Edge cases left in the per-email

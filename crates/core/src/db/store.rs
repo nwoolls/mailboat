@@ -940,6 +940,22 @@ pub fn new_unread_messages(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// When Gmail received each of these emails (its internal date, in
+/// milliseconds), for the sync log's note on how long new mail took to
+/// arrive. Emails no longer cached are left out; the order is unspecified.
+pub fn internal_dates(conn: &Connection, ids: &[MessageId]) -> Result<Vec<i64>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sql = format!(
+        "SELECT internal_date FROM messages WHERE id IN ({})",
+        placeholders(ids.len()),
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(ids.iter()), |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Of these emails, the ones in Primary as `split` sorts them (every one,
 /// for an account with Inbox categories off), in the order given: what
 /// notifies about new Inbox mail while categories are on.

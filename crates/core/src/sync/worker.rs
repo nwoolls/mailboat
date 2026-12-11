@@ -227,10 +227,15 @@ async fn run_worker(
         let wait: Option<Duration> = match result {
             Ok(outcome) => {
                 failures = 0;
+                // How long new mail took to reach the app, so a report of
+                // late mail shows whether Gmail or the sync was slow. Ages
+                // only; nothing about the emails themselves.
+                let dates = store::internal_dates(&db.conn(), &outcome.new_unread);
+                let arrival = arrival_note(crate::db::now_millis(), &dates.unwrap_or_default());
                 events.log(
                     account,
                     &format!(
-                        "sync ok ({:?}): {} threads changed",
+                        "sync ok ({:?}): {} threads changed{arrival}",
                         outcome.kind, outcome.changed_threads
                     ),
                 );
@@ -448,4 +453,86 @@ fn set_status(
         error_message: message,
         last_sync_at: None,
     }));
+}
+
+/// The sync log's note on new mail: how many arrived and how long ago
+/// Gmail received them (`dates` are internal dates in milliseconds), as
+/// "; 2 new, received 40s–3m ago". One age when they all round the same,
+/// and nothing when there is no new mail.
+fn arrival_note(now: i64, dates: &[i64]) -> String {
+    let (Some(&newest), Some(&oldest)) = (dates.iter().max(), dates.iter().min()) else {
+        return String::new();
+    };
+    let shortest = age(now - newest);
+    let longest = age(now - oldest);
+    let ages = if shortest == longest {
+        shortest
+    } else {
+        format!("{shortest}–{longest}")
+    };
+    format!("; {} new, received {ages} ago", dates.len())
+}
+
+/// A rough age: seconds, minutes, hours or days, rounded down. A date
+/// slightly ahead of this computer's clock counts as just now.
+fn age(millis: i64) -> String {
+    let secs = millis.max(0) / 1000;
+    match secs {
+        s if s < 60 => format!("{s}s"),
+        s if s < 3600 => format!("{}m", s / 60),
+        s if s < 2 * 86_400 => format!("{}h", s / 3600),
+        s => format!("{}d", s / 86_400),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::arrival_note;
+
+    const NOW: i64 = 1_800_000_000_000;
+
+    #[test]
+    fn no_new_mail_adds_nothing() {
+        assert_eq!(arrival_note(NOW, &[]), "");
+    }
+
+    #[test]
+    fn one_email_gives_one_age() {
+        assert_eq!(
+            arrival_note(NOW, &[NOW - 40_000]),
+            "; 1 new, received 40s ago"
+        );
+    }
+
+    #[test]
+    fn several_give_the_range_in_any_order() {
+        let dates = [NOW - 185_000, NOW - 3 * 3_600_000, NOW - 40_000];
+        assert_eq!(arrival_note(NOW, &dates), "; 3 new, received 40s–3h ago");
+    }
+
+    #[test]
+    fn ages_that_round_the_same_show_once() {
+        let dates = [NOW - 61_000, NOW - 119_000];
+        assert_eq!(arrival_note(NOW, &dates), "; 2 new, received 1m ago");
+    }
+
+    #[test]
+    fn units_step_up_and_a_clock_ahead_counts_as_now() {
+        assert_eq!(
+            arrival_note(NOW, &[NOW + 5_000]),
+            "; 1 new, received 0s ago"
+        );
+        assert_eq!(
+            arrival_note(NOW, &[NOW - 59 * 60_000]),
+            "; 1 new, received 59m ago"
+        );
+        assert_eq!(
+            arrival_note(NOW, &[NOW - 47 * 3_600_000]),
+            "; 1 new, received 47h ago"
+        );
+        assert_eq!(
+            arrival_note(NOW, &[NOW - 3 * 86_400_000]),
+            "; 1 new, received 3d ago"
+        );
+    }
 }
