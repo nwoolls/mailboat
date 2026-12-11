@@ -126,31 +126,41 @@ impl SyncEngine<'_> {
     /// An account cached under an older, narrower scope is widened after
     /// its incremental pass.
     pub async fn run(&self) -> Result<SyncOutcome> {
+        let mut outcome = self.sync_mail().await?;
+        self.upkeep(&mut outcome).await?;
+        Ok(outcome)
+    }
+
+    /// The part of a pass that brings the mail up to date and moves the
+    /// history cursor past it. Once it returns, the next pass starts after
+    /// this one's new mail, so the caller must announce `new_inbox` and
+    /// `new_unread` even if `upkeep` then fails: no later pass will.
+    pub async fn sync_mail(&self) -> Result<SyncOutcome> {
         let cursor = store::history_id(&self.db.conn(), self.account)?;
-        let mut outcome = match cursor {
+        match cursor {
             Some(start) => match self.incremental(start).await {
                 Err(CoreError::HistoryExpired) => self.full_then_catch_up().await,
                 other => other,
             },
             None => self.full_then_catch_up().await,
-        }?;
+        }
+    }
+
+    /// The rest of a pass, after `sync_mail`: widening the sync scope,
+    /// marking attachments once, and downloading recent bodies. Each picks
+    /// up where it stopped on the next pass if it fails.
+    pub async fn upkeep(&self, outcome: &mut SyncOutcome) -> Result<()> {
         let scope = store::scope_version(&self.db.conn(), self.account)?;
         if outcome.kind == SyncKind::Incremental && scope < SCOPE_VERSION {
             let added = self.widen().await?;
-            outcome = SyncOutcome {
-                kind: SyncKind::Widened,
-                changed_threads: outcome.changed_threads + added,
-                new_inbox: outcome.new_inbox,
-                new_unread: outcome.new_unread,
-                labels_changed: outcome.labels_changed,
-            };
+            outcome.kind = SyncKind::Widened;
+            outcome.changed_threads += added;
         }
         let attachments = store::attachments_version(&self.db.conn(), self.account)?;
         if attachments < ATTACHMENTS_VERSION {
             self.mark_attachments().await?;
         }
-        self.prefetch_bodies().await?;
-        Ok(outcome)
+        self.prefetch_bodies().await
     }
 
     /// A full sync, then at once what arrived while it ran. A full sync
