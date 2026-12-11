@@ -223,9 +223,11 @@ export function series(snapshots: Snapshot[], betas = true): Point[] {
 /**
  * The average of a kind's per-day rate over the last `window` days of
  * points. A point covers the days before it, so one that starts before the
- * window counts only for the part inside it.
+ * window counts only for the part inside it. Points covering less than
+ * `minDays` in all give no average: over a few hours a count can sit still
+ * (GitHub's counts also lag), and a daily rate from that reads as zero.
  */
-export function recentAverage(points: Point[], kind: Kind, window = 7): number | null {
+export function recentAverage(points: Point[], kind: Kind, window = 7, minDays = 1): number | null {
   if (!points.length) return null;
   const end = Date.parse(points.at(-1)!.at);
   let sum = 0;
@@ -237,7 +239,7 @@ export function recentAverage(points: Point[], kind: Kind, window = 7): number |
     sum += p[kind] * inside;
     span += inside;
   }
-  return span ? sum / span : null;
+  return span >= minDays ? sum / span : null;
 }
 
 const xmlEscape = (s: string) =>
