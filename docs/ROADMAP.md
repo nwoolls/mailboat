@@ -11933,9 +11933,11 @@ within Mimestream and can't sync with Gmail.
       newsletters, automatic replies).
 
 - [x] Open an image in an email in Preview, to print it *(owner request,
-      2026-12-11; Gmail has this)*. Right-clicking an image in an email
-      shows Open in Preview first (Open Image on Windows), which opens it
-      in the system's image app, where it can be printed. The copy it
+      2026-12-11; Gmail has this)*. On the Mac, right-clicking an image in
+      an email shows Open in Preview first, which opens it in the system's
+      image app, where it can be printed. Windows has no change yet: the
+      app's menu over email images is the Mac's only, and comes to Windows
+      with the rest of that menu. The copy it
       opens is a PNG, JPEG, GIF, WebP or BMP, told by the image's own
       bytes, and goes where opened attachments go. A blocked or missing
       image's placeholder box gets no image items. *First built as a left
