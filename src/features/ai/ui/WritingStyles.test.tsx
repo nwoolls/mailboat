@@ -18,6 +18,7 @@ vi.mock("../../../shared/lib/queries", () => ({
 vi.mock("../../../shared/lib/toast", () => ({ showToast: vi.fn() }));
 
 const { WritingStyles } = await import("./WritingStyles");
+const { forgetStyleSaves, styleSavesSettled } = await import("./styleSaves");
 
 const account = (id: number, email: string, writingStyle = ""): Account => ({
   id,
@@ -30,21 +31,22 @@ const account = (id: number, email: string, writingStyle = ""): Account => ({
   writingStyle,
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // A test that failed before releasing a held save mustn't hold up the next.
+  await Promise.race([styleSavesSettled(), new Promise((r) => setTimeout(r, 500))]);
+  forgetStyleSaves();
   mutate.mockClear();
   mutate.mockImplementation(() => Promise.resolve());
 });
 
-/** Holds the next save's answer until `release` is called. */
+/** Holds the next save's answer until `release` is called (before or after it starts). */
 function holdNextSave(): () => void {
   let release = () => {};
-  mutate.mockImplementationOnce(
-    () =>
-      new Promise<void>((resolve) => {
-        release = resolve;
-      }),
-  );
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  mutate.mockImplementationOnce(() => held);
   return () => release();
 }
 
@@ -90,14 +92,40 @@ describe("WritingStyles", () => {
     expect(screen.getByLabelText("maya@example.com")).toHaveProperty("value", "");
   });
 
-  it("shows a style saved elsewhere, without remounting the box", () => {
+  it("keeps the box's text when the saved style comes back", () => {
     accounts = [account(1, "maya@x.example", "Brief.")];
     const { rerender } = render(<WritingStyles />);
     const box = screen.getByLabelText("maya@x.example");
-    accounts = [account(1, "maya@x.example", "Casual.")];
+    fireEvent.change(box, { target: { value: "Warm." } });
+    fireEvent.blur(box);
+    // Typed back to the old value while "Warm." is on its way.
+    fireEvent.change(box, { target: { value: "Brief." } });
+    accounts = [account(1, "maya@x.example", "Warm.")];
     rerender(<WritingStyles />);
     expect(screen.getByLabelText("maya@x.example")).toBe(box);
+    expect(box).toHaveProperty("value", "Brief.");
+  });
+
+  it("opens on the last style sent, and keeps saves in order across a reopen", async () => {
+    accounts = [account(1, "maya@x.example", "Brief.")];
+    const release = holdNextSave();
+    const first = render(<WritingStyles />);
+    let box = screen.getByLabelText("maya@x.example");
+    fireEvent.change(box, { target: { value: "Warm." } });
+    fireEvent.blur(box);
+    fireEvent.change(box, { target: { value: "Casual." } });
+    fireEvent.blur(box);
+    // Settings is left and opened again before the saves answer; the
+    // account's value hasn't caught up.
+    first.unmount();
+    render(<WritingStyles />);
+    box = screen.getByLabelText("maya@x.example");
     expect(box).toHaveProperty("value", "Casual.");
+    fireEvent.change(box, { target: { value: "Formal." } });
+    fireEvent.blur(box);
+    release();
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(3));
+    expect(mutate.mock.calls.map((c) => c[0].style)).toEqual(["Warm.", "Casual.", "Formal."]);
   });
 
   it("saves a change back while the change is still on its way, in order", async () => {
@@ -116,19 +144,6 @@ describe("WritingStyles", () => {
     release();
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
     expect(mutate.mock.calls.map((c) => c[0].style)).toEqual(["Warm.", "Brief."]);
-  });
-
-  it("keeps a newer edit when an earlier save's result arrives", () => {
-    accounts = [account(1, "maya@x.example", "Brief.")];
-    const { rerender } = render(<WritingStyles />);
-    const box = screen.getByLabelText("maya@x.example");
-    fireEvent.change(box, { target: { value: "Warm." } });
-    fireEvent.blur(box);
-    fireEvent.change(box, { target: { value: "Warm. And more" } });
-    // The saved "Warm." comes back while the box holds a newer edit.
-    accounts = [account(1, "maya@x.example", "Warm.")];
-    rerender(<WritingStyles />);
-    expect(box).toHaveProperty("value", "Warm. And more");
   });
 
   it("names each account's phrases by its address", () => {

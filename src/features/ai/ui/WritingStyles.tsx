@@ -1,8 +1,9 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { Account } from "../../../platform/tauri/bindings";
 import { useAccounts, useAppInfo, useSetWritingStyle } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
-import { addPhrase, STYLE_PHRASES, styleLength, tidyStyle } from "../model/writingStyle";
+import { addPhrase, STYLE_PHRASES, styleLength } from "../model/writingStyle";
+import { queueStyleSave, sentStyle } from "./styleSaves";
 
 /** The limit Rust enforces, until `app_info` has answered. */
 const FALLBACK_MAX = 300;
@@ -37,42 +38,22 @@ export function WritingStyles() {
 }
 
 function AccountStyle({ account, max }: { account: Account; max: number }) {
-  const [text, setText] = useState(account.writingStyle);
-  // A newly saved style shows in the box, but only over what was saved
-  // before (or the same text untidied): never over a newer edit, which a
-  // save still on its way would otherwise undo.
-  const [saved, setSaved] = useState(account.writingStyle);
-  if (saved !== account.writingStyle) {
-    setSaved(account.writingStyle);
-    const shown = tidyStyle(text);
-    if (shown === saved || shown === account.writingStyle) setText(account.writingStyle);
-  }
+  // The box is the style while it's open: this page is the only place a
+  // style changes, so the saved value coming back is only an echo, and
+  // isn't put back in the box. It opens on the last style sent, which the
+  // account's value may not have caught up with.
+  const [text, setText] = useState(() => sentStyle(account.id) ?? account.writingStyle);
   const save = useSetWritingStyle();
-  // Saves go one after another, each compared with the last one sent (the
-  // account's value can lag behind it), so a quick change and change back
-  // still ends on the change back.
-  const queue = useRef<{ sent: string | null; chain: Promise<void> }>({
-    sent: null,
-    chain: Promise.resolve(),
-  });
   const id = `writing-style-${account.id}`;
   const name = account.displayName?.trim();
-  const commit = (style: string) => {
-    const next = tidyStyle(style);
-    const q = queue.current;
-    if (next === (q.sent ?? account.writingStyle)) return;
-    q.sent = next;
-    q.chain = q.chain.then(() =>
-      save.mutateAsync({ account: account.id, style: next }).then(
-        () => undefined,
-        (e: unknown) => {
-          // Not saved: what's stored is what the account says again.
-          if (q.sent === next) q.sent = null;
-          showToast({ tone: "error", message: `Couldn’t save the style: ${errorText(e)}` });
-        },
-      ),
+  const commit = (style: string) =>
+    queueStyleSave(
+      account.id,
+      style,
+      account.writingStyle,
+      (a, s) => save.mutateAsync({ account: a, style: s }),
+      (e) => showToast({ tone: "error", message: `Couldn’t save the style: ${errorText(e)}` }),
     );
-  };
   const length = styleLength(text);
   return (
     <div className="flex flex-col gap-2">
