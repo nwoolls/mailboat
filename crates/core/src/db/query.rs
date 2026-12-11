@@ -171,7 +171,12 @@ const THREAD_COLUMNS: &str = concat!(
           WHERE tl.thread_id = t.id AND l.gmail_label_id = 'SPAM'),
   EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id AND ",
     sent_not_draft!(),
-    ")"
+    "),
+  EXISTS (SELECT 1 FROM thread_labels tl JOIN labels l ON l.id = tl.label_id
+          WHERE tl.thread_id = t.id AND l.kind = 'user' AND l.name = '",
+    // `mute::LABEL`, which a const can't be spliced from (a test checks).
+    env!("BRAND_NAME"),
+    ": Muted')"
 );
 
 /// How long a sign-in code is worth showing on its row: codes expire in
@@ -203,6 +208,7 @@ fn thread_from_row(row: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         in_sent: row.get(15)?,
         // Filled in by `add_code`, which needs the newest message.
         sign_in_code: None,
+        muted: row.get(16)?,
     })
 }
 
@@ -1088,6 +1094,11 @@ pub fn saved_search_count(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_muted_column_names_the_mute_label() {
+        assert!(THREAD_COLUMNS.contains(&format!("l.name = '{}'", crate::mute::LABEL)));
+    }
 
     #[test]
     fn fts_query_escapes_user_input() {

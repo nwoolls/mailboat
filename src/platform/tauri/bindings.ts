@@ -125,6 +125,11 @@ export const commands = {
 	 *  `threads_set_read`.
 	 */
 	threadsSetSpam: (threadIds: ThreadId[], spam: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_spam", { threadIds, spam })),
+	/**
+	 *  Mutes or unmutes threads (`mail_core::mute`). Routed per account like
+	 *  `threads_set_read`.
+	 */
+	threadsSetMuted: (threadIds: ThreadId[], muted: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_muted", { threadIds, muted })),
 	/**  Creates a user label in one account. */
 	labelCreate: (accountId: AccountId, name: string) => typedError<Label, AppError>(__TAURI_INVOKE("label_create", { accountId, name })),
 	/**  Renames a user label (and the labels nested under it). */
@@ -2346,6 +2351,8 @@ export type ThreadSummary = {
 	 *  (`mail::codes`), shown on the row to copy.
 	 */
 	signInCode: string | null,
+	/**  Muted (`mute`): carries the app's mute label in its account. */
+	muted: boolean,
 };
 
 /**

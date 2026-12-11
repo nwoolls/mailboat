@@ -4,7 +4,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import type { Label, LabelId, ThreadId, ThreadSummary } from "../../../platform/tauri/bindings";
 import { rowLabels } from "../model/rowLabels";
 import { rowName } from "../model/rowName";
-import { AiIcon, AttachmentIcon, StarIcon } from "../../../shared/ui/icons";
+import { AiIcon, AttachmentIcon, MutedIcon, StarIcon } from "../../../shared/ui/icons";
 import { useAiStatus, useAppSettings } from "../../../shared/lib/queries";
 import { useLineSummaries } from "../../ai/ui/lineSummaries";
 import { CodePill } from "../../codes/ui/CodePill";
@@ -275,6 +275,7 @@ export function ThreadList({
                 aria-label={rowName({
                   unread: t.unread,
                   starred: t.starred,
+                  muted: t.muted,
                   senders: senders.map((p) => p.text),
                   subject: t.subject,
                   date: formatListDate(t.lastMessageAt),
@@ -383,7 +384,19 @@ export function ThreadList({
                         </span>
                       )}
                     </span>
-                    <span className="ml-auto shrink-0 text-xs text-content/40">
+                    {t.muted && (
+                      // In place of the mute label's chip: what the label
+                      // means, by the date (`mail_core::mute`).
+                      <MutedIcon
+                        size={12}
+                        strokeWidth={2}
+                        className="ml-auto shrink-0 text-content/40"
+                        aria-label="Muted"
+                      />
+                    )}
+                    <span
+                      className={`${t.muted ? "" : "ml-auto "}shrink-0 text-xs text-content/40`}
+                    >
                       {formatListDate(t.lastMessageAt)}
                     </span>
                   </div>

@@ -26,7 +26,7 @@ const label = (id: number, accountId: number, name: string): Label => ({
 it("lists unified views only with several accounts, then each account's views and labels", () => {
   const one = destinations([account(1, "a@x.example")], [label(5, 1, "Work/Acme")]);
   expect(one[0]).toMatchObject({ title: "Inbox", detail: null });
-  expect(one.at(-1)).toMatchObject({ title: "Work / Acme" });
+  expect(one.at(-1)).toMatchObject({ title: "Work/Acme" });
 
   const two = destinations(
     [account(1, "a@x.example"), account(2, "b@y.example")],

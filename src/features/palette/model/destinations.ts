@@ -1,5 +1,4 @@
 import type { Account, Label } from "../../../platform/tauri/bindings";
-import { pickerName } from "../../mailbox/model/labelPicker";
 import {
   ACCOUNT_VIEWS,
   labelSelection,
@@ -37,8 +36,8 @@ export function destinations(accounts: Account[], labels: Label[]): Destination[
       add(viewTitle(view), detail(account), viewSelection(view, account.id));
     const own = labels
       .filter((l) => l.accountId === account.id && l.kind === "user")
-      .toSorted((a, b) => pickerName(a).localeCompare(pickerName(b)));
-    for (const label of own) add(pickerName(label), detail(account), labelSelection(label));
+      .toSorted((a, b) => a.name.localeCompare(b.name));
+    for (const label of own) add(label.name, detail(account), labelSelection(label));
   }
   return out;
 }

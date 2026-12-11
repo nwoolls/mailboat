@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Label, ThreadSummary } from "../../../platform/tauri/bindings";
 import { nextMenuIndex } from "../../../shared/lib/menuNavigation";
 import type { MenuAnchor } from "../../../shared/ui/Menu";
-import { filterLabels, newLabelName, pickerName, pickerPlace } from "../model/labelPicker";
+import { filterLabels, newLabelName, pickerPlace } from "../model/labelPicker";
 import { labelState } from "../model/threadActions";
 import { imeKey } from "../../../shared/lib/platform";
 
@@ -189,7 +189,7 @@ export function LabelPicker({
                     className="h-2 w-2 shrink-0 rounded-full ring-1 ring-stroke"
                     style={{ background: label.colorBg ?? "transparent" }}
                   />
-                  <span className="truncate">{pickerName(label)}</span>
+                  <span className="truncate">{label.name}</span>
                 </button>
               );
             })}
