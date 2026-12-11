@@ -12059,6 +12059,9 @@ within Mimestream and can't sync with Gmail.
       watcher sets the count again, in case it was set before the badge
       was allowed. Someone who answered the earlier request
       isn't asked again; the system adds the option on the next launch.
+      Tried by the owner in a dev build that had answered the earlier
+      request: the badge shows, and the "Badge app icon" switch appears,
+      already on.
       The request stays in `setup`, which Tauri runs on the main thread
       just before `RunEvent::Ready` (Architecture decisions,
       2026-12-11).)*
