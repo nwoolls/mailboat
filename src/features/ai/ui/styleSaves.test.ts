@@ -84,6 +84,26 @@ describe("style saves", () => {
     expect(sentStyle(1)).toBeNull();
   });
 
+  it("hand back to the last confirmed style, not an account value behind it", async () => {
+    const { save, sent, answers } = controlledSave();
+    queueStyleSave(1, "Warm.", "Brief.", save, vi.fn());
+    await flush();
+    answers[0]!.ok();
+    await flush();
+    // Refused (too long, say) while the account still says "Brief.".
+    queueStyleSave(1, "x".repeat(301), "Brief.", save, vi.fn());
+    await flush();
+    answers[1]!.fail();
+    await flush();
+    expect(sentStyle(1)).toBe("Warm.");
+    // So going back to "Brief." is sent: the database holds "Warm.".
+    queueStyleSave(1, "Brief.", "Brief.", save, vi.fn());
+    await flush();
+    answers[2]!.ok();
+    await styleSavesSettled();
+    expect(sent.at(-1)).toBe("Brief.");
+  });
+
   it("keep each account's line apart", async () => {
     const { save, sent, answers } = controlledSave();
     queueStyleSave(1, "Warm.", "", save, vi.fn());

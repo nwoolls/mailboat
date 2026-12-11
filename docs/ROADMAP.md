@@ -12024,6 +12024,17 @@ within Mimestream and can't sync with Gmail.
       starts after those emails, so they never notify. Keeping the pass's
       outcome when a later step fails would fix it.
 
+- [ ] Settings changes made in the window wait for a network connection
+      *(found 2026-12-11 in the review of branch `writing-style`)*: the
+      app's query client keeps TanStack Query's default `networkMode`
+      (`"online"`), so while the computer is offline a mutation pauses
+      before it calls the Rust command, even one that only writes the
+      local database (an account's color, for example). It runs once the
+      connection is back, and is lost if the app quits first. The writing
+      style's save sets `networkMode: "always"` on its own; setting it as
+      the default for mutations in `src/app/App.tsx`, after checking that
+      none depends on pausing, would fix the rest.
+
 - [ ] Two Undo cases left from 0.5.0's "Edge cases left in the per-email
       actions and Undo" *(found 2026-12-08 in the reviews
       of branches `account-queue` and `bulk-partial-undo`; moved from

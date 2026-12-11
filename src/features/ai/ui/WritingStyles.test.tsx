@@ -153,6 +153,24 @@ describe("WritingStyles", () => {
     expect(group.querySelectorAll("button")).toHaveLength(5);
   });
 
+  it("saves what was typed when the box goes away without losing focus", async () => {
+    accounts = [account(1, "maya@x.example", "Brief.")];
+    const { unmount } = render(<WritingStyles />);
+    fireEvent.change(screen.getByLabelText("maya@x.example"), { target: { value: "Warm." } });
+    unmount();
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
+    expect(mutate.mock.calls[0]![0]).toEqual({ account: 1, style: "Warm." });
+  });
+
+  it("keeps a long paste whole, leaving the limit to the counter", () => {
+    accounts = [account(1, "maya@x.example")];
+    render(<WritingStyles />);
+    const box = screen.getByLabelText("maya@x.example");
+    expect(box.hasAttribute("maxlength")).toBe(false);
+    fireEvent.change(box, { target: { value: `Be${" ".repeat(600)}brief.` } });
+    expect(screen.getByText("9 / 300")).toBeTruthy();
+  });
+
   it("counts characters against the limit", () => {
     accounts = [account(1, "maya@x.example", "Brief.")];
     render(<WritingStyles />);

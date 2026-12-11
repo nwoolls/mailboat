@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Account } from "../../../platform/tauri/bindings";
 import { useAccounts, useAppInfo, useSetWritingStyle } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
@@ -46,7 +46,11 @@ function AccountStyle({ account, max }: { account: Account; max: number }) {
   const save = useSetWritingStyle();
   const id = `writing-style-${account.id}`;
   const name = account.displayName?.trim();
-  const commit = (style: string) =>
+  // Typed but not yet saved: saved when the box goes away without losing
+  // focus first (a notification click closes Settings directly).
+  const unsaved = useRef<string | null>(null);
+  const commit = (style: string) => {
+    unsaved.current = null;
     queueStyleSave(
       account.id,
       style,
@@ -54,6 +58,14 @@ function AccountStyle({ account, max }: { account: Account; max: number }) {
       (a, s) => save.mutateAsync({ account: a, style: s }),
       (e) => showToast({ tone: "error", message: `Couldn’t save the style: ${errorText(e)}` }),
     );
+  };
+  const saveUnsaved = useRef(() => {});
+  useEffect(() => {
+    saveUnsaved.current = () => {
+      if (unsaved.current !== null) commit(unsaved.current);
+    };
+  });
+  useEffect(() => () => saveUnsaved.current(), []);
   const length = styleLength(text);
   return (
     <div className="flex flex-col gap-2">
@@ -70,10 +82,12 @@ function AccountStyle({ account, max }: { account: Account; max: number }) {
         id={id}
         rows={2}
         value={text}
-        maxLength={max * 2}
         placeholder="e.g. Friendly and professional. Short paragraphs."
         aria-describedby={`${id}-count`}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          unsaved.current = e.target.value;
+        }}
         onBlur={() => commit(text)}
         className="w-full resize-none rounded-lg bg-selection px-2.5 py-1.5 text-[13px] leading-relaxed text-content outline-none placeholder:text-content/40 focus:ring-1 focus:ring-accent/50"
       />
