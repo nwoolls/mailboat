@@ -166,6 +166,17 @@ fn filename_for(url: &url::Url, mime: &str) -> String {
     }
 }
 
+/// Whether `src` is a web address on the reader's own computer or network
+/// (`local_hosts`). The sanitizer never leaves such an image in an email;
+/// this stops one reaching the menu's Save, Copy and Open anyway, since a
+/// literal address skips the image client's public-only lookup.
+pub fn is_local_address(src: &str) -> bool {
+    url::Url::parse(src)
+        .ok()
+        .and_then(|u| u.host().map(|h| super::local_hosts::is_local_host(&h)))
+        .unwrap_or(false)
+}
+
 /// The extension of an image another app may open, read from its first
 /// bytes: PNG, JPEG, GIF, WebP or BMP, the types the reader shows inline.
 /// Anything else (SVG, which can carry scripts, or a file that only claims
@@ -185,6 +196,22 @@ pub fn open_extension(bytes: &[u8]) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_addresses_are_told_apart() {
+        for local in [
+            "https://127.0.0.1/a.png",
+            "https://192.168.1.2/a.png",
+            "https://[::1]/a.png",
+            "https://localhost/a.png",
+            "https://router/a.png",
+        ] {
+            assert!(is_local_address(local), "{local}");
+        }
+        for other in ["https://img.example.com/a.png", "data:image/png;base64,AA"] {
+            assert!(!is_local_address(other), "{other}");
+        }
+    }
 
     #[test]
     fn only_real_raster_images_may_be_opened() {

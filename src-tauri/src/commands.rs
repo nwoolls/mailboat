@@ -1238,7 +1238,7 @@ pub async fn email_image_save(state: State<'_, AppState>, src: String) -> CmdRes
         .downloads_dir
         .clone()
         .ok_or_else(|| CoreError::Config("couldn't find the Downloads folder".into()))?;
-    let image = mail_core::mail::saved_image::load(&image_client()?, &src).await?;
+    let image = email_image(&src).await?;
     let target = attachments::unique_path(&downloads, &image.filename);
     std::fs::write(&target, &image.bytes)
         .map_err(|e| CoreError::Other(format!("could not save to Downloads: {e}")))?;
@@ -1311,7 +1311,7 @@ pub fn download_reveal(state: State<'_, AppState>, file_name: String) -> CmdResu
 #[tauri::command]
 #[specta::specta]
 pub async fn email_image_copy(src: String) -> CmdResult<()> {
-    let image = mail_core::mail::saved_image::load(&image_client()?, &src).await?;
+    let image = email_image(&src).await?;
     Ok(crate::email_menu::copy_image(&image.bytes).map_err(CoreError::Other)?)
 }
 
@@ -1324,7 +1324,7 @@ pub async fn email_image_copy(src: String) -> CmdResult<()> {
 #[tauri::command]
 #[specta::specta]
 pub async fn email_image_open(state: State<'_, AppState>, src: String) -> CmdResult<()> {
-    let image = mail_core::mail::saved_image::load(&image_client()?, &src).await?;
+    let image = email_image(&src).await?;
     let ext = mail_core::mail::saved_image::open_extension(&image.bytes)
         .ok_or_else(|| CoreError::Invalid("that image can't be opened in another app".into()))?;
     let path = mail_core::sealed::decrypted_copy(
@@ -1336,10 +1336,16 @@ pub async fn email_image_open(state: State<'_, AppState>, src: String) -> CmdRes
     Ok(files::open(&path)?)
 }
 
-/// The client that fetches an email's image again, with prefetching's
-/// guards (`mail::prefetch::image_client`).
-fn image_client() -> CmdResult<mail_core::reqwest::Client> {
-    Ok(mail_core::mail::prefetch::image_client()?)
+/// An email's image for its right-click menu: decoded from a `data:` URL,
+/// or fetched again with prefetching's guarded client
+/// (`mail::prefetch::image_client`). An address on the reader's own
+/// computer or network is refused first.
+async fn email_image(src: &str) -> CmdResult<mail_core::mail::saved_image::EmailImage> {
+    if mail_core::mail::saved_image::is_local_address(src) {
+        return Err(CoreError::Invalid("that image is on this computer's network".into()).into());
+    }
+    let http = mail_core::mail::prefetch::image_client()?;
+    Ok(mail_core::mail::saved_image::load(&http, src).await?)
 }
 
 /// Opens a link from an email (its `email-link:` address, as the email

@@ -85,8 +85,11 @@ export function leavesRows(
   // rule of the email they come from (`quote_preview`, `draft_rule`); a
   // reopened draft whose email isn't here waits for Show here
   // (`DraftImages.tsx`), whatever the setting.
+  // The menu over an email's image fetches a web image again
+  // (`email_image` in commands.rs); an inline or downloaded one is already
+  // in the email.
   imagesWhen +=
-    " A reply, forward or reopened draft loads the images of the email it comes from as that email would. A reopened draft whose email isn't on this computer loads them only when you choose Show here.";
+    " A reply, forward or reopened draft loads the images of the email it comes from as that email would. A reopened draft whose email isn't on this computer loads them only when you choose Show here. Saving, copying or opening an image from its right-click menu downloads it again if it wasn't downloaded already.";
 
   const uses = cloudUses(settings.ai);
   const exists = new Set(accountIds);
