@@ -47,45 +47,60 @@ export function labelPath(name: string): LabelPart[] {
   return parts.filter((p) => p.key !== "");
 }
 
-/** A node while the tree is built: the name its part is cut from. */
-type Building = Omit<LabelNode, "children"> & {
+/** A node while the tree is built. */
+type Building = Omit<LabelNode, "children" | "name"> & {
   children: Building[];
-  /** The first label under the node, whose name the part is cut from. */
+  /** The first label under the node, for a group with no label of its own. */
   source: string;
-  start: number;
-  end: number;
+  /** The parts of the path the row covers: `from` to `to`, by index. */
+  from: number;
+  to: number;
 };
 
 /**
  * The account's labels as a tree, sorted by name. Groups only appear with
  * two or more entries: a lone chain like "[Gmail]/Trash/Sent" stays one row,
- * showing the whole name as it is, instead of three nested levels.
+ * showing the whole name as it is, instead of three nested levels. Two
+ * labels with the same path ("Acme: Review" and "Acme/Review") each get a
+ * row of their own.
  */
 export function labelTree(labels: Label[]): LabelNode[] {
-  const root: Building = {
-    key: "",
-    name: "",
-    label: null,
-    children: [],
-    source: "",
-    start: 0,
-    end: 0,
-  };
+  const root: Building = { key: "", label: null, children: [], source: "", from: 0, to: -1 };
   for (const label of labels) {
     let node = root;
-    for (const part of labelPath(label.name)) {
-      const key = node.key ? `${node.key}/${part.key}` : part.key;
+    const path = labelPath(label.name);
+    path.forEach((part, i) => {
+      let key = node.key ? `${node.key}/${part.key}` : part.key;
       let child = node.children.find((c) => c.key === key);
+      if (child?.label && i === path.length - 1) {
+        // The path is another label's: this one gets a row beside it.
+        key = `${key}#${label.id}`;
+        child = undefined;
+      }
       if (!child) {
-        const { start, end } = part;
-        child = { key, name: "", label: null, children: [], source: label.name, start, end };
+        child = { key, label: null, children: [], source: label.name, from: i, to: i };
         node.children.push(child);
       }
       node = child;
-    }
+    });
     if (node !== root) node.label = label;
   }
   return tidy(root.children);
+}
+
+/**
+ * What a row shows: its parts of the name as the label spells them (the
+ * row's own label, or for a group the first label under it, whose path
+ * runs through the same parts). A top-level row for a label shows the
+ * whole name, empty parts (a leading or doubled "/") included.
+ */
+function rowName(node: Building): string {
+  const name = node.label?.name ?? node.source;
+  if (node.label && node.from === 0) return name.trim();
+  const path = labelPath(name);
+  const first = path[node.from];
+  const last = path[node.to];
+  return first && last ? name.slice(first.start, last.end).trim() : name;
 }
 
 function tidy(nodes: Building[]): LabelNode[] {
@@ -93,13 +108,15 @@ function tidy(nodes: Building[]): LabelNode[] {
     .map((node): LabelNode => {
       const only = node.children[0];
       if (!node.label && node.children.length === 1 && only) {
-        // One row for the chain: the name from this part to the end of the
-        // one below. Both are cut from the same label's name, as everything
-        // under this node is under its one child too.
-        return tidy([{ ...only, start: node.start }])[0]!;
+        // One row for the chain, from this part to the end of the one below.
+        return tidy([{ ...only, from: node.from }])[0]!;
       }
-      const name = node.source.slice(node.start, node.end).trim();
-      return { key: node.key, name, label: node.label, children: tidy(node.children) };
+      return {
+        key: node.key,
+        name: rowName(node),
+        label: node.label,
+        children: tidy(node.children),
+      };
     })
     .toSorted((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }

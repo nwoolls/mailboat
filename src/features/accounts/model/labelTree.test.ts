@@ -79,6 +79,27 @@ describe("labelTree", () => {
     expect(foo?.children.map((n) => n.name)).toEqual(["Bar", "Baz"]);
   });
 
+  it("gives two labels with the same path a row each, in either order", () => {
+    for (const names of [
+      ["Projects: Review", "Projects/Review", "Projects/2026"],
+      ["Projects/Review", "Projects: Review", "Projects/2026"],
+    ]) {
+      const [projects] = labelTree(names.map(label));
+      const rows = projects!.children.map((n) => [n.name, n.label?.name]);
+      expect(rows).toEqual([
+        ["2026", "Projects/2026"],
+        ["Review", names[0]],
+        ["Review", names[1]],
+      ]);
+      expect(new Set(projects!.children.map((n) => n.key)).size).toBe(3);
+    }
+  });
+
+  it("shows a top-level label's whole name, empty parts included", () => {
+    const [node] = labelTree([label("/Foo//Bar/")]);
+    expect(node?.name).toBe("/Foo//Bar/");
+  });
+
   it("finds a label inside a group", () => {
     const scam = label("Acme: Scam");
     const [acme] = labelTree([label("Acme: Review"), scam]);

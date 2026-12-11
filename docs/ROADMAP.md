@@ -12113,7 +12113,9 @@ within Mimestream and can't sync with Gmail.
       *(Built 2026-12-11, branch `label-names`: every place that shows a
       label as one name shows it as Gmail has it; the sidebar keeps
       nesting on "/" and grouping on "Prefix: ", and a row that stands for
-      a whole chain shows that part of the name as it is. Create and
+      a whole chain shows that part of the name as it is. Two labels with
+      the same sidebar path ("Acme: Review" and "Acme/Review") each get a
+      row of their own; before, one of them had no row. Create and
       Rename trim only the ends of what's typed and refuse a part with
       nothing in it. Waiting on the owner: how Gmail itself treats
       "Foo / Bar" (tried in the app), and whether "Prefix: Name" labels

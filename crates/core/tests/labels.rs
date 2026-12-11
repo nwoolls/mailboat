@@ -127,6 +127,40 @@ async fn a_new_label_keeps_the_spaces_around_a_slash() {
 }
 
 #[tokio::test]
+async fn a_rename_keeps_the_spaces_around_a_slash_for_the_label_and_its_children() {
+    let server = MockServer::start().await;
+    for (id, name) in [
+        ("Label_1", "Projects / Active"),
+        ("Label_2", "Projects / Active/Plans"),
+    ] {
+        Mock::given(method("PATCH"))
+            .and(path(format!("/gmail/v1/users/me/labels/{id}")))
+            .and(body_json(serde_json::json!({ "name": name })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db);
+    for (id, name) in [("Label_1", "Work"), ("Label_2", "Work/Plans")] {
+        db.conn()
+            .execute(
+                "INSERT INTO labels (account_id, gmail_label_id, name, kind) VALUES (?1, ?2, ?3, 'user')",
+                rusqlite::params![a, id, name],
+            )
+            .unwrap();
+    }
+    let work = label_named(&db, "Work").unwrap();
+    let uri = server.uri();
+    labels::rename(&db, |_| Ok(client(&uri).0), work, " Projects / Active ")
+        .await
+        .unwrap();
+    assert!(label_named(&db, "Projects / Active").is_some());
+    assert!(label_named(&db, "Projects / Active/Plans").is_some());
+}
+
+#[tokio::test]
 async fn a_taken_name_or_a_system_label_is_refused_kindly() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
