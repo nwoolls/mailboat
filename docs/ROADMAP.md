@@ -11987,8 +11987,10 @@ within Mimestream and can't sync with Gmail.
       - [ ] Open in Preview: a FEATURES.md line (an image's right-click
         menu in an email opens it in Preview, to print), and FEATURES.md's
         and the privacy policy's sentence on unencrypted copies of opened
-        attachments extended to images opened this way, as Settings →
-        Privacy already says.
+        attachments extended to images opened this way, and the policy's
+        line on when images load saying that the menu's Save, Copy and
+        Open download an image again if it wasn't downloaded already, as
+        Settings → Privacy already says.
 
 - [x] The sync log says how long ago new mail arrived *(issue #433;
       owner, 2026-12-10)*. When a sync picks up new mail, its log line
