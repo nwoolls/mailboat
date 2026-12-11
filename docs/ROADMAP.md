@@ -11932,6 +11932,16 @@ within Mimestream and can't sync with Gmail.
       the number of days, and what to leave out (mailing lists, receipts,
       newsletters, automatic replies).
 
+- [x] Click an image in an email to preview it *(owner request,
+      2026-12-11; Gmail has this)*. Clicking a large image (64 pixels or
+      more each way) shows it in Quick Look, the same preview as an
+      attachment's eye, where "Open with Preview" prints it; on Windows it
+      opens in the default image app. Images inside a link still open the
+      link, and icons, logos and spacers stay as they are. The image's
+      right-click menu has Quick Look too, for linked images as well. An
+      image an email's style sheet would show differently inside a link
+      stays unclickable, so no email changes how it looks.
+
 - [ ] Optional *(moved from Milestone 15, 2026-11-05; moved from
       Milestone 17 when it closed, owner, 2026-11-14)*: a Homebrew tap of
       the owner's own (the main Homebrew list needs an app to be popular
@@ -11947,6 +11957,10 @@ within Mimestream and can't sync with Gmail.
         sentence on the website's cards if one fits. Nothing in the
         privacy policy changes: nothing new leaves the computer, and the
         login item is kept by the system.
+      - [ ] Image preview: a FEATURES.md line (click a large image in an
+        email for Quick Look; Quick Look in its right-click menu). Nothing
+        in the privacy policy changes: the image is one the email already
+        shows, loaded again as Save Image does.
 
 - [x] The sync log says how long ago new mail arrived *(issue #433;
       owner, 2026-12-10)*. When a sync picks up new mail, its log line

@@ -3,9 +3,17 @@ import { commands, events } from "../../../platform/tauri/bindings";
 import { IS_TAURI, unwrap } from "../../../platform/tauri/ipc";
 import { revealLabel } from "../../../shared/lib/platform";
 import { showToast } from "../../../shared/lib/toast";
-import { ImageIcon, LinkIcon, PopOutIcon, SaveIcon } from "../../../shared/ui/icons";
+import { ImageIcon, LinkIcon, PopOutIcon, PreviewIcon, SaveIcon } from "../../../shared/ui/icons";
 import { Menu, type MenuAnchor, MenuItem, MenuSeparator } from "../../../shared/ui/Menu";
 import { type EmailMenuTarget, emailMenuItems, emailMenuTarget } from "../model/emailMenu";
+import { imageById } from "../model/imagePreview";
+
+/** Shows an email's image in Quick Look, or says why it couldn't. */
+function previewImage(src: string) {
+  unwrap(commands.emailImagePreview(src)).catch((e: Error) =>
+    showToast({ tone: "error", message: `Couldn’t preview the image: ${e.message}` }),
+  );
+}
 
 /**
  * What's under the pointer in the email at page point (x, y). WebKit runs
@@ -25,8 +33,9 @@ function targetAt(x: number, y: number): EmailMenuTarget | null {
 }
 
 /**
- * The app's right-click menu over an image or link in an email: Save Image
- * (to Downloads), Copy Image, Open Link, Copy Link. Rust empties WebKit's
+ * The app's right-click menu over an image or link in an email: Quick Look,
+ * Save Image (to Downloads), Copy Image, Open Link, Copy Link. It also
+ * previews an image clicked in an email. Rust empties WebKit's
  * own menu there and says where the click was (`email_menu.rs`); over
  * text, the system menu stays.
  */
@@ -45,6 +54,16 @@ export function EmailContextMenu() {
     return () => void unlisten.then((fn) => fn());
   }, []);
 
+  // A click on a large image in an email (`imagePreview`).
+  useEffect(() => {
+    if (!IS_TAURI) return;
+    const unlisten = events.emailImageClickEvent.listen(({ payload }) => {
+      const src = imageById(payload.id)?.getAttribute("src");
+      if (src) previewImage(src);
+    });
+    return () => void unlisten.then((fn) => fn());
+  }, []);
+
   if (!open) return null;
   const { image, link } = open.target;
   const items = emailMenuItems(open.target);
@@ -57,6 +76,17 @@ export function EmailContextMenu() {
 
   return (
     <Menu anchor={open.anchor} onClose={() => setOpen(null)} label="Email">
+      {items.includes("previewImage") && (
+        <MenuItem
+          icon={PreviewIcon}
+          onSelect={() => {
+            setOpen(null);
+            previewImage(image!);
+          }}
+        >
+          Quick Look
+        </MenuItem>
+      )}
       {items.includes("saveImage") && (
         <MenuItem
           icon={SaveIcon}

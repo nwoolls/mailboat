@@ -6,6 +6,8 @@ import type { MessageId } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { useOpenedMessage } from "../../../shared/lib/queries";
 import { imageNotice } from "../model/imageNotice";
+import { linkPreviewableImages } from "../model/imagePreview";
+import { PLATFORM } from "../../../shared/lib/platform";
 import { ImageNoticeBar, useSenderImages } from "./ImageNoticeBar";
 import { InviteCard } from "./InviteCard";
 import { ShipmentCard } from "./ShipmentCard";
@@ -163,7 +165,12 @@ export function MessageFrame({ messageId }: { messageId: MessageId }) {
     const doc = frame?.contentDocument;
     if (!frame || !doc) return;
     doc.documentElement.style.setProperty("zoom", String(zoomRef.current));
-    const measure = () => setHeight(contentHeight(frame));
+    // Large images open in Quick Look when clicked (`imagePreview`); one
+    // still loading or hidden is wrapped once it shows.
+    const measure = () => {
+      setHeight(contentHeight(frame));
+      linkPreviewableImages(doc, PLATFORM);
+    };
     measure();
     setReady(true);
     for (const img of Array.from(doc.images)) img.addEventListener("load", measure);

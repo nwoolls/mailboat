@@ -210,6 +210,13 @@ export const commands = {
 	/**  Puts an image from an email on the clipboard. */
 	emailImageCopy: (src: string) => typedError<null, AppError>(__TAURI_INVOKE("email_image_copy", { src })),
 	/**
+	 *  Shows an image from an email in Quick Look (macOS; elsewhere its
+	 *  default app), clicked or chosen in its right-click menu. A decrypted
+	 *  copy goes in the folder emptied at every start and quit, marked as
+	 *  downloaded from the internet, as an opened attachment is.
+	 */
+	emailImagePreview: (src: string) => typedError<null, AppError>(__TAURI_INVOKE("email_image_preview", { src })),
+	/**
 	 *  Opens a link from an email (its `email-link:` address, as the email
 	 *  shows it), as clicking it would.
 	 */
@@ -648,6 +655,7 @@ export const events = {
 	accountsChangedEvent: makeEvent<AccountsChangedEvent>("accounts-changed-event"),
 	aiLineSummaryEvent: makeEvent<AiLineSummaryEvent>("ai-line-summary-event"),
 	aiTextEvent: makeEvent<AiTextEvent>("ai-text-event"),
+	emailImageClickEvent: makeEvent<EmailImageClickEvent>("email-image-click-event"),
 	emailMenuEvent: makeEvent<EmailMenuEvent>("email-menu-event"),
 	identitiesChangedEvent: makeEvent<IdentitiesChangedEvent>("identities-changed-event"),
 	mailChangedEvent: makeEvent<MailChangedEvent>("mail-changed-event"),
@@ -1202,6 +1210,14 @@ export type EditorImageQuery = {
  *  colors on a white card.
  */
 export type EmailColors = "adapted" | "original";
+
+/**
+ *  A click on an image inside an email: the number the page gave it
+ *  (`mail_core::mail::links::IMAGE_PATH`). The page previews it.
+ */
+export type EmailImageClickEvent = {
+	id: number,
+};
 
 /**
  *  A right-click on an image or link inside an email, at `x`, `y` in the

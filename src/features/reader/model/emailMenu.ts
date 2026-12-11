@@ -7,7 +7,7 @@ export type EmailMenuTarget = {
 };
 
 /** Images whose address the app can save or copy. */
-const SAVABLE = /^(data:image\/|https?:)/i;
+export const SAVABLE = /^(data:image\/|https?:)/i;
 
 /**
  * The image and link at (or around) the element under the pointer: an
@@ -21,16 +21,20 @@ export function emailMenuTarget(el: Element | null): EmailMenuTarget {
   const href = a?.getAttribute("href") ?? "";
   return {
     image: SAVABLE.test(src) ? src : null,
-    link: /^(email-link:|http:\/\/email-link\.localhost\/)/i.test(href) ? href : null,
+    // The address an image is wrapped in for Quick Look
+    // (`linkPreviewableImages`) isn't one of the email's links.
+    link: /^(email-link:\/\/localhost|http:\/\/email-link\.localhost)\/open\b/i.test(href)
+      ? href
+      : null,
   };
 }
 
-/** The menu's items, image ones first, in Safari's order. */
+/** The menu's items, image ones first, in Safari's order after Quick Look. */
 export function emailMenuItems(
   t: EmailMenuTarget,
-): ("saveImage" | "copyImage" | "openLink" | "copyLink")[] {
+): ("previewImage" | "saveImage" | "copyImage" | "openLink" | "copyLink")[] {
   return [
-    ...(t.image ? (["saveImage", "copyImage"] as const) : []),
+    ...(t.image ? (["previewImage", "saveImage", "copyImage"] as const) : []),
     ...(t.link ? (["openLink", "copyLink"] as const) : []),
   ];
 }

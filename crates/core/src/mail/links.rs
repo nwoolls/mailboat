@@ -20,6 +20,26 @@ pub fn link_base() -> &'static str {
     }
 }
 
+/// The path of a click on an image inside an email. The page wraps each
+/// image that may be previewed (large, not already in a link) in a link to
+/// this path with the image's number on the page (`?i=7`), since a click
+/// inside the email's frame reaches the app only as a request for an
+/// address. The handler tells the page the number, and the page previews
+/// that image. An email can't make such a link itself: the sanitizer only
+/// keeps web and mail links, each rewritten to `/open` (`wrap`).
+pub const IMAGE_PATH: &str = "/image";
+
+/// The image number carried by a click on an image (`IMAGE_PATH`), or
+/// `None` for any other request.
+pub fn image_click(request_uri: &str) -> Option<u32> {
+    let uri = url::Url::parse(request_uri).ok()?;
+    if uri.path() != IMAGE_PATH {
+        return None;
+    }
+    let (_, number) = uri.query_pairs().find(|(k, _)| k == "i")?;
+    number.parse().ok()
+}
+
 /// Whether `host` is where Windows' web view serves the app's link address
 /// (`email-link.localhost`, as `url` writes it: lowercased; a trailing dot
 /// names the same host), or a name under it, to be safe. Never an image's
@@ -180,6 +200,27 @@ mod tests {
         ] {
             assert_eq!(target(link).unwrap().as_str(), clean, "{link}");
             assert_eq!(unwrap(&wrap(link).unwrap()).unwrap(), clean, "{link}");
+        }
+    }
+
+    /// The addresses the page gives an image (`emailImageHref`), on the
+    /// Mac and on Windows.
+    #[test]
+    fn an_image_click_carries_its_number() {
+        assert_eq!(image_click("email-link://localhost/image?i=7"), Some(7));
+        assert_eq!(
+            image_click("http://email-link.localhost/image?i=12"),
+            Some(12)
+        );
+        for other in [
+            "email-link://localhost/open?u=https%3A%2F%2Fexample.com",
+            "email-link://localhost/open?i=7",
+            "email-link://localhost/image",
+            "email-link://localhost/image?i=x",
+            "email-link://localhost/image?i=-1",
+            "email-link://localhost/images?i=7",
+        ] {
+            assert_eq!(image_click(other), None, "{other}");
         }
     }
 

@@ -1295,6 +1295,19 @@ pub async fn email_image_copy(state: State<'_, AppState>, src: String) -> CmdRes
     Ok(crate::email_menu::copy_image(&image.bytes).map_err(CoreError::Other)?)
 }
 
+/// Shows an image from an email in Quick Look (macOS; elsewhere its
+/// default app), clicked or chosen in its right-click menu. A decrypted
+/// copy goes in the folder emptied at every start and quit, marked as
+/// downloaded from the internet, as an opened attachment is.
+#[tauri::command]
+#[specta::specta]
+pub async fn email_image_preview(state: State<'_, AppState>, src: String) -> CmdResult<()> {
+    let image = mail_core::mail::saved_image::load(&state.http, &src).await?;
+    let path = mail_core::sealed::decrypted_copy(&state.opened_dir, &image.filename, &image.bytes)?;
+    files::quarantine(&path);
+    Ok(files::quick_look(&path)?)
+}
+
 /// Opens a link from an email (its `email-link:` address, as the email
 /// shows it), as clicking it would.
 #[tauri::command]
