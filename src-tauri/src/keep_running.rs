@@ -7,15 +7,16 @@
 //! The window is hidden rather than closed, so it opens again as it was. A
 //! window in full screen leaves full screen first and hides once it has:
 //! hidden mid-way, it would leave an empty desktop behind. AppKit says when
-//! it has with `NSWindowDidExitFullScreenNotification`. While that hide is
-//! pending, another close (⌘W held down) only waits for it, since the
-//! runtime already reports the window as out of full screen. The pending
-//! hide is dropped when the window enters full screen again (the green
-//! button during the exit), and when the person brings the window back
-//! (the Dock icon, a notification, a link, a menu command). It also lapses
-//! after a few seconds, far longer than the exit takes, so a transition
-//! macOS gave up on can't leave the close button doing nothing or hide the
-//! window at some later, unrelated exit.
+//! it has with `NSWindowDidExitFullScreenNotification`. Two things are kept
+//! apart (`Exit`): that the window is leaving full screen, and whether it
+//! should hide when it's done. While it's leaving, a close only asks for the
+//! hide, since the runtime already reports the window as out of full screen;
+//! bringing the window back (the Dock icon, a notification, a link, a menu
+//! command) drops the hide, and a close after that asks for it again. The
+//! window entering full screen again (the green button during the exit)
+//! forgets the exit. A close stops treating it as under way after a few
+//! seconds, far longer than the exit takes, so a transition macOS gave up
+//! on (it says nothing then) can't leave the close button doing nothing.
 
 #[cfg(target_os = "macos")]
 use std::sync::Mutex;
@@ -24,24 +25,66 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager, Window, WindowEvent};
 
-/// When the window was closed in full screen, to hide once it has left it.
+/// The window leaving full screen after a close: since when, and whether
+/// to hide it when it's done.
 #[cfg(target_os = "macos")]
-static PENDING_HIDE: Mutex<Option<Instant>> = Mutex::new(None);
+#[derive(Debug, Clone, Copy)]
+struct Exit {
+    since: Instant,
+    hide: bool,
+}
 
-/// How long a pending hide waits for the exit from full screen.
+/// The exit under way, if any.
 #[cfg(target_os = "macos")]
-const PENDING_FOR: Duration = Duration::from_secs(5);
+static EXIT: Mutex<Option<Exit>> = Mutex::new(None);
 
-/// Whether a hide is pending and still within `PENDING_FOR`; with `take`,
-/// it's dropped too.
+/// How long a close treats an exit as under way.
 #[cfg(target_os = "macos")]
-fn pending(take: bool) -> bool {
-    let mut since = PENDING_HIDE.lock().unwrap();
-    let live = since.is_some_and(|t| t.elapsed() < PENDING_FOR);
-    if take || !live {
-        *since = None;
+const EXIT_TAKES_AT_MOST: Duration = Duration::from_secs(10);
+
+/// What a close does.
+#[cfg(target_os = "macos")]
+#[derive(Debug, PartialEq, Eq)]
+enum OnClose {
+    /// The window is leaving full screen: hide it when that's done.
+    HideAfterExit,
+    /// Leave full screen, then hide.
+    LeaveFullScreen,
+    Hide,
+}
+
+#[cfg(target_os = "macos")]
+fn on_close(exit: &mut Option<Exit>, full_screen: bool, now: Instant) -> OnClose {
+    if let Some(e) = exit.as_mut() {
+        if now.duration_since(e.since) < EXIT_TAKES_AT_MOST {
+            e.hide = true;
+            return OnClose::HideAfterExit;
+        }
+        *exit = None;
     }
-    live
+    if full_screen {
+        *exit = Some(Exit {
+            since: now,
+            hide: true,
+        });
+        OnClose::LeaveFullScreen
+    } else {
+        OnClose::Hide
+    }
+}
+
+/// The window brought back: an exit under way goes on, without the hide.
+#[cfg(target_os = "macos")]
+fn on_brought_back(exit: &mut Option<Exit>) {
+    if let Some(e) = exit.as_mut() {
+        e.hide = false;
+    }
+}
+
+/// Full screen has ended: whether to hide the window now.
+#[cfg(target_os = "macos")]
+fn on_exited(exit: &mut Option<Exit>) -> bool {
+    exit.take().is_some_and(|e| e.hide)
 }
 
 /// The main window's close button, ⌘W or File → Close Window: hides it on
@@ -53,14 +96,16 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             return;
         }
         api.prevent_close();
-        if pending(false) {
-            return;
-        }
-        if window.is_fullscreen().unwrap_or(false) {
-            *PENDING_HIDE.lock().unwrap() = Some(Instant::now());
-            let _ = window.set_fullscreen(false);
-        } else {
-            let _ = window.hide();
+        let full_screen = window.is_fullscreen().unwrap_or(false);
+        let action = on_close(&mut EXIT.lock().unwrap(), full_screen, Instant::now());
+        match action {
+            OnClose::HideAfterExit => {}
+            OnClose::LeaveFullScreen => {
+                let _ = window.set_fullscreen(false);
+            }
+            OnClose::Hide => {
+                let _ = window.hide();
+            }
         }
     }
     #[cfg(not(target_os = "macos"))]
@@ -69,10 +114,10 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 
 /// The Dock icon clicked while the window is still on screen, such as
 /// during the exit from full screen after a close: the person wants it
-/// back, so a pending hide is dropped.
+/// back, so it won't hide when the exit ends.
 #[cfg(target_os = "macos")]
 pub fn keep_shown() {
-    pending(true);
+    on_brought_back(&mut EXIT.lock().unwrap());
 }
 
 /// Brings the main window back: shown, out of the Dock, in front.
@@ -117,7 +162,7 @@ pub fn watch_full_screen_exit(app: &AppHandle) {
     let exited = {
         let app = app.clone();
         RcBlock::new(move |note: NonNull<NSNotification>| {
-            if !is_main(&app, note) || !pending(true) {
+            if !is_main(&app, note) || !on_exited(&mut EXIT.lock().unwrap()) {
                 return;
             }
             if let Some(window) = app.get_webview_window("main") {
@@ -129,7 +174,7 @@ pub fn watch_full_screen_exit(app: &AppHandle) {
         let app = app.clone();
         RcBlock::new(move |note: NonNull<NSNotification>| {
             if is_main(&app, note) {
-                pending(true);
+                *EXIT.lock().unwrap() = None;
             }
         })
     };
@@ -159,17 +204,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_pending_hide_waits_once_and_lapses() {
-        *PENDING_HIDE.lock().unwrap() = Some(Instant::now());
-        // Another close waits for it, and doesn't use it up.
-        assert!(pending(false));
-        assert!(pending(false));
-        // The exit (or the window brought back) uses it up.
-        assert!(pending(true));
-        assert!(!pending(false));
-        // One macOS gave up on lapses, so a close hides again.
-        *PENDING_HIDE.lock().unwrap() = Some(Instant::now() - PENDING_FOR);
-        assert!(!pending(false));
-        assert!(PENDING_HIDE.lock().unwrap().is_none());
+    fn a_close_in_full_screen_hides_after_the_exit() {
+        let now = Instant::now();
+        let mut exit = None;
+        assert_eq!(on_close(&mut exit, true, now), OnClose::LeaveFullScreen);
+        // ⌘W held down: the runtime already says it's out of full screen.
+        assert_eq!(on_close(&mut exit, false, now), OnClose::HideAfterExit);
+        assert!(on_exited(&mut exit));
+        assert!(exit.is_none());
+        assert_eq!(on_close(&mut exit, false, now), OnClose::Hide);
+    }
+
+    #[test]
+    fn brought_back_during_the_exit_it_stays_until_closed_again() {
+        let now = Instant::now();
+        let mut exit = None;
+        on_close(&mut exit, true, now);
+        on_brought_back(&mut exit);
+        // Closed again before the exit ends: still waits for it.
+        assert_eq!(on_close(&mut exit, false, now), OnClose::HideAfterExit);
+        assert!(on_exited(&mut exit));
+        // Brought back and left open: the exit ends without a hide.
+        on_close(&mut exit, true, now);
+        on_brought_back(&mut exit);
+        assert!(!on_exited(&mut exit));
+    }
+
+    #[test]
+    fn an_exit_macos_gave_up_on_stops_holding_closes() {
+        let start = Instant::now();
+        let mut exit = None;
+        on_close(&mut exit, true, start);
+        let later = start + EXIT_TAKES_AT_MOST;
+        assert_eq!(on_close(&mut exit, false, later), OnClose::Hide);
+        assert!(exit.is_none());
     }
 }

@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useId, useState, useSyncExternalStore } from "react";
 import {
   commands,
   type Account,
@@ -274,18 +274,24 @@ function DefaultMailAppGroup() {
 function RunningGroup() {
   const current = useOpenAtLogin().data;
   const setOn = useSetOpenAtLogin();
+  const descriptionId = useId();
   if (!current) return null;
   const rows = runningRows(current);
   if (!rows.login && !rows.closing) return null;
   return (
     <Group title="Running">
       {rows.login && (
-        <Row label="Open at login" description={rows.login.description}>
+        <Row
+          label="Open at login"
+          description={rows.login.description}
+          descriptionId={descriptionId}
+        >
           {rows.login.action && (
             <Button onClick={() => void commands.openAtLoginSettings()}>{rows.login.action}</Button>
           )}
           <Toggle
             label="Open at login"
+            describedBy={descriptionId}
             on={rows.login.on}
             disabled={setOn.isPending}
             onChange={(on) =>

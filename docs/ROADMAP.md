@@ -11796,9 +11796,9 @@ within Mimestream and can't sync with Gmail.
       sync and notifications too (it still does on Windows). On macOS, closing the window keeps the
       app running in the Dock, as Apple Mail does, and clicking the Dock
       icon opens the window again. On Windows the choice needs a mockup:
-      an icon in the notification area, or quit as today. A setting, Open
-      at login, off by default, listed in the settings test as about
-      privacy or not. First in this section, since Mute relies on the
+      an icon in the notification area, or quit as today. A switch, Open
+      at login, off by default (as built, the system keeps it, not the
+      app's settings: see below). First in this section, since Mute relies on the
       app running.
       *(macOS and Open at login built 2026-12-10, branch `keep-running`.
       Closing the window (its button, ⌘W, File → Close Window) hides it
@@ -11806,7 +11806,8 @@ within Mimestream and can't sync with Gmail.
       email link or a command in the menu bar opens it again, and Quit (⌘Q,
       the Dock icon's menu) ends the app. A window in full screen leaves
       full screen first and hides once it has, unless it's brought back or
-      put in full screen again meanwhile. Settings → General → Running has Open at login
+      put in full screen again meanwhile (a close more than 10 seconds into
+      an exit macOS never finished hides at once). Settings → General → Running has Open at login
       (macOS 13 and later, and Windows) and a line saying what closing the
       window does on the Mac. The switch reads the system's own setting
       rather than one kept in the app's settings, and reads it again when

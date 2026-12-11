@@ -116,17 +116,21 @@ mod imp {
         super::windows_state(run.as_deref(), approved.as_deref(), &exe)
     }
 
-    /// Deletes the value named after the app under `path`, if it's there.
-    /// A missing key or value counts as deleted. `Key::open` asks only to
-    /// read, which can't delete, so the key is opened to write too.
+    /// Deletes the value named after the app under `path`. A key or value
+    /// that isn't there counts as deleted, even one gone between opening
+    /// and deleting; any other failure (no write access) is an error.
+    /// `Key::open` asks only to read, which can't delete, so the key is
+    /// opened to write too.
     fn remove(path: &str) -> Result<(), String> {
-        let Ok(key) = CURRENT_USER.options().read().write().open(path) else {
-            return Ok(());
+        let key = match CURRENT_USER.options().read().write().open(path) {
+            Ok(key) => key,
+            Err(e) if super::is_not_found(e.code().0) => return Ok(()),
+            Err(e) => return Err(e.message()),
         };
-        if key.get_type(name()).is_err() {
-            return Ok(());
+        match key.remove_value(name()) {
+            Err(e) if !super::is_not_found(e.code().0) => Err(e.message()),
+            _ => Ok(()),
         }
-        key.remove_value(name()).map_err(|e| e.message())
     }
 
     pub fn set(on: bool) -> Result<(), String> {
@@ -180,6 +184,13 @@ pub fn set(offered: &Offered, on: bool) -> Result<OpenAtLogin, String> {
 /// Opens System Settings → General → Login Items (macOS).
 pub fn open_system_settings() {
     imp::open_system_settings();
+}
+
+/// Whether a Windows registry error (its HRESULT) means the key or value
+/// isn't there: `ERROR_FILE_NOT_FOUND` (2), as Windows reports both.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_not_found(hresult: i32) -> bool {
+    hresult == 0x8007_0002_u32 as i32
 }
 
 /// Windows' state from the `Run` value (`run`), Task Manager's mark for it
@@ -238,6 +249,13 @@ mod tests {
                 OpenAtLogin::On
             );
         }
+    }
+
+    #[test]
+    fn only_a_missing_key_or_value_counts_as_deleted() {
+        assert!(is_not_found(0x8007_0002_u32 as i32));
+        // Access denied (5) must reach the person.
+        assert!(!is_not_found(0x8007_0005_u32 as i32));
     }
 
     #[test]
