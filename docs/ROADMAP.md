@@ -12055,7 +12055,9 @@ within Mimestream and can't sync with Gmail.
       the app asked macOS only for alerts and sounds, and since macOS 12
       the Dock ignores the badge of an app that never asked for it.
       *(Done 2026-12-11, branch `dock-badge`: `notifications::install`
-      asks for the badge too. Someone who answered the earlier request
+      asks for the badge too, and when macOS answers, the Dock badge
+      watcher sets the count again, in case it was set before the badge
+      was allowed. Someone who answered the earlier request
       isn't asked again; the system adds the option on the next launch.
       The request stays in `setup`, which Tauri runs on the main thread
       just before `RunEvent::Ready` (Architecture decisions,

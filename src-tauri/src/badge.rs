@@ -6,12 +6,24 @@
 //! database was written to (two cheap SQLite counters) and recounts only
 //! then. Saving the setting is a write too, so it shows within a second.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use mail_core::db::{query, Db};
 use mail_core::settings::{self, DockBadge};
 use tauri::{AppHandle, Manager};
+
+/// Set when macOS answers the app's notification permission request
+/// (`notifications::install`). A count set before then may not show,
+/// since the Dock shows a badge only once it's allowed, so the watcher
+/// sets it again.
+static RESEND: AtomicBool = AtomicBool::new(false);
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn resend() {
+    RESEND.store(true, Ordering::Relaxed);
+}
 
 pub fn watch(app: AppHandle, db: Arc<Db>) {
     tauri::async_runtime::spawn(async move {
@@ -20,22 +32,31 @@ pub fn watch(app: AppHandle, db: Arc<Db>) {
         let mut shown = None;
         loop {
             tick.tick().await;
+            let resend = RESEND.load(Ordering::Relaxed);
             let Ok(version) = write_version(&db) else {
                 continue;
             };
-            if seen == Some(version) {
+            if seen == Some(version) && !resend {
                 continue;
             }
             seen = Some(version);
             let Ok(badge) = badge(&db) else {
                 continue;
             };
-            if shown == Some(badge) {
+            if shown == Some(badge) && !resend {
                 continue;
             }
             if let Some(window) = app.get_webview_window("main") {
+                if resend {
+                    // Cleared first, as the same count again may change
+                    // nothing.
+                    let _ = window.set_badge_count(None);
+                }
                 if window.set_badge_count(badge).is_ok() {
                     shown = Some(badge);
+                    if resend {
+                        RESEND.store(false, Ordering::Relaxed);
+                    }
                 }
             }
         }

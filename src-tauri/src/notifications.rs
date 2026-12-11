@@ -176,7 +176,11 @@ mod mac {
         // asked again; the system adds the option to what they chose.
         // Tauri runs `setup` on the main thread right before
         // `RunEvent::Ready`, so asking here is as early as it can be.
-        let asked = RcBlock::new(|_granted: Bool, _error: *mut NSError| {});
+        // Once macOS answers, the count is set again, in case it was set
+        // before the badge was allowed.
+        let asked = RcBlock::new(|_granted: Bool, _error: *mut NSError| {
+            crate::badge::resend();
+        });
         center.requestAuthorizationWithOptions_completionHandler(
             UNAuthorizationOptions::Alert
                 | UNAuthorizationOptions::Sound
