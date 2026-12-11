@@ -262,5 +262,6 @@ describe("what stays on the computer", () => {
     expect(cache).toContain(
       "unencrypted copy, deleted when the app quits or starts again once no other app has it open",
     );
+    expect(cache).toContain("An attachment or an email's image you open in another app");
   });
 });

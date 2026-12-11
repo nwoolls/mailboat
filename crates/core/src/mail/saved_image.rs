@@ -166,9 +166,72 @@ fn filename_for(url: &url::Url, mime: &str) -> String {
     }
 }
 
+/// Whether `src` is a web address on the reader's own computer or network
+/// (`local_hosts`). The sanitizer never leaves such an image in an email;
+/// this stops one reaching the menu's Save, Copy and Open anyway, since a
+/// literal address skips the image client's public-only lookup.
+pub fn is_local_address(src: &str) -> bool {
+    url::Url::parse(src)
+        .ok()
+        .and_then(|u| u.host().map(|h| super::local_hosts::is_local_host(&h)))
+        .unwrap_or(false)
+}
+
+/// The extension of an image another app may open, read from its first
+/// bytes: PNG, JPEG, GIF, WebP or BMP, the types the reader shows inline.
+/// Anything else (SVG, which can carry scripts, or a file that only claims
+/// to be an image) is `None`. The name never comes from the image's
+/// address, so the system hands the copy to an image app and nothing else.
+pub fn open_extension(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, ..] => Some("png"),
+        [0xFF, 0xD8, 0xFF, ..] => Some("jpg"),
+        [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => Some("gif"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("webp"),
+        [b'B', b'M', ..] => Some("bmp"),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_addresses_are_told_apart() {
+        for local in [
+            "https://127.0.0.1/a.png",
+            "https://192.168.1.2/a.png",
+            "https://[::1]/a.png",
+            "https://localhost/a.png",
+            "https://router/a.png",
+        ] {
+            assert!(is_local_address(local), "{local}");
+        }
+        for other in ["https://img.example.com/a.png", "data:image/png;base64,AA"] {
+            assert!(!is_local_address(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn only_real_raster_images_may_be_opened() {
+        let png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0];
+        assert_eq!(open_extension(&png), Some("png"));
+        assert_eq!(open_extension(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("jpg"));
+        assert_eq!(open_extension(b"GIF89a.."), Some("gif"));
+        assert_eq!(open_extension(b"GIF87a.."), Some("gif"));
+        assert_eq!(open_extension(b"RIFF\0\0\0\0WEBPVP8 "), Some("webp"));
+        assert_eq!(open_extension(b"BM...."), Some("bmp"));
+        for other in [
+            &b"<svg xmlns='http://www.w3.org/2000/svg'/>"[..],
+            b"<html><script>alert(1)</script>",
+            b"RIFF\0\0\0\0WAVEfmt ",
+            b"",
+            b"\x89PN",
+        ] {
+            assert_eq!(open_extension(other), None);
+        }
+    }
 
     #[test]
     fn data_urls_decode() {

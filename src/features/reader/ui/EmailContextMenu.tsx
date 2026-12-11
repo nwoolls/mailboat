@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { commands, events } from "../../../platform/tauri/bindings";
 import { IS_TAURI, unwrap } from "../../../platform/tauri/ipc";
-import { revealLabel } from "../../../shared/lib/platform";
+import { IS_MAC, revealLabel } from "../../../shared/lib/platform";
 import { showToast } from "../../../shared/lib/toast";
-import { ImageIcon, LinkIcon, PopOutIcon, SaveIcon } from "../../../shared/ui/icons";
+import { ImageIcon, LinkIcon, PopOutIcon, PreviewIcon, SaveIcon } from "../../../shared/ui/icons";
 import { Menu, type MenuAnchor, MenuItem, MenuSeparator } from "../../../shared/ui/Menu";
 import { type EmailMenuTarget, emailMenuItems, emailMenuTarget } from "../model/emailMenu";
 
@@ -25,7 +25,8 @@ function targetAt(x: number, y: number): EmailMenuTarget | null {
 }
 
 /**
- * The app's right-click menu over an image or link in an email: Save Image
+ * The app's right-click menu over an image or link in an email: Open in
+ * Preview (the system's image app, where it can be printed), Save Image
  * (to Downloads), Copy Image, Open Link, Copy Link. Rust empties WebKit's
  * own menu there and says where the click was (`email_menu.rs`); over
  * text, the system menu stays.
@@ -57,6 +58,14 @@ export function EmailContextMenu() {
 
   return (
     <Menu anchor={open.anchor} onClose={() => setOpen(null)} label="Email">
+      {items.includes("openImage") && (
+        <MenuItem
+          icon={PreviewIcon}
+          onSelect={() => run("open the image", () => unwrap(commands.emailImageOpen(image!)))}
+        >
+          {IS_MAC ? "Open in Preview" : "Open Image"}
+        </MenuItem>
+      )}
       {items.includes("saveImage") && (
         <MenuItem
           icon={SaveIcon}

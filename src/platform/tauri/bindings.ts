@@ -215,6 +215,15 @@ export const commands = {
 	/**  Puts an image from an email on the clipboard. */
 	emailImageCopy: (src: string) => typedError<null, AppError>(__TAURI_INVOKE("email_image_copy", { src })),
 	/**
+	 *  Opens an image from an email (its right-click menu) in the system's
+	 *  image app (Preview on the Mac), where it can be printed. Only PNG, JPEG,
+	 *  GIF, WebP and BMP, told by the image's own bytes, which also name the
+	 *  file (`saved_image::open_extension`). A decrypted copy goes in the
+	 *  folder emptied at every start and quit, marked as downloaded from the
+	 *  internet, as an opened attachment is.
+	 */
+	emailImageOpen: (src: string) => typedError<null, AppError>(__TAURI_INVOKE("email_image_open", { src })),
+	/**
 	 *  Opens a link from an email (its `email-link:` address, as the email
 	 *  shows it), as clicking it would.
 	 */

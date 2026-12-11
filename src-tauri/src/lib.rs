@@ -96,6 +96,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::attachment_reveal,
             commands::email_image_save,
             commands::email_image_copy,
+            commands::email_image_open,
             commands::email_link_open,
             commands::email_link_copy,
             commands::download_reveal,
