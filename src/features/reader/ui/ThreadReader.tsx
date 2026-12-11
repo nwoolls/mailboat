@@ -24,6 +24,8 @@ import type { EmailAction } from "../model/emailActions";
 import { foldedEmails, foldedLine, readerItems } from "../model/emailChanges";
 import { anchorBelow, type MenuAnchor } from "../../../shared/ui/Menu";
 import { ThreadSummaryCard } from "../../ai/ui/ThreadSummaryCard";
+import { isMuteLabel } from "../../mailbox/model/mute";
+import { MuteBanner } from "./MuteBanner";
 import { EMAIL_LOADING_ATTR, MessageFrame } from "./MessageFrame";
 import { REPLY_STOP, useReaderKeyboard } from "./useReaderKeyboard";
 import { REPLY_FOLLOW_EVENT, REPLY_HOLDS_ATTR } from "../../../shared/lib/replyFollow";
@@ -175,6 +177,7 @@ export function ThreadReader({
   back,
   people,
   onEmailAction,
+  onUnmute,
   inTrashView = false,
   visit = 0,
   visible = true,
@@ -206,6 +209,8 @@ export function ThreadReader({
    * in: the last one stays up, dimmed, while the next loads.
    */
   onEmailAction?: (action: EmailAction, email: EmailRef) => void;
+  /** Unmute from the banner, through the app's actions (toast, Undo, errors). */
+  onUnmute?: (thread: ThreadId) => void;
   /** Under the last message: the reply buttons, or a reply being written. */
   renderFooter?: (detail: ThreadDetail) => React.ReactNode;
   /** Shown above the subject while the list and reader take turns. */
@@ -234,6 +239,7 @@ export function ThreadReader({
       back={back}
       people={people}
       onEmailAction={onEmailAction}
+      onUnmute={onUnmute}
       inTrashView={inTrashView}
       visit={visit}
       visible={visible}
@@ -249,6 +255,7 @@ function ThreadBody({
   back,
   people,
   onEmailAction,
+  onUnmute,
   inTrashView,
   visit,
   visible,
@@ -263,6 +270,8 @@ function ThreadBody({
   back?: ReaderBack;
   people?: PersonActions;
   onEmailAction?: (action: EmailAction, email: EmailRef) => void;
+  /** Unmute from the banner, through the app's actions (toast, Undo, errors). */
+  onUnmute?: (thread: ThreadId) => void;
 }) {
   const contentRef = useWholePixelHeight();
   // Settings → Appearance → Text size. Zoomed piece by piece, never around
@@ -354,6 +363,8 @@ function ThreadBody({
   const shown = inOrder(real.length > 0 ? real : data.messages, order);
   const items = readerItems(shown, folded);
   const account = accounts.get(data.thread.accountId);
+  // The mute label is the banner below the subject, not a chip.
+  const labels = data.labels.filter((l) => !isMuteLabel(l));
   const selfEmails = account ? [account.email] : [];
   // Which account it's in matters only when there's more than one.
   const showAccount = accounts.size > 1;
@@ -430,7 +441,7 @@ function ThreadBody({
           <h1 className="selectable text-lg leading-snug font-semibold">
             {data.thread.subject || "(no subject)"}
           </h1>
-          {(showAccount || data.labels.length > 0) && (
+          {(showAccount || labels.length > 0) && (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-content/50">
               {showAccount && (
                 <>
@@ -438,7 +449,7 @@ function ThreadBody({
                   <span>{account?.email}</span>
                 </>
               )}
-              {data.labels.map((l) => (
+              {labels.map((l) => (
                 <span
                   key={l.id}
                   className="rounded px-1.5 py-0.5"
@@ -454,6 +465,17 @@ function ThreadBody({
             </div>
           )}
         </header>
+        {data.thread.muted && !leaving && (
+          <div style={{ zoom }}>
+            <MuteBanner
+              onUnmute={() =>
+                onUnmute
+                  ? onUnmute(threadId)
+                  : act({ ids: [threadId], action: { kind: "mute", muted: false } })
+              }
+            />
+          </div>
+        )}
         <ThreadSummaryCard detail={data} zoom={zoom} />
         {/* Each message is a card on the glass, edged and rounded like the
           list panel; collapsed ones are a shade lighter. Avatar, notice and

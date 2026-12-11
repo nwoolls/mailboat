@@ -46,6 +46,7 @@ const thread = (id: number, over: Partial<ThreadSummary> = {}): ThreadSummary =>
   inSent: false,
   inSpam: false,
   signInCode: null,
+  muted: false,
   ...over,
 });
 
@@ -538,6 +539,50 @@ describe("undoActions", () => {
     ]);
     expect(undoActions(toInbox, [id(1)], new Set())).toEqual([
       { action: { kind: "archive", archived: true }, ids: [id(1)] },
+    ]);
+  });
+});
+
+describe("Mute", () => {
+  const unmuted = thread(1, { inInbox: true });
+  const muted = thread(2, { muted: true, inInbox: false });
+  it("mutes unless every conversation already is, and says so briefly", () => {
+    expect(toggleFor("mute", [unmuted, muted])).toEqual({ kind: "mute", muted: true });
+    expect(toggleFor("mute", [muted])).toEqual({ kind: "mute", muted: false });
+    expect(actionLabel({ kind: "mute", muted: false })).toBe("Unmute");
+    expect(actionMessage({ kind: "mute", muted: true }, 1)).toBe("Conversation muted");
+    expect(actionMessage({ kind: "mute", muted: false }, 3)).toBe("3 conversations unmuted");
+  });
+  it("archives as it mutes, and unmuting leaves the conversation where it is", () => {
+    expect(leavesView({ kind: "mute", muted: true }, inbox)).toBe(true);
+    expect(leavesView({ kind: "mute", muted: false }, inbox)).toBe(false);
+    expect(updateSummary({ kind: "mute", muted: true }, unmuted)).toMatchObject({
+      muted: true,
+      inInbox: false,
+    });
+    expect(updateSummary({ kind: "mute", muted: false }, muted)).toMatchObject({
+      muted: false,
+      inInbox: false,
+    });
+  });
+  it("is undone by unmuting the ones it muted, and moving back to the Inbox the ones that were there", () => {
+    // 1 was in the Inbox, 2 was already muted: only 1 is unmuted and moved back.
+    expect(
+      undoActions({ kind: "mute", muted: true }, [id(1), id(2)], new Set(), ids(1), ids(2)),
+    ).toEqual([
+      { action: { kind: "mute", muted: false }, ids: [id(1)] },
+      { action: { kind: "archive", archived: false }, ids: [id(1)] },
+    ]);
+    expect(
+      undoActions({ kind: "mute", muted: true }, [id(2)], new Set(), new Set(), ids(2)),
+    ).toEqual([]);
+  });
+  it("undoes Unmute by muting again, and keeps in the Inbox one that was there", () => {
+    expect(
+      undoActions({ kind: "mute", muted: false }, [id(2), id(3)], new Set(), ids(2), ids(2, 3)),
+    ).toEqual([
+      { action: { kind: "mute", muted: true }, ids: [id(2), id(3)] },
+      { action: { kind: "archive", archived: false }, ids: [id(2)] },
     ]);
   });
 });

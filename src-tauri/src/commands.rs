@@ -1038,6 +1038,26 @@ pub async fn threads_set_spam(
     .map_err(AppError::from)
 }
 
+/// Mutes or unmutes threads (`mail_core::mute`). Routed per account like
+/// `threads_set_read`.
+#[tauri::command]
+#[specta::specta]
+pub async fn threads_set_muted(
+    state: State<'_, AppState>,
+    thread_ids: Vec<ThreadId>,
+    muted: bool,
+) -> CmdResult<ThreadsChanged> {
+    mail_core::actions::set_muted(
+        &state.db,
+        |account| state.gmail_for(account),
+        &thread_ids,
+        muted,
+    )
+    .await
+    .map(ThreadsChanged::from)
+    .map_err(AppError::from)
+}
+
 /// Adds and removes user labels. Each label applies only to threads of
 /// the account it belongs to. Answers with the emails it changed, per
 /// conversation and label, so Undo puts back only those.

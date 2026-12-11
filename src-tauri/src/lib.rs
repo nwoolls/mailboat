@@ -73,6 +73,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::threads_set_starred,
             commands::threads_set_trashed,
             commands::threads_set_spam,
+            commands::threads_set_muted,
             commands::label_create,
             commands::label_rename,
             commands::label_set_color,
