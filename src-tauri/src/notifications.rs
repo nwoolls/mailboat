@@ -169,9 +169,18 @@ mod mac {
         // The center holds its delegate weakly; this one lives as long as
         // the app.
         std::mem::forget(delegate);
+        // `Badge` is what lets the Dock show the unread count
+        // (`badge.rs`): since macOS 12 the Dock ignores an app's badge
+        // unless it asked for it here, and `set_badge_count` still says
+        // Ok. Someone who answered an earlier request without it isn't
+        // asked again; the system adds the option to what they chose.
+        // Tauri runs `setup` on the main thread right before
+        // `RunEvent::Ready`, so asking here is as early as it can be.
         let asked = RcBlock::new(|_granted: Bool, _error: *mut NSError| {});
         center.requestAuthorizationWithOptions_completionHandler(
-            UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
+            UNAuthorizationOptions::Alert
+                | UNAuthorizationOptions::Sound
+                | UNAuthorizationOptions::Badge,
             &asked,
         );
     }
