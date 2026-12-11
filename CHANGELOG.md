@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.0-beta.0
+
+### New
+
+- **Search options.** A form under the search box (⌘/) for From, To, Subject, words, size, date, where to look and which accounts, which writes the search for you. A new `account:` term picks the accounts a search covers.
+- **Open at login.** A new switch in Settings → General starts the app when you log in (Mac and Windows). On the Mac, closing the window keeps the app running, so it keeps syncing mail and showing notifications until you quit.
+
+### Search
+
+- A search made only of search words such as `in:trash`, `is:unread`, `label:` or `from:` now finds the right mail even offline, instead of looking for those words in the text.
+
+### Window and notifications
+
+- On the Mac, the unread count now shows on the Dock icon.
+
+### Fixes
+
+- The shipment card now reads a tracking number written in groups with spaces as one number, not only the part before the first space.
+- The sync log now says how long ago new mail arrived when a sync picks it up, which helps tell whether late mail was slow to reach Gmail or slow to sync.
+
 ## 0.5.0
 
 ### New
