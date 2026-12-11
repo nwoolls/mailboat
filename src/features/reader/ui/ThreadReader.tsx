@@ -177,6 +177,7 @@ export function ThreadReader({
   back,
   people,
   onEmailAction,
+  onUnmute,
   inTrashView = false,
   visit = 0,
   visible = true,
@@ -208,6 +209,8 @@ export function ThreadReader({
    * in: the last one stays up, dimmed, while the next loads.
    */
   onEmailAction?: (action: EmailAction, email: EmailRef) => void;
+  /** Unmute from the banner, through the app's actions (toast, Undo, errors). */
+  onUnmute?: (thread: ThreadId) => void;
   /** Under the last message: the reply buttons, or a reply being written. */
   renderFooter?: (detail: ThreadDetail) => React.ReactNode;
   /** Shown above the subject while the list and reader take turns. */
@@ -236,6 +239,7 @@ export function ThreadReader({
       back={back}
       people={people}
       onEmailAction={onEmailAction}
+      onUnmute={onUnmute}
       inTrashView={inTrashView}
       visit={visit}
       visible={visible}
@@ -251,6 +255,7 @@ function ThreadBody({
   back,
   people,
   onEmailAction,
+  onUnmute,
   inTrashView,
   visit,
   visible,
@@ -265,6 +270,8 @@ function ThreadBody({
   back?: ReaderBack;
   people?: PersonActions;
   onEmailAction?: (action: EmailAction, email: EmailRef) => void;
+  /** Unmute from the banner, through the app's actions (toast, Undo, errors). */
+  onUnmute?: (thread: ThreadId) => void;
 }) {
   const contentRef = useWholePixelHeight();
   // Settings → Appearance → Text size. Zoomed piece by piece, never around
@@ -461,7 +468,11 @@ function ThreadBody({
         {data.thread.muted && !leaving && (
           <div style={{ zoom }}>
             <MuteBanner
-              onUnmute={() => act({ ids: [threadId], action: { kind: "mute", muted: false } })}
+              onUnmute={() =>
+                onUnmute
+                  ? onUnmute(threadId)
+                  : act({ ids: [threadId], action: { kind: "mute", muted: false } })
+              }
             />
           </div>
         )}

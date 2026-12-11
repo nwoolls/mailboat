@@ -304,19 +304,23 @@ export function withDetailAction(
  * Inbox, which takes conversations in the Trash (`wasInTrash`, noted when
  * it ran) out of it too: those go back to the Trash, which also takes them
  * out of the Inbox; the rest are archived (owner, 2026-11-12). And Mute,
- * which archives too: Undo unmutes, and moves back to the Inbox the ones
- * that were there (`wasInInbox`).
+ * which archives too, so its Undo puts back both what it did: it unmutes
+ * the ones that weren't muted (`wasMuted`), and moves back to the Inbox
+ * the ones that were there (`wasInInbox`). Undo of Unmute mutes again,
+ * which archives, so it moves the ones that were in the Inbox back too.
  */
 export function undoActions(
   action: ThreadAction,
   ids: readonly ThreadId[],
   wasInTrash: ReadonlySet<ThreadId>,
   wasInInbox: ReadonlySet<ThreadId> = new Set(),
+  wasMuted: ReadonlySet<ThreadId> = new Set(),
 ): { action: ThreadAction; ids: ThreadId[] }[] {
-  if (action.kind === "mute" && action.muted) {
+  if (action.kind === "mute") {
+    const changed = action.muted ? ids.filter((i) => !wasMuted.has(i)) : [...ids];
     const inbox = ids.filter((i) => wasInInbox.has(i));
     return [
-      { action: inverse(action), ids: [...ids] },
+      ...(changed.length > 0 ? [{ action: inverse(action), ids: changed }] : []),
       ...(inbox.length > 0
         ? [{ action: { kind: "archive", archived: false } as const, ids: inbox }]
         : []),

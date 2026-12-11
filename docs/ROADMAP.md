@@ -11881,7 +11881,8 @@ within Mimestream and can't sync with Gmail.
       email sent to the person alone, or one that newly puts them in To or
       Cc, still comes back to the Inbox and notifies. Muting archives the
       conversation. Each incremental sync archives a muted conversation's
-      new emails before working out notifications, and the first sync
+      new emails (only those, so one that came back keeps the conversation
+      in the Inbox) before working out notifications, and the first sync
       after launch catches up on what came while the app was closed. Left
       as a limit: after a full sync (a new account, or history Gmail no
       longer keeps), replies that came before it stay in the Inbox. See

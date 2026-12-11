@@ -92,6 +92,14 @@ describe("Mute", () => {
     expect(again.find((c) => c.id === "mute")?.title).toBe("Unmute");
     expect(MENU_BAR.find((m) => m.title === "Message")?.items).toContain("mute");
   });
+
+  it("leaves out a conversation that is only a draft, since Gmail labels no draft", () => {
+    expect(byId([row({ onlyDraft: true })]).get("mute")?.enabled).toBe(false);
+    // A muted conversation with a draft-only one picked too still unmutes.
+    expect(byId([row({ muted: true }), row({ onlyDraft: true })]).get("mute")?.title).toBe(
+      "Unmute",
+    );
+  });
 });
 
 describe("Print", () => {

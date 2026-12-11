@@ -105,8 +105,8 @@ export function conversationCommands(
       enabled: one && rows[0]!.inSent,
     },
   ];
-  const toggle = (t: (typeof TOGGLES)[number]): Command => {
-    const action = toggleFor(t.kind, rows) ?? undefined;
+  const toggle = (t: (typeof TOGGLES)[number], on: Rows = rows): Command => {
+    const action = on.length > 0 ? (toggleFor(t.kind, on) ?? undefined) : undefined;
     return {
       id: t.kind,
       title: action ? actionLabel(action) : t.idle,
@@ -116,12 +116,17 @@ export function conversationCommands(
       action,
     };
   };
-  commands.push(...TOGGLES.map(toggle));
+  commands.push(...TOGGLES.map((t) => toggle(t)));
   commands.push(
     { id: "labels", title: "Labels…", key: "l", enabled: some },
     // The app's own Mute, kept in Gmail as a label (`mail_core::mute`).
-    // Gmail's key; Mail has no Mute, so no menu bar shortcut.
-    toggle({ kind: "mute", key: "m", idle: "Mute" }),
+    // Gmail's key; Mail has no Mute, so no menu bar shortcut. Gmail puts
+    // no label on a draft, so a conversation that is only a draft can't
+    // be muted.
+    toggle(
+      { kind: "mute", key: "m", idle: "Mute" },
+      rows.filter((r) => !r.onlyDraft),
+    ),
     {
       id: "filterLike",
       title: rows.length > 1 ? "Filter messages like these…" : "Filter messages like this…",

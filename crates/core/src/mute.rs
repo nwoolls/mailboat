@@ -5,23 +5,21 @@
 //! account, so Gmail's own apps show it and removing the label there
 //! unmutes it. Muting also archives it, as Gmail's Mute does. While the app
 //! runs, each sync archives the replies that arrive in a muted conversation
-//! before any notification is shown (`archive_arrivals`); one that arrived
+//! (only those emails) before any notification is shown (`archive_arrivals`); one that arrived
 //! while the app was closed is caught by the first sync after it opens.
 //! As in Gmail, a reply sent to the person alone, or one that puts them
 //! back in To or Cc, stays in the Inbox and notifies (`comes_back`).
 //!
-//! Nothing about it is kept on the computer that Gmail can't see: the
-//! label is the whole of it (owner's rules for features that work only
+//! Gmail's label is the whole state: the app keeps nothing about Mute
+//! of its own (owner's rules for features that work only
 //! while the app runs, 2026-12-10).
-
-use std::collections::BTreeMap;
 
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::db::{store, Db};
 use crate::error::{CoreError, Result};
 use crate::gmail::GmailClient;
-use crate::model::{AccountId, Address, ThreadId};
+use crate::model::{AccountId, Address, MessageId, ThreadId};
 
 /// The label's name. Gmail keeps "Muted" for itself, and the app's name
 /// says where the label came from in any other mail app (owner,
@@ -100,16 +98,35 @@ fn own_addresses(conn: &Connection, account: AccountId) -> Result<Vec<String>> {
         .collect())
 }
 
-/// Of these just-added emails (Gmail IDs), the conversations to archive:
-/// emails in the Inbox, in a conversation with the mute label, that
-/// aren't the person's own and don't come back (`comes_back`). With each,
-/// the emails that put it there.
-fn to_archive(
-    conn: &Connection,
-    account: AccountId,
-    added: &[String],
-) -> Result<BTreeMap<ThreadId, (String, Vec<String>)>> {
-    let mut out: BTreeMap<ThreadId, (String, Vec<String>)> = BTreeMap::new();
+/// One just-added email of a muted conversation that stays quiet.
+#[derive(Debug)]
+struct Quiet {
+    message: MessageId,
+    gmail_id: String,
+    in_inbox: bool,
+}
+
+/// SQL: the email `m` carries the Gmail label `l`.
+fn has(l: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
+                 WHERE ml.message_id = m.id AND l.gmail_label_id = '{l}')"
+    )
+}
+
+/// SQL: the email `m`'s conversation carries the label `?2` (on any email).
+const THREAD_MUTED: &str = "EXISTS (SELECT 1 FROM messages o
+     JOIN message_labels ml ON ml.message_id = o.id
+     JOIN labels l ON l.id = ml.label_id
+     WHERE o.thread_id = m.thread_id AND l.gmail_label_id = ?2)";
+
+/// Of these just-added emails (Gmail IDs), the ones that stay quiet:
+/// in a conversation with the mute label, not the person's own, and not
+/// coming back (`comes_back`). Each says whether it's in the Inbox, since
+/// only those need archiving; one a Gmail filter kept out of the Inbox
+/// still mustn't notify under "All new mail".
+fn quiet_arrivals(conn: &Connection, account: AccountId, added: &[String]) -> Result<Vec<Quiet>> {
+    let mut out = Vec::new();
     if added.is_empty() {
         return Ok(out);
     }
@@ -117,21 +134,10 @@ fn to_archive(
         return Ok(out);
     };
     let own = own_addresses(conn, account)?;
-    let has = |l: &str| {
-        format!(
-            "EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
-                     WHERE ml.message_id = m.id AND l.gmail_label_id = '{l}')"
-        )
-    };
-    let mut new_in_inbox = conn.prepare(&format!(
-        "SELECT m.id, m.thread_id, t.gmail_thread_id, m.gmail_message_id
-         FROM messages m JOIN threads t ON t.id = m.thread_id
-         WHERE m.account_id = ?1 AND m.gmail_message_id = ?2
-           AND {} AND NOT {} AND NOT {}
-           AND EXISTS (SELECT 1 FROM messages o
-             JOIN message_labels ml ON ml.message_id = o.id
-             JOIN labels l ON l.id = ml.label_id
-             WHERE o.thread_id = m.thread_id AND l.gmail_label_id = ?3)",
+    let mut candidate = conn.prepare(&format!(
+        "SELECT m.id, m.thread_id, {} FROM messages m
+         WHERE m.account_id = ?1 AND m.gmail_message_id = ?3
+           AND NOT {} AND NOT {} AND {THREAD_MUTED}",
         has("INBOX"),
         has("SENT"),
         has("DRAFT"),
@@ -142,15 +148,15 @@ fn to_archive(
         has("DRAFT"),
     ))?;
     for gmail_id in added {
-        let found: Option<(i64, ThreadId, String, String)> = new_in_inbox
-            .query_row(params![account, gmail_id, label], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        let found: Option<(MessageId, ThreadId, bool)> = candidate
+            .query_row(params![account, label, gmail_id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
             })
             .optional()?;
-        let Some((message, thread, gmail_thread, gmail_message)) = found else {
+        let Some((message, thread, in_inbox)) = found else {
             continue;
         };
-        let rows: Vec<(i64, Email)> = thread_emails
+        let rows: Vec<(MessageId, Email)> = thread_emails
             .query_map([thread], |r| {
                 let to: String = r.get(2)?;
                 let cc: String = r.get(3)?;
@@ -175,41 +181,64 @@ fn to_archive(
         if comes_back(&own, &rows[at].1, before) {
             continue;
         }
-        out.entry(thread)
-            .or_insert_with(|| (gmail_thread, Vec::new()))
-            .1
-            .push(gmail_message);
+        out.push(Quiet {
+            message,
+            gmail_id: gmail_id.clone(),
+            in_inbox,
+        });
     }
     Ok(out)
 }
 
-/// Archives the muted conversations these just-added emails (Gmail IDs)
-/// arrived in, in Gmail and in the cache, and answers with the emails it
-/// archived, so they don't notify. A conversation Gmail refuses stays in
-/// the Inbox and notifies as any other: muting only ever waits.
+/// Whether the email's conversation still carries the mute label in the
+/// cache: Unmute takes it off here before it asks Gmail, so an Unmute made
+/// while this sync waited on Gmail wins.
+fn still_muted(conn: &Connection, message: MessageId, label: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        &format!("SELECT {THREAD_MUTED} FROM messages m WHERE m.id = ?1"),
+        params![message, label],
+        |r| r.get(0),
+    )?)
+}
+
+/// Archives the just-added emails (Gmail IDs) of muted conversations, in
+/// Gmail and in the cache, and answers with the emails that stay quiet, so
+/// they don't notify. Only those emails leave the Inbox, so one that came
+/// back (`comes_back`), now or before, keeps the conversation there. An
+/// email Gmail refuses to archive stays in the Inbox and notifies as any
+/// other: muting only ever waits.
 pub async fn archive_arrivals(
     db: &Db,
     gmail: &GmailClient,
     account: AccountId,
     added: &[String],
 ) -> Result<Vec<String>> {
-    let threads = to_archive(&db.conn(), account, added)?;
-    let mut archived = Vec::new();
-    for (thread, (gmail_thread, messages)) in threads {
-        if gmail
-            .modify_thread(&gmail_thread, &[], &["INBOX"])
-            .await
-            .is_err()
-        {
+    let arrivals = quiet_arrivals(&db.conn(), account, added)?;
+    let Some(label) = label_gmail_id(&db.conn(), account)? else {
+        return Ok(Vec::new());
+    };
+    let mut quiet = Vec::new();
+    for arrival in arrivals {
+        let muted = still_muted(&db.conn(), arrival.message, &label)?;
+        if !muted {
             continue;
         }
-        match store::set_thread_label(&mut db.conn(), thread, "INBOX", false) {
-            Ok(()) | Err(CoreError::NotFound(_)) => {}
-            Err(e) => return Err(e),
+        if arrival.in_inbox {
+            if gmail
+                .modify_message(&arrival.gmail_id, &[], &["INBOX"])
+                .await
+                .is_err()
+            {
+                continue;
+            }
+            match store::set_message_label(&mut db.conn(), arrival.message, "INBOX", false) {
+                Ok(()) | Err(CoreError::NotFound(_)) => {}
+                Err(e) => return Err(e),
+            }
         }
-        archived.extend(messages);
+        quiet.push(arrival.gmail_id);
     }
-    Ok(archived)
+    Ok(quiet)
 }
 
 #[cfg(test)]

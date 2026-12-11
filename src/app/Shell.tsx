@@ -1131,9 +1131,13 @@ export function Shell() {
       const wasInTrash = new Set(
         threads.filter((t) => t.inTrash && ids.includes(t.id)).map((t) => t.id),
       );
-      // And in the Inbox, for Undo of a Mute, which archives too.
+      // And in the Inbox, and muted, for Undo of a Mute or Unmute, since
+      // muting archives too.
       const wasInInbox = new Set(
         threads.filter((t) => t.inInbox && ids.includes(t.id)).map((t) => t.id),
+      );
+      const wasMuted = new Set(
+        threads.filter((t) => t.muted && ids.includes(t.id)).map((t) => t.id),
       );
       // What went through. Undo waits for it, so Gmail never gets the undo
       // first, does nothing to an action that failed (code review), and
@@ -1150,7 +1154,7 @@ export function Shell() {
         if (undoWith) undoWith();
         else if (action.kind === "labels") undoLabels(done.labels, action, done.changed.length);
         else
-          for (const undo of undoActions(action, done.changed, wasInTrash, wasInInbox))
+          for (const undo of undoActions(action, done.changed, wasInTrash, wasInInbox, wasMuted))
             run(undo.action, undo.ids, true);
       };
       // Back to the conversation that was open, if this moved on from it
@@ -1572,7 +1576,12 @@ export function Shell() {
       case "star":
       case "spam":
       case "mute":
-        if (command.action) act(command.action, ids);
+        // Not conversations that are only a draft (`conversationCommands`).
+        if (command.action)
+          act(
+            command.action,
+            rows.filter((t) => !t.onlyDraft).map((t) => t.id),
+          );
         return;
       case "labels": {
         const button = labelPickerButton();
@@ -2521,6 +2530,7 @@ export function Shell() {
                       }
                       people={people}
                       onEmailAction={onEmailAction}
+                      onUnmute={(id) => act({ kind: "mute", muted: false }, [id])}
                       renderFooter={(detail) => (
                         <ReplyArea
                           detail={detail}

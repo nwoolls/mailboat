@@ -299,6 +299,10 @@ export function useThreadAction() {
     onSettled: (_data, _error, { action }) => {
       if (changesOpenedEmails(action)) void refreshImageRules(qc);
       readAgainWhenIdle(qc);
+      // The first Mute in an account makes its label, which the sidebar
+      // lists, even when the archiving that follows fails.
+      if (action.kind === "mute" && action.muted)
+        void qc.invalidateQueries({ queryKey: ["labels"] });
     },
   });
 }

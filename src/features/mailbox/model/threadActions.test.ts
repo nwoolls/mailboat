@@ -565,13 +565,24 @@ describe("Mute", () => {
       inInbox: false,
     });
   });
-  it("is undone by unmuting, and moving back to the Inbox the ones that were there", () => {
-    expect(undoActions({ kind: "mute", muted: true }, [id(1), id(2)], new Set(), ids(1))).toEqual([
-      { action: { kind: "mute", muted: false }, ids: [id(1), id(2)] },
+  it("is undone by unmuting the ones it muted, and moving back to the Inbox the ones that were there", () => {
+    // 1 was in the Inbox, 2 was already muted: only 1 is unmuted and moved back.
+    expect(
+      undoActions({ kind: "mute", muted: true }, [id(1), id(2)], new Set(), ids(1), ids(2)),
+    ).toEqual([
+      { action: { kind: "mute", muted: false }, ids: [id(1)] },
       { action: { kind: "archive", archived: false }, ids: [id(1)] },
     ]);
-    expect(undoActions({ kind: "mute", muted: false }, [id(2)], new Set(), ids(2))).toEqual([
-      { action: { kind: "mute", muted: true }, ids: [id(2)] },
+    expect(
+      undoActions({ kind: "mute", muted: true }, [id(2)], new Set(), new Set(), ids(2)),
+    ).toEqual([]);
+  });
+  it("undoes Unmute by muting again, and keeps in the Inbox one that was there", () => {
+    expect(
+      undoActions({ kind: "mute", muted: false }, [id(2), id(3)], new Set(), ids(2), ids(2, 3)),
+    ).toEqual([
+      { action: { kind: "mute", muted: true }, ids: [id(2), id(3)] },
+      { action: { kind: "archive", archived: false }, ids: [id(2)] },
     ]);
   });
 });

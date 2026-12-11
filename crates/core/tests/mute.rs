@@ -129,8 +129,9 @@ async fn unmuting_only_takes_the_label_off() {
 #[tokio::test]
 async fn a_reply_in_a_muted_conversation_is_archived_before_it_notifies() {
     let server = MockServer::start().await;
+    // Only the new email leaves the Inbox, never the whole conversation.
     Mock::given(method("POST"))
-        .and(path("/gmail/v1/users/me/threads/t1/modify"))
+        .and(path("/gmail/v1/users/me/messages/m2/modify"))
         .and(body_json(
             serde_json::json!({ "addLabelIds": [], "removeLabelIds": ["INBOX"] }),
         ))
@@ -195,4 +196,133 @@ async fn a_reply_gmail_wont_archive_stays_and_notifies() {
         .unwrap();
     assert!(archived.is_empty());
     assert!(query::thread_summary(&db.conn(), t1).unwrap().in_inbox);
+}
+
+#[tokio::test]
+async fn a_reply_a_filter_kept_out_of_the_inbox_is_quiet_without_a_request() {
+    let server = MockServer::start().await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(ResponseTemplate::new(500))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db);
+    add_mute_label(&db, a);
+    // A Gmail filter skipped the Inbox: nothing to archive, but under
+    // "All new mail" it still mustn't notify.
+    load_t1(&db, a, [&["Label_9"], &["UNREAD"]]);
+    let (gmail, _) = client(&server.uri());
+    let quiet = mute::archive_arrivals(&db, &gmail, a, &["m2".into()])
+        .await
+        .unwrap();
+    assert_eq!(quiet, vec!["m2".to_string()]);
+}
+
+mod sync_pass {
+    use super::*;
+    use mail_core::sync::{SyncConfig, SyncEngine, SyncKind, SyncProgress};
+    use std::collections::HashMap;
+
+    fn initial_batch() -> BatchResponder {
+        BatchResponder(HashMap::from([
+            ("t1", "thread_t1.json"),
+            ("t2", "thread_t2.json"),
+            ("t4", "thread_t4.json"),
+        ]))
+    }
+
+    async fn run(db: &Db, server: &MockServer, account: AccountId) -> mail_core::sync::SyncOutcome {
+        let (gmail, _) = client(&server.uri());
+        let cfg = SyncConfig {
+            body_prefetch: 0,
+            ..SyncConfig::default()
+        };
+        let progress = |_: SyncProgress| {};
+        SyncEngine {
+            db,
+            gmail: &gmail,
+            account,
+            config: &cfg,
+            progress: &progress,
+        }
+        .run()
+        .await
+        .unwrap()
+    }
+
+    /// A muted conversation (t9) gets two replies in one pass: one to
+    /// everyone (m92), which leaves the Inbox and doesn't notify, and one to
+    /// this account alone (m93), which stays and notifies, as in Gmail.
+    #[tokio::test]
+    async fn a_sync_archives_the_muted_reply_and_keeps_the_one_sent_to_you() {
+        let server = MockServer::start().await;
+        mount_mailbox(&server).await;
+        Mock::given(method("POST"))
+            .and(path("/batch/gmail/v1"))
+            .respond_with(initial_batch())
+            .up_to_n_times(1)
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        let db = Db::open_in_memory().unwrap();
+        let a = add_account(&db);
+        run(&db, &server, a).await;
+        add_mute_label(&db, a);
+
+        Mock::given(path("/gmail/v1/users/me/history"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_raw(fixture("history_t9_muted.json"), "application/json"),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/batch/gmail/v1"))
+            .respond_with(BatchResponder(HashMap::from([(
+                "t9",
+                "thread_t9_muted.json",
+            )])))
+            .with_priority(2)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/gmail/v1/users/me/messages/m92/modify"))
+            .and(body_json(
+                serde_json::json!({ "addLabelIds": [], "removeLabelIds": ["INBOX"] }),
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(path("/gmail/v1/users/me/messages/m93/modify"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+            .expect(0)
+            .mount(&server)
+            .await;
+        Mock::given(path("/gmail/v1/users/me/threads/t9/modify"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+            .expect(0)
+            .mount(&server)
+            .await;
+
+        let outcome = run(&db, &server, a).await;
+        assert_eq!(outcome.kind, SyncKind::Incremental);
+        let gmail_ids = |ids: &[MessageId]| -> Vec<String> {
+            ids.iter()
+                .map(|m| store::message_ref(&db.conn(), *m).unwrap().2)
+                .collect()
+        };
+        assert_eq!(gmail_ids(&outcome.new_inbox), vec!["m93".to_string()]);
+        assert_eq!(gmail_ids(&outcome.new_unread), vec!["m93".to_string()]);
+        let thread = store::message_ref(&db.conn(), outcome.new_inbox[0])
+            .unwrap()
+            .1;
+        let summary = query::thread_summary(&db.conn(), thread).unwrap();
+        assert!(
+            summary.muted && summary.in_inbox,
+            "m93 keeps it in the Inbox"
+        );
+        assert_eq!(store::history_id(&db.conn(), a).unwrap(), Some(9100));
+    }
 }
