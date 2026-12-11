@@ -12067,6 +12067,25 @@ within Mimestream and can't sync with Gmail.
       Update the limits in `AGENTS.md` if they change.)*
       *(moved to 0.6.0, owner, 2026-12-10: start with option A, then the owner picks B or C)*
 
+- [x] The unread count never shows on the Dock icon on macOS *(found
+      2026-12-11 by the owner in 0.5.0)*. With Settings → Notifications →
+      Dock set to Inbox and unread mail in the Inbox, the Dock shows no
+      badge, and System Settings → Notifications has no "Badge app icon"
+      switch for the app. `badge.rs` sets the count and gets Ok back, but
+      the app asked macOS only for alerts and sounds, and since macOS 12
+      the Dock ignores the badge of an app that never asked for it.
+      *(Done 2026-12-11, branch `dock-badge`: `notifications::install`
+      asks for the badge too, and when macOS answers, the Dock badge
+      watcher sets the count again, in case it was set before the badge
+      was allowed. Someone who answered the earlier request
+      isn't asked again; the system adds the option on the next launch.
+      Tried by the owner in a dev build that had answered the earlier
+      request: the badge shows, and the "Badge app icon" switch appears,
+      already on.
+      The request stays in `setup`, which Tauri runs on the main thread
+      just before `RunEvent::Ready` (Architecture decisions,
+      2026-12-11).)*
+
 ## Later / unscheduled
 
 - [ ] Keep running in the notification area on Windows *(moved from
