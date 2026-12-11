@@ -3,7 +3,7 @@ import type { SearchPlacement } from "../features/layout/model/titleSearch";
 import { forget, suggestions } from "../features/search/model/history";
 import { rememberSearch, searchHistory } from "../features/search/ui/history";
 import { ClearIcon, SearchIcon, SearchOptionsIcon } from "../shared/ui/icons";
-import { OPTIONS_BUTTON, SearchOptions } from "../features/search/ui/SearchOptions";
+import { SEARCH_FIELD, SearchOptions } from "../features/search/ui/SearchOptions";
 import { accelLabel } from "../shared/lib/platform";
 import { imeKey } from "../shared/lib/platform";
 
@@ -144,6 +144,7 @@ export function TitleSearch({
   };
   return (
     <div
+      {...{ [SEARCH_FIELD]: "" }}
       // z-30: the vertical centering transform makes this its own layer, so
       // without it the panels below would draw over the recent-searches list.
       style={
@@ -213,7 +214,6 @@ export function TitleSearch({
       {options && (
         <button
           type="button"
-          {...{ [OPTIONS_BUTTON]: "" }}
           aria-label="Search options"
           aria-expanded={optionsOpen}
           title={`Search options (${accelLabel("Cmd+/")})`}

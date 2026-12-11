@@ -22,6 +22,9 @@ type Anchor = { left: number; top: number; width: number };
  * transformed ancestor (the card's entrance animation) can move it: a
  * plain `position: fixed` list ended up off to the side, out of sight.
  */
+/** A suggestion's element ID, for the box's `aria-activedescendant`. */
+export const suggestionId = (listId: string, i: number) => `${listId}-${i}`;
+
 export function SuggestionList({
   id,
   anchor,
@@ -62,6 +65,7 @@ export function SuggestionList({
       {suggestions.map((s, i) => (
         <li
           key={s.email}
+          id={suggestionId(id, i)}
           role="option"
           aria-selected={i === current}
           onMouseEnter={() => onHover(i)}
@@ -288,6 +292,7 @@ export function AddressField({
         role="combobox"
         aria-expanded={open}
         aria-controls={listId}
+        aria-activedescendant={open ? suggestionId(listId, current) : undefined}
         aria-autocomplete="list"
         autoFocus={autoFocus}
         // Addresses aren't words: macOS autocorrect and capitalisation

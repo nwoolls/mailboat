@@ -11832,7 +11832,10 @@ within Mimestream and can't sync with Gmail.
       - The form and the box write each other. Each field writes its
         part of the search into the box as it's filled in. Opening the
         form, or typing in the box while it's open, fills the fields it
-        can read; the rest stays in Has the words as typed.
+        can read; the rest stays in Has the words as typed. Terms on
+        either side of an `OR` stay there too, and a phrase keeps its
+        quotes, so the search means the same after another field is
+        filled in.
       - The accounts are part of the text, as `account:`, a term of the
         app's own (Gmail has none, since each of its searches covers one
         account). Any piece of the address works, as with `from:`;
@@ -11841,8 +11844,12 @@ within Mimestream and can't sync with Gmail.
         accounts. A search with it covers those accounts whatever the
         sidebar picks; without it, the sidebar's, as before. The chips
         start from the sidebar: its account, or all of them in a view
-        that spans accounts. The cache answers `account:` itself, so a
+        that spans accounts, or a saved search's account while it's
+        edited. A chip writes the account's whole address, which means
+        that account only. The cache answers `account:` itself, so a
         saved search can cover two accounts of three.
+      - Search in → Spam, Trash, or All Mail, Spam and Trash searches
+        there, whatever Settings → Viewing says for other searches.
       - No Create rule: it would mix searching with automation, and
         raise the same question for saved searches (owner). Rules start
         from an email or Settings → Rules, as before.

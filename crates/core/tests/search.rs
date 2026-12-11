@@ -600,3 +600,39 @@ fn a_saved_search_with_account_is_answered_by_the_cache() {
         ["Home invoice"]
     );
 }
+
+#[test]
+fn a_whole_address_picks_that_account_only() {
+    let db = three_accounts();
+    let other = add_named_account(&db, "sub-other", "malex@rivera.example");
+    add(
+        &db,
+        other,
+        "t1",
+        "Maya Chen",
+        "Other invoice",
+        "Due soon.",
+        4_000,
+    );
+    assert_eq!(
+        list(
+            &db,
+            AccountFilter::All,
+            boxed("account:alex@rivera.example invoice")
+        ),
+        ["Home invoice"]
+    );
+    assert_eq!(
+        list(
+            &db,
+            AccountFilter::All,
+            boxed("-account:alex@rivera.example invoice")
+        ),
+        ["Club invoice", "Other invoice", "Work invoice"]
+    );
+    // A piece still takes in both.
+    assert_eq!(
+        list(&db, AccountFilter::All, boxed("account:rivera invoice")),
+        ["Home invoice", "Other invoice"]
+    );
+}

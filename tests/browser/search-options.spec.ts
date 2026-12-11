@@ -145,3 +145,40 @@ test("From and To suggest people, as compose does", async ({ page }) => {
   await expect(form.getByLabel("To")).toHaveValue("jordan@x.example");
   await expect(form).toBeVisible();
 });
+
+test("from one account's view, another account's chip searches that account", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&accounts=2");
+  // The first account's Inbox (the first Inbox is every account's).
+  await page.getByRole("button", { name: "Inbox", exact: true }).nth(1).click();
+  const form = page.getByRole("dialog", { name: "Search options" });
+  await page.getByRole("button", { name: "Search options" }).click();
+  const rivera = form.getByRole("button", { name: "alex@rivera.example" });
+  const northwind = form.getByRole("button", { name: "alex@northwind.example" });
+  await expect(rivera).toHaveAttribute("aria-pressed", "true");
+  await expect(northwind).toHaveAttribute("aria-pressed", "false");
+  await northwind.click();
+  await rivera.click();
+  const box = page.getByRole("searchbox", { name: "Search mail" });
+  await expect(box).toHaveValue("account:alex@northwind.example");
+  // The text's account, not the sidebar's.
+  await expect
+    .poll(() => order(page))
+    .toContain("threads_list search:account:alex@northwind.example all");
+});
+
+test("a click in the search box keeps the form open, and typing there fills it", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&accounts=2");
+  const form = page.getByRole("dialog", { name: "Search options" });
+  const box = page.getByRole("searchbox", { name: "Search mail" });
+  await page.getByRole("button", { name: "Search options" }).click();
+  await form.getByLabel("From").fill("maya");
+  await box.click();
+  await expect(form).toBeVisible();
+  await page.keyboard.press("End");
+  await page.keyboard.insertText(" invoice");
+  await expect(form).toBeVisible();
+  await expect(form.getByLabel("Has the words")).toHaveValue("invoice");
+  await expect(form.getByLabel("From")).toHaveValue("maya");
+});

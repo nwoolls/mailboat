@@ -510,10 +510,15 @@ export function Shell() {
   // The counts are asked for, not in yet: an empty tab isn't "All caught
   // up" until they say the whole Inbox is empty.
   const countsPending = !!allTabs && !categoryCounts && !categoryCountsQuery.isError;
+  // A saved search being edited covers the account picked for it, unless
+  // its text names its own (`account:`): then it covers those, and is
+  // stored for every account, as one saved from the search box is.
+  const editQuery = editingSearch ? search.trim() || editingSearch.query : "";
+  const editScope = hasAccountTerm(editQuery) ? null : editAccount;
   const selection: Selection = editingSearch
     ? // What it will show: the search as typed (or as it was, while the
       // box is empty), over the accounts picked.
-      draftSelection(search.trim() || editingSearch.query, editAccount)
+      draftSelection(editQuery, editScope)
     : search.trim()
       ? {
           // A search that names its accounts (`account:`) covers those,
@@ -800,7 +805,7 @@ export function Shell() {
         name: suggestedName(query, labels),
         query,
         account: editingSearch
-          ? editAccount
+          ? editScope
           : hasAccountTerm(query)
             ? null
             : defaultAccount(baseSelection.accounts),
@@ -819,7 +824,9 @@ export function Shell() {
     const { id } = editingSearch;
     setEditingSearch(null);
     setSearch("");
-    updateSaved(unwrap(commands.savedSearchSetSearch(id, query, editAccount)))
+    updateSaved(
+      unwrap(commands.savedSearchSetSearch(id, query, hasAccountTerm(query) ? null : editAccount)),
+    )
       .then((saved) =>
         setChosen((current) =>
           current?.view.kind === "savedSearch" && current.view.id === id
@@ -2103,8 +2110,13 @@ export function Shell() {
           searchOptions={{
             open: searchOptionsOpen,
             onOpen: setSearchOptionsOpen,
-            scope:
-              baseSelection.accounts.kind === "all"
+            // The accounts the search covers without `account:`: the
+            // saved search's while one is edited, else the sidebar's.
+            scope: editingSearch
+              ? editAccount === null
+                ? accountList.map((a) => a.id)
+                : [editAccount]
+              : baseSelection.accounts.kind === "all"
                 ? accountList.map((a) => a.id)
                 : baseSelection.accounts.ids,
             onSave: () => {
@@ -2269,7 +2281,8 @@ export function Shell() {
                       <span className="truncate font-semibold">{editingSearch.name}</span>
                     </h2>
                     <span className="ml-auto flex shrink-0 items-center gap-1.5">
-                      {accountList.length > 1 && (
+                      {/* Hidden while the text names its own accounts. */}
+                      {accountList.length > 1 && !hasAccountTerm(editQuery) && (
                         <select
                           aria-label="Accounts"
                           value={editAccount ?? ""}

@@ -103,16 +103,19 @@ pub fn parse(text: &str) -> Option<Vec<Term>> {
 /// Takes the `account:` terms out of a search the cache can't answer
 /// whole, so the rest can go to Gmail and the cache's full-text search:
 /// the terms, and the text without them (as typed when it has none). The
-/// terms always apply to the whole search, outside any `OR` or group; one
-/// inside a group (`(account:work OR …)`) isn't taken out, and Gmail reads
-/// it as words.
+/// terms always apply to the whole search: one inside a group
+/// (`(account:work OR …)`) or next to an `OR` isn't taken out, and Gmail
+/// reads it as words. The form reads them by the same rules
+/// (`accountTerms` in `src/features/search/model/builder.ts`).
 pub fn split_accounts(text: &str) -> (Vec<Term>, String) {
-    let Some(words) = tokens(text) else {
-        return (Vec::new(), text.to_string());
+    let words = top_tokens(text);
+    let operator = |i: Option<usize>| {
+        i.and_then(|i| words.get(i))
+            .is_some_and(|w| w == "OR" || w == "AND")
     };
     let mut terms = Vec::new();
     let mut rest = Vec::new();
-    for word in words {
+    for (i, word) in words.iter().enumerate() {
         let (negated, bare) = match word.strip_prefix('-') {
             Some(after) => (true, after),
             None => (false, word.as_str()),
@@ -121,13 +124,14 @@ pub fn split_accounts(text: &str) -> (Vec<Term>, String) {
             .split_once(':')
             .filter(|(key, _)| key.eq_ignore_ascii_case("account"))
             .and_then(|(_, value)| unquote(value))
-            .filter(|value| !value.is_empty());
+            .filter(|value| !value.is_empty())
+            .filter(|_| !operator(i.checked_sub(1)) && !operator(Some(i + 1)));
         match value {
             Some(value) => terms.push(Term {
                 negated,
                 kind: TermKind::Account(value.to_lowercase()),
             }),
-            None => rest.push(word),
+            None => rest.push(word.as_str()),
         }
     }
     if terms.is_empty() {
@@ -138,7 +142,8 @@ pub fn split_accounts(text: &str) -> (Vec<Term>, String) {
 
 /// Whether the `account:` terms among `terms` let `account` in: its
 /// address holds one of the pieces written (any, when none is), and none
-/// of those written with `-`.
+/// of those written with `-`. A piece that is a whole account's address
+/// means that account only (`account_matches`).
 pub fn account_allowed(
     conn: &Connection,
     account: crate::model::AccountId,
@@ -157,11 +162,16 @@ pub fn account_allowed(
         return Ok(false);
     };
     let email = email.to_lowercase();
+    let all: Vec<String> = conn
+        .prepare("SELECT email FROM accounts")?
+        .query_map([], |r| r.get::<_, String>(0))?
+        .map(|e| e.map(|e| e.to_lowercase()))
+        .collect::<rusqlite::Result<_>>()?;
     let mut wanted = false;
     let mut matched = false;
     for term in terms {
         if let TermKind::Account(piece) = &term.kind {
-            let holds = email.contains(piece.as_str());
+            let holds = account_matches(&email, piece, &all);
             if term.negated {
                 if holds {
                     return Ok(false);
@@ -174,6 +184,21 @@ pub fn account_allowed(
     }
     Ok(!wanted || matched)
 }
+
+/// Whether an account's address (lower case) answers to an `account:`
+/// piece: it holds the piece, except that a piece that is a whole
+/// account's address means that account only, so `alex@x.example` never
+/// takes in `malex@x.example` too. `all` is every account's address.
+/// The SQL in `clauses` (`ACCOUNT_MATCH`) and the form's chips
+/// (`accountMatches` in `builder.ts`) follow the same rule.
+fn account_matches(email: &str, piece: &str, all: &[String]) -> bool {
+    email == piece || (email.contains(piece) && !all.iter().any(|a| a == piece))
+}
+
+/// `account_matches` in SQL, on the account `a`; its piece is bound three
+/// times.
+const ACCOUNT_MATCH: &str = "(casefold(a.email) = ? OR (instr(casefold(a.email), ?) > 0
+    AND NOT EXISTS (SELECT 1 FROM accounts b WHERE casefold(b.email) = ?)))";
 
 /// A system label's Gmail ID by the name `in:` and `label:` take.
 fn system_label(name: &str) -> Option<&'static str> {
@@ -203,6 +228,37 @@ pub fn label_key(name: &str) -> String {
             }
         })
         .collect()
+}
+
+/// Splits on spaces outside quotes and groups (`(…)`, `{…}`), as Gmail
+/// reads a search's top level. An unclosed quote or group runs to the end,
+/// as the form's `tokens` does, so text still being typed splits the same
+/// way on both sides.
+fn top_tokens(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+    let mut depth = 0usize;
+    for c in text.chars() {
+        if c == '"' {
+            quoted = !quoted;
+        } else if !quoted && (c == '(' || c == '{') {
+            depth += 1;
+        } else if !quoted && (c == ')' || c == '}') {
+            depth = depth.saturating_sub(1);
+        }
+        if c.is_whitespace() && !quoted && depth == 0 {
+            if !current.is_empty() {
+                out.push(std::mem::take(&mut current));
+            }
+        } else {
+            current.push(c);
+        }
+    }
+    if !current.is_empty() {
+        out.push(current);
+    }
+    out
 }
 
 /// Splits on spaces outside quotes. `None` for an unclosed quote.
@@ -296,6 +352,14 @@ pub fn saved_row(
         .optional()?)
 }
 
+/// Whether a search from the search box takes in Spam and Trash: when
+/// Settings → Viewing says so, and when its text names them, as a saved
+/// search's does (`spam_trash_for`), so Search in → Trash searches the
+/// Trash whatever the setting.
+pub fn search_spam_trash(text: &str, setting: bool) -> bool {
+    setting || spam_trash_for(text)
+}
+
 /// Whether a saved search's text takes in Spam and Trash: as
 /// `takes_spam_trash` when the cache answers it; otherwise when it names
 /// them (`in:trash`, `in:spam`, `in:anywhere`, `label:trash`,
@@ -364,23 +428,23 @@ pub(crate) fn clauses(conn: &Connection, terms: &[Term]) -> Result<(Vec<String>,
         })
         .collect();
     if !wanted.is_empty() {
-        let any = vec!["instr(casefold(a.email), ?) > 0"; wanted.len()].join(" OR ");
+        let any = vec![ACCOUNT_MATCH; wanted.len()].join(" OR ");
         clauses.push(format!(
             "t.account_id IN (SELECT a.id FROM accounts a WHERE {any})"
         ));
-        values.extend(wanted.into_iter().map(|p| Value::Text(p.clone())));
+        for piece in wanted {
+            values.extend(std::iter::repeat_n(Value::Text(piece.clone()), 3));
+        }
     }
     for term in terms {
         let clause = match &term.kind {
             TermKind::Anywhere => continue,
             TermKind::Account(_) if !term.negated => continue,
             TermKind::Account(piece) => {
-                values.push(Value::Text(piece.clone()));
-                clauses.push(
-                    "t.account_id NOT IN (SELECT a.id FROM accounts a
-                       WHERE instr(casefold(a.email), ?) > 0)"
-                        .to_string(),
-                );
+                values.extend(std::iter::repeat_n(Value::Text(piece.clone()), 3));
+                clauses.push(format!(
+                    "t.account_id NOT IN (SELECT a.id FROM accounts a WHERE {ACCOUNT_MATCH})"
+                ));
                 continue;
             }
             TermKind::System(id) => {
@@ -530,6 +594,32 @@ mod tests {
                 .0
                 .is_empty()
         );
+        // A group the parser can't read isn't an account, nor empty quotes.
+        assert!(split_accounts("account:(work) account:\"\" x").0.is_empty());
+        // Next to an `OR` it's one side of it, left to Gmail as words; the
+        // form writes the accounts first, so its `OR` stays whole.
+        assert!(split_accounts("invoice OR account:work").0.is_empty());
+        assert_eq!(
+            split_accounts("(invoice OR account:work receipt)").1,
+            "(invoice OR account:work receipt)"
+        );
+        let (terms, rest) = split_accounts("account:work invoice OR receipt");
+        assert_eq!(terms.len(), 1);
+        assert_eq!(rest, "invoice OR receipt");
+        // A quote still being typed leaves the accounts in force.
+        let (terms, rest) = split_accounts("account:work invoice \"draft");
+        assert_eq!(terms.len(), 1);
+        assert_eq!(rest, "invoice \"draft");
+    }
+
+    #[test]
+    fn a_whole_address_means_that_account_only() {
+        let all = ["alex@x.example".to_string(), "malex@x.example".to_string()];
+        assert!(account_matches("alex@x.example", "alex@x.example", &all));
+        assert!(!account_matches("malex@x.example", "alex@x.example", &all));
+        // A piece still takes in every address that holds it.
+        assert!(account_matches("malex@x.example", "alex", &all));
+        assert!(account_matches("alex@x.example", "x.example", &all));
     }
 
     #[test]

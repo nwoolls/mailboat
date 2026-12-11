@@ -869,3 +869,60 @@ fn account_terms_stay_out_of_gmails_search() {
         None
     );
 }
+
+/// A search from the box with `account:` and `in:trash`, with Spam and
+/// Trash off in Settings: only the account it names asks Gmail, without
+/// the account term and with Spam and Trash (the text names Trash), and
+/// the list shows the match that's wholly in Trash, under the key it was
+/// recorded with.
+#[tokio::test]
+async fn a_search_with_account_asks_only_that_account_and_keeps_its_trash() {
+    use mail_core::db::query;
+    let server = MockServer::start().await;
+    Mock::given(path("/gmail/v1/users/me/threads"))
+        .and(query_param("q", "in:trash has:attachment"))
+        .and(query_param("includeSpamTrash", "true"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "threads": [{ "id": "t1" }]
+        })))
+        // One request: the account left out asks nothing.
+        .expect(1)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let b = add_account(&db, "b");
+    let email: String = db
+        .conn()
+        .query_row("SELECT email FROM accounts WHERE id = ?1", [a], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let mut thread: Thread = serde_json::from_str(&fixture("thread_t1.json")).unwrap();
+    for m in thread.messages.iter_mut() {
+        m.label_ids = vec!["TRASH".into()];
+    }
+    store::upsert_thread(&mut db.conn(), a, &parse::thread_to_incoming(&thread)).unwrap();
+    let view = MailView::Search {
+        text: format!("account:{email} in:trash has:attachment"),
+        with_spam_trash: false,
+    };
+    let (gmail, _) = client(&server.uri());
+    for account in [a, b] {
+        let mut cursor = OlderCursor::default();
+        load_older(&db, &gmail, account, &view, 25, &mut cursor, &|| {})
+            .await
+            .unwrap();
+    }
+    let shown = query::list_threads(
+        &db.conn(),
+        &ListQuery {
+            accounts: AccountFilter::All,
+            view,
+            cursor: None,
+            limit: 50,
+        },
+    )
+    .unwrap();
+    assert_eq!(shown.threads.len(), 1);
+}

@@ -3,6 +3,7 @@ import {
   emptyForm,
   formToText,
   hasAccountTerm,
+  pickedAccounts,
   type SearchForm,
   textToForm,
   tokens,
@@ -18,7 +19,8 @@ const labels = ["Travel", "Clients/Fernhill"];
 const DAY = "2026-12-10";
 
 const form = (over: Partial<SearchForm>): SearchForm => ({ ...emptyForm(DAY), ...over });
-const read = (text: string) => textToForm(text, accounts, labels, DAY);
+const read = (text: string) => textToForm(text, labels, DAY);
+const chips = (text: string, scope = all) => pickedAccounts(read(text), accounts, scope);
 
 describe("formToText", () => {
   it("writes the fields as Gmail's search options do", () => {
@@ -96,8 +98,10 @@ describe("textToForm", () => {
   });
 
   it("reads sizes and dates the form can show", () => {
-    const f = read("size:10mb has:attachment after:2026/12/3 before:2026/12/18");
+    const f = read("larger:10mb has:attachment after:2026/12/3 before:2026/12/18");
     expect([f.sizeComparison, f.size, f.sizeUnit]).toEqual(["larger", "10", "M"]);
+    // `size:` would be written back as `larger:`: it stays as typed.
+    expect(read("size:10mb").words).toBe("size:10mb");
     expect(f.attachment).toBe(true);
     expect([f.within, f.date]).toEqual(["7", "2026-12-10"]);
     // A range the form has no choice for stays as typed.
@@ -106,10 +110,48 @@ describe("textToForm", () => {
   });
 
   it("reads accounts, by any piece of the address, with - leaving one out", () => {
-    expect(read("account:northwind").accounts).toEqual([2]);
-    expect(read("account:rivera account:runclub").accounts).toEqual([1, 3]);
-    expect(read("-account:runclub").accounts).toEqual([1, 2]);
-    expect(read("invoice").accounts).toBeNull();
+    expect(chips("account:northwind")).toEqual([2]);
+    expect(chips("account:rivera account:runclub")).toEqual([1, 3]);
+    expect(chips("-account:runclub")).toEqual([1, 2]);
+    // None named: the sidebar's.
+    expect(chips("invoice", [2])).toEqual([2]);
+    // A whole address is that account only.
+    const more = [...accounts, { id: 4, email: "malex@rivera.example" }];
+    expect(pickedAccounts(read("account:alex@rivera.example"), more, all)).toEqual([1]);
+    expect(pickedAccounts(read("account:rivera"), more, all)).toEqual([1, 4]);
+  });
+
+  it("keeps typed account terms as typed until a chip changes", () => {
+    // Matching nobody, or the sidebar's own account: still written back.
+    for (const text of ["account:nowhere.example invoice", "account:rivera invoice"]) {
+      const f = read(text);
+      expect(formToText({ ...f, attachment: true }, accounts, [1])).toBe(
+        `${text.split(" ")[0]} invoice has:attachment`,
+      );
+    }
+    // A chip replaces them with whole addresses.
+    const f = read("account:rivera invoice");
+    expect(formToText({ ...f, accounts: [2] }, accounts, all)).toBe(
+      "account:alex@northwind.example invoice",
+    );
+  });
+
+  it("leaves both sides of an OR in the words, in place", () => {
+    const f = read("invoice OR subject:receipt");
+    expect(f.subject).toBe("");
+    expect(formToText({ ...f, attachment: true }, accounts, all)).toBe(
+      "invoice OR subject:receipt has:attachment",
+    );
+    // An account term next to an OR is Gmail's words, as in Rust.
+    expect(read("invoice OR account:northwind").accountText).toBe("");
+    expect(read("account:northwind invoice OR receipt").accountText).toBe("account:northwind");
+  });
+
+  it("keeps a phrase's quotes", () => {
+    const f = read('subject:"board deck"');
+    expect(f.subject).toBe('"board deck"');
+    expect(formToText(f, accounts, all)).toBe('subject:"board deck"');
+    expect(formToText(read("subject:(board deck)"), accounts, all)).toBe("subject:(board deck)");
   });
 
   it("gives back the text the form wrote", () => {
@@ -128,7 +170,12 @@ describe("textToForm", () => {
       accounts: [1, 3],
     });
     const text = formToText(filled, accounts, all);
-    expect(read(text)).toEqual(filled);
+    expect(read(text)).toEqual({
+      ...filled,
+      accounts: null,
+      accountText: "account:alex@rivera.example account:alex@runclub.example",
+    });
+    expect(pickedAccounts(read(text), accounts, all)).toEqual([1, 3]);
     expect(formToText(read(text), accounts, all)).toBe(text);
   });
 });
@@ -150,5 +197,12 @@ describe("hasAccountTerm", () => {
     expect(hasAccountTerm("-Account:home")).toBe(true);
     expect(hasAccountTerm("account: invoice")).toBe(false);
     expect(hasAccountTerm('"account:work"')).toBe(false);
+    // As Rust reads it: not a group, empty quotes or one side of an OR…
+    expect(hasAccountTerm("account:(work) x")).toBe(false);
+    expect(hasAccountTerm('account:"" x')).toBe(false);
+    expect(hasAccountTerm("(invoice OR account:work receipt)")).toBe(false);
+    expect(hasAccountTerm("invoice OR account:work")).toBe(false);
+    // …and still there while a quote is being typed.
+    expect(hasAccountTerm('account:work invoice "draft')).toBe(true);
   });
 });

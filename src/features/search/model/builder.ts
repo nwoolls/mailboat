@@ -6,8 +6,12 @@
  *
  * `account:` is the app's own term (Gmail has none, since each of its
  * searches covers one account): Rust takes it out before asking Gmail
- * (`db::local_search::split_accounts`). Written more than once it means any
- * of them; `-account:` leaves one out.
+ * (`db::local_search::split_accounts`), and `accountTerms` reads it by the
+ * same rules. Written more than once it means any of them; `-account:`
+ * leaves one out.
+ *
+ * Text the form has no field for keeps its meaning: a term next to an
+ * `OR` stays in "Has the words" with it, and quotes stay as typed.
  */
 
 export type SizeUnit = "M" | "K" | "";
@@ -28,8 +32,14 @@ export type SearchForm = {
   /** A view or label as written in the search (`in:inbox`), "" for All Mail. */
   searchIn: string;
   attachment: boolean;
-  /** The accounts it searches, or null for those picked in the sidebar. */
+  /**
+   * The accounts picked with the chips, or null until one is: the
+   * search's own `account:` terms (`accountText`) apply, or else the
+   * sidebar's accounts.
+   */
   accounts: number[] | null;
+  /** The `account:` terms as typed, written back as they are until a chip changes. */
+  accountText: string;
 };
 
 export type FormAccount = { id: number; email: string };
@@ -75,6 +85,7 @@ export function emptyForm(date = today()): SearchForm {
     searchIn: "",
     attachment: false,
     accounts: null,
+    accountText: "",
   };
 }
 
@@ -89,9 +100,12 @@ export function labelTerm(name: string): string {
  */
 export function formToText(form: SearchForm, accounts: FormAccount[], scope: number[]): string {
   const parts: string[] = [];
-  if (form.accounts && !sameSet(form.accounts, scope)) {
-    for (const a of accounts) if (form.accounts.includes(a.id)) parts.push(`account:${a.email}`);
-  }
+  // A chip writes the account's whole address, which means that account
+  // only (`accountMatches`).
+  if (form.accounts) {
+    if (!sameSet(form.accounts, scope))
+      for (const a of accounts) if (form.accounts.includes(a.id)) parts.push(`account:${a.email}`);
+  } else if (form.accountText) parts.push(form.accountText);
   const from = form.from.trim();
   const to = form.to.trim();
   const subject = form.subject.trim();
@@ -120,22 +134,27 @@ export function formToText(form: SearchForm, accounts: FormAccount[], scope: num
  * (the first of each kind), the rest stays in "Has the words" as typed.
  * `labels` are the user labels' names, for "Search in".
  */
-export function textToForm(
-  text: string,
-  accounts: FormAccount[],
-  labels: string[],
-  date = today(),
-): SearchForm {
+export function textToForm(text: string, labels: string[], date = today()): SearchForm {
   const form = emptyForm(date);
   const words: string[] = [];
-  const wanted: string[] = [];
-  const unwanted: string[] = [];
   let after: Date | null = null;
   let before: Date | null = null;
   const dateWords: string[] = [];
   const labelTerms = new Set(labels.map(labelTerm));
+  const all = tokens(text);
+  const accountWords = new Set(accountTermIndexes(all));
 
-  for (const word of tokens(text)) {
+  for (const [i, word] of all.entries()) {
+    if (accountWords.has(i)) {
+      form.accountText = form.accountText ? `${form.accountText} ${word}` : word;
+      continue;
+    }
+    // One side of an `OR` (or the `OR` itself): only "Has the words" can
+    // hold it without changing what the search means.
+    if (isOperator(all[i]) || isOperator(all[i - 1]) || isOperator(all[i + 1])) {
+      words.push(word);
+      continue;
+    }
     const negated = word.startsWith("-") && word.length > 1;
     const bare = negated ? word.slice(1) : word;
     const colon = bare.indexOf(":");
@@ -143,10 +162,6 @@ export function textToForm(
     const raw = colon > 0 ? bare.slice(colon + 1) : "";
     const val = unwrap(raw);
 
-    if (key === "account" && val) {
-      (negated ? unwanted : wanted).push(val.toLowerCase());
-      continue;
-    }
     if (negated) {
       if (!key && !form.without) {
         form.without = bare.startsWith("{") && bare.endsWith("}") ? bare.slice(1, -1).trim() : bare;
@@ -156,10 +171,14 @@ export function textToForm(
       continue;
     }
     if ((key === "from" || key === "to" || key === "subject") && val && !form[key]) {
-      form[key] = val;
+      // A phrase keeps its quotes: `subject:"board deck"` is those words
+      // side by side, `subject:(board deck)` both anywhere.
+      form[key] = raw.startsWith('"') ? raw : val;
       continue;
     }
-    if ((key === "larger" || key === "smaller" || key === "size") && !form.size) {
+    // `size:` is Gmail's "larger than" too, but written back as `larger:`
+    // it would look changed; it stays in "Has the words".
+    if ((key === "larger" || key === "smaller") && !form.size) {
       const m = /^(\d+(?:\.\d+)?)([km])?b?$/i.exec(raw);
       if (m) {
         form.sizeComparison = key === "smaller" ? "smaller" : "larger";
@@ -203,22 +222,85 @@ export function textToForm(
     } else words.push(...dateWords);
   } else words.push(...dateWords);
 
-  if (wanted.length > 0 || unwanted.length > 0) {
-    form.accounts = accounts
-      .filter((a) => {
-        const email = a.email.toLowerCase();
-        const kept = wanted.length === 0 || wanted.some((p) => email.includes(p));
-        return kept && !unwanted.some((p) => email.includes(p));
-      })
-      .map((a) => a.id);
-  }
   form.words = words.join(" ");
   return form;
 }
 
+/**
+ * The accounts the chips show: those picked with them, else those the
+ * search's `account:` terms take in, else the sidebar's.
+ */
+export function pickedAccounts(
+  form: SearchForm,
+  accounts: FormAccount[],
+  scope: number[],
+): number[] {
+  if (form.accounts) return form.accounts;
+  if (!form.accountText) return scope;
+  const terms = accountTerms(form.accountText);
+  const all = accounts.map((a) => a.email.toLowerCase());
+  return accounts
+    .filter((a) => {
+      const email = a.email.toLowerCase();
+      const wanted = terms.filter((t) => !t.negated);
+      const kept = wanted.length === 0 || wanted.some((t) => accountMatches(email, t.piece, all));
+      return kept && !terms.some((t) => t.negated && accountMatches(email, t.piece, all));
+    })
+    .map((a) => a.id);
+}
+
+/**
+ * Whether an account's address answers to an `account:` piece: it holds
+ * it, except that a whole account's address means that account only (as
+ * `account_matches` in `db::local_search`). `all` is every account's
+ * address, in lower case.
+ */
+export function accountMatches(email: string, piece: string, all: string[]): boolean {
+  return email === piece || (email.includes(piece) && !all.includes(piece));
+}
+
+/** The search's `account:` terms, by `split_accounts`'s rules. */
+export function accountTerms(text: string): { negated: boolean; piece: string }[] {
+  const all = tokens(text);
+  return accountTermIndexes(all).map((i) => {
+    const word = all[i] ?? "";
+    const negated = word.startsWith("-");
+    return { negated, piece: accountValue(word) ?? "" };
+  });
+}
+
 /** Whether a search names its own accounts (`account:`), so the sidebar's don't apply. */
 export function hasAccountTerm(text: string): boolean {
-  return tokens(text).some((w) => /^-?account:./i.test(w));
+  return accountTerms(text).length > 0;
+}
+
+/**
+ * Which words are `account:` terms Rust takes out
+ * (`db::local_search::split_accounts`): at the top level, with a value
+ * that isn't a group or empty, and not next to an `OR`.
+ */
+function accountTermIndexes(words: string[]): number[] {
+  return words.flatMap((w, i) =>
+    accountValue(w) && !isOperator(words[i - 1]) && !isOperator(words[i + 1]) ? [i] : [],
+  );
+}
+
+/** An `account:` word's piece, in lower case, as Rust's `unquote` reads it. */
+function accountValue(word: string): string | null {
+  const m = /^-?account:(.*)$/is.exec(word);
+  if (!m) return null;
+  let v = m[1] ?? "";
+  if (v.startsWith('"')) {
+    if (v.length < 2 || !v.endsWith('"')) return null;
+    v = v.slice(1, -1);
+  }
+  if (/["(){}]/.test(v)) return null;
+  v = v.trim().toLowerCase();
+  return v || null;
+}
+
+function isOperator(word: string | undefined): boolean {
+  return word === "OR" || word === "AND";
 }
 
 /**
@@ -251,8 +333,9 @@ function unwrap(value: string): string {
   return v;
 }
 
-/** A value with spaces in Gmail's brackets, so it stays one term. */
+/** A value with spaces in Gmail's brackets, so it stays one term (a phrase in quotes as it is). */
 function grouped(v: string): string {
+  if (v.length >= 2 && v.startsWith('"') && v.endsWith('"')) return v;
   return /\s/.test(v) ? `(${v})` : v;
 }
 

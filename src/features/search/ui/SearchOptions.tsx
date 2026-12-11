@@ -3,10 +3,11 @@ import type { Address } from "../../../platform/tauri/bindings";
 import { useAccounts, useContacts, useLabels } from "../../../shared/lib/queries";
 import { imeKey } from "../../../shared/lib/platform";
 import { matchContacts } from "../../compose/model/contacts";
-import { SuggestionList, useRemoveSuggestion } from "../../compose/ui/AddressField";
+import { SuggestionList, suggestionId, useRemoveSuggestion } from "../../compose/ui/AddressField";
 import {
   formToText,
   labelTerm,
+  pickedAccounts,
   SEARCH_IN,
   type SearchForm,
   type SizeUnit,
@@ -17,8 +18,12 @@ import {
 const field =
   "h-7 min-w-0 rounded-md bg-selection-subtle px-2 outline-none placeholder:text-content/35 focus:bg-selection";
 
-/** Marks the search box's options button, which opens and closes the form itself. */
-export const OPTIONS_BUTTON = "data-search-options-button";
+/**
+ * Marks the search box and its buttons: a click there keeps the form open
+ * (the box is the form's other half, and the options button opens and
+ * closes it itself).
+ */
+export const SEARCH_FIELD = "data-search-field";
 
 /**
  * Gmail's search options, under the search box: a field for each part of a
@@ -50,26 +55,26 @@ export function SearchOptions({
   ].toSorted((a, b) => a[1].localeCompare(b[1]));
 
   // The fields as filled in, and the text they wrote: text typed in the
-  // box meanwhile fills them again (adjusted during render).
-  const read = (t: string) =>
-    textToForm(
-      t,
-      accounts,
-      labelNames.map(([, name]) => name),
-    );
-  const [state, setState] = useState(() => ({ text, form: read(text) }));
+  // box meanwhile fills them again, and so do the labels coming in, as
+  // "Search in" may have one (adjusted during render).
+  const names = labelNames.map(([, name]) => name);
+  const labelsKey = names.join("\n");
+  const read = (t: string) => textToForm(t, names);
+  const [state, setState] = useState(() => ({ text, labelsKey, form: read(text) }));
   let form = state.form;
-  if (state.text !== text) {
+  if (state.text !== text || state.labelsKey !== labelsKey) {
     form = read(text);
-    setState({ text, form });
+    setState({ text, labelsKey, form });
   }
   const set = <K extends keyof SearchForm>(key: K, value: SearchForm[K]) => {
     const next = { ...form, [key]: value };
     const written = formToText(next, accounts, scope);
-    setState({ text: written, form: next });
+    setState({ text: written, labelsKey, form: next });
     onChange(written);
   };
-  const picked = form.accounts ?? scope;
+  // Read during render, so chips for typed `account:` terms light up once
+  // the accounts are in.
+  const picked = pickedAccounts(form, accounts, scope);
   const toggleAccount = (id: number) => {
     const next = picked.includes(id) ? picked.filter((a) => a !== id) : [...picked, id];
     // At least one: a search of no account finds nothing.
@@ -83,7 +88,7 @@ export function SearchOptions({
   useEffect(() => {
     const down = (e: MouseEvent) => {
       const target = e.target instanceof Element ? e.target : null;
-      if (!target || ref.current?.contains(target) || target.closest(`[${OPTIONS_BUTTON}]`)) return;
+      if (!target || ref.current?.contains(target) || target.closest(`[${SEARCH_FIELD}]`)) return;
       onClose();
     };
     document.addEventListener("mousedown", down);
@@ -366,6 +371,7 @@ function PersonRow({
         role="combobox"
         aria-expanded={open}
         aria-controls={listId}
+        aria-activedescendant={open ? suggestionId(listId, current) : undefined}
         aria-autocomplete="list"
         value={value}
         onChange={(e) => {
