@@ -276,7 +276,10 @@ Nothing goes to `main` directly. For each piece of work:
    roadmap item it ticks. One topic per pull request. Then check that
    GitHub sees no conflict (`gh pr view --json mergeable` says
    `MERGEABLE`; `UNKNOWN` means it's still working it out, so ask again).
-   If it says `CONFLICTING`, merge `origin/main` again as above and push.
+   Right after a push it can still answer for the commit before, so
+   believe it only once `gh pr view --json headRefOid` names the commit
+   you pushed. If it says `CONFLICTING`, merge `origin/main` again as
+   above and push.
 3. Wait for the checks (`gh pr checks`) and for Copilot's review. Deal with
    every review comment: fix it, or reply with why not. A failing check is
    never "flaky" until the logs show it.
