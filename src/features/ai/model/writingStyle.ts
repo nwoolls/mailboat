@@ -7,9 +7,16 @@ export const STYLE_PHRASES = [
   "No exclamation marks",
 ] as const;
 
+/**
+ * Whitespace as Rust's `split_whitespace` reads it (Unicode `White_Space`),
+ * which differs from `\s` (U+FEFF is not whitespace, U+0085 is), so the
+ * counter and Rust's limit agree.
+ */
+const WHITESPACE = /\p{White_Space}+/u;
+
 /** The style as it's saved: runs of whitespace (line breaks too) as one space. */
 export function tidyStyle(style: string): string {
-  return style.split(/\s+/).filter(Boolean).join(" ");
+  return style.split(WHITESPACE).filter(Boolean).join(" ");
 }
 
 /** Whether the style already says the phrase (as a sentence of its own). */

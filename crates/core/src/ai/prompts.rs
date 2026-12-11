@@ -191,8 +191,6 @@ When asked to change a draft, rewrite the whole email with the change. {UNTRUSTE
     }
 }
 
-/// How the email ends. With a signature (which carries their name) just
-/// a closing like "Thanks,"; without one, the closing and their first name.
 /// How the draft should sound: the account's writing style when it has
 /// one (the owner wrote it, so it's an instruction, unlike the email),
 /// else natural and like their own messages.
@@ -210,6 +208,8 @@ fn style(ctx: &WritingContext) -> String {
     }
 }
 
+/// How the email ends. With a signature (which carries their name) just
+/// a closing like "Thanks,"; without one, the closing and their first name.
 fn sign_off(ctx: &WritingContext) -> String {
     if ctx.has_signature {
         return "End with a short closing line such as \"Thanks,\" and nothing after it: no name \

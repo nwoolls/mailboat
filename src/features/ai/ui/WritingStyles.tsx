@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Account } from "../../../platform/tauri/bindings";
 import { useAccounts, useAppInfo, useSetWritingStyle } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
@@ -38,23 +38,39 @@ export function WritingStyles() {
 
 function AccountStyle({ account, max }: { account: Account; max: number }) {
   const [text, setText] = useState(account.writingStyle);
-  // A newly saved style (here, tidied, or from another window) shows in the box.
+  // A newly saved style shows in the box, but only over what was saved
+  // before (or the same text untidied): never over a newer edit, which a
+  // save still on its way would otherwise undo.
   const [saved, setSaved] = useState(account.writingStyle);
   if (saved !== account.writingStyle) {
     setSaved(account.writingStyle);
-    setText(account.writingStyle);
+    const shown = tidyStyle(text);
+    if (shown === saved || shown === account.writingStyle) setText(account.writingStyle);
   }
   const save = useSetWritingStyle();
+  // Saves go one after another, each compared with the last one sent (the
+  // account's value can lag behind it), so a quick change and change back
+  // still ends on the change back.
+  const queue = useRef<{ sent: string | null; chain: Promise<void> }>({
+    sent: null,
+    chain: Promise.resolve(),
+  });
   const id = `writing-style-${account.id}`;
   const name = account.displayName?.trim();
   const commit = (style: string) => {
-    if (tidyStyle(style) === account.writingStyle) return;
-    save.mutate(
-      { account: account.id, style },
-      {
-        onError: (e) =>
-          showToast({ tone: "error", message: `Couldn’t save the style: ${errorText(e)}` }),
-      },
+    const next = tidyStyle(style);
+    const q = queue.current;
+    if (next === (q.sent ?? account.writingStyle)) return;
+    q.sent = next;
+    q.chain = q.chain.then(() =>
+      save.mutateAsync({ account: account.id, style: next }).then(
+        () => undefined,
+        (e: unknown) => {
+          // Not saved: what's stored is what the account says again.
+          if (q.sent === next) q.sent = null;
+          showToast({ tone: "error", message: `Couldn’t save the style: ${errorText(e)}` });
+        },
+      ),
     );
   };
   const length = styleLength(text);
@@ -80,8 +96,14 @@ function AccountStyle({ account, max }: { account: Account; max: number }) {
         onBlur={() => commit(text)}
         className="w-full resize-none rounded-lg bg-selection px-2.5 py-1.5 text-[13px] leading-relaxed text-content outline-none placeholder:text-content/40 focus:ring-1 focus:ring-accent/50"
       />
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="mr-0.5 text-[12px] text-muted">Add:</span>
+      <div
+        role="group"
+        aria-label={`Add to the style for ${account.email}`}
+        className="flex flex-wrap items-center gap-1.5"
+      >
+        <span aria-hidden="true" className="mr-0.5 text-[12px] text-muted">
+          Add:
+        </span>
         {STYLE_PHRASES.map((phrase) => (
           <button
             key={phrase}

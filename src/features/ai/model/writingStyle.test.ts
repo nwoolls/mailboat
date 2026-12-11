@@ -26,8 +26,11 @@ describe("writing style", () => {
     expect(addPhrase("x".repeat(291), "Brief", 300)).toBe(`${"x".repeat(291)}. Brief.`);
   });
 
-  it("counts characters as Rust does", () => {
+  it("counts characters and whitespace as Rust does", () => {
     expect(styleLength("é😀")).toBe(2);
     expect(styleLength(" a \n b ")).toBe(3);
+    // U+FEFF isn't whitespace to Rust, so it counts; U+0085 is, so it goes.
+    expect(styleLength(`${"x".repeat(300)}\uFEFF`)).toBe(301);
+    expect(tidyStyle("a\u0085b")).toBe("a b");
   });
 });
