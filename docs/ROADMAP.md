@@ -11932,15 +11932,17 @@ within Mimestream and can't sync with Gmail.
       the number of days, and what to leave out (mailing lists, receipts,
       newsletters, automatic replies).
 
-- [x] Click an image in an email to preview it *(owner request,
-      2026-12-11; Gmail has this)*. Clicking a large image (64 pixels or
-      more each way) shows it in Quick Look, the same preview as an
-      attachment's eye, where "Open with Preview" prints it; on Windows it
-      opens in the default image app. Images inside a link still open the
-      link, and icons, logos and spacers stay as they are. The image's
-      right-click menu has Quick Look too, for linked images as well. An
-      image an email's style sheet would show differently inside a link
-      stays unclickable, so no email changes how it looks.
+- [x] Open an image in an email in Preview, to print it *(owner request,
+      2026-12-11; Gmail has this)*. Right-clicking an image in an email
+      shows Open in Preview first (Open Image on Windows), which opens it
+      in the system's image app, where it can be printed. The copy it
+      opens is a PNG, JPEG, GIF, WebP or BMP, told by the image's own
+      bytes, and goes where opened attachments go. A blocked or missing
+      image's placeholder box gets no image items. *First built as a left
+      click on large images, which wrapped each one in a link inside the
+      email; the reviews found that this could change how an email looks
+      and what a copy of its text holds, so the owner chose the menu item
+      instead (2026-12-11). A bar on hover is in "Later / unscheduled".*
 
 - [ ] Optional *(moved from Milestone 15, 2026-11-05; moved from
       Milestone 17 when it closed, owner, 2026-11-14)*: a Homebrew tap of
@@ -11957,10 +11959,11 @@ within Mimestream and can't sync with Gmail.
         sentence on the website's cards if one fits. Nothing in the
         privacy policy changes: nothing new leaves the computer, and the
         login item is kept by the system.
-      - [ ] Image preview: a FEATURES.md line (click a large image in an
-        email for Quick Look; Quick Look in its right-click menu). Nothing
-        in the privacy policy changes: the image is one the email already
-        shows, loaded again as Save Image does.
+      - [ ] Open in Preview: a FEATURES.md line (an image's right-click
+        menu in an email opens it in Preview, to print), and FEATURES.md's
+        and the privacy policy's sentence on unencrypted copies of opened
+        attachments extended to images opened this way, as Settings →
+        Privacy already says.
 
 - [x] The sync log says how long ago new mail arrived *(issue #433;
       owner, 2026-12-10)*. When a sync picks up new mail, its log line
@@ -12114,7 +12117,22 @@ within Mimestream and can't sync with Gmail.
       just before `RunEvent::Ready` (Architecture decisions,
       2026-12-11).)*
 
+- [ ] The attachment eye's Quick Look shows "[DEBUG]" in its title bar
+      *(found by the owner, 2026-12-11, while trying the image item
+      above)*. `files::quick_look` runs `qlmanage -p`, Apple's tool for
+      debugging Quick Look, release builds included. The real Quick Look
+      panel (`QLPreviewPanel`) needs native code; the other choice is to
+      open the attachment in its default app, as clicking its name does.
+      Neither prints from the preview: Quick Look has no print button.
+
 ## Later / unscheduled
+
+- [ ] A bar on an email's image when the pointer rests on it, with Open
+      in Preview, Save and Copy *(owner, 2026-12-11; mockup: the artifact
+      "Email image hover bar")*. Nothing runs inside an email, so the app
+      would ask the email what's under the pointer several times a second
+      and place the bar over the image on its own page, following scrolls
+      and text size. The right-click menu has the same items meanwhile.
 
 - [ ] Keep running in the notification area on Windows *(moved from
       0.6.0's "Keep running when the window closes", owner, 2026-12-11)*:
