@@ -70,6 +70,9 @@ describe("suggestedName", () => {
     expect(suggestedName("label:clients-fernhill", [label("Clients/Fernhill")])).toBe(
       "Clients/Fernhill",
     );
+    // A name too long to save falls back to its last part.
+    const long = `${"a".repeat(95)}/Review`;
+    expect(suggestedName(`label:${long}`, [label(long)])).toBe("Review");
     expect(suggestedName('label:"On hold"', [])).toBe("On hold");
   });
   it("names one sender, else uses the search", () => {
