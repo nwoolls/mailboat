@@ -5088,6 +5088,22 @@ the way, and one bug in the app caused flaky failures; all three are in
         frames, with the CSS drift animation kept on the same clock. The
         old test failed on a slowed page; the new one passed 20 runs and 4
         slowed, plus the whole suite slowed.
+      - 2026-12-11, CI on #441 (`search-operators`, a Rust-only search
+        change), browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/48723583839/job/149775706335)):
+        `page.evaluate: Error: Cannot fast-forward to the past` in
+        `holdTime` (`time.ts:114`), called from line 160; 184 others
+        passed. Failed job re-run requested.
+      - Fixed 2026-12-11 (branch `flaky-hold-time`), in the test helper.
+        `holdTime` chose its pause time in the test (`Date.now()` plus a
+        second) and sent it to the page, whose clock runs on until the
+        pause reaches it; when more than a second passed between the two,
+        the moment had gone by. It now reads the time from the page's own
+        clock as the call runs there, so the moment is always ahead. With
+        a 1.2 s wait between choosing the time and pausing, the old way
+        failed 3 of 3 with CI's error and the new `holdTime` passed 3 of 3.
+        Every file that uses `holdTime` passed 303 of 303 (3 repeats, 4
+        workers), and `ascii-glow.spec.ts` 7 of 7 on the slowed page.
 - [x] `icon-motion.spec.ts`: "buttons fade out into the More menu and fade
       back in" (line 104).
       - 2026-11-16, CI on #155 (`notification-content`), WebKit, attempt 1,
