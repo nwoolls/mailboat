@@ -6,6 +6,7 @@ import type {
   ThreadDetail,
   ThreadId,
 } from "../../../platform/tauri/bindings";
+import { isNotFound } from "../../../platform/tauri/ipc";
 import { useThread } from "../../../shared/lib/queries";
 import { AccountDot } from "../../../shared/ui/AccountDot";
 import { BackIcon } from "../../../shared/ui/icons";
@@ -217,8 +218,10 @@ export function ThreadReader({
   back?: ReaderBack;
 }) {
   const thread = useThread(threadId);
-  // The way back shows while the conversation loads, or if it can't.
-  if (thread.error)
+  // The way back shows while the conversation loads, or if it can't. One
+  // that's gone (the cache cleared, or a sync removed it) shows nothing:
+  // the app closes it (Shell), and the reader slides away empty.
+  if (thread.error && !isNotFound(thread.error))
     return (
       <div className="flex-1">
         {back && <BackBar back={back} />}

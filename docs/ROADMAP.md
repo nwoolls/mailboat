@@ -6869,6 +6869,15 @@ the way, and one bug in the app caused flaky failures; all three are in
         the timeout. Run again on its own, the test passed 20 of 20 (20
         repeats, 4 workers). Not fixed yet.
 
+- [ ] `ime-keys.spec.ts`: "in a reply's To, the input method's Esc (key
+      code 229) neither leaves nor commits" (line 140).
+      - 2026-12-12, local `bun run check` on branch `reader-gone` (the
+        reader closes a conversation gone from the cache; nothing about
+        replies or focus), with another session's browser tests running at
+        the same time: `expect(locator).toBeFocused() failed` on the
+        reply's To (line 157), "inactive" for 15 s. Run again on its own,
+        the file passed 48 of 48 (4 repeats, 4 workers). Not fixed yet.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
@@ -12294,6 +12303,18 @@ within Mimestream and can't sync with Gmail.
       panel (`QLPreviewPanel`) needs native code; the other choice is to
       open the attachment in its default app, as clicking its name does.
       Neither prints from the preview: Quick Look has no print button.
+
+- [x] Clearing the cache with a conversation open leaves the reader
+      saying "not found: thread" *(found by the owner, 2026-12-12)*: the
+      cache's conversations are deleted, so the open one's next read fails,
+      and the reader showed the raw error.
+      *(Done 2026-12-12, branch `reader-gone`: when the open conversation
+      comes back not found, the app closes it, as going to another folder
+      does, and the reader slides away without the error. This covers any
+      conversation gone from the cache, not only a clear. Conversation IDs
+      are never reused (`store::NEXT_THREAD_ID`), so a closed one can't
+      come back as another. A browser test opens one, makes it gone and
+      checks that the reader closes.)*
 
 ## Later / unscheduled
 

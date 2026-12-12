@@ -1074,6 +1074,11 @@ const answer = (cmd: string, args: unknown): unknown => {
           w.__releaseThreads = () => done(answer(cmd, args));
         });
       }
+      // `window.__goneThreads = [id, …]`: those conversations are gone from
+      // the cache, as after Clear the cache (then `window.__invalidateAll()`).
+      const gone = (window as unknown as { __goneThreads?: number[] }).__goneThreads;
+      if (gone?.includes((args as { threadId: number }).threadId))
+        throw { kind: "not_found", message: "not found: thread" };
       // `window.__droppedMessages = [id, …]`: those emails are gone, as
       // after a sync deleted them elsewhere (then `window.__invalidateAll()`).
       const dropped = (window as unknown as { __droppedMessages?: number[] }).__droppedMessages;

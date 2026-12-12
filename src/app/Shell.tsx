@@ -36,7 +36,7 @@ import {
   INBOX_TABPANEL_ID,
 } from "../features/mailbox/ui/CategoryTabs";
 import { useQueryClient } from "@tanstack/react-query";
-import { IS_TAURI, unwrap } from "../platform/tauri/ipc";
+import { IS_TAURI, isNotFound, unwrap } from "../platform/tauri/ipc";
 import { indexAccounts, syncAttention } from "../features/accounts/model/accounts";
 import { Sidebar } from "../features/accounts/ui/Sidebar";
 import {
@@ -642,6 +642,12 @@ export function Shell() {
     setSelectedId(null);
     setCursorId(null);
   }
+  // The open conversation gone from the cache (Settings → Advanced → Clear
+  // the cache, or a sync that removed it) closes, rather than leaving the
+  // reader saying it wasn't found. Its ID never comes back as another
+  // conversation (`store::NEXT_THREAD_ID`).
+  const selectedThread = useThread(selectedId);
+  if (selectedId !== null && isNotFound(selectedThread.error)) setSelectedId(null);
   const cursorId = threads.some((t) => t.id === cursorState) ? cursorState : null;
   // The conversation the buttons and keys act on: previewed or not.
   const chosenId = selectedId ?? cursorId;
