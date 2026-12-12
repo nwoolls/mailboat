@@ -309,23 +309,30 @@ export type StateBefore = Pick<
 /**
  * Whether a conversation was already as `action` leaves it, so the action
  * changed nothing there and Undo leaves it alone: archiving one already
- * archived, then Undo, doesn't move it to the Inbox. Labels are put back
- * email by email instead (`labelUndo`).
+ * archived, then Undo, doesn't move it to the Inbox. Only an action that
+ * clears a flag can tell: a row's Inbox, Spam, star, unread and mute show
+ * whether any of its emails has them, so a row without one has none. A
+ * row with one may still have emails without it, which the action changed,
+ * so Undo puts those back as before. Trash is the other way round: a row
+ * shows it only when every email is there. Labels are put back email by
+ * email instead (`labelUndo`).
  */
 function alreadyDone(action: ThreadAction, was: StateBefore): boolean {
   switch (action.kind) {
     case "read":
-      return was.unread !== action.read;
+      return action.read && !was.unread;
     case "star":
-      return was.starred === action.starred;
+      return !action.starred && !was.starred;
     case "archive":
-      return action.archived ? !was.inInbox : was.inInbox && !was.inTrash;
+      return action.archived && !was.inInbox;
     case "trash":
-      return was.inTrash === action.trashed;
+      return action.trashed && was.inTrash;
     case "spam":
-      return was.inSpam === action.spam;
+      return !action.spam && !was.inSpam;
+    // Undo of a Mute has always left out the ones muted before (and of an
+    // Unmute, those not muted).
     case "mute":
-      return (was.muted ?? false) === action.muted;
+      return action.muted === (was.muted ?? false);
     case "labels":
       return false;
   }

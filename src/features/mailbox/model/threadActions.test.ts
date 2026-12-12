@@ -549,7 +549,7 @@ describe("undoActions", () => {
       { action: { kind: "archive", archived: true }, ids: [id(1)] },
     ]);
   });
-  it("leaves alone the conversations that were already as the action left them", () => {
+  it("leaves alone the conversations the action found already done", () => {
     // In All Mail: 1 was in the Inbox, 2 was already archived.
     expect(
       undoActions(
@@ -558,20 +558,21 @@ describe("undoActions", () => {
         was(thread(1), thread(2, { inInbox: false })),
       ),
     ).toEqual([{ action: { kind: "archive", archived: false }, ids: [id(1)] }]);
-    expect(
-      undoActions(toInbox, [id(1), id(2)], was(thread(1), thread(2, { inInbox: false }))),
-    ).toEqual([{ action: { kind: "archive", archived: true }, ids: [id(2)] }]);
-    // A search that shows Spam and Trash: 3 was already in the Trash.
+    // 3 was already wholly in the Trash.
     expect(
       undoActions(
         { kind: "trash", trashed: true },
         [id(1), id(3)],
-        was(thread(1), thread(3, { inTrash: true })),
+        was(thread(1), thread(3, { inTrash: true, inInbox: false })),
       ),
     ).toEqual([{ action: { kind: "trash", trashed: false }, ids: [id(1)] }]);
     expect(
-      undoActions({ kind: "spam", spam: true }, [id(4)], was(thread(4, { inSpam: true }))),
-    ).toEqual([]);
+      undoActions(
+        { kind: "spam", spam: false },
+        [id(4), id(5)],
+        was(thread(4, { inSpam: true }), thread(5)),
+      ),
+    ).toEqual([{ action: { kind: "spam", spam: true }, ids: [id(4)] }]);
     expect(
       undoActions(
         { kind: "read", read: true },
@@ -579,6 +580,20 @@ describe("undoActions", () => {
         was(thread(1, { unread: true }), thread(5)),
       ),
     ).toEqual([{ action: { kind: "read", read: false }, ids: [id(1)] }]);
+  });
+  it("undoes an action that sets a flag some emails already had, as before", () => {
+    // A row shows Spam, the Inbox or a star when any of its emails has it,
+    // so the action may still have changed the others.
+    expect(
+      undoActions({ kind: "spam", spam: true }, [id(4)], was(thread(4, { inSpam: true }))),
+    ).toEqual([{ action: { kind: "spam", spam: false }, ids: [id(4)] }]);
+    expect(undoActions(toInbox, [id(1)], was(thread(1)))).toEqual([
+      { action: { kind: "archive", archived: true }, ids: [id(1)] },
+    ]);
+    // A row shows the Trash only when every email is there.
+    expect(undoActions({ kind: "trash", trashed: false }, [id(6)], was(thread(6)))).toEqual([
+      { action: { kind: "trash", trashed: true }, ids: [id(6)] },
+    ]);
   });
   it("undoes a conversation whose state before isn't known, as before", () => {
     expect(undoActions({ kind: "archive", archived: true }, [id(9)], new Map())).toEqual([

@@ -12192,20 +12192,21 @@ within Mimestream and can't sync with Gmail.
         place when it's pressed and building its requests when its turn
         comes.
       *(moved to 0.6.0, owner, 2026-12-10)*
-      *(Done 2026-12-12, branch `undo-cases`: an action notes each
-      conversation's row before it runs, and Undo leaves out the ones that
-      were already as the action left them (`undoActions`), so archiving an
+      *(Done 2026-12-12, branch `undo-cases`, the first case: an action
+      notes each conversation's row before it runs, and Undo leaves out the
+      ones the action found already done (`undoActions`), so archiving an
       archived conversation with an Inbox one and pressing Undo moves only
-      the Inbox one back. A conversation with no row to note is undone as
-      before. Pressing Undo keeps a place in the queue of each account
-      involved (`AccountQueue.hold`, `holdUndoPlaces`), and once the change
-      it undoes has gone through, its requests are sent from that place,
-      ahead of any change made after the press. This covers conversation
-      actions, label changes and an email's own actions. The place is
-      released once Undo has sent its requests, or when there is nothing to
-      undo. Covered by unit tests and two browser tests in
-      `undo-toast.spec.ts`, which fail without the change. See Architecture
-      decisions, 2026-12-12.)*
+      the Inbox one back. A row shows the Inbox, Spam, a star, unread and
+      Mute when any of its emails has them, so this can be told only for an
+      action that clears one of them on a row without it (archive, Not
+      spam, unstar, mark read, unmute), and for Move to Trash on a row
+      wholly in the Trash; Undo of any other action puts back the inverse
+      as before (review). A conversation with no row to note is undone as
+      before. Covered by unit tests and a browser test in
+      `undo-toast.spec.ts`, which fails without the change. The second
+      case moved to "Later / unscheduled" → Open bugs, owner, 2026-12-12:
+      keeping Undo's place in the queue needs a redesign of when mail
+      changes enter it, which the owner chose not to do now.)*
 
 - [x] The search box's cache search reads Gmail's operators as words
       *(found 2026-12-10 in review round 2 of branch `search-builder`)*.
@@ -12684,6 +12685,26 @@ within Mimestream and can't sync with Gmail.
 - `check:privacy` misses files git doesn't track yet: *moved to 0.6.0, owner, 2026-12-10*
 
 ### Open bugs (moved from the Bug backlog, owner, 2026-11-14)
+
+- [ ] A change made after pressing Undo can reach Gmail before the Undo
+      *(found 2026-12-08 in the reviews of branches `account-queue` and
+      `bulk-partial-undo`; moved here from 0.6.0's "Two Undo cases left
+      from 0.5.0", owner, 2026-12-12)*. An Undo takes its place in the
+      account's queue only once the change it undoes has gone through, so a
+      label taken off and given again between pressing Undo and that point
+      reaches Gmail before the Undo, and the label ends up off. A first try
+      (branch `undo-cases`, not merged) kept a place in the queue when Undo
+      was pressed and filled it once the change had gone through. Review
+      found that it can't work while a change enters the queue only inside
+      TanStack's `mutationFn`: offline, TanStack doesn't call it, so the
+      Undo's place sits ahead of the change it waits for, and that account's
+      changes stop for good. The place's release also raced the Undo's own
+      requests, held up the refresh after the last change, and kept every
+      account waiting for the slowest. A fix means each change, and each
+      Undo, taking its place in the queue when it's made and waiting for
+      the network inside the queue rather than in TanStack, which touches
+      every change to mail, and the owner chose not to do it now
+      (2026-12-12).
 
 - [x] Esc doesn't put away a floating sidebar that came in under a resting
       pointer *(found 2026-11-16 in the Flaky Test Spike, through the

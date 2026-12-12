@@ -42,58 +42,6 @@ describe("AccountQueue", () => {
     await expect(b).resolves.toBe("next");
   });
 
-  it("keeps a held place: work given to it later runs before work queued after it", async () => {
-    const queue = new AccountQueue();
-    const first = held();
-    const started: string[] = [];
-    void queue.run(1, () => {
-      started.push("change");
-      return first.promise;
-    });
-    const place = queue.hold(1);
-    const later = queue.run(1, async () => {
-      started.push("later");
-      return null;
-    });
-    first.resolve(null);
-    await tick();
-    // Nothing given to the place yet: the later change still waits.
-    expect(started).toEqual(["change"]);
-    const undo = place.run(async () => {
-      started.push("undo");
-      return "undone";
-    });
-    const again = place.run(async () => {
-      started.push("undo, part 2");
-      return null;
-    });
-    place.release();
-    await expect(undo).resolves.toBe("undone");
-    await Promise.all([again, later]);
-    expect(started).toEqual(["change", "undo", "undo, part 2", "later"]);
-    expect(queue.busy()).toBe(false);
-  });
-
-  it("frees a held place that is released with nothing given to it", async () => {
-    const queue = new AccountQueue();
-    const place = queue.hold(1);
-    const later = queue.run(1, async () => "ran");
-    await tick();
-    expect(queue.busy()).toBe(true);
-    place.release();
-    await expect(later).resolves.toBe("ran");
-  });
-
-  it("goes on past a held place's failed work", async () => {
-    const queue = new AccountQueue();
-    const place = queue.hold(1);
-    const undo = place.run(() => Promise.reject(new Error("refused")));
-    const later = queue.run(1, async () => "next");
-    place.release();
-    await expect(undo).rejects.toThrow("refused");
-    await expect(later).resolves.toBe("next");
-  });
-
   it("doesn't make one account wait on another", async () => {
     const queue = new AccountQueue();
     const slow = held();

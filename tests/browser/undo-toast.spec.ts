@@ -223,37 +223,3 @@ test("Undo leaves alone a conversation the archive found already archived", asyn
       `archived=false:${second}`,
     ]);
 });
-
-test("a change made after Undo is pressed reaches Gmail after the Undo", async ({ page }) => {
-  await page.addInitScript(() =>
-    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),
-  );
-  await page.setViewportSize({ width: 1400, height: 800 });
-  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
-  const rows = page.getByRole("option");
-  const first = Number(await rows.nth(0).getAttribute("data-thread-id"));
-  const second = Number(await rows.nth(1).getAttribute("data-thread-id"));
-  await page.evaluate(() => (window as unknown as Partly).__holdChanges());
-  // The archive waits on its way to Gmail, and Undo is pressed meanwhile.
-  await rows.nth(0).click();
-  await page.keyboard.press("e");
-  await page.getByRole("status").getByRole("button", { name: "Undo", exact: true }).click();
-  // Then another change in the same account, before the archive is
-  // answered: it goes to Gmail after the Undo, not between the two.
-  const other = page.locator(`[role=option][data-thread-id="${second}"]`);
-  await other.click();
-  await page.keyboard.press("s");
-  await expect(other).toHaveAttribute("aria-selected", "true");
-  await expect
-    .poll(() => page.evaluate(() => [...((window as unknown as Partly).__changesWaiting ?? [])]))
-    .toEqual(["threads_set_archived:archived=true"]);
-  await page.evaluate(() => (window as unknown as Partly).__releaseChanges());
-  // Star or unstar, as the demo's conversation was.
-  await expect
-    .poll(() => sent(page))
-    .toEqual([
-      `archived=true:${first}`,
-      `archived=false:${first}`,
-      expect.stringMatching(new RegExp(`^starred=(true|false):${second}$`)),
-    ]);
-});

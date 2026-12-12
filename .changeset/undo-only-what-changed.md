@@ -2,4 +2,4 @@
 "desktop": patch
 ---
 
-Undo now puts back only the conversations an action changed, and a change you make after pressing Undo no longer reaches Gmail before the Undo does.
+Undo no longer changes conversations the action found already done: archiving an archived conversation with an Inbox one and pressing Undo now moves only the Inbox one back.
