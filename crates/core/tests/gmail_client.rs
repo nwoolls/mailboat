@@ -428,6 +428,17 @@ async fn calls_are_charged_by_format_batch_size_and_attempt() {
         .with_priority(2)
         .mount(&server)
         .await;
+    Mock::given(path("/gmail/v1/users/me/threads/t1/trash"))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/gmail/v1/users/me/threads/t1/trash"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .with_priority(2)
+        .mount(&server)
+        .await;
     // A bucket that never refills, spent by a client the user is waiting
     // for, so nothing waits and the balance shows each charge.
     let pacer = QuotaPacer::new(1e-9, 1_000.0);
@@ -450,5 +461,11 @@ async fn calls_are_charged_by_format_batch_size_and_attempt() {
 
     // The 429 empties the bucket; the retry is charged again.
     gmail.profile().await.unwrap();
-    assert!((pacer.available().await - -f64::from(cost::PROFILE)).abs() < 1e-3);
+    left = -f64::from(cost::PROFILE);
+    assert!((pacer.available().await - left).abs() < 1e-3);
+
+    // A server error doesn't throttle, but its retry is charged again too.
+    gmail.trash_thread("t1").await.unwrap();
+    left -= f64::from(cost::THREADS_TRASH * 2);
+    assert!((pacer.available().await - left).abs() < 1e-3);
 }

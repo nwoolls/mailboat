@@ -12328,8 +12328,8 @@ within Mimestream and can't sync with Gmail.
       priced apart from `trash`, and the pacer runs at 90 units/s with
       200-unit bursts, so a batch of five `threads.get` is charged in
       full and work that waits for quota never passes 5,600 in a minute.
-      Each attempt is charged as it is sent, retries included, so a retry
-      after a rate limit waits out the pacer's pause, and a throttle keeps
+      Each attempt is charged as it is sent, retries included, so a
+      background retry after a rate limit waits out the pacer's pause, and a throttle keeps
       what the user's own requests owe. `AGENTS.md` and the Quota section
       of `docs/ARCHITECTURE.md` say so.)*
 

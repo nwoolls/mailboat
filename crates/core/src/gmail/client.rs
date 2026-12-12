@@ -734,9 +734,8 @@ impl GmailClient {
     }
 
     async fn post_empty(&self, path: &str, units: u32) -> Result<()> {
-        self.spend(units).await;
         let url = self.url(path);
-        self.send(|| self.http.post(&url)).await?;
+        self.send_paid(units, || self.http.post(&url)).await?;
         Ok(())
     }
 

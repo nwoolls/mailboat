@@ -175,7 +175,9 @@ impl QuotaPacer {
                             return Self::spend(&mut b, units, now);
                         }
                         // Timers have 1ms resolution; never ask for less, or we'd spin.
-                        Duration::from_secs_f64(((units - b.tokens) / b.rate).max(0.001))
+                        // At most a second, so a rate recovering meanwhile
+                        // (after a throttle) shortens the wait.
+                        Duration::from_secs_f64(((units - b.tokens) / b.rate).clamp(0.001, 1.0))
                     }
                 }
             };
@@ -305,6 +307,23 @@ mod tests {
         pacer.acquire_now(30).await;
         pacer.throttle(Duration::ZERO).await;
         assert_eq!(pacer.available().await, -20.0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_wait_speeds_up_as_the_rate_recovers() {
+        let pacer = QuotaPacer::new(90.0, 200.0);
+        pacer.acquire_now(2_200).await; // 2,000 owed
+        for _ in 0..4 {
+            pacer.throttle(Duration::ZERO).await;
+        }
+        assert_eq!(pacer.current_rate().await, 10.0);
+        let start = Instant::now();
+        pacer.acquire(200).await;
+        // 2,200 units at a rate climbing 1 unit/s per second from 10:
+        // 10t + t²/2 = 2,200 at t ≈ 57s (a little sooner in 1s steps),
+        // not 2,200 / 10 = 220s.
+        let secs = start.elapsed().as_secs();
+        assert!((55..=59).contains(&secs), "{secs}s");
     }
 
     #[tokio::test(start_paused = true)]
