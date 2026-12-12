@@ -1,13 +1,18 @@
 //! Keeps one account's Gmail usage under Google's per-user quota.
 //!
-//! Gmail charges "quota units" per call (threads.get = 10, messages.get = 5,
-//! ...) per user. The owner's project allows 6,000 "units per minute per
-//! user" (Google's docs say 15,000), and Google enforces it as a moving
-//! average of about 100 units per second with almost no burst: a batch of
-//! 200 units was refused after a nearly idle minute. The pacer is a token
-//! bucket: calls wait until enough units have accumulated. The default stays
-//! under that per-second budget, leaving room for the user's phone and other
-//! Gmail apps on the same quota, and slows further if Google still refuses.
+//! Gmail charges "quota units" per call per user, at the prices on Google's
+//! quota page (threads.get = 40, messages.get = 60 for the whole email). A
+//! project carries two per-user limits: 15,000 units a minute at Google's
+//! older prices and 6,000 a minute at the current ones. The second is the
+//! one Google refuses requests under (the project's Cloud Monitoring showed
+//! every refusal under it, 2026-12-12), and since every current price is at
+//! least the old one, staying under it keeps both. Google enforces it as a
+//! moving average of about 100 units per second with almost no burst. The
+//! pacer is a token bucket: calls wait until enough units have accumulated.
+//! The default stays under that per-second budget, leaving room for another
+//! copy of the app signed in to the same account (the quota is per project
+//! and user, so Gmail's own apps don't share it), and slows further if
+//! Google still refuses.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,33 +20,41 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
-/// Gmail API quota costs (https://developers.google.com/gmail/api/reference/quota).
+/// Gmail API quota costs, from Google's current table
+/// (https://developers.google.com/workspace/gmail/api/reference/quota,
+/// checked 2026-12-08; Google's own usage figures matched it, 2026-12-12).
+/// Some calls cost more for a bigger `format`.
 pub mod cost {
     pub const PROFILE: u32 = 1;
     pub const LABELS_LIST: u32 = 1;
     pub const LABELS_CHANGE: u32 = 5;
     pub const LABELS_GET: u32 = 1;
     pub const HISTORY_LIST: u32 = 2;
-    pub const MESSAGES_GET: u32 = 5;
+    /// `messages.get` with `format=metadata`.
+    pub const MESSAGES_GET_METADATA: u32 = 20;
+    /// `messages.get` with `format=full` or `raw`.
+    pub const MESSAGES_GET_FULL: u32 = 60;
     pub const MESSAGES_LIST: u32 = 5;
     pub const THREADS_LIST: u32 = 10;
-    pub const THREADS_GET: u32 = 10;
+    /// `threads.get` with `format=metadata` (120 with `format=full`).
+    pub const THREADS_GET: u32 = 40;
     pub const THREADS_MODIFY: u32 = 10;
-    pub const THREADS_TRASH: u32 = 10;
-    pub const ATTACHMENTS_GET: u32 = 5;
+    pub const THREADS_TRASH: u32 = 20;
+    pub const THREADS_UNTRASH: u32 = 10;
+    pub const ATTACHMENTS_GET: u32 = 20;
     pub const MESSAGES_SEND: u32 = 100;
     pub const SETTINGS_GET: u32 = 1;
     pub const SETTINGS_CHANGE: u32 = 5;
     pub const SEND_AS_CHANGE: u32 = 100;
     pub const MESSAGES_BATCH_MODIFY: u32 = 50;
     pub const MESSAGES_MODIFY: u32 = 5;
-    pub const MESSAGES_TRASH: u32 = 5;
+    pub const MESSAGES_TRASH: u32 = 20;
+    pub const MESSAGES_UNTRASH: u32 = 5;
     pub const DRAFTS_CREATE: u32 = 10;
     pub const DRAFTS_UPDATE: u32 = 15;
     pub const DRAFTS_DELETE: u32 = 10;
     pub const DRAFTS_LIST: u32 = 5;
-    /// From Google's current table (`format=minimal`, checked 2026-12-04).
-    /// The rest of this table predates it: see the roadmap's Bug backlog.
+    /// `drafts.get` with `format=minimal`.
     pub const DRAFTS_GET: u32 = 20;
 }
 
@@ -78,9 +91,11 @@ pub struct QuotaPacer {
 }
 
 impl Default for QuotaPacer {
-    /// Up to 60 units/s (3,600/minute), bursts of at most 60 units.
+    /// Up to 90 units/s (5,400/minute), bursts of at most 200 units: a
+    /// batch of five `threads.get` (5 x 40) in one go, and at most 5,600
+    /// units in any minute.
     fn default() -> Self {
-        Self::new(60.0, 60.0)
+        Self::new(90.0, 200.0)
     }
 }
 
@@ -219,13 +234,13 @@ mod tests {
     async fn sustained_rate_is_respected() {
         let pacer = QuotaPacer::new(150.0, 600.0);
         let start = Instant::now();
-        // 6,000 units of threads.get = 600 threads.
-        for _ in 0..600 {
+        // 6,000 units of threads.get = 150 threads.
+        for _ in 0..150 {
             pacer.acquire(cost::THREADS_GET).await;
         }
         // (6000 - 600 burst) / 150 per second = 36s.
         assert_eq!(start.elapsed().as_secs(), 36);
-        // Default settings keep any one minute well under the 6,000 limit.
+        // Default settings keep any one minute under Google's 6,000 limit.
         let default = QuotaPacer::default();
         let start = Instant::now();
         let mut spent = 0;
@@ -233,7 +248,24 @@ mod tests {
             default.acquire(cost::THREADS_GET).await;
             spent += cost::THREADS_GET;
         }
-        assert!(spent <= 6_000 * 3 / 4, "{spent} units in a minute");
+        assert!(spent <= 5_600, "{spent} units in a minute");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_default_burst_holds_a_whole_batch() {
+        // A batch of five threads.get is charged in full, not capped.
+        let pacer = QuotaPacer::default();
+        let start = Instant::now();
+        pacer
+            .acquire(cost::THREADS_GET * crate::gmail::client::BATCH_SIZE as u32)
+            .await;
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        pacer.acquire(180).await;
+        assert_eq!(
+            start.elapsed().as_millis(),
+            2000,
+            "the batch emptied the bucket"
+        );
     }
 
     #[tokio::test(start_paused = true)]

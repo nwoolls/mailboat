@@ -467,11 +467,15 @@ these rules. Keep it passing.
   JSON from `~/Library/Application Support/com.nwoolls.mailboat/google-oauth-client.json`
   (Windows: `%APPDATA%\com.nwoolls.mailboat\`), or from env vars
   `MAILBOAT_GOOGLE_CLIENT_ID` / `MAILBOAT_GOOGLE_CLIENT_SECRET`.
-- Respect quotas: batch requests, exponential backoff on 429/5xx. The
-  owner's Cloud project allows 6,000 Gmail units per minute per user (not
-  the documented 15,000); Google enforces it as ~100 units/second with
-  almost no burst, so `QuotaPacer` defaults to 60 units/s with 60-unit
-  bursts, batches hold 5 requests, and the rate halves on rate-limit errors. Diagnostics: `~/Library/Logs/com.nwoolls.mailboat/sync.log`.
+- Respect quotas: batch requests, exponential backoff on 429/5xx. Google
+  charges the prices on its current quota page (`threads.get` 40,
+  `messages.get` 60 full or 20 metadata) against 6,000 units per minute per
+  user (the 15,000 limit is a second one, at older prices, that never
+  binds); it enforces that as ~100 units/second with almost no burst, so
+  `QuotaPacer` defaults to 90 units/s with 200-unit bursts, batches hold 5
+  requests, and the rate halves on rate-limit errors. Check what Google
+  charges in the project's Cloud Monitoring (`serviceruntime` quota
+  metrics), not by watching refusals. Diagnostics: `~/Library/Logs/com.nwoolls.mailboat/sync.log`.
 
 ## Security
 

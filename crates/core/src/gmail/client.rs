@@ -367,7 +367,7 @@ impl GmailClient {
         self.get_json(
             &self.url(&format!("messages/{id}")),
             &[("format", "full")],
-            cost::MESSAGES_GET,
+            cost::MESSAGES_GET_FULL,
         )
         .await
     }
@@ -378,7 +378,7 @@ impl GmailClient {
             .get_json(
                 &self.url(&format!("messages/{id}")),
                 &[("format", "raw")],
-                cost::MESSAGES_GET,
+                cost::MESSAGES_GET_FULL,
             )
             .await?;
         super::parse::decode_base64url(&message.raw)
@@ -392,7 +392,7 @@ impl GmailClient {
         self.get_json(
             &self.url(&format!("messages/{id}")),
             &query,
-            cost::MESSAGES_GET,
+            cost::MESSAGES_GET_METADATA,
         )
         .await
     }
@@ -405,7 +405,7 @@ impl GmailClient {
         self.get_json(
             &self.url(&format!("messages/{id}")),
             &query,
-            cost::MESSAGES_GET,
+            cost::MESSAGES_GET_METADATA,
         )
         .await
     }
@@ -682,7 +682,7 @@ impl GmailClient {
 
     /// `threads.untrash`: takes every message of a thread out of the Trash.
     pub async fn untrash_thread(&self, id: &str) -> Result<()> {
-        self.post_empty(&format!("threads/{id}/untrash"), cost::THREADS_TRASH)
+        self.post_empty(&format!("threads/{id}/untrash"), cost::THREADS_UNTRASH)
             .await
     }
 
@@ -703,7 +703,7 @@ impl GmailClient {
 
     /// `messages.untrash`: takes one message out of the Trash.
     pub async fn untrash_message(&self, id: &str) -> Result<()> {
-        self.post_empty(&format!("messages/{id}/untrash"), cost::MESSAGES_TRASH)
+        self.post_empty(&format!("messages/{id}/untrash"), cost::MESSAGES_UNTRASH)
             .await
     }
 

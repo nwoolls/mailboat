@@ -12286,7 +12286,7 @@ within Mimestream and can't sync with Gmail.
       an untracked symlink is checked by its link text (what git would
       commit), and a new file over 10 MB fails the check unread.)*
 
-- [ ] The Gmail quota costs the pacer charges are older than Google's
+- [x] The Gmail quota costs the pacer charges are older than Google's
       current table *(found 2026-12-04 in the review of branch
       `draft-reopen`; moved from the Bug backlog into 0.5.0, owner,
       2026-12-07; moved back here, owner, 2026-12-08)*: `cost` in
@@ -12318,6 +12318,17 @@ within Mimestream and can't sync with Gmail.
       verification. Whichever is chosen, charge a batch its full price.
       Update the limits in `AGENTS.md` if they change.)*
       *(moved to 0.6.0, owner, 2026-12-10: start with option A, then the owner picks B or C)*
+      *(Done 2026-12-12, option B, owner. Option A, done through the
+      project's Cloud Monitoring rather than the sync log: Google keeps
+      two per-user limits, 15,000 units a minute at the older prices and
+      6,000 at the current ones, its units per call match the page, and
+      its refusals all came under the 6,000 one. The old pacing kept
+      under it only by halving after each refusal. `cost` now has the
+      page's prices, with `messages.get` split by format and `untrash`
+      priced apart from `trash`, and the pacer runs at 90 units/s with
+      200-unit bursts, so a batch of five `threads.get` is charged in
+      full and no minute passes 5,600. `AGENTS.md` and the Quota section
+      of `docs/ARCHITECTURE.md` say so.)*
 
 - [x] The unread count never shows on the Dock icon on macOS *(found
       2026-12-11 by the owner in 0.5.0)*. With Settings → Notifications →
