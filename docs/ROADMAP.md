@@ -6272,7 +6272,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         pointer over an email.
 
 - [x] `reply-scroll.spec.ts`: "Reply with AI: scrolling up during the
-      slide ends the opening" (line 741).
+      slide ends the opening" (line 763).
       - 2026-12-05, CI on #342 (branch `flaky-4-workers`, which changes
         only the minimize test and `driveTime`, neither used here),
         browser tests part 2:
@@ -6312,6 +6312,28 @@ the way, and one bug in the app caused flaky failures; all three are in
         of 8. Without the stall: 20 of 20 on 4 workers, 4 of 4 on the
         slowed page, and the whole file 99 of 99 (`--repeat-each=3`, 4
         workers).
+      - 2026-12-11, CI on `main` after #451 (which doesn't touch the reply
+        or the reader's scrolling),
+        https://github.com/nwoolls/mailboat/actions/runs/48922786183,
+        browser tests part 2: the test timed out in its `page.evaluate`.
+        The other 186 tests in that part passed. The trace's screencast
+        shows the reader at or near its end before the test's last scroll.
+      - Fixed 2026-12-11 (branch `flaky-slide-hang`), in the test. It
+        scrolled up 500 ms after the click, wherever the slide was. On a
+        stalled runner the slide hadn't moved by then, so the scroll up
+        from the top didn't move the reader. The slide then went on to
+        the end, and since it got there within 600 ms of the wheel, it
+        counted as a scroll by hand and the reply stuck again. The
+        test's scroll back to the end couldn't move the reader, and it
+        waited for a scroll event that never came. The test now waits
+        until the slide is at least 100 px in (at most 600 frames), and
+        its waits for a scroll event stop after 120 frames with their
+        own message. With the slide's smooth scrolls held back 600 ms
+        and a 300 ms pause before the last scroll, the old test timed
+        out 4 of 4 and the new one passed 8 of 8. Without them, the new
+        test passed 20 of 20 on 4 workers, 40 of 40 on the slowed page
+        (the old test failed 1 of 144 there), and the whole file 99 of
+        99 (`--repeat-each=3`, 4 workers).
 
 - [x] `reader-keyboard.spec.ts`: "back from the list, focus goes to an
       email that shows".
