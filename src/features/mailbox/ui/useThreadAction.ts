@@ -228,6 +228,10 @@ export function useThreadAction() {
   const qc = useQueryClient();
   return useMutation<ActionDone, Error, ActionVars, Snapshot>({
     mutationFn: (vars) => run(qc, vars),
+    // Offline, the change shows at once and its request waits for the
+    // connection (TanStack's default), rather than failing and being
+    // undone. The app's other mutations run offline (`createQueryClient`).
+    networkMode: "online",
     onMutate: async ({ ids, action, exact }) => {
       // Before any list loses its rows: the request finds their accounts.
       for (const id of ids) accountOf(qc, id);

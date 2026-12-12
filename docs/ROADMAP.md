@@ -12058,12 +12058,18 @@ within Mimestream and can't sync with Gmail.
       *(Done 2026-12-11, branch `network-mode`: the client's options moved
       to `src/app/queryClient.ts`, where mutations default to
       `networkMode: "always"`, and the writing style's own setting went
-      with it. Every mutation calls a Rust command, Rust does its own
-      networking, and none reads `isPaused` or `onlineManager`, so none
-      depended on pausing. While offline, one that needs Gmail (a filter,
-      the vacation reply, a signature, an invitation's answer) now fails
-      with its command's error instead of waiting with no message. A test
-      goes offline and checks that a mutation still runs.)*
+      with it. The actions on mail (a conversation's, as archiving or
+      marking read, and an email's) keep `"online"`: offline, the change
+      shows at once and its request waits for the connection, so it still
+      reaches Gmail once it's back instead of failing and being undone
+      (review). Loading older mail keeps it too, since it starts on its
+      own at the end of the list and goes on once the connection is back.
+      While offline, another mutation that needs Gmail (a filter, the
+      vacation reply, a signature, an invitation's answer) now fails with
+      its command's error instead of waiting with no message. Tests go
+      offline and check that a mutation runs, and that the mail actions
+      and loading older mail wait, then go (Architecture decisions,
+      2026-12-11).)*
 
 - [ ] Lists and other reads wait for a network connection too *(found
       2026-12-11 on branch `network-mode`)*: queries keep TanStack Query's
