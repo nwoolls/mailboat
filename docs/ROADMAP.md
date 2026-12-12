@@ -9139,7 +9139,7 @@ Privacy and the policy.*
 evidence comes from the released version, and the lab's answers decide the
 rest. The work done for 0.3.0 is in 0.3.0 → Security assessment (CASA).*
 
-- [ ] Tokens in memory (DASA 1.2.3), optional: keep access and refresh
+- [x] Tokens in memory (DASA 1.2.3), optional: keep access and refresh
       tokens in `secrecy`/`zeroize` types, so they are wiped when dropped.
       The requirement covers sensitive data the app handles itself (its
       example is a password the user types), and the app handles these
@@ -9148,6 +9148,8 @@ rest. The work done for 0.3.0 is in 0.3.0 → Security assessment (CASA).*
       waits for the lab's answer. *(2026-11-18: the lab's answers didn't
       cover it; still optional)*
       *(moved here from 0.3.0 → Security assessment (CASA), owner, 2026-11-21: CASA work for after the stable 0.3.0)*
+      *(Closed 2026-12-12, owner: the assessment was approved without it,
+      so the tokens aren't wiped from memory.)*
 
 - [x] The evidence for the lab, gathered once the fixes are in, and kept
       outside the repository: an SSL Labs report for getmailboat.app, the
@@ -9186,7 +9188,7 @@ rest. The work done for 0.3.0 is in 0.3.0 → Security assessment (CASA).*
       binary-flag output; it stays ready with the rest, outside the
       repository)*
 
-- [ ] The lab's review, after the submission *(2026-11-25)*: answer the
+- [x] The lab's review, after the submission *(2026-11-25)*: answer the
       analyst's questions; agree how the reviewer gets and signs in to the
       app (the download, and the OAuth client's file through a private,
       expiring link, never in an email); ask what the lab hasn't answered
@@ -9201,6 +9203,9 @@ rest. The work done for 0.3.0 is in 0.3.0 → Security assessment (CASA).*
       private, expiring link. The website now served 0.4.0, so every answer
       was rechecked against 0.4.0, linked to its tag and resubmitted with
       0.4.0's dependency scans. The lab's review is under way)*
+      *(Done: the lab approved the assessment, and the letter of validation
+      went with the reply to Google's verification email (owner,
+      2026-12-12).)*
 
 - [ ] Next year's assessment (the assessment is yearly; the deadline is the
       due date in Google's email): follow `docs/CASA.md`, written from this
