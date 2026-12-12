@@ -266,11 +266,6 @@ export function useOpenedMessage(id: MessageId) {
     // the new one comes.
     staleTime: (query) => (query.state.data?.shipment ? 0 : Infinity),
     placeholderData: keepPreviousData,
-    // Opened offline, an email shows without the inline images that
-    // weren't downloaded yet (`attachments::inline_images`), so it's read
-    // again when the connection is back. An answer that comes back the
-    // same keeps the one shown, so the email isn't drawn again.
-    refetchOnReconnect: "always",
   });
 }
 
@@ -464,6 +459,12 @@ export function useCacheSize() {
   });
 }
 
+class OfflineRefusal extends Error {
+  constructor() {
+    super("You’re offline. Nothing was cleared, since the mail couldn’t be downloaded again.");
+  }
+}
+
 /** Forgets the cache and syncs every account again; every query refetches. */
 export function useClearCache() {
   const qc = useQueryClient();
@@ -473,15 +474,13 @@ export function useClearCache() {
       // mail still waiting for the connection would lose the conversations
       // it needs (code review). Mutations run offline (createQueryClient),
       // so this one refuses, with a message in its dialog.
-      if (!onlineManager.isOnline())
-        return Promise.reject(
-          new Error(
-            "You’re offline. Nothing was cleared, since the mail couldn’t be downloaded again.",
-          ),
-        );
+      if (!onlineManager.isOnline()) return Promise.reject(new OfflineRefusal());
       return unwrap(commands.cacheClear());
     },
-    onSettled: () => qc.invalidateQueries(),
+    // Refused offline, nothing changed, so nothing is read again: a query
+    // paused for the connection would hold the dialog until it's back.
+    onSettled: (_data, error) =>
+      error instanceof OfflineRefusal ? undefined : qc.invalidateQueries(),
   });
 }
 
@@ -607,6 +606,9 @@ function aiReplyIdeasQuery(
     staleTime: Infinity,
     gcTime: 30 * 60_000,
     retry: false,
+    // Offline, Rust would answer from the emails' snippets where a body
+    // isn't downloaded yet, and keep that answer; this waits instead.
+    networkMode: "online" as const,
   };
 }
 
@@ -729,6 +731,9 @@ export function useChatgptModels(enabled: boolean) {
     queryFn: () => unwrap(commands.aiChatgptModels()),
     enabled: IS_TAURI && enabled,
     staleTime: Infinity,
+    // Codex refreshes its list online; waits, rather than keeping a list
+    // read offline.
+    networkMode: "online",
   });
 }
 
@@ -772,9 +777,6 @@ export function useInviteCard(id: MessageId, enabled: boolean) {
     queryFn: () => unwrap(commands.inviteCard(id)),
     enabled: IS_TAURI && enabled,
     staleTime: 60_000,
-    // Offline, the card says the calendar couldn't be reached (an answer,
-    // not an error), so it's asked again when the connection is back.
-    refetchOnReconnect: "always",
   });
 }
 
@@ -794,9 +796,6 @@ export function useRules() {
     queryKey: keys.rules,
     queryFn: () => unwrap(commands.rulesList()),
     enabled: IS_TAURI,
-    // Offline, each account's rules come back as unavailable (an answer,
-    // not an error), so they're asked again when the connection is back.
-    refetchOnReconnect: "always",
   });
 }
 
@@ -858,10 +857,6 @@ export function useVacations() {
     queryFn: () => unwrap(commands.vacationList()),
     enabled: IS_TAURI,
     staleTime: 5 * 60_000,
-    // Offline, each account's reply comes back as unavailable (an answer,
-    // not an error), so it's asked again when the connection is back
-    // rather than up to five minutes later.
-    refetchOnReconnect: "always",
   });
 }
 

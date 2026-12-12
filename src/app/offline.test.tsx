@@ -1,4 +1,4 @@
-import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -110,6 +110,32 @@ describe("clearing the cache", () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.error?.message).toMatch(/offline\. Nothing was cleared/);
     expect(called).not.toHaveBeenCalledWith("cacheClear");
+  });
+
+  it("says so at once, without reading anything again", async () => {
+    onlineManager.setOnline(false);
+    // A query shown behind Settings that read once, and whose next read
+    // needs Gmail: offline, that read fails and its retry waits for the
+    // connection.
+    let reads = 0;
+    const { result } = renderHook(
+      () => ({
+        shown: useQuery({
+          queryKey: ["original", 1],
+          queryFn: () =>
+            reads++ === 0 ? Promise.resolve("read") : Promise.reject(new Error("offline")),
+          retryDelay: 0,
+        }),
+        clear: useClearCache(),
+      }),
+      { wrapper: wrapper() },
+    );
+    await waitFor(() => expect(result.current.shown.data).toBe("read"));
+    act(() => result.current.clear.mutate());
+    // Reading everything again would wait on that retry, holding the
+    // dialog on "Clearing…" until the connection is back.
+    await waitFor(() => expect(result.current.clear.isError).toBe(true));
+    expect(reads).toBe(1);
   });
 
   it("clears while online", async () => {

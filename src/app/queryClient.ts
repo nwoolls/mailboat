@@ -14,13 +14,10 @@ export function createQueryClient(): QueryClient {
       // "offlineFirst" always makes the first call; only a retry after a
       // failure waits for the connection. A query that fails without Gmail
       // (an email's body not downloaded yet, Show original) keeps waiting
-      // offline, then goes on by itself, as before; one with
-      // `retry: false` (the AI's answers, a rule's match count) shows its
-      // error instead, and is asked again once the connection is back.
-      // Those whose Rust command answers "unavailable" rather than failing
-      // (an invitation's calendar, rules, the vacation reply), and an
-      // email opened without its inline images, ask again on reconnecting
-      // (`refetchOnReconnect: "always"` in `queries.ts`).
+      // offline, then goes on by itself, as before. The AI's answers and
+      // ChatGPT's model list keep "online". Those whose Rust command
+      // answers offline instead of failing are read again once the
+      // connection is back (`readAgainOnline`).
       queries: {
         staleTime: 30_000,
         refetchOnWindowFocus: false,

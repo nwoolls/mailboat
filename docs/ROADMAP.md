@@ -12093,16 +12093,18 @@ within Mimestream and can't sync with Gmail.
       first call offline too and reads the cache, and only a retry after a
       failure waits for the connection. A query that fails without Gmail
       (an email's body not downloaded yet, Show original) keeps waiting
-      offline as before, then goes on by itself. The AI's answers and a
-      rule's match count don't retry, so offline they show their error
-      ("Couldn't summarize: …", "Couldn't count matching mail.") and are
-      asked again once the connection is back; a summary from Apple's
-      on-device model now works offline. An email whose body is cached
-      now opens offline, without the inline images not downloaded yet,
-      and an invitation's card, the rules and the vacation reply say
-      the calendar or Gmail couldn't be reached; each of these is asked
-      again as soon as the connection is back (Architecture decisions,
-      2026-12-11).)*
+      offline as before, then goes on by itself. The AI's summaries and
+      reply suggestions, and ChatGPT's model list, keep `"online"`: offline,
+      Rust would answer from the emails' snippets where a body isn't
+      downloaded yet, and keep that answer. An email whose body is cached
+      now opens offline, without the inline images not downloaded yet; an
+      invitation's card, the rules and the vacation reply say the calendar
+      or Gmail couldn't be reached; and a rule's match count says it
+      couldn't count. Each of these is read again once the connection is
+      back, or when next shown if nothing shows it then. Clearing the cache
+      offline no longer reads everything again after refusing, which could
+      hold its dialog until the connection came back (review). See
+      Architecture decisions, 2026-12-11.)*
 
 - [ ] Two Undo cases left from 0.5.0's "Edge cases left in the per-email
       actions and Undo" *(found 2026-12-08 in the reviews
