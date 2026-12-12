@@ -223,3 +223,39 @@ test("Undo leaves alone a conversation the archive found already archived", asyn
       `archived=false:${second}`,
     ]);
 });
+
+test("Undo doesn't trust a row an earlier change is still on its way to", async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),
+  );
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  await openMoreView(page, "All Mail");
+  const rows = page.getByRole("option");
+  const first = Number(await rows.nth(0).getAttribute("data-thread-id"));
+  const second = Number(await rows.nth(1).getAttribute("data-thread-id"));
+  type W = Partly & { __refuseThreadChange?: boolean };
+  await page.evaluate(() => (window as unknown as W).__holdChanges());
+  // The first archive shows at once, but waits on its way to Gmail.
+  await rows.nth(0).click();
+  await page.keyboard.press("e");
+  const archive = page.locator("[data-toolbar-end] button").first();
+  await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox/);
+  // Archived again with an Inbox one, and undone before Gmail answers.
+  await rows.nth(1).click({ modifiers: ["Meta"] });
+  await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("e");
+  const toast = page.getByRole("status");
+  await expect(toast).toContainText("2 conversations archived");
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  // Gmail refuses the first archive and takes the second, so both
+  // conversations changed, and Undo puts both back.
+  await page.evaluate(() => {
+    const w = window as unknown as W;
+    w.__refuseThreadChange = true;
+    w.__releaseChanges();
+  });
+  await expect
+    .poll(() => sent(page))
+    .toEqual([`archived=true:${first},${second}`, `archived=false:${first},${second}`]);
+});

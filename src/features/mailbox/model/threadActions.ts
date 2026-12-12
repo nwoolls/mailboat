@@ -310,7 +310,7 @@ export type StateBefore = Pick<
  * Whether a conversation was already as `action` leaves it, so the action
  * changed nothing there and Undo leaves it alone: archiving one already
  * archived, then Undo, doesn't move it to the Inbox. Only an action that
- * clears a flag can tell: a row's Inbox, Spam, star, unread and mute show
+ * only clears a flag can tell: a row's Inbox, star, unread and mute show
  * whether any of its emails has them, so a row without one has none. A
  * row with one may still have emails without it, which the action changed,
  * so Undo puts those back as before. Trash is the other way round: a row
@@ -327,8 +327,9 @@ function alreadyDone(action: ThreadAction, was: StateBefore): boolean {
       return action.archived && !was.inInbox;
     case "trash":
       return action.trashed && was.inTrash;
+    // Not spam also moves to the Inbox, so it can change a row without Spam.
     case "spam":
-      return !action.spam && !was.inSpam;
+      return false;
     // Undo of a Mute has always left out the ones muted before (and of an
     // Unmute, those not muted).
     case "mute":

@@ -2,4 +2,4 @@
 "desktop": patch
 ---
 
-Undo no longer changes conversations the action found already done: archiving an archived conversation with an Inbox one and pressing Undo now moves only the Inbox one back.
+When an already archived conversation is archived together with an Inbox one, Undo now moves only the Inbox one back.

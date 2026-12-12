@@ -568,13 +568,6 @@ describe("undoActions", () => {
     ).toEqual([{ action: { kind: "trash", trashed: false }, ids: [id(1)] }]);
     expect(
       undoActions(
-        { kind: "spam", spam: false },
-        [id(4), id(5)],
-        was(thread(4, { inSpam: true }), thread(5)),
-      ),
-    ).toEqual([{ action: { kind: "spam", spam: true }, ids: [id(4)] }]);
-    expect(
-      undoActions(
         { kind: "read", read: true },
         [id(1), id(5)],
         was(thread(1, { unread: true }), thread(5)),
@@ -590,6 +583,10 @@ describe("undoActions", () => {
     expect(undoActions(toInbox, [id(1)], was(thread(1)))).toEqual([
       { action: { kind: "archive", archived: true }, ids: [id(1)] },
     ]);
+    // Not spam also moves to the Inbox, which a row without Spam may lack.
+    expect(
+      undoActions({ kind: "spam", spam: false }, [id(5)], was(thread(5, { inInbox: false }))),
+    ).toEqual([{ action: { kind: "spam", spam: true }, ids: [id(5)] }]);
     // A row shows the Trash only when every email is there.
     expect(undoActions({ kind: "trash", trashed: false }, [id(6)], was(thread(6)))).toEqual([
       { action: { kind: "trash", trashed: true }, ids: [id(6)] },
@@ -646,6 +643,19 @@ describe("Mute", () => {
         new Map([[id(2), thread(2, { muted: true, inInbox: false })]]),
       ),
     ).toEqual([]);
+  });
+  it("undoes Unmute only on the ones that were muted", () => {
+    // 2 was muted, 3 wasn't, and 4 has no row noted (undone as before).
+    expect(
+      undoActions(
+        { kind: "mute", muted: false },
+        [id(2), id(3), id(4)],
+        new Map([
+          [id(2), thread(2, { muted: true, inInbox: false })],
+          [id(3), thread(3, { inInbox: false })],
+        ]),
+      ),
+    ).toEqual([{ action: { kind: "mute", muted: true }, ids: [id(2), id(4)] }]);
   });
   it("undoes Unmute by muting again, and keeps in the Inbox one that was there", () => {
     expect(

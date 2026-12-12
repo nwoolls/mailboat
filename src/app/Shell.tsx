@@ -1135,8 +1135,15 @@ export function Shell() {
         setChecked((current) => unpick(current, removed));
       }
       // Each conversation's row before, for Undo, which leaves out what
-      // this didn't change (`undoActions`).
-      const before = new Map(threads.filter((t) => ids.includes(t.id)).map((t) => [t.id, t]));
+      // this didn't change (`undoActions`). Only while no other change is
+      // on its way: until Gmail answers, a row shows that change as done,
+      // and Gmail may yet refuse it (review). Otherwise Undo puts back the
+      // inverse on all of them, as before.
+      const before = new Map(
+        queryClient.isMutating() === 0
+          ? threads.filter((t) => ids.includes(t.id)).map((t) => [t.id, t])
+          : [],
+      );
       // What went through. Undo waits for it, so Gmail never gets the undo
       // first, does nothing to an action that failed (code review), and
       // puts back only the conversations that changed when Gmail refused
@@ -1222,7 +1229,16 @@ export function Shell() {
             : undefined,
         });
     },
-    [mutateThreads, undoLabels, selection.view, threads, selectedId, cursorId, readerOpen],
+    [
+      mutateThreads,
+      undoLabels,
+      selection.view,
+      threads,
+      selectedId,
+      cursorId,
+      readerOpen,
+      queryClient,
+    ],
   );
   const lastUndo = toastUndo(toast);
   const { startNew: openNew, startFromTemplate: openFromTemplate } = compose;

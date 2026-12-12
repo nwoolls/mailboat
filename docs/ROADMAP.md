@@ -12196,14 +12196,17 @@ within Mimestream and can't sync with Gmail.
       notes each conversation's row before it runs, and Undo leaves out the
       ones the action found already done (`undoActions`), so archiving an
       archived conversation with an Inbox one and pressing Undo moves only
-      the Inbox one back. A row shows the Inbox, Spam, a star, unread and
-      Mute when any of its emails has them, so this can be told only for an
-      action that clears one of them on a row without it (archive, Not
-      spam, unstar, mark read, unmute), and for Move to Trash on a row
-      wholly in the Trash; Undo of any other action puts back the inverse
-      as before (review). A conversation with no row to note is undone as
-      before. Covered by unit tests and a browser test in
-      `undo-toast.spec.ts`, which fails without the change. The second
+      the Inbox one back. A row shows the Inbox, a star, unread and Mute
+      when any of its emails has them, so this can be told only for an
+      action that only clears one of them, on a row without it (archive,
+      unstar, mark read, unmute), and for Move to Trash on a row wholly in
+      the Trash. Not spam moves to the Inbox too, so it isn't one of them.
+      Undo of any other action puts back the inverse as before (review).
+      The rows are noted only while no other change is on its way, since
+      until Gmail answers a row shows that change as done and Gmail may
+      refuse it (review); otherwise, and for a conversation with no row,
+      Undo works as before. Covered by unit tests and two browser tests in
+      `undo-toast.spec.ts`, which fail without the change. The second
       case moved to "Later / unscheduled" → Open bugs, owner, 2026-12-12:
       keeping Undo's place in the queue needs a redesign of when mail
       changes enter it, which the owner chose not to do now.)*
