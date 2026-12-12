@@ -12050,16 +12050,44 @@ within Mimestream and can't sync with Gmail.
       first step's new mail, then handles the failure as before. `run`
       still does both, for the tests and demo mode.)*
 
-- [ ] Settings changes made in the window wait for a network connection
+- [x] Settings changes made in the window wait for a network connection
       *(found 2026-12-11 in the review of branch `writing-style`)*: the
-      app's query client keeps TanStack Query's default `networkMode`
-      (`"online"`), so while the computer is offline a mutation pauses
-      before it calls the Rust command, even one that only writes the
-      local database (an account's color, for example). It runs once the
-      connection is back, and is lost if the app quits first. The writing
-      style's save sets `networkMode: "always"` on its own; setting it as
-      the default for mutations in `src/app/App.tsx`, after checking that
-      none depends on pausing, would fix the rest.
+      app's query client kept TanStack Query's default `networkMode`
+      (`"online"`), so while the computer was offline a mutation paused
+      before it called the Rust command, even one that only writes the
+      local database (an account's color, for example). It ran once the
+      connection was back, and was lost if the app quit first. The writing
+      style's save set `networkMode: "always"` on its own.
+      *(Done 2026-12-11, branch `network-mode`: the client's options moved
+      to `src/app/queryClient.ts`, where mutations default to
+      `networkMode: "always"`, and the writing style's own setting went
+      with it. The actions on mail (a conversation's, as archiving or
+      marking read, and an email's) keep `"online"`: offline, the change
+      shows at once and its request waits for the connection, so it still
+      reaches Gmail once it's back instead of failing and being undone
+      (review). Loading older mail keeps it too, since it starts on its
+      own at the end of the list and goes on once the connection is back.
+      While offline, another mutation that needs Gmail (a filter, the
+      vacation reply, a signature, an invitation's answer) now fails with
+      its command's error instead of waiting with no message. Clearing
+      the cache refuses while offline, before anything is deleted, since
+      the mail couldn't be downloaded again and a mail action still
+      waiting would lose the conversations it needs (review). Tests go
+      offline and check that a mutation runs, that the mail actions and
+      loading older mail wait, then go, and that clearing the cache
+      refuses (Architecture decisions, 2026-12-11).)*
+
+- [ ] Lists and other reads wait for a network connection too *(found
+      2026-12-11 on branch `network-mode`)*: queries keep TanStack Query's
+      default `networkMode` (`"online"`), so while the computer is offline
+      a query that has to fetch pauses, even though it reads the local
+      cache through a Rust command. Print already sets `"always"` on its
+      own queries for this reason. A list marked out of date while offline
+      (after an action, say) may wait for the connection before it's read
+      again. Setting `"always"` as the default for queries in
+      `src/app/queryClient.ts` would fix it, after checking what the few
+      queries that ask Gmail (a remote search, an invitation's calendar)
+      show when they fail instead of waiting.
 
 - [ ] Two Undo cases left from 0.5.0's "Edge cases left in the per-email
       actions and Undo" *(found 2026-12-08 in the reviews

@@ -1,0 +1,121 @@
+import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MessageId, OlderLoaded, ThreadId, ThreadsChanged } from "../platform/tauri/bindings";
+
+// What each command the tests reach answers, as Rust would on success.
+const answers: Record<string, unknown> = {
+  threadsSetArchived: {
+    changed: [1],
+    refused: [],
+    error: null,
+    labels: [],
+  } satisfies ThreadsChanged,
+  messagesSetRead: null,
+  threadsLoadOlder: { added: 0, exhausted: true, failed: 0 } satisfies OlderLoaded,
+  cacheClear: null,
+};
+const called = vi.fn();
+vi.mock("../platform/tauri/bindings", () => ({
+  commands: new Proxy(
+    {},
+    {
+      get:
+        (_target, name: string) =>
+        (...args: unknown[]) => {
+          called(name, ...args);
+          return Promise.resolve({ status: "ok", data: answers[name] ?? null });
+        },
+    },
+  ),
+  events: new Proxy({}, { get: () => ({ listen: () => Promise.resolve(() => {}) }) }),
+}));
+
+const { createQueryClient } = await import("./queryClient");
+const { useThreadAction } = await import("../features/mailbox/ui/useThreadAction");
+const { useEmailChange } = await import("../features/reader/ui/useEmailChange");
+const { useOlderMail } = await import("../features/mailbox/ui/useOlderMail");
+const { ALL_INBOXES } = await import("../features/mailbox/model/views");
+const { useClearCache } = await import("../shared/lib/queries");
+
+function wrapper() {
+  const client = createQueryClient();
+  return ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+}
+
+afterEach(() => {
+  onlineManager.setOnline(true);
+  called.mockReset();
+});
+
+// The app's other mutations run offline (queryClient.test.ts); an action on
+// mail waits for the connection instead, so it reaches Gmail once it's back
+// rather than failing and being undone, and so does loading older mail,
+// which goes on by itself (code review).
+describe("mail requests while the computer is offline", () => {
+  it("a conversation's action waits for the connection, then goes", async () => {
+    onlineManager.setOnline(false);
+    const { result } = renderHook(() => useThreadAction(), { wrapper: wrapper() });
+    act(() =>
+      result.current.mutate({ ids: [1 as ThreadId], action: { kind: "archive", archived: true } }),
+    );
+    await waitFor(() => expect(result.current.isPaused).toBe(true));
+    expect(called).not.toHaveBeenCalled();
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(called).toHaveBeenCalledWith("threadsSetArchived", [1], true);
+  });
+
+  it("an email's change waits for the connection, then goes", async () => {
+    onlineManager.setOnline(false);
+    const { result } = renderHook(() => useEmailChange(), { wrapper: wrapper() });
+    act(() =>
+      result.current.mutate({
+        threadId: 1 as ThreadId,
+        change: { kind: "read", ids: [2 as MessageId], read: true },
+      }),
+    );
+    await waitFor(() => expect(result.current.isPaused).toBe(true));
+    expect(called).not.toHaveBeenCalled();
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(called).toHaveBeenCalledWith("messagesSetRead", [2], true);
+  });
+
+  it("loading older mail waits for the connection, then goes", async () => {
+    onlineManager.setOnline(false);
+    const { result } = renderHook(() => useOlderMail(ALL_INBOXES), { wrapper: wrapper() });
+    act(() => result.current.load());
+    await waitFor(() => expect(result.current.status).toBe("loading"));
+    expect(called).not.toHaveBeenCalled();
+    act(() => onlineManager.setOnline(true));
+    // Gmail said there's nothing older: the list stops asking.
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(result.current.status).toBe("idle");
+    expect(called).toHaveBeenCalledWith("threadsLoadOlder", ALL_INBOXES.accounts, ALL_INBOXES.view);
+  });
+});
+
+// Clearing the cache offline would leave nothing to read until the
+// connection is back, and take the conversations a waiting action needs
+// (code review), so it refuses before anything is deleted.
+describe("clearing the cache", () => {
+  it("refuses while the computer is offline, without asking Rust", async () => {
+    onlineManager.setOnline(false);
+    const { result } = renderHook(() => useClearCache(), { wrapper: wrapper() });
+    act(() => result.current.mutate());
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.error?.message).toMatch(/offline\. Nothing was cleared/);
+    expect(called).not.toHaveBeenCalledWith("cacheClear");
+  });
+
+  it("clears while online", async () => {
+    const { result } = renderHook(() => useClearCache(), { wrapper: wrapper() });
+    act(() => result.current.mutate());
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(called).toHaveBeenCalledWith("cacheClear");
+  });
+});

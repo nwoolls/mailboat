@@ -49,6 +49,9 @@ export function useEmailChange() {
   const qc = useQueryClient();
   return useMutation<null, Error, EmailChangeVars>({
     mutationFn: (vars) => mailChanges.run(accountOf(qc, vars.threadId) ?? null, () => send(vars)),
+    // As a conversation's actions: offline, the request waits for the
+    // connection instead of failing (`useThreadAction`).
+    networkMode: "online",
     onMutate: async ({ threadId, change }) => {
       // Before the lists change: the request finds the account.
       accountOf(qc, threadId);
