@@ -92,8 +92,9 @@ pub struct QuotaPacer {
 
 impl Default for QuotaPacer {
     /// Up to 90 units/s (5,400/minute), bursts of at most 200 units: a
-    /// batch of five `threads.get` (5 x 40) in one go, and at most 5,600
-    /// units in any minute.
+    /// batch of five `threads.get` (5 x 40) in one go. Work that waits for
+    /// quota spends at most 5,600 units in any minute; what the user asks
+    /// for goes at once and slows that work down afterwards.
     fn default() -> Self {
         Self::new(90.0, 200.0)
     }
@@ -199,7 +200,8 @@ impl QuotaPacer {
     /// at half the rate. Returns the new rate (units/s), for logging.
     pub async fn throttle(&self, pause: Duration) -> f64 {
         let mut bucket = self.bucket.lock().await;
-        bucket.tokens = 0.0;
+        // Empty the bucket, but keep what the user's own requests owe.
+        bucket.tokens = bucket.tokens.min(0.0);
         bucket.last = Instant::now();
         let until = Instant::now() + pause;
         bucket.paused_until = Some(bucket.paused_until.map_or(until, |p| p.max(until)));
@@ -211,6 +213,12 @@ impl QuotaPacer {
 
     pub async fn current_rate(&self) -> f64 {
         self.bucket.lock().await.rate
+    }
+
+    /// Units in the bucket now (negative while the user's requests are
+    /// owed), without refilling it.
+    pub async fn available(&self) -> f64 {
+        self.bucket.lock().await.tokens
     }
 }
 
@@ -289,6 +297,14 @@ mod tests {
             100.0,
             "back to full speed after ~90s"
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_throttle_keeps_what_the_user_owes() {
+        let pacer = QuotaPacer::new(10.0, 10.0);
+        pacer.acquire_now(30).await;
+        pacer.throttle(Duration::ZERO).await;
+        assert_eq!(pacer.available().await, -20.0);
     }
 
     #[tokio::test(start_paused = true)]

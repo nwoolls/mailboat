@@ -12327,7 +12327,10 @@ within Mimestream and can't sync with Gmail.
       page's prices, with `messages.get` split by format and `untrash`
       priced apart from `trash`, and the pacer runs at 90 units/s with
       200-unit bursts, so a batch of five `threads.get` is charged in
-      full and no minute passes 5,600. `AGENTS.md` and the Quota section
+      full and work that waits for quota never passes 5,600 in a minute.
+      Each attempt is charged as it is sent, retries included, so a retry
+      after a rate limit waits out the pacer's pause, and a throttle keeps
+      what the user's own requests owe. `AGENTS.md` and the Quota section
       of `docs/ARCHITECTURE.md` say so.)*
 
 - [x] The unread count never shows on the Dock icon on macOS *(found

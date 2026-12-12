@@ -83,7 +83,8 @@ impl RetryPolicy {
 
 /// How many requests go into one batch call. Google allows 100, but a
 /// batch's requests hit the quota all at once, and the per-user limit allows
-/// only about 100 units per second. 5 threads.get = 50 units fits.
+/// only about 100 units per second. 5 threads.get = 200 units, which the
+/// pacer's 200-unit burst holds, so the batch is charged in full.
 pub const BATCH_SIZE: usize = 5;
 
 /// Receives diagnostic lines (rate limits, retries) for the sync log.
@@ -218,7 +219,6 @@ impl GmailClient {
 
     /// `labels.create`: a new user label, shown in lists as Gmail does.
     pub async fn create_label(&self, name: &str) -> Result<super::types::Label> {
-        self.spend(cost::LABELS_CHANGE).await;
         let url = self.url("labels");
         let body = serde_json::json!({
             "name": name,
@@ -226,25 +226,30 @@ impl GmailClient {
             "messageListVisibility": "show",
         });
         let response = self
-            .send_with(|| self.http.post(&url).json(&body), Retry::OnlyUnsent)
+            .send_with(
+                cost::LABELS_CHANGE,
+                || self.http.post(&url).json(&body),
+                Retry::OnlyUnsent,
+            )
             .await?;
         response.json().await.map_err(net_error)
     }
 
     /// `labels.patch`: renames a user label.
     pub async fn rename_label(&self, id: &str, name: &str) -> Result<()> {
-        self.spend(cost::LABELS_CHANGE).await;
         let url = self.url(&format!("labels/{id}"));
         let body = serde_json::json!({ "name": name });
-        self.send(|| self.http.patch(&url).json(&body)).await?;
+        self.send_paid(cost::LABELS_CHANGE, || self.http.patch(&url).json(&body))
+            .await?;
         Ok(())
     }
 
     /// `labels.get`: one label as Gmail has it now, every field kept.
     pub async fn get_label(&self, id: &str) -> Result<serde_json::Value> {
-        self.spend(cost::LABELS_GET).await;
         let url = self.url(&format!("labels/{id}"));
-        let response = self.send(|| self.http.get(&url)).await?;
+        let response = self
+            .send_paid(cost::LABELS_GET, || self.http.get(&url))
+            .await?;
         response.json().await.map_err(net_error)
     }
 
@@ -252,17 +257,19 @@ impl GmailClient {
     /// it, changed). A field left out goes back to Gmail's default, which
     /// is how a color is removed.
     pub async fn update_label(&self, id: &str, label: &serde_json::Value) -> Result<()> {
-        self.spend(cost::LABELS_CHANGE).await;
         let url = self.url(&format!("labels/{id}"));
-        self.send(|| self.http.put(&url).json(label)).await?;
+        self.send_paid(cost::LABELS_CHANGE, || self.http.put(&url).json(label))
+            .await?;
         Ok(())
     }
 
     /// `labels.delete`. Already gone counts as deleted.
     pub async fn delete_label(&self, id: &str) -> Result<()> {
-        self.spend(cost::LABELS_CHANGE).await;
         let url = self.url(&format!("labels/{id}"));
-        match self.send(|| self.http.delete(&url)).await {
+        match self
+            .send_paid(cost::LABELS_CHANGE, || self.http.delete(&url))
+            .await
+        {
             Ok(_) | Err(CoreError::NotFound(_)) => Ok(()),
             Err(e) => Err(e),
         }
@@ -419,10 +426,11 @@ impl GmailClient {
     /// `settings.sendAs.patch` with only the signature (the one part of an
     /// address `gmail.settings.basic` may change).
     pub async fn set_signature(&self, email: &str, html: &str) -> Result<SendAs> {
-        self.spend(cost::SEND_AS_CHANGE).await;
         let url = self.url(&format!("settings/sendAs/{}", path_segment(email)));
         let body = serde_json::json!({ "signature": html });
-        let response = self.send(|| self.http.patch(&url).json(&body)).await?;
+        let response = self
+            .send_paid(cost::SEND_AS_CHANGE, || self.http.patch(&url).json(&body))
+            .await?;
         response.json().await.map_err(net_error)
     }
 
@@ -434,9 +442,10 @@ impl GmailClient {
 
     /// `settings.updateVacation`: replaces the vacation responder settings.
     pub async fn set_vacation(&self, vacation: &Vacation) -> Result<Vacation> {
-        self.spend(cost::SETTINGS_CHANGE).await;
         let url = self.url("settings/vacation");
-        let response = self.send(|| self.http.put(&url).json(vacation)).await?;
+        let response = self
+            .send_paid(cost::SETTINGS_CHANGE, || self.http.put(&url).json(vacation))
+            .await?;
         response.json().await.map_err(net_error)
     }
 
@@ -465,19 +474,24 @@ impl GmailClient {
     /// `settings.filters.create`. Only retried when Google certainly
     /// didn't act, so a retry can't leave two copies.
     pub async fn create_filter(&self, filter: &Filter) -> Result<Filter> {
-        self.spend(cost::SETTINGS_CHANGE).await;
         let url = self.url("settings/filters");
         let response = self
-            .send_with(|| self.http.post(&url).json(filter), Retry::OnlyUnsent)
+            .send_with(
+                cost::SETTINGS_CHANGE,
+                || self.http.post(&url).json(filter),
+                Retry::OnlyUnsent,
+            )
             .await?;
         response.json().await.map_err(net_error)
     }
 
     /// `settings.filters.delete`. Already gone counts as deleted.
     pub async fn delete_filter(&self, id: &str) -> Result<()> {
-        self.spend(cost::SETTINGS_CHANGE).await;
         let url = self.url(&format!("settings/filters/{id}"));
-        match self.send(|| self.http.delete(&url)).await {
+        match self
+            .send_paid(cost::SETTINGS_CHANGE, || self.http.delete(&url))
+            .await
+        {
             Ok(_) | Err(CoreError::NotFound(_)) => Ok(()),
             Err(e) => Err(e),
         }
@@ -490,14 +504,16 @@ impl GmailClient {
         add: &[String],
         remove: &[String],
     ) -> Result<()> {
-        self.spend(cost::MESSAGES_BATCH_MODIFY).await;
         let url = self.url("messages/batchModify");
         let body = serde_json::json!({
             "ids": ids,
             "addLabelIds": add,
             "removeLabelIds": remove,
         });
-        self.send(|| self.http.post(&url).json(&body)).await?;
+        self.send_paid(cost::MESSAGES_BATCH_MODIFY, || {
+            self.http.post(&url).json(&body)
+        })
+        .await?;
         Ok(())
     }
 
@@ -509,12 +525,12 @@ impl GmailClient {
     /// twice. Rate limits and connection failures happen before Gmail
     /// accepts anything, so those still retry.
     pub async fn send_message(&self, raw: &[u8], thread_id: Option<&str>) -> Result<MessageRef> {
-        self.spend(cost::MESSAGES_SEND).await;
         let metadata = match thread_id {
             Some(thread) => serde_json::json!({ "threadId": thread }),
             None => serde_json::json!({}),
         };
         self.upload(
+            cost::MESSAGES_SEND,
             Method::POST,
             "messages/send",
             &metadata,
@@ -528,10 +544,16 @@ impl GmailClient {
     /// A retried create could leave a second draft, so like sending it
     /// only retries when Google certainly didn't act.
     pub async fn create_draft(&self, raw: &[u8], thread_id: Option<&str>) -> Result<DraftRef> {
-        self.spend(cost::DRAFTS_CREATE).await;
         let metadata = serde_json::json!({ "message": thread_message(thread_id) });
-        self.upload(Method::POST, "drafts", &metadata, raw, Retry::OnlyUnsent)
-            .await
+        self.upload(
+            cost::DRAFTS_CREATE,
+            Method::POST,
+            "drafts",
+            &metadata,
+            raw,
+            Retry::OnlyUnsent,
+        )
+        .await
     }
 
     /// `drafts.update`: replaces a draft's content (safe to retry).
@@ -541,9 +563,9 @@ impl GmailClient {
         raw: &[u8],
         thread_id: Option<&str>,
     ) -> Result<DraftRef> {
-        self.spend(cost::DRAFTS_UPDATE).await;
         let metadata = serde_json::json!({ "id": id, "message": thread_message(thread_id) });
         self.upload(
+            cost::DRAFTS_UPDATE,
             Method::PUT,
             &format!("drafts/{id}"),
             &metadata,
@@ -621,9 +643,11 @@ impl GmailClient {
 
     /// `drafts.delete`. A draft that's already gone counts as deleted.
     pub async fn delete_draft(&self, id: &str) -> Result<()> {
-        self.spend(cost::DRAFTS_DELETE).await;
         let url = self.url(&format!("drafts/{id}"));
-        match self.send(|| self.http.delete(&url)).await {
+        match self
+            .send_paid(cost::DRAFTS_DELETE, || self.http.delete(&url))
+            .await
+        {
             Ok(_) | Err(CoreError::NotFound(_)) => Ok(()),
             Err(e) => Err(e),
         }
@@ -633,6 +657,7 @@ impl GmailClient {
     /// RFC 5322 message), which takes messages up to 35 MB.
     async fn upload<T: DeserializeOwned>(
         &self,
+        units: u32,
         method: Method,
         path: &str,
         metadata: &serde_json::Value,
@@ -653,6 +678,7 @@ impl GmailClient {
         let content_type = format!("multipart/related; boundary={boundary}");
         let response = self
             .send_with(
+                units,
                 || {
                     self.http
                         .request(method.clone(), &url)
@@ -667,10 +693,10 @@ impl GmailClient {
 
     /// `threads.modify`: add/remove labels on every message of a thread.
     pub async fn modify_thread(&self, id: &str, add: &[&str], remove: &[&str]) -> Result<()> {
-        self.spend(cost::THREADS_MODIFY).await;
         let url = self.url(&format!("threads/{id}/modify"));
         let body = serde_json::json!({ "addLabelIds": add, "removeLabelIds": remove });
-        self.send(|| self.http.post(&url).json(&body)).await?;
+        self.send_paid(cost::THREADS_MODIFY, || self.http.post(&url).json(&body))
+            .await?;
         Ok(())
     }
 
@@ -688,10 +714,10 @@ impl GmailClient {
 
     /// `messages.modify`: add/remove labels on one message.
     pub async fn modify_message(&self, id: &str, add: &[&str], remove: &[&str]) -> Result<()> {
-        self.spend(cost::MESSAGES_MODIFY).await;
         let url = self.url(&format!("messages/{id}/modify"));
         let body = serde_json::json!({ "addLabelIds": add, "removeLabelIds": remove });
-        self.send(|| self.http.post(&url).json(&body)).await?;
+        self.send_paid(cost::MESSAGES_MODIFY, || self.http.post(&url).json(&body))
+            .await?;
         Ok(())
     }
 
@@ -816,12 +842,12 @@ impl GmailClient {
 
     async fn send_batch(&self, paths: &[String]) -> Result<Vec<batch::BatchPart>> {
         // Google charges each request inside a batch separately.
-        self.spend(cost::THREADS_GET * paths.len() as u32).await;
+        let units = cost::THREADS_GET * paths.len() as u32;
         let boundary = format!("batch_boundary_{}", fastrand::u64(..));
         let body = batch::build_request(&boundary, paths);
         let url = format!("{}/batch/gmail/v1", self.base_url);
         let response = self
-            .send(|| {
+            .send_paid(units, || {
                 self.http
                     .post(&url)
                     .header(
@@ -847,26 +873,38 @@ impl GmailClient {
         query: &[(&str, &str)],
         units: u32,
     ) -> Result<T> {
-        self.spend(units).await;
         let response = self
-            .send(|| self.http.request(Method::GET, url).query(query))
+            .send_paid(units, || self.http.request(Method::GET, url).query(query))
             .await?;
         response.json::<T>().await.map_err(net_error)
     }
 
-    /// Sends a request, adding auth and retrying transient failures.
+    /// Sends a request that isn't Gmail quota (Google's profile, contacts
+    /// and calendar), adding auth and retrying transient failures.
     pub(crate) async fn send(&self, build: impl Fn() -> RequestBuilder) -> Result<Response> {
-        self.send_with(build, Retry::Transient).await
+        self.send_with(0, build, Retry::Transient).await
     }
 
+    /// Sends a Gmail request costing `units`, like `send`.
+    async fn send_paid(&self, units: u32, build: impl Fn() -> RequestBuilder) -> Result<Response> {
+        self.send_with(units, build, Retry::Transient).await
+    }
+
+    /// Every attempt pays `units` before it goes out, since Google charges
+    /// each request it receives. A retry after a rate limit therefore also
+    /// waits out the pacer's pause (unless the user is waiting for it).
     async fn send_with(
         &self,
+        units: u32,
         build: impl Fn() -> RequestBuilder,
         retry: Retry,
     ) -> Result<Response> {
         let mut attempt = 0;
         let mut refreshed = false;
         loop {
+            if units > 0 {
+                self.spend(units).await;
+            }
             let token = self.tokens.access_token().await?;
             let result = build().bearer_auth(token).send().await;
             let response = match result {
