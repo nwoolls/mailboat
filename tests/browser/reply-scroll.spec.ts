@@ -772,19 +772,37 @@ test("Reply with AI: scrolling up during the slide ends the opening", async ({ p
     const frame = () => new Promise((done) => requestAnimationFrame(done));
     // The reader's next scroll event, after the reply's own handler has seen
     // it (a fixed wait read too early on a stalled runner: docs/ROADMAP.md →
-    // Flaky tests).
-    const scrolled = () =>
-      new Promise((done) => reader.addEventListener("scroll", done, { once: true }));
+    // Flaky tests). At most 120 frames, so a scroll with nowhere to go
+    // fails here rather than at the test's timeout.
+    const scrolled = (what: string) => {
+      const event = { seen: false };
+      reader.addEventListener("scroll", () => (event.seen = true), { once: true });
+      return async () => {
+        for (let n = 0; !event.seen; n++) {
+          if (n >= 120) throw new Error(`no scroll after ${what}: ${reader.scrollTop}`);
+          await frame();
+        }
+      };
+    };
     [...document.querySelectorAll("button")]
       .find((b) => b.textContent?.trim() === "Reply with AI")!
       .click();
-    // Well into the slide (before its 0.7 s fallback), then up by hand.
+    // Well into the slide (before its 0.7 s fallback), then up by hand. At
+    // least 100 px into it, however long that takes: a slide that started
+    // late on a stalled runner was still at the top after 500 ms, so the
+    // scroll up didn't move, and the slide went on to the end and stuck
+    // there (docs/ROADMAP.md → Flaky tests). At most 600 frames.
     const clicked = performance.now();
-    while (reader.scrollTop < 300 && performance.now() - clicked < 500) await frame();
+    for (let n = 0; ; n++) {
+      const top = reader.scrollTop;
+      if (top >= 300 || (top >= 100 && performance.now() - clicked >= 500)) break;
+      if (n >= 600) throw new Error(`the slide didn't start in 600 frames: ${top}`);
+      await frame();
+    }
     reader.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
-    let moved = scrolled();
+    let moved = scrolled("the scroll up");
     reader.scrollTo({ top: reader.scrollTop - 100, behavior: "instant" });
-    await moved;
+    await moved();
     // The reply goes on growing for a moment (the assistant showing
     // itself). Back to the end only once it has stopped: a scroll that
     // lands short of an end still moving doesn't stick, and a fixed wait
@@ -801,9 +819,9 @@ test("Reply with AI: scrolling up during the slide ends the opening", async ({ p
     // before the scroll event left the reply let go (docs/ROADMAP.md →
     // Flaky tests).
     reader.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-    moved = scrolled();
+    moved = scrolled("the scroll back to the end");
     reader.scrollTop = reader.scrollHeight;
-    await moved;
+    await moved();
     window.dispatchEvent(new PointerEvent("pointerup"));
     const asked: string[] = [];
     const scrollTo = reader.scrollTo.bind(reader);
