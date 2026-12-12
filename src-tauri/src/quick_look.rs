@@ -1,0 +1,191 @@
+//! Quick Look for attachments: macOS's shared preview panel, the one Finder
+//! opens with Space, shown over the app's window.
+//!
+//! The panel takes its files from a "controller" that it finds on the
+//! responder chain, and Apple's rule is that only the controller may set
+//! the panel's data source. Tauri owns the windows and the web view, so the
+//! app's controller sits at the end of every window's chain: it is made the
+//! application object's next responder, once, on first use. It answers yes
+//! to `acceptsPreviewPanelControl:`, sets itself as the data source in
+//! `beginPreviewPanelControl:` and clears it in `endPreviewPanelControl:`.
+//! The one file it hands out is a decrypted copy in the folder emptied at
+//! start and quit (`AppState::opened_dir`), so the URL stays good while the
+//! panel shows it. Everything here runs on the main thread, as AppKit
+//! requires.
+
+#[cfg(target_os = "macos")]
+pub use mac::{close, show};
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::cell::RefCell;
+    use std::path::{Path, PathBuf};
+
+    use mail_core::CoreError;
+    use objc2::rc::Retained;
+    use objc2::runtime::{NSObjectProtocol, ProtocolObject};
+    use objc2::{define_class, msg_send, MainThreadMarker, MainThreadOnly};
+    use objc2_app_kit::{NSApplication, NSResponder};
+    use objc2_foundation::{NSInteger, NSString, NSURL};
+    use objc2_quick_look_ui::{QLPreviewItem, QLPreviewPanel, QLPreviewPanelDataSource};
+    use tauri::AppHandle;
+
+    thread_local! {
+        /// The controller, made once on the main thread. AppKit doesn't
+        /// retain a next responder, so this keeps it alive for the app's
+        /// whole life.
+        static CONTROLLER: RefCell<Option<Retained<Controller>>> = const { RefCell::new(None) };
+        /// The file the panel shows.
+        static ITEM: RefCell<Option<Retained<NSURL>>> = const { RefCell::new(None) };
+    }
+
+    define_class!(
+        // SAFETY: NSResponder has no subclassing requirements, the class
+        // keeps no state of its own (the file is in `ITEM`), and it is
+        // only made and used on the main thread.
+        #[unsafe(super(NSResponder))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "AppQuickLookController"]
+        struct Controller;
+
+        /// The panel's informal controller protocol (`QLPreviewPanelController`).
+        impl Controller {
+            #[unsafe(method(acceptsPreviewPanelControl:))]
+            fn accepts(&self, _panel: Option<&QLPreviewPanel>) -> bool {
+                true
+            }
+
+            #[unsafe(method(beginPreviewPanelControl:))]
+            fn begin(&self, panel: &QLPreviewPanel) {
+                // SAFETY: the panel calls this on the main thread when this
+                // object becomes its controller, which is when Apple allows
+                // setting the data source. `self` lives as long as the app
+                // (`CONTROLLER`), longer than the unretained reference.
+                unsafe { panel.setDataSource(Some(ProtocolObject::from_ref(self))) };
+            }
+
+            #[unsafe(method(endPreviewPanelControl:))]
+            fn end(&self, panel: &QLPreviewPanel) {
+                // SAFETY: as in `begin`: the panel's own call, on the main
+                // thread; nil is the panel's "no data source".
+                unsafe { panel.setDataSource(None) };
+            }
+        }
+
+        // SAFETY: an NSResponder subclass meets NSObjectProtocol.
+        unsafe impl NSObjectProtocol for Controller {}
+
+        // SAFETY: the two methods have the protocol's selectors and types;
+        // the item is returned autoreleased (+0), as the getter convention
+        // the panel expects.
+        unsafe impl QLPreviewPanelDataSource for Controller {
+            #[unsafe(method(numberOfPreviewItemsInPreviewPanel:))]
+            fn count(&self, _panel: Option<&QLPreviewPanel>) -> NSInteger {
+                ITEM.with(|item| NSInteger::from(item.borrow().is_some()))
+            }
+
+            #[unsafe(method(previewPanel:previewItemAtIndex:))]
+            fn item(
+                &self,
+                _panel: Option<&QLPreviewPanel>,
+                _index: NSInteger,
+            ) -> *mut ProtocolObject<dyn QLPreviewItem> {
+                ITEM.with(|item| match item.borrow().clone() {
+                    Some(url) => Retained::autorelease_return(ProtocolObject::from_retained(url)),
+                    None => std::ptr::null_mut(),
+                })
+            }
+        }
+    );
+
+    /// The app's controller, put at the end of the responder chain on first
+    /// use.
+    fn controller(mtm: MainThreadMarker) -> Retained<Controller> {
+        CONTROLLER.with(|slot| {
+            if let Some(controller) = slot.borrow().as_ref() {
+                return controller.clone();
+            }
+            // SAFETY: `init` on an NSResponder subclass with no ivars.
+            let controller: Retained<Controller> =
+                unsafe { msg_send![Controller::alloc(mtm), init] };
+            let app = NSApplication::sharedApplication(mtm);
+            // SAFETY: on the main thread; the controller takes the place
+            // after the application object and passes on to whatever was
+            // there (normally nothing). Both stay alive for the app's life.
+            unsafe {
+                controller.setNextResponder(app.nextResponder().as_deref());
+                app.setNextResponder(Some(&controller));
+            }
+            *slot.borrow_mut() = Some(controller.clone());
+            controller
+        })
+    }
+
+    /// Shows `path` in the Quick Look panel, in place of whatever it showed.
+    /// Falls back to opening the file with its default app if something
+    /// else on the responder chain has taken the panel.
+    pub async fn show(app: &AppHandle, path: PathBuf) -> Result<(), CoreError> {
+        let (tx, rx) = tokio::sync::oneshot::channel::<bool>();
+        let file = path.clone();
+        app.run_on_main_thread(move || {
+            let _ = tx.send(show_now(&file));
+        })
+        .map_err(|e| CoreError::Other(format!("could not show Quick Look: {e}")))?;
+        let shown = rx.await.unwrap_or(false);
+        if shown {
+            Ok(())
+        } else {
+            crate::files::open(&path)
+        }
+    }
+
+    /// On the main thread: true once the panel is up with `path` in it.
+    fn show_now(path: &Path) -> bool {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return false;
+        };
+        let ours = controller(mtm);
+        let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+        ITEM.with(|item| *item.borrow_mut() = Some(url));
+        // SAFETY: on the main thread (`mtm`); the panel is AppKit's shared
+        // one and lives as long as the app.
+        unsafe {
+            let Some(panel) = QLPreviewPanel::sharedPreviewPanel(mtm) else {
+                return false;
+            };
+            // The panel looks for its controller when it comes on screen
+            // (a hidden panel has none), so show it first, then check.
+            panel.makeKeyAndOrderFront(None);
+            let in_charge = panel
+                .currentController()
+                .is_some_and(|c| std::ptr::eq(&*c, Retained::as_ptr(&ours).cast()));
+            if !in_charge {
+                panel.orderOut(None);
+                return false;
+            }
+            // Already up with another file: show this one instead.
+            panel.reloadData();
+            panel.setCurrentPreviewItemIndex(0);
+        }
+        true
+    }
+
+    /// Closes the panel (before the files it may show are deleted).
+    pub fn close(app: &AppHandle) {
+        let _ = app.run_on_main_thread(|| {
+            let Some(mtm) = MainThreadMarker::new() else {
+                return;
+            };
+            ITEM.with(|item| *item.borrow_mut() = None);
+            // SAFETY: on the main thread; `sharedPreviewPanelExists` avoids
+            // making a panel just to close it.
+            unsafe {
+                if QLPreviewPanel::sharedPreviewPanelExists(mtm) {
+                    if let Some(panel) = QLPreviewPanel::sharedPreviewPanel(mtm) {
+                        panel.orderOut(None);
+                    }
+                }
+            }
+        });
+    }
+}

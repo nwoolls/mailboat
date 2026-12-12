@@ -196,7 +196,10 @@ export const commands = {
 	pageSelectionSet: (selected: boolean) => typedError<null, AppError>(__TAURI_INVOKE("page_selection_set", { selected })),
 	/**  Opens an attachment with its default app. */
 	attachmentOpen: (attachmentId: AttachmentId) => typedError<null, AppError>(__TAURI_INVOKE("attachment_open", { attachmentId })),
-	/**  Shows an attachment in Quick Look (macOS). */
+	/**
+	 *  Shows an attachment in the Quick Look panel (macOS); elsewhere opens it
+	 *  with its default app.
+	 */
 	attachmentPreview: (attachmentId: AttachmentId) => typedError<null, AppError>(__TAURI_INVOKE("attachment_preview", { attachmentId })),
 	/**
 	 *  Saves a copy of an attachment to Downloads ("name (1).pdf" if the name
@@ -215,8 +218,9 @@ export const commands = {
 	/**  Puts an image from an email on the clipboard. */
 	emailImageCopy: (src: string) => typedError<null, AppError>(__TAURI_INVOKE("email_image_copy", { src })),
 	/**
-	 *  Opens an image from an email (its right-click menu) in the system's
-	 *  image app (Preview on the Mac), where it can be printed. Only PNG, JPEG,
+	 *  Shows an image from an email (its right-click menu) in the Quick Look
+	 *  panel on the Mac, whose Open with Preview leads to printing; elsewhere
+	 *  opens it in the system's image app. Only PNG, JPEG,
 	 *  GIF, WebP and BMP, told by the image's own bytes, which also name the
 	 *  file (`saved_image::open_extension`). A decrypted copy goes in the
 	 *  folder emptied at every start and quit, marked as downloaded from the

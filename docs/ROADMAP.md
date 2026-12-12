@@ -11985,6 +11985,11 @@ within Mimestream and can't sync with Gmail.
       email; the reviews found that this could change how an email looks
       and what a copy of its text holds, so the owner chose the menu item
       instead (2026-12-11). A bar on hover is in "Later / unscheduled".*
+      *(Changed 2026-12-12, branch `quick-look`, before 0.6.0 shipped: the
+      item is Quick Look on the Mac, which shows the image in the Quick
+      Look panel; its Open with Preview button leads to printing (owner's
+      decision).
+      Windows and Linux keep Open Image.)*
 
 - [ ] Optional *(moved from Milestone 15, 2026-11-05; moved from
       Milestone 17 when it closed, owner, 2026-11-14)*: a Homebrew tap of
@@ -12030,8 +12035,10 @@ within Mimestream and can't sync with Gmail.
         open), and a sentence on the website's cards if one fits. Nothing
         in the privacy policy changes: no new permission, host or setting,
         and the state is a label in the person's own Gmail.
-      - [ ] Open in Preview: a FEATURES.md line (an image's right-click
-        menu in an email opens it in Preview, to print), and FEATURES.md's
+      - [ ] Quick Look for email images (named Open in Preview until
+        2026-12-12): a FEATURES.md line saying that an image's right-click
+        menu in an email shows the image in Quick Look, and that Quick
+        Look's Open with Preview button leads to printing; and FEATURES.md's
         and the privacy policy's sentence on unencrypted copies of opened
         attachments extended to images opened this way, and the policy's
         line on when images load saying that the menu's Save, Copy and
@@ -12287,13 +12294,24 @@ within Mimestream and can't sync with Gmail.
       Create and Rename send the name as typed, trimmed only at the ends,
       and Create keeps the name Gmail answers with.)*
 
-- [ ] The attachment eye's Quick Look shows "[DEBUG]" in its title bar
+- [x] The attachment eye's Quick Look shows "[DEBUG]" in its title bar
       *(found by the owner, 2026-12-11, while trying Open in Preview,
       in "Other items" above)*. `files::quick_look` runs `qlmanage -p`, Apple's tool for
       debugging Quick Look, release builds included. The real Quick Look
       panel (`QLPreviewPanel`) needs native code; the other choice is to
       open the attachment in its default app, as clicking its name does.
       Neither prints from the preview: Quick Look has no print button.
+      *(Done 2026-12-12, branch `quick-look`: the eye shows the file in
+      macOS's shared Quick Look panel (`quick_look.rs`; the ARCHITECTURE
+      decisions table explains how), and `qlmanage` is gone. Showing another
+      file while the panel is up replaces the one it shows. Windows and
+      Linux still open the file with its default app. The chip waits half
+      a second before it says "Opening…", so a file already downloaded no
+      longer flashes the label. Tried by the owner in demo mode: an
+      attachment opens in the panel. A throwaway test program showed the
+      panel switching to a second file and Space closing it. Demo mail has
+      no images, so an image attachment and the image menu weren't tried
+      by hand.)*
 
 ## Later / unscheduled
 

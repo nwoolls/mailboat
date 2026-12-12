@@ -19,6 +19,7 @@ mod mode;
 mod navigation;
 mod notifications;
 mod print;
+mod quick_look;
 mod spelling;
 mod startup;
 mod state;

@@ -4,6 +4,7 @@ import type { Attachment, AttachmentId } from "../../../platform/tauri/bindings"
 import { unwrap } from "../../../platform/tauri/ipc";
 import { revealLabel } from "../../../shared/lib/platform";
 import { showToast } from "../../../shared/lib/toast";
+import { useTrueAfter } from "../../../shared/lib/useTrueAfter";
 import {
   FileIcon,
   type IconProps,
@@ -21,6 +22,12 @@ const KIND_ICONS: Record<FileKind, (props: IconProps) => React.ReactNode> = {
 };
 
 type Verb = "open" | "preview" | "save";
+
+/**
+ * How long a chip waits before it shows "Opening…": a file already
+ * downloaded opens in a moment, and the label would only flash.
+ */
+const OPENING_DELAY_MS = 500;
 
 /**
  * A message's attachments as chips under its body. Click to open with the
@@ -57,6 +64,7 @@ export function AttachmentList({ attachments }: { attachments: Attachment[] }) {
         message: `Couldn’t ${verb === "save" ? "save" : "open"} the attachment: ${error.message}`,
       }),
   });
+  const slow = useTrueAfter(run.isPending, OPENING_DELAY_MS);
   if (attachments.length === 0) return null;
   const busy = (id: AttachmentId) => run.isPending && run.variables?.id === id;
 
@@ -66,11 +74,13 @@ export function AttachmentList({ attachments }: { attachments: Attachment[] }) {
         const Icon = KIND_ICONS[fileKind(a)];
         const name = shownName(a);
         const working = busy(a.id);
+        // Clicks wait for the file at once; the chip says so only if it's slow.
+        const shown = working && slow;
         return (
           <li
             key={a.id}
             className={`message-notice group flex h-9 max-w-[280px] items-center rounded-lg text-xs transition-opacity ${
-              working ? "opacity-60" : ""
+              shown ? "opacity-60" : ""
             }`}
           >
             <button
@@ -83,7 +93,7 @@ export function AttachmentList({ attachments }: { attachments: Attachment[] }) {
               <Icon size={15} className="shrink-0 text-content/55" />
               <span className="min-w-0 truncate font-medium text-content/85">{name}</span>
               <span className="shrink-0 text-content/45">
-                {working ? "Opening…" : formatSize(a.size)}
+                {shown ? "Opening…" : formatSize(a.size)}
               </span>
             </button>
             <ChipButton

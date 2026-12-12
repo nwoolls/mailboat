@@ -94,4 +94,8 @@ block2 = "0.6"
 # New-mail notifications through macOS's own notification center, so a
 # click can open its conversation (src/notifications.rs); the notification
 # plugin can't report clicks on macOS. Same family and version as above.
+# The Quick Look panel for an attachment's eye button
+# (src/quick_look.rs), in place of `qlmanage`, Apple's debugging tool.
+# Same family and version as above; only the panel and its item.
+objc2-quick-look-ui = { version = "0.3", default-features = false, features = ["std", "QLPreviewPanel", "QLPreviewItem", "objc2-app-kit"] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "UNUserNotificationCenter", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSound", "UNNotificationTrigger"] }

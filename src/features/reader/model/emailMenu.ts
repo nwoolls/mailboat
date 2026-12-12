@@ -28,7 +28,7 @@ export function emailMenuTarget(el: Element | null): EmailMenuTarget {
   };
 }
 
-/** The menu's items, image ones first, after Open in Preview in Safari's order. */
+/** The menu's items, image ones first, in Safari's order. */
 export function emailMenuItems(
   t: EmailMenuTarget,
 ): ("openImage" | "saveImage" | "copyImage" | "openLink" | "copyLink")[] {

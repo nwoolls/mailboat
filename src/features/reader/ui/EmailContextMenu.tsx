@@ -25,8 +25,9 @@ function targetAt(x: number, y: number): EmailMenuTarget | null {
 }
 
 /**
- * The app's right-click menu over an image or link in an email: Open in
- * Preview (the system's image app, where it can be printed), Save Image
+ * The app's right-click menu over an image or link in an email: Quick Look
+ * (the Mac's preview panel, whose Open with Preview leads to printing;
+ * elsewhere, Open Image in the system's image app), Save Image
  * (to Downloads), Copy Image, Open Link, Copy Link. Rust empties WebKit's
  * own menu there and says where the click was (`email_menu.rs`); over
  * text, the system menu stays.
@@ -63,7 +64,7 @@ export function EmailContextMenu() {
           icon={PreviewIcon}
           onSelect={() => run("open the image", () => unwrap(commands.emailImageOpen(image!)))}
         >
-          {IS_MAC ? "Open in Preview" : "Open Image"}
+          {IS_MAC ? "Quick Look" : "Open Image"}
         </MenuItem>
       )}
       {items.includes("saveImage") && (
