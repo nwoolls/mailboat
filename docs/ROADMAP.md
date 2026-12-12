@@ -12036,7 +12036,7 @@ within Mimestream and can't sync with Gmail.
 
 ### Bugs
 
-- [ ] New mail can miss its notification when a later step of the same
+- [x] New mail can miss its notification when a later step of the same
       sync fails *(found 2026-12-11 in the review of branch `mute`)*: an
       incremental pass saves its place in Gmail's history, then widens the
       sync scope, marks attachments and prefetches bodies
@@ -12044,6 +12044,11 @@ within Mimestream and can't sync with Gmail.
       the worker never gets the pass's new-mail lists, and the next pass
       starts after those emails, so they never notify. Keeping the pass's
       outcome when a later step fails would fix it.
+      *(Done 2026-12-11, branch `sync-notify`: the pass is now two steps,
+      `sync_mail` (up to the saved place in Gmail's history) and `upkeep`
+      (the rest). When `upkeep` fails, the worker notifies about the
+      first step's new mail, then handles the failure as before. `run`
+      still does both, for the tests and demo mode.)*
 
 - [ ] Settings changes made in the window wait for a network connection
       *(found 2026-12-11 in the review of branch `writing-style`)*: the
