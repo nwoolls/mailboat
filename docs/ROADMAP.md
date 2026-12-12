@@ -6884,14 +6884,25 @@ the way, and one bug in the app caused flaky failures; all three are in
         passed 136 of 136 (4 repeats, 4 workers) and 34 of 34 on the
         slowed page.
 
-- [ ] `ime-keys.spec.ts`: "in a reply's To, the input method's Esc (key
+- [x] `ime-keys.spec.ts`: "in a reply's To, the input method's Esc (key
       code 229) neither leaves nor commits" (line 140).
       - 2026-12-12, local `bun run check` on branch `reader-gone` (the
         reader closes a conversation gone from the cache; nothing about
         replies or focus), with another session's browser tests running at
         the same time: `expect(locator).toBeFocused() failed` on the
         reply's To (line 157), "inactive" for 15 s. Run again on its own,
-        the file passed 48 of 48 (4 repeats, 4 workers). Not fixed yet.
+        the file passed 48 of 48 (4 repeats, 4 workers).
+      - Fixed 2026-12-12 (branch `flaky-1212`), in the test. A reply puts
+        the keyboard in its text as it opens, and in WebKit TipTap gives it
+        focus again a frame later. The test moved to To right after the
+        click, so on a busy machine that late frame took the keyboard back
+        from To. It now waits for the text to have the keyboard and for two
+        frames to pass before moving to To. With every frame held back
+        300 ms, the old test failed 4 of 4 with the log's error; waiting
+        only for the text's focus still failed (the second focus came
+        later), and the fix passed 8 of 8. With the fix the file passed 120
+        of 120 (10 repeats, 4 workers) and the test 10 of 10 on the slowed
+        page.
 
 ## Bug backlog
 
