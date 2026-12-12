@@ -29,7 +29,7 @@ import type {
   ThreadId,
   VacationSettings,
 } from "../../platform/tauri/bindings";
-import { IS_TAURI, unwrap } from "../../platform/tauri/ipc";
+import { IS_TAURI, isNotFound, unwrap } from "../../platform/tauri/ipc";
 import { showToast } from "./toast";
 import { newRequestId } from "../../features/ai/ui/stream";
 import type { Draft } from "../../features/compose/model/draft";
@@ -234,6 +234,10 @@ export function useThread(id: ThreadId | null) {
     queryKey: keys.thread(id ?? -1),
     queryFn: () => unwrap(commands.threadGet(id!)),
     enabled: IS_TAURI && id !== null,
+    // A conversation gone from the cache stays gone: no retry, which
+    // offline would wait for the connection and keep it open (Shell
+    // closes it on this error). Other failures retry as every query does.
+    retry: (failures, error) => !isNotFound(error) && failures < 1,
     // Keep showing the previous conversation (dimmed) until the next one
     // arrives, rather than blanking the reader in between.
     placeholderData: keepPreviousData,

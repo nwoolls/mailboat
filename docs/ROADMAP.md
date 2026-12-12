@@ -12313,8 +12313,11 @@ within Mimestream and can't sync with Gmail.
       does, and the reader slides away without the error. This covers any
       conversation gone from the cache, not only a clear. Conversation IDs
       are never reused (`store::NEXT_THREAD_ID`), so a closed one can't
-      come back as another. A browser test opens one, makes it gone and
-      checks that the reader closes.)*
+      come back as another. The not-found answer isn't retried: offline,
+      the retry would wait for the connection and keep the conversation
+      open (review). A browser test opens one, makes it gone and checks
+      that the reader closes; a Vitest test checks that the error arrives
+      at once while offline.)*
 
 ## Later / unscheduled
 

@@ -219,8 +219,9 @@ export function ThreadReader({
 }) {
   const thread = useThread(threadId);
   // The way back shows while the conversation loads, or if it can't. One
-  // that's gone (the cache cleared, or a sync removed it) shows nothing:
-  // the app closes it (Shell), and the reader slides away empty.
+  // that's gone (the cache cleared, or a sync removed it) shows no error:
+  // the app closes it (Shell), and the reader slides away with what it
+  // last showed, or empty if it never loaded.
   if (thread.error && !isNotFound(thread.error))
     return (
       <div className="flex-1">

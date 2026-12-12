@@ -16,6 +16,10 @@ const answers: Record<string, unknown> = {
   threadsLoadOlder: { added: 0, exhausted: true, failed: 0 } satisfies OlderLoaded,
   cacheClear: null,
 };
+// Commands that fail instead, with the error Rust would give.
+const errors: Record<string, { kind: string; message: string }> = {
+  threadGet: { kind: "not_found", message: "not found: thread" },
+};
 const called = vi.fn();
 vi.mock("../platform/tauri/bindings", () => ({
   commands: new Proxy(
@@ -25,6 +29,8 @@ vi.mock("../platform/tauri/bindings", () => ({
         (_target, name: string) =>
         (...args: unknown[]) => {
           called(name, ...args);
+          const error = errors[name];
+          if (error) return Promise.resolve({ status: "error", error });
           return Promise.resolve({ status: "ok", data: answers[name] ?? null });
         },
     },
@@ -32,12 +38,18 @@ vi.mock("../platform/tauri/bindings", () => ({
   events: new Proxy({}, { get: () => ({ listen: () => Promise.resolve(() => {}) }) }),
 }));
 
+// As in the app's window, so queries that run only there (`useThread`) run.
+vi.mock("../platform/tauri/ipc", async (original) => ({
+  ...(await original<typeof import("../platform/tauri/ipc")>()),
+  IS_TAURI: true,
+}));
+
 const { createQueryClient } = await import("./queryClient");
 const { useThreadAction } = await import("../features/mailbox/ui/useThreadAction");
 const { useEmailChange } = await import("../features/reader/ui/useEmailChange");
 const { useOlderMail } = await import("../features/mailbox/ui/useOlderMail");
 const { ALL_INBOXES } = await import("../features/mailbox/model/views");
-const { useClearCache } = await import("../shared/lib/queries");
+const { useClearCache, useThread } = await import("../shared/lib/queries");
 
 function wrapper() {
   const client = createQueryClient();
@@ -177,5 +189,19 @@ describe("clearing the cache", () => {
     act(() => result.current.mutate());
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(called).toHaveBeenCalledWith("cacheClear");
+  });
+});
+
+// The open conversation gone from the cache (cleared, or removed by a sync)
+// closes on its not_found error (Shell). Offline, a retry would wait for
+// the connection with no error set, and the reader would stay open on it
+// (code review), so that error isn't retried.
+describe("a conversation gone from the cache", () => {
+  it("fails at once while the computer is offline", async () => {
+    onlineManager.setOnline(false);
+    const { result } = renderHook(() => useThread(1 as ThreadId), { wrapper: wrapper() });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(called.mock.calls.filter(([name]) => name === "threadGet")).toHaveLength(1);
   });
 });
