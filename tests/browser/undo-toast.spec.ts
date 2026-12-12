@@ -191,3 +191,69 @@ test("Undo pressed before Gmail answers puts back only what went through, once",
     .poll(() => sent(page))
     .toEqual([`archived=true:${first}`, `archived=false:${first}`]);
 });
+
+test("Undo leaves alone a conversation the archive found already archived", async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),
+  );
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  // In All Mail an archived conversation stays listed.
+  await openMoreView(page, "All Mail");
+  const rows = page.getByRole("option");
+  const first = Number(await rows.nth(0).getAttribute("data-thread-id"));
+  const second = Number(await rows.nth(1).getAttribute("data-thread-id"));
+  await rows.nth(0).click();
+  await page.keyboard.press("e");
+  const archive = page.locator("[data-toolbar-end] button").first();
+  await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox/);
+  // The archived one and one still in the Inbox, archived together.
+  await rows.nth(1).click({ modifiers: ["Meta"] });
+  await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("e");
+  const toast = page.getByRole("status");
+  await expect(toast).toContainText("2 conversations archived");
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  // Only the one that was in the Inbox goes back there.
+  await expect
+    .poll(() => sent(page))
+    .toEqual([
+      `archived=true:${first}`,
+      `archived=true:${first},${second}`,
+      `archived=false:${second}`,
+    ]);
+});
+
+test("a change made after Undo is pressed reaches Gmail after the Undo", async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),
+  );
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  const rows = page.getByRole("option");
+  const first = Number(await rows.nth(0).getAttribute("data-thread-id"));
+  const second = Number(await rows.nth(1).getAttribute("data-thread-id"));
+  await page.evaluate(() => (window as unknown as Partly).__holdChanges());
+  // The archive waits on its way to Gmail, and Undo is pressed meanwhile.
+  await rows.nth(0).click();
+  await page.keyboard.press("e");
+  await page.getByRole("status").getByRole("button", { name: "Undo", exact: true }).click();
+  // Then another change in the same account, before the archive is
+  // answered: it goes to Gmail after the Undo, not between the two.
+  const other = page.locator(`[role=option][data-thread-id="${second}"]`);
+  await other.click();
+  await page.keyboard.press("s");
+  await expect(other).toHaveAttribute("aria-selected", "true");
+  await expect
+    .poll(() => page.evaluate(() => [...((window as unknown as Partly).__changesWaiting ?? [])]))
+    .toEqual(["threads_set_archived:archived=true"]);
+  await page.evaluate(() => (window as unknown as Partly).__releaseChanges());
+  // Star or unstar, as the demo's conversation was.
+  await expect
+    .poll(() => sent(page))
+    .toEqual([
+      `archived=true:${first}`,
+      `archived=false:${first}`,
+      expect.stringMatching(new RegExp(`^starred=(true|false):${second}$`)),
+    ]);
+});

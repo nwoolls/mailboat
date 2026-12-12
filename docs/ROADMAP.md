@@ -12176,7 +12176,7 @@ within Mimestream and can't sync with Gmail.
       dialog until the connection came back (review). See
       Architecture decisions, 2026-12-11.)*
 
-- [ ] Two Undo cases left from 0.5.0's "Edge cases left in the per-email
+- [x] Two Undo cases left from 0.5.0's "Edge cases left in the per-email
       actions and Undo" *(found 2026-12-08 in the reviews
       of branches `account-queue` and `bulk-partial-undo`; moved from
       0.5.0, owner, 2026-12-08)*:
@@ -12192,6 +12192,20 @@ within Mimestream and can't sync with Gmail.
         place when it's pressed and building its requests when its turn
         comes.
       *(moved to 0.6.0, owner, 2026-12-10)*
+      *(Done 2026-12-12, branch `undo-cases`: an action notes each
+      conversation's row before it runs, and Undo leaves out the ones that
+      were already as the action left them (`undoActions`), so archiving an
+      archived conversation with an Inbox one and pressing Undo moves only
+      the Inbox one back. A conversation with no row to note is undone as
+      before. Pressing Undo keeps a place in the queue of each account
+      involved (`AccountQueue.hold`, `holdUndoPlaces`), and once the change
+      it undoes has gone through, its requests are sent from that place,
+      ahead of any change made after the press. This covers conversation
+      actions, label changes and an email's own actions. The place is
+      released once Undo has sent its requests, or when there is nothing to
+      undo. Covered by unit tests and two browser tests in
+      `undo-toast.spec.ts`, which fail without the change. See Architecture
+      decisions, 2026-12-12.)*
 
 - [x] The search box's cache search reads Gmail's operators as words
       *(found 2026-12-10 in review round 2 of branch `search-builder`)*.

@@ -30,10 +30,74 @@ export class AccountQueue {
     return done;
   }
 
+  /**
+   * Keeps a place in `account`'s queue, behind the work queued so far, for
+   * work not known yet (an Undo pressed before the change it undoes has
+   * gone through). Work given to the place (`Place.run`) runs there, in
+   * the order given; later work for the account waits until the place is
+   * `release`d and its work has settled. Every place must be released.
+   */
+  hold(account: number | null): Place {
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let turn!: () => void;
+    let last: Promise<unknown> = new Promise<void>((resolve) => {
+      turn = resolve;
+    });
+    void this.run(account, async () => {
+      turn();
+      await released;
+      // Read after the release: all the work given to the place.
+      await last;
+    });
+    return {
+      run: <T>(work: () => Promise<T>) => {
+        const result = last.then(work);
+        last = result.catch(() => undefined);
+        return result;
+      },
+      release,
+    };
+  }
+
   /** Whether any account still has work queued or under way. */
   busy(): boolean {
     return this.waiting > 0;
   }
+}
+
+/** A place kept in one account's queue (`AccountQueue.hold`). */
+export type Place = {
+  run<T>(work: () => Promise<T>): Promise<T>;
+  release(): void;
+};
+
+/**
+ * Places kept in each account's queue for one Undo, given to the action
+ * that runs it; work for an account with no place here queues as usual.
+ */
+export type Places = ReadonlyMap<number | null, Place>;
+
+/** Runs `work` in `account`'s place in `places`, or at the end of its queue. */
+export function runIn<T>(
+  places: Places | undefined,
+  account: number | null,
+  work: () => Promise<T>,
+): Promise<T> {
+  return places?.get(account)?.run(work) ?? mailChanges.run(account, work);
+}
+
+/** Keeps a place in each of these accounts' queues (`AccountQueue.hold`). */
+export function holdPlaces(accounts: Iterable<number | null>): {
+  places: Places;
+  release: () => void;
+} {
+  const places = new Map<number | null, Place>();
+  for (const account of accounts)
+    if (!places.has(account)) places.set(account, mailChanges.hold(account));
+  return { places, release: () => places.forEach((p) => p.release()) };
 }
 
 /** The one queue the app's mail changes go through. */

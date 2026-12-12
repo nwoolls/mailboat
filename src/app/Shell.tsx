@@ -118,7 +118,12 @@ import { LabelPicker } from "../features/mailbox/ui/LabelPicker";
 import { ShortcutsHelp } from "../features/mailbox/ui/ShortcutsHelp";
 import { GO_TO_MS, goToView } from "../features/mailbox/model/shortcuts";
 import { useOlderMail } from "../features/mailbox/ui/useOlderMail";
-import { type ActionDone, useThreadAction } from "../features/mailbox/ui/useThreadAction";
+import {
+  type ActionDone,
+  holdUndoPlaces,
+  useThreadAction,
+} from "../features/mailbox/ui/useThreadAction";
+import type { Places } from "../features/mailbox/model/accountQueue";
 import { anchorBelow, Menu, type MenuAnchor, MenuItem, MenuSeparator } from "../shared/ui/Menu";
 import { MoreIcon } from "../shared/ui/icons";
 import { commandIcon } from "./commandIcons";
@@ -1064,20 +1069,27 @@ export function Shell() {
    * had it before keeps it.
    */
   const undoLabels = useCallback(
-    (changed: LabelChanged[], action: Extract<ThreadAction, { kind: "labels" }>, count: number) => {
+    (
+      changed: LabelChanged[],
+      action: Extract<ThreadAction, { kind: "labels" }>,
+      count: number,
+      places?: Places,
+    ): Promise<unknown> => {
       const undo = inverse(action);
       const ids = [...new Set(changed.map((c) => c.thread))];
       // The change found nothing to change (the list was behind): nothing
       // to put back, and nothing to say.
-      if (ids.length === 0) return;
-      mutateThreads({ ids, action: undo, exact: changed }).catch((error: Error) =>
-        showToast({
-          tone: "error",
-          message: `Couldn’t ${actionVerb(undo)}: ${error.message}`,
-        }),
+      if (ids.length === 0) return Promise.resolve();
+      const sent = mutateThreads({ ids, action: undo, exact: changed, places }).catch(
+        (error: Error) =>
+          showToast({
+            tone: "error",
+            message: `Couldn’t ${actionVerb(undo)}: ${error.message}`,
+          }),
       );
       const message = actionMessage(undo, count);
       if (message) showToast({ message });
+      return sent;
     },
     [mutateThreads],
   );
@@ -1086,7 +1098,7 @@ export function Shell() {
    * the current view, the next conversation is chosen as Settings → Viewing
    * says: previewed when the preview shows, only selected when it was
    * collapsed. Archive, trash and labels say what happened, with Undo;
-   * errors always show.
+   * errors always show. Settles once the action has been sent and answered.
    */
   const act = useCallback(
     // Named, so Undo can call it again.
@@ -1094,10 +1106,13 @@ export function Shell() {
       action: ThreadAction,
       ids: ThreadId[],
       fromUndo = false,
-      // What Undo runs in place of the action's inverse.
-      undoWith?: () => void,
-    ) {
-      if (ids.length === 0) return;
+      // What Undo runs in place of the action's inverse, in the places it
+      // kept in the queue; settles once it has been sent.
+      undoWith?: (places?: Places) => Promise<unknown>,
+      // An Undo's places in the queue (`holdUndoPlaces`).
+      places?: Places,
+    ): Promise<unknown> {
+      if (ids.length === 0) return Promise.resolve();
       // Marked read or unread by hand: the button follows that from now on,
       // and a mark-read the opening scheduled doesn't come after it.
       if (action.kind === "read") setOpened(null);
@@ -1134,18 +1149,9 @@ export function Shell() {
         // Picks on rows that stay are kept (code review).
         setChecked((current) => unpick(current, removed));
       }
-      // Which were in the Trash, for Undo of a Move to Inbox (undoActions).
-      const wasInTrash = new Set(
-        threads.filter((t) => t.inTrash && ids.includes(t.id)).map((t) => t.id),
-      );
-      // And in the Inbox, and muted, for Undo of a Mute or Unmute, since
-      // muting archives too.
-      const wasInInbox = new Set(
-        threads.filter((t) => t.inInbox && ids.includes(t.id)).map((t) => t.id),
-      );
-      const wasMuted = new Set(
-        threads.filter((t) => t.muted && ids.includes(t.id)).map((t) => t.id),
-      );
+      // Each conversation's state before, for Undo, which puts back only
+      // what this changed (`undoActions`).
+      const before = new Map(threads.filter((t) => ids.includes(t.id)).map((t) => [t.id, t]));
       // What went through. Undo waits for it, so Gmail never gets the undo
       // first, does nothing to an action that failed (code review), and
       // puts back only the conversations that changed when Gmail refused
@@ -1155,14 +1161,25 @@ export function Shell() {
       // before Gmail answers, the error toast that follows offers none.
       let undone = false;
       let undoPressed = false;
+      // The places Undo kept in the queue when it was pressed, so a change
+      // made after that reaches Gmail after it; released once Undo has
+      // sent its requests, or has nothing to send.
+      let kept: ReturnType<typeof holdUndoPlaces> | null = null;
+      const release = () => kept?.release();
       const undoOf = (done: ActionDone) => {
-        if (undone) return;
+        if (undone) return release();
         undone = true;
-        if (undoWith) undoWith();
-        else if (action.kind === "labels") undoLabels(done.labels, action, done.changed.length);
-        else
-          for (const undo of undoActions(action, done.changed, wasInTrash, wasInInbox, wasMuted))
-            run(undo.action, undo.ids, true);
+        const undoPlaces = kept?.places;
+        const sent = undoWith
+          ? undoWith(undoPlaces)
+          : action.kind === "labels"
+            ? undoLabels(done.labels, action, done.changed.length, undoPlaces)
+            : Promise.all(
+                undoActions(action, done.changed, before).map((undo) =>
+                  run(undo.action, undo.ids, true, undefined, undoPlaces),
+                ),
+              );
+        void sent.finally(release);
       };
       // Back to the conversation that was open, if this moved on from it
       // and Undo brings it back; one that wasn't open (a swipe) stays
@@ -1171,7 +1188,7 @@ export function Shell() {
         if (restored.length > 0)
           setSelectedId((current) => selectionAfterUndo(openBefore, restored, current));
       };
-      const done = mutateThreads({ ids, action }).then(
+      const done = mutateThreads({ ids, action, places }).then(
         (result) => {
           // Undo pressed while Gmail was answering goes first, so the
           // refusal is the last thing said.
@@ -1222,16 +1239,28 @@ export function Shell() {
                 undo: true,
                 run: () => {
                   undoPressed = true;
+                  kept = holdUndoPlaces(queryClient, ids);
                   void done.then((result) => {
                     if (result) undoOf(result);
+                    else release();
                   });
                   reopen(leaving);
                 },
               }
             : undefined,
         });
+      return done;
     },
-    [mutateThreads, undoLabels, selection.view, threads, selectedId, cursorId, readerOpen],
+    [
+      mutateThreads,
+      undoLabels,
+      selection.view,
+      threads,
+      selectedId,
+      cursorId,
+      readerOpen,
+      queryClient,
+    ],
   );
   const lastUndo = toastUndo(toast);
   const { startNew: openNew, startFromTemplate: openFromTemplate } = compose;
@@ -1274,11 +1303,14 @@ export function Shell() {
     change: EmailChange,
     before: MessageMeta[],
     fromUndo = false,
-  ) => {
-    if (change.ids.length === 0) return;
-    // Undo goes to Gmail only once this has finished, so the two can't
-    // arrive in the wrong order (code review).
-    const done = mutateEmails({ threadId, change }).then(
+    // An Undo's places in the queue (`holdUndoPlaces`).
+    places?: Places,
+  ): Promise<unknown> => {
+    if (change.ids.length === 0) return Promise.resolve();
+    // Undo is built only once this has finished, in the place it kept in
+    // the account's queue when pressed, so the two can't arrive in the
+    // wrong order, nor a change made after Undo before it (code review).
+    const done = mutateEmails({ threadId, change, places }).then(
       () => true,
       (error: Error) => {
         showToast({
@@ -1296,13 +1328,26 @@ export function Shell() {
           ? {
               label: "Undo",
               undo: true,
-              run: () =>
-                void done.then((ok) => {
-                  if (ok) changeEmails(threadId, undoEmailChange(change, before), before, true);
-                }),
+              run: () => {
+                const kept = holdUndoPlaces(queryClient, [threadId]);
+                void done
+                  .then((ok) =>
+                    ok
+                      ? changeEmails(
+                          threadId,
+                          undoEmailChange(change, before),
+                          before,
+                          true,
+                          kept.places,
+                        )
+                      : undefined,
+                  )
+                  .finally(kept.release);
+              },
             }
           : undefined,
       });
+    return done;
   };
   // One email's own actions (its buttons and menu in the reader, and ⌘K's
   // "This email"), each as the conversation's command does it, for that
@@ -1374,20 +1419,24 @@ export function Shell() {
           // if it was there) and the drafts, not emails already in the
           // Trash (code review).
           const back = open.messages.filter((m) => !m.trashed);
-          act({ kind: "trash", trashed: true }, [threadId], false, () => {
-            for (const inbox of [true, false])
-              changeEmails(
-                threadId,
-                {
-                  kind: "trash",
-                  ids: back.filter((m) => m.inInbox === inbox).map((m) => m.id),
-                  trashed: false,
-                  toInbox: inbox,
-                },
-                open.messages,
-                true,
-              );
-          });
+          void act({ kind: "trash", trashed: true }, [threadId], false, (places) =>
+            Promise.all(
+              [true, false].map((inbox) =>
+                changeEmails(
+                  threadId,
+                  {
+                    kind: "trash",
+                    ids: back.filter((m) => m.inInbox === inbox).map((m) => m.id),
+                    trashed: false,
+                    toInbox: inbox,
+                  },
+                  open.messages,
+                  true,
+                  places,
+                ),
+              ),
+            ),
+          );
         } else
           changeEmails(
             threadId,

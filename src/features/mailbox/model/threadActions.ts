@@ -299,26 +299,61 @@ export function withDetailAction(
   }
 }
 
+/** A conversation's state before an action, as its row showed it, for Undo. */
+export type StateBefore = Pick<
+  ThreadSummary,
+  "unread" | "starred" | "inInbox" | "inTrash" | "inSpam"
+> &
+  Partial<Pick<ThreadSummary, "muted">>;
+
 /**
- * What Undo runs for `action` on `ids`: its inverse, except for Move to
- * Inbox, which takes conversations in the Trash (`wasInTrash`, noted when
- * it ran) out of it too: those go back to the Trash, which also takes them
- * out of the Inbox; the rest are archived (owner, 2026-11-12). And Mute,
- * which archives too, so its Undo puts back both what it did: it unmutes
- * the ones that weren't muted (`wasMuted`), and moves back to the Inbox
- * the ones that were there (`wasInInbox`). Undo of Unmute mutes again,
- * which archives, so it moves the ones that were in the Inbox back too.
+ * Whether a conversation was already as `action` leaves it, so the action
+ * changed nothing there and Undo leaves it alone: archiving one already
+ * archived, then Undo, doesn't move it to the Inbox. Labels are put back
+ * email by email instead (`labelUndo`).
+ */
+function alreadyDone(action: ThreadAction, was: StateBefore): boolean {
+  switch (action.kind) {
+    case "read":
+      return was.unread !== action.read;
+    case "star":
+      return was.starred === action.starred;
+    case "archive":
+      return action.archived ? !was.inInbox : was.inInbox && !was.inTrash;
+    case "trash":
+      return was.inTrash === action.trashed;
+    case "spam":
+      return was.inSpam === action.spam;
+    case "mute":
+      return (was.muted ?? false) === action.muted;
+    case "labels":
+      return false;
+  }
+}
+
+/**
+ * What Undo runs for `action` on `ids`, the conversations it changed:
+ * its inverse, for those that weren't already as it leaves them (`before`,
+ * noted when it ran; one with no note counts as changed). Except Move to
+ * Inbox, which takes conversations in the Trash out of it too: those go
+ * back to the Trash, which also takes them out of the Inbox; the rest are
+ * archived (owner, 2026-11-12). And Mute, which archives too, so its Undo
+ * puts back both what it did: it unmutes the ones that weren't muted, and
+ * moves back to the Inbox the ones that were there. Undo of Unmute mutes
+ * again the ones that were muted, which archives, so it moves the ones
+ * that were in the Inbox back too.
  */
 export function undoActions(
   action: ThreadAction,
   ids: readonly ThreadId[],
-  wasInTrash: ReadonlySet<ThreadId>,
-  wasInInbox: ReadonlySet<ThreadId> = new Set(),
-  wasMuted: ReadonlySet<ThreadId> = new Set(),
+  before: ReadonlyMap<ThreadId, StateBefore> = new Map(),
 ): { action: ThreadAction; ids: ThreadId[] }[] {
+  const changed = ids.filter((i) => {
+    const was = before.get(i);
+    return !was || !alreadyDone(action, was);
+  });
   if (action.kind === "mute") {
-    const changed = action.muted ? ids.filter((i) => !wasMuted.has(i)) : [...ids];
-    const inbox = ids.filter((i) => wasInInbox.has(i));
+    const inbox = ids.filter((i) => before.get(i)?.inInbox === true);
     return [
       ...(changed.length > 0 ? [{ action: inverse(action), ids: changed }] : []),
       ...(inbox.length > 0
@@ -326,10 +361,11 @@ export function undoActions(
         : []),
     ];
   }
+  if (changed.length === 0) return [];
   if (action.kind !== "archive" || action.archived)
-    return [{ action: inverse(action), ids: [...ids] }];
-  const trashed = ids.filter((i) => wasInTrash.has(i));
-  const rest = ids.filter((i) => !wasInTrash.has(i));
+    return [{ action: inverse(action), ids: changed }];
+  const trashed = changed.filter((i) => before.get(i)?.inTrash === true);
+  const rest = changed.filter((i) => before.get(i)?.inTrash !== true);
   return [
     ...(trashed.length > 0
       ? [{ action: { kind: "trash", trashed: true } as const, ids: trashed }]

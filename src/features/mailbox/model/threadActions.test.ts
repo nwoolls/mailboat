@@ -527,18 +527,62 @@ describe("moveAfterRemoval", () => {
 // takes it out of the Inbox), not into the archive.
 describe("undoActions", () => {
   const toInbox = { kind: "archive", archived: false } as const;
+  /** Each conversation's row before the action. */
+  const was = (...rows: ThreadSummary[]) => new Map(rows.map((t) => [t.id, t]));
   it("puts conversations moved out of the Trash back in it, and archives the rest", () => {
-    expect(undoActions(toInbox, [id(1), id(2)], new Set([id(2)]))).toEqual([
+    expect(
+      undoActions(
+        toInbox,
+        [id(1), id(2)],
+        was(thread(1, { inInbox: false }), thread(2, { inTrash: true, inInbox: false })),
+      ),
+    ).toEqual([
       { action: { kind: "trash", trashed: true }, ids: [id(2)] },
       { action: { kind: "archive", archived: true }, ids: [id(1)] },
     ]);
   });
   it("undoes anything else with its inverse", () => {
-    expect(undoActions({ kind: "star", starred: true }, [id(1)], new Set([id(1)]))).toEqual([
+    expect(undoActions({ kind: "star", starred: true }, [id(1)], was(thread(1)))).toEqual([
       { action: { kind: "star", starred: false }, ids: [id(1)] },
     ]);
-    expect(undoActions(toInbox, [id(1)], new Set())).toEqual([
+    expect(undoActions(toInbox, [id(1)], was(thread(1, { inInbox: false })))).toEqual([
       { action: { kind: "archive", archived: true }, ids: [id(1)] },
+    ]);
+  });
+  it("leaves alone the conversations that were already as the action left them", () => {
+    // In All Mail: 1 was in the Inbox, 2 was already archived.
+    expect(
+      undoActions(
+        { kind: "archive", archived: true },
+        [id(1), id(2)],
+        was(thread(1), thread(2, { inInbox: false })),
+      ),
+    ).toEqual([{ action: { kind: "archive", archived: false }, ids: [id(1)] }]);
+    expect(
+      undoActions(toInbox, [id(1), id(2)], was(thread(1), thread(2, { inInbox: false }))),
+    ).toEqual([{ action: { kind: "archive", archived: true }, ids: [id(2)] }]);
+    // A search that shows Spam and Trash: 3 was already in the Trash.
+    expect(
+      undoActions(
+        { kind: "trash", trashed: true },
+        [id(1), id(3)],
+        was(thread(1), thread(3, { inTrash: true })),
+      ),
+    ).toEqual([{ action: { kind: "trash", trashed: false }, ids: [id(1)] }]);
+    expect(
+      undoActions({ kind: "spam", spam: true }, [id(4)], was(thread(4, { inSpam: true }))),
+    ).toEqual([]);
+    expect(
+      undoActions(
+        { kind: "read", read: true },
+        [id(1), id(5)],
+        was(thread(1, { unread: true }), thread(5)),
+      ),
+    ).toEqual([{ action: { kind: "read", read: false }, ids: [id(1)] }]);
+  });
+  it("undoes a conversation whose state before isn't known, as before", () => {
+    expect(undoActions({ kind: "archive", archived: true }, [id(9)], new Map())).toEqual([
+      { action: { kind: "archive", archived: false }, ids: [id(9)] },
     ]);
   });
 });
@@ -568,18 +612,36 @@ describe("Mute", () => {
   it("is undone by unmuting the ones it muted, and moving back to the Inbox the ones that were there", () => {
     // 1 was in the Inbox, 2 was already muted: only 1 is unmuted and moved back.
     expect(
-      undoActions({ kind: "mute", muted: true }, [id(1), id(2)], new Set(), ids(1), ids(2)),
+      undoActions(
+        { kind: "mute", muted: true },
+        [id(1), id(2)],
+        new Map([
+          [id(1), thread(1, { inInbox: true })],
+          [id(2), thread(2, { muted: true, inInbox: false })],
+        ]),
+      ),
     ).toEqual([
       { action: { kind: "mute", muted: false }, ids: [id(1)] },
       { action: { kind: "archive", archived: false }, ids: [id(1)] },
     ]);
     expect(
-      undoActions({ kind: "mute", muted: true }, [id(2)], new Set(), new Set(), ids(2)),
+      undoActions(
+        { kind: "mute", muted: true },
+        [id(2)],
+        new Map([[id(2), thread(2, { muted: true, inInbox: false })]]),
+      ),
     ).toEqual([]);
   });
   it("undoes Unmute by muting again, and keeps in the Inbox one that was there", () => {
     expect(
-      undoActions({ kind: "mute", muted: false }, [id(2), id(3)], new Set(), ids(2), ids(2, 3)),
+      undoActions(
+        { kind: "mute", muted: false },
+        [id(2), id(3)],
+        new Map([
+          [id(2), thread(2, { muted: true, inInbox: true })],
+          [id(3), thread(3, { muted: true, inInbox: false })],
+        ]),
+      ),
     ).toEqual([
       { action: { kind: "mute", muted: true }, ids: [id(2), id(3)] },
       { action: { kind: "archive", archived: false }, ids: [id(2)] },

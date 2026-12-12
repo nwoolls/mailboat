@@ -20,7 +20,7 @@ import type {
 import { IpcError, unwrap } from "../../../platform/tauri/ipc";
 import { keys, readAgainWhenIdle, refreshImageRules } from "../../../shared/lib/queries";
 import { withEmailChange } from "../../reader/model/emailChanges";
-import { byAccount, mailChanges } from "../model/accountQueue";
+import { byAccount, holdPlaces, type Places, runIn } from "../model/accountQueue";
 import {
   changesOpenedEmails,
   labelUndo,
@@ -31,12 +31,15 @@ import {
 
 /**
  * `exact`: an Undo of a label change, put back only on the emails the
- * change touched (`labelUndo`); `action` is then its inverse.
+ * change touched (`labelUndo`); `action` is then its inverse. `places`: an
+ * Undo's places in its accounts' queues, kept when it was pressed
+ * (`holdUndoPlaces`).
  */
 export type ActionVars = {
   ids: ThreadId[];
   action: ThreadAction;
   exact?: readonly LabelChanged[];
+  places?: Places;
 };
 
 /**
@@ -111,6 +114,18 @@ export function accountOf(qc: QueryClient, id: ThreadId): number | undefined {
 }
 
 /**
+ * Keeps an Undo's place in the queue of each account these conversations
+ * belong to, when Undo is pressed, so a change made after that reaches
+ * Gmail after the Undo, even when the Undo waits for the change it undoes
+ * to go through first. Each place must be released once the Undo's
+ * actions have been sent (or nothing is to be undone), or the account's
+ * later changes wait for good.
+ */
+export function holdUndoPlaces(qc: QueryClient, ids: readonly ThreadId[]) {
+  return holdPlaces(ids.map((id) => accountOf(qc, id) ?? null));
+}
+
+/**
  * Waits for every account's part, so the lists are read again only once
  * Rust has put back what Gmail refused (code review), and puts their
  * answers together. A part that failed outright refused all its
@@ -170,14 +185,18 @@ function send(ids: ThreadId[], action: ThreadAction): Promise<ThreadsChanged> {
  * a label change also with the emails it changed, for its Undo
  * (`labelUndo`).
  */
-async function run(qc: QueryClient, { ids, action, exact }: ActionVars): Promise<ActionDone> {
+async function run(
+  qc: QueryClient,
+  { ids, action, exact, places }: ActionVars,
+): Promise<ActionDone> {
   if (exact) {
     // An exact Undo changes emails, each request alone; any refusal fails
     // it, and nothing is undone again from it.
     const results = await Promise.allSettled(
       exactUndo(exact, action).map((u) =>
         // A label belongs to the conversation's account.
-        mailChanges.run(
+        runIn(
+          places,
           (u.add[0] ?? u.remove[0])?.accountId ?? accountOf(qc, u.threadId) ?? null,
           () =>
             unwrap(
@@ -212,7 +231,7 @@ async function run(qc: QueryClient, { ids, action, exact }: ActionVars): Promise
         partAction = { ...action, add: action.add.filter(own), remove: action.remove.filter(own) };
         if (partAction.add.length + partAction.remove.length === 0) return [];
       }
-      return [{ ids: part, request: mailChanges.run(account, () => send(part, partAction)) }];
+      return [{ ids: part, request: runIn(places, account, () => send(part, partAction)) }];
     }),
   );
 }

@@ -8,11 +8,12 @@ import type {
 } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { keys, readAgainWhenIdle, refreshImageRules } from "../../../shared/lib/queries";
-import { mailChanges } from "../../mailbox/model/accountQueue";
+import { type Places, runIn } from "../../mailbox/model/accountQueue";
 import { accountOf } from "../../mailbox/ui/useThreadAction";
 import { type EmailChange, withEmailChange, withEmailRow } from "../model/emailChanges";
 
-export type EmailChangeVars = { threadId: ThreadId; change: EmailChange };
+/** `places`: an Undo's places in the queue, kept when it was pressed. */
+export type EmailChangeVars = { threadId: ThreadId; change: EmailChange; places?: Places };
 
 function send({ change }: EmailChangeVars): Promise<null> {
   switch (change.kind) {
@@ -48,7 +49,8 @@ function send({ change }: EmailChangeVars): Promise<null> {
 export function useEmailChange() {
   const qc = useQueryClient();
   return useMutation<null, Error, EmailChangeVars>({
-    mutationFn: (vars) => mailChanges.run(accountOf(qc, vars.threadId) ?? null, () => send(vars)),
+    mutationFn: (vars) =>
+      runIn(vars.places, accountOf(qc, vars.threadId) ?? null, () => send(vars)),
     // As a conversation's actions: offline, the request waits for the
     // connection instead of failing (`useThreadAction`).
     networkMode: "online",
