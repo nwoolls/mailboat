@@ -23,6 +23,7 @@ async function closedEmail(page: Page) {
   await page.goto("/tests/browser/harness.html?mode=unread");
   const card = page.locator("section.message-card-collapsed[data-email-actions]").first();
   await expect(card).toBeVisible();
+  await landingEnded(page);
   const header = card.locator("button[aria-expanded]").first();
   const snippet = header.locator(".h-7 > span.truncate").last();
   const date = header.locator(".h-7 > span[title]");
@@ -31,6 +32,34 @@ async function closedEmail(page: Page) {
 
 /** The pointer off the reader (760 wide), so no header is hovered. */
 const away = (page: Page) => page.mouse.move(1200, 800);
+
+/**
+ * Before a test points at an email. The reader (sliding in, in the whole
+ * window) lands on an email, the newest or the first unread, and keeps it
+ * there while the emails load, pulling back any scroll that isn't a hand's;
+ * an email's buttons show only while the pointer is on its header. On a
+ * slow runner the hover's scroll was pulled back, the click's own scroll
+ * then moved the header from under the pointer, and the buttons hid before
+ * the click (found in CI, in both the whole window and the reader alone:
+ * docs/ROADMAP.md → Flaky tests). So the landing is ended as a person's
+ * scroll ends it (a wheel, the pointer away), the reader put at its top
+ * with the first header in full view, and its slide-in finished.
+ */
+async function landingEnded(page: Page) {
+  await away(page);
+  await page.evaluate(() => {
+    window.dispatchEvent(new WheelEvent("wheel", { deltaY: 0 }));
+    document.querySelector(".reader-scroll")!.scrollTo({ top: 0, behavior: "instant" });
+  });
+  await expect
+    .poll(() =>
+      page
+        .locator(".reader-scroll")
+        .evaluate((e) => e.getAnimations().filter((a) => a.playState === "running").length),
+    )
+    .toBe(0);
+  await scrollSettled(page);
+}
 
 const width = (el: Locator) => el.evaluate((e) => e.getBoundingClientRect().width);
 
@@ -281,7 +310,6 @@ test("a button acts on its own email, and ⋯ opens the email's menu, kept while
 
 test("right-clicking an email's header opens its menu at the pointer", async ({ page }) => {
   const { header, id } = await closedEmail(page);
-  // Scrolled into view first: the reader lands on the first unread email.
   await header.click({ button: "right", position: { x: 200, y: 12 } });
   const menu = page.getByRole("menu", { name: "This email" });
   await expect(menu).toBeVisible();
@@ -302,27 +330,7 @@ async function shell(page: Page, extra = "") {
   await page.getByRole("option").first().click();
   await expect(cards(page).first()).toBeVisible();
   await expect(page.getByRole("status", { name: "Loading message" })).toHaveCount(0);
-  // Still before the tests point at an email. The reader slides in and
-  // lands on the newest email, pulling back any scroll that isn't a hand's,
-  // and an email's buttons show only while the pointer is on its header.
-  // On a slow runner the hover's scroll was pulled back, the click's own
-  // scroll then moved the header from under the pointer, and the buttons
-  // hid before the click (found in CI). So the landing is ended as a
-  // person's scroll ends it (a wheel, the pointer away), the reader put at
-  // its top with the first header in full view, and its slide-in finished.
-  await away(page);
-  await page.evaluate(() => {
-    window.dispatchEvent(new WheelEvent("wheel", { deltaY: 0 }));
-    document.querySelector(".reader-scroll")!.scrollTo({ top: 0, behavior: "instant" });
-  });
-  await expect
-    .poll(() =>
-      page
-        .locator(".reader-scroll")
-        .evaluate((e) => e.getAnimations().filter((a) => a.playState === "running").length),
-    )
-    .toBe(0);
-  await scrollSettled(page);
+  await landingEnded(page);
 }
 
 const THIS_EMAIL = [

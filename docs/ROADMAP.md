@@ -6859,15 +6859,30 @@ the way, and one bug in the app caused flaky failures; all three are in
         the file passed 30 of 30 (6 repeats, 4 workers) and 5 of 5 on the
         slowed page.
 
-- [ ] `email-actions.spec.ts`: "a button acts on its own email, and ⋯
-      opens the email's menu, kept while it's open" (line 247).
+- [x] `email-actions.spec.ts`: "a button acts on its own email, and ⋯
+      opens the email's menu, kept while it's open" (line 276).
       - 2026-12-09, local `bun run check` on branch `codex-disable` (a
         Rust-only change to the Codex switches; no UI code): `locator.click:
         Test timeout of 30000ms exceeded` on the ⋯ button (line 256). The
         call log shows the email's date in the folded header intercepting
         the pointer, then the button "not stable", then "not visible" until
         the timeout. Run again on its own, the test passed 20 of 20 (20
-        repeats, 4 workers). Not fixed yet.
+        repeats, 4 workers).
+      - Fixed 2026-12-12 (branch `flaky-1212`), in the test. The reader
+        lands on the first unread email and holds it there while the emails
+        load, pulling back any scroll that isn't a hand's; the email the
+        test uses is above it, so the hover had to scroll it into view, and
+        an email's buttons show only while the pointer is on its header.
+        On a busy machine the landing ran past the hover, pulled the
+        header from under the pointer, and the buttons hid. The whole
+        window's setup (`shell`) already ended the landing first for this
+        reason; the reader-only setup (`closedEmail`) now does too, through
+        the same helper (`landingEnded`). With an email kept loading so
+        the landing never ends, the old setup failed 3 of 3 (at the hover,
+        not at ⋯ as in the log: the exact moment the landing ended can't
+        be replayed) and the new one passed 9 of 9. With the fix the file
+        passed 136 of 136 (4 repeats, 4 workers) and 34 of 34 on the
+        slowed page.
 
 - [ ] `ime-keys.spec.ts`: "in a reply's To, the input method's Esc (key
       code 229) neither leaves nor commits" (line 140).
