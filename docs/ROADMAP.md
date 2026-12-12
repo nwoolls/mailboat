@@ -12077,7 +12077,7 @@ within Mimestream and can't sync with Gmail.
       loading older mail wait, then go, and that clearing the cache
       refuses (Architecture decisions, 2026-12-11).)*
 
-- [ ] Lists and other reads wait for a network connection too *(found
+- [x] Lists and other reads wait for a network connection too *(found
       2026-12-11 on branch `network-mode`)*: queries keep TanStack Query's
       default `networkMode` (`"online"`), so while the computer is offline
       a query that has to fetch pauses, even though it reads the local
@@ -12088,6 +12088,21 @@ within Mimestream and can't sync with Gmail.
       `src/app/queryClient.ts` would fix it, after checking what the few
       queries that ask Gmail (a remote search, an invitation's calendar)
       show when they fail instead of waiting.
+      *(Done 2026-12-11, branch `query-offline`: queries default to
+      `"offlineFirst"` rather than `"always"`, so every query makes its
+      first call offline too and reads the cache, and only a retry after a
+      failure waits for the connection. A query that fails without Gmail
+      (an email's body not downloaded yet, Show original) keeps waiting
+      offline as before, then goes on by itself. The AI's answers and a
+      rule's match count don't retry, so offline they show their error
+      ("Couldn't summarize: …", "Couldn't count matching mail.") and are
+      asked again once the connection is back; a summary from Apple's
+      on-device model now works offline. An email whose body is cached
+      now opens offline, without the inline images not downloaded yet,
+      and an invitation's card, the rules and the vacation reply say
+      the calendar or Gmail couldn't be reached; each of these is asked
+      again as soon as the connection is back (Architecture decisions,
+      2026-12-11).)*
 
 - [ ] Two Undo cases left from 0.5.0's "Edge cases left in the per-email
       actions and Undo" *(found 2026-12-08 in the reviews

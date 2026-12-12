@@ -266,6 +266,11 @@ export function useOpenedMessage(id: MessageId) {
     // the new one comes.
     staleTime: (query) => (query.state.data?.shipment ? 0 : Infinity),
     placeholderData: keepPreviousData,
+    // Opened offline, an email shows without the inline images that
+    // weren't downloaded yet (`attachments::inline_images`), so it's read
+    // again when the connection is back. An answer that comes back the
+    // same keeps the one shown, so the email isn't drawn again.
+    refetchOnReconnect: "always",
   });
 }
 
@@ -767,6 +772,9 @@ export function useInviteCard(id: MessageId, enabled: boolean) {
     queryFn: () => unwrap(commands.inviteCard(id)),
     enabled: IS_TAURI && enabled,
     staleTime: 60_000,
+    // Offline, the card says the calendar couldn't be reached (an answer,
+    // not an error), so it's asked again when the connection is back.
+    refetchOnReconnect: "always",
   });
 }
 
@@ -786,6 +794,9 @@ export function useRules() {
     queryKey: keys.rules,
     queryFn: () => unwrap(commands.rulesList()),
     enabled: IS_TAURI,
+    // Offline, each account's rules come back as unavailable (an answer,
+    // not an error), so they're asked again when the connection is back.
+    refetchOnReconnect: "always",
   });
 }
 
@@ -847,6 +858,10 @@ export function useVacations() {
     queryFn: () => unwrap(commands.vacationList()),
     enabled: IS_TAURI,
     staleTime: 5 * 60_000,
+    // Offline, each account's reply comes back as unavailable (an answer,
+    // not an error), so it's asked again when the connection is back
+    // rather than up to five minutes later.
+    refetchOnReconnect: "always",
   });
 }
 
