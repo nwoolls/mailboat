@@ -138,6 +138,40 @@ describe("clearing the cache", () => {
     expect(reads).toBe(1);
   });
 
+  it("doesn't wait for what's read again after clearing", async () => {
+    // A query shown behind Settings whose next read runs as the connection
+    // goes: it fails, and its retry waits for the connection.
+    let reads = 0;
+    const { result } = renderHook(
+      () => ({
+        shown: useQuery({
+          queryKey: ["original", 1],
+          queryFn: () => {
+            reads += 1;
+            if (reads === 1) return Promise.resolve("read");
+            // Once: the retry, run when the next test is back online, succeeds.
+            if (reads === 2) {
+              onlineManager.setOnline(false);
+              return Promise.reject(new Error("offline"));
+            }
+            return Promise.resolve("read again");
+          },
+          retryDelay: 0,
+        }),
+        clear: useClearCache(),
+      }),
+      { wrapper: wrapper() },
+    );
+    await waitFor(() => expect(result.current.shown.data).toBe("read"));
+    act(() => result.current.clear.mutate());
+    await waitFor(() => expect(result.current.clear.isSuccess).toBe(true));
+    expect(called).toHaveBeenCalledWith("cacheClear");
+    expect(reads).toBe(2);
+    // The dialog finished while that read still waits for its retry.
+    expect(result.current.shown.isError).toBe(false);
+    expect(result.current.shown.data).toBe("read");
+  });
+
   it("clears while online", async () => {
     const { result } = renderHook(() => useClearCache(), { wrapper: wrapper() });
     act(() => result.current.mutate());

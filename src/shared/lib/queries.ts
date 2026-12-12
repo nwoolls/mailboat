@@ -477,10 +477,13 @@ export function useClearCache() {
       if (!onlineManager.isOnline()) return Promise.reject(new OfflineRefusal());
       return unwrap(commands.cacheClear());
     },
-    // Refused offline, nothing changed, so nothing is read again: a query
-    // paused for the connection would hold the dialog until it's back.
-    onSettled: (_data, error) =>
-      error instanceof OfflineRefusal ? undefined : qc.invalidateQueries(),
+    // Refused offline, nothing changed, so nothing is read again. Otherwise
+    // every query reads again, not waited for: a read that fails offline
+    // (the connection lost while clearing) would hold the dialog until
+    // it's back.
+    onSettled: (_data, error) => {
+      if (!(error instanceof OfflineRefusal)) void qc.invalidateQueries();
+    },
   });
 }
 
