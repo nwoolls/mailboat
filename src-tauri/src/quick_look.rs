@@ -12,14 +12,20 @@
 //! start and quit (`AppState::opened_dir`), so the URL stays good while the
 //! panel shows it. Everything here runs on the main thread, as AppKit
 //! requires.
+//!
+//! Each request takes a ticket before its file is ready (a download can
+//! take a while), and only the newest is shown, so a slow first click can't
+//! replace a later one. Closing the panel takes a ticket too, so a preview
+//! still downloading when the files are deleted doesn't open afterwards.
 
 #[cfg(target_os = "macos")]
-pub use mac::{close, show};
+pub use mac::{close, close_on_main_thread, show, ticket, Shown};
 
 #[cfg(target_os = "macos")]
 mod mac {
     use std::cell::RefCell;
     use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
 
     use mail_core::CoreError;
     use objc2::rc::Retained;
@@ -39,6 +45,31 @@ mod mac {
         static ITEM: RefCell<Option<Retained<NSURL>>> = const { RefCell::new(None) };
     }
 
+    /// The newest ticket handed out.
+    static LATEST: AtomicU64 = AtomicU64::new(0);
+
+    /// A ticket for a request, taken before its file is ready; a newer one
+    /// makes it stale.
+    pub fn ticket() -> u64 {
+        LATEST.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn is_latest(ticket: u64) -> bool {
+        LATEST.load(Ordering::SeqCst) == ticket
+    }
+
+    /// What `show` did.
+    #[derive(Debug, PartialEq, Eq)]
+    pub enum Shown {
+        /// The panel shows the file.
+        Panel,
+        /// A newer request (or closing the panel) came first; nothing done.
+        Stale,
+        /// Something else in the app controls the panel: open the file
+        /// another way.
+        NotOurs,
+    }
+
     define_class!(
         // SAFETY: NSResponder has no subclassing requirements, the class
         // keeps no state of its own (the file is in `ITEM`), and it is
@@ -56,7 +87,9 @@ mod mac {
             }
 
             #[unsafe(method(beginPreviewPanelControl:))]
-            fn begin(&self, panel: &QLPreviewPanel) {
+            fn begin(&self, panel: Option<&QLPreviewPanel>) {
+                // Apple's header doesn't say the panel can't be nil.
+                let Some(panel) = panel else { return };
                 // SAFETY: the panel calls this on the main thread when this
                 // object becomes its controller, which is when Apple allows
                 // setting the data source. `self` lives as long as the app
@@ -65,7 +98,8 @@ mod mac {
             }
 
             #[unsafe(method(endPreviewPanelControl:))]
-            fn end(&self, panel: &QLPreviewPanel) {
+            fn end(&self, panel: Option<&QLPreviewPanel>) {
+                let Some(panel) = panel else { return };
                 // SAFETY: as in `begin`: the panel's own call, on the main
                 // thread; nil is the panel's "no data source".
                 unsafe { panel.setDataSource(None) };
@@ -121,71 +155,102 @@ mod mac {
         })
     }
 
-    /// Shows `path` in the Quick Look panel, in place of whatever it showed.
-    /// Falls back to opening the file with its default app if something
-    /// else on the responder chain has taken the panel.
-    pub async fn show(app: &AppHandle, path: PathBuf) -> Result<(), CoreError> {
-        let (tx, rx) = tokio::sync::oneshot::channel::<bool>();
-        let file = path.clone();
-        app.run_on_main_thread(move || {
-            let _ = tx.send(show_now(&file));
-        })
-        .map_err(|e| CoreError::Other(format!("could not show Quick Look: {e}")))?;
-        let shown = rx.await.unwrap_or(false);
-        if shown {
-            Ok(())
-        } else {
-            crate::files::open(&path)
-        }
+    /// Whether `ours` controls the panel.
+    fn in_charge(panel: &QLPreviewPanel, ours: &Controller) -> bool {
+        // SAFETY: on the main thread (the callers hold a `MainThreadMarker`).
+        unsafe { panel.currentController() }
+            .is_some_and(|c| std::ptr::eq(&*c, (ours as *const Controller).cast()))
     }
 
-    /// On the main thread: true once the panel is up with `path` in it.
-    fn show_now(path: &Path) -> bool {
+    /// Shows `path` in the Quick Look panel, in place of whatever it showed,
+    /// unless a newer request took a ticket since `ticket`.
+    pub async fn show(app: &AppHandle, path: PathBuf, ticket: u64) -> Result<Shown, CoreError> {
+        let (tx, rx) = tokio::sync::oneshot::channel::<Shown>();
+        app.run_on_main_thread(move || {
+            let _ = tx.send(show_now(&path, ticket));
+        })
+        .map_err(|e| CoreError::Other(format!("could not show Quick Look: {e}")))?;
+        rx.await
+            .map_err(|_| CoreError::Other("Quick Look didn't answer".into()))
+    }
+
+    /// On the main thread.
+    fn show_now(path: &Path, ticket: u64) -> Shown {
         let Some(mtm) = MainThreadMarker::new() else {
-            return false;
+            return Shown::NotOurs;
         };
+        // Checked here, on the main thread, where every show and close runs
+        // in turn.
+        if !is_latest(ticket) {
+            return Shown::Stale;
+        }
         let ours = controller(mtm);
-        let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
-        ITEM.with(|item| *item.borrow_mut() = Some(url));
         // SAFETY: on the main thread (`mtm`); the panel is AppKit's shared
         // one and lives as long as the app.
         unsafe {
             let Some(panel) = QLPreviewPanel::sharedPreviewPanel(mtm) else {
-                return false;
+                return Shown::NotOurs;
             };
+            // Another part of the app (WebKit, say) has it on screen: leave
+            // it be.
+            if panel.isVisible() && !in_charge(&panel, &ours) {
+                return Shown::NotOurs;
+            }
+            let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+            ITEM.with(|item| *item.borrow_mut() = Some(url));
             // The panel looks for its controller when it comes on screen
             // (a hidden panel has none), so show it first, then check.
             panel.makeKeyAndOrderFront(None);
-            let in_charge = panel
-                .currentController()
-                .is_some_and(|c| std::ptr::eq(&*c, Retained::as_ptr(&ours).cast()));
-            if !in_charge {
+            if !in_charge(&panel, &ours) {
+                // It was hidden before this, so hiding it again takes
+                // nothing away from whoever controls it.
                 panel.orderOut(None);
-                return false;
+                return Shown::NotOurs;
             }
             // Already up with another file: show this one instead.
             panel.reloadData();
             panel.setCurrentPreviewItemIndex(0);
         }
-        true
+        Shown::Panel
     }
 
-    /// Closes the panel (before the files it may show are deleted).
-    pub fn close(app: &AppHandle) {
-        let _ = app.run_on_main_thread(|| {
-            let Some(mtm) = MainThreadMarker::new() else {
+    /// Closes the panel if the app's controller has it, and makes any
+    /// request still on its way stale. Returns once it's closed, so the
+    /// files it may show can be deleted after.
+    pub async fn close(app: &AppHandle) {
+        ticket();
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        if app
+            .run_on_main_thread(move || {
+                close_on_main_thread();
+                let _ = tx.send(());
+            })
+            .is_ok()
+        {
+            let _ = rx.await;
+        }
+    }
+
+    /// `close` for code already on the main thread (quitting).
+    pub fn close_on_main_thread() {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        ticket();
+        ITEM.with(|item| *item.borrow_mut() = None);
+        // SAFETY: on the main thread; `sharedPreviewPanelExists` avoids
+        // making a panel just to close it.
+        unsafe {
+            if !QLPreviewPanel::sharedPreviewPanelExists(mtm) {
+                return;
+            }
+            let Some(panel) = QLPreviewPanel::sharedPreviewPanel(mtm) else {
                 return;
             };
-            ITEM.with(|item| *item.borrow_mut() = None);
-            // SAFETY: on the main thread; `sharedPreviewPanelExists` avoids
-            // making a panel just to close it.
-            unsafe {
-                if QLPreviewPanel::sharedPreviewPanelExists(mtm) {
-                    if let Some(panel) = QLPreviewPanel::sharedPreviewPanel(mtm) {
-                        panel.orderOut(None);
-                    }
-                }
+            let ours = CONTROLLER.with(|slot| slot.borrow().clone());
+            if ours.is_some_and(|ours| in_charge(&panel, &ours)) {
+                panel.orderOut(None);
             }
-        });
+        }
     }
 }

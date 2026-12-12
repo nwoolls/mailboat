@@ -362,7 +362,7 @@ async fn delete_everything(
     // Decrypted copies given to other apps: best effort, as one another app
     // still has open can't be deleted on Windows; it goes at a later start.
     #[cfg(target_os = "macos")]
-    crate::quick_look::close(app);
+    crate::quick_look::close(app).await;
     mail_core::sealed::empty_dir(&state.opened_dir);
     state.saved.lock().unwrap().clear();
     state
@@ -1193,13 +1193,27 @@ pub async fn attachment_preview(
     state: State<'_, AppState>,
     attachment_id: AttachmentId,
 ) -> CmdResult<()> {
+    #[cfg(target_os = "macos")]
+    let ticket = crate::quick_look::ticket();
     let path = opened_copy(&state, attachment_id).await?;
     #[cfg(target_os = "macos")]
-    return Ok(crate::quick_look::show(&app, path).await?);
+    return quick_look(&app, path, ticket).await;
     #[cfg(not(target_os = "macos"))]
     {
         let _ = app;
         Ok(files::open(&path)?)
+    }
+}
+
+/// Shows a file in the Quick Look panel, or opens it with its default app
+/// if something else in the app has the panel. Nothing if a newer request
+/// came after `ticket`.
+#[cfg(target_os = "macos")]
+async fn quick_look(app: &AppHandle, path: std::path::PathBuf, ticket: u64) -> CmdResult<()> {
+    use crate::quick_look::Shown;
+    match crate::quick_look::show(app, path.clone(), ticket).await? {
+        Shown::Panel | Shown::Stale => Ok(()),
+        Shown::NotOurs => Ok(files::open(&path)?),
     }
 }
 
@@ -1339,6 +1353,8 @@ pub async fn email_image_open(
     state: State<'_, AppState>,
     src: String,
 ) -> CmdResult<()> {
+    #[cfg(target_os = "macos")]
+    let ticket = crate::quick_look::ticket();
     let image = email_image(&src).await?;
     let ext = mail_core::mail::saved_image::open_extension(&image.bytes)
         .ok_or_else(|| CoreError::Invalid("that image can't be opened in another app".into()))?;
@@ -1349,7 +1365,7 @@ pub async fn email_image_open(
     )?;
     files::quarantine(&path);
     #[cfg(target_os = "macos")]
-    return Ok(crate::quick_look::show(&app, path).await?);
+    return quick_look(&app, path, ticket).await;
     #[cfg(not(target_os = "macos"))]
     {
         let _ = app;
@@ -2352,11 +2368,12 @@ pub async fn cache_clear(app: AppHandle, state: State<'_, AppState>) -> CmdResul
         state.forget_account(account.id);
         store::clear_mail(&mut state.db.conn(), account.id)?;
     }
+    // Quick Look may show one of the copies deleted below.
+    #[cfg(target_os = "macos")]
+    crate::quick_look::close(&app).await;
     let cleared = (|| -> Result<(), CoreError> {
         prefetch::clear(&state.db.conn(), &state.images.dir)?;
         // Decrypted copies given to other apps: they count in the size shown.
-        #[cfg(target_os = "macos")]
-        crate::quick_look::close(&app);
         mail_core::sealed::empty_dir(&state.opened_dir);
         // Hand the freed space back to the disk.
         state.db.conn().execute_batch("VACUUM")?;
