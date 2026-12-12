@@ -221,7 +221,21 @@ async fn run_worker(
             config: &config,
             progress: &progress,
         };
-        let result = engine.run().await;
+        let result = match engine.sync_mail().await {
+            Ok(mut outcome) => match engine.upkeep(&mut outcome).await {
+                Ok(()) => Ok(outcome),
+                Err(e) => {
+                    // The cursor is already past this pass's new mail, so
+                    // the next pass won't see it as new: notify now, then
+                    // handle the failure as any other.
+                    if !outcome.new_unread.is_empty() {
+                        events.new_mail(account, &outcome.new_inbox, &outcome.new_unread);
+                    }
+                    Err(e)
+                }
+            },
+            Err(e) => Err(e),
+        };
 
         // None = wait only for an explicit wake (needs the user).
         let wait: Option<Duration> = match result {
