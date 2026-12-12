@@ -12350,8 +12350,12 @@ within Mimestream and can't sync with Gmail.
       before or during that emptying is refused, so a late download writes
       nothing and the app says it couldn't open the file. A copy
       written just before the gate shut is deleted with the rest, and Quick
-      Look's own ticket keeps it from showing. Rust tests cover a pass taken
-      before, during and after an emptying.)*
+      Look's own ticket keeps it from showing. The gate stays shut until
+      every emptying under way has ended. It works within one running copy
+      of the app: two copies sharing one cache (a dev build next to the
+      installed app) each have their own. Rust tests cover a pass taken
+      before, during and after an emptying, and two emptyings that overlap.
+      See Architecture decisions, 2026-12-12.)*
 
 - [x] Clearing the cache with a conversation open leaves the reader
       saying "not found: thread" *(found by the owner, 2026-12-12)*: the

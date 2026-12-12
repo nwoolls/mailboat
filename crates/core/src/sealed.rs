@@ -224,7 +224,9 @@ pub struct OpenedCopies {
 struct Gate {
     /// Counts the emptyings started.
     emptied: u64,
-    emptying: bool,
+    /// Emptyings under way (Clear cache and Delete all data can overlap,
+    /// and quitting never ends its own): the gate opens when none is left.
+    emptying: u32,
 }
 
 /// Leave to write one copy, taken before its file is ready: `None` when
@@ -249,7 +251,7 @@ impl OpenedCopies {
 
     pub fn pass(&self) -> CopyPass {
         let gate = self.gate.lock().unwrap();
-        CopyPass((!gate.emptying).then_some(gate.emptied))
+        CopyPass((gate.emptying == 0).then_some(gate.emptied))
     }
 
     /// Writes a copy (`decrypted_copy`) unless the folder was emptied, or
@@ -257,21 +259,22 @@ impl OpenedCopies {
     /// while writing, so an emptying that starts meanwhile deletes it.
     pub fn write(&self, pass: CopyPass, name: &str, plain: &[u8]) -> Result<PathBuf> {
         let gate = self.gate.lock().unwrap();
-        if gate.emptying || pass.0 != Some(gate.emptied) {
+        if gate.emptying > 0 || pass.0 != Some(gate.emptied) {
             return Err(CoreError::Other(
-                "the app’s files were cleared while it was downloading".into(),
+                "the app’s files were cleared while it was opening. Try again.".into(),
             ));
         }
         decrypted_copy(&self.dir, name, plain)
     }
 
-    /// Refuses every copy from now until the guard is dropped, including
+    /// Refuses every copy from now until the guard (and any other under
+    /// way) is dropped, including
     /// those whose pass was taken before. Empty the folder with
     /// `Emptying::empty` once nothing shows a copy any more (Quick Look).
     pub fn start_emptying(&self) -> Emptying<'_> {
         let mut gate = self.gate.lock().unwrap();
         gate.emptied += 1;
-        gate.emptying = true;
+        gate.emptying += 1;
         Emptying(self)
     }
 }
@@ -285,7 +288,7 @@ impl Emptying<'_> {
 
 impl Drop for Emptying<'_> {
     fn drop(&mut self) {
-        self.0.gate.lock().unwrap().emptying = false;
+        self.0.gate.lock().unwrap().emptying -= 1;
     }
 }
 
@@ -407,6 +410,24 @@ mod tests {
         assert!(!dir.exists() || std::fs::read_dir(&dir).unwrap().count() == 0);
         let after = copies.write(copies.pass(), "a.pdf", MARKER).unwrap();
         assert_eq!(std::fs::read(&after).unwrap(), MARKER);
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    /// Review: one emptying ending while another is under way doesn't open
+    /// the gate.
+    #[test]
+    fn the_gate_stays_shut_until_every_emptying_ends() {
+        let dir = temp_dir().join("opened");
+        let copies = OpenedCopies::new(dir.clone());
+        let first = copies.start_emptying();
+        let second = copies.start_emptying();
+        drop(first);
+        let during_second = copies.pass();
+        assert!(copies.write(copies.pass(), "a.pdf", MARKER).is_err());
+        second.empty();
+        drop(second);
+        assert!(copies.write(during_second, "a.pdf", MARKER).is_err());
+        assert!(copies.write(copies.pass(), "a.pdf", MARKER).is_ok());
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
 
