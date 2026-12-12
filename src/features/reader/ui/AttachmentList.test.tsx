@@ -62,16 +62,25 @@ const click = (button: HTMLElement) => {
 const opening = (name: string) => eye(name).closest("li")!.textContent!.includes("Opening…");
 
 describe("AttachmentList", () => {
+  it("waits half a second before Opening…", () => {
+    expect(OPENING_DELAY_MS).toBe(500);
+  });
+
   it("doesn't flash Opening… for a file that opens at once", async () => {
-    attachmentPreview.mockResolvedValue(null);
+    const answer = held();
+    attachmentPreview.mockReturnValue(answer.promise);
     show();
     click(eye("Itinerary.pdf"));
-    // The answer arrives within a few milliseconds, then the clock runs on.
+    // On its way: the chip waits without saying so.
+    advance(OPENING_DELAY_MS - 100);
+    expect(eye("Itinerary.pdf").disabled).toBe(true);
+    expect(opening("Itinerary.pdf")).toBe(false);
+    // The answer comes before the delay is up.
+    answer.resolve();
     await act(() => vi.advanceTimersByTimeAsync(10));
     expect(eye("Itinerary.pdf").disabled).toBe(false);
     advance(OPENING_DELAY_MS * 2);
     expect(opening("Itinerary.pdf")).toBe(false);
-    expect(eye("Itinerary.pdf").disabled).toBe(false);
   });
 
   it("says Opening… once a file has taken the delay, and not before", () => {

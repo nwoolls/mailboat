@@ -193,7 +193,8 @@ mod mac {
             };
             // Another part of the app (WebKit, say) has it on screen: leave
             // it be.
-            if panel.isVisible() && !in_charge(&panel, &ours) {
+            let was_visible = panel.isVisible();
+            if was_visible && !in_charge(&panel, &ours) {
                 return Shown::NotOurs;
             }
             let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
@@ -202,9 +203,11 @@ mod mac {
             // (a hidden panel has none), so show it first, then check.
             panel.makeKeyAndOrderFront(None);
             if !in_charge(&panel, &ours) {
-                // It was hidden before this, so hiding it again takes
-                // nothing away from whoever controls it.
-                panel.orderOut(None);
+                // Hide it again only if this call put it on screen, so
+                // nothing is taken away from whoever controls it now.
+                if !was_visible {
+                    panel.orderOut(None);
+                }
                 return Shown::NotOurs;
             }
             // Already up with another file: show this one instead.

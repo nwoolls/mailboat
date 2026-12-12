@@ -12323,6 +12323,18 @@ within Mimestream and can't sync with Gmail.
       mail has no images, so an image attachment and the image menu weren't
       tried by hand.)*
 
+- [ ] An attachment or email image still on its way when "Delete all
+      data" or Clear cache runs can leave a decrypted copy behind *(found
+      2026-12-12 in the second review of branch `quick-look`; older than
+      that branch)*. Opening, Quick Look and an image's menu item write
+      their copy to `<app cache>/opened` when the download finishes, so one
+      that finishes after the folder was emptied writes a new copy there,
+      which stays until the next start or quit. A click in the moment
+      between Quick Look closing and the files going can also show a file
+      that is then deleted under it. A fix would keep those copies from
+      being written while the folder is being emptied, and drop the
+      requests that started before it.
+
 ## Later / unscheduled
 
 - [ ] A bar on an email's image when the pointer rests on it, with Open
