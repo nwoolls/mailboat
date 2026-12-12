@@ -13,7 +13,7 @@ use mail_core::gmail::GmailClient;
 use mail_core::model::MailView;
 use mail_core::model::{AccountId, AttachmentId};
 use mail_core::reqwest;
-use mail_core::sealed::{FileKey, Sealed};
+use mail_core::sealed::{FileKey, OpenedCopies, Sealed};
 use mail_core::sync::{OlderCursor, Supervisor};
 use mail_core::Result;
 
@@ -70,8 +70,8 @@ pub struct AppState {
     /// Remote images downloaded when mail arrived (`mail::prefetch`),
     /// encrypted.
     pub images: Sealed,
-    /// Decrypted copies of attachments for other apps to open.
-    pub opened_dir: PathBuf,
+    /// Decrypted copies of attachments and images for other apps to open.
+    pub opened: OpenedCopies,
     /// The cache folder, for the plain folders from before encryption
     /// (`PLAIN_FOLDERS`), which Delete all data deletes too.
     pub cache_dir: PathBuf,
@@ -117,7 +117,7 @@ impl AppState {
             config_dir: dirs.config,
             attachments: Sealed::new(dirs.cache.join(ATTACHMENTS_FOLDER), dirs.files.clone()),
             images: Sealed::new(dirs.cache.join(IMAGES_FOLDER), dirs.files),
-            opened_dir: dirs.cache.join(OPENED_FOLDER),
+            opened: OpenedCopies::new(dirs.cache.join(OPENED_FOLDER)),
             cache_dir: dirs.cache.clone(),
             downloads_dir: dirs.downloads,
             saved: Mutex::new(HashMap::new()),

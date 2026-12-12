@@ -9,7 +9,7 @@
 //! to `acceptsPreviewPanelControl:`, sets itself as the data source in
 //! `beginPreviewPanelControl:` and clears it in `endPreviewPanelControl:`.
 //! The one file it hands out is a decrypted copy in the folder emptied at
-//! start and quit (`AppState::opened_dir`), so the URL stays good while the
+//! start and quit (`AppState::opened`), so the URL stays good while the
 //! panel shows it. Everything here runs on the main thread, as AppKit
 //! requires.
 //!

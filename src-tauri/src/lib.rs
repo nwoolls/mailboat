@@ -532,7 +532,10 @@ pub fn run() {
                 #[cfg(target_os = "macos")]
                 quick_look::close_on_main_thread();
                 if let Some(state) = app.try_state::<AppState>() {
-                    mail_core::sealed::empty_dir(&state.opened_dir);
+                    // Kept shut: nothing is written while the app quits.
+                    let emptying = state.opened.start_emptying();
+                    emptying.empty();
+                    std::mem::forget(emptying);
                 }
             }
             if let tauri::RunEvent::Ready = event {

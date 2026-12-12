@@ -361,9 +361,13 @@ async fn delete_everything(
     }
     // Decrypted copies given to other apps: best effort, as one another app
     // still has open can't be deleted on Windows; it goes at a later start.
+    // None is written from here on, so a download still on its way leaves
+    // nothing behind, and Quick Look can't show one deleted under it.
+    let emptying = state.opened.start_emptying();
     #[cfg(target_os = "macos")]
     crate::quick_look::close(app).await;
-    mail_core::sealed::empty_dir(&state.opened_dir);
+    emptying.empty();
+    drop(emptying);
     state.saved.lock().unwrap().clear();
     state
         .sync_log
@@ -1167,8 +1171,11 @@ async fn opened_copy(
     state: &AppState,
     attachment_id: AttachmentId,
 ) -> CmdResult<std::path::PathBuf> {
+    // Before the download: one that ends after the folder was emptied
+    // writes nothing (`OpenedCopies`).
+    let pass = state.opened.pass();
     let (filename, bytes) = downloaded(state, attachment_id).await?;
-    let path = mail_core::sealed::decrypted_copy(&state.opened_dir, &filename, &bytes)?;
+    let path = state.opened.write(pass, &filename, &bytes)?;
     files::quarantine(&path);
     Ok(path)
 }
@@ -1355,14 +1362,13 @@ pub async fn email_image_open(
 ) -> CmdResult<()> {
     #[cfg(target_os = "macos")]
     let ticket = crate::quick_look::ticket();
+    let pass = state.opened.pass();
     let image = email_image(&src).await?;
     let ext = mail_core::mail::saved_image::open_extension(&image.bytes)
         .ok_or_else(|| CoreError::Invalid("that image can't be opened in another app".into()))?;
-    let path = mail_core::sealed::decrypted_copy(
-        &state.opened_dir,
-        &format!("image.{ext}"),
-        &image.bytes,
-    )?;
+    let path = state
+        .opened
+        .write(pass, &format!("image.{ext}"), &image.bytes)?;
     files::quarantine(&path);
     #[cfg(target_os = "macos")]
     return quick_look(&app, path, ticket).await;
@@ -2347,7 +2353,7 @@ pub fn cache_size(state: State<'_, AppState>) -> CmdResult<CacheSize> {
         .map_err(CoreError::from)?;
     let files = files::dir_size(&state.attachments.dir)
         + files::dir_size(&state.images.dir)
-        + files::dir_size(&state.opened_dir);
+        + files::dir_size(state.opened.dir());
     let kb = |bytes: u64| u32::try_from(bytes / 1024).unwrap_or(u32::MAX);
     Ok(CacheSize {
         mail_kilobytes: kb(db_bytes.max(0) as u64),
@@ -2368,13 +2374,16 @@ pub async fn cache_clear(app: AppHandle, state: State<'_, AppState>) -> CmdResul
         state.forget_account(account.id);
         store::clear_mail(&mut state.db.conn(), account.id)?;
     }
-    // Quick Look may show one of the copies deleted below.
+    // Decrypted copies given to other apps, which count in the size shown:
+    // none is written from here on, so a download still on its way leaves
+    // nothing behind, and Quick Look, which may show one, closes first.
+    let emptying = state.opened.start_emptying();
     #[cfg(target_os = "macos")]
     crate::quick_look::close(&app).await;
+    emptying.empty();
+    drop(emptying);
     let cleared = (|| -> Result<(), CoreError> {
         prefetch::clear(&state.db.conn(), &state.images.dir)?;
-        // Decrypted copies given to other apps: they count in the size shown.
-        mail_core::sealed::empty_dir(&state.opened_dir);
         // Hand the freed space back to the disk.
         state.db.conn().execute_batch("VACUUM")?;
         Ok(())
