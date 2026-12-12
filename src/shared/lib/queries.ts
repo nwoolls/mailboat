@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  onlineManager,
   type QueryClient,
   useInfiniteQuery,
   useMutation,
@@ -462,7 +463,19 @@ export function useCacheSize() {
 export function useClearCache() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => unwrap(commands.cacheClear()),
+    mutationFn: () => {
+      // Offline, the mail couldn't be downloaded again, and an action on
+      // mail still waiting for the connection would lose the conversations
+      // it needs (code review). Mutations run offline (createQueryClient),
+      // so this one refuses, with a message in its dialog.
+      if (!onlineManager.isOnline())
+        return Promise.reject(
+          new Error(
+            "You’re offline. Nothing was cleared, since the mail couldn’t be downloaded again.",
+          ),
+        );
+      return unwrap(commands.cacheClear());
+    },
     onSettled: () => qc.invalidateQueries(),
   });
 }

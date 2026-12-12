@@ -12047,14 +12047,12 @@ within Mimestream and can't sync with Gmail.
 
 - [x] Settings changes made in the window wait for a network connection
       *(found 2026-12-11 in the review of branch `writing-style`)*: the
-      app's query client keeps TanStack Query's default `networkMode`
-      (`"online"`), so while the computer is offline a mutation pauses
-      before it calls the Rust command, even one that only writes the
-      local database (an account's color, for example). It runs once the
-      connection is back, and is lost if the app quits first. The writing
-      style's save sets `networkMode: "always"` on its own; setting it as
-      the default for mutations in `src/app/App.tsx`, after checking that
-      none depends on pausing, would fix the rest.
+      app's query client kept TanStack Query's default `networkMode`
+      (`"online"`), so while the computer was offline a mutation paused
+      before it called the Rust command, even one that only writes the
+      local database (an account's color, for example). It ran once the
+      connection was back, and was lost if the app quit first. The writing
+      style's save set `networkMode: "always"` on its own.
       *(Done 2026-12-11, branch `network-mode`: the client's options moved
       to `src/app/queryClient.ts`, where mutations default to
       `networkMode: "always"`, and the writing style's own setting went
@@ -12066,10 +12064,13 @@ within Mimestream and can't sync with Gmail.
       own at the end of the list and goes on once the connection is back.
       While offline, another mutation that needs Gmail (a filter, the
       vacation reply, a signature, an invitation's answer) now fails with
-      its command's error instead of waiting with no message. Tests go
-      offline and check that a mutation runs, and that the mail actions
-      and loading older mail wait, then go (Architecture decisions,
-      2026-12-11).)*
+      its command's error instead of waiting with no message. Clearing
+      the cache refuses while offline, before anything is deleted, since
+      the mail couldn't be downloaded again and a mail action still
+      waiting would lose the conversations it needs (review). Tests go
+      offline and check that a mutation runs, that the mail actions and
+      loading older mail wait, then go, and that clearing the cache
+      refuses (Architecture decisions, 2026-12-11).)*
 
 - [ ] Lists and other reads wait for a network connection too *(found
       2026-12-11 on branch `network-mode`)*: queries keep TanStack Query's
