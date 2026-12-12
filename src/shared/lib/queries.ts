@@ -459,6 +459,12 @@ export function useCacheSize() {
   });
 }
 
+class OfflineRefusal extends Error {
+  constructor() {
+    super("You’re offline. Nothing was cleared, since the mail couldn’t be downloaded again.");
+  }
+}
+
 /** Forgets the cache and syncs every account again; every query refetches. */
 export function useClearCache() {
   const qc = useQueryClient();
@@ -468,15 +474,16 @@ export function useClearCache() {
       // mail still waiting for the connection would lose the conversations
       // it needs (code review). Mutations run offline (createQueryClient),
       // so this one refuses, with a message in its dialog.
-      if (!onlineManager.isOnline())
-        return Promise.reject(
-          new Error(
-            "You’re offline. Nothing was cleared, since the mail couldn’t be downloaded again.",
-          ),
-        );
+      if (!onlineManager.isOnline()) return Promise.reject(new OfflineRefusal());
       return unwrap(commands.cacheClear());
     },
-    onSettled: () => qc.invalidateQueries(),
+    // Refused offline, nothing changed, so nothing is read again. Otherwise
+    // every query reads again, not waited for: a read that fails offline
+    // (the connection lost while clearing) would hold the dialog until
+    // it's back.
+    onSettled: (_data, error) => {
+      if (!(error instanceof OfflineRefusal)) void qc.invalidateQueries();
+    },
   });
 }
 
@@ -602,6 +609,9 @@ function aiReplyIdeasQuery(
     staleTime: Infinity,
     gcTime: 30 * 60_000,
     retry: false,
+    // Offline, Rust would answer from the emails' snippets where a body
+    // isn't downloaded yet, and keep that answer; this waits instead.
+    networkMode: "online" as const,
   };
 }
 
@@ -724,6 +734,9 @@ export function useChatgptModels(enabled: boolean) {
     queryFn: () => unwrap(commands.aiChatgptModels()),
     enabled: IS_TAURI && enabled,
     staleTime: Infinity,
+    // Codex refreshes its list online; waits, rather than keeping a list
+    // read offline.
+    networkMode: "online",
   });
 }
 

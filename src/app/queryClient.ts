@@ -8,7 +8,22 @@ export function createQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
       // Data is local (SQLite via IPC); refreshes are driven by sync events.
-      queries: { staleTime: 30_000, refetchOnWindowFocus: false, retry: 1 },
+      // TanStack's default network mode ("online") doesn't call a query at
+      // all while the computer is offline, so a list marked out of date
+      // there waited for the network before reading the cache again.
+      // "offlineFirst" always makes the first call; only a retry after a
+      // failure waits for the connection. A query that fails without Gmail
+      // (an email's body not downloaded yet, Show original) keeps waiting
+      // offline, then goes on by itself, as before. The AI's answers and
+      // ChatGPT's model list keep "online". Those whose Rust command
+      // answers offline instead of failing are read again once the
+      // connection is back (`readAgainOnline`).
+      queries: {
+        staleTime: 30_000,
+        refetchOnWindowFocus: false,
+        retry: 1,
+        networkMode: "offlineFirst",
+      },
       // TanStack's default ("online") pauses a mutation while the computer
       // is offline, so a local change (an account's color, a setting) would
       // wait for the network and be lost if the app quit first. A mutation

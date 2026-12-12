@@ -12077,7 +12077,7 @@ within Mimestream and can't sync with Gmail.
       loading older mail wait, then go, and that clearing the cache
       refuses (Architecture decisions, 2026-12-11).)*
 
-- [ ] Lists and other reads wait for a network connection too *(found
+- [x] Lists and other reads wait for a network connection too *(found
       2026-12-11 on branch `network-mode`)*: queries keep TanStack Query's
       default `networkMode` (`"online"`), so while the computer is offline
       a query that has to fetch pauses, even though it reads the local
@@ -12088,6 +12088,26 @@ within Mimestream and can't sync with Gmail.
       `src/app/queryClient.ts` would fix it, after checking what the few
       queries that ask Gmail (a remote search, an invitation's calendar)
       show when they fail instead of waiting.
+      *(Done 2026-12-11, branch `query-offline`: queries default to
+      `"offlineFirst"` rather than `"always"`, so a query makes its first
+      call offline too and reads the cache, and only a retry after a
+      failure waits for the connection. A query that fails without Gmail
+      (an email's body not downloaded yet, Show original) keeps waiting
+      offline as before, then goes on by itself. Three keep `"online"` and
+      wait, as before: the AI's summaries and reply suggestions, since
+      offline Rust would answer from the emails' snippets where a body
+      isn't downloaded yet and keep that answer, and ChatGPT's model list,
+      which Codex refreshes online. An email whose body is cached
+      now opens offline, without the inline images not downloaded yet; an
+      invitation's card, the rules and the vacation reply say the calendar
+      or Gmail couldn't be reached; and a rule's match count says it
+      couldn't count. Each of these is read again once the connection is
+      back, or when next shown if nothing shows it then, and so is one
+      still being read when the connection went. Clearing the cache no
+      longer waits for everything to be read again, and reads nothing
+      again when it refuses offline: a read that failed offline held its
+      dialog until the connection came back (review). See
+      Architecture decisions, 2026-12-11.)*
 
 - [ ] Two Undo cases left from 0.5.0's "Edge cases left in the per-email
       actions and Undo" *(found 2026-12-08 in the reviews
