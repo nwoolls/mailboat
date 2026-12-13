@@ -351,7 +351,8 @@ impl SyncEngine<'_> {
                 }
                 for m in &h.messages {
                     changed.insert(m.thread_id.clone());
-                    if h.messages_deleted.is_empty() {
+                    // Any email the record lists but didn't delete.
+                    if !h.messages_deleted.iter().any(|d| d.message.id == m.id) {
                         live.insert(m.thread_id.clone());
                     }
                 }

@@ -12442,12 +12442,12 @@ within Mimestream and can't sync with Gmail.
       left with no emails. Each costs a `threads.get` (40 units), and
       large deletions, such as Gmail emptying Spam and Trash, come in
       bursts.
-      *(Done 2026-12-12, branch `gone-threads`: a conversation that only
-      deletions touched in the pass, and that isn't cached once they're
-      applied, isn't fetched. It still counts as changed, so the window
-      refreshes. One that still has emails, or that a new email or label
-      change touched too, is fetched as before. A sync test covers the
-      four cases.)*
+      *(Done 2026-12-12, branch `gone-threads`: a conversation whose only
+      mentions in the pass are deleted emails, and that isn't cached once
+      they're applied, isn't fetched. It still counts as changed, so the
+      window refreshes. One that still has cached emails, that history
+      lists an undeleted email of, or that a new email or label change
+      touched, is fetched as before. A sync test covers each case.)*
 
 ## Later / unscheduled
 
