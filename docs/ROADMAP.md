@@ -13,7 +13,8 @@ and is closed when the owner publishes it and its release docs pull
 request has merged (`docs/DEVELOPMENT.md` → Releasing → Release docs). A patch release is usually a
 round of fixes from the Bug backlog; a minor one adds features. A milestone
 is kept only for a project that spans releases and waits on something of
-its own: Milestone 18 waits on Google. New bugs go to the Bug backlog and
+its own: Milestone 18, the paid option (Google approved the verification on
+2026-12-13, and the owner decides what comes next). New bugs go to the Bug backlog and
 new flaky tests to Flaky tests, as before.
 
 `[x]` done · `[ ]` to do · *(moved from Mx)* notes where an item came from.
@@ -4002,9 +4003,10 @@ steps are those of Plan 1 there.*
 
 *Waits on Google's decision on the verification, not on a checkpoint
 (owner, 2026-11-14; it was "only if the Milestone 17 checkpoint says
-yes"). If Google approves, the owner decides from there.*
+yes"). If Google approves, the owner decides from there.* *(Google
+approved it on 2026-12-13.)*
 
-- [ ] Google verification for Mailboat's own OAuth client: domain verified
+- [x] Google verification for Mailboat's own OAuth client: domain verified
       in Search Console, consent screen (name, logo, home page, privacy
       policy, terms), demo video, a reason for each scope, and the case
       for no security assessment (mail stays on the device). If Google
@@ -4013,6 +4015,9 @@ yes"). If Google approves, the owner decides from there.*
       `docs/GOOGLE-VERIFICATION.md` → Status). Tick this when Google approves.*
       *(2026-11-15: Google requires the assessment, ADA CASA AL1 by
       2027-02-12; the work is in 0.3.0 → Security assessment (CASA))*
+      *(Approved 2026-12-13, for every sensitive and restricted permission; recertified
+      every year, see `docs/GOOGLE-VERIFICATION.md` → Status. The owner
+      decides the rest of this milestone)*
 - [ ] The client's ID and secret only in official builds, added when
       building; never in the public code
 - [ ] Polar store and license keys (up to 2 devices), with a sandbox

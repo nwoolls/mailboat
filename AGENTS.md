@@ -83,7 +83,8 @@ How this is enforced:
   planned by release: a section per release (`## 0.3.0`) holds the items
   pulled into it from "Later / unscheduled", and a milestone is kept only
   for a project that spans releases and waits on something of its own
-  (Milestone 18 waits on Google). If something moves between releases,
+  (Milestone 18, the paid option, which the owner decides on now that Google
+  approved the verification). If something moves between releases,
   milestones or the backlog, move it there with a note; nothing may
   silently drop off.
 - `docs/ARCHITECTURE.md`: how the app works, plus a dated decisions table.
@@ -462,12 +463,14 @@ these rules. Keep it passing.
     warning once, and Google ends each account's sign-in after seven days,
     which is expected, not a bug.
   - Mailboat's own client, in a separate Google Cloud project, is the one
-    under Google's verification for the paid version
-    (`docs/GOOGLE-VERIFICATION.md`). It has been In production since
-    2026-11-07: no test users and no seven-day limit, but unverified until
-    Google approves (the warning still shows, and at most 100 accounts can
-    ever grant it the permissions over the project's lifetime). While Google reviews it, never switch it back to Testing or
-    change its user type, scopes or logo.
+    for the paid version (`docs/GOOGLE-VERIFICATION.md`). It has been In
+    production since 2026-11-07 (no test users, no seven-day limit), and
+    Google approved its verification on 2026-12-13 for every sensitive and
+    restricted permission in
+    `SCOPES`. It must be recertified every year (`docs/CASA.md`). Never
+    switch it back to Testing or change its user type; a new permission or
+    any change to its consent screen (name, logo, home page, policy) needs
+    a new verification request, so ask the owner first.
   Each account records which OAuth client it used (`accounts.oauth_client`)
   so a second, Internal client can be added later.
 - Credentials are never committed. The app reads Google's downloaded client
