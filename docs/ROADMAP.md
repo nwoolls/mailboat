@@ -12458,7 +12458,8 @@ within Mimestream and can't sync with Gmail.
       is brought forward.
       *(Done 2026-12-12, branch `menu-in-place`: the bar set at launch stays
       the app's menu bar, and `set` adds the window's menus to it, as the
-      reporter suggested. It remembers what it added, so a second call (a
+      reporter suggested. Settings… is added to the default bar Tauri sets
+      before setup, rather than a second default bar replacing it (review). It remembers what it added, so a second call (a
       page reload) takes that out first. Checked in demo mode: the titles
       are right after launch and after a reload. Without a reproduction,
       it isn't known whether this fixes the report; the release asks the

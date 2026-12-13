@@ -80,16 +80,25 @@ enum Added {
     ),
 }
 
-/// Sets the standard menu bar (with Settings…) until the window sends its
-/// commands. Other platforms keep no menu bar (Settings opens from the
-/// sidebar's gear there).
+/// Adds Settings… to the standard menu bar Tauri sets on macOS before
+/// setup, and keeps that bar: the window's commands are added to it later.
+/// Other platforms keep no menu bar (Settings opens from the sidebar's gear
+/// there).
 #[cfg(target_os = "macos")]
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     use tauri::Manager;
     use tauri_specta::Event;
 
-    let menu = standard_menu(app)?;
-    app.set_menu(menu.clone())?;
+    // Tauri sets its default bar before setup. If it ever doesn't, set one.
+    let menu = match app.menu() {
+        Some(menu) => menu,
+        None => {
+            let menu = tauri::menu::Menu::default(app)?;
+            app.set_menu(menu.clone())?;
+            menu
+        }
+    };
+    add_settings(app, &menu)?;
     app.state::<MenuBar>().0.lock().unwrap().menu = Some(menu);
     app.on_menu_event(|app, event| {
         let id = event.id().as_ref();
@@ -108,10 +117,9 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
 }
 
 #[cfg(target_os = "macos")]
-fn standard_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{Menu, MenuItemBuilder, MenuItemKind, PredefinedMenuItem};
+fn add_settings(app: &AppHandle, menu: &tauri::menu::Menu<tauri::Wry>) -> tauri::Result<()> {
+    use tauri::menu::{MenuItemBuilder, MenuItemKind, PredefinedMenuItem};
 
-    let menu = Menu::default(app)?;
     // The app menu comes first: About the app, a separator, then Services…
     // Settings goes after the separator, with its own below it.
     if let Some(MenuItemKind::Submenu(app_menu)) = menu.items()?.into_iter().next() {
@@ -120,7 +128,7 @@ fn standard_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>
             .build(app)?;
         app_menu.insert_items(&[&settings, &PredefinedMenuItem::separator(app)?], 2)?;
     }
-    Ok(menu)
+    Ok(())
 }
 
 /// Adds the window's menus to the bar `install` set (safe to call again:
