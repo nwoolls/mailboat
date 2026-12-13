@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.6.0-beta.1
+
+### New
+
+- **Mute a conversation.** Press M or use the conversation's menu. A muted conversation leaves the Inbox, and while the app is open, new replies skip the Inbox and don't notify, unless one is sent to you alone or newly adds you to To or Cc.
+- **A writing style for each account.** Set one in Settings → AI, such as "friendly and professional" for work, and the AI writing assistant follows it when it drafts an email from that account.
+- **Quick Look.** On the Mac, the eye on an attachment opens the Mac's Quick Look panel, as Space does in Finder, and right-clicking an image in an email offers Quick Look too. Its Open with Preview button opens the image in Preview, where it can be printed. The panel no longer has "[DEBUG]" in its title, and it closes when the app quits or the app's downloaded files are deleted.
+
+### Offline
+
+- Lists and other mail already on the computer now load while it's offline, instead of waiting for the connection. An email, invitation, rule or vacation reply that couldn't reach Gmail while offline is read again once the connection is back.
+- Changes in Settings, such as an account's color, are saved right away while offline instead of waiting for the connection, and an attachment that was already downloaded opens. Settings that live in Gmail, such as filters and the vacation reply, say they couldn't be saved instead of waiting with no message.
+- Clearing the cache says it needs the connection when offline, instead of waiting, and no longer waits for mail to load again before it finishes.
+
+### Sync
+
+- Sync now paces Gmail requests by what Google charges for them today, retries included, and makes fewer requests after emails are deleted for good, such as when Spam or Trash is emptied.
+- New mail now notifies even when a later part of the same sync fails, such as downloading recent emails ahead of time.
+
+### Fixes
+
+- Label names show exactly as Gmail has them, in the sidebar, menus and saved-search names, and creating or renaming a label sends the name as you typed it.
+- On macOS, the app now adds its menus to the menu bar it shows at launch instead of replacing the whole bar, which may stop old menu names from staying drawn under the new ones.
+- When an already archived conversation is archived together with an Inbox one, Undo now moves only the Inbox one back.
+- A conversation that's open while the cache is cleared now closes, instead of showing "not found" in the reader.
+- An attachment that opens or saves at once no longer flashes "Opening…".
+- The gray box of a blocked or missing image no longer offers to save or copy it.
+- An attachment or image still downloading when you delete all data or clear the cache no longer leaves an opened copy on disk.
+
 ## 0.6.0-beta.0
 
 ### New
