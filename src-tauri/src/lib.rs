@@ -249,6 +249,9 @@ pub fn run() {
     export_bindings(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(BINDINGS_PATH));
 
     let mode = mode::Mode::from_args(std::env::args().skip(1));
+    // Before GTK starts: an AppImage's own theme would freeze the look.
+    #[cfg(target_os = "linux")]
+    theme::linux::take_appimage_theme();
     // Before any web view is made, which reads it once.
     spelling::check_while_typing();
     // Before any window: the app's ID, which the taskbar icon's menu is
@@ -485,7 +488,10 @@ pub fn run() {
             let saved = mail_core::settings::load(&db.conn()).unwrap_or_default();
             theme::apply(app.handle(), saved.theme);
             #[cfg(target_os = "linux")]
-            theme::linux::watch();
+            {
+                theme::linux::watch();
+                theme::linux::take_button_layout(app.handle());
+            }
             // Summaries the person chose not to keep: forget what an exit that
             // never ran (a crash, a power cut) left behind, before sync, the
             // window or the AI queue can read or write one.

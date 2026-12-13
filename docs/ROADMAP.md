@@ -12067,7 +12067,7 @@ within Mimestream and can't sync with Gmail.
         *(2026-11-25: the app opened light on a dark desktop in the
         owner's Fedora VM; tao 0.37's doing, worked around in
         `theme::linux`)*
-  - [ ] Remove that workaround once Tauri's runtime takes tao 0.38, which
+  - [x] Remove that workaround once Tauri's runtime takes tao 0.38, which
         reads the desktop's preference itself (check that a chosen theme
         still holds when the desktop's changes) *(2026-12-07: Tauri 2.13,
         merged from main, brings tao 0.38 and gtk 0.19; the workaround now
@@ -12076,7 +12076,17 @@ within Mimestream and can't sync with Gmail.
         follows from the desktop; a chosen light or dark is still put back
         when the desktop's preference changes (`theme::linux::watch`),
         since tao 0.38 still applies the desktop's change over it. To tick
-        once it's tried in the VMs.)*
+        once it's tried in the VMs.)* *(2026-12-13: on Ubuntu, with its
+        dark style on, the app stayed dark whatever was chosen: the style
+        switches to a theme whose name ends in `-dark`, which the web view
+        takes as dark.
+        While Light is chosen the app now uses the theme's light version.)*
+        *(2026-12-13: the AppImage kept the look the desktop had at launch,
+        and showed only a Close button: its start-up script sets
+        `GTK_THEME` and points GTK at the AppImage's own settings. The app
+        now removes that `GTK_THEME` and reads the buttons from the settings
+        portal. Done 2026-12-13: tried by the owner in the Ubuntu and Fedora
+        VMs, the `.deb` and the AppImage.)*
   - [ ] Merged from main 2026-12-07 (0.5.0), to try in the VMs: Copy on a
         sign-in code, a tracking number and a link (Linux copies through
         GTK's clipboard, and marks a code as a secret with KDE's
