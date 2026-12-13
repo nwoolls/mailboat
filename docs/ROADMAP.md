@@ -11892,7 +11892,8 @@ within Mimestream and can't sync with Gmail.
       put in full screen again meanwhile (a close more than 10 seconds into
       an exit macOS never finished hides at once). Settings → General → Running has Open at login
       (macOS 13 and later, and Windows) and a line saying what closing the
-      window does on the Mac. The switch reads the system's own setting
+      window does on the Mac (since 2026-12-13 the switch is in General →
+      System and the line is gone, see Other items). The switch reads the system's own setting
       rather than one kept in the app's settings, and reads it again when
       the window comes back to the front, so it isn't in `settings.rs` or
       its privacy test: the person can change it in
@@ -12083,12 +12084,18 @@ within Mimestream and can't sync with Gmail.
       Privacy says it stays on the computer and goes out only with that
       account's writing requests.
 
+- [x] Settings → General → System *(owner, 2026-12-13)*: Open at login
+      and Default email reader share one group, since the system keeps
+      both, in place of the Running and Email links groups. The line
+      saying that closing the window keeps the app running on the Mac is
+      gone: Mac apps do that as a rule, so Settings doesn't need to say it.
+
 - [ ] Release docs for 0.6.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
       feature's pull request adds what it needs here:
       - [ ] Keep running and Open at login: a FEATURES.md line for
-        Settings → General → Running (Open at login, and on the Mac that
-        closing the window keeps the app running until Quit), and a
+        Open at login (Settings → General → System), and that on the Mac
+        closing the window keeps the app running until Quit, and a
         sentence on the website's cards if one fits. Nothing in the
         privacy policy changes: nothing new leaves the computer, and the
         login item is kept by the system.

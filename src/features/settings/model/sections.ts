@@ -28,7 +28,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     id: "general",
     label: "General",
-    description: `Email links, and which version of ${APP_NAME} this is.`,
+    description: `Open at login, email links, and which version of ${APP_NAME} this is.`,
   },
   {
     id: "accounts",

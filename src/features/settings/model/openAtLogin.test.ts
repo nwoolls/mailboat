@@ -1,33 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { runningRows } from "./openAtLogin";
+import { openAtLoginRow } from "./openAtLogin";
 
-describe("runningRows", () => {
+describe("openAtLoginRow", () => {
   it("shows the switch as the system has it", () => {
-    expect(runningRows({ kind: "on" }, "mac").login?.on).toBe(true);
-    expect(runningRows({ kind: "off" }, "mac").login?.on).toBe(false);
+    expect(openAtLoginRow({ kind: "on" }, "mac")?.on).toBe(true);
+    expect(openAtLoginRow({ kind: "off" }, "mac")?.on).toBe(false);
   });
 
   it("says Windows' own word for logging in", () => {
-    expect(runningRows({ kind: "off" }, "windows").login?.description).toContain(
-      "sign in to Windows",
-    );
-    expect(runningRows({ kind: "off" }, "mac").login?.description).toContain("log in");
+    expect(openAtLoginRow({ kind: "off" }, "windows")?.description).toContain("sign in to Windows");
+    expect(openAtLoginRow({ kind: "off" }, "mac")?.description).toContain("log in");
   });
 
   it("points to System Settings while macOS waits for approval", () => {
-    const row = runningRows({ kind: "needsApproval" }, "mac").login;
+    const row = openAtLoginRow({ kind: "needsApproval" }, "mac");
     expect(row?.on).toBe(true);
     expect(row?.description).toContain("Login Items");
     expect(row?.action).toBe("Open System Settings");
   });
 
   it("offers no switch where the system can't", () => {
-    expect(runningRows({ kind: "unsupported" }, "mac").login).toBeUndefined();
-  });
-
-  it("says closing the window keeps the app running on the Mac only", () => {
-    expect(runningRows({ kind: "unsupported" }, "mac").closing).toContain("keeps running");
-    expect(runningRows({ kind: "off" }, "windows").closing).toBeUndefined();
-    expect(runningRows({ kind: "unsupported" }, "linux")).toEqual({ closing: undefined });
+    expect(openAtLoginRow({ kind: "unsupported" }, "mac")).toBeUndefined();
+    expect(openAtLoginRow({ kind: "unsupported" }, "linux")).toBeUndefined();
   });
 });

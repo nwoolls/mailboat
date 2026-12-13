@@ -190,7 +190,7 @@ goes in `%APPDATA%\com.nwoolls.mailboat\google-oauth-client.json`.
 
 The installer registers Mailboat as an email app. To have email links open
 it, choose Mailboat for `MAILTO` in Settings → Apps → Default apps (Mailboat's
-Settings → General → Email links opens that page).
+Settings → General → System opens that page).
 
 The installed app also fills its taskbar icon's right-click menu (New
 message and the unified folders). Only the installed copy does it, so try it

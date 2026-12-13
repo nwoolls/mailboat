@@ -95,7 +95,7 @@ import { AppIconPicker } from "./AppIconPicker";
 import { IS_MAC, PLATFORM, revealLabel, systemName } from "../../../shared/lib/platform";
 import { iconSetting, shownIcon } from "../model/appIcon";
 import { defaultMailAppRow } from "../model/mailApp";
-import { runningRows } from "../model/openAtLogin";
+import { openAtLoginRow } from "../model/openAtLogin";
 import { describeImageCache, IMAGE_CACHE_SIZES } from "../model/imageCache";
 import { APP_NAME } from "../../../shared/lib/brand";
 import { leavesRows, staysOnThisComputer } from "../model/privacy";
@@ -115,8 +115,7 @@ export function GeneralSection() {
   const [showingLicenses, setShowingLicenses] = useState(false);
   return (
     <>
-      <DefaultMailAppGroup />
-      <RunningGroup />
+      <SystemGroup />
       <Group title="About">
         <Row label={`${APP_NAME}`} description={info ? `Version ${info.version}` : undefined} />
         <Row label="Updates" description={describeUpdate(update)}>
@@ -237,62 +236,32 @@ export function PrivacySection({
   );
 }
 
-/** Whether `mailto:` links open in the app, and a button to make them. */
-function DefaultMailAppGroup() {
-  const current = useDefaultMailApp().data;
-  const makeDefault = useMakeDefaultMailApp();
-  if (!current) return null;
-  const row = defaultMailAppRow(current);
-  return (
-    <Group title="Email links">
-      <Row label="Default email reader" description={row.description}>
-        {row.action && (
-          <Button
-            disabled={makeDefault.isPending}
-            onClick={() =>
-              makeDefault.mutate(undefined, {
-                onError: (e) =>
-                  showToast({
-                    tone: "error",
-                    message: `${APP_NAME} isn’t the default: ${errorText(e)}`,
-                  }),
-              })
-            }
-          >
-            {row.action}
-          </Button>
-        )}
-      </Row>
-    </Group>
-  );
-}
-
 /**
- * Open at login, and on the Mac what closing the window does
- * (`runningRows`).
+ * The settings kept by the operating system: Open at login
+ * (`openAtLoginRow`) and which app opens `mailto:` links
+ * (`defaultMailAppRow`). Each row shows once the system has answered, and
+ * not at all where it isn't offered.
  */
-function RunningGroup() {
-  const current = useOpenAtLogin().data;
+function SystemGroup() {
+  const login = useOpenAtLogin().data;
   const setOn = useSetOpenAtLogin();
+  const mailApp = useDefaultMailApp().data;
+  const makeDefault = useMakeDefaultMailApp();
   const descriptionId = useId();
-  if (!current) return null;
-  const rows = runningRows(current);
-  if (!rows.login && !rows.closing) return null;
+  const loginRow = login && openAtLoginRow(login);
+  const mailAppRow = mailApp && defaultMailAppRow(mailApp);
+  if (!loginRow && !mailAppRow) return null;
   return (
-    <Group title="Running">
-      {rows.login && (
-        <Row
-          label="Open at login"
-          description={rows.login.description}
-          descriptionId={descriptionId}
-        >
-          {rows.login.action && (
-            <Button onClick={() => void commands.openAtLoginSettings()}>{rows.login.action}</Button>
+    <Group title="System">
+      {loginRow && (
+        <Row label="Open at login" description={loginRow.description} descriptionId={descriptionId}>
+          {loginRow.action && (
+            <Button onClick={() => void commands.openAtLoginSettings()}>{loginRow.action}</Button>
           )}
           <Toggle
             label="Open at login"
             describedBy={descriptionId}
-            on={rows.login.on}
+            on={loginRow.on}
             disabled={setOn.isPending}
             onChange={(on) =>
               setOn.mutate(on, {
@@ -306,7 +275,26 @@ function RunningGroup() {
           />
         </Row>
       )}
-      {rows.closing && <Row label="Closing the window" description={rows.closing} />}
+      {mailAppRow && (
+        <Row label="Default email reader" description={mailAppRow.description}>
+          {mailAppRow.action && (
+            <Button
+              disabled={makeDefault.isPending}
+              onClick={() =>
+                makeDefault.mutate(undefined, {
+                  onError: (e) =>
+                    showToast({
+                      tone: "error",
+                      message: `${APP_NAME} isn’t the default: ${errorText(e)}`,
+                    }),
+                })
+              }
+            >
+              {mailAppRow.action}
+            </Button>
+          )}
+        </Row>
+      )}
     </Group>
   );
 }
