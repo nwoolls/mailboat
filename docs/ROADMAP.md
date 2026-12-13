@@ -12045,7 +12045,14 @@ within Mimestream and can't sync with Gmail.
             tests the updated cask and commits it, so this repository holds
             no token for it. The install line goes in the 0.6.0 release
             docs.
-      - [ ] winget: the package ID is still to be chosen
+      - [ ] winget *(submitted 2026-12-13)*: the package `nwoolls.Mailboat`
+            (`winget install nwoolls.Mailboat`), stable releases only, with
+            the publisher the installer writes (`nwoolls`). Version 0.5.0 is
+            microsoft/winget-pkgs#505049, waiting on Microsoft's review;
+            tick this when it's merged. Later versions are submitted by
+            hand after each stable release (`docs/DEVELOPMENT.md` →
+            Releasing → winget), since automating it would need a token
+            that can also push to this repository.
 
 - [x] A writing style for each account *(owner, 2026-12-11)*: a few words
       on how the AI should write drafts from that account, such as
@@ -12107,6 +12114,10 @@ within Mimestream and can't sync with Gmail.
         release notes, since #463, which recorded the tap, has an empty
         changeset. Nothing in the privacy policy changes: installing
         through Homebrew doesn't change what the app sends.
+      - [ ] winget: the install command (`winget install nwoolls.Mailboat`)
+        next to Homebrew's, once microsoft/winget-pkgs#505049 is merged,
+        and in the same release-notes line. The privacy policy doesn't
+        change.
 
 - [x] The sync log says how long ago new mail arrived *(issue #433;
       owner, 2026-12-10)*. When a sync picks up new mail, its log line
@@ -12120,6 +12131,14 @@ within Mimestream and can't sync with Gmail.
       to the cache and no request is made for it.
 
 ### Bugs
+
+- [ ] `winget uninstall` shows the uninstaller's window *(found
+      2026-12-13 testing the winget manifest in the Windows VM)*: Tauri's
+      installer registers only `UninstallString`, so winget runs the
+      interactive uninstaller. Writing `QuietUninstallString`
+      (`"…\uninstall.exe" /S`) in the `installer.nsh` hook would make it
+      silent; silent mode keeps the app's data, since data is deleted only
+      when asked (`/DELETEAPPDATA`). Needs a check in the Windows VM.
 
 - [x] New mail can miss its notification when a later step of the same
       sync fails *(found 2026-12-11 in the review of branch `mute`)*: an

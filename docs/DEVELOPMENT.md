@@ -830,6 +830,8 @@ notes for people:
    and `.../updates/beta/latest.json` each answer 302, and the file behind the
    one for this release's channel has its version. Then "Check for updates" on
    an install of that channel.
+6. Stable releases only: submit the new version to winget (**winget**, below),
+   and check a few hours later that the Homebrew tap has it (**Homebrew**).
 
 **Homebrew.** The tap `nwoolls/homebrew-tap` picks up a published stable
 release by itself within six hours: its workflow
@@ -839,6 +841,31 @@ and commits it. Run that workflow from the tap's Actions tab to update it at
 once. It needs the disk image named `<App>_<version>_universal.dmg` and listed
 in `SHA256SUMS`, so a change to either updates the tap's workflow at the same
 time. Betas never reach it.
+
+**winget.** Each stable release is submitted to winget (package
+`nwoolls.Mailboat`) by hand, once the owner has published it. A job could run
+on `release: published`, after the owner's approvals, but it would need a
+token that can open pull requests on Microsoft's repository
+(`microsoft/winget-pkgs`): a classic token with `public_repo`, which could also
+push to this repository. So the owner runs this on their Mac, signed in to
+`gh`, with the version in place of `<version>`:
+
+```
+GITHUB_TOKEN=$(gh auth token) komac update nwoolls.Mailboat --version <version> \
+  --urls https://github.com/nwoolls/mailboat/releases/download/v<version>/Mailboat_<version>_x64-setup.exe \
+         https://github.com/nwoolls/mailboat/releases/download/v<version>/Mailboat_<version>_arm64-setup.exe \
+  --release-notes-url https://github.com/nwoolls/mailboat/releases/tag/v<version> --submit
+```
+
+`komac` (`brew install komac`) takes the rest of the manifest from the
+previous version, downloads both installers to work out their checksums, and
+opens the pull request from the fork `nwoolls/winget-pkgs`. Microsoft's checks
+and a moderator then merge it, usually within a few days, and `winget upgrade`
+offers it after that. Betas are never submitted. The manifest depends on the
+installers' names (`<App>_<version>_x64-setup.exe` and
+`…_arm64-setup.exe`) and on the uninstall entry the installer writes (name
+Mailboat, publisher `nwoolls`), so a change to either updates the manifest in
+the same release.
 
 **Trying an update before shipping it.** Install the newest release by hand
 once and set Update channel to Beta. Cut a beta numbered above it, as above.

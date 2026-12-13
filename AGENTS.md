@@ -255,6 +255,13 @@ made only by `bun run version-packages`, never by hand; the new section is
 then curated as `docs/DEVELOPMENT.md` → Releasing says (the exception for 0.0.1 and 0.0.2
 under "Versions" is history, not a method).
 
+After a stable release is published, its new version still has to be
+submitted to winget by hand (`docs/DEVELOPMENT.md` → Releasing → winget). When
+the owner says a stable release is published, or an agent sees it is, offer
+to run that `komac update`. It opens a pull request on Microsoft's
+repository under the owner's account, so it waits for their OK. Then check
+that the Homebrew tap picked the version up.
+
 ### Pull requests (once the repository's ruleset is on)
 
 Nothing goes to `main` directly. For each piece of work:
