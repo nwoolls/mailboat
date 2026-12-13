@@ -12101,6 +12101,12 @@ within Mimestream and can't sync with Gmail.
         a writing request, which the policy's AI paragraph covers ("the
         text that feature works on … what you are writing"). The policy
         doesn't list settings among what's kept on the computer.
+      - [ ] Homebrew: the install command
+        (`brew install nwoolls/tap/mailboat`) in the README and on the
+        website's download section, and a line in the curated 0.6.0
+        release notes, since #463, which recorded the tap, has an empty
+        changeset. Nothing in the privacy policy changes: installing
+        through Homebrew doesn't change what the app sends.
 
 - [x] The sync log says how long ago new mail arrived *(issue #433;
       owner, 2026-12-10)*. When a sync picks up new mail, its log line
