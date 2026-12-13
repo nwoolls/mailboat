@@ -12435,6 +12435,20 @@ within Mimestream and can't sync with Gmail.
       that the reader closes; a Vitest test checks that the error arrives
       at once while offline.)*
 
+- [x] Sync asks Gmail for conversations it already knows are gone *(found
+      2026-12-12 in the quota check)*. When history reports that emails
+      were deleted, sync deletes them from the cache, then still fetches
+      each of their conversations, and Gmail answers "not found" for those
+      left with no emails. Each costs a `threads.get` (40 units), and
+      large deletions, such as Gmail emptying Spam and Trash, come in
+      bursts.
+      *(Done 2026-12-12, branch `gone-threads`: a conversation that only
+      deletions touched in the pass, and that isn't cached once they're
+      applied, isn't fetched. It still counts as changed, so the window
+      refreshes. One that still has emails, or that a new email or label
+      change touched too, is fetched as before. A sync test covers the
+      four cases.)*
+
 ## Later / unscheduled
 
 - [ ] A bar on an email's image when the pointer rests on it, with Open

@@ -1447,3 +1447,89 @@ async fn a_label_changed_in_gmail_is_read_again_and_reported() {
     assert!(outcome.labels_changed);
     assert_eq!(outcome.changed_threads, 0);
 }
+
+/// A thread that only deletions touched, and that isn't cached afterwards,
+/// isn't fetched: Gmail would only say it's gone. One that still has
+/// emails, or that something else touched too, still is.
+#[tokio::test]
+async fn threads_only_deletions_emptied_are_not_fetched() {
+    let server = MockServer::start().await;
+    mount_mailbox(&server).await;
+    Mock::given(method("POST"))
+        .and(path("/batch/gmail/v1"))
+        .respond_with(initial_batch())
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let account = add_account(&db, "a");
+    run(&db, &server, account).await.unwrap();
+    let before = server.received_requests().await.unwrap().len();
+
+    let deleted = |id: &str, thread: &str| {
+        serde_json::json!({
+            "id": "9001",
+            "messages": [{ "id": id, "threadId": thread }],
+            "messagesDeleted": [{ "message": { "id": id, "threadId": thread } }],
+        })
+    };
+    let history = serde_json::json!({
+        "history": [
+            // t2's only email: the thread is gone.
+            deleted("m3", "t2"),
+            // One of t1's two emails: t1 is still there.
+            deleted("m1", "t1"),
+            // An email of a thread that was never cached.
+            deleted("m9", "t9"),
+            // t4's only email goes, but a new one arrives in it.
+            {
+                "id": "9002",
+                "messages": [{ "id": "m6", "threadId": "t4" }],
+                "messagesAdded": [{ "message": { "id": "m6", "threadId": "t4", "labelIds": ["INBOX"] } }],
+            },
+            deleted("m5", "t4"),
+        ],
+        "historyId": "9005",
+    });
+    Mock::given(path("/gmail/v1/users/me/history"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(history))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/batch/gmail/v1"))
+        .respond_with(BatchResponder(HashMap::from([
+            ("t1", "thread_t1_archived.json"),
+            ("t4", "thread_t4.json"),
+        ])))
+        .with_priority(2)
+        .mount(&server)
+        .await;
+
+    let outcome = run(&db, &server, account).await.unwrap();
+    assert_eq!(outcome.kind, SyncKind::Incremental);
+    assert_eq!(
+        outcome.changed_threads, 4,
+        "gone threads still count as changed"
+    );
+
+    let asked: String = server.received_requests().await.unwrap()[before..]
+        .iter()
+        .filter(|r| r.url.path() == "/batch/gmail/v1")
+        .map(|r| String::from_utf8_lossy(&r.body).into_owned())
+        .collect();
+    assert!(asked.contains("/threads/t1?"), "t1 still has an email");
+    assert!(asked.contains("/threads/t4?"), "t4 got a new email");
+    assert!(!asked.contains("/threads/t2?"), "t2 is gone");
+    assert!(!asked.contains("/threads/t9?"), "t9 was never cached");
+    let conn = db.conn();
+    assert!(store::thread_id_for(&conn, account, "t2")
+        .unwrap()
+        .is_none());
+    assert!(store::thread_id_for(&conn, account, "t1")
+        .unwrap()
+        .is_some());
+    assert!(store::thread_id_for(&conn, account, "t4")
+        .unwrap()
+        .is_some());
+}

@@ -329,6 +329,8 @@ impl SyncEngine<'_> {
     /// its long fetch; the real pass at the end replays it all again.
     async fn replay(&self, start: u64, commit: bool) -> Result<(SyncOutcome, u64)> {
         let mut changed: BTreeSet<String> = BTreeSet::new();
+        // Threads something other than a deletion touched in this pass.
+        let mut live: HashSet<String> = HashSet::new();
         let mut deleted: Vec<String> = Vec::new();
         let mut added: Vec<String> = Vec::new();
         let mut page_token: Option<String> = None;
@@ -345,9 +347,13 @@ impl SyncEngine<'_> {
                     .chain(&h.labels_removed)
                 {
                     changed.insert(m.message.thread_id.clone());
+                    live.insert(m.message.thread_id.clone());
                 }
                 for m in &h.messages {
                     changed.insert(m.thread_id.clone());
+                    if h.messages_deleted.is_empty() {
+                        live.insert(m.thread_id.clone());
+                    }
                 }
                 for m in &h.messages_deleted {
                     deleted.push(m.message.id.clone());
@@ -376,7 +382,25 @@ impl SyncEngine<'_> {
         if !deleted.is_empty() {
             store::delete_messages(&mut self.db.conn(), self.account, &deleted)?;
         }
-        let ids: Vec<String> = changed.into_iter().collect();
+        // A thread only deletions touched, and that isn't cached now (its
+        // last cached email was just deleted, or it never was cached), is
+        // gone: asking Gmail would cost a threads.get to hear "not found".
+        let gone: HashSet<String> = {
+            let conn = self.db.conn();
+            let mut gone = HashSet::new();
+            for id in changed.iter().filter(|id| !live.contains(*id)) {
+                let cached = store::thread_id_for(&conn, self.account, id)?;
+                if cached.is_none() {
+                    gone.insert(id.clone());
+                }
+            }
+            gone
+        };
+        let changed_threads = changed.len();
+        let ids: Vec<String> = changed
+            .into_iter()
+            .filter(|id| !gone.contains(id))
+            .collect();
         self.fetch_chunks(&ids, None, !commit).await?;
         let (new_inbox, new_unread) = if commit {
             // Replies in muted conversations leave the Inbox before anything
@@ -396,7 +420,7 @@ impl SyncEngine<'_> {
         };
         let outcome = SyncOutcome {
             kind: SyncKind::Incremental,
-            changed_threads: ids.len(),
+            changed_threads,
             new_inbox,
             new_unread,
             labels_changed: labels_moved,
