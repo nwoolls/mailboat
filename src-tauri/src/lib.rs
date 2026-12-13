@@ -291,7 +291,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(mail_handler::MailtoQueue::default())
         .manage(jump_list::ViewRequest::default())
-        .manage(menu::MenuItems::default())
+        .manage(menu::MenuBar::default())
         .manage(ai::AiState::new())
         .manage(login_item::Offered(mode.is_normal()))
         // macOS: closing the window keeps the app running (keep_running.rs).

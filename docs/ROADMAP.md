@@ -12449,6 +12449,21 @@ within Mimestream and can't sync with Gmail.
       lists an undeleted email of, or that a new email or label change
       touched, is fetched as before. A sync test covers each case.)*
 
+- [x] macOS: menu names from the launch menu bar stay drawn under the
+      full bar *(issue #432, 2026-12-10; the owner couldn't reproduce it,
+      and the reporter hasn't answered yet)*. At launch the app shows the
+      standard menu bar. When the window sends its commands, `menu::set`
+      built a second bar and swapped it in with `app.set_menu`. The report
+      says the old titles stay drawn under the new ones until another app
+      is brought forward.
+      *(Done 2026-12-12, branch `menu-in-place`: the bar set at launch stays
+      the app's menu bar, and `set` adds the window's menus to it, as the
+      reporter suggested. It remembers what it added, so a second call (a
+      page reload) takes that out first. Checked in demo mode: the titles
+      are right after launch and after a reload. Without a reproduction,
+      it isn't known whether this fixes the report; the release asks the
+      reporter to try it.)*
+
 ## Later / unscheduled
 
 - [ ] A bar on an email's image when the pointer rests on it, with Open
