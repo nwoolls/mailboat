@@ -831,6 +831,15 @@ notes for people:
    one for this release's channel has its version. Then "Check for updates" on
    an install of that channel.
 
+**Homebrew.** The tap `nwoolls/homebrew-tap` picks up a published stable
+release by itself within six hours: its workflow
+(`.github/workflows/update-mailboat.yml` in the tap) reads the latest release,
+takes the Mac disk image's checksum from `SHA256SUMS`, tests the updated cask
+and commits it. Run that workflow from the tap's Actions tab to update it at
+once. It needs the disk image named `<App>_<version>_universal.dmg` and listed
+in `SHA256SUMS`, so a change to either updates the tap's workflow at the same
+time. Betas never reach it.
+
 **Trying an update before shipping it.** Install the newest release by hand
 once and set Update channel to Beta. Cut a beta numbered above it, as above.
 Within a minute of publishing, "Check for updates" finds it; install it to

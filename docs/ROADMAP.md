@@ -12039,6 +12039,13 @@ within Mimestream and can't sync with Gmail.
       the owner's own (the main Homebrew list needs an app to be popular
       first) and `winget` for Windows
       *(moved to 0.6.0, owner, 2026-12-10)*
+      - [x] Homebrew *(2026-12-13)*: the tap `nwoolls/homebrew-tap`
+            (`brew install nwoolls/tap/mailboat`), stable releases only. A
+            workflow in the tap checks for a new release every six hours,
+            tests the updated cask and commits it, so this repository holds
+            no token for it. The install line goes in the 0.6.0 release
+            docs.
+      - [ ] winget: the package ID is still to be chosen
 
 - [x] A writing style for each account *(owner, 2026-12-11)*: a few words
       on how the AI should write drafts from that account, such as
