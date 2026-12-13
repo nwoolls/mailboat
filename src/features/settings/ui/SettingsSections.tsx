@@ -239,8 +239,9 @@ export function PrivacySection({
 /**
  * The settings kept by the operating system: Open at login
  * (`openAtLoginRow`) and which app opens `mailto:` links
- * (`defaultMailAppRow`). Each row shows once the system has answered, and
- * not at all where it isn't offered.
+ * (`defaultMailAppRow`). Each row shows once the system has answered.
+ * Open at login is hidden where it isn't offered; Default email reader
+ * always shows, saying so where it isn't.
  */
 function SystemGroup() {
   const login = useOpenAtLogin().data;

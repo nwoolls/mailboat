@@ -2275,7 +2275,8 @@ Later.
       the uninstaller removes it), so it's offered in Settings → Apps →
       Default apps. Windows doesn't let an app make itself the default,
       so Settings → General → Email links opens that page ("Choose in
-      Windows Settings") and says which app has links now. A link
+      Windows Settings") and says which app has links now (the row is in
+      General → System since 2026-12-13). A link
       starts Mailboat with it as an argument; with Mailboat already open, the
       new copy hands it over and quits (single-instance plugin, Windows
       only). *Owner, 2026-10-25: picked Mailboat in Default apps (under
