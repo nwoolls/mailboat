@@ -59,14 +59,6 @@ impl Security {
             Security::Tls
         }
     }
-
-    /// The usual port for this kind of connection.
-    pub fn default_port(self) -> u16 {
-        match self {
-            Security::Tls => 465,
-            Security::Starttls => 587,
-        }
-    }
 }
 
 /// An address sent through its own server, as the app shows it. The
@@ -89,7 +81,7 @@ pub struct SmtpIdentity {
     /// leaves Rust.
     #[serde(skip)]
     #[specta(skip)]
-    pub password_rev: i64,
+    pub password_ref: String,
 }
 
 /// An address being added (`id` empty) or changed.
@@ -111,20 +103,21 @@ pub struct SmtpIdentityInput {
     pub is_default: bool,
 }
 
-/// The keychain entry holding an address's password, by the row's ID
-/// (never reused: the table is AUTOINCREMENT) and the password's revision.
-/// Each new password gets a new entry, so a row and its password change
-/// together: the row names the entry only once the password is in it.
-pub fn password_key(id: i64, rev: i64) -> String {
-    if rev == 0 {
-        format!("smtp-password:{id}")
-    } else {
-        format!("smtp-password:{id}:{rev}")
-    }
+/// The keychain entry holding a password, by its reference: random, made
+/// for each password saved ([`new_ref`]), so no two passwords ever share
+/// an entry, even across a replaced cache whose row IDs started over. A
+/// row names its entry only once the password is in it.
+pub fn password_key(password_ref: &str) -> String {
+    format!("smtp-password:{password_ref}")
+}
+
+/// A fresh reference for a password about to be saved.
+fn new_ref() -> String {
+    format!("{:016x}{:016x}", fastrand::u64(..), fastrand::u64(..))
 }
 
 const COLUMNS: &str = "id, account_id, email, display_name, reply_to, host, port, security, \
-                       username, is_default, password_rev";
+                       username, is_default, password_ref";
 
 fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SmtpIdentity> {
     let security: String = r.get(7)?;
@@ -139,7 +132,7 @@ fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SmtpIdentity> {
         security: Security::from_db(&security),
         username: r.get(8)?,
         is_default: r.get(9)?,
-        password_rev: r.get(10)?,
+        password_ref: r.get(10)?,
     })
 }
 
@@ -269,103 +262,101 @@ fn owned(conn: &Connection, account: AccountId, id: i64) -> Result<SmtpIdentity>
 /// The password to use: the one typed, or, for a saved address whose
 /// server and user name are unchanged, the saved one. A password only ever
 /// goes to the server it was saved for.
-fn password_for(db: &Db, input: &SmtpIdentityInput, checked: &Checked) -> Result<Option<String>> {
+enum PasswordFor {
+    Typed(String),
+    /// The saved address as read once: its password is the entry this
+    /// row names, and a save keeps it only if the row still names it.
+    Saved(SmtpIdentity),
+}
+
+fn password_for(db: &Db, input: &SmtpIdentityInput, checked: &Checked) -> Result<PasswordFor> {
     if let Some(p) = &checked.password {
-        return Ok(Some(p.clone()));
+        return Ok(PasswordFor::Typed(p.clone()));
     }
     let Some(id) = input.id else {
         return invalid("Enter the password for the mail server.");
     };
-    let saved = owned(&db.conn(), input.account_id, id)?;
+    let saved = {
+        let conn = db.conn();
+        owned(&conn, input.account_id, id)?
+    };
     if !saved.host.eq_ignore_ascii_case(&checked.host) || saved.username != checked.username {
         return invalid("Enter the password again: the server or user name changed.");
     }
-    Ok(None)
+    Ok(PasswordFor::Saved(saved))
 }
 
-/// Adds or changes an address. A new one needs its password, which goes in
-/// the keychain; the database isn't held while the keychain works (it can
-/// ask the owner). Making it the default takes that from the account's
-/// other addresses, once the address is ready to send.
+/// Adds or changes an address. A typed password goes in a new keychain
+/// entry first, and the row (new, or changed) then names that entry, in
+/// one write: a row never names an entry without its password, and if
+/// either step fails nothing changes. The database isn't held while the
+/// keychain works (it can ask the owner). Making it the default takes that
+/// from the account's other addresses in the same write.
 pub fn save(db: &Db, secrets: &dyn SecretStore, input: &SmtpIdentityInput) -> Result<SmtpIdentity> {
-    let checked = validate_input(&db.conn(), input)?;
+    let checked = {
+        let conn = db.conn();
+        validate_input(&conn, input)?
+    };
     let password = password_for(db, input, &checked)?;
-    let id = match input.id {
-        None => {
-            let Some(password) = password.as_deref() else {
-                return invalid("Enter the password for the mail server.");
+    let id = match password {
+        PasswordFor::Typed(password) => {
+            let new = new_ref();
+            secrets.set(&password_key(&new), &password)?;
+            // The entry the row names now, if it is being changed.
+            let old = match input.id {
+                Some(id) => {
+                    let conn = db.conn();
+                    Some(owned(&conn, input.account_id, id)?.password_ref)
+                }
+                None => None,
             };
-            // Not the default until its password is in: a failure leaves
-            // the account's default as it was.
-            let id = write(db, None, input, &checked, false, None)?;
-            if let Err(e) = secrets.set(&password_key(id, 0), password) {
-                // No address without its password.
-                let _ = db
-                    .conn()
-                    .execute("DELETE FROM smtp_identities WHERE id = ?1", [id]);
-                return Err(e);
-            }
-            if input.is_default {
-                make_default(db, input.account_id, id)?;
+            let written = write(db, input, &checked, &new, old.as_deref());
+            let id = match written {
+                Ok(id) => id,
+                Err(e) => {
+                    // Only the entry this save made.
+                    let _ = secrets.delete(&password_key(&new));
+                    return Err(e);
+                }
+            };
+            // No row names the old entry now. Left behind if this fails,
+            // it is never read again.
+            if let Some(old) = old {
+                let _ = secrets.delete(&password_key(&old));
             }
             id
         }
-        Some(id) => {
-            let Some(password) = password.as_deref() else {
-                // Same server and user name: the saved password stays.
-                write(db, Some(id), input, &checked, input.is_default, None)?;
-                return saved(db, id);
-            };
-            // A new password goes in a new keychain entry first; the row
-            // then takes the new settings and that entry together. If
-            // either step fails nothing changes, and the old password is
-            // never paired with a new server.
-            let old = {
-                let conn = db.conn();
-                owned(&conn, input.account_id, id)?
-            };
-            let rev = old.password_rev + 1;
-            secrets.set(&password_key(id, rev), password)?;
-            if let Err(e) = write(db, Some(id), input, &checked, input.is_default, Some(rev)) {
-                let _ = secrets.delete(&password_key(id, rev));
-                return Err(e);
-            }
-            // The old entry is no longer named by the row. Left behind if
-            // this fails, it is never read again.
-            let _ = secrets.delete(&password_key(id, old.password_rev));
-            id
+        PasswordFor::Saved(saved) => {
+            // Same server and user name: the saved password stays, if the
+            // row still names the entry checked above.
+            write(
+                db,
+                input,
+                &checked,
+                &saved.password_ref,
+                Some(&saved.password_ref),
+            )?
         }
     };
-    saved(db, id)
-}
-
-fn saved(db: &Db, id: i64) -> Result<SmtpIdentity> {
     let saved = get(&db.conn(), id)?;
     saved.ok_or_else(|| CoreError::NotFound(format!("mail server address {id}")))
 }
 
-/// Makes `id` the account's one default.
-fn make_default(db: &Db, account: AccountId, id: i64) -> Result<()> {
-    db.conn().execute(
-        "UPDATE smtp_identities SET is_default = (id = ?2) WHERE account_id = ?1",
-        params![account, id],
-    )?;
-    Ok(())
-}
-
-/// Inserts (`id` empty) or updates the row, in one transaction with
-/// clearing the account's other default.
+/// Inserts (`input.id` empty) or updates the row, naming `password_ref`'s
+/// entry, in one transaction with clearing the account's other default.
+/// An update goes ahead only while the row still names `expected` (the
+/// entry it named when the save began): a save that crossed another one
+/// changes nothing.
 fn write(
     db: &Db,
-    id: Option<i64>,
     input: &SmtpIdentityInput,
     c: &Checked,
-    is_default: bool,
-    password_rev: Option<i64>,
+    password_ref: &str,
+    expected: Option<&str>,
 ) -> Result<i64> {
     let mut conn = db.conn();
     let tx = conn.transaction()?;
-    if let Some(id) = id {
+    if let Some(id) = input.id {
         // Only the account's own address can be changed.
         let owner: Option<AccountId> = tx
             .query_row(
@@ -378,7 +369,7 @@ fn write(
             return Err(CoreError::NotFound(format!("mail server address {id}")));
         }
     }
-    if is_default {
+    if input.is_default {
         tx.execute(
             "UPDATE smtp_identities SET is_default = 0 WHERE account_id = ?1",
             [input.account_id],
@@ -391,7 +382,7 @@ fn write(
             |r| r.get(0),
         )
         .optional()?;
-    if taken.is_some_and(|t| Some(t) != id) {
+    if taken.is_some_and(|t| Some(t) != input.id) {
         return invalid("This address is already set up for this account.");
     }
     let values = params![
@@ -403,15 +394,16 @@ fn write(
         input.port,
         input.security.as_str(),
         c.username,
-        is_default,
+        input.is_default,
+        password_ref,
     ];
-    let id = match id {
+    let id = match input.id {
         None => {
             tx.execute(
                 "INSERT INTO smtp_identities
                    (account_id, email, display_name, reply_to, host, port, security, username,
-                    is_default, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                    is_default, password_ref, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 rusqlite::params_from_iter(
                     values
                         .iter()
@@ -422,16 +414,21 @@ fn write(
             tx.last_insert_rowid()
         }
         Some(id) => {
-            tx.execute(
+            let changed = tx.execute(
                 "UPDATE smtp_identities SET account_id = ?1, email = ?2, display_name = ?3,
                    reply_to = ?4, host = ?5, port = ?6, security = ?7, username = ?8,
-                   is_default = ?9, password_rev = COALESCE(?10, password_rev)
-                 WHERE id = ?11",
+                   is_default = ?9, password_ref = ?10
+                 WHERE id = ?11 AND password_ref = ?12",
                 rusqlite::params_from_iter(values.iter().copied().chain([
-                    &password_rev as &dyn rusqlite::ToSql,
                     &id as &dyn rusqlite::ToSql,
+                    &expected as &dyn rusqlite::ToSql,
                 ])),
             )?;
+            if changed == 0 {
+                return invalid(
+                    "This address was changed somewhere else. Close it and open it again.",
+                );
+            }
             id
         }
     };
@@ -439,17 +436,18 @@ fn write(
     Ok(id)
 }
 
-/// Removes an address: its password first, then the row, so a removal
-/// that fails halfway can be tried again with nothing left behind. A
-/// password already gone counts as removed.
+/// Removes an address: the row, then its password. A removal whose row
+/// can't be deleted changes nothing and can be tried again; a password
+/// whose delete fails is left behind, but no row names it, so it is never
+/// read.
 pub fn remove(db: &Db, secrets: &dyn SecretStore, account: AccountId, id: i64) -> Result<()> {
     let row = {
         let conn = db.conn();
         owned(&conn, account, id)?
     };
-    secrets.delete(&password_key(id, row.password_rev))?;
     db.conn()
         .execute("DELETE FROM smtp_identities WHERE id = ?1", [id])?;
+    let _ = secrets.delete(&password_key(&row.password_ref));
     Ok(())
 }
 
@@ -460,26 +458,26 @@ pub fn remove_account_passwords(
     secrets: &dyn SecretStore,
     account: AccountId,
 ) -> Result<()> {
-    let keys: Vec<(i64, i64)> = {
+    let refs: Vec<String> = {
         let conn = db.conn();
         let mut stmt =
-            conn.prepare("SELECT id, password_rev FROM smtp_identities WHERE account_id = ?1")?;
-        let keys = stmt
-            .query_map([account], |r| Ok((r.get(0)?, r.get(1)?)))?
+            conn.prepare("SELECT password_ref FROM smtp_identities WHERE account_id = ?1")?;
+        let refs = stmt
+            .query_map([account], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
-        keys
+        refs
     };
-    for (id, rev) in keys {
-        secrets.delete(&password_key(id, rev))?;
+    for password_ref in refs {
+        secrets.delete(&password_key(&password_ref))?;
     }
     Ok(())
 }
 
-/// The address's password, from the keychain: the one its row names, so
+/// The address's password, from the keychain: the entry its row names, so
 /// it always goes with that row's server.
 pub fn password(secrets: &dyn SecretStore, address: &SmtpIdentity) -> Result<String> {
     secrets
-        .get(&password_key(address.id, address.password_rev))?
+        .get(&password_key(&address.password_ref))?
         .ok_or_else(|| {
             CoreError::Invalid(
                 "The mail server's password is missing. Enter it again in Settings → Accounts."
@@ -491,24 +489,19 @@ pub fn password(secrets: &dyn SecretStore, address: &SmtpIdentity) -> Result<Str
 /// Tries an address's settings before they're saved (or after): connects,
 /// encrypts and signs in, sending nothing. An address being changed with
 /// its password left empty uses the saved one, if the server and user
-/// name are the same.
+/// name are the same, read from the one row checked.
 pub async fn test_connection(
     db: &Db,
     secrets: &dyn SecretStore,
     input: &SmtpIdentityInput,
 ) -> Result<()> {
-    let checked = validate_input(&db.conn(), input)?;
-    let password = match (password_for(db, input, &checked)?, input.id) {
-        (Some(p), _) => p,
-        // Unchanged, and checked to be this account's.
-        (None, Some(id)) => {
-            let saved = {
-                let conn = db.conn();
-                owned(&conn, input.account_id, id)?
-            };
-            password(secrets, &saved)?
-        }
-        (None, None) => return invalid("Enter the password for the mail server."),
+    let checked = {
+        let conn = db.conn();
+        validate_input(&conn, input)?
+    };
+    let password = match password_for(db, input, &checked)? {
+        PasswordFor::Typed(p) => p,
+        PasswordFor::Saved(saved) => password(secrets, &saved)?,
     };
     transport::check(&Server {
         host: &checked.host,
@@ -666,13 +659,13 @@ mod tests {
         let two = save(&db, &secrets, &other).unwrap();
 
         remove(&db, &secrets, account, one.id).unwrap();
-        assert_eq!(secrets.get(&password_key(one.id, 0)).unwrap(), None);
+        assert_eq!(secrets.get(&password_key(&one.password_ref)).unwrap(), None);
         assert_eq!(list(&db.conn()).unwrap().len(), 1);
 
         // Through removing the account itself, as Settings does.
         let images = std::env::temp_dir().join(format!("smtp-remove-{}", std::process::id()));
         crate::auth::tokens::remove_account(&db, &secrets, account, &images).unwrap();
-        assert_eq!(secrets.get(&password_key(two.id, 0)).unwrap(), None);
+        assert_eq!(secrets.get(&password_key(&two.password_ref)).unwrap(), None);
         assert!(list(&db.conn()).unwrap().is_empty());
     }
 
@@ -756,14 +749,76 @@ mod tests {
         let mut edit = input(account);
         edit.id = Some(other.id);
         edit.password = Some("changed".into());
+        let recorder = Recorder::new(&secrets);
         assert!(matches!(
-            save(&db, &secrets, &edit),
+            save(&db, &recorder, &edit),
             Err(CoreError::Invalid(_))
         ));
+        // The entry this save made is gone again.
+        let staged = recorder.sets();
+        assert_eq!(staged.len(), 1);
+        assert_eq!(secrets.get(&staged[0]).unwrap(), None);
         assert_eq!(
             password(&secrets, &get(&db.conn(), other.id).unwrap().unwrap()).unwrap(),
             "pa55word"
         );
+    }
+
+    /// A keychain that records the entries written to it.
+    struct Recorder<'a>(&'a MemoryStore, std::sync::Mutex<Vec<String>>);
+    impl<'a> Recorder<'a> {
+        fn new(store: &'a MemoryStore) -> Self {
+            Self(store, std::sync::Mutex::new(Vec::new()))
+        }
+        fn sets(&self) -> Vec<String> {
+            self.1.lock().unwrap().clone()
+        }
+    }
+    impl SecretStore for Recorder<'_> {
+        fn get(&self, key: &str) -> Result<Option<String>> {
+            self.0.get(key)
+        }
+        fn set(&self, key: &str, value: &str) -> Result<()> {
+            self.1.lock().unwrap().push(key.into());
+            self.0.set(key, value)
+        }
+        fn delete(&self, key: &str) -> Result<()> {
+            self.0.delete(key)
+        }
+    }
+
+    #[test]
+    fn a_save_that_crossed_another_changes_nothing() {
+        let (db, account) = db_with_account();
+        let secrets = MemoryStore::default();
+        let saved = save(&db, &secrets, &input(account)).unwrap();
+        let mut a = input(account);
+        a.id = Some(saved.id);
+        // Another save changed the password after this one read the row.
+        a.port = 587;
+        a.security = Security::Starttls;
+        a.password = None;
+        let checked = validate_input(&db.conn(), &a).unwrap();
+        let PasswordFor::Saved(read) = password_for(&db, &a, &checked).unwrap() else {
+            panic!("the saved password");
+        };
+        let mut b = input(account);
+        b.id = Some(saved.id);
+        b.password = Some("changed".into());
+        save(&db, &secrets, &b).unwrap();
+        assert!(matches!(
+            write(
+                &db,
+                &a,
+                &checked,
+                &read.password_ref,
+                Some(&read.password_ref)
+            ),
+            Err(CoreError::Invalid(_))
+        ));
+        let now = get(&db.conn(), saved.id).unwrap().unwrap();
+        assert_eq!(now.port, saved.port);
+        assert_eq!(password(&secrets, &now).unwrap(), "changed");
     }
 
     /// A keychain that reads and deletes but refuses every write.

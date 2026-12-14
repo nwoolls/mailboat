@@ -202,9 +202,10 @@ export function PrivacySection({
 }) {
   const settings = useAppSettings().data;
   const smtp = useSmtpIdentities();
-  // Not shown until the count is known: "none" while it loads would be
-  // wrong for anyone who has added one.
-  if (!settings || smtp.isLoading) return null;
+  // Not shown until the count is known: "none" while it loads, or while a
+  // retry waits, would be wrong for anyone who has added one. A query that
+  // isn't running at all (outside the app) counts as none.
+  if (!settings || (smtp.isPending && smtp.fetchStatus !== "idle")) return null;
   const mailServers = smtp.data ? smtp.data.length : smtp.isError ? null : 0;
   return (
     <>

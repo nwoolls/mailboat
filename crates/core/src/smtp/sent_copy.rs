@@ -93,6 +93,7 @@ pub async fn retry(db: &Db, gmail: &GmailClient, account: AccountId) -> Result<R
         "DELETE FROM smtp_sent_copies WHERE account_id = ?1 AND attempts >= ?2",
         params![account, MAX_ATTEMPTS],
     )?;
+    let first_try_cutoff = now_millis() - FIRST_TRY_MS;
     // Only the IDs: each message, which can be large, is read when its
     // turn comes, so the queue is never all in memory at once.
     let kept: Vec<i64> = {
@@ -102,7 +103,7 @@ pub async fn retry(db: &Db, gmail: &GmailClient, account: AccountId) -> Result<R
              WHERE account_id = ?1 AND (attempts > 0 OR created_at < ?2) ORDER BY id",
         )?;
         let rows = stmt
-            .query_map(params![account, now_millis() - FIRST_TRY_MS], |r| r.get(0))?
+            .query_map(params![account, first_try_cutoff], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         rows
     };
@@ -110,8 +111,6 @@ pub async fn retry(db: &Db, gmail: &GmailClient, account: AccountId) -> Result<R
         given_up,
         ..Retried::default()
     };
-    let total = kept.len();
-    let mut gone = 0;
     for id in kept {
         let copy: Option<(Vec<u8>, Option<String>)> = {
             let conn = db.conn();
@@ -124,7 +123,6 @@ pub async fn retry(db: &Db, gmail: &GmailClient, account: AccountId) -> Result<R
         };
         // Gone since the list was read (put in by the send that kept it).
         let Some((raw, thread)) = copy else {
-            gone += 1;
             continue;
         };
         let result = insert(gmail, &raw, thread.as_deref()).await;
@@ -145,6 +143,15 @@ pub async fn retry(db: &Db, gmail: &GmailClient, account: AccountId) -> Result<R
             }
         }
     }
-    out.left = total - out.copied - gone;
+    // What this retry could have put in and is still waiting, counted
+    // after the pass: a copy put in by its own send meanwhile isn't left,
+    // nor is one still at its first try.
+    let left: i64 = db.conn().query_row(
+        "SELECT COUNT(*) FROM smtp_sent_copies
+         WHERE account_id = ?1 AND (attempts > 0 OR created_at < ?2)",
+        params![account, first_try_cutoff],
+        |r| r.get(0),
+    )?;
+    out.left = usize::try_from(left).unwrap_or(0);
     Ok(out)
 }

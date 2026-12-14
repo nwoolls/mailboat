@@ -652,12 +652,12 @@ ALTER TABLE accounts ADD COLUMN writing_style TEXT NOT NULL DEFAULT '';
 
 /// Addresses sent through the person's own mail server (`crate::smtp`).
 /// Each belongs to a Gmail account and goes with it; the password is in
-/// the keychain under the row's ID and `password_rev`
-/// (`smtp::password_key`), so AUTOINCREMENT keeps a removed address's ID,
-/// and with it a password left behind, from ever being given to another.
-/// A new password is kept under the next revision before the row names
-/// it, so the row's server and the password it points to always go
-/// together. `is_default` makes it
+/// the keychain under `password_ref`, a random reference made for each
+/// password saved (`smtp::password_key`), so no two passwords share an
+/// entry, even after the cache is replaced and row IDs start over. The
+/// password goes in before the row names it, so a row and the password it
+/// names always go together. AUTOINCREMENT still keeps IDs from being
+/// reused. `is_default` makes it
 /// the account's From for new mail in the app, over Gmail's default.
 ///
 /// `smtp_sent_copies` holds a message the server took but Gmail's Sent
@@ -675,7 +675,7 @@ CREATE TABLE IF NOT EXISTS smtp_identities (
   security TEXT NOT NULL CHECK (security IN ('tls', 'starttls')),
   username TEXT NOT NULL,
   is_default INTEGER NOT NULL DEFAULT 0,
-  password_rev INTEGER NOT NULL DEFAULT 0,
+  password_ref TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   UNIQUE (account_id, email)
 );

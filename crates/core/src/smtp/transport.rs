@@ -117,8 +117,8 @@ pub(super) async fn check_with(
     tls: TlsParameters,
     limit: Duration,
 ) -> Result<()> {
-    let mut conn = connect(server, tls, limit).await?;
-    goodbye(&mut conn, limit).await;
+    let conn = connect(server, tls, limit).await?;
+    goodbye(conn, limit).await;
     Ok(())
 }
 
@@ -165,8 +165,11 @@ pub(super) async fn deliver(
     let handed = hand_over(&mut conn, envelope, message, limit).await;
     match handed {
         Ok(()) => {
-            // Taken. A goodbye that fails or never comes changes nothing.
-            goodbye(&mut conn, limit).await;
+            // Taken. The goodbye goes on by itself: the send is done, and
+            // the copy for Gmail's Sent shouldn't wait on a server that
+            // never says goodbye. One that fails or never comes changes
+            // nothing.
+            tokio::spawn(goodbye(conn, limit));
             Ok(())
         }
         Err(e) => {
@@ -238,7 +241,7 @@ async fn hand_over(
 }
 
 /// Says goodbye, as a courtesy: nothing waits on it for long.
-async fn goodbye(conn: &mut AsyncSmtpConnection, limit: Duration) {
+async fn goodbye(mut conn: AsyncSmtpConnection, limit: Duration) {
     if tokio::time::timeout(limit, conn.quit()).await.is_err() {
         let _ = tokio::time::timeout(limit, conn.abort()).await;
     }
@@ -542,6 +545,7 @@ Bcc: in the body stays\r\n";
     #[tokio::test]
     async fn a_goodbye_that_never_comes_doesnt_hold_up_the_send() {
         let test = TestServer::start(Security::Tls, Behavior::StallAtQuit).await;
+        let started = std::time::Instant::now();
         deliver(
             &server(&test, Security::Tls),
             test.client_tls(),
@@ -551,6 +555,9 @@ Bcc: in the body stays\r\n";
         )
         .await
         .unwrap();
+        // Back as soon as the server took it, not after the goodbye's
+        // time limit.
+        assert!(started.elapsed() < SHORT, "{:?}", started.elapsed());
         assert!(!test.received().await.data.is_empty());
     }
 }

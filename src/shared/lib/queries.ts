@@ -1144,6 +1144,10 @@ export function useMailEvents() {
         void qc.invalidateQueries({ queryKey: keys.savedSearches });
         // A new sign-in may have added the permission rules need.
         void qc.invalidateQueries({ queryKey: keys.rules });
+        // A removed account's From addresses go with it (also when another
+        // copy of the app removed it).
+        void qc.invalidateQueries({ queryKey: keys.identities });
+        void qc.invalidateQueries({ queryKey: keys.smtpIdentities });
         void qc.invalidateQueries({ queryKey: keys.vacations });
       }),
       events.identitiesChangedEvent.listen(() => {

@@ -12316,6 +12316,23 @@ within Mimestream and can't sync with Gmail.
       cache (`docs/DEVELOPMENT.md`), and that case gets the simplest fix or
       none (owner, 2026-11-27). A duplicate in Sent is also already
       accepted after an insert that timed out.)*
+      *(2026-12-13, review round 3 (one reviewer): its findings came back
+      to the password storage again, so the owner chose a redesign over
+      another patch. Each password now has a random reference, and the
+      keychain entry is made before the row names it, for new addresses
+      too; a change goes ahead only while the row still names the entry
+      it started from, and a rollback deletes only its own entry
+      (`docs/ARCHITECTURE.md`, 2026-12-13). Also fixed: Test connection
+      reads the saved address once; the server's goodbye after the email
+      is taken runs in the background, so the copy for Sent is kept at
+      once; Settings → Privacy also waits while a read is paused, and the
+      address list refreshes when accounts change; the count of copies
+      left is taken after the retry. Rejected: a port or encryption change
+      on the same server keeps the saved password, since the certificate
+      proves the server's name and switching between 465 and 587 is the
+      usual change; races between two saves or a save and Test connection
+      need two copies of the app, since the form is locked while it saves
+      or tests.)*
       Competitors: Apple Mail, Outlook and Thunderbird send through any
       server. Effort: medium
 
@@ -12509,8 +12526,9 @@ within Mimestream and can't sync with Gmail.
         added, with the user name and password they gave it, and a copy is
         put in their Gmail's Sent), and the keychain sentence (the
         passwords of mail servers they add). Test connection sends the user
-        name and password typed in the form to that server, before the
-        address is saved. If Gmail can't take the copy for Sent at once,
+        name and password to that server: the ones typed in the form,
+        before the address is saved, or, while editing an address whose
+        server and user name are unchanged, the saved password. If Gmail can't take the copy for Sent at once,
         it is tried again after each sync, and given up after 50 tries. The feature's pull request already updates Settings →
         Privacy to say this.
 
