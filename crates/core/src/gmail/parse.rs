@@ -49,6 +49,7 @@ pub fn message_to_incoming(msg: &Message) -> IncomingMessage {
         from: h("From").and_then(|v| parse_address_list(&v).into_iter().next()),
         to: h("To").map(|v| parse_address_list(&v)).unwrap_or_default(),
         cc: h("Cc").map(|v| parse_address_list(&v)).unwrap_or_default(),
+        bcc: h("Bcc").map(|v| parse_address_list(&v)).unwrap_or_default(),
         reply_to: h("Reply-To")
             .map(|v| parse_address_list(&v))
             .unwrap_or_default(),

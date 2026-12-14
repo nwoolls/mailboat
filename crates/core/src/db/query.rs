@@ -826,8 +826,8 @@ pub fn outside_spam_trash(
 /// only from this thread row, which belongs to exactly one account.
 pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
     let thread = thread_summary(conn, id)?;
-    let mut stmt = conn.prepare(
-        "SELECT m.id, m.account_id, m.thread_id, m.from_name, m.from_email, m.to_json, m.cc_json,
+    let mut stmt = conn.prepare(concat!(
+        r#"SELECT m.id, m.account_id, m.thread_id, m.from_name, m.from_email, m.to_json, m.cc_json,
            m.subject, m.snippet, m.internal_date, m.has_attachments,
            EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
                    WHERE ml.message_id = m.id AND l.gmail_label_id = 'UNREAD'),
@@ -840,13 +840,25 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
            EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
                    WHERE ml.message_id = m.id AND l.gmail_label_id = 'INBOX'),
            (SELECT group_concat(ml.label_id) FROM message_labels ml JOIN labels l ON l.id = ml.label_id
-            WHERE ml.message_id = m.id AND l.kind = 'user')
-         FROM messages m WHERE m.thread_id = ?1 ORDER BY m.internal_date, m.id",
-    )?;
+            WHERE ml.message_id = m.id AND l.kind = 'user'),
+           m.bcc_json, "#,
+        sent_not_draft!(),
+        "
+         FROM messages m WHERE m.thread_id = ?1 ORDER BY m.internal_date, m.id"
+    ))?;
     let messages = stmt
         .query_map([id], |r| {
             let to: String = r.get(5)?;
             let cc: String = r.get(6)?;
+            // Unknown Bcc matters only on a sent email: Gmail gives none
+            // on mail you got, so there it's known to be empty.
+            let bcc: Option<String> = r.get(17)?;
+            let sent: bool = r.get(18)?;
+            let bcc = match bcc {
+                Some(json) => Some(serde_json::from_str(&json).unwrap_or_default()),
+                None if sent => None,
+                None => Some(Vec::new()),
+            };
             Ok(MessageMeta {
                 id: r.get(0)?,
                 account_id: r.get(1)?,
@@ -857,6 +869,7 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
                 },
                 to: serde_json::from_str(&to).unwrap_or_default(),
                 cc: serde_json::from_str(&cc).unwrap_or_default(),
+                bcc,
                 subject: r.get(7)?,
                 snippet: r.get(8)?,
                 internal_date: r.get(9)?,

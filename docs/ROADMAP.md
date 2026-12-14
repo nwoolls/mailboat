@@ -12579,12 +12579,23 @@ within Mimestream and can't sync with Gmail.
 
 ### Bugs
 
-- [ ] Show Bcc in an email's Details *(owner report while testing #328,
+- [x] Show Bcc in an email's Details *(owner report while testing #328,
       2026-12-14; the owner put it in 0.6.0)*. An email you sent with a Bcc shows only From, To and
       Cc in Mailboat, though Gmail shows the Bcc: the cache doesn't keep
       it (see the Details fix of 2026-11-08). True of every sent email,
       not only those sent through your own mail server. Keep the Bcc
       when syncing a message from Sent and show it on its own line.
+      *(Done 2026-12-14, branch `bcc-details`: sync asks Gmail for Bcc with
+      the other headers and keeps it, so a sent email shows a Bcc line in
+      Details, and "bcc" after Cc on its addressing line. For an email
+      cached before this whose Bcc is still unknown, opening its Details
+      asks Gmail once and keeps the answer; if Gmail can't be reached, the
+      line is left out until Details open again. There's no one-time
+      catch-up for the whole Sent folder (owner, 2026-12-14). Send again
+      reads the kept Bcc too. Rust tests cover sync keeping it, asking once
+      and not asking for mail you got; browser tests cover asking on open,
+      a kept Bcc, and a failed request (Architecture decisions,
+      2026-12-14).)*
 
 - [ ] `winget uninstall` shows the uninstaller's window *(found
       2026-12-13 testing the winget manifest in the Windows VM)*: Tauri's

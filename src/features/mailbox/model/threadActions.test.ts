@@ -261,6 +261,7 @@ describe("withDetailAction", () => {
     from: { name: null, email: "a@x" },
     to: [],
     cc: [],
+    bcc: [],
     internalDate: id,
     unread,
     draft: false,

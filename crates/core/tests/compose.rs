@@ -1594,7 +1594,8 @@ fn sent_by_me(db: &Db) -> (AccountId, ThreadId, MessageId) {
         .unwrap();
     db.conn()
         .execute(
-            "UPDATE messages SET from_email = 'Events@X.example' WHERE id = ?1",
+            // Cached before sync kept Bcc: not known yet.
+            "UPDATE messages SET from_email = 'Events@X.example', bcc_json = NULL WHERE id = ?1",
             [m2],
         )
         .unwrap();
@@ -1707,6 +1708,134 @@ async fn send_again_opens_without_bcc_when_gmail_cant_be_asked() {
         "empty because unknown, and the composer says so"
     );
     assert_eq!(source.text, "Lunch at noon?");
+}
+
+/// The Bcc the reader's Details shows (`MessageMeta::bcc`), by message.
+fn detail_bcc(db: &Db, thread: ThreadId, m: MessageId) -> Option<Vec<String>> {
+    let detail = query::thread_detail(&db.conn(), thread).unwrap();
+    let meta = detail.messages.into_iter().find(|x| x.id == m).unwrap();
+    meta.bcc
+        .map(|list| list.into_iter().map(|b| b.email).collect())
+}
+
+#[tokio::test]
+async fn a_sent_emails_bcc_is_asked_of_gmail_once_then_kept() {
+    // Synced before sync kept Bcc: unknown until its Details are opened,
+    // then asked of Gmail once and kept.
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages/m2"))
+        .and(query_param("metadataHeaders", "Bcc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "m2", "threadId": "t1",
+            "payload": { "headers": [
+                { "name": "Bcc", "value": "Lee Kim <lee@y.example>, sam@y.example" }
+            ]}
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let (_, thread, m2) = sent_by_me(&db);
+    let (gmail, _) = client(&server.uri());
+    assert_eq!(detail_bcc(&db, thread, m2), None, "not known yet");
+    for _ in 0..2 {
+        let bcc = compose::message_bcc(&db, &gmail, m2).await.unwrap();
+        let emails: Vec<_> = bcc.iter().map(|b| b.email.as_str()).collect();
+        assert_eq!(emails, ["lee@y.example", "sam@y.example"]);
+        assert_eq!(bcc[0].name.as_deref(), Some("Lee Kim"));
+    }
+    assert_eq!(
+        detail_bcc(&db, thread, m2),
+        Some(vec!["lee@y.example".into(), "sam@y.example".into()])
+    );
+    // Send again reads it from the cache now: the mock allows one request.
+    let source = compose::again::source(&db, &gmail, thread).await.unwrap();
+    assert_eq!(source.bcc.len(), 2);
+    assert!(!source.bcc_unknown);
+}
+
+#[tokio::test]
+async fn an_email_you_didnt_send_has_no_bcc_and_gmail_isnt_asked() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let (a, thread, _) = sent_by_me(&db);
+    let m1 = message_id(&db, a, "m1");
+    db.conn()
+        .execute("UPDATE messages SET bcc_json = NULL WHERE id = ?1", [m1])
+        .unwrap();
+    let (gmail, _) = client(&server.uri());
+    assert_eq!(detail_bcc(&db, thread, m1), Some(vec![]));
+    assert!(compose::message_bcc(&db, &gmail, m1)
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
+async fn sync_keeps_the_bcc_of_an_email_you_sent() {
+    // Sync asks Gmail for Bcc with the other headers, and fills it in on an
+    // email cached before it did (review: from a row already there, so the
+    // update, not only the insert, is covered).
+    let server = MockServer::start().await;
+    let db = Db::open_in_memory().unwrap();
+    let (a, thread, m2) = sent_by_me(&db);
+    assert_eq!(detail_bcc(&db, thread, m2), None);
+    // Gmail's answer: the fixture, with m2 sent and a Bcc on it.
+    let mut t: serde_json::Value = serde_json::from_str(&fixture("thread_t1.json")).unwrap();
+    let sent = t["messages"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|m| m["id"] == "m2")
+        .unwrap();
+    sent["labelIds"].as_array_mut().unwrap().push("SENT".into());
+    sent["payload"]["headers"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({ "name": "Bcc", "value": "Lee Kim <lee@y.example>" }));
+    // The thread request carries Bcc among its headers.
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/threads/t1"))
+        .and(query_param("format", "metadata"))
+        .and(query_param("metadataHeaders", "Bcc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(t))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (gmail, _) = client(&server.uri());
+    let fetched = gmail.thread_metadata("t1").await.unwrap().unwrap();
+    store::upsert_thread(&mut db.conn(), a, &parse::thread_to_incoming(&fetched)).unwrap();
+    assert_eq!(
+        detail_bcc(&db, thread, m2),
+        Some(vec!["lee@y.example".into()])
+    );
+    // Known now: Details asks Gmail nothing (the mock allows one request).
+    let bcc = compose::message_bcc(&db, &gmail, m2).await.unwrap();
+    assert_eq!(bcc.len(), 1);
+}
+
+#[tokio::test]
+async fn an_answer_with_no_headers_leaves_the_bcc_unknown() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages/m2"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({ "id": "m2", "threadId": "t1" })),
+        )
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let (_, thread, m2) = sent_by_me(&db);
+    let (gmail, _) = client(&server.uri());
+    assert!(compose::message_bcc(&db, &gmail, m2).await.is_err());
+    assert_eq!(detail_bcc(&db, thread, m2), None, "still unknown");
 }
 
 #[tokio::test]

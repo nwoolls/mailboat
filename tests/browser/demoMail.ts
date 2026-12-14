@@ -89,6 +89,8 @@ export function messagesOf(c: DemoConversation, threadId: number, firstId: numbe
     from: person(m.from),
     to: (m.to ?? [m.from === "me" ? other : "me"]).map(person),
     cc: (m.cc ?? []).map(person),
+    // Known and empty: the demo's emails have no Bcc.
+    bcc: [] as { name: string | null; email: string }[] | null,
     subject: m.subject ?? `Re: ${subject}`,
     snippet: snippet(m.text),
     internalDate: sentAt(m.ago),

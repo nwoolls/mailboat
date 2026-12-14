@@ -37,6 +37,8 @@ pub struct IncomingMessage {
     pub from: Option<Address>,
     pub to: Vec<Address>,
     pub cc: Vec<Address>,
+    /// Only on your own sent copy: Gmail doesn't give it on mail you got.
+    pub bcc: Vec<Address>,
     /// Where replies should go, if not to From.
     pub reply_to: Vec<Address>,
     pub rfc822_message_id: Option<String>,
@@ -192,14 +194,14 @@ pub fn upsert_thread(
         tx.execute(
             &format!("INSERT INTO messages (id, account_id, thread_id, gmail_message_id, internal_date, subject, snippet,
                from_name, from_email, to_json, cc_json, rfc822_message_id, in_reply_to, references_header, has_attachments,
-               reply_to_json)
-             VALUES ({NEXT_MESSAGE_ID}, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+               reply_to_json, bcc_json)
+             VALUES ({NEXT_MESSAGE_ID}, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
              ON CONFLICT (account_id, gmail_message_id) DO UPDATE SET
                thread_id = excluded.thread_id, internal_date = excluded.internal_date,
                subject = excluded.subject, snippet = excluded.snippet,
                from_name = excluded.from_name, from_email = excluded.from_email,
                to_json = excluded.to_json, cc_json = excluded.cc_json,
-               reply_to_json = excluded.reply_to_json,
+               reply_to_json = excluded.reply_to_json, bcc_json = excluded.bcc_json,
                rfc822_message_id = excluded.rfc822_message_id, in_reply_to = excluded.in_reply_to,
                references_header = excluded.references_header,
                -- Once the body is fetched, its attachment list is the
@@ -224,6 +226,7 @@ pub fn upsert_thread(
                 msg.references,
                 msg.has_attachments,
                 serde_json::to_string(&msg.reply_to)?,
+                serde_json::to_string(&msg.bcc)?,
             ],
         )?;
         let message_id: MessageId = tx.query_row(

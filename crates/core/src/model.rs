@@ -389,6 +389,10 @@ pub struct MessageMeta {
     pub from: Address,
     pub to: Vec<Address>,
     pub cc: Vec<Address>,
+    /// Only an email you sent has one (Gmail keeps Bcc on your own sent
+    /// copy). `None` when it isn't known yet: a sent email synced before
+    /// sync asked for Bcc, which `message_bcc` fills in.
+    pub bcc: Option<Vec<Address>>,
     pub subject: String,
     pub snippet: String,
     /// Unix milliseconds.
