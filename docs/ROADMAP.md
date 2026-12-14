@@ -12402,27 +12402,6 @@ within Mimestream and can't sync with Gmail.
       Gmail-style layout picked over "add a condition" rows because Gmail
       users know it (owner).
 
-- [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply
-      from the GotEmail and bytemail notes in "Later / unscheduled", and
-      nudges from "Only in Gmail's own app"; owner, 2026-12-10)*. Gmail
-      brings an old conversation back to the top of the Inbox with
-      "Received 3 days ago. Reply?" or "Sent 5 days ago. Follow up?". It
-      works them out on its own servers, and the API has nothing for
-      them: no label, field or setting. The app can work out the same
-      from mail it already has, so nothing is kept and nothing runs on a
-      timer: a nudge is there the next time the person looks, as in Gmail.
-      - Waiting on you (To Reply): the last email is from someone else,
-        addressed to the person, a few days old, and not answered.
-      - Waiting on them: the last email is one the person sent, a few
-        days old, and nobody has replied.
-      - Each is a view (a query on the cache, like a saved search that
-        runs locally), and its conversations' rows can show how long
-        they've waited.
-      Gmail decides which emails deserve a nudge in ways it doesn't
-      publish, so the app uses plain rules, settled with the owner first:
-      the number of days, and what to leave out (mailing lists, receipts,
-      newsletters, automatic replies).
-
 - [x] Open an image in an email in Preview, to print it *(owner request,
       2026-12-11; Gmail has this)*. On the Mac, right-clicking an image in
       an email shows Quick Look first. Quick Look shows the image in the
@@ -12999,6 +12978,28 @@ within Mimestream and can't sync with Gmail.
       reporter to try it.)*
 
 ## Later / unscheduled
+
+- [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply
+      from the GotEmail and bytemail notes in "Later / unscheduled", and
+      nudges from "Only in Gmail's own app"; owner, 2026-12-10)* *(Moved
+      out of 0.6.0 by the owner on 2026-12-14, before it was built.)*
+      Gmail brings an old conversation back to the top of the Inbox with
+      "Received 3 days ago. Reply?" or "Sent 5 days ago. Follow up?". It
+      works them out on its own servers, and the API has nothing for
+      them: no label, field or setting. The app can work out the same
+      from mail it already has, so nothing is kept and nothing runs on a
+      timer: a nudge is there the next time the person looks, as in Gmail.
+      - Waiting on you (To Reply): the last email is from someone else,
+        addressed to the person, a few days old, and not answered.
+      - Waiting on them: the last email is one the person sent, a few
+        days old, and nobody has replied.
+      - Each is a view (a query on the cache, like a saved search that
+        runs locally), and its conversations' rows can show how long
+        they've waited.
+      Gmail decides which emails deserve a nudge in ways it doesn't
+      publish, so the app uses plain rules, settled with the owner first:
+      the number of days, and what to leave out (mailing lists, receipts,
+      newsletters, automatic replies).
 
 - [ ] Linux notifications: a service that stays on the bus but never
       answers holds up every later notification *(found in review of
@@ -14175,10 +14176,10 @@ runs, as with Snooze and Schedule send above.
 - Confidential mode: can't be built outside Gmail, and such emails arrive
   as a link to read in Gmail.
 - Templates: Mailboat's own, in 0.4.0 ("Templates").
-- Nudges (Gmail brings back mail you haven't answered): in 0.6.0, worked
-  out from the cache ("Waiting on you and waiting on them"). "Remind me if
-  no reply" in the bytemail notes is the version with a time the person
-  picks.
+- Nudges (Gmail brings back mail you haven't answered): in "Later /
+  unscheduled" (moved out of 0.6.0), worked out from the cache ("Waiting
+  on you and waiting on them"). "Remind me if no reply" in the bytemail
+  notes is the version with a time the person picks.
 - Smart Compose: the AI writing features cover a similar need.
 
 ### Considered, not planned (settings comparison, 2026-10-19)
