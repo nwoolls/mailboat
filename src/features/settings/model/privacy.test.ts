@@ -179,6 +179,10 @@ describe("what leaves the computer", () => {
     expect(at(1).now).toBe("1 address sends through its own mail server.");
     expect(at(2).now).toBe("2 addresses send through their own mail servers.");
     expect(at(2).when).toContain("When you send from one of those addresses");
+    // Unknown (the list couldn't be read): no claim that there are none.
+    const unknown = leavesRows(settings(), ids(1), null).find((r) => r.id === "mailServers")!;
+    expect(unknown.now).toBe("The addresses set up with their own mail server couldn't be read.");
+    expect(unknown.when).toContain("When you send from an address set up with its own mail server");
   });
 
   it("points each row at the section where it is changed", () => {

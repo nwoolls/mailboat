@@ -270,6 +270,7 @@ mod tests {
             security: Security::Tls,
             username: "maya".into(),
             is_default,
+            password_rev: 0,
         }
     }
 

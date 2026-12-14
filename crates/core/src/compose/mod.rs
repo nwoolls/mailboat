@@ -366,7 +366,7 @@ async fn send_through(
     msg: &OutgoingMessage,
     raw: &[u8],
 ) -> Result<()> {
-    let password = smtp::password(secrets, server.id)?;
+    let password = smtp::password(secrets, server)?;
     let recipients = msg.to.iter().chain(&msg.cc).chain(&msg.bcc);
     let envelope = smtp::envelope(&msg.from.email, recipients.map(|a| a.email.as_str()))?;
     smtp::send(

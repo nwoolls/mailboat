@@ -59,12 +59,13 @@ export function cloudUses(ai: AiSettings): string[] {
 /**
  * `accountIds` are the accounts that exist now: AI apps count only those,
  * and drafts only for accounts they can also read, as the server does.
- * `mailServers` is how many addresses send through their own mail server.
+ * `mailServers` is how many addresses send through their own mail server,
+ * or `null` when they couldn't be read.
  */
 export function leavesRows(
   settings: AppSettings_Serialize,
   accountIds: readonly number[],
-  mailServers = 0,
+  mailServers: number | null = 0,
 ): PrivacyRow[] {
   const prefetch = settings.imagePrefetch;
   const block = settings.remoteImages === "block";
@@ -112,14 +113,20 @@ export function leavesRows(
       id: "mailServers",
       where: "Mail servers you add",
       gets: "Each email you send from an address set up with its own mail server, and the user name and password that address signs in with. The copy in Sent goes to Google; one Google can't take at once waits in the mail cache and is tried again after each sync.",
-      when: mailServers
-        ? "When you send from one of those addresses, and when you press Test connection."
-        : "Only when you press Test connection while adding an address.",
-      now: mailServers
-        ? mailServers === 1
-          ? "1 address sends through its own mail server."
-          : `${mailServers} addresses send through their own mail servers.`
-        : "No address sends through its own mail server.",
+      when:
+        mailServers === null
+          ? "When you send from an address set up with its own mail server, and when you press Test connection."
+          : mailServers
+            ? "When you send from one of those addresses, and when you press Test connection."
+            : "Only when you press Test connection while adding an address.",
+      now:
+        mailServers === null
+          ? "The addresses set up with their own mail server couldn't be read."
+          : mailServers
+            ? mailServers === 1
+              ? "1 address sends through its own mail server."
+              : `${mailServers} addresses send through their own mail servers.`
+            : "No address sends through its own mail server.",
       section: "accounts",
       sectionLabel: "Accounts",
     },

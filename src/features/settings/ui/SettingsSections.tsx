@@ -201,8 +201,11 @@ export function PrivacySection({
   onSelect: (section: SettingsSectionId) => void;
 }) {
   const settings = useAppSettings().data;
-  const mailServers = useSmtpIdentities().data?.length ?? 0;
-  if (!settings) return null;
+  const smtp = useSmtpIdentities();
+  // Not shown until the count is known: "none" while it loads would be
+  // wrong for anyone who has added one.
+  if (!settings || smtp.isLoading) return null;
+  const mailServers = smtp.data ? smtp.data.length : smtp.isError ? null : 0;
   return (
     <>
       <Group title="Leaves this computer">

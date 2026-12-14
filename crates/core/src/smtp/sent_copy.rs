@@ -7,7 +7,7 @@
 //! the send. A copy Gmail couldn't take is kept in the database and tried
 //! again after each sync of its account, until it's in.
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 
 use crate::db::{now_millis, Db};
 use crate::error::{CoreError, Result};
@@ -93,16 +93,16 @@ pub async fn retry(db: &Db, gmail: &GmailClient, account: AccountId) -> Result<R
         "DELETE FROM smtp_sent_copies WHERE account_id = ?1 AND attempts >= ?2",
         params![account, MAX_ATTEMPTS],
     )?;
-    let kept: Vec<(i64, Vec<u8>, Option<String>)> = {
+    // Only the IDs: each message, which can be large, is read when its
+    // turn comes, so the queue is never all in memory at once.
+    let kept: Vec<i64> = {
         let conn = db.conn();
         let mut stmt = conn.prepare(
-            "SELECT id, raw, gmail_thread_id FROM smtp_sent_copies
+            "SELECT id FROM smtp_sent_copies
              WHERE account_id = ?1 AND (attempts > 0 OR created_at < ?2) ORDER BY id",
         )?;
         let rows = stmt
-            .query_map(params![account, now_millis() - FIRST_TRY_MS], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-            })?
+            .query_map(params![account, now_millis() - FIRST_TRY_MS], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         rows
     };
@@ -111,7 +111,22 @@ pub async fn retry(db: &Db, gmail: &GmailClient, account: AccountId) -> Result<R
         ..Retried::default()
     };
     let total = kept.len();
-    for (id, raw, thread) in kept {
+    let mut gone = 0;
+    for id in kept {
+        let copy: Option<(Vec<u8>, Option<String>)> = {
+            let conn = db.conn();
+            conn.query_row(
+                "SELECT raw, gmail_thread_id FROM smtp_sent_copies WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+        };
+        // Gone since the list was read (put in by the send that kept it).
+        let Some((raw, thread)) = copy else {
+            gone += 1;
+            continue;
+        };
         let result = insert(gmail, &raw, thread.as_deref()).await;
         match result {
             Ok(_) => {
@@ -130,6 +145,6 @@ pub async fn retry(db: &Db, gmail: &GmailClient, account: AccountId) -> Result<R
             }
         }
     }
-    out.left = total - out.copied;
+    out.left = total - out.copied - gone;
     Ok(out)
 }

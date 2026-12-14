@@ -12214,9 +12214,12 @@ within Mimestream and can't sync with Gmail.
 
 - [x] Send from your own address through its own mail server (SMTP)
       *(proposed in [#322](https://github.com/nwoolls/mailboat/issues/322);
-      added by the owner, 2026-12-03)*. Gmail stops sending as an address
-      from another provider in January 2027
+      added by the owner, 2026-12-03)*. Gmail removes "Send as" for
+      addresses at other providers in January 2027, in Gmail on the web
+      and in its mobile apps
       ([Google's notice](https://support.google.com/mail/answer/17101213)).
+      The notice says the Gmail API can still be used, but doesn't say
+      what the API does with a From at such an address.
       People who forward a mailbox on their own domain to a personal Gmail
       account lose the way to reply from that address. Gmail-to-Gmail
       aliases and Google Workspace aliases are not affected.
@@ -12300,6 +12303,19 @@ within Mimestream and can't sync with Gmail.
       password goes to Windows Credential Manager through the same
       keychain code as sign-in tokens. Linux is the same, with its
       desktop keyring. Left: the owner trying it, and the release docs.)*
+      *(2026-12-13, review round 2 (one reviewer), fixed: a password is
+      saved in a new keychain entry before the address's row points to it,
+      so an edit whose new password can't be saved changes nothing, and a
+      server never gets the password saved for another address; the copies
+      kept for Gmail's Sent are read one at a time when retried, not all at
+      once; another copy of the app open on the same cache sees an address
+      that was added, changed or removed; Settings → Privacy waits until it
+      knows how many addresses there are, and says so when it can't tell.
+      Rejected: two copies of the app retrying the same kept copy at once
+      could put it in Sent twice. Only a developer runs two copies on one
+      cache (`docs/DEVELOPMENT.md`), and that case gets the simplest fix or
+      none (owner, 2026-11-27). A duplicate in Sent is also already
+      accepted after an insert that timed out.)*
       Competitors: Apple Mail, Outlook and Thunderbird send through any
       server. Effort: medium
 
@@ -12492,8 +12508,11 @@ within Mimestream and can't sync with Gmail.
         email sent from such an address goes to the mail server the person
         added, with the user name and password they gave it, and a copy is
         put in their Gmail's Sent), and the keychain sentence (the
-        passwords of mail servers they add). The feature's pull request
-        already updates Settings → Privacy to say this.
+        passwords of mail servers they add). Test connection sends the user
+        name and password typed in the form to that server, before the
+        address is saved. If Gmail can't take the copy for Sent at once,
+        it is tried again after each sync, and given up after 50 tries. The feature's pull request already updates Settings →
+        Privacy to say this.
 
 - [x] The sync log says how long ago new mail arrived *(issue #433;
       owner, 2026-12-10)*. When a sync picks up new mail, its log line
