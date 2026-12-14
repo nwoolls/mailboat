@@ -12555,6 +12555,13 @@ within Mimestream and can't sync with Gmail.
 
 ### Bugs
 
+- [ ] Show Bcc in an email's Details *(owner report while testing #328,
+      2026-12-14; the owner put it in 0.6.0)*. An email you sent with a Bcc shows only From, To and
+      Cc in Mailboat, though Gmail shows the Bcc: the cache doesn't keep
+      it (see the Details fix of 2026-11-08). True of every sent email,
+      not only those sent through your own mail server. Keep the Bcc
+      when syncing a message from Sent and show it on its own line.
+
 - [ ] `winget uninstall` shows the uninstaller's window *(found
       2026-12-13 testing the winget manifest in the Windows VM)*: Tauri's
       installer registers only `UninstallString`, so winget runs the
