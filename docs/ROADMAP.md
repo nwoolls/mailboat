@@ -12573,9 +12573,10 @@ within Mimestream and can't sync with Gmail.
       when syncing a message from Sent and show it on its own line.
       *(Done 2026-12-14, branch `bcc-details`: sync asks Gmail for Bcc with
       the other headers and keeps it, so a sent email shows a Bcc line in
-      Details, and "bcc" after Cc on its addressing line. An email cached
-      before this asks Gmail for its Bcc once, when its Details open, and
-      keeps it; while offline, the line is left out. There's no one-time
+      Details, and "bcc" after Cc on its addressing line. For an email
+      cached before this whose Bcc is still unknown, opening its Details
+      asks Gmail once and keeps the answer; if Gmail can't be reached, the
+      line is left out until Details open again. There's no one-time
       catch-up for the whole Sent folder (owner, 2026-12-14). Send again
       reads the kept Bcc too. Rust tests cover sync keeping it, asking once
       and not asking for mail you got; browser tests cover asking on open,

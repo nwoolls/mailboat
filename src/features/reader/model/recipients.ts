@@ -28,3 +28,23 @@ export function detailLines(
   ];
   return lines.filter((l) => l.people.length > 0);
 }
+
+/**
+ * Who an email went to, in short, for the one-line row above Details: To,
+ * then "cc" and "bcc" groups, each left out when it has nobody, so an email
+ * sent only to Bcc doesn't start with a comma.
+ */
+export function recipientsLine(
+  m: Pick<MessageMeta, "to" | "cc">,
+  bcc: Address[] | null,
+  name: (a: Address) => string,
+): string {
+  const list = (people: Address[]) => people.map(name).join(", ");
+  return [
+    m.to.length > 0 ? list(m.to) : "",
+    m.cc.length > 0 ? `cc ${list(m.cc)}` : "",
+    bcc && bcc.length > 0 ? `bcc ${list(bcc)}` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+}

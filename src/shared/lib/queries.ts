@@ -301,6 +301,10 @@ export function useMessageBcc(id: MessageId, enabled: boolean) {
     queryFn: () => unwrap(commands.messageBcc(id)),
     enabled: IS_TAURI && enabled,
     staleTime: Infinity,
+    // No retry: a paused one (offline) would ask Gmail once the connection
+    // is back, even after Details had closed (review). A failure leaves the
+    // Bcc out; opening Details again asks again.
+    retry: false,
   });
 }
 

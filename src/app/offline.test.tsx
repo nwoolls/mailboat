@@ -19,6 +19,7 @@ const answers: Record<string, unknown> = {
 // Commands that fail instead, with the error Rust would give.
 const errors: Record<string, { kind: string; message: string }> = {
   threadGet: { kind: "not_found", message: "not found: thread" },
+  messageBcc: { kind: "network", message: "could not reach Gmail" },
 };
 const called = vi.fn();
 vi.mock("../platform/tauri/bindings", () => ({
@@ -49,7 +50,7 @@ const { useThreadAction } = await import("../features/mailbox/ui/useThreadAction
 const { useEmailChange } = await import("../features/reader/ui/useEmailChange");
 const { useOlderMail } = await import("../features/mailbox/ui/useOlderMail");
 const { ALL_INBOXES } = await import("../features/mailbox/model/views");
-const { useClearCache, useThread } = await import("../shared/lib/queries");
+const { useClearCache, useMessageBcc, useThread } = await import("../shared/lib/queries");
 
 function wrapper() {
   const client = createQueryClient();
@@ -203,5 +204,25 @@ describe("a conversation gone from the cache", () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.fetchStatus).toBe("idle");
     expect(called.mock.calls.filter(([name]) => name === "threadGet")).toHaveLength(1);
+  });
+});
+
+// Details asks Gmail for an older sent email's Bcc. A retry paused offline
+// would ask once the connection is back, even after Details had closed
+// (review), so a failure isn't retried; opening Details again asks again.
+describe("an email's Bcc", () => {
+  it("isn't asked after Details close, once the connection is back", async () => {
+    onlineManager.setOnline(false);
+    const { result, rerender } = renderHook(
+      ({ open }: { open: boolean }) => useMessageBcc(7 as MessageId, open),
+      { wrapper: wrapper(), initialProps: { open: true } },
+    );
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.fetchStatus).toBe("idle");
+    rerender({ open: false });
+    act(() => onlineManager.setOnline(true));
+    await new Promise((done) => setTimeout(done, 0));
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(called.mock.calls.filter(([name]) => name === "messageBcc")).toHaveLength(1);
   });
 });

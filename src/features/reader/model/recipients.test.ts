@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detailLines, fullAddress } from "./recipients";
+import { detailLines, fullAddress, recipientsLine } from "./recipients";
 
 const person = (name: string | null, email: string) => ({ name, email });
 
@@ -43,5 +43,26 @@ describe("detailLines", () => {
     expect(detailLines({ from, to, cc: [] }, bcc).at(-1)!.people).toEqual(bcc);
     expect(detailLines({ from, to, cc: [] }, null).map((l) => l.label)).toEqual(["From", "To"]);
     expect(detailLines({ from, to, cc: [] }, []).map((l) => l.label)).toEqual(["From", "To"]);
+  });
+});
+
+describe("recipientsLine", () => {
+  const name = (a: { name: string | null; email: string }) => a.name ?? a.email;
+  const maya = person("Maya Chen", "maya@x.example");
+  const priya = person("Priya Raman", "priya@x.example");
+  const jordan = person("Jordan Park", "jordan@x.example");
+
+  it("lists To, then Cc and Bcc groups", () => {
+    expect(recipientsLine({ to: [maya], cc: [priya] }, [jordan], name)).toBe(
+      "Maya Chen, cc Priya Raman, bcc Jordan Park",
+    );
+    expect(recipientsLine({ to: [maya, priya], cc: [] }, null, name)).toBe(
+      "Maya Chen, Priya Raman",
+    );
+  });
+
+  it("starts with the first group that has someone", () => {
+    expect(recipientsLine({ to: [], cc: [] }, [jordan], name)).toBe("bcc Jordan Park");
+    expect(recipientsLine({ to: [], cc: [priya] }, [], name)).toBe("cc Priya Raman");
   });
 });

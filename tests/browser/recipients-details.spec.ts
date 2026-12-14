@@ -93,11 +93,27 @@ test("a Bcc already cached shows without asking Gmail", async ({ page }) => {
   expect(await asked(page)).toEqual([]);
 });
 
-test("Details leaves the Bcc out when Gmail can't be asked", async ({ page }) => {
+/** Two frames, so an answer already given has been drawn. */
+const twoFrames = (page: import("@playwright/test").Page) =>
+  page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+
+// Not retrying the request is checked in `src/app/offline.test.tsx`: the
+// harness's queries never retry.
+test("Details leaves the Bcc out when Gmail can't be asked, and asks again when reopened", async ({
+  page,
+}) => {
   await page.goto("/tests/browser/harness.html?recipients=many&bcc=fail");
   const card = page.locator("section[data-message-id]").first();
-  await card.getByRole("button", { name: "Details" }).click();
+  const details = card.getByRole("button", { name: "Details" });
+  await details.click();
   await expect(card.getByText("Cc Person 4 <cc4@x.example>", { exact: false })).toBeVisible();
   await expect.poll(() => asked(page)).toEqual(["message_bcc"]);
+  await twoFrames(page);
   expect(await card.locator("dl dt").allTextContents()).toEqual(["From", "To", "Cc"]);
+  await details.click();
+  await expect(details).toHaveAttribute("aria-expanded", "false");
+  await details.click();
+  await expect.poll(() => asked(page)).toEqual(["message_bcc", "message_bcc"]);
 });

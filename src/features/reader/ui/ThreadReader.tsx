@@ -31,7 +31,7 @@ import { MuteBanner } from "./MuteBanner";
 import { EMAIL_LOADING_ATTR, MessageFrame } from "./MessageFrame";
 import { REPLY_STOP, useReaderKeyboard } from "./useReaderKeyboard";
 import { REPLY_FOLLOW_EVENT, REPLY_HOLDS_ATTR } from "../../../shared/lib/replyFollow";
-import { detailLines, fullAddress } from "../model/recipients";
+import { detailLines, fullAddress, recipientsLine } from "../model/recipients";
 import {
   PERSON_NAME_ATTR,
   PersonCard,
@@ -666,18 +666,13 @@ function ThreadBody({
                   be read without widening the window). Outside the button
                   above, which a button can't hold. */}
                 <Fold open={isOpen}>
-                  <WithBcc message={m} asking={detailed.has(m.id)}>
+                  <WithBcc message={m} asking={isOpen && detailed.has(m.id)}>
                     {(bcc) => (
                       <div className="px-4 pb-3 text-xs text-content/45" style={{ zoom }}>
                         <div className="flex items-baseline gap-2 pl-10">
                           <div className="min-w-0 flex-1 truncate">
                             {m.from.email} →{" "}
-                            {m.to.map((a) => displayName(a, selfEmails)).join(", ")}
-                            {m.cc.length > 0 &&
-                              `, cc ${m.cc.map((a) => displayName(a, selfEmails)).join(", ")}`}
-                            {bcc &&
-                              bcc.length > 0 &&
-                              `, bcc ${bcc.map((a) => displayName(a, selfEmails)).join(", ")}`}
+                            {recipientsLine(m, bcc, (a) => displayName(a, selfEmails))}
                           </div>
                           <button
                             type="button"

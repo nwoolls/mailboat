@@ -246,10 +246,12 @@ pub async fn message_bcc(db: &Db, gmail: &GmailClient, message: MessageId) -> Re
         return Ok(Vec::new());
     }
     let meta = gmail.message_headers(&gmail_id, &["Bcc"]).await?;
-    let bcc = meta
+    // No headers at all says nothing about Bcc: kept unknown, so it's
+    // asked again next time, rather than saved as none (review).
+    let payload = meta
         .payload
-        .as_ref()
-        .and_then(|p| parse::header(p, "Bcc"))
+        .ok_or_else(|| CoreError::Other("Gmail sent no headers for the email".into()))?;
+    let bcc = parse::header(&payload, "Bcc")
         .map(parse::parse_address_list)
         .unwrap_or_default();
     // While Gmail was asked, a sync may have replaced the row (SQLite can
