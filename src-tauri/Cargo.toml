@@ -56,7 +56,9 @@ tauri-plugin-single-instance = "2"
 # Linux: new-mail notifications that report a click, and can be taken back,
 # over one D-Bus connection (src/notifications.rs). The notification plugin
 # doesn't pass clicks on. zbus is already in the Linux build, with these
-# features, through that plugin and the single-instance plugin.
+# features, through that plugin and the single-instance plugin. It stays on
+# their version (scripts/tauriAligned.ts): Dependabot skips zbus's major
+# versions, and a test fails when Tauri's plugins move to one before we do.
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
 # Linux: holds a theme chosen in Settings against tao changing GTK's
