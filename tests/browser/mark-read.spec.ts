@@ -81,6 +81,9 @@ test("reopened while the next conversation loads, the last one shown isn't marke
   const a = await first!.getAttribute("data-thread-id");
   const b = await second!.getAttribute("data-thread-id");
   await first!.click();
+  // `u` reads the row: pressed before opening marked it read, it marks it
+  // read rather than unread (CI, 2026-12-14).
+  await expect.poll(() => reads(page)).toEqual([`threads_set_read:${a}:true`]);
   await page.keyboard.press("u");
   await expect
     .poll(() => reads(page))
