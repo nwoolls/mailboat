@@ -12,11 +12,14 @@ import {
   useSaveSmtpIdentity,
   useSmtpIdentities,
 } from "../../../shared/lib/queries";
+import { plainError } from "../../onboarding/model/onboarding";
+import { CheckIcon } from "../../../shared/ui/icons";
 import { showToast } from "../../../shared/lib/toast";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import {
   emptyForm,
   formFrom,
+  needsNewPassword,
   SECURITY_LABEL,
   serverLine,
   type SmtpForm,
@@ -26,9 +29,8 @@ import {
 } from "../model/smtpAddresses";
 import { Button, Row, Segmented } from "./controls";
 
-function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
+// Rust's messages start with their kind ("invalid input: …"), which isn't for people.
+const errorText = plainError;
 
 /**
  * Settings → Accounts, under "Send mail as": the account's addresses sent
@@ -144,6 +146,7 @@ function SmtpAddressDialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const first = useRef<HTMLInputElement>(null);
+  const password = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState<SmtpForm>(() => (saved ? formFrom(saved) : emptyForm()));
   const [problem, setProblem] = useState<string | null>(null);
   const save = useSaveSmtpIdentity();
@@ -166,7 +169,13 @@ function SmtpAddressDialog({
     test.reset();
     save.reset();
   };
+  const passwordAgain = needsNewPassword(form, saved);
   const checked = () => {
+    // Asked for by the hint under the field, not as an error.
+    if (passwordAgain) {
+      password.current?.focus();
+      return null;
+    }
     const r = toInput(form, account.id, saved?.id ?? null);
     if ("problem" in r) {
       setProblem(r.problem);
@@ -216,6 +225,7 @@ function SmtpAddressDialog({
                 type="email"
                 value={form.email}
                 spellCheck={false}
+                placeholder="name@example.com"
                 onChange={(e) => change(withEmail(form, e.target.value))}
                 className={FIELD}
               />
@@ -239,7 +249,7 @@ function SmtpAddressDialog({
               type="email"
               value={form.replyTo}
               spellCheck={false}
-              placeholder="Replies go to the address above"
+              placeholder={`Replies go to ${form.email.trim() || "the address you send from"}`}
               onChange={(e) => change({ ...form, replyTo: e.target.value })}
               className={FIELD}
             />
@@ -290,17 +300,20 @@ function SmtpAddressDialog({
             </Field>
             <Field label="Password">
               <input
+                ref={password}
                 type="password"
                 value={form.password}
                 autoComplete="off"
-                placeholder={saved ? "Unchanged" : ""}
+                placeholder={saved && !passwordAgain ? "Unchanged" : ""}
                 onChange={(e) => change({ ...form, password: e.target.value })}
                 className={FIELD}
               />
             </Field>
           </div>
           <span className="-mt-1 text-xs text-content/45">
-            Kept in the system keychain. Use an app password if your provider has them.
+            {passwordAgain
+              ? "The server or user name changed, so enter the password again."
+              : "Kept in the system keychain. Use an app password if your provider has them."}
           </span>
           <label className="flex items-center gap-2 text-xs">
             <input
@@ -312,7 +325,8 @@ function SmtpAddressDialog({
           </label>
         </fieldset>
         {test.isSuccess && (
-          <p role="status" className="text-xs text-content/70">
+          <p role="status" className="flex items-center gap-1.5 text-xs text-accent">
+            <CheckIcon size={13} strokeWidth={2.5} aria-hidden />
             Connected and signed in. Nothing was sent.
           </p>
         )}

@@ -70,12 +70,25 @@ export function withSecurity(form: SmtpForm, security: Security): SmtpForm {
 }
 
 /**
- * The user name most servers want is the address itself: filled in from
- * the address while the user name is empty or still matched the address.
+ * The name and the user name start as the address (the user name most
+ * servers want is the address itself): each follows the address while it's
+ * empty or still matches it.
  */
 export function withEmail(form: SmtpForm, email: string): SmtpForm {
-  const follows = form.username === "" || form.username === form.email;
-  return { ...form, email, username: follows ? email : form.username };
+  const follow = (field: string) => (field === "" || field === form.email ? email : field);
+  return { ...form, email, name: follow(form.name), username: follow(form.username) };
+}
+
+/**
+ * Whether an edit needs the password typed again: the saved one is kept only
+ * for the same server and user name (Rust checks the same).
+ */
+export function needsNewPassword(form: SmtpForm, saved: SmtpIdentity | null): boolean {
+  if (!saved || form.password) return false;
+  return (
+    form.host.trim().toLowerCase() !== saved.host.toLowerCase() ||
+    form.username.trim() !== saved.username
+  );
 }
 
 /** What Rust gets, or what to fix first. */
@@ -85,7 +98,8 @@ export function toInput(
   id: number | null,
 ): { input: SmtpIdentityInput } | { problem: string } {
   const port = Number(form.port.trim());
-  if (!form.email.trim()) return { problem: "Enter the email address to send from." };
+  if (!/^[^@\s]+@[^@\s]+$/.test(form.email.trim()))
+    return { problem: "Enter the email address to send from, such as name@example.com." };
   if (!form.host.trim()) return { problem: "Enter the mail server’s name." };
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     return { problem: "Enter the mail server’s port, such as 465 or 587." };

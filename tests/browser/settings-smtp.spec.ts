@@ -12,7 +12,9 @@ test("an address with its own mail server is tested, then saved", async ({ page 
 
   // Missing details are named before anything is asked of the server.
   await dialog.getByRole("button", { name: "Test connection" }).click();
-  await expect(dialog.getByRole("alert")).toHaveText("Enter the email address to send from.");
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "Enter the email address to send from, such as name@example.com.",
+  );
 
   await dialog.getByLabel("Email address").fill("maya@studio.example");
   await expect(dialog.getByLabel("User name")).toHaveValue("maya@studio.example");

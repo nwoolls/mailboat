@@ -198,7 +198,7 @@ fn has_line_break(s: &str) -> bool {
 fn validate_input(conn: &Connection, input: &SmtpIdentityInput) -> Result<Checked> {
     let email = input.email.trim().to_string();
     if !valid_email(&email) {
-        return invalid("Enter the email address to send from.");
+        return invalid("Enter the email address to send from, such as name@example.com.");
     }
     let own: String = conn
         .query_row(

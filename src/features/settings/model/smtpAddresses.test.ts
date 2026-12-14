@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { SmtpIdentity } from "../../../platform/tauri/bindings";
-import { emptyForm, formFrom, serverLine, toInput, withEmail, withSecurity } from "./smtpAddresses";
+import {
+  emptyForm,
+  formFrom,
+  needsNewPassword,
+  serverLine,
+  toInput,
+  withEmail,
+  withSecurity,
+} from "./smtpAddresses";
 
 const saved: SmtpIdentity = {
   id: 7,
@@ -39,6 +47,26 @@ describe("the mail server form", () => {
     expect(form.username).toBe("maya");
   });
 
+  it("fills the name from the address until it's changed", () => {
+    let form = withEmail(emptyForm(), "maya@studio.example");
+    expect(form.name).toBe("maya@studio.example");
+    form = withEmail(form, "hello@studio.example");
+    expect(form.name).toBe("hello@studio.example");
+    form = withEmail({ ...form, name: "Maya Chen" }, "maya@studio.example");
+    expect(form.name).toBe("Maya Chen");
+  });
+
+  it("asks for the password again only for another server or user name", () => {
+    const form = formFrom(saved);
+    expect(needsNewPassword(form, null)).toBe(false);
+    expect(needsNewPassword(form, saved)).toBe(false);
+    expect(needsNewPassword({ ...form, port: "465", security: "tls" }, saved)).toBe(false);
+    expect(needsNewPassword({ ...form, host: "SMTP.studio.example" }, saved)).toBe(false);
+    expect(needsNewPassword({ ...form, host: "mail.studio.example" }, saved)).toBe(true);
+    expect(needsNewPassword({ ...form, username: "maya2" }, saved)).toBe(true);
+    expect(needsNewPassword({ ...form, username: "maya2", password: "x" }, saved)).toBe(false);
+  });
+
   it("says what's missing before asking Rust", () => {
     const problem = (over: object, id: number | null = null) => {
       const r = toInput({ ...filled(), ...over }, 1, id);
@@ -46,6 +74,7 @@ describe("the mail server form", () => {
     };
     expect(problem({})).toBeNull();
     expect(problem({ email: " " })).toMatch(/address/);
+    expect(problem({ email: "smtp.example.com" })).toMatch(/name@example.com/);
     expect(problem({ host: "" })).toMatch(/server/);
     expect(problem({ port: "0" })).toMatch(/port/);
     expect(problem({ port: "70000" })).toMatch(/port/);
