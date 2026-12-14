@@ -306,6 +306,9 @@ export function useSmtpIdentities() {
     queryFn: () => unwrap(commands.smtpIdentitiesList()),
     enabled: IS_TAURI,
     staleTime: Infinity,
+    // A local read: offline it still runs and retries, so Settings →
+    // Privacy, which waits for it, never waits on the network.
+    networkMode: "always",
   });
 }
 

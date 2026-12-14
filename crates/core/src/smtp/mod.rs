@@ -111,9 +111,15 @@ pub fn password_key(password_ref: &str) -> String {
     format!("smtp-password:{password_ref}")
 }
 
-/// A fresh reference for a password about to be saved.
-fn new_ref() -> String {
-    format!("{:016x}{:016x}", fastrand::u64(..), fastrand::u64(..))
+/// A fresh reference for a password about to be saved: 128 bits from the
+/// system's random source, as the cache key is made.
+fn new_ref() -> Result<String> {
+    use aws_lc_rs::rand::{SecureRandom, SystemRandom};
+    let mut bytes = [0u8; 16];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| CoreError::Other("couldn't make a reference for the password".into()))?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 const COLUMNS: &str = "id, account_id, email, display_name, reply_to, host, port, security, \
@@ -300,9 +306,10 @@ pub fn save(db: &Db, secrets: &dyn SecretStore, input: &SmtpIdentityInput) -> Re
     let password = password_for(db, input, &checked)?;
     let id = match password {
         PasswordFor::Typed(password) => {
-            let new = new_ref();
-            secrets.set(&password_key(&new), &password)?;
-            // The entry the row names now, if it is being changed.
+            // The entry the row names now, if it is being changed, read
+            // before the keychain is touched: an address that isn't this
+            // account's leaves no entry behind, and a save that crosses
+            // this one is refused by the write below.
             let old = match input.id {
                 Some(id) => {
                     let conn = db.conn();
@@ -310,6 +317,8 @@ pub fn save(db: &Db, secrets: &dyn SecretStore, input: &SmtpIdentityInput) -> Re
                 }
                 None => None,
             };
+            let new = new_ref()?;
+            secrets.set(&password_key(&new), &password)?;
             let written = write(db, input, &checked, &new, old.as_deref());
             let id = match written {
                 Ok(id) => id,
@@ -441,13 +450,21 @@ fn write(
 /// whose delete fails is left behind, but no row names it, so it is never
 /// read.
 pub fn remove(db: &Db, secrets: &dyn SecretStore, account: AccountId, id: i64) -> Result<()> {
-    let row = {
+    // The reference of the row actually deleted, so a save that crossed
+    // this one doesn't leave its own entry behind instead.
+    let removed: Option<String> = {
         let conn = db.conn();
-        owned(&conn, account, id)?
+        conn.query_row(
+            "DELETE FROM smtp_identities WHERE id = ?1 AND account_id = ?2 RETURNING password_ref",
+            params![id, account],
+            |r| r.get(0),
+        )
+        .optional()?
     };
-    db.conn()
-        .execute("DELETE FROM smtp_identities WHERE id = ?1", [id])?;
-    let _ = secrets.delete(&password_key(&row.password_ref));
+    let Some(password_ref) = removed else {
+        return Err(CoreError::NotFound(format!("mail server address {id}")));
+    };
+    let _ = secrets.delete(&password_key(&password_ref));
     Ok(())
 }
 
@@ -785,6 +802,23 @@ mod tests {
         fn delete(&self, key: &str) -> Result<()> {
             self.0.delete(key)
         }
+    }
+
+    #[test]
+    fn a_password_for_an_address_not_this_accounts_leaves_no_entry() {
+        let (db, account) = db_with_account();
+        let secrets = MemoryStore::default();
+        let saved = save(&db, &secrets, &input(account)).unwrap();
+        let other = second_account(&db);
+        let mut edit = input(other);
+        edit.id = Some(saved.id);
+        edit.password = Some("changed".into());
+        let recorder = Recorder::new(&secrets);
+        assert!(matches!(
+            save(&db, &recorder, &edit),
+            Err(CoreError::NotFound(_))
+        ));
+        assert!(recorder.sets().is_empty());
     }
 
     #[test]

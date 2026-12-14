@@ -12334,6 +12334,14 @@ within Mimestream and can't sync with Gmail.
       usual change; races between two saves or a save and Test connection
       need two copies of the app, since the form is locked while it saves
       or tests.)*
+      *(2026-12-13, review round 4 (one reviewer, on the redesign),
+      fixed: an edit reads the address it changes before it touches the
+      keychain, so an address that isn't the account's leaves no entry
+      behind; removing an address deletes the entry of the row it
+      actually deleted; references come from the system's random source;
+      the address list is read offline too, so Settings → Privacy never
+      waits on the network. Rejected: two edits that both keep the saved
+      password can both go through, which needs two copies of the app.)*
       Competitors: Apple Mail, Outlook and Thunderbird send through any
       server. Effort: medium
 
@@ -12529,7 +12537,8 @@ within Mimestream and can't sync with Gmail.
         passwords of mail servers they add). Test connection sends the user
         name and password typed in the form to that server, before the
         address is saved. When an address is edited without changing its
-        server or user name, it uses the saved password. If Gmail can't take the copy for Sent at once,
+        server or user name, and the password field is left blank, it uses
+        the saved password. If Gmail can't take the copy for Sent at once,
         it is tried again after each sync, and given up after 50 tries. The feature's pull request already updates Settings →
         Privacy to say this.
 
