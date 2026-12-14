@@ -462,10 +462,12 @@ mod linux {
         /// Starts listening on `connection`: `on_click` gets the
         /// conversation of a notification of this app's that was clicked
         /// (the "default" action, which GNOME, KDE and most others send for
-        /// a click on it).
+        /// a click on it), and the activation token the service sent with
+        /// the click, if any: on Wayland a window comes forward only with
+        /// one.
         pub fn connect(
             connection: Connection,
-            on_click: impl Fn(Option<ThreadId>) + Send + 'static,
+            on_click: impl Fn(Option<ThreadId>, Option<String>) + Send + 'static,
         ) -> zbus::Result<Service> {
             Self::start(connection, on_click, None)
         }
@@ -476,7 +478,7 @@ mod linux {
         #[cfg(test)]
         pub(crate) fn connect_holding(
             connection: Connection,
-            on_click: impl Fn(Option<ThreadId>) + Send + 'static,
+            on_click: impl Fn(Option<ThreadId>, Option<String>) + Send + 'static,
             hold: Hold,
         ) -> zbus::Result<Service> {
             Self::start(connection, on_click, Some(hold))
@@ -484,7 +486,7 @@ mod linux {
 
         fn start(
             connection: Connection,
-            on_click: impl Fn(Option<ThreadId>) + Send + 'static,
+            on_click: impl Fn(Option<ThreadId>, Option<String>) + Send + 'static,
             hold: Option<Hold>,
         ) -> zbus::Result<Service> {
             let signals = MessageIterator::for_match_rule(
@@ -520,6 +522,10 @@ mod linux {
             let listening = Arc::clone(&shown);
             let living = Arc::clone(&alive);
             std::thread::spawn(move || {
+                // The token for the click that follows: the service sends
+                // `ActivationToken` just before `ActionInvoked`, for the
+                // same notification.
+                let mut token: Option<(String, u32, String)> = None;
                 for message in signals {
                     let Ok(message) = message else { break };
                     let header = message.header();
@@ -532,9 +538,18 @@ mod linux {
                             else {
                                 continue;
                             };
+                            let token = token
+                                .take()
+                                .filter(|(from, of, _)| *from == sender && *of == id)
+                                .map(|(_, _, token)| token);
                             let thread = listening.lock().unwrap().conversation(&sender, id);
                             if let (Some(thread), "default") = (thread, action.as_str()) {
-                                on_click(thread);
+                                on_click(thread, token);
+                            }
+                        }
+                        Some("ActivationToken") => {
+                            if let Ok((id, value)) = message.body().deserialize::<(u32, String)>() {
+                                token = Some((sender, id, value));
                             }
                         }
                         Some("NotificationClosed") => {
@@ -891,11 +906,28 @@ mod linux {
         let app = app.clone();
         let connection = zbus::blocking::Connection::session().ok()?;
         let service = Arc::new(
-            Service::connect(connection, move |thread_id| {
+            Service::connect(connection, move |thread_id, token| {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.unminimize();
                     let _ = window.show();
-                    let _ = window.set_focus();
+                    match token {
+                        // Activates the window with the service's token
+                        // (xdg-activation on Wayland), at once if it's
+                        // shown or as it's shown. Without a token, GNOME
+                        // leaves it behind the windows in front of it.
+                        Some(token) => {
+                            let shown = window.clone();
+                            let _ = window.run_on_main_thread(move || {
+                                use gtk::prelude::GtkWindowExt;
+                                if let Ok(gtk) = shown.gtk_window() {
+                                    gtk.set_startup_id(&token);
+                                }
+                            });
+                        }
+                        None => {
+                            let _ = window.set_focus();
+                        }
+                    }
                 }
                 let _ = NotificationOpenedEvent { thread_id }.emit(&app);
             })
@@ -1147,7 +1179,7 @@ mod linux_tests {
 
     fn connect(bus: &Bus) -> (Service, mpsc::Receiver<Option<ThreadId>>) {
         let (clicked, clicks) = mpsc::channel();
-        let service = Service::connect(client(bus), move |thread| {
+        let service = Service::connect(client(bus), move |thread, _token| {
             let _ = clicked.send(thread);
         })
         .unwrap();
@@ -1173,6 +1205,50 @@ mod linux_tests {
         assert_eq!(first, Some(ThreadId(42)));
         assert!(clicks.recv_timeout(Duration::from_millis(300)).is_err());
         eventually("the closed one is forgotten", || service.shown() == [2]);
+    }
+
+    #[test]
+    fn a_click_carries_the_activation_token_sent_for_it() {
+        let Some(bus) = bus() else { return };
+        let server = serve(&bus, &Fake::default());
+        let (clicked, clicks) = mpsc::channel();
+        let service = Service::connect(client(&bus), move |thread, token| {
+            let _ = clicked.send((thread, token));
+        })
+        .unwrap();
+        service.post(notice(42));
+        service.post(notice(7));
+        eventually("both posted", || service.shown() == [1, 2]);
+        let wait = Duration::from_secs(5);
+
+        emit(&server, "ActivationToken", &(1u32, "token-1"));
+        emit(&server, "ActionInvoked", &(1u32, "default"));
+        assert_eq!(
+            clicks.recv_timeout(wait).unwrap(),
+            (Some(ThreadId(42)), Some("token-1".to_string()))
+        );
+        // A token for another notification isn't used, nor kept.
+        emit(&server, "ActivationToken", &(1u32, "token-2"));
+        emit(&server, "ActionInvoked", &(2u32, "default"));
+        assert_eq!(
+            clicks.recv_timeout(wait).unwrap(),
+            (Some(ThreadId(7)), None)
+        );
+        // Nor is one from anyone but the service (whichever reaches the
+        // app first, the stranger's token or the click).
+        let stranger = client(&bus);
+        emit(&stranger, "ActivationToken", &(2u32, "token-3"));
+        emit(&server, "ActionInvoked", &(2u32, "default"));
+        assert_eq!(
+            clicks.recv_timeout(wait).unwrap(),
+            (Some(ThreadId(7)), None)
+        );
+        // A click without a token: none.
+        emit(&server, "ActionInvoked", &(1u32, "default"));
+        assert_eq!(
+            clicks.recv_timeout(wait).unwrap(),
+            (Some(ThreadId(42)), None)
+        );
     }
 
     #[test]
@@ -1443,7 +1519,7 @@ mod linux_tests {
             let (clicked, clicks) = mpsc::channel();
             let service = Service::connect_holding(
                 client(&bus),
-                move |thread| {
+                move |thread, _token| {
                     let _ = clicked.send(thread);
                 },
                 Box::new(move || {
