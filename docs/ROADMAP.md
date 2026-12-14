@@ -6910,6 +6910,22 @@ the way, and one bug in the app caused flaky failures; all three are in
         of 120 (10 repeats, 4 workers) and the test 10 of 10 on the slowed
         page.
 
+- [x] `mark-read.spec.ts`: "reopened while the next conversation loads,
+      the last one shown isn't marked read".
+      - 2026-12-14, CI (browser tests part 2 of 3, pull request #474, which
+        doesn't touch marking read or the `u` key): after the click and
+        `u`, the test waited for a mark read then a mark unread, and got
+        two marks read (`threads_set_read:3:true` twice). It passed 20 runs
+        locally and 12 on the slowed page.
+      - Fixed 2026-12-14, branch `flaky-mark-read-u`. `u` marks the row
+        read or unread from what it shows, and the test pressed it right
+        after the click: on a slow runner, before opening had marked the
+        conversation read, so `u` marked it read again. The test now waits
+        for that first mark before pressing `u`, as the file's first test
+        does. Holding the conversation's load until after `u` made the old
+        test fail the same way every time. With the fix, the file passed
+        10 runs of each test with 4 workers, and once on the slowed page.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
