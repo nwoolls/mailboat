@@ -468,9 +468,12 @@ these rules. Keep it passing.
     Google approved its verification on 2026-12-13 for every sensitive and
     restricted permission in
     `SCOPES`. It must be recertified every year (`docs/CASA.md`). Never
-    switch it back to Testing or change its user type; a new permission or
-    any change to its consent screen (name, logo, home page, policy) needs
-    a new verification request, so ask the owner first.
+    switch it back to Testing or change its user type. Google's approval
+    email names what needs a new verification request: a new permission,
+    or any change to the consent screen's configuration (its name, logo,
+    home page, or the links to the privacy policy and terms), so ask the
+    owner first. Editing the privacy policy's text at the same address is
+    not one of them, but the policy must still say what the app does.
   Each account records which OAuth client it used (`accounts.oauth_client`)
   so a second, Internal client can be added later.
 - Credentials are never committed. The app reads Google's downloaded client
