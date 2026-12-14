@@ -12769,6 +12769,15 @@ within Mimestream and can't sync with Gmail.
 
 ## Later / unscheduled
 
+- [ ] Linux notifications: a service that stays on the bus but never
+      answers holds up every later notification *(found in review of
+      #236, 2026-12-13)*. The app's one worker waits for each answer
+      with no time limit, so a stuck `GetCapabilities` or `Notify` stops
+      new notifications and the take-back Delete all data asks for (its
+      caller gives up after ten seconds; the work stays queued). Bound
+      the calls, and let a new owner of the service's name take over,
+      while still taking back a notification whose answer comes late.
+
 - [ ] Flatpak (Flathub) and the AUR package, after the first release
       *(moved from 0.6.0's Linux item, 2026-12-13)*.
       An AUR package built from the `.deb` would carry its bundle type,
