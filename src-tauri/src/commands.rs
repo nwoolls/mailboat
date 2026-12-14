@@ -1441,6 +1441,18 @@ pub fn identities_list(state: State<'_, AppState>) -> CmdResult<Vec<Identity>> {
     Ok(identities::list(&state.db.conn())?)
 }
 
+/// The demo sends nothing through a real mail server, so it can't add one
+/// or test one; with none added, its mail all goes to the made-up Google.
+fn no_mail_server_in_demo(state: &AppState) -> CmdResult<()> {
+    if state.demo.is_some() {
+        return Err(CoreError::Invalid(
+            "The demo can't connect to a mail server, so it can't add one.".into(),
+        )
+        .into());
+    }
+    Ok(())
+}
+
 /// Every account's addresses sent through their own mail server
 /// (`mail_core::smtp`). Their passwords stay in the keychain.
 #[tauri::command]
@@ -1458,6 +1470,7 @@ pub fn smtp_identity_save(
     state: State<'_, AppState>,
     input: SmtpIdentityInput,
 ) -> CmdResult<SmtpIdentity> {
+    no_mail_server_in_demo(&state)?;
     let saved = smtp::save(&state.db, state.secrets.as_ref(), &input)?;
     let _ = IdentitiesChangedEvent {
         account_id: saved.account_id,
@@ -1488,6 +1501,7 @@ pub async fn smtp_identity_test(
     state: State<'_, AppState>,
     input: SmtpIdentityInput,
 ) -> CmdResult<()> {
+    no_mail_server_in_demo(&state)?;
     Ok(smtp::test_connection(&state.db, state.secrets.as_ref(), &input).await?)
 }
 
