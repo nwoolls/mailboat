@@ -31,4 +31,17 @@ describe("detailLines", () => {
       { label: "To", people: [person(null, "a@x.example")] },
     ]);
   });
+
+  it("adds the Bcc once it's known, and leaves it out while it isn't", () => {
+    const to = [person(null, "a@x.example")];
+    const bcc = [person("Jordan Park", "jordan@x.example")];
+    expect(detailLines({ from, to, cc: [] }, bcc).map((l) => l.label)).toEqual([
+      "From",
+      "To",
+      "Bcc",
+    ]);
+    expect(detailLines({ from, to, cc: [] }, bcc).at(-1)!.people).toEqual(bcc);
+    expect(detailLines({ from, to, cc: [] }, null).map((l) => l.label)).toEqual(["From", "To"]);
+    expect(detailLines({ from, to, cc: [] }, []).map((l) => l.label)).toEqual(["From", "To"]);
+  });
 });

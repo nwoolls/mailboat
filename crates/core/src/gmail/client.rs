@@ -31,11 +31,12 @@ pub struct UserProfile {
 }
 
 /// Headers requested with `format=metadata`.
-pub const METADATA_HEADERS: [&str; 9] = [
+pub const METADATA_HEADERS: [&str; 10] = [
     "From",
     "Reply-To",
     "To",
     "Cc",
+    "Bcc",
     "Subject",
     "Date",
     "Message-ID",

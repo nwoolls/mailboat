@@ -295,6 +295,12 @@ export const commands = {
 	 */
 	composeOutsideRule: (account: AccountId) => typedError<OutsideRule, AppError>(__TAURI_INVOKE("compose_outside_rule", { account })),
 	/**
+	 *  The Bcc of an email you sent, for its Details: from the cache, or asked
+	 *  of Gmail with its own account's credentials for one synced before sync
+	 *  kept Bcc. Empty for an email you didn't send.
+	 */
+	messageBcc: (messageId: MessageId) => typedError<Address[], AppError>(__TAURI_INVOKE("message_bcc", { messageId })),
+	/**
 	 *  What Send again needs from the first email you sent in a conversation
 	 *  (recipients with Bcc, subject, body, files), fetched with its own
 	 *  account's credentials.
@@ -1647,6 +1653,12 @@ export type MessageMeta = {
 	from: Address,
 	to: Address[],
 	cc: Address[],
+	/**
+	 *  Only an email you sent has one (Gmail keeps Bcc on your own sent
+	 *  copy). `None` when it isn't known yet: a sent email synced before
+	 *  sync asked for Bcc, which `message_bcc` fills in.
+	 */
+	bcc: Address[] | null,
 	subject: string,
 	snippet: string,
 	/**  Unix milliseconds. */
@@ -2184,7 +2196,10 @@ export type SendAgainSource = {
 	fromStillYours: boolean,
 	to: Address[],
 	cc: Address[],
-	/**  From Gmail, which keeps Bcc on your own sent copy (the cache doesn't). */
+	/**
+	 *  Gmail keeps Bcc on your own sent copy; from the cache, or asked of
+	 *  Gmail for an email synced before sync kept it (`message_bcc`).
+	 */
 	bcc: Address[],
 	/**
 	 *  Gmail couldn't be asked for Bcc (offline, an error): `bcc` is empty

@@ -19,6 +19,7 @@ const email = (id: number, over: Partial<MessageMeta> = {}): MessageMeta => ({
   from: { name: "Maya Chen", email: "maya@x.example" },
   to: [],
   cc: [],
+  bcc: [],
   subject: "Venue walkthrough",
   snippet: "",
   internalDate: id * 1000,

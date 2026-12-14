@@ -19,9 +19,9 @@ use mail_core::mail::invite::Answer;
 use mail_core::mail::mailto::Mailto;
 use mail_core::mail::{self, prefetch, SafeMessage};
 use mail_core::model::{
-    Account, AccountFilter, AccountId, AccountSyncState, Attachment, AttachmentId, DraftId, Label,
-    LabelId, LabelUnread, ListQuery, MailView, MessageId, SavedSearchId, TemplateId, ThreadDetail,
-    ThreadId, ThreadPage, ThreadSummary,
+    Account, AccountFilter, AccountId, AccountSyncState, Address, Attachment, AttachmentId,
+    DraftId, Label, LabelId, LabelUnread, ListQuery, MailView, MessageId, SavedSearchId,
+    TemplateId, ThreadDetail, ThreadId, ThreadPage, ThreadSummary,
 };
 use mail_core::rules::{
     self, AccountRules, MatchCount, RuleActions, RuleCriteria, RulesState, SavedRule,
@@ -1719,6 +1719,20 @@ pub async fn message_text(state: State<'_, AppState>, message_id: MessageId) -> 
     let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
     let gmail = state.gmail_for(account)?.interactive();
     Ok(compose::message_text(&state.db, &gmail, message_id).await?)
+}
+
+/// The Bcc of an email you sent, for its Details: from the cache, or asked
+/// of Gmail with its own account's credentials for one synced before sync
+/// kept Bcc. Empty for an email you didn't send.
+#[tauri::command]
+#[specta::specta]
+pub async fn message_bcc(
+    state: State<'_, AppState>,
+    message_id: MessageId,
+) -> CmdResult<Vec<Address>> {
+    let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
+    let gmail = state.gmail_for(account)?.interactive();
+    Ok(compose::message_bcc(&state.db, &gmail, message_id).await?)
 }
 
 /// What Send again needs from the first email you sent in a conversation

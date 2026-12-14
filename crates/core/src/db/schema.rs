@@ -688,3 +688,12 @@ CREATE TABLE IF NOT EXISTS smtp_sent_copies (
   created_at INTEGER NOT NULL
 );
 "#;
+
+/// The Bcc of an email you sent, which Gmail keeps on your own sent copy,
+/// for the reader's Details. NULL means "not known yet": the email was
+/// synced before sync asked for Bcc. It's filled in when its Details are
+/// opened (`compose::message_bcc`), not all at once, which would cost a
+/// request for every cached sent email.
+pub const MIGRATION_V35: &str = r#"
+ALTER TABLE messages ADD COLUMN bcc_json TEXT;
+"#;

@@ -8,7 +8,10 @@
  *   ?mode=unread                  Maya's "Lisbon in May?", five emails,
  *                                 the last two unread, in the reader
  *   &recipients=many              (the default reader) an email to nine people
- *                                 and four more in Cc
+ *                                 and four more in Cc, and a Bcc not known
+ *                                 yet (`message_bcc` answers two people;
+ *                                 `&bcc=known` has them cached already,
+ *                                 `&bcc=fail` makes asking fail)
  *   &colors=1                     (reader modes) the email's colors can be
  *                                 switched, and its images were shown
  *   &colors=2                     the same, with no images
@@ -316,6 +319,8 @@ const manyPeople = (prefix: string, count: number) =>
     name: `${prefix} Person ${i + 1}`,
     email: `${prefix.toLowerCase()}${i + 1}@x.example`,
   }));
+// The Bcc of `&recipients=many`'s email, as Gmail keeps it on your sent copy.
+const bccPeople = manyPeople("Bcc", 2);
 const detail = unreadMode
   ? {
       thread: { ...thread, unread: true, messageCount: 5 },
@@ -327,7 +332,12 @@ const detail = unreadMode
       thread,
       messages: [
         recipientsMode === "many"
-          ? { ...message, to: manyPeople("To", 9), cc: manyPeople("Cc", 4) }
+          ? {
+              ...message,
+              to: manyPeople("To", 9),
+              cc: manyPeople("Cc", 4),
+              bcc: new URLSearchParams(location.search).get("bcc") === "known" ? bccPeople : null,
+            }
           : message,
       ],
       labels: [],
@@ -1104,6 +1114,12 @@ const answer = (cmd: string, args: unknown): unknown => {
         ...shown,
         thread: { ...detail.thread, id, unread, accountId: at < 0 ? 1 : accountOfRow(at) },
       };
+    }
+    case "message_bcc": {
+      record("message_bcc");
+      if (new URLSearchParams(location.search).get("bcc") === "fail")
+        throw { kind: "network", message: "offline" };
+      return bccPeople;
     }
     case "send_again_source": {
       // Send again on one of your emails in the conversation: as sent,

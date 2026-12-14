@@ -9,6 +9,7 @@ const meta = (id: number, internalDate: number, draft = false): MessageMeta => (
   from: { name: null, email: "a@x.example" },
   to: [],
   cc: [],
+  bcc: [],
   subject: "",
   snippet: "",
   internalDate,

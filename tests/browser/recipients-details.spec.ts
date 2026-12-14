@@ -52,3 +52,52 @@ test("the addressing line sits under the name and the body keeps its gap", async
   expect(gap).toBeGreaterThanOrEqual(10);
   expect(gap).toBeLessThanOrEqual(14);
 });
+
+const asked = (page: import("@playwright/test").Page) =>
+  page.evaluate(() =>
+    ((window as unknown as { __order?: string[] }).__order ?? []).filter(
+      (c) => c === "message_bcc",
+    ),
+  );
+
+/**
+ * An email you sent shows its Bcc in Details (owner report, 2026-12-14).
+ * One cached before the app kept Bcc asks Gmail for it once Details open,
+ * not before; one synced since has it already and asks nothing.
+ */
+test("Details asks for a sent email's Bcc when it opens, and shows it", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?recipients=many");
+  const card = page.locator("section[data-message-id]").first();
+  const line = card.locator(".truncate").filter({ hasText: "→" });
+  await expect(line).toBeVisible();
+  await expect(line).not.toContainText("bcc");
+  expect(await asked(page)).toEqual([]);
+
+  await card.getByRole("button", { name: "Details" }).click();
+  await expect(card.getByText("Bcc Person 1 <bcc1@x.example>", { exact: false })).toBeVisible();
+  await expect(card.getByText("Bcc Person 2 <bcc2@x.example>", { exact: false })).toBeVisible();
+  const labels = await card.locator("dl dt").allTextContents();
+  expect(labels).toEqual(["From", "To", "Cc", "Bcc"]);
+  await expect(line).toContainText("bcc Bcc Person 1");
+  expect(await asked(page)).toEqual(["message_bcc"]);
+});
+
+test("a Bcc already cached shows without asking Gmail", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?recipients=many&bcc=known");
+  const card = page.locator("section[data-message-id]").first();
+  await expect(card.locator(".truncate").filter({ hasText: "→" })).toContainText(
+    "bcc Bcc Person 1",
+  );
+  await card.getByRole("button", { name: "Details" }).click();
+  await expect(card.getByText("Bcc Person 2 <bcc2@x.example>", { exact: false })).toBeVisible();
+  expect(await asked(page)).toEqual([]);
+});
+
+test("Details leaves the Bcc out when Gmail can't be asked", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?recipients=many&bcc=fail");
+  const card = page.locator("section[data-message-id]").first();
+  await card.getByRole("button", { name: "Details" }).click();
+  await expect(card.getByText("Cc Person 4 <cc4@x.example>", { exact: false })).toBeVisible();
+  await expect.poll(() => asked(page)).toEqual(["message_bcc"]);
+  expect(await card.locator("dl dt").allTextContents()).toEqual(["From", "To", "Cc"]);
+});

@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { labelChipColors } from "../../accounts/model/labelColors";
 import type {
+  Address,
   MessageId,
   MessageMeta,
   ThreadDetail,
   ThreadId,
 } from "../../../platform/tauri/bindings";
 import { isNotFound } from "../../../platform/tauri/ipc";
-import { useThread } from "../../../shared/lib/queries";
+import { useMessageBcc, useThread } from "../../../shared/lib/queries";
 import { AccountDot } from "../../../shared/ui/AccountDot";
 import { BackIcon } from "../../../shared/ui/icons";
 import { useStuck } from "../../../shared/ui/useStuck";
@@ -665,63 +666,73 @@ function ThreadBody({
                   be read without widening the window). Outside the button
                   above, which a button can't hold. */}
                 <Fold open={isOpen}>
-                  <div className="px-4 pb-3 text-xs text-content/45" style={{ zoom }}>
-                    <div className="flex items-baseline gap-2 pl-10">
-                      <div className="min-w-0 flex-1 truncate">
-                        {m.from.email} → {m.to.map((a) => displayName(a, selfEmails)).join(", ")}
-                        {m.cc.length > 0 &&
-                          `, cc ${m.cc.map((a) => displayName(a, selfEmails)).join(", ")}`}
-                      </div>
-                      <button
-                        type="button"
-                        className="shrink-0 rounded px-1 text-content/55 hover:bg-selection hover:text-content"
-                        aria-expanded={detailed.has(m.id)}
-                        aria-controls={`details-${m.id}`}
-                        onClick={() =>
-                          setDetailed((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(m.id)) next.delete(m.id);
-                            else next.add(m.id);
-                            return next;
-                          })
-                        }
-                      >
-                        Details
-                      </button>
-                    </div>
-                    <Fold open={detailed.has(m.id)}>
-                      <dl id={`details-${m.id}`} className="selectable space-y-1 pt-2 pl-10">
-                        {detailLines(m).map((line) => (
-                          <div key={line.label} className="flex gap-2">
-                            <dt className="w-7 shrink-0 text-content/45">{line.label}</dt>
-                            <dd className="min-w-0 break-words text-content/75">
-                              {line.people.map((p, i) => {
-                                const at = `${m.id}-${line.label}-${i}`;
-                                return (
-                                  <span key={at}>
-                                    {i > 0 && ", "}
-                                    <button
-                                      type="button"
-                                      // Inline, so a long list wraps as text
-                                      // does; its text can still be selected.
-                                      className="inline cursor-default rounded-sm text-left break-words select-text hover:text-content hover:underline"
-                                      aria-haspopup="menu"
-                                      {...{ [PERSON_NAME_ATTR]: "" }}
-                                      aria-expanded={personCard.isOpen(at)}
-                                      {...personCard.trigger(p, at)}
-                                      onClick={(e) => personCard.openNow(p, e.currentTarget, at)}
-                                    >
-                                      {fullAddress(p)}
-                                    </button>
-                                  </span>
-                                );
-                              })}
-                            </dd>
+                  <WithBcc message={m} asking={detailed.has(m.id)}>
+                    {(bcc) => (
+                      <div className="px-4 pb-3 text-xs text-content/45" style={{ zoom }}>
+                        <div className="flex items-baseline gap-2 pl-10">
+                          <div className="min-w-0 flex-1 truncate">
+                            {m.from.email} →{" "}
+                            {m.to.map((a) => displayName(a, selfEmails)).join(", ")}
+                            {m.cc.length > 0 &&
+                              `, cc ${m.cc.map((a) => displayName(a, selfEmails)).join(", ")}`}
+                            {bcc &&
+                              bcc.length > 0 &&
+                              `, bcc ${bcc.map((a) => displayName(a, selfEmails)).join(", ")}`}
                           </div>
-                        ))}
-                      </dl>
-                    </Fold>
-                  </div>
+                          <button
+                            type="button"
+                            className="shrink-0 rounded px-1 text-content/55 hover:bg-selection hover:text-content"
+                            aria-expanded={detailed.has(m.id)}
+                            aria-controls={`details-${m.id}`}
+                            onClick={() =>
+                              setDetailed((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(m.id)) next.delete(m.id);
+                                else next.add(m.id);
+                                return next;
+                              })
+                            }
+                          >
+                            Details
+                          </button>
+                        </div>
+                        <Fold open={detailed.has(m.id)}>
+                          <dl id={`details-${m.id}`} className="selectable space-y-1 pt-2 pl-10">
+                            {detailLines(m, bcc).map((line) => (
+                              <div key={line.label} className="flex gap-2">
+                                <dt className="w-7 shrink-0 text-content/45">{line.label}</dt>
+                                <dd className="min-w-0 break-words text-content/75">
+                                  {line.people.map((p, i) => {
+                                    const at = `${m.id}-${line.label}-${i}`;
+                                    return (
+                                      <span key={at}>
+                                        {i > 0 && ", "}
+                                        <button
+                                          type="button"
+                                          // Inline, so a long list wraps as text
+                                          // does; its text can still be selected.
+                                          className="inline cursor-default rounded-sm text-left break-words select-text hover:text-content hover:underline"
+                                          aria-haspopup="menu"
+                                          {...{ [PERSON_NAME_ATTR]: "" }}
+                                          aria-expanded={personCard.isOpen(at)}
+                                          {...personCard.trigger(p, at)}
+                                          onClick={(e) =>
+                                            personCard.openNow(p, e.currentTarget, at)
+                                          }
+                                        >
+                                          {fullAddress(p)}
+                                        </button>
+                                      </span>
+                                    );
+                                  })}
+                                </dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </Fold>
+                      </div>
+                    )}
+                  </WithBcc>
                 </Fold>
                 {/* Stays loaded after the first open, so closing animates too. */}
                 <Fold open={isOpen}>
@@ -859,6 +870,25 @@ function useWholePixelHeight() {
 }
 
 /** Animates its content's height open and closed. */
+/**
+ * An email's Bcc, for its addressing line and Details: from the cache, or,
+ * for one of your sent emails cached before the app kept Bcc, asked of
+ * Gmail once its Details open (`asking`). `null` while it isn't known, or
+ * when Gmail couldn't be asked (offline): then there's no Bcc line.
+ */
+function WithBcc({
+  message,
+  asking,
+  children,
+}: {
+  message: MessageMeta;
+  asking: boolean;
+  children: (bcc: Address[] | null) => React.ReactNode;
+}) {
+  const asked = useMessageBcc(message.id, asking && message.bcc === null);
+  return children(message.bcc ?? asked.data ?? null);
+}
+
 function Fold({ open, children }: { open: boolean; children: React.ReactNode }) {
   return (
     <div

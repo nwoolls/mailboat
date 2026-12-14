@@ -79,6 +79,7 @@ export const keys = {
   thread: (id: ThreadId) => ["thread", id] as const,
   message: (id: MessageId) => ["message", id] as const,
   original: (id: MessageId) => ["original", id] as const,
+  bcc: (id: MessageId) => ["bcc", id] as const,
   identities: ["identities"] as const,
   smtpIdentities: ["smtpIdentities"] as const,
   contacts: ["contacts"] as const,
@@ -286,6 +287,20 @@ export function useOriginal(id: MessageId | null) {
     enabled: IS_TAURI && id !== null,
     staleTime: Infinity,
     gcTime: 0,
+  });
+}
+
+/**
+ * The Bcc of an email you sent that was cached before the app kept Bcc
+ * (`MessageMeta.bcc` is `null`): asked of Gmail once, when its Details
+ * open, and kept in the cache from then on.
+ */
+export function useMessageBcc(id: MessageId, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.bcc(id),
+    queryFn: () => unwrap(commands.messageBcc(id)),
+    enabled: IS_TAURI && enabled,
+    staleTime: Infinity,
   });
 }
 

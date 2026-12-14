@@ -29,7 +29,8 @@ pub struct SendAgainSource {
     pub from_still_yours: bool,
     pub to: Vec<Address>,
     pub cc: Vec<Address>,
-    /// From Gmail, which keeps Bcc on your own sent copy (the cache doesn't).
+    /// Gmail keeps Bcc on your own sent copy; from the cache, or asked of
+    /// Gmail for an email synced before sync kept it (`message_bcc`).
     pub bcc: Vec<Address>,
     /// Gmail couldn't be asked for Bcc (offline, an error): `bcc` is empty
     /// because it's unknown, not because there was none.
@@ -100,7 +101,7 @@ fn is_mine(conn: &rusqlite::Connection, account: AccountId, email: &str) -> Resu
 }
 
 /// Gathers what Send again needs from the first email you sent in
-/// `thread`. Bcc is asked of Gmail; the body is fetched if it isn't cached.
+/// `thread`. Bcc is asked of Gmail if it isn't cached, and so is the body.
 pub async fn source(db: &Db, gmail: &GmailClient, thread: ThreadId) -> Result<SendAgainSource> {
     // Bound first: never hold the lock in an `if`/`match` header.
     let first = first_sent(&db.conn(), thread)?;
@@ -108,16 +109,8 @@ pub async fn source(db: &Db, gmail: &GmailClient, thread: ThreadId) -> Result<Se
         first.ok_or_else(|| CoreError::Invalid("Send again is for emails you sent.".into()))?;
     let o = original(db, message)?;
     let from_still_yours = is_mine(&db.conn(), o.account, &o.from.email)?;
-    let (bcc, bcc_unknown) = match gmail.message_headers(&o.gmail_message_id, &["Bcc"]).await {
-        Ok(meta) => {
-            let bcc = meta
-                .payload
-                .as_ref()
-                .and_then(|p| parse::header(p, "Bcc"))
-                .map(parse::parse_address_list)
-                .unwrap_or_default();
-            (bcc, false)
-        }
+    let (bcc, bcc_unknown) = match super::message_bcc(db, gmail, message).await {
+        Ok(bcc) => (bcc, false),
         Err(_) => (Vec::new(), true),
     };
     // While Gmail was asked, a sync may have removed the email, and SQLite

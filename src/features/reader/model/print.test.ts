@@ -10,6 +10,7 @@ function message(over: Partial<MessageMeta>): MessageMeta {
     from: { name: "Maya Chen", email: "maya@x.example" },
     to: [{ name: "Priya Raman", email: "priya@x.example" }],
     cc: [],
+    bcc: [],
     subject: "Venue walkthrough",
     snippet: "",
     internalDate: Date.UTC(2026, 10, 12, 17, 14),

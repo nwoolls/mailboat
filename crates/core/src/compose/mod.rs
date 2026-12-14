@@ -211,6 +211,58 @@ fn original(db: &Db, message: MessageId) -> Result<Original> {
     .ok_or_else(|| CoreError::NotFound(format!("message {}", message.0)))
 }
 
+/// The Bcc of an email you sent, for its Details and Send again: from the
+/// cache, or, for one synced before sync asked for Bcc, from Gmail, then
+/// kept. Gmail keeps Bcc only on your own sent copy, so another email
+/// has none and Gmail isn't asked.
+pub async fn message_bcc(db: &Db, gmail: &GmailClient, message: MessageId) -> Result<Vec<Address>> {
+    // Bound first: never hold the lock in an `if`/`match` header.
+    let cached = {
+        let conn = db.conn();
+        conn.query_row(
+            &format!(
+                "SELECT m.account_id, m.gmail_message_id, m.bcc_json, {}
+                 FROM messages m WHERE m.id = ?1",
+                crate::db::query::SENT_NOT_DRAFT
+            ),
+            [message],
+            |r| {
+                Ok((
+                    r.get::<_, AccountId>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, bool>(3)?,
+                ))
+            },
+        )
+        .optional()?
+    };
+    let (account, gmail_id, json, sent) =
+        cached.ok_or_else(|| CoreError::NotFound(format!("message {}", message.0)))?;
+    if let Some(json) = json {
+        return Ok(serde_json::from_str(&json).unwrap_or_default());
+    }
+    if !sent {
+        return Ok(Vec::new());
+    }
+    let meta = gmail.message_headers(&gmail_id, &["Bcc"]).await?;
+    let bcc = meta
+        .payload
+        .as_ref()
+        .and_then(|p| parse::header(p, "Bcc"))
+        .map(parse::parse_address_list)
+        .unwrap_or_default();
+    // While Gmail was asked, a sync may have replaced the row (SQLite can
+    // reuse its ID), so only the same email is updated, and only while
+    // nothing filled it in meanwhile.
+    db.conn().execute(
+        "UPDATE messages SET bcc_json = ?4
+         WHERE id = ?1 AND account_id = ?2 AND gmail_message_id = ?3 AND bcc_json IS NULL",
+        params![message, account, gmail_id, serde_json::to_string(&bcc)?],
+    )?;
+    Ok(bcc)
+}
+
 /// A body as plain text: its own text part, else its HTML as text.
 fn body_text(body: crate::db::store::StoredBody) -> String {
     body.text

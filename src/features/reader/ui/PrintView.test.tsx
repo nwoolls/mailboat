@@ -36,6 +36,7 @@ function meta(id: number): MessageMeta {
     from: { name: "Maya Chen", email: "maya@x.example" },
     to: [{ name: "Priya Raman", email: "priya@x.example" }],
     cc: [],
+    bcc: [],
     subject: "Lisbon in May?",
     snippet: "",
     internalDate: id * 1000,
