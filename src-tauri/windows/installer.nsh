@@ -20,6 +20,12 @@
   WriteRegStr HKCU "Software\RegisteredApplications" "${PRODUCTNAME}" "Software\${PRODUCTNAME}\Capabilities"
   ; Tells Explorer the associations changed.
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+  ; How to uninstall without a window. Tauri writes only UninstallString,
+  ; so winget (and other package managers) ran the interactive uninstaller.
+  ; /S keeps the app's data: it goes only with /DELETEAPPDATA. UNINSTKEY and
+  ; SHCTX are Tauri's (the key and root its UninstallString uses), and its
+  ; uninstaller deletes that whole key, this value with it.
+  WriteRegStr SHCTX "${UNINSTKEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL

@@ -12409,6 +12409,10 @@ within Mimestream and can't sync with Gmail.
       (`"…\uninstall.exe" /S`) in the `installer.nsh` hook would make it
       silent; silent mode keeps the app's data, since data is deleted only
       when asked (`/DELETEAPPDATA`). Needs a check in the Windows VM.
+      *(Built 2026-12-14, branch `winget-quiet-uninstall`: the install
+      hook writes `QuietUninstallString` next to Tauri's `UninstallString`,
+      under the same key, which Tauri's uninstaller deletes whole. Waiting
+      on the check in the Windows VM.)*
 
 - [x] New mail can miss its notification when a later step of the same
       sync fails *(found 2026-12-11 in the review of branch `mute`)*: an
