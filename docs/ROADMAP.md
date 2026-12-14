@@ -12007,7 +12007,7 @@ within Mimestream and can't sync with Gmail.
   - [x] `cargo deny` checks Linux; the Linux-only advisories reviewed
   - [x] Privacy policy: the Linux keyring *(disk encryption moved to the
         0.6.0 release docs item, 2026-12-13)*
-  - [ ] The encrypted cache (0.4.0, merged from main 2026-11-27) on
+  - [x] The encrypted cache (0.4.0, merged from main 2026-11-27) on
         Linux: the key goes to the desktop's keyring like the sign-ins, and
         a keyring that can't answer (locked, or no default keyring) stops
         the start and leaves the mail database as it is. Checked in Docker: clippy and every Rust test, the encryption
@@ -12019,7 +12019,8 @@ within Mimestream and can't sync with Gmail.
         works once it is), a profile whose keyring service runs with no
         default keyring (the same screen; the start can't go on until one
         is set up), and that the web view's own storage still works
-  - [ ] Try the packages on GNOME and KDE (Wayland and X11), Fedora, and
+        *(Done 2026-12-13: tried in the owner's Ubuntu and Fedora VMs.)*
+  - [x] Try the packages on GNOME and KDE (Wayland and X11), Fedora, and
         a desktop with no keyring; print; notifications; a second monitor;
         whether a second launch brings the window forward on Wayland;
         connecting an AI app from the AppImage, then restarting
@@ -12050,6 +12051,17 @@ within Mimestream and can't sync with Gmail.
         AppImage, searched the mail through it after a restart. Still to
         try: a second monitor, and a desktop with no keyring (the owner
         deferred that one).)*
+        *(2026-12-13, a second monitor on Ubuntu GNOME: menus and pop-ups
+        open on it, and moving the window between monitors keeps text
+        sharp. After a restart the window opens on the main monitor, not
+        where it was, which is expected, as GNOME on Wayland doesn't let an
+        app place its window. A notification click opened the email but
+        left the window behind the two in front of it; fixed with the
+        activation token (see the notification-token item further down),
+        tried in the VM. Fedora's VM couldn't be
+        tried with several monitors, as VMware's pointer drifted from where
+        it clicked. Ticked, with X11 and a desktop with no keyring moved to
+        "Later / unscheduled".)*
   - [x] Release and updates: a Linux job in the release workflow (x86-64
         and Arm on Ubuntu 22.04) signs each package for the updater;
         `latest.json` has an entry per package (`linux-x86_64-deb` and so
@@ -12087,12 +12099,15 @@ within Mimestream and can't sync with Gmail.
         now removes that `GTK_THEME` and reads the buttons from the settings
         portal. Done 2026-12-13: tried by the owner in the Ubuntu and Fedora
         VMs, the `.deb` and the AppImage.)*
-  - [ ] Merged from main 2026-12-07 (0.5.0), to try in the VMs: Copy on a
+  - [x] Merged from main 2026-12-07 (0.5.0), to try in the VMs: Copy on a
         sign-in code, a tracking number and a link (Linux copies through
         GTK's clipboard, and marks a code as a secret with KDE's
         `x-kde-passwordManagerHint`), Settings → About's third-party
         notices (now bundled in the Linux packages), and Ctrl+Tab between
-        inbox categories
+        inbox categories *(Done 2026-12-13: tried in the owner's Ubuntu and
+        Fedora VMs; the notices list failed on both at first, as the code
+        that reads the notices didn't recognize the prebuilt library's kind;
+        fixed in the same pass.)*
   - [x] Before the first Linux release: list Tauri's GStreamer plugin in
         the `.deb` and `.rpm` bills of materials and the third-party
         notices (see the decision in ARCHITECTURE.md, 2026-12-07)
@@ -12155,7 +12170,13 @@ within Mimestream and can't sync with Gmail.
         Small, and not needed for the first release *(owner: don't chase
         it now)*. *(Decided 2026-11-26, owner: kept as it is. Flashing
         the taskbar entry is what KDE does for any app that doesn't pass
-        the token, so it isn't treated as a bug.)*
+        the token, so it isn't treated as a bug.)* *(2026-12-13: built after
+        all. On Ubuntu GNOME, with other windows in front, a click opened
+        the email but left the window behind them. The click now carries
+        the token the service sent for it, and the app hands it to GTK
+        (`gtk_window_set_startup_id`, which activates the window through
+        xdg-activation on Wayland, at once or when it's shown); tried in
+        the Ubuntu VM.)*
   - [x] Decide whether Windows and Linux can run only the live tests from
         now on *(owner)*: their lists differ from the Mac's this time only
         because Windows has an older Codex. *(Decided 2026-11-26, owner:
@@ -12182,10 +12203,9 @@ within Mimestream and can't sync with Gmail.
         repository. No source
         bundle of our own; one can be made from the SBOM's list if anyone
         asks.)*
-  - [ ] Flatpak (Flathub) and the AUR package, after the first release.
-        An AUR package built from the `.deb` would carry its bundle type,
-        so the updater would try `dpkg` on Arch: it should build from the
-        AppImage, or turn the updater off
+  - *Moved to "Later / unscheduled" (2026-12-13): Flatpak and the AUR
+    package, after the first release; X11 and a desktop with no keyring,
+    still to try.*
 
 ### Other items
 
@@ -12748,6 +12768,18 @@ within Mimestream and can't sync with Gmail.
       reporter to try it.)*
 
 ## Later / unscheduled
+
+- [ ] Flatpak (Flathub) and the AUR package, after the first release
+      *(moved from 0.6.0's Linux item, 2026-12-13)*.
+      An AUR package built from the `.deb` would carry its bundle type,
+      so the updater would try `dpkg` on Arch: it should build from the
+      AppImage, or turn the updater off
+
+- [ ] Try the Linux packages on X11 and on a desktop with no keyring
+      *(moved from 0.6.0's Linux item, 2026-12-13; the owner deferred the
+      desktop with no keyring)*. With no keyring, the start should stop on
+      the screen that says the keychain didn't answer, as it does for a
+      locked keyring.
 
 - [ ] A bar on an email's image when the pointer rests on it, with Open
       in Preview, Save and Copy *(owner, 2026-12-11; mockup: the artifact
