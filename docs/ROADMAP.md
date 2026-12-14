@@ -12518,7 +12518,9 @@ within Mimestream and can't sync with Gmail.
       six "kept until" lines are one. The writing style moved to the
       Claude or ChatGPT row, since it goes out with writing requests. The
       saved summaries line now follows Keep saved summaries, and the image
-      cache's size moved to the mail cache line.)*
+      cache's size moved to the mail cache line. The Google row has no
+      button, since no setting changes it. Each line of what stays has a
+      short title over its text, as the rows above have.)*
 
 - [ ] Release docs for 0.6.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each

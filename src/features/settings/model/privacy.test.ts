@@ -175,10 +175,13 @@ describe("what leaves the computer", () => {
     );
   });
 
-  it("points each row at the section where it is changed", () => {
-    const where = Object.fromEntries(leavesRows(settings(), ids(1)).map((r) => [r.id, r.section]));
+  it("points each row with a choice at the section where it is changed", () => {
+    const where = Object.fromEntries(
+      leavesRows(settings(), ids(1)).map((r) => [r.id, r.change?.section ?? null]),
+    );
     expect(where).toEqual({
-      google: "accounts",
+      // Nothing changes it: mail always goes through Google.
+      google: null,
       mailServers: "accounts",
       images: "viewing",
       updates: "general",
@@ -189,13 +192,28 @@ describe("what leaves the computer", () => {
 });
 
 describe("what stays on the computer", () => {
-  const stays = (over: Partial<AppSettings> = {}) =>
+  const lines = (over: Partial<AppSettings> = {}) =>
     staysOnThisComputer({
       ...settings(),
       notificationContent: "everything",
       newMailNotifications: true,
       ...over,
     } as AppSettings);
+  const stays = (over: Partial<AppSettings> = {}) => lines(over).map((l) => l.text);
+
+  it("gives every line a title, as the rows above have", () => {
+    expect(lines().map((l) => l.title)).toEqual([
+      "Mail cache",
+      "Passwords and sign-ins",
+      "Search, codes and tracking numbers",
+      "Copied sign-in codes",
+      "Apple Intelligence",
+      "Saved AI summaries",
+      "Templates, searches and choices",
+      "Notifications",
+      "No account, analytics or crash reports",
+    ]);
+  });
 
   // The cache is encrypted since 0.4.0 (mail_core::db::cache, mail_core::sealed),
   // and the page says so, with the one exception: the copy another app opens.
@@ -210,12 +228,14 @@ describe("what stays on the computer", () => {
 
   it("says how long saved summaries stay, by the Keep saved summaries switch", () => {
     const on = settings();
-    expect(stays()).toContain("Saved AI summaries, kept with their conversation.");
-    expect(stays({ ai: { ...on.ai, keepSummaries: false } })).toContain(
-      "Saved AI summaries, only until you quit, since Keep saved summaries is off.",
+    const summaries = (over: Partial<AppSettings> = {}) =>
+      lines(over).find((l) => l.title === "Saved AI summaries")?.text;
+    expect(summaries()).toBe("Kept with their conversation.");
+    expect(summaries({ ai: { ...on.ai, keepSummaries: false } })).toBe(
+      "Only until you quit, since Keep saved summaries is off.",
     );
-    expect(stays({ ai: { ...on.ai, keepSummaries: true } })).toContain(
-      "Saved AI summaries, kept with their conversation.",
+    expect(summaries({ ai: { ...on.ai, keepSummaries: true } })).toBe(
+      "Kept with their conversation.",
     );
   });
 
@@ -264,10 +284,12 @@ describe("what stays on the computer", () => {
       notificationsLine({ notificationContent: "everything", newMailNotifications: false }),
     ).toBe("New-mail notifications are off.");
     // On the page, before the closing line about analytics.
-    const lines = stays({ notificationContent: "sender" });
-    expect(lines.at(-2)).toBe(
+    const texts = stays({ notificationContent: "sender" });
+    expect(texts.at(-2)).toBe(
       notificationsLine({ notificationContent: "sender", newMailNotifications: true }),
     );
-    expect(lines.at(-1)).toBe("No account with us, no analytics and no crash reports.");
+    expect(texts.at(-1)).toBe(
+      "There's no account with us, and the app sends no analytics or crash reports.",
+    );
   });
 });

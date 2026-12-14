@@ -4,8 +4,8 @@ import type { SettingsSectionId } from "./sections";
 /**
  * What Settings → Privacy lists: everything that leaves this computer, and
  * the setting that decides it, read from the real settings so the page can't
- * drift from what the app does. Read-only; each row names the section where
- * the choice is made.
+ * drift from what the app does. Read-only; a row with a choice names the
+ * section where it is made.
  */
 export type PrivacyRow = {
   id: "google" | "mailServers" | "images" | "updates" | "cloudAi" | "aiApps";
@@ -16,9 +16,9 @@ export type PrivacyRow = {
   when: string;
   /** The current choice, in words. */
   now: string;
-  /** Where to change it, and the name of that section. */
-  section: SettingsSectionId;
-  sectionLabel: string;
+  /** Where to change it, and the name of that section; none when nothing
+   * changes it (mail always goes through Google). */
+  change: { section: SettingsSectionId; label: string } | null;
 };
 
 /**
@@ -99,9 +99,8 @@ export function leavesRows(
       where: "Google",
       gets: "Your mail and drafts, contacts and meeting invitations, and your search words, typed or saved, when a search reaches past the mail stored here.",
       when: "When the app syncs, when you act on mail, and when a list or search reaches older mail.",
-      now: "Always. It's your mail.",
-      section: "accounts",
-      sectionLabel: "Accounts",
+      now: "Always, for every account you add.",
+      change: null,
     },
     {
       id: "mailServers",
@@ -121,8 +120,7 @@ export function leavesRows(
               ? "1 address sends through its own mail server."
               : `${mailServers} addresses send through their own mail servers.`
             : "No address sends through its own mail server.",
-      section: "accounts",
-      sectionLabel: "Accounts",
+      change: { section: "accounts", label: "Accounts" },
     },
     {
       id: "images",
@@ -130,8 +128,7 @@ export function leavesRows(
       gets: "A request for each remote image, which tells the sender the email arrived.",
       when: imagesWhen,
       now: `${imagesNow}. A choice you saved for a sender wins, except in Spam, which never loads images. Trash loads them only for senders you've allowed.`,
-      section: "viewing",
-      sectionLabel: "Viewing",
+      change: { section: "viewing", label: "Viewing" },
     },
     {
       id: "updates",
@@ -143,8 +140,7 @@ export function leavesRows(
       now:
         (settings.autoCheckUpdates ? "Checking automatically" : "Not checking automatically") +
         (settings.updateChannel === "beta" ? ", on the Beta channel." : "."),
-      section: "general",
-      sectionLabel: "General",
+      change: { section: "general", label: "General" },
     },
     {
       id: "cloudAi",
@@ -154,8 +150,7 @@ export function leavesRows(
       gets: "What you ask it to work on: a conversation to summarize or answer, or your draft, instructions and writing style when it helps you write. The provider may keep it or train on it.",
       when: "",
       now: uses.length ? `Used for ${uses.join("; ")}.` : "Nothing is set to a cloud provider.",
-      section: "ai",
-      sectionLabel: "AI",
+      change: { section: "ai", label: "AI" },
     },
     {
       id: "aiApps",
@@ -165,8 +160,7 @@ export function leavesRows(
       now: read.size
         ? `Can read ${read.size} of ${exists.size} accounts, and save drafts for ${drafts.size}.`
         : "Off for every account.",
-      section: "ai",
-      sectionLabel: "AI",
+      change: { section: "ai", label: "AI" },
     },
   ];
 }
@@ -190,37 +184,64 @@ export function notificationsLine(
   }
 }
 
+/** One line of what stays on the computer: a short title, then the detail. */
+export type StaysLine = { title: string; text: string };
+
 /** What never leaves the computer, read from the settings that change it. */
 export function staysOnThisComputer(
   settings: Pick<
     AppSettings_Serialize,
     "notificationContent" | "newMailNotifications" | "imageCacheMb" | "ai"
   >,
-): readonly string[] {
+): readonly StaysLine[] {
   // Settings saved without the field get the default, which keeps them.
   const keep = settings.ai.keepSummaries ?? true;
   return [
     // `mail_core::db::cache` and `mail_core::sealed`; the opened copies are
     // `sealed::OpenedCopies`, emptied at quit and at the next start.
-    `Your mail cache, with its attachments and up to ${settings.imageCacheMb} MB of downloaded images, encrypted with a key kept in the system keychain. An attachment or image you open in another app gets a temporary unencrypted copy.`,
-    "Sign-in tokens, and the passwords of mail servers you add, kept in the system keychain, never in a file.",
+    {
+      title: "Mail cache",
+      text: `Your mail, with its attachments and up to ${settings.imageCacheMb} MB of downloaded images, encrypted with a key kept in the system keychain. An attachment or image you open in another app gets a temporary unencrypted copy.`,
+    },
+    {
+      title: "Passwords and sign-ins",
+      text: "Sign-in tokens, and the passwords of mail servers you add, kept in the system keychain, never in a file.",
+    },
     // `mail::shipment`: found when an email opens; Track package and View
     // order open the carrier's or store's page only when clicked.
-    "Search, and finding sign-in codes and package tracking numbers, work on the mail stored here. A tracking number or order goes to its carrier, store or tracking site only when you click Track package or View order, which open that page in your browser.",
+    {
+      title: "Search, codes and tracking numbers",
+      text: "Search, and finding sign-in codes and package tracking numbers, work on the mail stored here. A tracking number or order goes to its carrier, store or tracking site only when you click Track package or View order, which open that page in your browser.",
+    },
     // `code_copy`: arboard's `exclude_from_history` on Windows (not
     // `exclude_from_cloud`), `org.nspasteboard.ConcealedType` on the Mac,
     // `x-kde-passwordManagerHint` on Linux.
-    "A sign-in code you copy with its Copy button is marked as sensitive, so Windows clipboard history and clipboard managers that honor the mark leave it out or hide it. Clipboard sync to your other devices can still send it.",
-    "Summaries and writing help from Apple Intelligence.",
-    keep
-      ? "Saved AI summaries, kept with their conversation."
-      : "Saved AI summaries, only until you quit, since Keep saved summaries is off.",
+    {
+      title: "Copied sign-in codes",
+      text: "A sign-in code you copy with its Copy button is marked as sensitive, so Windows clipboard history and clipboard managers that honor the mark leave it out or hide it. Clipboard sync to your other devices can still send it.",
+    },
+    {
+      title: "Apple Intelligence",
+      text: "Summaries and writing help from Apple Intelligence.",
+    },
+    {
+      title: "Saved AI summaries",
+      text: keep
+        ? "Kept with their conversation."
+        : "Only until you quit, since Keep saved summaries is off.",
+    },
     // Templates are shared by all accounts, and per-sender image and
     // color choices are kept by address; suggestions removed are kept until
     // restored; a saved search for one account and a writing style go
     // with the account (`saved_searches`, `accounts.writing_style`).
-    "Templates, saved searches, writing styles, addresses you removed from compose suggestions, and the image and color choices you made for senders. Delete all data removes all of them. Removing an account deletes its saved searches and writing style, and keeps the rest.",
-    notificationsLine(settings),
-    "No account with us, no analytics and no crash reports.",
+    {
+      title: "Templates, searches and choices",
+      text: "Templates, saved searches, writing styles, addresses you removed from compose suggestions, and the image and color choices you made for senders. Delete all data removes all of them. Removing an account deletes its saved searches and writing style, and keeps the rest.",
+    },
+    { title: "Notifications", text: notificationsLine(settings) },
+    {
+      title: "No account, analytics or crash reports",
+      text: "There's no account with us, and the app sends no analytics or crash reports.",
+    },
   ];
 }
