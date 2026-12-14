@@ -9,6 +9,12 @@ updates:
     cooldown: { default-days: 7 }
     groups:
       cargo: { patterns: ["*"] }
+    # zbus stays on the major version Tauri's plugins use, so the Linux build
+    # has one copy of it. A new major waits until Tauri moves; then
+    # scripts/tauriAligned.test.ts fails until src-tauri/Cargo.toml follows.
+    ignore:
+      - dependency-name: zbus
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: bun
     directory: /
     schedule: { interval: weekly }
