@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.0-beta.3
+
+### New
+
+- **Send from your own address** through its own mail server, with a copy of the sent email put in Gmail's Sent when Gmail takes it.
+
+### Reading and Settings
+
+- An email you sent now shows its Bcc in Details and on the line under its sender.
+- Settings → Privacy is shorter and easier to read, and still lists everything that leaves your computer and everything that stays on it.
+
+### Updates and installs
+
+- Installing an update no longer checks for updates a second time.
+- Uninstalling with winget on Windows no longer opens the uninstaller's window. The app's data stays unless you ask for it to be deleted.
+
 ## 0.6.0-beta.2
 
 ### New
