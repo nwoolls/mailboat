@@ -11844,9 +11844,12 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
 *The owner opened 0.6.0 on 2026-12-10, while Google's verification is
 still under way. As in 0.5.0, nothing in it asks for a new Google
 permission, contacts a new host or changes what the privacy policy says;
-sending through your own mail server still waits on Google. Linux joined on
+sending through your own mail server waited on Google. Linux joined on
 2026-12-13, once Google approved the app's verification, and does change
-the policy: the keychain sentence names the Linux keyring. Done
+the policy: the keychain sentence names the Linux keyring. Sending through
+your own mail server joined the same day, and changes the policy too: sent
+mail can go to a server the person names, and its password is kept in the
+keychain. Done
 when: each item below is built, the owner has tried it, the release docs
 are ready, and the owner has published 0.6.0 (`docs/DEVELOPMENT.md` →
 Releasing).*
@@ -12207,6 +12210,99 @@ within Mimestream and can't sync with Gmail.
     package, after the first release; X11 and a desktop with no keyring,
     still to try.*
 
+### Send through your own mail server
+
+- [x] Send from your own address through its own mail server (SMTP)
+      *(proposed in [#322](https://github.com/nwoolls/mailboat/issues/322);
+      added by the owner, 2026-12-03)*. Gmail stops sending as an address
+      from another provider in January 2027
+      ([Google's notice](https://support.google.com/mail/answer/17101213)).
+      People who forward a mailbox on their own domain to a personal Gmail
+      account lose the way to reply from that address. Gmail-to-Gmail
+      aliases and Google Workspace aliases are not affected.
+      - Waited for Google's verification and the CASA assessment, as Linux
+        did *(owner, 2026-12-03)*. Sent mail goes to a server the person
+        names, and the app keeps a password in the keychain. Both change
+        what leaves the computer and what is stored, so Settings → Privacy
+        and the privacy policy change with them. The work was built on
+        branch `smtp-identities`, in a draft pull request (#328) held until
+        both were done.
+      - The address belongs to a Gmail account; it is not an account of
+        its own. Gmail keeps the Sent copy, the conversation and the
+        drafts, so the multi-account rules don't change. Each Gmail account
+        can have several of these addresses, each with its own server
+        settings (a shared server profile could come later). One can be the
+        account's default From in the app, instead of Gmail's default.
+      - Settings for each address: From name and address, an optional
+        Reply-To, the server, port and encryption (TLS from the start or
+        STARTTLS), and a user name and password. The password goes in the
+        keychain. Sign-in to the server is by password only (no OAuth).
+      - Sending: when From is one of these addresses, the message goes
+        through its server. The same message is then put in the Gmail
+        account's Sent with `messages.insert` (label `SENT`, and the
+        conversation's `threadId` for a reply), which `gmail.modify`
+        already allows, so no new Google permission is needed. Every
+        other From still sends with `messages.send`.
+      - These rules from the proposal stay: the copy sent to the server leaves
+        out the Bcc header, but the Bcc recipients stay in the server's
+        list of recipients (the Sent copy keeps the header). If the Sent
+        copy fails, the send still succeeded: the app keeps the message
+        and retries only the copy. A send that times out is never retried
+        on its own, since the server may already have taken it. TLS is
+        required, and certificates are always checked.
+      - Settled while building: `lettre` with rustls (ARCHITECTURE
+        decisions, 2026-12-03); undo send needs no change; the compose
+        check that the account owns its From accepts these addresses; the
+        tests use a stand-in mail server with real TLS. Still open: demo
+        mode and Windows. What Google's API does with such a From after
+        January 2027 is unknown.
+      - The app's version is built from the proposal's design, not from
+        its fork's code: the fork is GPL-3.0 like this repository, but
+        outside code isn't taken in (`CONTRIBUTING.md`).
+      *(2026-12-03: the Rust side is built on the branch: the addresses
+      and their passwords (`smtp`), sending through the server, the copy
+      in Sent and its retry after each sync, the From list and its
+      default, and the `maybe_sent` error for a send that broke off after
+      the message went. Undo send needs no change, since the app waits
+      out the undo before it sends.)*
+      *(2026-12-04: the app side is built. Settings → Accounts has a row
+      "Send through your own mail server" under "Send mail as" (picked
+      from mockups, option B), with a form to add, edit, test and remove
+      an address; Test connection signs in and sends nothing. A send that
+      may have gone reopens the message with a note above it, and Send
+      reads "Send anyway" (option 1). Settings → Privacy lists the mail
+      servers you add, and the keychain line names their passwords. Still
+      to do: demo mode, Windows, and the policy in the release docs.)*
+      *(2026-12-04, review round 1 (two reviewers), fixed: each step with
+      the server has a time limit, and "may have gone" now starts only
+      once the email is written; the server's reply text stays out of
+      messages; a saved password is used only for its own account and only
+      with the same server and user name; a failed save no longer changes
+      the password or the default; the Sent copy is kept before Gmail is
+      asked, a refused copy no longer holds up the others, and a
+      conversation Gmail lost falls back as intended; the address is looked
+      up once per send; an address that replaces a Gmail alias keeps
+      Gmail's default; these addresses are left out of "Send mail as" and
+      Signatures; the form is locked while it saves or tests.)*
+      *(2026-12-04, left as they are, on the owner's word ("take your best
+      guess"): a blank Reply-To on an address that replaces a Gmail alias
+      doesn't take the alias's Reply-To, so replies go to From, since the
+      address's own settings are the whole of it; and the note that an
+      email may have gone shows once, when the message reopens, and isn't
+      kept with the draft if it's closed and opened again from Drafts.)*
+      *(2026-12-13: moved here from "Later / unscheduled" once Google
+      approved the verification and CASA was done (owner: "Let's move
+      forward with this"). Main merged in: the tables are now migration 34,
+      and the copy in Sent pays its quota cost through the upload, as every
+      other upload has done since the change to quota costs. Demo mode can't add
+      or test a mail server, as it can't add an account, so the demo never
+      connects to one. Windows: the tests run on Windows CI and pass; the
+      password goes to Windows Credential Manager through the same
+      keychain code as sign-in tokens. Linux is the same, with its
+      desktop keyring. Left: the owner trying it, and the release docs.)*
+      Competitors: Apple Mail, Outlook and Thunderbird send through any
+      server. Effort: medium
+
 ### Other items
 
 - [x] A search builder *(owner, 2026-12-10, after Gmail's own)*: a form
@@ -12388,6 +12484,16 @@ within Mimestream and can't sync with Gmail.
         Linux" beside FileVault and BitLocker in the paragraph on the
         encrypted cache. The keychain sentence already names the Linux
         keyring, in the Linux pull request (`BEHAVIORS` pins it).
+      - [ ] Send through your own mail server: a FEATURES.md line
+        (Settings → Accounts → "Send through your own mail server", the
+        From list, Test connection, and the copy in Gmail's Sent), a
+        sentence on the website's cards if one fits, and in the privacy
+        policy: the "In short" paragraph and what leaves the computer (an
+        email sent from such an address goes to the mail server the person
+        added, with the user name and password they gave it, and a copy is
+        put in their Gmail's Sent), and the keychain sentence (the
+        passwords of mail servers they add). The feature's pull request
+        already updates Settings → Privacy to say this.
 
 - [x] The sync log says how long ago new mail arrived *(issue #433;
       owner, 2026-12-10)*. When a sync picks up new mail, its log line
@@ -13011,87 +13117,6 @@ within Mimestream and can't sync with Gmail.
   *(owner, 2026-10-26: "we may also do a toggle"; moved from UX Spike 4
   when it closed, 2026-10-27)*: *moved to UX Spike 5 (owner,
   2026-11-13)*
-
-- [ ] Send from your own address through its own mail server (SMTP)
-      *(proposed in [#322](https://github.com/nwoolls/mailboat/issues/322);
-      added by the owner, 2026-12-03)*. Gmail stops sending as an address
-      from another provider in January 2027
-      ([Google's notice](https://support.google.com/mail/answer/17101213)).
-      People who forward a mailbox on their own domain to a personal Gmail
-      account lose the way to reply from that address. Gmail-to-Gmail
-      aliases and Google Workspace aliases are not affected.
-      - Waits for Google's verification and the CASA assessment, as Linux
-        does *(owner, 2026-12-03)*. Sent mail would go to a server the
-        person names, and the app would keep a password in the keychain.
-        Both change what leaves the computer and what is stored, so
-        Settings → Privacy and the privacy policy change with it. The
-        work is built on branch `smtp-identities`, in a draft pull request
-        that stays a draft until both are done.
-      - The address belongs to a Gmail account; it is not an account of
-        its own. Gmail keeps the Sent copy, the conversation and the
-        drafts, so the multi-account rules don't change. Each Gmail account
-        can have several of these addresses, each with its own server
-        settings (a shared server profile could come later). One can be the
-        account's default From in the app, instead of Gmail's default.
-      - Settings for each address: From name and address, an optional
-        Reply-To, the server, port and encryption (TLS from the start or
-        STARTTLS), and a user name and password. The password goes in the
-        keychain. Sign-in to the server is by password only (no OAuth).
-      - Sending: when From is one of these addresses, the message goes
-        through its server. The same message is then put in the Gmail
-        account's Sent with `messages.insert` (label `SENT`, and the
-        conversation's `threadId` for a reply), which `gmail.modify`
-        already allows, so no new Google permission is needed. Every
-        other From still sends with `messages.send`.
-      - These rules from the proposal stay: the copy sent to the server leaves
-        out the Bcc header, but the Bcc recipients stay in the server's
-        list of recipients (the Sent copy keeps the header). If the Sent
-        copy fails, the send still succeeded: the app keeps the message
-        and retries only the copy. A send that times out is never retried
-        on its own, since the server may already have taken it. TLS is
-        required, and certificates are always checked.
-      - Settled while building: `lettre` with rustls (ARCHITECTURE
-        decisions, 2026-12-03); undo send needs no change; the compose
-        check that the account owns its From accepts these addresses; the
-        tests use a stand-in mail server with real TLS. Still open: demo
-        mode and Windows. What Google's API does with such a From after
-        January 2027 is unknown.
-      - The app's version is built from the proposal's design, not from
-        its fork's code: the fork is GPL-3.0 like this repository, but
-        outside code isn't taken in (`CONTRIBUTING.md`).
-      *(2026-12-03: the Rust side is built on the branch: the addresses
-      and their passwords (`smtp`), sending through the server, the copy
-      in Sent and its retry after each sync, the From list and its
-      default, and the `maybe_sent` error for a send that broke off after
-      the message went. Undo send needs no change, since the app waits
-      out the undo before it sends.)*
-      *(2026-12-04: the app side is built. Settings → Accounts has a row
-      "Send through your own mail server" under "Send mail as" (picked
-      from mockups, option B), with a form to add, edit, test and remove
-      an address; Test connection signs in and sends nothing. A send that
-      may have gone reopens the message with a note above it, and Send
-      reads "Send anyway" (option 1). Settings → Privacy lists the mail
-      servers you add, and the keychain line names their passwords. Still
-      to do: demo mode, Windows, and the policy in the release docs.)*
-      *(2026-12-04, review round 1 (two reviewers), fixed: each step with
-      the server has a time limit, and "may have gone" now starts only
-      once the email is written; the server's reply text stays out of
-      messages; a saved password is used only for its own account and only
-      with the same server and user name; a failed save no longer changes
-      the password or the default; the Sent copy is kept before Gmail is
-      asked, a refused copy no longer holds up the others, and a
-      conversation Gmail lost falls back as intended; the address is looked
-      up once per send; an address that replaces a Gmail alias keeps
-      Gmail's default; these addresses are left out of "Send mail as" and
-      Signatures; the form is locked while it saves or tests.)*
-      *(2026-12-04, left as they are, on the owner's word ("take your best
-      guess"): a blank Reply-To on an address that replaces a Gmail alias
-      doesn't take the alias's Reply-To, so replies go to From, since the
-      address's own settings are the whole of it; and the note that an
-      email may have gone shows once, when the message reopens, and isn't
-      kept with the draft if it's closed and opened again from Drafts.)*
-      Competitors: Apple Mail, Outlook and Thunderbird send through any
-      server. Effort: medium
 
 - [ ] Keep translations after Mailboat quits *(known limitation, owner,
       2026-10-26: "for later")*: a translation in an email lives only in
