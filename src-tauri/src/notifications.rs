@@ -393,6 +393,7 @@ mod linux_state {
 
 #[cfg(target_os = "linux")]
 mod linux {
+    use std::collections::HashMap;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
     use std::sync::{Arc, Condvar, Mutex};
@@ -424,6 +425,10 @@ mod linux {
 
     /// How often the worker looks for a take-back while no post is waiting.
     const TICK: Duration = Duration::from_millis(50);
+
+    /// How many activation tokens are kept for clicks still to come: a
+    /// service sends one only for a click, so more means some never came.
+    const TOKENS_KEPT: usize = 16;
 
     /// A notification to post, with the take-back round it was queued in:
     /// one queued before a take-back is never shown.
@@ -522,10 +527,12 @@ mod linux {
             let listening = Arc::clone(&shown);
             let living = Arc::clone(&alive);
             std::thread::spawn(move || {
-                // The token for the click that follows: the service sends
-                // `ActivationToken` just before `ActionInvoked`, for the
-                // same notification.
-                let mut token: Option<(String, u32, String)> = None;
+                // Activation tokens for the app's own notifications, by
+                // sender and number: the service sends one before the
+                // `ActionInvoked` it goes with (not always right before).
+                // Kept until that notification is clicked or closed, and a
+                // few at most.
+                let mut tokens: HashMap<(String, u32), String> = HashMap::new();
                 for message in signals {
                     let Ok(message) = message else { break };
                     let header = message.header();
@@ -538,10 +545,7 @@ mod linux {
                             else {
                                 continue;
                             };
-                            let token = token
-                                .take()
-                                .filter(|(from, of, _)| *from == sender && *of == id)
-                                .map(|(_, _, token)| token);
+                            let token = tokens.remove(&(sender.clone(), id));
                             let thread = listening.lock().unwrap().conversation(&sender, id);
                             if let (Some(thread), "default") = (thread, action.as_str()) {
                                 on_click(thread, token);
@@ -549,11 +553,22 @@ mod linux {
                         }
                         Some("ActivationToken") => {
                             if let Ok((id, value)) = message.body().deserialize::<(u32, String)>() {
-                                token = Some((sender, id, value));
+                                let ours = listening
+                                    .lock()
+                                    .unwrap()
+                                    .conversation(&sender, id)
+                                    .is_some();
+                                if ours {
+                                    if tokens.len() >= TOKENS_KEPT {
+                                        tokens.clear();
+                                    }
+                                    tokens.insert((sender, id), value);
+                                }
                             }
                         }
                         Some("NotificationClosed") => {
                             if let Ok((id, _reason)) = message.body().deserialize::<(u32, u32)>() {
+                                tokens.remove(&(sender.clone(), id));
                                 listening.lock().unwrap().closed(&sender, id);
                             }
                         }
@@ -918,9 +933,18 @@ mod linux {
                         Some(token) => {
                             let shown = window.clone();
                             let _ = window.run_on_main_thread(move || {
-                                use gtk::prelude::GtkWindowExt;
+                                use gtk::glib::prelude::ObjectExt;
+                                use gtk::prelude::{GtkWindowExt, WidgetExt};
                                 if let Ok(gtk) = shown.gtk_window() {
                                     gtk.set_startup_id(&token);
+                                    // On X11 the ID only sets the window's
+                                    // user time, so it's raised as well;
+                                    // on Wayland a second request would
+                                    // be refused (GNOME then says the app
+                                    // is ready).
+                                    if gtk.display().type_().name() == "GdkX11Display" {
+                                        gtk.present();
+                                    }
                                 }
                             });
                         }
@@ -1221,30 +1245,59 @@ mod linux_tests {
         eventually("both posted", || service.shown() == [1, 2]);
         let wait = Duration::from_secs(5);
 
+        let click = |id: u32| emit(&server, "ActionInvoked", &(id, "default"));
+
         emit(&server, "ActivationToken", &(1u32, "token-1"));
-        emit(&server, "ActionInvoked", &(1u32, "default"));
+        click(1);
         assert_eq!(
             clicks.recv_timeout(wait).unwrap(),
             (Some(ThreadId(42)), Some("token-1".to_string()))
         );
-        // A token for another notification isn't used, nor kept.
+        // Used once: the next click on it has none.
+        click(1);
+        assert_eq!(
+            clicks.recv_timeout(wait).unwrap(),
+            (Some(ThreadId(42)), None)
+        );
+
+        // Kept for its own notification, whatever comes between.
         emit(&server, "ActivationToken", &(1u32, "token-2"));
-        emit(&server, "ActionInvoked", &(2u32, "default"));
+        click(2);
         assert_eq!(
             clicks.recv_timeout(wait).unwrap(),
             (Some(ThreadId(7)), None)
         );
-        // Nor is one from anyone but the service (whichever reaches the
-        // app first, the stranger's token or the click).
+        emit(&server, "ActivationToken", &(2u32, "token-3"));
+        click(2);
+        click(1);
+        assert_eq!(
+            clicks.recv_timeout(wait).unwrap(),
+            (Some(ThreadId(7)), Some("token-3".to_string()))
+        );
+        assert_eq!(
+            clicks.recv_timeout(wait).unwrap(),
+            (Some(ThreadId(42)), Some("token-2".to_string()))
+        );
+
+        // Not one from anyone but the service, nor for a notification
+        // that isn't the app's.
         let stranger = client(&bus);
-        emit(&stranger, "ActivationToken", &(2u32, "token-3"));
-        emit(&server, "ActionInvoked", &(2u32, "default"));
+        emit(&stranger, "ActivationToken", &(2u32, "token-4"));
+        emit(&server, "ActivationToken", &(99u32, "token-5"));
+        click(2);
         assert_eq!(
             clicks.recv_timeout(wait).unwrap(),
             (Some(ThreadId(7)), None)
         );
-        // A click without a token: none.
-        emit(&server, "ActionInvoked", &(1u32, "default"));
+
+        // Dropped when its notification closes.
+        emit(&server, "ActivationToken", &(1u32, "token-6"));
+        emit(&server, "NotificationClosed", &(1u32, 2u32));
+        eventually("the closed one is forgotten", || service.shown() == [2]);
+        service.post(notice(42));
+        eventually("posted again", || service.shown().len() == 2);
+        let again = *service.shown().iter().find(|&&id| id != 2).unwrap();
+        click(again);
         assert_eq!(
             clicks.recv_timeout(wait).unwrap(),
             (Some(ThreadId(42)), None)
