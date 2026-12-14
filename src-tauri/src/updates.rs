@@ -141,93 +141,69 @@ fn channel(app: &AppHandle) -> UpdateChannel {
 /// The update the last look found, and on which channel, so Install uses it
 /// instead of fetching the manifest a second time: each fetch counts as a
 /// check in the download numbers, and Install nearly always follows a look
-/// that found something (the notice, or "Check for updates"). It is the
-/// version the notice shows, so that is the one installed.
+/// that found something (the notice, or "Check for updates").
+///
+/// Kept simple on purpose (owner, 2026-12-14): the last look to answer wins,
+/// even if it started before another. Whatever is kept is a signed release
+/// that was current when it was fetched, so the worst an overlap can do is
+/// install a version that the next daily look then updates.
 struct Found<T> {
     channel: UpdateChannel,
     update: T,
 }
 
-/// What looks leave for Install. Looks can overlap (the one after launch and
-/// a press of "Check for updates"), so each takes a ticket when it starts and
-/// only stores its answer if no later ticket has stored one: an older look
-/// can't undo a newer one. Install retires every ticket handed out so far,
-/// so a look that was under way during an install can't store the update
-/// again after it, and a retry after a failed install fetches afresh.
-struct Slot<T> {
-    issued: u64,
-    applied: u64,
-    found: Option<Found<T>>,
-}
+static FOUND: Mutex<Option<Found<Update>>> = Mutex::new(None);
 
-impl<T> Slot<T> {
-    const fn new() -> Self {
-        Self {
-            issued: 0,
-            applied: 0,
-            found: None,
-        }
-    }
-}
-
-static FOUND: Mutex<Slot<Update>> = Mutex::new(Slot::new());
-
-/// A look starting: its ticket.
-fn ticket<T>(slot: &Mutex<Slot<T>>) -> u64 {
-    let mut slot = slot.lock().unwrap();
-    slot.issued += 1;
-    slot.issued
-}
-
-/// A look's answer, kept unless a later look (or an install) came first. A
-/// look that finds nothing clears what was kept (a release taken back).
-fn remember<T>(slot: &Mutex<Slot<T>>, ticket: u64, channel: UpdateChannel, update: Option<T>) {
-    let mut slot = slot.lock().unwrap();
-    if ticket > slot.applied {
-        slot.applied = ticket;
-        slot.found = update.map(|update| Found { channel, update });
-    }
+/// A look's answer: kept, or, when it found nothing (a release taken back),
+/// what was kept is cleared.
+fn remember<T>(slot: &Mutex<Option<Found<T>>>, channel: UpdateChannel, update: Option<T>) {
+    *slot.lock().unwrap() = update.map(|update| Found { channel, update });
 }
 
 /// The kept update, if it was found on the channel now chosen. Taken, not
-/// copied, and every look still under way is retired: an install that fails
-/// fetches again on the next try, rather than retrying a download that may
-/// be what failed.
-fn take_found<T>(slot: &Mutex<Slot<T>>, channel: UpdateChannel) -> Option<T> {
-    let mut slot = slot.lock().unwrap();
-    slot.applied = slot.issued;
-    match slot.found.take() {
+/// copied.
+fn take_found<T>(slot: &Mutex<Option<Found<T>>>, channel: UpdateChannel) -> Option<T> {
+    match slot.lock().unwrap().take() {
         Some(found) if found.channel == channel => Some(found.update),
         _ => None,
     }
 }
 
-/// What Install installs: the kept update for this channel, or else what a
-/// fetch finds now (nothing kept, the channel changed, or the last install
-/// failed). The fetch's answer isn't kept: this install uses it.
-async fn to_install<T, F, Fut>(
-    slot: &Mutex<Slot<T>>,
+/// Install: the kept update for this channel, or else what a fetch finds now
+/// (nothing kept, the channel changed, or a later look found nothing). If
+/// the download or install fails, what is kept is cleared, even if a look
+/// stored something while it ran, so the next try always fetches afresh
+/// rather than retrying what may be what failed.
+async fn install_from<T, F, Fut, D, DFut>(
+    slot: &Mutex<Option<Found<T>>>,
     channel: UpdateChannel,
     fetch: F,
-) -> Result<T, CoreError>
+    download: D,
+) -> Result<(), CoreError>
 where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = Result<Option<T>, CoreError>>,
+    D: FnOnce(T) -> DFut,
+    DFut: std::future::Future<Output = Result<(), CoreError>>,
 {
-    if let Some(update) = take_found(slot, channel) {
-        return Ok(update);
+    let update = match take_found(slot, channel) {
+        Some(update) => update,
+        None => fetch()
+            .await?
+            .ok_or_else(|| CoreError::Other("The app is already up to date.".into()))?,
+    };
+    let result = download(update).await;
+    if result.is_err() {
+        *slot.lock().unwrap() = None;
     }
-    fetch()
-        .await?
-        .ok_or_else(|| CoreError::Other("The app is already up to date.".into()))
+    result
 }
 
 async fn look(app: &AppHandle) -> Result<Option<Update>, CoreError> {
     ensure_enabled(app)?;
     let channel = channel(app);
-    let ticket = ticket(&FOUND);
     let update = fetch(app, channel).await?;
-    remember(&FOUND, ticket, channel, update.clone());
+    remember(&FOUND, channel, update.clone());
     Ok(update)
 }
 
@@ -297,18 +273,26 @@ pub async fn update_install(app: AppHandle) -> CmdResult<()> {
     }
     ensure_enabled(&app)?;
     let channel = channel(&app);
-    let update = to_install(&FOUND, channel, || fetch(&app, channel)).await?;
-    let mut downloaded: u64 = 0;
-    update
-        .download_and_install(
-            |chunk, total| {
-                downloaded += chunk as u64;
-                let _ = UpdateProgressEvent { downloaded, total }.emit(&app);
-            },
-            || {},
-        )
-        .await
-        .map_err(friendly)?;
+    let app_ref = &app;
+    install_from(
+        &FOUND,
+        channel,
+        || fetch(app_ref, channel),
+        |update: Update| async move {
+            let mut downloaded: u64 = 0;
+            update
+                .download_and_install(
+                    |chunk, total| {
+                        downloaded += chunk as u64;
+                        let _ = UpdateProgressEvent { downloaded, total }.emit(app_ref);
+                    },
+                    || {},
+                )
+                .await
+                .map_err(friendly)
+        },
+    )
+    .await?;
     // The new version is in place. On Windows the installer has already
     // ended this process; on the Mac it is started here.
     relaunch(&app).await
@@ -554,91 +538,101 @@ mod tests {
 
     use std::sync::atomic::AtomicUsize;
 
-    /// A look that ran to the end with this answer.
-    fn looked(
-        slot: &Mutex<Slot<&'static str>>,
-        channel: UpdateChannel,
-        update: Option<&'static str>,
-    ) {
-        let t = ticket(slot);
-        remember(slot, t, channel, update);
-    }
+    type Kept = Mutex<Option<Found<&'static str>>>;
 
-    /// Install's choice, with a fake fetch that counts its calls and finds
-    /// `online`.
+    /// An install with a fake fetch that finds `online` and a fake download
+    /// that fails when `fails`; says which version it got and counts fetches.
     fn install(
-        slot: &Mutex<Slot<&'static str>>,
+        slot: &Kept,
         channel: UpdateChannel,
         online: Option<&'static str>,
         fetches: &AtomicUsize,
+        fails: bool,
+        during: impl FnOnce(),
     ) -> Result<&'static str, CoreError> {
-        tauri::async_runtime::block_on(to_install(slot, channel, || async {
-            fetches.fetch_add(1, Ordering::SeqCst);
-            Ok(online)
-        }))
+        let mut got = None;
+        let result = tauri::async_runtime::block_on(install_from(
+            slot,
+            channel,
+            || async {
+                fetches.fetch_add(1, Ordering::SeqCst);
+                Ok(online)
+            },
+            |update| {
+                got = Some(update);
+                during();
+                async move {
+                    if fails {
+                        Err(CoreError::Other("The update failed.".into()))
+                    } else {
+                        Ok(())
+                    }
+                }
+            },
+        ));
+        result.map(|()| got.unwrap())
+    }
+
+    fn ok(
+        slot: &Kept,
+        channel: UpdateChannel,
+        online: Option<&'static str>,
+        fetches: &AtomicUsize,
+    ) -> Option<&'static str> {
+        install(slot, channel, online, fetches, false, || {}).ok()
     }
 
     #[test]
     fn install_uses_what_the_last_look_found_without_fetching() {
-        let slot = Mutex::new(Slot::new());
+        let slot = Mutex::new(None);
         let fetches = AtomicUsize::new(0);
-        looked(&slot, UpdateChannel::Stable, Some("1.2.0"));
-        let got = install(&slot, UpdateChannel::Stable, Some("1.3.0"), &fetches);
-        assert_eq!(got.ok(), Some("1.2.0"));
+        remember(&slot, UpdateChannel::Stable, Some("1.2.0"));
+        assert_eq!(
+            ok(&slot, UpdateChannel::Stable, Some("1.3.0"), &fetches),
+            Some("1.2.0")
+        );
         assert_eq!(fetches.load(Ordering::SeqCst), 0);
     }
 
     #[test]
     fn install_fetches_when_nothing_was_found_or_the_channel_changed() {
-        let slot = Mutex::new(Slot::new());
+        let slot = Mutex::new(None);
         let fetches = AtomicUsize::new(0);
         assert_eq!(
-            install(&slot, UpdateChannel::Stable, Some("1.2.0"), &fetches).ok(),
+            ok(&slot, UpdateChannel::Stable, Some("1.2.0"), &fetches),
             Some("1.2.0")
         );
-        looked(&slot, UpdateChannel::Beta, Some("1.3.0-beta.1"));
+        remember(&slot, UpdateChannel::Beta, Some("1.3.0-beta.1"));
         assert_eq!(
-            install(&slot, UpdateChannel::Stable, Some("1.2.0"), &fetches).ok(),
+            ok(&slot, UpdateChannel::Stable, Some("1.2.0"), &fetches),
             Some("1.2.0")
         );
-        assert_eq!(fetches.load(Ordering::SeqCst), 2);
+        // A later look found nothing.
+        remember(&slot, UpdateChannel::Stable, Some("1.2.0"));
+        remember(&slot, UpdateChannel::Stable, None);
+        assert_eq!(
+            ok(&slot, UpdateChannel::Stable, Some("1.2.0"), &fetches),
+            Some("1.2.0")
+        );
+        assert_eq!(fetches.load(Ordering::SeqCst), 3);
         // Nothing online: up to date, as before.
-        let err = install(&slot, UpdateChannel::Stable, None, &fetches).unwrap_err();
+        let err = install(&slot, UpdateChannel::Stable, None, &fetches, false, || {}).unwrap_err();
         assert_eq!(err.to_string(), "The app is already up to date.");
     }
 
     #[test]
     fn a_retry_after_a_failed_install_fetches_even_if_a_look_ended_during_it() {
-        let slot = Mutex::new(Slot::new());
+        let slot = Mutex::new(None);
         let fetches = AtomicUsize::new(0);
-        looked(&slot, UpdateChannel::Stable, Some("1.2.0"));
-        // A look starts (the one after launch), then Install takes the update.
-        let during = ticket(&slot);
-        assert_eq!(
-            install(&slot, UpdateChannel::Stable, None, &fetches).ok(),
-            Some("1.2.0")
-        );
-        // The look ends while the download runs, and the download fails.
-        remember(&slot, during, UpdateChannel::Stable, Some("1.2.0"));
+        remember(&slot, UpdateChannel::Stable, Some("1.2.0"));
+        // A look stores the same update while the download runs, which fails.
+        let failed = install(&slot, UpdateChannel::Stable, None, &fetches, true, || {
+            remember(&slot, UpdateChannel::Stable, Some("1.2.0"));
+        });
+        assert!(failed.is_err());
         // The retry fetches.
         assert_eq!(
-            install(&slot, UpdateChannel::Stable, Some("1.2.1"), &fetches).ok(),
-            Some("1.2.1")
-        );
-        assert_eq!(fetches.load(Ordering::SeqCst), 1);
-    }
-
-    #[test]
-    fn an_older_look_does_not_undo_a_newer_one() {
-        let slot = Mutex::new(Slot::new());
-        let fetches = AtomicUsize::new(0);
-        looked(&slot, UpdateChannel::Stable, Some("1.2.0"));
-        let older = ticket(&slot);
-        let newer = ticket(&slot);
-        remember(&slot, newer, UpdateChannel::Stable, None);
-        remember(&slot, older, UpdateChannel::Stable, Some("1.2.0"));
-        assert_eq!(
-            install(&slot, UpdateChannel::Stable, Some("1.2.1"), &fetches).ok(),
+            ok(&slot, UpdateChannel::Stable, Some("1.2.1"), &fetches),
             Some("1.2.1")
         );
         assert_eq!(fetches.load(Ordering::SeqCst), 1);
@@ -646,12 +640,12 @@ mod tests {
 
     #[test]
     fn a_newer_look_replaces_what_was_found() {
-        let slot = Mutex::new(Slot::new());
+        let slot = Mutex::new(None);
         let fetches = AtomicUsize::new(0);
-        looked(&slot, UpdateChannel::Stable, Some("1.2.0"));
-        looked(&slot, UpdateChannel::Stable, Some("1.3.0"));
+        remember(&slot, UpdateChannel::Stable, Some("1.2.0"));
+        remember(&slot, UpdateChannel::Stable, Some("1.3.0"));
         assert_eq!(
-            install(&slot, UpdateChannel::Stable, None, &fetches).ok(),
+            ok(&slot, UpdateChannel::Stable, None, &fetches),
             Some("1.3.0")
         );
         assert_eq!(fetches.load(Ordering::SeqCst), 0);

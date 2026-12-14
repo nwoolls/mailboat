@@ -12417,10 +12417,12 @@ within Mimestream and can't sync with Gmail.
       check (the automatic one or "Check for updates") remembers what it
       found and on which channel, and Install uses that. Install fetches
       the manifest itself whenever nothing is kept for the channel chosen
-      now: no check found one, the channel changed, a later check found
-      nothing, or the last install failed. Checks can overlap, so an older
-      one never overwrites a newer one's answer, and a check still running
-      when Install starts can't store its answer afterwards.
+      now: no check found one, the channel changed, or a later check found
+      nothing. A failed install clears what is kept, so the next try always
+      fetches. When two checks overlap, the last to answer wins, even if it
+      started first; what is kept is still a signed release, so the worst
+      case is installing a version the next daily check updates (kept
+      simple on purpose, owner, 2026-12-14).
 
 ### Bugs
 
@@ -13249,6 +13251,15 @@ within Mimestream and can't sync with Gmail.
       web view didn't reproduce it, so the check was made in the app
       itself. No automated test: CI can't assign an app to a desktop or
       switch desktops)*
+
+- [ ] The update notice can show an older version than a newer check
+      found *(review of the Install change, owner, 2026-12-14)*. When the
+      check after launch and a press of "Check for updates" overlap, the
+      one that answers last sets the notice, even if it started first, so
+      the notice (and its What's new link) can name an older version than
+      the one Install then takes. This was already possible before
+      Install reused the check's answer, since Install always fetched the
+      newest. A fix would order the checks' answers in the notice too.
 
 - The Gmail quota costs the pacer charges: *moved to 0.6.0, owner, 2026-12-10*
 
