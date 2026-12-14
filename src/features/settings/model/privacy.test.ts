@@ -8,7 +8,6 @@ import {
   isCloudProvider,
   leavesRows,
   notificationsLine,
-  STAYS_ON_THIS_COMPUTER,
   staysOnThisComputer,
 } from "./privacy";
 
@@ -49,11 +48,12 @@ describe("what leaves the computer", () => {
 
   it("says nothing goes to a cloud model when everything runs on the Mac", () => {
     const r = row(settings(), "cloudAi");
-    expect(r.when).toBe("Never.");
     // Writing help reads the conversation being answered, not only the
-    // text and instructions given.
+    // text given, and sends the account's writing style.
     expect(r.gets).toContain("a conversation to summarize or answer");
-    expect(r.now).toContain("Nothing is set to a cloud provider");
+    expect(r.gets).toContain("with the account's writing style");
+    expect(r.gets).toContain("may keep it or train on it");
+    expect(r.now).toBe("Nothing is set to a cloud provider.");
   });
 
   it("names each part of AI that is set to Claude or ChatGPT", () => {
@@ -68,7 +68,9 @@ describe("what leaves the computer", () => {
       "the summary above a conversation, when you press Summarize (ChatGPT)",
       "writing help, and translation Apple can't do (Claude)",
     ]);
-    expect(row(settings({ ai }), "cloudAi").when).toBe("Only for what is set to it.");
+    expect(row(settings({ ai }), "cloudAi").now).toBe(
+      "Used for one-line summaries in the list (Claude); the summary above a conversation, when you press Summarize (ChatGPT); writing help, and translation Apple can't do (Claude).",
+    );
   });
 
   it("leaves out a summary that is off, even with a cloud provider chosen", () => {
@@ -96,55 +98,35 @@ describe("what leaves the computer", () => {
   });
 
   it("says recent mail is downloaded on arrival, and older mail when opened", () => {
-    const load = row(settings(), "images");
-    expect(load.when).toContain("As recent mail arrives (the last two weeks)");
-    expect(load.when).toContain("Older mail, and an image that failed to download");
-    expect(row(settings({ imagePrefetch: false }), "images").when).toMatch(
-      /^When you open an email\. /,
+    expect(row(settings(), "images").when).toBe(
+      "As recent mail arrives (the last two weeks), so opening it usually makes no request. Older mail loads its images when you open it.",
     );
+    expect(row(settings({ imagePrefetch: false }), "images").when).toBe("When you open an email.");
   });
 
   it("says a blocked setting loads only for senders you've allowed", () => {
     const held = row(settings({ remoteImages: "block" }), "images");
-    expect(held.when).toContain("Only for senders you've allowed");
-    expect(held.when).not.toMatch(/^When you open an email/);
-    expect(held.now).toContain("Images are blocked until you allow a sender.");
+    expect(held.when).toBe(
+      "Only for senders you've allowed: as their recent mail arrives, and when you open older mail.",
+    );
+    expect(held.now).toMatch(/^Images are blocked until you allow a sender\. /);
     const later = row(settings({ remoteImages: "block", imagePrefetch: false }), "images");
-    expect(later.when).toMatch(/^Only when you open an email from a sender you've allowed\. /);
-  });
-
-  it("says replies, forwards and reopened drafts follow their email, and Show here, under every setting", () => {
-    for (const remoteImages of ["load", "correspondents", "block"] as const)
-      for (const imagePrefetch of [true, false]) {
-        const { when } = row(settings({ remoteImages, imagePrefetch }), "images");
-        expect(when).toContain(
-          "A reply, forward or reopened draft loads the images of the email it comes from as that email would.",
-        );
-        expect(when).toContain("only when you choose Show here");
-      }
-  });
-
-  it("says how much of the downloaded images is kept, and what happens beyond it", () => {
-    const now = row(settings({ imageCacheMb: 1000 }), "images").now;
-    expect(now).toContain("kept up to 1000 MB");
-    expect(now).toContain("least recently shown are removed and load again");
+    expect(later.when).toBe("Only when you open an email from a sender you've allowed.");
   });
 
   it("always mentions Spam, Trash and the sender's own choice", () => {
     for (const remoteImages of ["load", "correspondents", "block"] as const) {
       const now = row(settings({ remoteImages }), "images").now;
-      expect(now).toContain("A choice you saved for a sender wins, except in Spam");
-      expect(now).toContain("In Trash, only allowed senders load");
+      expect(now).toContain(
+        "A choice you saved for a sender wins, except in Spam, which never loads images. Trash loads them only for senders you've allowed.",
+      );
     }
   });
 
-  it("says a search can reach Google and that installing tells GitHub the kind of computer", () => {
-    expect(row(settings(), "google").gets).toContain("your search words");
-    expect(row(settings(), "updates").gets).toContain(
-      "Installing an update downloads it from GitHub, which tells GitHub your kind of computer.",
-    );
-    expect(row(settings({ autoCheckUpdates: false }), "updates").when).toBe(
-      "When you press Check for updates or install an update.",
+  it("says a search can reach Google, and that updates carry no mail", () => {
+    expect(row(settings(), "google").gets).toContain("your search words, typed or saved");
+    expect(row(settings(), "updates").gets).toBe(
+      "A request for a small file, with no mail and not the app's version. Installing an update downloads it from GitHub.",
     );
   });
 
@@ -180,11 +162,14 @@ describe("what leaves the computer", () => {
       leavesRows(settings(), ids(1), n).find((r) => r.id === "mailServers")!;
     expect(at(1).now).toBe("1 address sends through its own mail server.");
     expect(at(2).now).toBe("2 addresses send through their own mail servers.");
-    expect(at(2).when).toContain("When you send from one of those addresses");
+    expect(at(2).when).toBe("When you send from one of them, or press Test connection.");
+    expect(at(2).gets).toContain("the user name and password each one signs in with");
     // Unknown (the list couldn't be read): no claim that there are none.
     const unknown = leavesRows(settings(), ids(1), null).find((r) => r.id === "mailServers")!;
     expect(unknown.now).toBe("The addresses set up with their own mail server couldn't be read.");
-    expect(unknown.when).toContain("When you send from an address set up with its own mail server");
+    expect(unknown.when).toBe(
+      "When you send from an address with its own mail server, or press Test connection.",
+    );
   });
 
   it("points each row at the section where it is changed", () => {
@@ -201,17 +186,43 @@ describe("what leaves the computer", () => {
 });
 
 describe("what stays on the computer", () => {
-  it("says how long saved summaries stay, and what the switch changes", () => {
-    expect(STAYS_ON_THIS_COMPUTER).toContain(
-      "Saved summaries stay until they are written again, cleared, or removed with their conversation or by an update, or until you quit if you turn off Keep saved summaries.",
+  const stays = (over: Partial<AppSettings> = {}) =>
+    staysOnThisComputer({
+      ...settings(),
+      notificationContent: "everything",
+      newMailNotifications: true,
+      ...over,
+    } as AppSettings);
+
+  // The cache is encrypted since 0.4.0 (mail_core::db::cache, mail_core::sealed),
+  // and the page says so, with the one exception: the copy another app opens.
+  it("says the cache is encrypted, how many images it keeps, and that an opened copy isn't", () => {
+    const cache = stays({ imageCacheMb: 1000 })[0]!;
+    expect(cache).toContain("up to 1000 MB of downloaded images");
+    expect(cache).toContain("encrypted with a key kept in the system keychain");
+    expect(cache).toContain(
+      "An attachment or image you open in another app gets an unencrypted copy, deleted when the app quits or next starts.",
+    );
+  });
+
+  it("says how long saved summaries stay, by the Keep saved summaries switch", () => {
+    const on = settings();
+    expect(stays()).toContain(
+      "Saved AI summaries, until you clear them or their conversation is removed.",
+    );
+    expect(stays({ ai: { ...on.ai, keepSummaries: false } })).toContain(
+      "Saved AI summaries, until you quit, since Keep saved summaries is off.",
+    );
+    expect(stays({ ai: { ...on.ai, keepSummaries: true } })).toContain(
+      "Saved AI summaries, until you clear them or their conversation is removed.",
     );
   });
 
   it("says tracking numbers are found here and leave only on a click", () => {
     // `mail::shipment`: found when an email opens; Track package and View
     // order open the carrier's or store's page only when clicked.
-    expect(STAYS_ON_THIS_COMPUTER).toContain(
-      "Searching the mail stored here, and finding the sign-in codes and package tracking numbers in it. A package's number or order goes to its carrier, its store or the tracking site its email links to only when you click Track package or View order, which open that page in your browser.",
+    expect(stays()).toContain(
+      "Search, and finding sign-in codes and package tracking numbers, work on the mail stored here. A tracking number or order goes to its carrier, store or tracking site only when you click Track package or View order, which open that page in your browser.",
     );
   });
 
@@ -219,36 +230,19 @@ describe("what stays on the computer", () => {
     // `code_copy`: arboard's `exclude_from_history` on Windows (not
     // `exclude_from_cloud`), `org.nspasteboard.ConcealedType` on the Mac,
     // `x-kde-passwordManagerHint` on Linux.
-    expect(STAYS_ON_THIS_COMPUTER).toContain(
-      "A sign-in code copied with its Copy button is marked as sensitive, so Windows leaves it out of its clipboard history, and clipboard managers that honor the mark leave it out or hide it. The mark doesn't turn off clipboard sync to your other devices, though on Windows the code goes only when sync is automatic, since manual sync sends what you pick from the history.",
+    expect(stays()).toContain(
+      "A sign-in code you copy with its Copy button is marked as sensitive, so Windows clipboard history and clipboard managers that honor the mark leave it out or hide it. Clipboard sync to your other devices can still send it.",
     );
   });
 
-  it("says how long addresses removed from suggestions are kept", () => {
-    expect(STAYS_ON_THIS_COMPUTER).toContain(
-      "Addresses you removed from compose suggestions, for all your accounts, until you restore them or delete all data. Removing an account keeps them.",
-    );
-    // Templates are kept in the cache too, for every account
-    // (`mail_core::templates`): erased with all data, kept with an account.
-    expect(STAYS_ON_THIS_COMPUTER).toContain(
-      "Your templates, for all your accounts, until you delete them or delete all data. Removing an account keeps them.",
-    );
-    // Saved searches too (`mail_core::saved_searches`): erased with all
-    // data; one for a single account goes with it (ON DELETE CASCADE).
-    expect(STAYS_ON_THIS_COMPUTER).toContain(
-      "Your saved searches, until you delete them or delete all data; one saved for a single account is deleted with that account.",
-    );
-    // Writing styles live on the account's row (`accounts.writing_style`),
-    // so they go with the account and with all data, and are sent only
-    // inside a writing request (`ai::tasks::write`).
-    expect(STAYS_ON_THIS_COMPUTER).toContain(
-      "Each account's writing style, until you change it, remove the account or delete all data. It goes out only with that account's requests for writing help, when Claude or ChatGPT writes.",
-    );
-    // Per-sender choices for images and colors are kept by address, both
-    // ways (`sender_image_prefs`, `sender_color_prefs`,
-    // `sender_color_adapted`): erased with all data, kept with an account.
-    expect(STAYS_ON_THIS_COMPUTER).toContain(
-      "The image and color choices you make for a sender, for all your accounts, until you delete all data. Removing an account keeps them.",
+  it("says what is kept for all accounts, and what goes with an account", () => {
+    // Templates, removed suggestions and per-sender image and color choices
+    // are kept for every account (`mail_core::templates`,
+    // `sender_image_prefs`, `sender_color_prefs`, `sender_color_adapted`);
+    // a saved search for one account goes with it (ON DELETE CASCADE), and
+    // so does its writing style (`accounts.writing_style`).
+    expect(stays()).toContain(
+      "Templates, saved searches, writing styles, addresses you removed from compose suggestions, and the image and color choices you made for senders. Delete all data removes all of them. Removing an account deletes its saved searches and writing style, and keeps the rest.",
     );
   });
 
@@ -256,7 +250,7 @@ describe("what stays on the computer", () => {
     expect(
       notificationsLine({ notificationContent: "everything", newMailNotifications: true }),
     ).toBe(
-      "New-mail notifications show the sender, the subject and any sign-in code, on screen and in the system's list of notifications. Settings → Notifications can show less.",
+      "New-mail notifications show the sender, the subject and any sign-in code, and stay in the system's list of notifications. Settings → Notifications can show less.",
     );
     expect(notificationsLine({ notificationContent: "sender", newMailNotifications: true })).toBe(
       "New-mail notifications show who sent the email, but not its subject or any sign-in code.",
@@ -269,25 +263,10 @@ describe("what stays on the computer", () => {
       notificationsLine({ notificationContent: "everything", newMailNotifications: false }),
     ).toBe("New-mail notifications are off.");
     // On the page, before the closing line about analytics.
-    const lines = staysOnThisComputer({
-      notificationContent: "sender",
-      newMailNotifications: true,
-    });
-    expect(lines).toHaveLength(STAYS_ON_THIS_COMPUTER.length + 1);
+    const lines = stays({ notificationContent: "sender" });
     expect(lines.at(-2)).toBe(
       notificationsLine({ notificationContent: "sender", newMailNotifications: true }),
     );
-    expect(lines.at(-1)).toBe(STAYS_ON_THIS_COMPUTER.at(-1));
-  });
-
-  // The cache is encrypted since 0.4.0 (mail_core::db::cache, mail_core::sealed),
-  // and the page says so, with the one exception: the copy another app opens.
-  it("says the cache is encrypted, and that an opened attachment's copy isn't", () => {
-    const cache = STAYS_ON_THIS_COMPUTER[0];
-    expect(cache).toContain("encrypted with a key kept in the system keychain");
-    expect(cache).toContain(
-      "unencrypted copy, deleted when the app quits or starts again once no other app has it open",
-    );
-    expect(cache).toContain("An attachment or an email's image you open in another app");
+    expect(lines.at(-1)).toBe("No account with us, no analytics and no crash reports.");
   });
 });

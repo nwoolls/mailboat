@@ -12495,7 +12495,7 @@ within Mimestream and can't sync with Gmail.
       saying that closing the window keeps the app running on the Mac is
       gone: Mac apps do that as a rule, so Settings doesn't need to say it.
 
-- [ ] Reread Settings → Privacy *(owner, 2026-12-14)*, once every other
+- [x] Reread Settings → Privacy *(owner, 2026-12-14)*, once every other
       0.6.0 item that changes the page has landed. The page has to stay
       accurate and useful, but some of its rows are very specific. Weigh
       accuracy, usefulness, length and how easily a person reads it: drop
@@ -12504,6 +12504,21 @@ within Mimestream and can't sync with Gmail.
       `unslop` passes. The page still says only what the code does, and
       its tests (`src/features/settings/model/privacy.ts`) and the
       settings test in `crates/core/src/settings.rs` still pass.
+      *(Done 2026-12-14, branch `privacy-page-readability`, with the owner,
+      who started it before the rest of 0.6.0, since no other open 0.6.0
+      item changes the page. The page still lists everything that leaves
+      the computer and everything that stays, settings or not; a detail
+      was cut only when another line already says where the same thing
+      goes or stays. Each row is now what goes and when in one paragraph,
+      then the current setting. Cut: how replies, forwards, reopened drafts
+      and an image's right-click menu load images (the same requests the
+      images row covers), the Sent copy's retries, when an opened copy may
+      wait for another app, how Windows clipboard sync picks what it sends,
+      and that an update download tells GitHub the kind of computer. The
+      six "kept until" lines are one. The writing style moved to the
+      Claude or ChatGPT row, since it goes out with writing requests. The
+      saved summaries line now follows Keep saved summaries, and the image
+      cache's size moved to the mail cache line.)*
 
 - [ ] Release docs for 0.6.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
