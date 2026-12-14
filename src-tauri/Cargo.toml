@@ -58,7 +58,7 @@ tauri-plugin-single-instance = "2"
 # doesn't pass clicks on. zbus is already in the Linux build, with these
 # features, through that plugin and the single-instance plugin.
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = "5"
+zbus = "6"
 # Linux: holds a theme chosen in Settings against tao changing GTK's
 # "prefer dark" under it when the desktop's changes (src/theme.rs), and
 # copies text with GTK's clipboard (src/email_menu.rs). Already in the
