@@ -22,6 +22,7 @@
 //! refuse an update whose signature wasn't made for the version announced.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use mail_core::settings::UpdateChannel;
@@ -137,11 +138,47 @@ fn channel(app: &AppHandle) -> UpdateChannel {
     settings.map(|s| s.update_channel).unwrap_or_default()
 }
 
+/// The update the last look found, and on which channel, so Install uses it
+/// instead of fetching the manifest a second time: each fetch counts as a
+/// check in the download numbers, and Install always follows a look that
+/// found something (the notice, or "Check for updates"). It is the version
+/// the notice shows, so that is the one installed.
+struct Found<T> {
+    channel: UpdateChannel,
+    update: T,
+}
+
+/// What a look leaves for Install: replaced by every look that answers, and
+/// cleared by one that finds nothing (a release taken back).
+static FOUND: Mutex<Option<Found<Update>>> = Mutex::new(None);
+
+fn remember<T>(slot: &Mutex<Option<Found<T>>>, channel: UpdateChannel, update: Option<T>) {
+    *slot.lock().unwrap() = update.map(|update| Found { channel, update });
+}
+
+/// The remembered update, if it was found on the channel now chosen. Taken,
+/// not copied: an install that fails looks again on the next try, rather
+/// than retrying a download that may be what failed.
+fn take_found<T>(slot: &Mutex<Option<Found<T>>>, channel: UpdateChannel) -> Option<T> {
+    let mut slot = slot.lock().unwrap();
+    match slot.take() {
+        Some(found) if found.channel == channel => Some(found.update),
+        _ => None,
+    }
+}
+
 async fn look(app: &AppHandle) -> Result<Option<Update>, CoreError> {
     ensure_enabled(app)?;
+    let channel = channel(app);
+    let update = fetch(app, channel).await?;
+    remember(&FOUND, channel, update.clone());
+    Ok(update)
+}
+
+async fn fetch(app: &AppHandle, channel: UpdateChannel) -> Result<Option<Update>, CoreError> {
     let mut builder = app.updater_builder().timeout(REQUEST_TIMEOUT);
     // Stable uses the address in `tauri.conf.json`.
-    if channel(app) == UpdateChannel::Beta {
+    if channel == UpdateChannel::Beta {
         let url = stable_endpoint()
             .and_then(|stable| beta_endpoint(&stable))
             .and_then(|beta| beta.parse().ok())
@@ -202,8 +239,15 @@ pub async fn update_install(app: AppHandle) -> CmdResult<()> {
     if is_demo(&app) {
         return Err(demo_install(&app).await.into());
     }
-    let Some(update) = look(&app).await? else {
-        return Err(CoreError::Other("The app is already up to date.".into()).into());
+    // What the last look found, if the channel hasn't changed since; a look
+    // otherwise (none yet, or the last install failed).
+    ensure_enabled(&app)?;
+    let channel = channel(&app);
+    let update = match take_found(&FOUND, channel) {
+        Some(update) => update,
+        None => fetch(&app, channel)
+            .await?
+            .ok_or_else(|| CoreError::Other("The app is already up to date.".into()))?,
     };
     let mut downloaded: u64 = 0;
     update
@@ -457,6 +501,35 @@ mod tests {
         assert_ne!(beta, stable);
         assert!(beta.ends_with("/beta/latest.json"));
         beta.parse::<tauri::Url>().expect("a valid address");
+    }
+
+    #[test]
+    fn install_uses_what_the_last_look_found_once() {
+        let slot = Mutex::new(None);
+        remember(&slot, UpdateChannel::Stable, Some("1.2.0"));
+        assert_eq!(take_found(&slot, UpdateChannel::Stable), Some("1.2.0"));
+        // Taken: a second install (after a failed one) looks again.
+        assert_eq!(take_found(&slot, UpdateChannel::Stable), None);
+    }
+
+    #[test]
+    fn a_newer_look_replaces_what_was_found_and_finding_nothing_clears_it() {
+        let slot = Mutex::new(None);
+        remember(&slot, UpdateChannel::Stable, Some("1.2.0"));
+        remember(&slot, UpdateChannel::Stable, Some("1.3.0"));
+        assert_eq!(take_found(&slot, UpdateChannel::Stable), Some("1.3.0"));
+        remember(&slot, UpdateChannel::Stable, Some("1.3.0"));
+        remember(&slot, UpdateChannel::Stable, None);
+        assert_eq!(take_found(&slot, UpdateChannel::Stable), None);
+    }
+
+    #[test]
+    fn an_update_found_on_another_channel_is_not_installed() {
+        let slot = Mutex::new(None);
+        remember(&slot, UpdateChannel::Beta, Some("1.3.0-beta.1"));
+        assert_eq!(take_found(&slot, UpdateChannel::Stable), None);
+        // Nor kept for later: the next install looks again.
+        assert_eq!(take_found(&slot, UpdateChannel::Beta), None);
     }
 
     #[test]

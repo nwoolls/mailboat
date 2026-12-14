@@ -12410,6 +12410,16 @@ within Mimestream and can't sync with Gmail.
       content. The note goes only in the local sync log: nothing is added
       to the cache and no request is made for it.
 
+- [x] Install uses the update the last check found *(owner,
+      2026-12-14)*. Before, pressing Install fetched the update manifest
+      again, so every update counted as an extra check in the download
+      numbers, which estimate copies in use from those checks. Now the
+      check (the automatic one or "Check for updates") remembers what it
+      found and on which channel, and Install uses that. Install fetches
+      the manifest again only when the channel changed since that check,
+      or the last install failed. A check that finds nothing forgets
+      what it found before.
+
 ### Bugs
 
 - [ ] `winget uninstall` shows the uninstaller's window *(found
