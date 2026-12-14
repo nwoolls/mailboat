@@ -64,8 +64,8 @@ pub async fn remove_account_revoking(
 }
 
 /// Removes an account: its downloaded images (its own folder) first, then
-/// its refresh token from the keychain, then the account and its cached
-/// mail. The account row goes last, so a step that fails leaves it (and the
+/// its refresh token and its mail servers' passwords (`crate::smtp`) from
+/// the keychain, then the account and its cached mail. The account row goes last, so a step that fails leaves it (and the
 /// Google ID the token is filed under) to try again; removing the account
 /// first left the token behind for good (code review R4-05). The images go
 /// before the token because a retry still finds the token, and so can ask
@@ -82,6 +82,7 @@ pub fn remove_account(
     let sub = crate::db::accounts::google_sub(&db.conn(), account)?;
     crate::mail::prefetch::remove_account_images(images_dir, account)?;
     secrets.delete(&refresh_token_key(&sub))?;
+    crate::smtp::remove_account_passwords(db, secrets, account)?;
     crate::db::accounts::remove(&db.conn(), account)
 }
 

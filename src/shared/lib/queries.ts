@@ -24,6 +24,7 @@ import type {
   RuleCriteria,
   SavedSearch,
   SavedSearchInput,
+  SmtpIdentityInput,
   TemplateId,
   TemplateInput,
   ThreadId,
@@ -79,6 +80,7 @@ export const keys = {
   message: (id: MessageId) => ["message", id] as const,
   original: (id: MessageId) => ["original", id] as const,
   identities: ["identities"] as const,
+  smtpIdentities: ["smtpIdentities"] as const,
   contacts: ["contacts"] as const,
   outsideRule: (account: AccountId) => ["contacts", "outside", account] as const,
   hiddenContacts: ["contacts", "hidden"] as const,
@@ -294,6 +296,44 @@ export function useIdentities() {
     queryFn: () => unwrap(commands.identitiesList()),
     enabled: IS_TAURI,
     staleTime: Infinity,
+  });
+}
+
+/** Every account's addresses sent through their own mail server. */
+export function useSmtpIdentities() {
+  return useQuery({
+    queryKey: keys.smtpIdentities,
+    queryFn: () => unwrap(commands.smtpIdentitiesList()),
+    enabled: IS_TAURI,
+    staleTime: Infinity,
+    // A local read: offline it still runs and retries, so Settings →
+    // Privacy, which waits for it, never waits on the network.
+    networkMode: "always",
+  });
+}
+
+/** Adds or changes an address with its own mail server; compose's From list follows. */
+export function useSaveSmtpIdentity() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: SmtpIdentityInput) => unwrap(commands.smtpIdentitySave(input)),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: keys.smtpIdentities });
+      void qc.invalidateQueries({ queryKey: keys.identities });
+    },
+  });
+}
+
+/** Removes an address with its own mail server, and its password. */
+export function useRemoveSmtpIdentity() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ account, id }: { account: AccountId; id: number }) =>
+      unwrap(commands.smtpIdentityRemove(account, id)),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: keys.smtpIdentities });
+      void qc.invalidateQueries({ queryKey: keys.identities });
+    },
   });
 }
 
@@ -1107,10 +1147,15 @@ export function useMailEvents() {
         void qc.invalidateQueries({ queryKey: keys.savedSearches });
         // A new sign-in may have added the permission rules need.
         void qc.invalidateQueries({ queryKey: keys.rules });
+        // A removed account's From addresses go with it (also when another
+        // copy of the app removed it).
+        void qc.invalidateQueries({ queryKey: keys.identities });
+        void qc.invalidateQueries({ queryKey: keys.smtpIdentities });
         void qc.invalidateQueries({ queryKey: keys.vacations });
       }),
       events.identitiesChangedEvent.listen(() => {
         void qc.invalidateQueries({ queryKey: keys.identities });
+        void qc.invalidateQueries({ queryKey: keys.smtpIdentities });
         // A new alias can bring a domain inside.
         void qc.invalidateQueries({ queryKey: ["contacts", "outside"] });
       }),

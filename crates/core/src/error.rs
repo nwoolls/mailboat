@@ -38,6 +38,11 @@ pub enum CoreError {
     /// An AI provider failed or refused; the message says why, for people.
     #[error("{0}")]
     Ai(String),
+    /// Sending through the person's own mail server broke off after the
+    /// message was handed over (`smtp`): it may have gone, so it must not
+    /// be sent again on its own. The message says so, for people.
+    #[error("{0}")]
+    MaybeSent(String),
     #[error("{0}")]
     Other(String),
 }
@@ -58,6 +63,7 @@ impl CoreError {
             CoreError::Cancelled => "cancelled",
             CoreError::MissingMailPermission(_) => "missing_mail_permission",
             CoreError::Ai(_) => "ai",
+            CoreError::MaybeSent(_) => "maybe_sent",
             CoreError::Other(_) => "other",
         }
     }

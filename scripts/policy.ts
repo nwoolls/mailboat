@@ -618,10 +618,11 @@ export const BEHAVIORS: Behavior[] = [
       },
     ],
     // The ways the app sends: GmailClient::send_message, and compose's send
-    // and send_with_files, which call it.
+    // and send_with_files, which call it or, for an address with its own
+    // mail server, smtp::send.
     never: {
       folder: MCP_FOLDER,
-      text: ["send_message", "send_with_files", "compose::send("],
+      text: ["send_message", "send_with_files", "compose::send(", "smtp::send("],
     },
   },
   {
@@ -639,7 +640,7 @@ export const BEHAVIORS: Behavior[] = [
         file: TOKENS_RS,
         item: "pub fn remove_account(",
         exact:
-          "pub fn remove_account(db:&crate::db::Db,secrets:&dyn SecretStore,account:crate::model::AccountId,images_dir:&std::path::Path,)->Result<()>{let sub=crate::db::accounts::google_sub(&db.conn(),account)?;crate::mail::prefetch::remove_account_images(images_dir,account)?;secrets.delete(&refresh_token_key(&sub))?;crate::db::accounts::remove(&db.conn(),account)}",
+          "pub fn remove_account(db:&crate::db::Db,secrets:&dyn SecretStore,account:crate::model::AccountId,images_dir:&std::path::Path,)->Result<()>{let sub=crate::db::accounts::google_sub(&db.conn(),account)?;crate::mail::prefetch::remove_account_images(images_dir,account)?;secrets.delete(&refresh_token_key(&sub))?;crate::smtp::remove_account_passwords(db,secrets,account)?;crate::db::accounts::remove(&db.conn(),account)}",
       },
       // Whole: which accounts ask Google to end access is decided here.
       {

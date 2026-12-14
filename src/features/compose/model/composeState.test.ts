@@ -11,6 +11,7 @@ import {
   popOut,
   poppedReplyIn,
   reopen,
+  sendFailure,
   replyIn,
   setSaved,
   setSending,
@@ -18,6 +19,7 @@ import {
   waitingDrafts,
 } from "./composeState";
 import { type Draft, newDraft } from "./draft";
+import { IpcError } from "../../../platform/tauri/ipc";
 
 const identities: Identity[] = [
   {
@@ -27,6 +29,7 @@ const identities: Identity[] = [
     isPrimary: true,
     isDefault: true,
     signature: null,
+    smtp: false,
   },
 ];
 
@@ -107,6 +110,46 @@ describe("compose state", () => {
     const answer = r.replies[0]!;
     r = reopen(close(r, answer.draft.id), answer, "Network error");
     expect(replyIn(r, 3)?.error).toBe("Network error");
+  });
+
+  it("keeps the note that an email may have gone until it is sent", () => {
+    let s = openCard(EMPTY, newDraft(identities, 1, "me@x.example"));
+    const sent = s.cards[0]!;
+    expect(sent.maybeSent).toBeNull();
+    s = reopen(close(s, sent.draft.id), sent, null, "It may have gone.");
+    const id = s.cards[0]!.draft.id;
+    expect(s.cards[0]?.maybeSent).toBe("It may have gone.");
+    expect(s.cards[0]?.error).toBeNull();
+    // Editing clears an error, not this note.
+    s = updateDraft(s, id, (d) => ({ ...d, subject: "x" }));
+    expect(s.cards[0]?.maybeSent).toBe("It may have gone.");
+    // A later failure of another kind keeps it too.
+    const again = s.cards[0]!;
+    s = reopen(close(s, id), again, "Network error");
+    expect(s.cards[0]?.maybeSent).toBe("It may have gone.");
+    expect(s.cards[0]?.error).toBe("Network error");
+  });
+
+  it("tells a send that may have gone from one that failed", () => {
+    const maybe = sendFailure(new IpcError({ kind: "maybe_sent", message: "It may have gone." }));
+    expect(maybe).toEqual({
+      error: null,
+      maybeSent: "It may have gone.",
+      toast: "It may have been sent",
+    });
+    const failed = sendFailure(new IpcError({ kind: "network", message: "offline" }));
+    expect(failed).toEqual({
+      error: "offline",
+      maybeSent: undefined,
+      toast: "Couldn’t send: offline",
+    });
+    // A plain failure after one that may have gone keeps the note.
+    let s = openCard(EMPTY, newDraft(identities, 1, "me@x.example"));
+    const e = s.cards[0]!;
+    s = reopen(close(s, e.draft.id), e, maybe.error, maybe.maybeSent);
+    const again = s.cards[0]!;
+    s = reopen(close(s, again.draft.id), again, failed.error, failed.maybeSent);
+    expect(s.cards[0]).toMatchObject({ error: "offline", maybeSent: "It may have gone." });
   });
 
   it("records a save without counting it as an edit", () => {

@@ -256,7 +256,16 @@ export function Harness({
         {card && (
           <>
             <ComposeCard
-              entry={card}
+              // `&maybeSent=1`: reopened after a send that may have gone.
+              entry={
+                params.has("maybeSent")
+                  ? {
+                      ...card,
+                      maybeSent:
+                        "The connection broke while the email was being sent, so it may have gone.",
+                    }
+                  : card
+              }
               identities={
                 // `&alias=1`: a second address on the account, as demo mode's
                 // templates send from.

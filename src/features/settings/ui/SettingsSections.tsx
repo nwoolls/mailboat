@@ -29,6 +29,7 @@ import {
   useSetOpenAtLogin,
   useSaveAppSettings,
   useSetAccountColor,
+  useSmtpIdentities,
 } from "../../../shared/lib/queries";
 import { syncHint } from "../../accounts/model/accounts";
 import { signInAgainReason } from "../../accounts/model/permissions";
@@ -57,6 +58,7 @@ import {
 } from "../model/appearance";
 import { Button, ChoiceGrid, Group, Row, Segmented, Slider, Swatches, Toggle } from "./controls";
 import { InboxCategoriesGroup } from "./InboxCategoriesGroup";
+import { SmtpAddressesRow } from "./SmtpAddresses";
 import { SCREENSAVERS } from "../../screensaver/model/catalog";
 import {
   PALETTES,
@@ -199,13 +201,19 @@ export function PrivacySection({
   onSelect: (section: SettingsSectionId) => void;
 }) {
   const settings = useAppSettings().data;
-  if (!settings) return null;
+  const smtp = useSmtpIdentities();
+  // Not shown until the count is known: "none" while it loads, or while a
+  // retry waits, would be wrong for anyone who has added one. A query that
+  // isn't running at all (outside the app) counts as none.
+  if (!settings || (smtp.isPending && smtp.fetchStatus !== "idle")) return null;
+  const mailServers = smtp.data ? smtp.data.length : smtp.isError ? null : 0;
   return (
     <>
       <Group title="Leaves this computer">
         {leavesRows(
           settings,
           accounts.map((a) => a.id),
+          mailServers,
         ).map((r) => (
           <Row
             key={r.id}
@@ -395,7 +403,10 @@ function AccountGroup({
 }) {
   const colors = useAppInfo().data?.accountColors ?? [];
   const setColor = useSetAccountColor();
-  const addresses = (useIdentities().data ?? []).filter((i) => i.accountId === account.id);
+  // Gmail's own; those with their own mail server have a row of their own.
+  const addresses = (useIdentities().data ?? []).filter(
+    (i) => i.accountId === account.id && !i.smtp,
+  );
   const name = account.displayName?.trim();
   const reason = signInAgainReason(account.missingPermissions);
   // Only Workspace accounts are warned about, as in Gmail.
@@ -492,6 +503,7 @@ function AccountGroup({
           Open in Gmail
         </Button>
       </Row>
+      <SmtpAddressesRow account={account} />
       {outsideRule?.workspace && (
         <Row
           label="Warn about outside recipients"
