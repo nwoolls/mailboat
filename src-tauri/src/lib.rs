@@ -109,6 +109,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::spam_empty,
             commands::sync_log_reveal,
             commands::identities_list,
+            commands::smtp_identities_list,
+            commands::smtp_identity_save,
+            commands::smtp_identity_remove,
+            commands::smtp_identity_test,
             commands::contacts_list,
             commands::compose_outside_rule,
             commands::send_again_source,
@@ -652,6 +656,12 @@ fn watch_other_copies(app: tauri::AppHandle, db: Arc<Db>) {
             let accounts = mail_core::db::accounts::list(&db.conn()).unwrap_or_default();
             for account in accounts {
                 let _ = MailChangedEvent::mail(account.id).emit(&app);
+                // The other copy may have changed its From addresses (an
+                // address with its own mail server, say).
+                let _ = IdentitiesChangedEvent {
+                    account_id: account.id,
+                }
+                .emit(&app);
             }
             let _ = AccountsChangedEvent.emit(&app);
         }

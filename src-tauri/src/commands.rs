@@ -30,6 +30,7 @@ use mail_core::saved_searches::{
     self, CountShown, SavedSearch, SavedSearchCount, SavedSearchInput,
 };
 use mail_core::settings::{self, AppSettings};
+use mail_core::smtp::{self, SmtpIdentity, SmtpIdentityInput};
 use mail_core::sync::{load_older, open_body, OLDER_BATCH};
 use mail_core::templates::{self, Template, TemplateInput};
 use mail_core::vacation::{self, AccountVacation, VacationSettings, VacationState};
@@ -1440,6 +1441,70 @@ pub fn identities_list(state: State<'_, AppState>) -> CmdResult<Vec<Identity>> {
     Ok(identities::list(&state.db.conn())?)
 }
 
+/// The demo sends nothing through a real mail server, so it can't add one
+/// or test one; with none added, its mail all goes to the made-up Google.
+fn no_mail_server_in_demo(state: &AppState) -> CmdResult<()> {
+    if state.demo.is_some() {
+        return Err(CoreError::Invalid(
+            "The demo can't connect to a mail server, so it can't add one.".into(),
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// Every account's addresses sent through their own mail server
+/// (`mail_core::smtp`). Their passwords stay in the keychain.
+#[tauri::command]
+#[specta::specta]
+pub fn smtp_identities_list(state: State<'_, AppState>) -> CmdResult<Vec<SmtpIdentity>> {
+    Ok(smtp::list(&state.db.conn())?)
+}
+
+/// Adds or changes an address with its own mail server; the password goes
+/// to the keychain. Compose picks it up straight away.
+#[tauri::command]
+#[specta::specta]
+pub fn smtp_identity_save(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    input: SmtpIdentityInput,
+) -> CmdResult<SmtpIdentity> {
+    no_mail_server_in_demo(&state)?;
+    let saved = smtp::save(&state.db, state.secrets.as_ref(), &input)?;
+    let _ = IdentitiesChangedEvent {
+        account_id: saved.account_id,
+    }
+    .emit(&app);
+    Ok(saved)
+}
+
+/// Removes an address with its own mail server, and its password.
+#[tauri::command]
+#[specta::specta]
+pub fn smtp_identity_remove(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    account_id: AccountId,
+    id: i64,
+) -> CmdResult<()> {
+    smtp::remove(&state.db, state.secrets.as_ref(), account_id, id)?;
+    let _ = IdentitiesChangedEvent { account_id }.emit(&app);
+    Ok(())
+}
+
+/// Connects to the address's mail server, encrypts and signs in, sending
+/// nothing ("Test connection").
+#[tauri::command]
+#[specta::specta]
+pub async fn smtp_identity_test(
+    state: State<'_, AppState>,
+    input: SmtpIdentityInput,
+) -> CmdResult<()> {
+    no_mail_server_in_demo(&state)?;
+    Ok(smtp::test_connection(&state.db, state.secrets.as_ref(), &input).await?)
+}
+
 /// Everyone compose can suggest in To/Cc/Bcc, best first, from cached
 /// mail of every account. The UI filters it as you type.
 #[tauri::command]
@@ -1687,7 +1752,8 @@ pub async fn message_send(
         &state.attachments,
     )
     .await?;
-    let thread = compose::send_with_files(&state.db, &gmail, &message, &files).await?;
+    let thread =
+        compose::send_with_files(&state.db, &gmail, &*state.secrets, &message, &files).await?;
     // Sent: its saved draft goes. If that fails the mail is still sent;
     // the leftover draft is logged and shows in Drafts to delete by hand.
     if let Some(draft) = message.draft {
