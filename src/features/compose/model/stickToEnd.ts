@@ -27,3 +27,15 @@ export function stuckAfterScroll(
   if (at.top < at.lastTop) return false;
   return at.top >= at.end - AT_END_PX || stuck;
 }
+
+/**
+ * Where the reader goes when the writing assistant opens at the top of a
+ * reply stuck to its end (owner, 2026-12-08): to the reply's top
+ * (`replyTop`, as a scroll position) when the end would leave that top
+ * above the reader, as it does for a reply too tall to show whole (many
+ * recipients, a long draft). `null` when the end shows it, and the reply
+ * stays stuck there as before.
+ */
+export function assistantGoal(end: number, replyTop: number): number | null {
+  return replyTop < end - 0.5 ? Math.max(0, replyTop) : null;
+}

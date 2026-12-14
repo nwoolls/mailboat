@@ -15,3 +15,33 @@ export const REPLY_FOLLOW_EVENT = "reply-follow";
  * before.
  */
 export const REPLY_HOLDS_ATTR = "data-reply-holds";
+
+/**
+ * How far up the reader should move to bring the top of a reply being
+ * written (`card`, its whole section) to the top of the reader, in pixels
+ * (negative: down). The top is taken under the way back to the list, which
+ * a narrow reader pins there. Never so far that the reply's Send bar can't
+ * pin to the bottom any more: it stays inside the reply's form, so the
+ * form's top has to stay its height above the reader's bottom (a narrow
+ * reader with the assistant's chat at full height has less room than the
+ * whole panel needs). Where the bar doesn't pin at all (a reader under
+ * 24rem, where it scrolls with the reply), the reply's top comes to the
+ * reader's top anyway, and Send is a scroll away, as everything is in a
+ * reader that short (owner, 2026-12-08). `null` without a Send bar.
+ *
+ * Used to keep the writing assistant, which opens at the top of the
+ * reply, from opening out of sight above the reader (owner, 2026-12-08).
+ */
+export function replyTopShift(scroller: Element, card: Element): number | null {
+  const foot = card.querySelector(".reader-foot");
+  // The reply's own form (the assistant above it has one too).
+  const form = foot?.closest("form");
+  if (!foot || !form) return null;
+  const view = scroller.getBoundingClientRect();
+  const back = scroller.querySelector(".reader-back");
+  const top = view.top + (back?.getBoundingClientRect().height ?? 0);
+  const wanted = top - card.getBoundingClientRect().top;
+  if (getComputedStyle(foot).position !== "sticky") return wanted;
+  const room = view.bottom - foot.getBoundingClientRect().height - form.getBoundingClientRect().top;
+  return Math.min(wanted, room);
+}

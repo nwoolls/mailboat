@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Label } from "../../../platform/tauri/bindings";
+import { MUTE_LABEL } from "./mute";
 import { rowLabels } from "./rowLabels";
 
 const label = (id: number, name: string, onConversations = true): Label => ({
@@ -36,5 +37,13 @@ describe("label chips on a row", () => {
     expect(names(rowLabels([1, 2, 4], byId, 2))).toEqual([["Travel"], 0]);
     // A label not (yet) known, e.g. from another account, is left out too.
     expect(names(rowLabels([1, 99], byId, null))).toEqual([["Travel"], 0]);
+  });
+});
+
+describe("the mute label", () => {
+  it("is the crossed-out bell, not a chip", () => {
+    const withMute = new Map([...byId, [6, label(6, MUTE_LABEL)]]);
+    expect(names(rowLabels([1, 6], withMute, null))).toEqual([["Travel"], 0]);
+    expect(MUTE_LABEL).toMatch(/: Muted$/);
   });
 });

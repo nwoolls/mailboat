@@ -48,6 +48,10 @@ export function useOlderMail(selection: Selection, paged: Selection = selection)
       }
       return result;
     },
+    // Asked for on its own when the list reaches its end: offline, it waits
+    // and goes on once the connection is back, rather than failing into
+    // "Try again" (the app's other mutations run offline: createQueryClient).
+    networkMode: "online",
     onSuccess: async (result, { shown, asked }) => {
       if (result.exhausted)
         setExhausted((prev) => new Set(prev).add(selectionKey(olderSelection(asked))));

@@ -57,6 +57,18 @@ export function useComposeState(): S.ComposeState {
 }
 
 /**
+ * A reply already open in this conversation that `openReply` keeps rather
+ * than replacing (popped out, or written in): opening a reply there shows
+ * it, so it says which email the reply answers.
+ */
+export function replyKeptIn(threadId: ThreadId): S.ComposeEntry | undefined {
+  const popped = S.poppedReplyIn(state, threadId);
+  if (popped) return popped;
+  const existing = S.replyIn(state, threadId);
+  return existing && hasChanges(existing.draft) ? existing : undefined;
+}
+
+/**
  * The latest reply asked for in each conversation. Each waits on Gmail,
  * so an earlier one can finish last; only the latest opens, or it would
  * replace the newer reply (untouched, so replaceable) with the older.

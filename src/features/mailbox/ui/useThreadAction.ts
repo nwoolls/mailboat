@@ -8,22 +8,55 @@ import {
 } from "@tanstack/react-query";
 import { commands } from "../../../platform/tauri/bindings";
 import type {
+  Label,
+  LabelChanged,
   MailView,
   OpenedMessage,
   ThreadDetail,
   ThreadId,
   ThreadPage,
+  ThreadsChanged,
 } from "../../../platform/tauri/bindings";
-import { unwrap } from "../../../platform/tauri/ipc";
-import { keys, refreshImageRules } from "../../../shared/lib/queries";
+import { IpcError, unwrap } from "../../../platform/tauri/ipc";
+import { keys, readAgainWhenIdle, refreshImageRules } from "../../../shared/lib/queries";
+import { withEmailChange } from "../../reader/model/emailChanges";
+import { byAccount, mailChanges } from "../model/accountQueue";
 import {
   changesOpenedEmails,
+  labelUndo,
   type ThreadAction,
   withAction,
   withDetailAction,
 } from "../model/threadActions";
 
-export type ActionVars = { ids: ThreadId[]; action: ThreadAction };
+/**
+ * `exact`: an Undo of a label change, put back only on the emails the
+ * change touched (`labelUndo`); `action` is then its inverse.
+ */
+export type ActionVars = {
+  ids: ThreadId[];
+  action: ThreadAction;
+  exact?: readonly LabelChanged[];
+};
+
+/**
+ * What an action did, every account's part together. Gmail takes each
+ * conversation on its own, so it can take some and refuse others: then
+ * `error` says why, and Undo puts back only `changed` (`labels`, for a
+ * label change). An action that changed nothing fails instead.
+ */
+export type ActionDone = {
+  changed: ThreadId[];
+  refused: ThreadId[];
+  error: Error | null;
+  labels: LabelChanged[];
+};
+
+const nothingDone = (): ActionDone => ({ changed: [], refused: [], error: null, labels: [] });
+
+/** The emails an exact label Undo changes, with the labels it names. */
+const exactUndo = (exact: readonly LabelChanged[], action: ThreadAction) =>
+  action.kind === "labels" ? labelUndo(exact, [...action.add, ...action.remove]) : [];
 /**
  * What an action changed, to put back if Gmail refuses: each query's key,
  * its data before, the query itself, so a rollback only writes into the
@@ -52,7 +85,60 @@ export function rollback(qc: QueryClient, snapshot: Snapshot) {
   }
 }
 
-function run({ ids, action }: ActionVars): Promise<null> {
+/**
+ * Each conversation's account, as last found. A conversation never changes
+ * account, and an action takes its rows off the lists before its request
+ * leaves (`onMutate`), so the request, or a later Undo, asks here.
+ */
+const accounts = new Map<ThreadId, number>();
+
+/**
+ * The account a conversation belongs to: from what the app has loaded, or
+ * from when it was last found there. Each action looks its conversations up
+ * first thing, before it changes any list.
+ */
+export function accountOf(qc: QueryClient, id: ThreadId): number | undefined {
+  const found = (account: number) => {
+    accounts.set(id, account);
+    return account;
+  };
+  const detail = qc.getQueryData<ThreadDetail>(keys.thread(id));
+  if (detail) return found(detail.thread.accountId);
+  for (const [, data] of qc.getQueriesData<InfiniteData<ThreadPage>>({ queryKey: ["threads"] }))
+    for (const page of data?.pages ?? [])
+      for (const row of page.threads) if (row.id === id) return found(row.accountId);
+  return accounts.get(id);
+}
+
+/**
+ * Waits for every account's part, so the lists are read again only once
+ * Rust has put back what Gmail refused (code review), and puts their
+ * answers together. A part that failed outright refused all its
+ * conversations. Fails with the first refusal only when nothing changed.
+ */
+async function settleAll(
+  parts: { ids: ThreadId[]; request: Promise<ThreadsChanged> }[],
+): Promise<ActionDone> {
+  const results = await Promise.allSettled(parts.map((p) => p.request));
+  const done = nothingDone();
+  results.forEach((result, i) => {
+    if (result.status === "rejected") {
+      done.refused.push(...parts[i]!.ids);
+      done.error ??= result.reason as Error;
+      return;
+    }
+    const { changed, refused, error, labels } = result.value;
+    done.changed.push(...changed);
+    done.refused.push(...refused);
+    done.labels.push(...labels);
+    if (error) done.error ??= new IpcError(error);
+  });
+  if (done.error && done.changed.length === 0) throw done.error;
+  return done;
+}
+
+/** One account's part of an action, sent to Rust. */
+function send(ids: ThreadId[], action: ThreadAction): Promise<ThreadsChanged> {
   switch (action.kind) {
     case "read":
       return unwrap(commands.threadsSetRead(ids, action.read));
@@ -64,6 +150,8 @@ function run({ ids, action }: ActionVars): Promise<null> {
       return unwrap(commands.threadsSetTrashed(ids, action.trashed));
     case "spam":
       return unwrap(commands.threadsSetSpam(ids, action.spam));
+    case "mute":
+      return unwrap(commands.threadsSetMuted(ids, action.muted));
     case "labels":
       return unwrap(
         commands.threadsChangeLabels(
@@ -76,15 +164,77 @@ function run({ ids, action }: ActionVars): Promise<null> {
 }
 
 /**
+ * Runs the action in Rust, split by account: each account's part waits
+ * for that account's earlier changes (`mailChanges`), so Gmail gets them in
+ * the order they were made. It answers with what changed (`ActionDone`);
+ * a label change also with the emails it changed, for its Undo
+ * (`labelUndo`).
+ */
+async function run(qc: QueryClient, { ids, action, exact }: ActionVars): Promise<ActionDone> {
+  if (exact) {
+    // An exact Undo changes emails, each request alone; any refusal fails
+    // it, and nothing is undone again from it.
+    const results = await Promise.allSettled(
+      exactUndo(exact, action).map((u) =>
+        // A label belongs to the conversation's account.
+        mailChanges.run(
+          (u.add[0] ?? u.remove[0])?.accountId ?? accountOf(qc, u.threadId) ?? null,
+          () =>
+            unwrap(
+              commands.messagesChangeLabels(
+                u.ids,
+                u.add.map((l) => l.id),
+                u.remove.map((l) => l.id),
+              ),
+            ),
+        ),
+      ),
+    );
+    const refused = results.find((r) => r.status === "rejected");
+    if (refused) throw refused.reason;
+    return nothingDone();
+  }
+  const parts = byAccount(ids, (id) => accountOf(qc, id));
+  if (action.kind === "labels") {
+    // A label applies to its own account's conversations only. Rust refuses
+    // one whose account has none here; it still does, as nothing is sent.
+    const stray = [...action.add, ...action.remove].find(
+      (l) => !parts.has(l.accountId) && !parts.has(null),
+    );
+    if (stray)
+      throw new Error(`label ${stray.id} belongs to an account with no selected conversation`);
+  }
+  return settleAll(
+    [...parts].flatMap(([account, part]) => {
+      let partAction = action;
+      if (action.kind === "labels" && account !== null) {
+        const own = (l: Label) => l.accountId === account;
+        partAction = { ...action, add: action.add.filter(own), remove: action.remove.filter(own) };
+        if (partAction.add.length + partAction.remove.length === 0) return [];
+      }
+      return [{ ids: part, request: mailChanges.run(account, () => send(part, partAction)) }];
+    }),
+  );
+}
+
+/**
  * Runs an action on conversations. The screen updates immediately (rows
- * leave the views they no longer belong in); if Gmail refuses, the
- * previous state comes back. Rust routes each thread to its own account.
+ * leave the views they no longer belong in); if Gmail refuses all of it,
+ * the previous state comes back. If it refuses only some, reading the
+ * lists again (`onSettled`) brings those back, as Rust put them back.
+ * Rust routes each thread to its own account.
  */
 export function useThreadAction() {
   const qc = useQueryClient();
-  return useMutation<null, Error, ActionVars, Snapshot>({
-    mutationFn: run,
-    onMutate: async ({ ids, action }) => {
+  return useMutation<ActionDone, Error, ActionVars, Snapshot>({
+    mutationFn: (vars) => run(qc, vars),
+    // Offline, the change shows at once and its request waits for the
+    // connection (TanStack's default), rather than failing and being
+    // undone. The app's other mutations run offline (`createQueryClient`).
+    networkMode: "online",
+    onMutate: async ({ ids, action, exact }) => {
+      // Before any list loses its rows: the request finds their accounts.
+      for (const id of ids) accountOf(qc, id);
       await qc.cancelQueries({ queryKey: ["threads"] });
       const lists = qc.getQueriesData<InfiniteData<ThreadPage>>({ queryKey: ["threads"] });
       const cache = qc.getQueryCache();
@@ -101,6 +251,32 @@ export function useThreadAction() {
           query(keys.thread(id)),
         ]),
       ];
+      if (exact) {
+        // Each conversation's row as its emails will be: it keeps a label
+        // another email still has, and leaves a view it no longer belongs in.
+        const undo = exactUndo(exact, action);
+        for (const [key, data] of lists) {
+          const view = key[2] as MailView | undefined;
+          if (view)
+            qc.setQueryData(
+              key,
+              undo.reduce(
+                (d, u) => (u.row ? withAction(d, new Set([u.threadId]), u.row, view) : d),
+                data,
+              ),
+            );
+        }
+        for (const { threadId, ids: emails, add, remove } of undo)
+          qc.setQueryData<ThreadDetail>(keys.thread(threadId), (d) =>
+            withEmailChange(d, { kind: "labels", ids: emails, add, remove }),
+          );
+        return before.map(([key, data, q]): Snapshot[number] => [
+          key,
+          data,
+          q,
+          qc.getQueryData(key),
+        ]);
+      }
       const set = new Set(ids);
       for (const [key, data] of lists) {
         // keys.threads puts the view third.
@@ -126,9 +302,11 @@ export function useThreadAction() {
     onError: (_error, _vars, snapshot) => rollback(qc, snapshot ?? []),
     onSettled: (_data, _error, { action }) => {
       if (changesOpenedEmails(action)) void refreshImageRules(qc);
-      void qc.invalidateQueries({ queryKey: ["threads"] });
-      void qc.invalidateQueries({ queryKey: ["thread"] });
-      void qc.invalidateQueries({ queryKey: keys.unreadCounts });
+      readAgainWhenIdle(qc);
+      // The first Mute in an account makes its label, which the sidebar
+      // lists, even when the archiving that follows fails.
+      if (action.kind === "mute" && action.muted)
+        void qc.invalidateQueries({ queryKey: ["labels"] });
     },
   });
 }

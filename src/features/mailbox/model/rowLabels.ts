@@ -1,3 +1,4 @@
+import { isMuteLabel } from "./mute";
 import type { Label, LabelId } from "../../../platform/tauri/bindings";
 
 /** At most this many label chips on a row; the rest are counted ("+2"). */
@@ -17,7 +18,7 @@ export function rowLabels(
   const all = labelIds
     .filter((id) => id !== viewing)
     .map((id) => byId.get(id))
-    .filter((l): l is Label => l !== undefined && l.onConversations)
+    .filter((l): l is Label => l !== undefined && l.onConversations && !isMuteLabel(l))
     .toSorted((a, b) => a.name.localeCompare(b.name));
   return { shown: all.slice(0, ROW_LABELS_MAX), more: Math.max(0, all.length - ROW_LABELS_MAX) };
 }

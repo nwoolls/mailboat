@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Label } from "../../../platform/tauri/bindings";
-import { containsLabel, labelPath, labelTree } from "./labelTree";
+import { containsLabel, labelTree } from "./labelTree";
 
 let nextId = 1;
 const label = (name: string): Label => ({
@@ -15,32 +15,42 @@ const label = (name: string): Label => ({
   onConversations: true,
 });
 
-describe("labelPath", () => {
-  it("nests on slashes and groups on a 'Prefix: ' name", () => {
-    expect(labelPath("Work/Clients")).toEqual(["Work", "Clients"]);
-    expect(labelPath("Acme: Scam")).toEqual(["Acme", "Scam"]);
-  });
-
-  it("drops IMAP-style brackets", () => {
-    expect(labelPath("[Gmail]/Trash/Sent")).toEqual(["Gmail", "Trash", "Sent"]);
-    expect(labelPath("[Orbit]")).toEqual(["Orbit"]);
-  });
-});
-
 describe("labelTree", () => {
-  it("groups labels sharing a prefix, sorted by name", () => {
-    const tree = labelTree([label("Notes"), label("Acme: Scam"), label("Acme: Review")]);
-    expect(tree.map((n) => n.name)).toEqual(["Acme", "Notes"]);
-    const acme = tree[0]!;
-    expect(acme.label).toBeNull();
-    expect(acme.children.map((n) => n.name)).toEqual(["Review", "Scam"]);
+  it("nests on slashes, sorted by name", () => {
+    const tree = labelTree([label("Notes"), label("Work/B"), label("Work/A")]);
+    expect(tree.map((n) => n.name)).toEqual(["Notes", "Work"]);
+    const work = tree[1]!;
+    expect(work.label).toBeNull();
+    expect(work.children.map((n) => n.name)).toEqual(["A", "B"]);
   });
 
-  it("keeps a lone chain as one row", () => {
-    const [node] = labelTree([label("[Gmail]/Trash/Sent")]);
-    expect(node?.name).toBe("Gmail / Trash / Sent");
-    expect(node?.label?.name).toBe("[Gmail]/Trash/Sent");
-    expect(node?.children).toEqual([]);
+  it("shows every lone name exactly as Gmail has it", () => {
+    const names = ["Acme: Review", "Projects/2026", "Foo / Bar", "[Imap]/Outbox", "/Foo//Bar/"];
+    const tree = labelTree(names.map(label));
+    expect(tree.map((n) => n.name).toSorted()).toEqual(names.toSorted());
+    expect(tree.every((n) => n.children.length === 0)).toBe(true);
+  });
+
+  it("doesn't group on a colon, and keeps brackets and spaces", () => {
+    const tree = labelTree([
+      label("Acme: Review"),
+      label("Acme: Scam"),
+      label("[Imap]/Outbox"),
+      label("[Imap]/Drafts"),
+    ]);
+    expect(tree.map((n) => n.name)).toEqual(["[Imap]", "Acme: Review", "Acme: Scam"]);
+    expect(tree[0]!.children.map((n) => n.name)).toEqual(["Drafts", "Outbox"]);
+  });
+
+  it("nests only on the exact prefix: 'Foo / Bar' isn't under 'Foo'", () => {
+    const tree = labelTree([label("Foo"), label("Foo/Baz"), label("Foo / Bar")]);
+    expect(tree.map((n) => n.name)).toEqual(["Foo", "Foo / Bar"]);
+    expect(tree[0]!.children.map((n) => n.name)).toEqual(["Baz"]);
+  });
+
+  it("keeps a chain inside a group as one row", () => {
+    const [projects] = labelTree([label("Projects/2026/Q1/Plans"), label("Projects/2025")]);
+    expect(projects?.children.map((n) => n.name)).toEqual(["2025", "2026/Q1/Plans"]);
   });
 
   it("lets a label also be a group", () => {
@@ -50,9 +60,9 @@ describe("labelTree", () => {
   });
 
   it("finds a label inside a group", () => {
-    const scam = label("Acme: Scam");
-    const [acme] = labelTree([label("Acme: Review"), scam]);
-    expect(containsLabel(acme!, scam.id)).toBe(true);
-    expect(containsLabel(acme!, -1)).toBe(false);
+    const b = label("Work/B");
+    const [work] = labelTree([label("Work/A"), b]);
+    expect(containsLabel(work!, b.id)).toBe(true);
+    expect(containsLabel(work!, -1)).toBe(false);
   });
 });

@@ -1,0 +1,207 @@
+import { onlineManager, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MessageId, OlderLoaded, ThreadId, ThreadsChanged } from "../platform/tauri/bindings";
+
+// What each command the tests reach answers, as Rust would on success.
+const answers: Record<string, unknown> = {
+  threadsSetArchived: {
+    changed: [1],
+    refused: [],
+    error: null,
+    labels: [],
+  } satisfies ThreadsChanged,
+  messagesSetRead: null,
+  threadsLoadOlder: { added: 0, exhausted: true, failed: 0 } satisfies OlderLoaded,
+  cacheClear: null,
+};
+// Commands that fail instead, with the error Rust would give.
+const errors: Record<string, { kind: string; message: string }> = {
+  threadGet: { kind: "not_found", message: "not found: thread" },
+};
+const called = vi.fn();
+vi.mock("../platform/tauri/bindings", () => ({
+  commands: new Proxy(
+    {},
+    {
+      get:
+        (_target, name: string) =>
+        (...args: unknown[]) => {
+          called(name, ...args);
+          const error = errors[name];
+          if (error) return Promise.resolve({ status: "error", error });
+          return Promise.resolve({ status: "ok", data: answers[name] ?? null });
+        },
+    },
+  ),
+  events: new Proxy({}, { get: () => ({ listen: () => Promise.resolve(() => {}) }) }),
+}));
+
+// As in the app's window, so queries that run only there (`useThread`) run.
+vi.mock("../platform/tauri/ipc", async (original) => ({
+  ...(await original<typeof import("../platform/tauri/ipc")>()),
+  IS_TAURI: true,
+}));
+
+const { createQueryClient } = await import("./queryClient");
+const { useThreadAction } = await import("../features/mailbox/ui/useThreadAction");
+const { useEmailChange } = await import("../features/reader/ui/useEmailChange");
+const { useOlderMail } = await import("../features/mailbox/ui/useOlderMail");
+const { ALL_INBOXES } = await import("../features/mailbox/model/views");
+const { useClearCache, useThread } = await import("../shared/lib/queries");
+
+function wrapper() {
+  const client = createQueryClient();
+  return ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+}
+
+afterEach(() => {
+  onlineManager.setOnline(true);
+  called.mockReset();
+});
+
+// The app's other mutations run offline (queryClient.test.ts); an action on
+// mail waits for the connection instead, so it reaches Gmail once it's back
+// rather than failing and being undone, and so does loading older mail,
+// which goes on by itself (code review).
+describe("mail requests while the computer is offline", () => {
+  it("a conversation's action waits for the connection, then goes", async () => {
+    onlineManager.setOnline(false);
+    const { result } = renderHook(() => useThreadAction(), { wrapper: wrapper() });
+    act(() =>
+      result.current.mutate({ ids: [1 as ThreadId], action: { kind: "archive", archived: true } }),
+    );
+    await waitFor(() => expect(result.current.isPaused).toBe(true));
+    expect(called).not.toHaveBeenCalled();
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(called).toHaveBeenCalledWith("threadsSetArchived", [1], true);
+  });
+
+  it("an email's change waits for the connection, then goes", async () => {
+    onlineManager.setOnline(false);
+    const { result } = renderHook(() => useEmailChange(), { wrapper: wrapper() });
+    act(() =>
+      result.current.mutate({
+        threadId: 1 as ThreadId,
+        change: { kind: "read", ids: [2 as MessageId], read: true },
+      }),
+    );
+    await waitFor(() => expect(result.current.isPaused).toBe(true));
+    expect(called).not.toHaveBeenCalled();
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(called).toHaveBeenCalledWith("messagesSetRead", [2], true);
+  });
+
+  it("loading older mail waits for the connection, then goes", async () => {
+    onlineManager.setOnline(false);
+    const { result } = renderHook(() => useOlderMail(ALL_INBOXES), { wrapper: wrapper() });
+    act(() => result.current.load());
+    await waitFor(() => expect(result.current.status).toBe("loading"));
+    expect(called).not.toHaveBeenCalled();
+    act(() => onlineManager.setOnline(true));
+    // Gmail said there's nothing older: the list stops asking.
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(result.current.status).toBe("idle");
+    expect(called).toHaveBeenCalledWith("threadsLoadOlder", ALL_INBOXES.accounts, ALL_INBOXES.view);
+  });
+});
+
+// Clearing the cache offline would leave nothing to read until the
+// connection is back, and take the conversations a waiting action needs
+// (code review), so it refuses before anything is deleted.
+describe("clearing the cache", () => {
+  it("refuses while the computer is offline, without asking Rust", async () => {
+    onlineManager.setOnline(false);
+    const { result } = renderHook(() => useClearCache(), { wrapper: wrapper() });
+    act(() => result.current.mutate());
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.error?.message).toMatch(/offline\. Nothing was cleared/);
+    expect(called).not.toHaveBeenCalledWith("cacheClear");
+  });
+
+  it("says so at once, without reading anything again", async () => {
+    onlineManager.setOnline(false);
+    // A query shown behind Settings that read once, and whose next read
+    // needs Gmail: offline, that read fails and its retry waits for the
+    // connection.
+    let reads = 0;
+    const { result } = renderHook(
+      () => ({
+        shown: useQuery({
+          queryKey: ["original", 1],
+          queryFn: () =>
+            reads++ === 0 ? Promise.resolve("read") : Promise.reject(new Error("offline")),
+          retryDelay: 0,
+        }),
+        clear: useClearCache(),
+      }),
+      { wrapper: wrapper() },
+    );
+    await waitFor(() => expect(result.current.shown.data).toBe("read"));
+    act(() => result.current.clear.mutate());
+    // Reading everything again would wait on that retry, holding the
+    // dialog on "Clearing…" until the connection is back.
+    await waitFor(() => expect(result.current.clear.isError).toBe(true));
+    expect(reads).toBe(1);
+  });
+
+  it("doesn't wait for what's read again after clearing", async () => {
+    // A query shown behind Settings whose next read runs as the connection
+    // goes: it fails, and its retry waits for the connection.
+    let reads = 0;
+    const { result } = renderHook(
+      () => ({
+        shown: useQuery({
+          queryKey: ["original", 1],
+          queryFn: () => {
+            reads += 1;
+            if (reads === 1) return Promise.resolve("read");
+            // Once: the retry, run when the next test is back online, succeeds.
+            if (reads === 2) {
+              onlineManager.setOnline(false);
+              return Promise.reject(new Error("offline"));
+            }
+            return Promise.resolve("read again");
+          },
+          retryDelay: 0,
+        }),
+        clear: useClearCache(),
+      }),
+      { wrapper: wrapper() },
+    );
+    await waitFor(() => expect(result.current.shown.data).toBe("read"));
+    act(() => result.current.clear.mutate());
+    await waitFor(() => expect(result.current.clear.isSuccess).toBe(true));
+    expect(called).toHaveBeenCalledWith("cacheClear");
+    expect(reads).toBe(2);
+    // The dialog finished while that read still waits for its retry.
+    expect(result.current.shown.isError).toBe(false);
+    expect(result.current.shown.data).toBe("read");
+  });
+
+  it("clears while online", async () => {
+    const { result } = renderHook(() => useClearCache(), { wrapper: wrapper() });
+    act(() => result.current.mutate());
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(called).toHaveBeenCalledWith("cacheClear");
+  });
+});
+
+// The open conversation gone from the cache (cleared, or removed by a sync)
+// closes on its not_found error (Shell). Offline, a retry would wait for
+// the connection with no error set, and the reader would stay open on it
+// (code review), so that error isn't retried.
+describe("a conversation gone from the cache", () => {
+  it("fails at once while the computer is offline", async () => {
+    onlineManager.setOnline(false);
+    const { result } = renderHook(() => useThread(1 as ThreadId), { wrapper: wrapper() });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(called.mock.calls.filter(([name]) => name === "threadGet")).toHaveLength(1);
+  });
+});

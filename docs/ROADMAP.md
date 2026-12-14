@@ -13,7 +13,8 @@ and is closed when the owner publishes it and its release docs pull
 request has merged (`docs/DEVELOPMENT.md` → Releasing → Release docs). A patch release is usually a
 round of fixes from the Bug backlog; a minor one adds features. A milestone
 is kept only for a project that spans releases and waits on something of
-its own: Milestone 18 waits on Google. New bugs go to the Bug backlog and
+its own: Milestone 18, the paid option (Google approved the verification on
+2026-12-13, and the owner decides what comes next). New bugs go to the Bug backlog and
 new flaky tests to Flaky tests, as before.
 
 `[x]` done · `[ ]` to do · *(moved from Mx)* notes where an item came from.
@@ -2274,7 +2275,8 @@ Later.
       the uninstaller removes it), so it's offered in Settings → Apps →
       Default apps. Windows doesn't let an app make itself the default,
       so Settings → General → Email links opens that page ("Choose in
-      Windows Settings") and says which app has links now. A link
+      Windows Settings") and says which app has links now (the row is in
+      General → System since 2026-12-13). A link
       starts Mailboat with it as an argument; with Mailboat already open, the
       new copy hands it over and quits (single-instance plugin, Windows
       only). *Owner, 2026-10-25: picked Mailboat in Default apps (under
@@ -4002,9 +4004,10 @@ steps are those of Plan 1 there.*
 
 *Waits on Google's decision on the verification, not on a checkpoint
 (owner, 2026-11-14; it was "only if the Milestone 17 checkpoint says
-yes"). If Google approves, the owner decides from there.*
+yes"). If Google approves, the owner decides from there.* *(Google
+approved it on 2026-12-13.)*
 
-- [ ] Google verification for Mailboat's own OAuth client: domain verified
+- [x] Google verification for Mailboat's own OAuth client: domain verified
       in Search Console, consent screen (name, logo, home page, privacy
       policy, terms), demo video, a reason for each scope, and the case
       for no security assessment (mail stays on the device). If Google
@@ -4013,6 +4016,9 @@ yes"). If Google approves, the owner decides from there.*
       `docs/GOOGLE-VERIFICATION.md` → Status). Tick this when Google approves.*
       *(2026-11-15: Google requires the assessment, ADA CASA AL1 by
       2027-02-12; the work is in 0.3.0 → Security assessment (CASA))*
+      *(Approved 2026-12-13, for every sensitive and restricted permission; recertified
+      every year, see `docs/GOOGLE-VERIFICATION.md` → Status. The owner
+      decides the rest of this milestone)*
 - [ ] The client's ID and secret only in official builds, added when
       building; never in the public code
 - [ ] Polar store and license keys (up to 2 devices), with a sandbox
@@ -5088,6 +5094,22 @@ the way, and one bug in the app caused flaky failures; all three are in
         frames, with the CSS drift animation kept on the same clock. The
         old test failed on a slowed page; the new one passed 20 runs and 4
         slowed, plus the whole suite slowed.
+      - 2026-12-11, CI on #441 (`search-operators`, a Rust-only search
+        change), browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/48723583839/job/149775706335)):
+        `page.evaluate: Error: Cannot fast-forward to the past` in
+        `holdTime` (`time.ts:114`), called from line 160; 184 others
+        passed. Failed job re-run requested.
+      - Fixed 2026-12-11 (branch `flaky-hold-time`), in the test helper.
+        `holdTime` chose its pause time in the test (`Date.now()` plus a
+        second) and sent it to the page, whose clock runs on until the
+        pause reaches it; when more than a second passed between the two,
+        the moment had gone by. It now reads the time from the page's own
+        clock as the call runs there, so the moment is always ahead. With
+        a 1.2 s wait between choosing the time and pausing, the old way
+        failed 3 of 3 with CI's error and the new `holdTime` passed 3 of 3.
+        Every file that uses `holdTime` passed 303 of 303 (3 repeats, 4
+        workers), and `ascii-glow.spec.ts` 7 of 7 on the slowed page.
 - [x] `icon-motion.spec.ts`: "buttons fade out into the More menu and fade
       back in" (line 104).
       - 2026-11-16, CI on #155 (`notification-content`), WebKit, attempt 1,
@@ -5221,6 +5243,13 @@ the way, and one bug in the app caused flaky failures; all three are in
         that runs git) and have their own 30 s limit now, instead of
         Vitest's 5 s. The whole suite then passed 3 runs of 3 with the
         machine's load average over 200.
+      - 2026-12-08, local `bun run check` on the branch `reply-icons` (a
+        change to three icons, nothing near the CI scripts): "says site when
+        the website, its image script or its own checks change, with or
+        without docs" took 34.8 s and failed past its 30 s limit, with the
+        machine's load average near 105 (other sessions' work). Run alone
+        at once, the file passed 12 of 12. Not reopened: the limit is
+        what's tight under that load, and the owner decides whether to raise it.
 - [x] `reply-ideas.spec.ts`: "760px reader: the ideas don't change the
       panel's height" (line 14).
       - 2026-11-17, CI on `main` after #174 merged, WebKit, attempt 1,
@@ -6249,7 +6278,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         pointer over an email.
 
 - [x] `reply-scroll.spec.ts`: "Reply with AI: scrolling up during the
-      slide ends the opening" (line 741).
+      slide ends the opening" (line 763).
       - 2026-12-05, CI on #342 (branch `flaky-4-workers`, which changes
         only the minimize test and `driveTime`, neither used here),
         browser tests part 2:
@@ -6272,6 +6301,45 @@ the way, and one bug in the app caused flaky failures; all three are in
         20 of 20 on 4 workers, 4 of 4 on the slowed page, 4 of 4 with the
         stall, and the whole file 78 of 78 (`--repeat-each=3`, 4
         workers).
+      - 2026-12-11, CI on #435 (branch `search-builder`, which doesn't touch
+        the reply or the reader's scrolling),
+        https://github.com/nwoolls/mailboat/actions/runs/48684680665,
+        browser tests part 2: the same error, received 0. The other 186
+        tests in that part passed. It passed 20 of 20 locally.
+      - Fixed 2026-12-11 (branch `flaky-reply-slide`). The test went back to
+        the end with a wheel event as its sign of a hand on the scroll, and
+        the app counts a wheel as a hand for 600 ms (`HAND_MS`). A runner
+        stalled longer than that before the scroll event made the scroll
+        not by hand, so the reply stayed let go and asked for no scroll
+        when it grew. The test now holds the scroll bar (a press on the
+        reader, released once the scroll has been seen), which counts as a
+        hand for as long as it's held. With the page stalled 700 ms before
+        the scroll event: the old test failed 4 of 4, the new one passed 8
+        of 8. Without the stall: 20 of 20 on 4 workers, 4 of 4 on the
+        slowed page, and the whole file 99 of 99 (`--repeat-each=3`, 4
+        workers).
+      - 2026-12-11, CI on `main` after #451 (which doesn't touch the reply
+        or the reader's scrolling),
+        https://github.com/nwoolls/mailboat/actions/runs/48922786183,
+        browser tests part 2: the test timed out in its `page.evaluate`.
+        The other 186 tests in that part passed. The trace's screencast
+        shows the reader at or near its end before the test's last scroll.
+      - Fixed 2026-12-11 (branch `flaky-slide-hang`), in the test. It
+        scrolled up 500 ms after the click, wherever the slide was. On a
+        stalled runner the slide hadn't moved by then, so the scroll up
+        from the top didn't move the reader. The slide then went on to
+        the end, and since it got there within 600 ms of the wheel, it
+        counted as a scroll by hand and the reply stuck again. The
+        test's scroll back to the end couldn't move the reader, and it
+        waited for a scroll event that never came. The test now waits
+        until the slide is at least 100 px in (at most 600 frames), and
+        its waits for a scroll event stop after 120 frames with their
+        own message. With the slide's smooth scrolls held back 600 ms
+        and a 300 ms pause before the last scroll, the old test timed
+        out 4 of 4 and the new one passed 8 of 8. Without them, the new
+        test passed 20 of 20 on 4 workers, 40 of 40 on the slowed page
+        (the old test failed 1 of 144 there), and the whole file 99 of
+        99 (`--repeat-each=3`, 4 workers).
 
 - [x] `reader-keyboard.spec.ts`: "back from the list, focus goes to an
       email that shows".
@@ -6371,6 +6439,27 @@ the way, and one bug in the app caused flaky failures; all three are in
         browser tests passed 225 of 225 (3 runs, 4 workers), and
         `reader-keyboard.spec.ts` and `land-on-unread.spec.ts` passed 74
         of 74 on the slowed page (2 runs).
+      - 2026-12-09, CI on `main` after #425 (which doesn't touch the
+        reader),
+        https://github.com/nwoolls/mailboat/actions/runs/48426462977,
+        WebKit: the reader stopped at 140 after Space (expected more than
+        157, with `n` leaving it at 57); 186 others in that part passed.
+        The trace's DOM snapshots show `n` opening the first email, which
+        was closed, and its text still loading when Space was pressed.
+        The text arrived while Space's smooth scroll was moving, and
+        WebKit stopped the scroll there. Locally the text (300 ms late,
+        `&openDelay`) arrived after the scroll had ended, so the test
+        passed. With the text 60 ms late, the reader stopped at about 155.
+      - Fixed 2026-12-09 (branch `flaky-space-after-n`), in the test.
+        `longEmailsFromTheTop` now opens the first email and waits for its
+        text before the test presses `n`, so `n` opens nothing and no text
+        arrives during the next key's scroll. With all text 60 ms late,
+        the old setup failed Space 1 of 3; with the new setup the five
+        "straight after n" tests passed 15 of 15. With `endHold()` taken
+        out of Space, Page Down and End, those three tests still fail 6 of
+        6. The tests that use the setup passed 100 of 100 (20 runs, 4
+        workers) and 25 of 25 on the slowed page (5 runs). Not run with
+        the machine loaded (`gitleaks`), which needs the owner's OK.
 
 - [x] `reply-scroll.spec.ts`: "Reply with AI: after letting go of the
       slide, growth at the end is instant" (line 545).
@@ -6739,6 +6828,88 @@ the way, and one bug in the app caused flaky failures; all three are in
         115 of 115 (2 workers), 115 of 115 (4 workers) and 23 of 23 on the
         slowed page.
 
+- [x] `person-card.spec.ts`: "Search their emails searches for the
+      address" (line 108).
+      - 2026-12-08, CI on #394 (a database migration only), browser tests
+        part 2 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47957795173/job/147112199486)):
+        the click on Search their emails timed out (`locator.click`, line
+        112): no card for Cc Person 2 was open. The page snapshot shows To
+        Person 5's card open instead. The trace has the click on Cc Person 2
+        at 162 px, where To Person 5 sits once Details is open.
+      - Fixed 2026-12-08 (branch `flaky-person-card-details`), in the test.
+        Details opens in a fold that clips what it holds while it grows.
+        The test clicked a name still clipped; Playwright scrolled the
+        fold's clipping box to reach it, the scroll dropped back as the
+        fold finished, and the press landed on the name now under the
+        pointer. With the fold paused halfway, the click scrolled the box
+        40 px, and once the fold finished the click's point was on To
+        Person 5. `openDetails` now waits until the fold is as tall as what
+        it holds. With the fix the file passed 85 of 85 (5 repeats, 4
+        workers) and 17 of 17 on the slowed page.
+
+- [x] `land-on-unread.spec.ts`: "a conversation whose emails are measured
+      late still lands on its first unread" (line 55).
+      - 2026-12-08, CI on main after #396 (the Trash list only), browser
+        tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/47972236465/job/147160998026)):
+        `clock.pauseAt: Error: Cannot fast-forward to the past` (line 93).
+      - Fixed 2026-12-08 (branch `flaky-land-on-unread-clock`), in the
+        test. It stopped the page's clock at the test's `Date.now()` plus
+        100 ms, and the page's clock runs on until the pause reaches it; on
+        a busy runner that took longer than 100 ms. It now uses `holdTime`
+        and `advance` (`tests/browser/time.ts`), which stop a second ahead.
+        With the page kept busy for 400 ms just before the pause, the old
+        test failed 3 of 3 with CI's error and the new one passed 3 of 3.
+        Without the app fix it guards (#391) it still fails. With the fix
+        the file passed 30 of 30 (6 repeats, 4 workers) and 5 of 5 on the
+        slowed page.
+
+- [x] `email-actions.spec.ts`: "a button acts on its own email, and ⋯
+      opens the email's menu, kept while it's open" (line 276).
+      - 2026-12-09, local `bun run check` on branch `codex-disable` (a
+        Rust-only change to the Codex switches; no UI code): `locator.click:
+        Test timeout of 30000ms exceeded` on the ⋯ button (line 256). The
+        call log shows the email's date in the folded header intercepting
+        the pointer, then the button "not stable", then "not visible" until
+        the timeout. Run again on its own, the test passed 20 of 20 (20
+        repeats, 4 workers).
+      - Fixed 2026-12-12 (branch `flaky-1212`), in the test. The reader
+        lands on the first unread email and holds it there while the emails
+        load, pulling back any scroll that isn't a hand's; the email the
+        test uses is above it, so the hover had to scroll it into view, and
+        an email's buttons show only while the pointer is on its header.
+        On a busy machine the landing ran past the hover, pulled the
+        header from under the pointer, and the buttons hid. The whole
+        window's setup (`shell`) already ended the landing first for this
+        reason; the reader-only setup (`closedEmail`) now does too, through
+        the same helper (`landingEnded`). With an email kept loading so
+        the landing never ends, the old setup failed 3 of 3 (at the hover,
+        not at ⋯ as in the log: the exact moment the landing ended can't
+        be replayed) and the new one passed 9 of 9. With the fix the file
+        passed 136 of 136 (4 repeats, 4 workers) and 34 of 34 on the
+        slowed page.
+
+- [x] `ime-keys.spec.ts`: "in a reply's To, the input method's Esc (key
+      code 229) neither leaves nor commits" (line 140).
+      - 2026-12-12, local `bun run check` on branch `reader-gone` (the
+        reader closes a conversation gone from the cache; nothing about
+        replies or focus), with another session's browser tests running at
+        the same time: `expect(locator).toBeFocused() failed` on the
+        reply's To (line 157), "inactive" for 15 s. Run again on its own,
+        the file passed 48 of 48 (4 repeats, 4 workers).
+      - Fixed 2026-12-12 (branch `flaky-1212`), in the test. A reply puts
+        the keyboard in its text as it opens, and in WebKit TipTap gives it
+        focus again a frame later. The test moved to To right after the
+        click, so on a busy machine that late frame took the keyboard back
+        from To. It now waits for the text to have the keyboard and for two
+        frames to pass before moving to To. With every frame held back
+        300 ms, the old test failed 4 of 4 with the log's error; waiting
+        only for the text's focus still failed (the second focus came
+        later), and the fix passed 8 of 8. With the fix the file passed 120
+        of 120 (10 repeats, 4 workers) and the test 10 of 10 on the slowed
+        page.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
@@ -6751,6 +6922,8 @@ unscheduled" → Open bugs *(owner, 2026-11-14)*, with their full text.
 While the repository waits in beta mode for the CASA assessment, bugs go
 in the open release's Bugs list instead, and the open ones here moved to
 0.5.0 → Bugs *(owner, 2026-12-07)*.*
+
+- Two Undo cases left from 0.5.0: *moved to 0.6.0, owner, 2026-12-10*
 
 - [x] The fireflies screensaver never spreads out again after forming the
       boat *(found 2026-12-02 by the owner, in ASCII art; pixel art shares the
@@ -6933,8 +7106,10 @@ in the open release's Bugs list instead, and the open ones here moved to
       branch `platform-type`, taken from `linux-build`: the front end
       knows the system as `mac`, `windows` or `linux` (`PLATFORM` in
       `src/shared/lib/platform.ts`), names it in those places, and shows
-      the notification button on the Mac only. The Linux cases come along
-      unused, so `linux-build` merges without conflicts there.)*
+      the notification button on the Mac only. A Windows version of that
+      button, opening `ms-settings:notifications`, can come later. The
+      Linux cases come along unused, so `linux-build` merges without
+      conflicts there.)*
 - [x] The type check (`bun run typecheck`) didn't cover `scripts/`:
       `tsconfig.json` includes `src`, `tests` and the configs, not the
       release and check scripts, so a missing import there passed every
@@ -8972,7 +9147,7 @@ Privacy and the policy.*
 evidence comes from the released version, and the lab's answers decide the
 rest. The work done for 0.3.0 is in 0.3.0 → Security assessment (CASA).*
 
-- [ ] Tokens in memory (DASA 1.2.3), optional: keep access and refresh
+- [x] Tokens in memory (DASA 1.2.3), optional: keep access and refresh
       tokens in `secrecy`/`zeroize` types, so they are wiped when dropped.
       The requirement covers sensitive data the app handles itself (its
       example is a password the user types), and the app handles these
@@ -8981,6 +9156,8 @@ rest. The work done for 0.3.0 is in 0.3.0 → Security assessment (CASA).*
       waits for the lab's answer. *(2026-11-18: the lab's answers didn't
       cover it; still optional)*
       *(moved here from 0.3.0 → Security assessment (CASA), owner, 2026-11-21: CASA work for after the stable 0.3.0)*
+      *(Closed 2026-12-12, owner: the assessment was approved without it,
+      so the tokens aren't wiped from memory.)*
 
 - [x] The evidence for the lab, gathered once the fixes are in, and kept
       outside the repository: an SSL Labs report for getmailboat.app, the
@@ -9019,7 +9196,7 @@ rest. The work done for 0.3.0 is in 0.3.0 → Security assessment (CASA).*
       binary-flag output; it stays ready with the rest, outside the
       repository)*
 
-- [ ] The lab's review, after the submission *(2026-11-25)*: answer the
+- [x] The lab's review, after the submission *(2026-11-25)*: answer the
       analyst's questions; agree how the reviewer gets and signs in to the
       app (the download, and the OAuth client's file through a private,
       expiring link, never in an email); ask what the lab hasn't answered
@@ -9034,6 +9211,9 @@ rest. The work done for 0.3.0 is in 0.3.0 → Security assessment (CASA).*
       private, expiring link. The website now served 0.4.0, so every answer
       was rechecked against 0.4.0, linked to its tag and resubmitted with
       0.4.0's dependency scans. The lab's review is under way)*
+      *(Done: the lab approved the assessment, and the letter of validation
+      went with the reply to Google's verification email (owner,
+      2026-12-12).)*
 
 - [ ] Next year's assessment (the assessment is yearly; the deadline is the
       due date in Google's email): follow `docs/CASA.md`, written from this
@@ -10451,7 +10631,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         `aria-multiselectable`, and the changeset says what the list tells
         screen readers rather than how they behave.
 
-- [ ] Third-party notices in the app *(owner, 2026-11-27, from the
+- [x] Third-party notices in the app *(owner, 2026-11-27, from the
       review of branch `windows-jump-list`)*: the installers ship no
       license notices for the open-source packages bundled into the app
       (Hugeicons, React and others), though MIT-style licenses ask for
@@ -10468,6 +10648,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       Owner's choices (2026-11-30): the file is made by each build, not
       committed; a package with no license file gets its license's
       standard text; the link in Settings gets a mockup first.
+      *(Done for 0.5.0, 2026-12-08: the macOS and Windows packages and the
+      link in Settings below. The Linux packages take the file in #236,
+      the Linux build.)*
       - [x] The notices file in the macOS and Windows builds *(built
         2026-11-30, branch `third-party-notices`)*: `THIRD-PARTY-NOTICES.txt`,
         made for the target being built by `scripts/make-notices.ts` from the
@@ -10814,17 +10997,46 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       the case where Windows refuses the marker is recorded in the
       decisions table, not guarded)*
 
-- [ ] Release docs for 0.5.0: one draft pull request, merged after the
+- [x] Email colors *(requested in
+      [#418](https://github.com/nwoolls/mailboat/issues/418); added by the
+      owner, 2026-12-09, for 0.5.0 if it is ready in time, else the next
+      release; built 2026-12-09, branch `email-colors`)*. In the light
+      theme an open email sits on translucent white instead of the glass's
+      gray tint: nearly every email is made for white, and in light mode
+      adapting leaves an email's colors as they are, so the tint only made
+      it look dull. The white follows Settings → Appearance → Transparency
+      → Window (the owner's pick from a prototype, 2026-12-09): 88% white
+      by default, 58% at the slider's clearest, solid at its most solid.
+      Dark mode keeps the glass. A new setting, Settings →
+      Viewing → Email colors (Adapted, the default, or Original), shows
+      every formatted (HTML) email that could follow the theme in its
+      original colors on the white card; plain text still follows the
+      theme. A sender switched in the reader keeps that choice either way:
+      "Adapted colors" for a sender is now remembered too (a table of its
+      own, so an older build reads the database as before), and it wins
+      over an "Original" default. Settings → Privacy now says that
+      per-sender image and color choices are kept until all data is
+      deleted. A choice of background color
+      (also asked for) wasn't built: with white in the light theme there
+      is little left for it, and the dark-mode remap picks text colors for
+      the app's own dark glass, so another color would bring back text
+      that is hard to read. To try: in the light theme an open email is
+      white with a little of the wallpaper showing, more or less as the
+      Window slider moves; with Email colors on Original, a dark-theme
+      email shows on the white card, and "Adapted colors" on it keeps that
+      sender adapted.
+
+- [x] Release docs for 0.5.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
       feature's pull request adds what it needs here:
-      - [ ] Saved searches: a feature card on the website's home page, a
+      - [x] Saved searches: a feature card on the website's home page, a
         line in the privacy policy (saved searches are kept on the computer
         until they're deleted or Delete all data is used in Settings; one
         saved for a single account is deleted when that account is
         removed), a FEATURES.md section with its pictures, and gallery
         screenshots that show the demo's saved searches in the app's
         sidebar.
-      - [ ] Open-source licenses: a FEATURES.md line for the
+      - [x] Open-source licenses: a FEATURES.md line for the
         "Open-source licenses" row in Settings → General → About and its
         sheet. A picture of the sheet comes from demo mode after
         `bun scripts/make-notices.ts --target aarch64-apple-darwin`
@@ -10832,41 +11044,50 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         The website's cards and the privacy policy need no change: the
         sheet reads a file bundled with the app and makes no network
         request.
-      - [ ] The conversation's outline for screen readers: a FEATURES.md
+      - [x] The conversation's outline for screen readers: a FEATURES.md
         line, where it covers the keyboard in an open conversation, that
         screen readers name each email (sender, date, unread, draft,
         collapsed) and the reply as ↑ / ↓ move through them. No picture,
         website card or policy change.
-      - [ ] Images in the message being written: a FEATURES.md line where
+      - [x] Images in the message being written: a FEATURES.md line where
         it covers writing (drop or paste an image into the text; Small,
         Best fit and Original size), and perhaps a picture from demo mode
         of an image with its size bar. The website's compose card may say
         it. No policy change: the images go to the recipients with the
         email, as attachments do, and nothing else leaves the computer.
-      - [ ] A card for each person on an email: a FEATURES.md line where
+      - [x] A card for each person on an email: a FEATURES.md line where
         it covers reading (rest the pointer on a name, or click it in
         Details, to copy the address, start a new message or search their
         emails),
         and perhaps a picture from demo mode of the card open. No website
         card or policy change: the card shows only what the email says.
-      - [ ] Intel Macs: the website's download and system requirements say
+      - [x] Intel Macs: the website's download and system requirements say
         the Mac app runs on Intel and Apple silicon, and that Intel support
         ends when Apple stops security updates for Intel Macs. FEATURES.md
         and README.md say the same wherever they name Apple silicon. The
         website's two download buttons link to `Mailboat_universal.dmg`
         (the release also keeps `Mailboat_aarch64.dmg`, the same file, so
         today's links work until then). No policy change.
-      - [ ] The undo key on the Undo toast: a FEATURES.md line where it
+      - [x] Email colors: a FEATURES.md line where it covers reading in
+        light and dark mode, that an open email sits on white in the light
+        theme and that Settings → Viewing → Email colors can show formatted
+        emails in their original colors. Pictures in the light theme may
+        need taking again where they show an open email. No website card
+        change. The policy must add, where it lists what stays on the
+        computer, that image and color choices made for a sender are kept
+        by address until all data is deleted (Settings → Privacy says so
+        now); nothing new leaves the computer.
+      - [x] The undo key on the Undo toast: a FEATURES.md line where it
         covers Undo after an action (the swipe-to-archive passage), that
         the toast's Undo button shows ⌘Z (Ctrl+Z on Windows), and that z
         works as well. No picture, website card or policy change.
-      - [ ] Keys in the search box: a FEATURES.md line where it covers
+      - [x] Keys in the search box: a FEATURES.md line where it covers
         search, that Return (or ↓, with the recent searches put away) goes
         to the results with the first one highlighted (or the open
         conversation, when it's among them), Esc clears the search and
         then returns to the list, and `/` selects the text so typing
         replaces it. No picture, website card or policy change.
-      - [ ] Each email's own actions: a FEATURES.md line where it covers
+      - [x] Each email's own actions: a FEATURES.md line where it covers
         reading (hover an email's header for Reply, Reply all and Forward;
         its ⋯ menu, or a right-click, to print, translate or show the
         original of that email alone; ⌘K's "This email" for the outlined
@@ -10879,19 +11100,26 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         Delete this email, and a deleted email folds into a "1 deleted
         email · Show" line. The policy doesn't change: the app uses the same
         Gmail permission, and nothing new leaves the computer.
-      - [ ] More for the shipment card: the website's card and FEATURES.md
+      - [x] More for the shipment card: the website's card and FEATURES.md
         say the card also shows the store and the expected delivery day, an
         "Ordered" card for an order confirmation, Canada Post, Royal Mail,
         OnTrac and Australia Post, "Track package" through the email's own
         link when the carrier isn't known (the site shown first), and that
         it joins the account's emails about one package ("From 3 emails").
         A new picture needs demo mail with markup for the store and the
-        day. The policy's "A package's tracking number or order goes to its
-        carrier or store only when you click Track package or View order"
+        day. *(Demo mail added 2026-12-08, branch `demo-0-5-0`: the
+        Paperleaf shipping email carries JSON-LD with the store and an
+        expected day two days from the demo's start (a new `{{date:+2d}}`
+        placeholder in demo mail), and an earlier order confirmation in its
+        own conversation, out of the Inbox, joins the shipping email's card,
+        which reads "From 2 emails"; both emails show that card as
+        Shipped, the furthest status.)* The policy's "A package's tracking
+        number or order goes to its carrier or store only when you click
+        Track package or View order"
         adds the tracking site the email links to, as Settings → Privacy's
         line now does: an unknown carrier's Track package opens the email's
         own link, which may lead to neither.
-      - [ ] Sign-in codes kept out of clipboard history: a FEATURES.md
+      - [x] Sign-in codes kept out of clipboard history: a FEATURES.md
         line where it covers sign-in codes, that a code copied with its
         Copy button stays out of Windows' clipboard history and is marked
         as sensitive for clipboard managers, and that the app leaves
@@ -10899,17 +11127,34 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         goes only when sync is automatic). No picture, website card or policy change: the
         policy doesn't mention the clipboard, and nothing new leaves the
         computer.
-      - [ ] Uninstalling on Windows (found in review of Dependabot's #386,
-        2026-12-07): the uninstaller's "Delete app data" check box deletes
-        the app's folders in `%APPDATA%` and `%LOCALAPPDATA%` (the cache,
-        settings and a saved Google credentials file), and since Tauri 2.13
-        the `/DELETEAPPDATA` flag does the same for an uninstall run
-        without the window. The policy's retention line names only
-        removing the account and Delete all data, so it should say this
-        too; check Settings → Privacy's wording at the same time. The
-        sign-in kept in Windows Credential Manager stays after uninstall
-        (the installer hook doesn't remove it). Try both in the Windows VM
-        with demo data first, and say only what that shows.
+      - [x] Search matches quoted phrases and lists subject and sender
+        matches first: a FEATURES.md line where it covers search (words in
+        quotes match as a phrase; conversations whose subject or people
+        match come before the rest). The website's search card may say it.
+        No picture or policy change.
+      - [x] Pages in "What AI apps asked for": a FEATURES.md line where it
+        covers AI apps (Settings lists every request of the last 30 days,
+        10 a page). No picture or policy change.
+      - Uninstalling on Windows: *moved to "Later / unscheduled" (owner,
+        2026-12-08)*
+
+- [x] Pictures, loops and trailer for 0.5.0 *(owner, 2026-12-08; on the
+      held release docs branch, `release-docs-0.5.0`, ticked when it
+      merges)*. Every gallery picture retaken in both themes, since the
+      sidebar gained Saved searches and the reply buttons changed, and every
+      loop retaken. New pictures: saved searches, an email's ⋯ menu, the
+      person card, an image in a reply with its size bar, and the
+      Open-source licenses sheet; new loops: saved searches, an email's
+      menu and an image pasted into a reply. `gallery.sh` gained a hover
+      helper (`hover.swift`, real mouse-moved events) and `KEEP_POINTER=1`
+      for a card that shows only under the pointer, and its sidebar
+      positions moved down for the Saved searches section. The release
+      trailer (`TrailerRelease`) shows 0.5's saved searches, each email's
+      menu, images in a message, Intel Macs (a drawn chip, in place of the
+      Undo key, owner, 2026-12-08), the person card and the shipment card;
+      it is linked from docs/FEATURES.md only, not the home page (owner,
+      2026-12-08). The demo mail the shipment picture needs came in its own
+      pull request (branch `demo-0-5-0`).
 
 - [x] The compose card shrinks into its tab when minimized, and grows back
       out of it when restored *(owner, 2026-12-01; built 2026-12-01, branch
@@ -11027,8 +11272,71 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         generated bindings, the browser tests' fixtures and the Settings
         defaults) still count as `app`, and a test tries each such path the
         Rust code writes as a literal, so a new one fails the check.
+- [x] Pages in "What AI apps asked for" *(owner, 2026-12-09; built
+      2026-12-09, branch `mcp-log-pages`)*: Settings → AI listed the newest
+      50 requests in one long list, and anything older than those 50 in
+      the 30 days kept couldn't be seen. The list now shows 10 requests a
+      page (a fixed number, not a setting) and pages through every request
+      kept, with "11–20 of 34" beside a pager: previous and next arrows, a
+      button for each page, the current one in the accent color from
+      Appearance, and "…" for the pages left out once there are more than
+      seven (`pagerItems`, always seven slots wide, so the buttons stay
+      put).
+      The database hands over one page and the total
+      (`mcp::log::recent`), counting only the last 30 days: older requests
+      are deleted when a new one is noted, so after a quiet month the list
+      could otherwise still show them. While the next page loads, the rows,
+      range and highlighted button stay on the page shown.
 
 ### Bugs
+
+- [x] A quoted search matched the words anywhere, listing mail that
+      wasn't about the phrase first *(owner report, 2026-12-09)*: the
+      search box dropped the quotes and matched every word as a prefix,
+      anywhere in an email, so a two-word phrase found newsletters that
+      held both words apart (in a footer, say), and results sorted by date
+      put them above the emails about it. Gmail's own results were there
+      too, further down. Fixed 2026-12-09 (branch `search-rank`): words in
+      quotes must appear side by side, and words match whole except a last
+      word that isn't in quotes (`query::fts_query`). Conversations
+      matched by subject, sender or recipients come first
+      (`query::search_rank`). The heading no longer shows a quoted
+      search's quotes twice.
+
+- [x] Settings and back could leave the reader far above a reply being
+      written *(owner report, 2026-12-09)*: in a window whose sidebar is
+      folded or hidden, Settings shows its sections where the sidebar
+      goes, so the hidden reader is narrower until Back, and each email
+      measures itself again at the new width. It measures with its frame
+      collapsed for a moment, and WebKit pulled a reader scrolled further
+      down than that up to the shorter end there and then. A reply stuck
+      to the end found its way back; one scrolled up even a little was
+      left far below. Toggling the sidebar did the same. Fixed 2026-12-09
+      (branch `settings-reply-scroll`): the measure puts back whatever
+      scrolls around the frame (`contentHeight`), and a browser test opens
+      Settings and goes back with the reply scrolled up a little.
+
+- [x] A reply from the writing assistant could end with a name under
+      "Thanks," above the signature, which already has the name *(found
+      2026-12-08 while taking the 0.5.0 pictures)*: Apple's on-device
+      model signs though the instructions say nothing goes after the
+      closing, with the writer's name or with its own ("foundation
+      model"). Fixed 2026-12-08 (branch `ai-sign-off`): when a signature
+      follows, a last line that is the writer's name (first or full, from
+      the From line) or the model's own is taken off the answer when it
+      comes right after a known closing ("Thanks,", "Best regards," and so
+      on) (`prompts::drop_name_after_closing`). Any other line stays, and
+      so do a list item and a name on the closing's own line ("Thanks,
+      Alex"). Text asked for that itself ends in a closing and the
+      writer's name, on lines of their own, would lose the name: an
+      accepted trade-off.
+
+- [x] Esc didn't close the Open-source licenses sheet while its search box
+      had focus *(found 2026-12-08 while taking the 0.5.0 pictures)*. In
+      the app's web view, Esc in a search box never reaches the dialog as
+      a cancel, though it does in the browser tests' WebKit. Fixed
+      2026-12-08 (branch `licenses-esc`): the sheet closes on the Esc key
+      itself, and a browser test sends a key that brings no cancel.
 
 - [x] ↑ could outline the first email without scrolling to it *(found
       2026-12-02 from a flaky browser test, see Flaky tests →
@@ -11123,7 +11431,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         tracker is known by its address or its size only, since the editor
         keeps no style on images.
 
-- [ ] Browser tests can't move the pointer over the reader while the test
+- [x] Browser tests can't move the pointer over the reader while the test
       holds the page's clock *(found 2026-12-06 on branch
       `email-buttons-fade`; owner: for 0.5.0)*. After `driveTime` and
       `holdTime` (`tests/browser/time.ts`), `page.mouse.move` onto an
@@ -11135,8 +11443,17 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       waits on (a loop on `performance.now`, a scroll, WebKit waiting for a
       frame), fix it in the page or in `time.ts`, and note in
       `docs/DEVELOPMENT.md` how to test hover with the clock held.
+      *(Fixed 2026-12-08, branch `hover-held-clock`: the hover wasn't the
+      cause. `page.clock`'s calls go to every frame and wait for each, and
+      WebKit never answers in an email's frame, which runs no script, so
+      once an email was open `pauseAt` and `runFor` waited forever.
+      `holdTime` and `advance` now call the clock in the page's own frame
+      only, and `driveTime` holds each CSS transition from its start
+      (`transitionrun`), so a slow page can't finish one before the test
+      moves time on. A browser test in `email-actions.spec.ts` hovers an
+      email with the clock held; `docs/DEVELOPMENT.md` says how.)*
 
-- [ ] The browser test harness answers every conversation as the same one
+- [x] The browser test harness answers every conversation as the same one
       *(found 2026-12-06 on branch `refold-email`; filed at the owner's
       request; moved from the Bug backlog into 0.5.0, owner, 2026-12-07)*. By default `thread_get` in `tests/browser/harness.tsx`
       returns the demo conversation with its own ID, whatever ID the
@@ -11152,21 +11469,92 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       conversation 7), so it's its own piece of work: switch the default,
       fix the tests that lean on the old one, and check which tests then
       cover the in-between state they meant to.
+      *(Fixed 2026-12-08, branch `harness-distinct-threads`: each
+      conversation is now answered with its own ID, read or unread as its
+      row is, and the option is gone. The harness's reply, draft and summary
+      answers name the conversation shown, not conversation 7. Four tests
+      that assumed opening left a conversation unread now turn marking read
+      off (Settings → Viewing: never); the rest only dropped the option.
+      "Undo waits for the email's Delete to go through" now also checks
+      that the email folds while Gmail still holds the Delete, which the
+      old default couldn't show.)*
 
-- [ ] Edge cases left in the per-email actions and Undo *(found
+- [x] Edge cases left in the per-email actions and Undo *(found
       2026-12-05 in the third review of branch `message-actions`; the owner
-      judged them edge cases and shipped without them; moved from the Bug backlog into 0.5.0, owner, 2026-12-07)*. Most come from
+      judged them edge cases and shipped without them; moved from the Bug backlog into 0.5.0, owner, 2026-12-07;
+      closed for 0.5.0, 2026-12-08: the two cases still open below moved
+      to the Bug backlog, owner)*. Most come from
       one pattern: the screen changes at once, each action has its own
       Undo, and Gmail catches up per account. If they start to matter, one
       ordered queue of actions per account, with Undo built from what
       went through, would cover the first three together.
       - When a bulk action half fails (one conversation changed, another
         refused), Undo does nothing, even for the one that changed.
+        *(Fixed 2026-12-08, branch `bulk-partial-undo`: an action on
+        conversations now answers with the ones Gmail took, the ones it
+        refused and why (`actions::Applied`, `ThreadsChanged`), and fails
+        only when none changed. The app puts each account's answer
+        together (`ActionDone` in `useThreadAction`), says "Couldn’t
+        archive 1 of 3 conversations: …", and that toast keeps Undo for
+        the ones that went through (read and star have no Undo); the lists
+        are read again, which brings back the refused ones. Undo pressed
+        before Gmail answers runs once, on what went through. A
+        conversation a sync removes while Gmail refuses it doesn't stop the
+        rest. Covered by four Rust tests in `crates/core/tests/actions.rs`
+        and one in `actions.rs`, unit tests, and four browser tests in
+        `undo-toast.spec.ts` and `email-actions.spec.ts` (archive, one
+        account failing outright, Undo pressed early, a label change), with
+        the harness's new `__refuseThreads`. Still open, from the branch's
+        review and older than it: Undo sends the inverse to every
+        conversation that went through, so archiving an already archived
+        conversation with an Inbox one (in All Mail) and then pressing Undo
+        moves both to the Inbox. Fixing it means remembering each
+        conversation's state before the action.)*
       - Undo of a label added to several conversations also removes it
-        from an email that had it before.
+        from an email that had it before. *(Fixed 2026-12-07, branch
+        `label-undo-exact`: a label change on conversations now answers
+        with the emails it changed (`actions::label_changes`), and Undo
+        puts back only those, email by email (`labelUndo` in
+        `mailbox/model/threadActions.ts`, sent through `useThreadAction`,
+        drafts left out; one after another since 2026-12-08). An email that had the label
+        before keeps it, and one that lacked a removed label stays
+        without it. Covered by a Rust test in `crates/core/tests/actions.rs`,
+        unit tests, and three browser tests in `email-actions.spec.ts`
+        (Undo in both conversations; Undo's requests leave before a label
+        given again; Undo settles once all its requests have). Still open,
+        with the ordered queue above: Rust sends a conversation's emails
+        to Gmail one at a time, so a label given again during an Undo can
+        reach Gmail between them; fixed 2026-12-08 with the next line,
+        branch `account-queue`.)*
       - A sync that reloads the conversation while an email's second
         change waits shows the first change alone for a moment; and
-        email changes wait in one queue for every account.
+        email changes wait in one queue for every account. *(Fixed
+        2026-12-08, branch `account-queue`: every conversation action, change
+        from an email's own menu and Undo goes to Rust through one queue
+        per account (`mailChanges` in
+        `mailbox/model/accountQueue.ts`, with unit tests): split by
+        account, each part waits for that account's earlier changes, and
+        accounts don't wait on each other. Each action looks its
+        conversations' accounts up before it changes any list, and
+        remembers them for Undo. The screen still changes at once.
+        Conversations, lists and unread counts are read again, after a
+        change or a sync, only once nothing waits, and a first read still
+        on its way is asked again once it lands (`readAgainWhenIdle`, with
+        unit tests). This also
+        covers the label given again during an Undo above and the
+        mark-read on open below. Browser tests in `account-queue.spec.ts`
+        (`u` after a mark-read on open goes second; an archive of unopened
+        conversations of two accounts sends one request per account, both
+        at once, with the harness's new `&workRows`; a sync while a change
+        waits doesn't read the lists again), and in `email-actions.spec.ts`
+        (an email's change waits for a conversation action on the same
+        account; the label Undo tests now check the order). Still open: an
+        Undo takes its place in the account's queue only once the change it
+        undoes has gone through, so a label taken off and given again
+        between pressing Undo and that point reaches Gmail before the Undo,
+        and the label ends up off (found in the third review of the
+        branch). Fixing it means Undo keeping its place when it's pressed
+        and building its requests when its turn comes.)*
       - In the Trash view, Reply and Forward default to the newest email
         outside the Trash, which is folded there. *(Fixed 2026-12-06,
         branch `trash-reply`: opened from the Trash, they answer the
@@ -11233,7 +11621,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         marked busy meanwhile (`markPartlyTrashed` in
         `mailbox/model/threadActions.ts`, used in `Shell.tsx`, with unit
         tests and browser tests in `email-actions.spec.ts`))*; with "mark read: On open", a
-        mark-read already sent can land after a manual mark-unread; closing
+        mark-read already sent can land after a manual mark-unread
+        *(fixed 2026-12-08, branch `account-queue`: the mark-unread waits
+        for it, in the account's queue)*; closing
         and reopening the same conversation doesn't mark it read again
         after `u` *(fixed 2026-12-06, branch `reopen-marks-read`: the reader
         keeps one conversation drawn across visits (while hidden, and as
@@ -11254,19 +11644,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         `pickerPlace` in `mailbox/model/labelPicker.ts` with unit tests, and
         three browser tests in `labels.spec.ts`))*.
 
-- [ ] The Gmail quota costs the pacer charges are older than Google's
-      current table *(found 2026-12-04 in the review of branch
-      `draft-reopen`; moved from the Bug backlog into 0.5.0, owner, 2026-12-07)*: `cost` in `crates/core/src/gmail/pacer.rs` has
-      `threads.get` at 10 and `messages.get` at 5, where Google's quota page
-      now lists 40 and 20 (more for `format=full`), and other rows may
-      differ too. If the project is charged by the new table, sync spends
-      quota faster than the pacer thinks, and Google refuses calls sooner.
-      Check every row against the page, decide with the owner what the
-      defaults (60 units/s, 60-unit bursts) become, and update the limits
-      in `AGENTS.md` if they change. Only `drafts.get` (new on that branch)
-      uses the current figure so far.
-
-- [ ] Muted text in Settings may be too faint to read easily *(found
+- [x] Muted text in Settings may be too faint to read easily *(found
       2026-12-01 in the review of branch `settings-licenses`; moved from the Bug backlog into 0.5.0, owner, 2026-12-07)*: the
       descriptions under Settings rows, and the small lines in the
       Open-source licenses sheet, use the content color at 45% (`/45`).
@@ -11274,6 +11652,16 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       WCAG's 4.5:1 contrast for normal text, in the light and dark themes.
       Changing it changes the look of every Settings page, so the owner
       decides the new strength after seeing a mockup.
+      *(Fixed 2026-12-08, branch `settings-muted-text`: the owner picked
+      65% in the light theme and 55% in the dark one from a mockup of the
+      options, which puts each at about 5:1 against the window's own
+      color. Settings' muted text, in its own panels and in the ones
+      from other features (AI, Rules, Signatures, Vacation, Templates),
+      uses the new `text-muted` utility, whose strength is
+      `--muted-text-strength` per theme in `src/styles/index.css`. A
+      selected row in the Open-source licenses sheet uses 70%, since its
+      tint takes some contrast away. The glass behind the window moves the
+      real contrast a little.)*
 
 - [x] Return and Escape during an input method's conversion act on the app
       *(reported in [#381](https://github.com/nwoolls/mailboat/issues/381),
@@ -11341,17 +11729,1094 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       under each label, both ways; the migration run as an upgrade; and a
       cached Windows-31J body fetched again and indexed right.*
 
-- [ ] In the Trash view, Move to Inbox on a conversation only partly in the
+- [x] The first start after updating to 0.5.0-beta.5 can sit for several
+      seconds before the window shows *(found by the owner 2026-12-07;
+      fixed 2026-12-07, branch `migration-scan-speed`)*. `MIGRATION_V31`
+      runs at startup, before the window is built, and looks through every
+      cached body with SQLite's `GLOB` and a character class, which is slow
+      on long text. Only the first start pays for it; later ones skip the
+      migration. *Fixed: the migration calls `cjk_or_replacement`, a Rust
+      function registered before the migrations run, which rules out plain
+      ASCII at once and otherwise checks the same ranges. Many times faster
+      on a large made-up cache; the remaining time is mostly reading the
+      bodies. A test checks it marks the same text as the old `GLOB`, at
+      each range's edges and after a NUL, and that the migration calls it. Copies already on beta.5 have run V31 and don't
+      run it again.*
+
+- [x] In the Trash view, Move to Inbox on a conversation only partly in the
       Trash takes its row out of the list for a moment *(found 2026-12-07
-      on branch `trash-view-partly`; owner: for 0.5.0)*. Rust adds the
+      on branch `trash-view-partly`; owner: for 0.5.0; fixed 2026-12-08,
+      branch `trash-move-to-inbox`)*. Rust adds the
       Inbox and leaves the emails in the Trash where they are
       (`set_archived` in `crates/core/src/actions.rs`), but the list
       treats Move to Inbox as leaving the Trash (`leavesView`,
       `updateSummary`), so the row goes and comes back when the list is
       read again. The person likely meant to restore the deleted email,
-      which Move to Inbox doesn't do.
+      which Move to Inbox doesn't do. *Fixed: the list takes a row out per
+      conversation (`rowLeavesView` in `threadActions.ts`): in the Trash,
+      Move to Inbox takes out only a conversation wholly in the Trash, as
+      Rust does, and one partly there stays, now in the Inbox, and stays
+      chosen. The deleted email comes out of the Trash with "Move this
+      email to Inbox" in its own menu, as before. With several picked, the
+      ones that stay keep their picks, and Undo goes back only to a
+      conversation the action moved away from (review). Browser tests hold
+      the list and check that the row never left, that its pick stays, and
+      what Undo opens; each fails without its fix.*
+
+- [x] The writing assistant answers the newest email when the reply is to
+      an earlier one *(found 2026-12-08 by the owner; fixed 2026-12-08,
+      branch `ai-reply-point`)*: with Reply on an email in the middle of a
+      conversation (its own menu, or text selected in it), the assistant
+      was given the whole conversation and told to answer the newest
+      message, so it wrote to whoever sent the last email. Its suggestion
+      chips did the same. *Fixed: the request names the email replied to
+      or forwarded (`replying_to` in `WriteRequest`, `answered` for the
+      chips), and Rust reads the conversation up to that email
+      (`ThreadText::up_to`) and leaves out the later ones. Saved chips are
+      kept for the email they were written from, so a reply to the
+      newest email and one to an earlier email don't share them. A Rust
+      test checks both against a stand-in model and fails without the
+      fix. From review: chips saved for an email that has since left the
+      conversation aren't offered, Reply with AI starts the chips for a
+      reply already open there when that reply is kept, and Settings →
+      Privacy says writing help sends the conversation being answered.*
+
+- [x] Reply and Reply all looked almost the same *(owner, 2026-12-08)*:
+      both were an envelope with a small arrow in its corner, one arrow or
+      two, and Forward was a fast-forward sign. Fixed 2026-12-08 (branch
+      `reply-icons`) with Gmail's shapes from Hugeicons, the set the app
+      already uses: a bare arrow for Reply, a double arrow for Reply all,
+      and the Reply arrow flipped for Forward (Hugeicons' free set has no
+      such arrow). Lucide, Material Symbols (Gmail's own) and Phosphor were
+      compared; the first adds a second line style, the other two are
+      filled shapes that look heavier beside the app's outline icons.
+
+- [x] Opening the writing assistant on a reply too tall for the reader
+      shows nothing *(owner report, 2026-12-08)*: a reply to an email with
+      a long list of recipients sticks to the end of the reader, and the
+      assistant opens at the top of the reply, above the reader, so Reply
+      with AI seemed to do nothing. *Fixed 2026-12-08, branch
+      `ai-reply-top`: when the assistant opens and the end would leave the
+      reply's top above the reader, the reply's top goes to the reader's
+      top instead (`assistantGoal` in `stickToEnd.ts`, `replyTopShift` in
+      `shared/lib/replyFollow.ts`), and the reply lets go of the end, as if
+      scrolled up by hand; scrolling back to the end sticks it again. This
+      happens once each time the assistant opens, whether from Reply with
+      AI or from ⌘J in a reply already open (pressing `r` again doesn't
+      repeat it); the panel's reveal (`InlineReveal`) stops holding the text
+      in place at the same point, and never moves the reader above where it
+      was. The panel's height is capped so that its top, and the Send bar
+      where it pins, both fit in the reader (`.assistant-room` in
+      `index.css`); a capped panel scrolls inside itself, so Send stays
+      pinned to the bottom. In a reader under 24rem, where the Send bar scrolls with the
+      reply, the reply's top still comes to the reader's top and Send is a
+      scroll away (owner, 2026-12-08, replacing the 2026-10-22 rule that
+      Reply with AI ends with Send in view there). A reply that fits with
+      the assistant open stays as it was. Browser tests in
+      `reply-scroll.spec.ts` ("taller than the reader", "can't fit above",
+      "shrinks to fit", "scrolled part way", and Reply with AI in a 360px
+      reader) fail without the fix.*
+
+- [x] ChatGPT was paused with "Couldn't check ChatGPT's Codex switches"
+      after Codex updated to 0.175 *(owner report, 2026-12-09)*; Check
+      again and signing in again didn't help. Codex 0.175 rejects a `-c`
+      setting it doesn't know, and four switches `codex features list`
+      reports (`pets`, `pets_creation`, `code_mode_all_tools_schema`,
+      `mcp_refresh_reason_telemetry`) can't be set with `-c
+      features.<name>=false`, so the check with every switch off failed
+      and ChatGPT paused, as it should when it can't check. *Fixed
+      2026-12-09, branch `codex-disable`: the check and each request turn
+      switches off with `--disable <name>`, which takes every switch Codex
+      reports (`codex::disable_args`), and only the switches Codex reports
+      are named, since both ways now fail on an unknown name; the fixed
+      list of tool names (`TOOLS_OFF`) is gone, as every name on it is
+      reported and so passed to `--disable` with the rest. The check
+      still pauses ChatGPT when an unreviewed switch stays on, and now
+      also when the listing with every switch off leaves out a switch
+      (`codex::still_on_in`), whose state would otherwise go unchecked
+      (found in this branch's review; the gap was older). On Codex 0.175
+      the switches still on (`unified_exec` among them, as reviewed) and
+      the tools in a request match the reviewed macOS lists
+      (`codex_switches_are_as_reviewed`, `codex_request_tools_are_as_reviewed`).*
+
+## 0.6.0
+
+*The owner opened 0.6.0 on 2026-12-10, while Google's verification is
+still under way. As in 0.5.0, nothing in it asks for a new Google
+permission, contacts a new host or changes what the privacy policy says;
+sending through your own mail server still waits on Google. Linux joined on
+2026-12-13, once Google approved the app's verification, and does change
+the policy: the keychain sentence names the Linux keyring. Done
+when: each item below is built, the owner has tried it, the release docs
+are ready, and the owner has published 0.6.0 (`docs/DEVELOPMENT.md` →
+Releasing).*
+
+### Features that work only while the app is open
+
+Gmail's API has no Mute, Snooze or Schedule send, so the app can only make
+its own, and they act only while it runs. The owner held them back for
+that reason, since the app is meant to stay close to Gmail, and agreed to
+them on 2026-12-10 under these rules:
+
+1. What the person chose is kept in Gmail, as a label they can see. Gmail's
+   web and phone apps show it, and removing the label there undoes it. The
+   app keeps nothing about it on the computer that Gmail can't see.
+2. While the app is closed, things only wait. Nothing is lost, sent or
+   hidden for good.
+3. When the app opens, it catches up on anything that came due while it
+   was closed.
+4. The app says that the feature works only while it is open.
+
+Mute fits the rules, and so would Snooze and "Remind me if no reply" (a
+sent email comes back at a time the person picks; in the GotEmail and
+bytemail notes), both in "Later / unscheduled" for now.
+Schedule send doesn't: if the app is closed or the computer asleep at the
+time, the email isn't sent and nothing says so. It stays in "Later /
+unscheduled".
+
+Mimestream, checked 2026-12-10 (version 1.10.8, from the text in its
+program file): it has no Mute. Snooze is a Labs feature called
+"Client-side Snoozing". Its own wording says snoozes take effect only
+within Mimestream and can't sync with Gmail.
+
+- [x] Keep running when the window closes, and open at login *(owner,
+      2026-12-10)*: closing the window used to quit the app, which stopped
+      sync and notifications too (it still does on Windows). On macOS, closing the window keeps the
+      app running in the Dock, as Apple Mail does, and clicking the Dock
+      icon opens the window again. On Windows the choice needs a mockup:
+      an icon in the notification area, or quit as today. A switch, Open
+      at login, off by default (as built, the system keeps it, not the
+      app's settings: see below). First in this section, since Mute relies on the
+      app running.
+      *(macOS and Open at login built 2026-12-10, branch `keep-running`.
+      Closing the window (its button, ⌘W, File → Close Window) hides it
+      and the app keeps running. Clicking the Dock icon, a notification, an
+      email link or a command in the menu bar opens it again, and Quit (⌘Q,
+      the Dock icon's menu) ends the app. A window in full screen leaves
+      full screen first and hides once it has, unless it's brought back or
+      put in full screen again meanwhile (a close more than 10 seconds into
+      an exit macOS never finished hides at once). Settings → General → Running has Open at login
+      (macOS 13 and later, and Windows) and a line saying what closing the
+      window does on the Mac (since 2026-12-13 the switch is in General →
+      System and the line is gone, see Other items). The switch reads the system's own setting
+      rather than one kept in the app's settings, and reads it again when
+      the window comes back to the front, so it isn't in `settings.rs` or
+      its privacy test: the person can change it in
+      System Settings or Task Manager too (Architecture decisions,
+      2026-12-10).)*
+      *(Windows' choice moved to "Later / unscheduled" as an optional
+      setting, owner, 2026-12-11: on Windows closing the window quits by
+      convention, and keeping running in the notification area is
+      something an app offers as a choice. Windows keeps quitting on close
+      for now.)*
+
+- [x] Mute a conversation *(owner request, 2026-10-21; moved here from Milestone 8, owner,
+      2026-10-24: "leave it for now")*: later replies
+      skip the Inbox and don't notify, as Gmail's Mute does
+      *Tried with the owner (2026-10-24, on a test email in a personal
+      account): Gmail's API refuses the label
+      (`400 Invalid label: MUTED`), and `labels.list` has no MUTED. So
+      Mailboat can't set Gmail's own Mute. Muted in Gmail's web app, the
+      conversation only lost INBOX (and IMPORTANT) through the API, with
+      no label Mailboat can see, so a Gmail-muted conversation looks archived
+      and Mailboat can't tell. A reply sent from another of the owner's
+      addresses to them alone, came back to the Inbox, as Google's help says it
+      does when you're the only recipient or in To/Cc. So Mute would have
+      to be Mailboat's own: a "Muted" label it adds, with later replies
+      archived and kept quiet as they sync (only while Mailboat runs; the
+      Gmail phone app would still notify). Offered, not chosen yet*
+      *(moved to 0.6.0, owner, 2026-12-10, as Mailboat's own Mute under the rules above: see
+      the plan below)*
+      Plan, to settle with a mockup first:
+      - Mute adds a label (name to settle, such as "Muted") to the
+        conversation in that account, and Unmute takes it off. Removing the
+        label in Gmail unmutes it too. Each account has its own label
+        (multi-account rule 3).
+      - As mail syncs, a new email in a conversation with the label is
+        archived (loses INBOX) before any notification is shown, so it never
+        notifies. When the app opens, it does the same for emails that
+        arrived while it was closed.
+      - The app says it archives new replies to muted conversations while
+        it's open, and that Gmail's phone app still notifies.
+      - Open: where Mute goes (the conversation's menu, ⌘K, a key); how a
+        muted conversation looks; whether the label shows in the sidebar;
+        whether, like Gmail, an email sent to the person alone, or with them
+        in To or Cc, still comes back to the Inbox.
+      *(Done 2026-12-11, branch `mute`. Settled with the owner on a
+      mockup: Mute and Unmute are in the conversation's ⋯ menu, ⌘K, the
+      menu bar's Message menu and the M key; a muted row shows a
+      crossed-out bell in place of the label's chip; the open conversation
+      shows a line saying new replies skip the Inbox and don't notify while
+      the app is open, with Unmute; the toast says only "Conversation
+      muted", with Undo. The label is `Mailboat: Muted`, made from the
+      app's name in `brand.json`, since Gmail refuses a label named
+      "Muted"; it shows in the sidebar like other labels. As in Gmail, an
+      email sent to the person alone, or one that newly puts them in To or
+      Cc, still comes back to the Inbox and notifies. Muting archives the
+      conversation. Each incremental sync archives a muted conversation's
+      new emails (only those, so one that came back keeps the conversation
+      in the Inbox) before working out notifications, and the first sync
+      after launch catches up on what came while the app was closed. Left
+      as a limit: after a full sync (a new account, or history Gmail no
+      longer keeps), replies that came before it stay in the Inbox. See
+      `docs/ARCHITECTURE.md` → Actions → Mute.)*
+
+### Linux
+
+- [ ] Linux *(moved from Milestone 9 when it closed, 2026-10-25; it was
+      a "nice-to-have" there, never started)*: Tauri builds for Linux,
+      and the Windows work (`shared/lib/platform`, Ctrl shortcuts, the
+      named-pipe MCP) would mostly carry over
+      *(2026-11-11: a friend of the owner asked for an Arch Linux package, in
+      the AUR, which needs a Linux build to point at first. The owner wants to take up Linux soon: after clearing some bugs, and together with a few
+      features from this list, such as "add to Todoist and archive" and
+      "Clone a sent email")*
+      *(2026-11-24: built on branch `linux-build`, to be opened as a draft
+      pull request, after a user's port (issue #218) was read as context
+      only. The release jobs are wired, and the Linux code is checked and
+      tested in Docker on the Mac (Ubuntu 22.04, Arm); none of it has run
+      in CI, in a real release, or on a desktop yet. It merges
+      after the CASA letter, since it changes the dependencies, the
+      advisories the assessment reads and the policy. The owner's first
+      packages: `.deb`, `.rpm` and AppImage.)*
+      *(2026-11-25: CI's builds pass on both processors, and the owner
+      tried the Arm packages in VMs: the `.deb` on Ubuntu and the `.rpm`
+      on Fedora KDE install and run. The Linux packages and updates
+      haven't run in a real release yet.)*
+      *(2026-11-25: part of the release scripts' groundwork moved to main
+      ahead of it, branch `release-scripts-groundwork`: the checks of a
+      Linux program (`elfProblems`, `check-binaries.ts linux`, which
+      nothing runs yet), and the bills of materials each made on the
+      computer that builds their download (`host` in `SBOM_DOWNLOADS`).
+      No Linux download is added to the release.)*
+      *(2026-12-13: pulled into 0.6.0 from "Later / unscheduled", owner:
+      Google approved the app's verification, which this waited for. The
+      policy's Linux lines and the website's Linux copy go in the release
+      docs pull request; the keychain sentence stays here, since
+      `BEHAVIORS` pins it to the code.)*
+  - [x] Builds, checks and tests on Linux: Ubuntu 22.04 in CI's Rust
+        checks (x86-64), the test builds (x86-64 and Arm), and
+        `scripts/linux.sh` (Docker) on the Mac
+  - [x] Linux window (opaque, the desktop's title bar), `data-platform`
+        for each system, and Linux wording where the app named macOS or
+        Windows (Show in Finder, the theme, reduce motion)
+  - [x] Folders (XDG), the AI apps' socket, Claude Desktop's config file,
+        sign-in tokens in the desktop's keyring only, and a clear error when
+        there is none
+  - [x] A second launch hands over to the running copy (single instance)
+  - [x] `cargo deny` checks Linux; the Linux-only advisories reviewed
+  - [x] Privacy policy: the Linux keyring *(disk encryption moved to the
+        0.6.0 release docs item, 2026-12-13)*
+  - [x] The encrypted cache (0.4.0, merged from main 2026-11-27) on
+        Linux: the key goes to the desktop's keyring like the sign-ins, and
+        a keyring that can't answer (locked, or no default keyring) stops
+        the start and leaves the mail database as it is. Checked in Docker: clippy and every Rust test, the encryption
+        tests included, and the packages build. The app's SQLite is now
+        compiled with hidden symbols on Linux, so WebKitGTK and libsoup keep
+        the system's (see the decision in ARCHITECTURE.md). Still to try in
+        the VMs: a first start that encrypts an existing cache, a start with
+        the keyring locked (the screen asks to unlock it, and Try again
+        works once it is), a profile whose keyring service runs with no
+        default keyring (the same screen; the start can't go on until one
+        is set up), and that the web view's own storage still works
+        *(Done 2026-12-13: tried in the owner's Ubuntu and Fedora VMs.)*
+  - [x] Try the packages on GNOME and KDE (Wayland and X11), Fedora, and
+        a desktop with no keyring; print; notifications; a second monitor;
+        whether a second launch brings the window forward on Wayland;
+        connecting an AI app from the AppImage, then restarting
+        *(2026-11-25, owner's VMs: on Fedora KDE a notification shows its
+        subject as typed, markup and all. On Ubuntu GNOME none has been
+        seen yet, but the test emails only arrived after a restart, which
+        never notifies: the same account was syncing on the Mac and both
+        VMs at once, and Google rate-limited it, so new mail sometimes
+        reached Ubuntu only after Mailboat restarted. Try both again once
+        the VMs have finished their first sync.)*
+        *(2026-11-25, later: with both VMs' first sync done, new mail
+        arrives live on Ubuntu too, and GNOME shows the notification. So
+        neither was a Linux problem. On Ubuntu GNOME, the ChatGPT app's
+        own Codex connected and wrote a summary.)*
+        *(2026-11-25: clicking a notification opens its conversation on
+        both. Ubuntu GNOME brings the window forward; Fedora KDE on Wayland
+        only flashes it in the taskbar, its focus-stealing prevention: see
+        the item below.)*
+        *(2026-11-25, Ubuntu GNOME: Delete all data took back the app's
+        notifications still in the list; a second launch opened no second
+        copy; a `mailto:` link opened the app.)*
+        *(2026-11-25: on Fedora KDE a second launch opened no second copy;
+        printing to PDF works on both. The AppImage runs on Ubuntu and gives
+        AI apps the AppImage file itself as the command, not its temporary
+        mount; ChatGPT connected from it. With the ChatGPT and Claude apps
+        installed, the app found their own Codex and Claude Code and wrote
+        summaries with each. Claude Code, connected as an AI app from the
+        AppImage, searched the mail through it after a restart. Still to
+        try: a second monitor, and a desktop with no keyring (the owner
+        deferred that one).)*
+        *(2026-12-13, a second monitor on Ubuntu GNOME: menus and pop-ups
+        open on it, and moving the window between monitors keeps text
+        sharp. After a restart the window opens on the main monitor, not
+        where it was, which is expected, as GNOME on Wayland doesn't let an
+        app place its window. A notification click opened the email but
+        left the window behind the two in front of it; fixed with the
+        activation token (see the notification-token item further down),
+        tried in the VM. Fedora's VM couldn't be
+        tried with several monitors, as VMware's pointer drifted from where
+        it clicked. Ticked, with X11 and a desktop with no keyring moved to
+        "Later / unscheduled".)*
+  - [x] Release and updates: a Linux job in the release workflow (x86-64
+        and Arm on Ubuntu 22.04) signs each package for the updater;
+        `latest.json` has an entry per package (`linux-x86_64-deb` and so
+        on); the updater replaces an AppImage and installs a `.deb` or
+        `.rpm` through `pkexec` *(owner, 2026-11-24: all three update
+        themselves)*; built without secrets and signed in a job of its own,
+        with the AppImage's tools checked against recorded digests; an SBOM
+        per processor, made on a runner of that processor, and one more per
+        AppImage for the system libraries it carries; the program's
+        hardening and updater mark checked in every package
+        (`check-linux-packages.ts`); after an update the
+        app starts again only once the old copy has ended
+  - [x] The theme follows the desktop's light or dark preference, and a
+        theme chosen in Settings stays when the desktop's changes
+        *(2026-11-25: the app opened light on a dark desktop in the
+        owner's Fedora VM; tao 0.37's doing, worked around in
+        `theme::linux`)*
+  - [x] Remove that workaround once Tauri's runtime takes tao 0.38, which
+        reads the desktop's preference itself (check that a chosen theme
+        still holds when the desktop's changes) *(2026-12-07: Tauri 2.13,
+        merged from main, brings tao 0.38 and gtk 0.19; the workaround now
+        builds on gtk 0.19 and stays until it's tried without it in the
+        VMs)* *(2026-12-13: removed for "System", which tao 0.38 now
+        follows from the desktop; a chosen light or dark is still put back
+        when the desktop's preference changes (`theme::linux::watch`),
+        since tao 0.38 still applies the desktop's change over it. To tick
+        once it's tried in the VMs.)* *(2026-12-13: on Ubuntu, with its
+        dark style on, the app stayed dark whatever was chosen: the style
+        switches to a theme whose name ends in `-dark`, which the web view
+        takes as dark.
+        While Light is chosen the app now uses the theme's light version.)*
+        *(2026-12-13: the AppImage kept the look the desktop had at launch,
+        and showed only a Close button: its start-up script sets
+        `GTK_THEME` and points GTK at the AppImage's own settings. The app
+        now removes that `GTK_THEME` and reads the buttons from the settings
+        portal. Done 2026-12-13: tried by the owner in the Ubuntu and Fedora
+        VMs, the `.deb` and the AppImage.)*
+  - [x] Merged from main 2026-12-07 (0.5.0), to try in the VMs: Copy on a
+        sign-in code, a tracking number and a link (Linux copies through
+        GTK's clipboard, and marks a code as a secret with KDE's
+        `x-kde-passwordManagerHint`), Settings → About's third-party
+        notices (now bundled in the Linux packages), and Ctrl+Tab between
+        inbox categories *(Done 2026-12-13: tried in the owner's Ubuntu and
+        Fedora VMs; the notices list failed on both at first, as the code
+        that reads the notices didn't recognize the prebuilt library's kind;
+        fixed in the same pass.)*
+  - [x] Before the first Linux release: list Tauri's GStreamer plugin in
+        the `.deb` and `.rpm` bills of materials and the third-party
+        notices (see the decision in ARCHITECTURE.md, 2026-12-07)
+        *(Done 2026-12-13: `scripts/tauriBundled.ts` adds it for the Linux
+        targets, with the digests Tauri CLI 2.13.0 pins; a test ties it to
+        the CLI version in `bun.lock`.)*
+  - [x] Tests the reviews asked for but the branch doesn't have *(code
+        review, round 11, 2026-11-25)*: the theme's timing on Linux (the
+        test checks the rule for dropping a late answer from the desktop,
+        not that the app applies it, nor the order of the desktop's answer
+        and GTK's writes; tried by hand on Fedora KDE instead), and a
+        notification resent after the bus itself says its service has left
+        (the test checks the rule, and that a service's own "gone" answer
+        isn't resent; making the bus say it in a test needs the service to
+        leave after it answers `GetCapabilities` and before `Notify` reaches
+        it) *(Done 2026-12-13: the theme's timing code went with the
+        workaround above, so there is nothing left to test there; the
+        notification test lets a stand-in service answer `GetCapabilities`
+        and leave the bus while a second one waits in D-Bus's queue for the
+        name, holds the post until the first has left, and checks that the
+        notification reaches the second. It fails without the resend.)*
+  - [x] Email links (`mailto:`): the desktop entry claims the scheme, and
+        Settings reads and sets the default through `xdg-settings`
+  - [x] The click on a notification opens its conversation (the default
+        action, over one D-Bus connection), and the app can take
+        notifications back, as on the Mac
+  - [x] ChatGPT (Codex) on Linux runs inside bubblewrap where it's
+        installed and allowed, and as on Windows where it isn't
+        *(owner, 2026-11-24)*
+        *(2026-11-25: the ChatGPT app for Linux carries its own Codex, in
+        `/usr/lib/chatgpt/resources` from both its `.deb` and `.rpm`; the
+        app now looks there too, as it does in the app on the Mac and
+        Windows, after the owner's VMs showed "Get ChatGPT app" with it
+        installed)*
+        *(2026-11-25: likewise the Claude app for Linux, whose `.deb` keeps
+        Claude Code in `~/.config/Claude/claude-code/<version>/<build>/`;
+        on Linux the app looked only where the Mac's Claude app keeps it)*
+  - [x] The Codex review is recorded per system, and the VMs get a test
+        program built on the Mac *(owner, 2026-11-24: Windows had never
+        been reviewed; all three on the same day each month)*
+  - [x] First Codex reviews on Windows and Linux, in the owner's VMs
+        *(2026-11-25, with the Mac's on the same day: each system's eight
+        tests passed. Windows and the Mac went to `main` first, in #240,
+        with the per-system review itself, which made the tests work on
+        Windows (its home folder, and a command that creates a file
+        there). Linux ran the ChatGPT app's own Codex on Fedora KDE and
+        Ubuntu GNOME, with the same results on both. Codex 0.171 on Linux
+        and 0.172 on the Mac offer one tool the review hadn't listed,
+        `send_message_to_user_async`, which only sends a message back to
+        the app; the owner accepted it. Windows, still on 0.166, matched the
+        October review exactly. On Windows, where nothing fences Codex in,
+        one try started a helper agent, whose tools were off, so it did
+        nothing)*
+  - [x] On Wayland, bring the window forward when a notification is
+        clicked, as KDE expects: the notification service sends an
+        activation token (`ActivationToken`, notification spec 1.2) just
+        before the click; hand it to GTK (the window's startup ID) before
+        presenting the window. Without it KDE only flashes the taskbar entry
+        (seen on Fedora KDE, 2026-11-25); GNOME raises the window anyway.
+        Small, and not needed for the first release *(owner: don't chase
+        it now)*. *(Decided 2026-11-26, owner: kept as it is. Flashing
+        the taskbar entry is what KDE does for any app that doesn't pass
+        the token, so it isn't treated as a bug.)* *(2026-12-13: built after
+        all. On Ubuntu GNOME, with other windows in front, a click opened
+        the email but left the window behind them. The click now carries
+        the token the service sent for it, and the app hands it to GTK
+        (`gtk_window_set_startup_id`, which activates the window through
+        xdg-activation on Wayland, at once or when it's shown); tried in
+        the Ubuntu VM.)*
+  - [x] Decide whether Windows and Linux can run only the live tests from
+        now on *(owner)*: their lists differ from the Mac's this time only
+        because Windows has an older Codex. *(Decided 2026-11-26, owner:
+        no, every system runs the full recheck; see AGENTS.md → Codex
+        review and the decision in ARCHITECTURE.md. Merged to main in
+        #246.)*
+  - [ ] The website: download buttons, its platform line, and the
+        feature cards; the README's "Windows? Linux?". With the first
+        stable release that has Linux packages, not before: the buttons
+        link to the latest stable release, and the site goes out when a
+        pull request merges *(2026-12-13: in the 0.6.0 release docs item,
+        with the policy's disk-encryption line)*
+  - [x] What redistributing the AppImage asks of the project: its
+        runtime links LGPL-2.1 libfuse in statically (upstream's build, as
+        in every AppImage with that runtime), and it carries copies of
+        LGPL libraries such as WebKitGTK and GTK, which the `.deb` and
+        `.rpm` take from the system instead
+        *(Decided 2026-11-25, owner: do what AppImages generally do. The
+        app's source is public, each bundled package's copyright file
+        stays inside the AppImage (linuxdeploy copies them), the AppImage's
+        SBOM names each bundled package and version, and their source is
+        in Ubuntu's archive, libfuse's in its own 3.15.0 release, with the
+        patch and build recipe the runtime applies to it in the runtime's
+        repository. No source
+        bundle of our own; one can be made from the SBOM's list if anyone
+        asks.)*
+  - *Moved to "Later / unscheduled" (2026-12-13): Flatpak and the AUR
+    package, after the first release; X11 and a desktop with no keyring,
+    still to try.*
+
+### Other items
+
+- [x] A search builder *(owner, 2026-12-10, after Gmail's own)*: a form
+      under the search box, opened by a button at its right end, by ⌘/
+      (Ctrl+/ on Windows; Gmail has no key for its own) or from ⌘K, for
+      people who don't know the search words. Fields as in Gmail's:
+      From, To, Subject, Has the words, Doesn't have, Size, Date within,
+      Search in (a view or label, All Mail first, as in Gmail) and Has an
+      attachment. The accounts to search are chips at the top. Search and Save
+      search… at the bottom, the second opening the saved-search dialog
+      as the bar's Save search does. Settled with the owner from mockups
+      on 2026-12-10:
+      - The form and the box write each other. Each field writes its
+        part of the search into the box as it's filled in. Opening the
+        form, or typing in the box while it's open, fills the fields it
+        can read; the rest stays in Has the words as typed. Terms on
+        either side of an `OR` stay there too, and a phrase keeps its
+        quotes, so the search means the same after another field is
+        filled in.
+      - The accounts are part of the text, as `account:`, a term of the
+        app's own (Gmail has none, since each of its searches covers one
+        account). Any piece of the address works, as with `from:`;
+        written twice it means either account, and `-account:` leaves one
+        out. The app takes it out before asking Gmail and asks only those
+        accounts. A search with it covers those accounts whatever the
+        sidebar picks; without it, the sidebar's, as before. The chips
+        start from the sidebar: its account, or all of them in a view
+        that spans accounts, or a saved search's account while it's
+        edited. A chip writes the account's whole address, which means
+        that account only. The cache answers `account:` itself, so a
+        saved search can cover two accounts of three.
+      - Search in → Spam, Trash, or All Mail, Spam and Trash searches
+        there, whatever Settings → Viewing says for other searches.
+      - No Create rule: it would mix searching with automation, and
+        raise the same question for saved searches (owner). Rules start
+        from an email or Settings → Rules, as before.
+      - From and To offer people from cached mail as they're typed, as
+        the compose window's address lines do.
+      Gmail-style layout picked over "add a condition" rows because Gmail
+      users know it (owner).
+
+- [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply
+      from the GotEmail and bytemail notes in "Later / unscheduled", and
+      nudges from "Only in Gmail's own app"; owner, 2026-12-10)*. Gmail
+      brings an old conversation back to the top of the Inbox with
+      "Received 3 days ago. Reply?" or "Sent 5 days ago. Follow up?". It
+      works them out on its own servers, and the API has nothing for
+      them: no label, field or setting. The app can work out the same
+      from mail it already has, so nothing is kept and nothing runs on a
+      timer: a nudge is there the next time the person looks, as in Gmail.
+      - Waiting on you (To Reply): the last email is from someone else,
+        addressed to the person, a few days old, and not answered.
+      - Waiting on them: the last email is one the person sent, a few
+        days old, and nobody has replied.
+      - Each is a view (a query on the cache, like a saved search that
+        runs locally), and its conversations' rows can show how long
+        they've waited.
+      Gmail decides which emails deserve a nudge in ways it doesn't
+      publish, so the app uses plain rules, settled with the owner first:
+      the number of days, and what to leave out (mailing lists, receipts,
+      newsletters, automatic replies).
+
+- [x] Open an image in an email in Preview, to print it *(owner request,
+      2026-12-11; Gmail has this)*. On the Mac, right-clicking an image in
+      an email shows Quick Look first. Quick Look shows the image in the
+      Quick Look panel, and the panel's Open with Preview button opens the
+      image in Preview, where it can be printed. Windows has no change yet: the
+      app's menu over email images is the Mac's only, and comes to Windows
+      with the rest of that menu. The copy it
+      opens is a PNG, JPEG, GIF, WebP or BMP, told by the image's own
+      bytes, and goes where opened attachments go. A blocked or missing
+      image's placeholder box gets no image items. *First built as a left
+      click on large images, which wrapped each one in a link inside the
+      email; the reviews found that this could change how an email looks
+      and what a copy of its text holds, so the owner chose the menu item
+      instead (2026-12-11). A bar on hover is in "Later / unscheduled".*
+      *(Changed 2026-12-12, branch `quick-look`, before 0.6.0 shipped: the
+      item was first Open in Preview, which opened the image in the
+      system's image app; it became Quick Look once the eye on attachments
+      used the real Quick Look panel, since the panel's Open with Preview
+      button leads to printing (owner's decision). Off the Mac, the item is
+      labeled Open Image in the code and opens the image in the system's
+      image app, ready for when the menu comes to Windows and Linux.)*
+
+- [ ] Optional *(moved from Milestone 15, 2026-11-05; moved from
+      Milestone 17 when it closed, owner, 2026-11-14)*: a Homebrew tap of
+      the owner's own (the main Homebrew list needs an app to be popular
+      first) and `winget` for Windows
+      *(moved to 0.6.0, owner, 2026-12-10)*
+      - [x] Homebrew *(2026-12-13)*: the tap `nwoolls/homebrew-tap`
+            (`brew install nwoolls/tap/mailboat`), stable releases only. A
+            workflow in the tap checks for a new release every six hours,
+            tests the updated cask and commits it, so this repository holds
+            no token for it. The install line goes in the 0.6.0 release
+            docs.
+      - [ ] winget *(submitted 2026-12-13)*: the package `nwoolls.Mailboat`
+            (`winget install nwoolls.Mailboat`), stable releases only, with
+            the publisher the installer writes (`nwoolls`). Version 0.5.0 is
+            microsoft/winget-pkgs#505049, waiting on Microsoft's review;
+            tick this when it's merged. Later versions are submitted by
+            hand after each stable release (`docs/DEVELOPMENT.md` →
+            Releasing → winget), since automating it would need a token
+            that can also push to this repository.
+
+- [x] A writing style for each account *(owner, 2026-12-11)*: a few words
+      on how the AI should write drafts from that account, such as
+      "Friendly and professional" for work and "Friendly and casual" for
+      personal mail. Settled with the owner from mockups on 2026-12-11:
+      - Called Writing style, in Settings → AI → Writing, a box for each
+        account with phrases to add with a click (Friendly, Professional,
+        Casual, Brief, No exclamation marks). It saves when the box loses
+        focus or a phrase is added.
+      - One per account; one per Send-as address could come later if it's
+        ever needed (owner: keep it simple).
+      - It applies when the AI writes an email in the ✦ chat: a new
+        message, a reply or a forward's note, in the From account's style. Not Rewrite, whose choices
+        (Shorter, Friendlier, More formal, Fix grammar) are themselves a
+        direction, and not the reply suggestions, which are short notes on
+        what to say.
+      - At most 300 characters, so it fits beside the conversation in
+        Apple's on-device model, and the same for every provider.
+      - Empty keeps the assistant's own style (natural, friendly,
+        concise). When set, it takes that wording's place in the
+        instructions.
+      Kept on the account's row, so it goes with the account; Settings →
+      Privacy says it stays on the computer and goes out only with that
+      account's writing requests.
+
+- [x] Settings → General → System *(owner, 2026-12-13)*: Open at login
+      and Default email reader share one group, since the system keeps
+      both, in place of the Running and Email links groups. The line
+      saying that closing the window keeps the app running on the Mac is
+      gone: Mac apps do that as a rule, so Settings doesn't need to say it.
+
+- [ ] Release docs for 0.6.0: one draft pull request, merged after the
+      release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
+      feature's pull request adds what it needs here:
+      - [ ] Keep running and Open at login: a FEATURES.md line for
+        Open at login (Settings → General → System), and that on the Mac
+        closing the window keeps the app running until Quit, and a
+        sentence on the website's cards if one fits. Nothing in the
+        privacy policy changes: nothing new leaves the computer, and the
+        login item is kept by the system.
+      - [ ] Mute: a FEATURES.md line (Mute and Unmute, the M key, the
+        `Mailboat: Muted` label, and that it works only while the app is
+        open), and a sentence on the website's cards if one fits. Nothing
+        in the privacy policy changes: no new permission, host or setting,
+        and the state is a label in the person's own Gmail.
+      - [ ] Quick Look for email images (named Open in Preview until
+        2026-12-12): a FEATURES.md line saying that an image's right-click
+        menu in an email shows the image in Quick Look, and that Quick
+        Look's Open with Preview button leads to printing; and FEATURES.md's
+        and the privacy policy's sentence on unencrypted copies of opened
+        attachments extended to images opened this way, and the policy's
+        line on when images load saying that the menu's Save, Copy and
+        Open download an image again if it wasn't downloaded already, as
+        Settings → Privacy already says.
+      - [ ] Writing style: a FEATURES.md line under the writing assistant
+        (a style for each account in Settings → AI → Writing), and a few
+        words on the AI card if one fits. The privacy policy stays as it
+        is: a style is a setting the person types, and it goes only inside
+        a writing request, which the policy's AI paragraph covers ("the
+        text that feature works on … what you are writing"). The policy
+        doesn't list settings among what's kept on the computer.
+      - [ ] Homebrew: the install command
+        (`brew install nwoolls/tap/mailboat`) in the README and on the
+        website's download section, and a line in the curated 0.6.0
+        release notes, since #463, which recorded the tap, has an empty
+        changeset. Nothing in the privacy policy changes: installing
+        through Homebrew doesn't change what the app sends.
+      - [ ] winget: the install command (`winget install nwoolls.Mailboat`)
+        next to Homebrew's, once microsoft/winget-pkgs#505049 is merged,
+        and in the same release-notes line. The privacy policy doesn't
+        change.
+      - [ ] Linux: the website's download buttons for the `.deb`, `.rpm`
+        and AppImage (x86-64 and Arm), its platform line and the feature
+        cards; the README's "Windows? Linux?"; FEATURES.md where it names
+        the systems; and in the privacy policy, "full-disk encryption on
+        Linux" beside FileVault and BitLocker in the paragraph on the
+        encrypted cache. The keychain sentence already names the Linux
+        keyring, in the Linux pull request (`BEHAVIORS` pins it).
+
+- [x] The sync log says how long ago new mail arrived *(issue #433;
+      owner, 2026-12-10)*. When a sync picks up new mail, its log line
+      adds a note such as "; 2 new, received 40s–3m ago", read from each
+      email's internal date, so a report of late mail shows whether Gmail
+      or the app's sync was slow. It counts new unread mail outside Sent,
+      Drafts, Spam and Trash (after a full sync, the mail that arrived
+      while it ran, which it catches up on as it ends), gives one age or the shortest and longest,
+      and holds only the count and the ages, never a subject, sender or
+      content. The note goes only in the local sync log: nothing is added
+      to the cache and no request is made for it.
+
+### Bugs
+
+- [ ] `winget uninstall` shows the uninstaller's window *(found
+      2026-12-13 testing the winget manifest in the Windows VM)*: Tauri's
+      installer registers only `UninstallString`, so winget runs the
+      interactive uninstaller. Writing `QuietUninstallString`
+      (`"…\uninstall.exe" /S`) in the `installer.nsh` hook would make it
+      silent; silent mode keeps the app's data, since data is deleted only
+      when asked (`/DELETEAPPDATA`). Needs a check in the Windows VM.
+
+- [x] New mail can miss its notification when a later step of the same
+      sync fails *(found 2026-12-11 in the review of branch `mute`)*: an
+      incremental pass saves its place in Gmail's history, then widens the
+      sync scope, marks attachments and prefetches bodies
+      (`SyncEngine::run`). If one of those fails, `run` returns the error,
+      the worker never gets the pass's new-mail lists, and the next pass
+      starts after those emails, so they never notify. Keeping the pass's
+      outcome when a later step fails would fix it.
+      *(Done 2026-12-11, branch `sync-notify`: the pass is now two steps,
+      `sync_mail` (up to the saved place in Gmail's history) and `upkeep`
+      (the rest). When `upkeep` fails, the worker notifies about the
+      first step's new mail, then handles the failure as before. `run`
+      still does both, for the tests and demo mode.)*
+
+- [x] Settings changes made in the window wait for a network connection
+      *(found 2026-12-11 in the review of branch `writing-style`)*: the
+      app's query client kept TanStack Query's default `networkMode`
+      (`"online"`), so while the computer was offline a mutation paused
+      before it called the Rust command, even one that only writes the
+      local database (an account's color, for example). It ran once the
+      connection was back, and was lost if the app quit first. The writing
+      style's save set `networkMode: "always"` on its own.
+      *(Done 2026-12-11, branch `network-mode`: the client's options moved
+      to `src/app/queryClient.ts`, where mutations default to
+      `networkMode: "always"`, and the writing style's own setting went
+      with it. The actions on mail (a conversation's, as archiving or
+      marking read, and an email's) keep `"online"`: offline, the change
+      shows at once and its request waits for the connection, so it still
+      reaches Gmail once it's back instead of failing and being undone
+      (review). Loading older mail keeps it too, since it starts on its
+      own at the end of the list and goes on once the connection is back.
+      While offline, another mutation that needs Gmail (a filter, the
+      vacation reply, a signature, an invitation's answer) now fails with
+      its command's error instead of waiting with no message. Clearing
+      the cache refuses while offline, before anything is deleted, since
+      the mail couldn't be downloaded again and a mail action still
+      waiting would lose the conversations it needs (review). Tests go
+      offline and check that a mutation runs, that the mail actions and
+      loading older mail wait, then go, and that clearing the cache
+      refuses (Architecture decisions, 2026-12-11).)*
+
+- [x] Lists and other reads wait for a network connection too *(found
+      2026-12-11 on branch `network-mode`)*: queries keep TanStack Query's
+      default `networkMode` (`"online"`), so while the computer is offline
+      a query that has to fetch pauses, even though it reads the local
+      cache through a Rust command. Print already sets `"always"` on its
+      own queries for this reason. A list marked out of date while offline
+      (after an action, say) may wait for the connection before it's read
+      again. Setting `"always"` as the default for queries in
+      `src/app/queryClient.ts` would fix it, after checking what the few
+      queries that ask Gmail (a remote search, an invitation's calendar)
+      show when they fail instead of waiting.
+      *(Done 2026-12-11, branch `query-offline`: queries default to
+      `"offlineFirst"` rather than `"always"`, so a query makes its first
+      call offline too and reads the cache, and only a retry after a
+      failure waits for the connection. A query that fails without Gmail
+      (an email's body not downloaded yet, Show original) keeps waiting
+      offline as before, then goes on by itself. Three keep `"online"` and
+      wait, as before: the AI's summaries and reply suggestions, since
+      offline Rust would answer from the emails' snippets where a body
+      isn't downloaded yet and keep that answer, and ChatGPT's model list,
+      which Codex refreshes online. An email whose body is cached
+      now opens offline, without the inline images not downloaded yet; an
+      invitation's card, the rules and the vacation reply say the calendar
+      or Gmail couldn't be reached; and a rule's match count says it
+      couldn't count. Each of these is read again once the connection is
+      back, or when next shown if nothing shows it then, and so is one
+      still being read when the connection went. Clearing the cache no
+      longer waits for everything to be read again, and reads nothing
+      again when it refuses offline: a read that failed offline held its
+      dialog until the connection came back (review). See
+      Architecture decisions, 2026-12-11.)*
+
+- [x] Two Undo cases left from 0.5.0's "Edge cases left in the per-email
+      actions and Undo" *(found 2026-12-08 in the reviews
+      of branches `account-queue` and `bulk-partial-undo`; moved from
+      0.5.0, owner, 2026-12-08)*:
+      - Undo sends the inverse to every conversation that went through, so
+        archiving an already archived conversation (in All Mail) together
+        with an Inbox one, then pressing Undo, moves both to the Inbox.
+        Fixing it means remembering each conversation's state before the
+        action.
+      - An Undo takes its place in the account's queue only once the
+        change it undoes has gone through, so a label taken off and given
+        again between pressing Undo and that point reaches Gmail before the
+        Undo, and the label ends up off. Fixing it means Undo keeping its
+        place when it's pressed and building its requests when its turn
+        comes.
+      *(moved to 0.6.0, owner, 2026-12-10)*
+      *(Done 2026-12-12, branch `undo-cases`, the first case: an action
+      notes each conversation's row before it runs, and Undo leaves out the
+      ones the action found already done (`undoActions`), so archiving an
+      archived conversation with an Inbox one and pressing Undo moves only
+      the Inbox one back. A row shows the Inbox, a star, unread and Mute
+      when any of its emails has them, so this can be told only for an
+      action that only clears one of them, on a row without it (archive,
+      unstar, mark read, unmute), and for Move to Trash on a row wholly in
+      the Trash. Not spam moves to the Inbox too, so it isn't one of them.
+      Undo of any other action puts back the inverse as before (review).
+      The rows are noted only while no other change is on its way, since
+      until Gmail answers a row shows that change as done and Gmail may
+      refuse it (review); otherwise, and for a conversation with no row,
+      Undo works as before. Covered by unit tests and two browser tests in
+      `undo-toast.spec.ts`, which fail without the change. The second
+      case moved to "Later / unscheduled" → Open bugs, owner, 2026-12-12:
+      keeping Undo's place in the queue needs a redesign of when mail
+      changes enter it, which the owner chose not to do now.)*
+
+- [x] The search box's cache search reads Gmail's operators as words
+      *(found 2026-12-10 in review round 2 of branch `search-builder`)*.
+      A search from the box matches the cache's text and adds what Gmail
+      found for it. Text such as `in:trash` or `has:attachment` is looked
+      for as the words "in trash" or "has attachment", so offline the
+      search options' Search in → Trash finds only what Gmail matched
+      earlier, plus any email with those words. Saved searches already
+      answer these operators from the cache (`local_search::parse`); the
+      search box could do the same when every part of its text is one,
+      keeping an AI app's search out of Spam and Trash as it is now.
+      *(Done 2026-12-11, branch `search-operators`: when the box's text,
+      after its `account:` terms, is all terms the cache answers (`in:`,
+      `is:`, `label:`, `from:`), the cache answers it as it does a saved
+      search's, listed newest first, and Gmail's matches aren't recorded
+      for it, since the cache checks what Gmail sends. Spam and Trash still
+      follow the search, not the text: the desktop takes them in for text
+      that names them, an AI app's search never does. When they're left
+      out, each term is checked only on the emails outside them, so a
+      trashed reply alone never makes a conversation match. `from:me`
+      also counts the account's own "Send mail as" addresses, in saved
+      searches too, as Gmail does. Text with anything
+      else, `has:attachment` included, is searched as before: the cache
+      doesn't answer `has:`, and a word next to an operator still reads
+      the operator as words, offline.)*
+
+- [x] A tracking number written in groups with spaces is read only up
+      to the first space *(moved from "More for the shipment card, left
+      out of 0.5.0" in "Later / unscheduled", owner, 2026-12-10)*:
+      ("Tracking number: 9400 1118 …"), as in 0.4.0, so the card shows
+      part of it. Reading the whole number needs to know where it ends
+      (review, round 3, 2026-12-05).
+      *(Done 2026-12-10, branch `tracking-spaces`: after "tracking", the
+      groups are joined across single spaces (a no-break or thin space
+      counts as one); a newline, punctuation or a group without a digit
+      ends them, and only the first group may be letters alone: the two
+      capitals the postal union's shape starts with. Where the number
+      ends: the longest run in a shape a carrier uses (USPS, UPS, the postal union's), with the
+      first group alone winning when it's already in one, otherwise the
+      first word when it's a number by itself, as before, otherwise the
+      longest run that could be one whose groups, all but the last,
+      have three characters or more, so a date in groups isn't read as a
+      number. More than ten groups gives no number. A label word can start a
+      number in a carrier's shape ("NO 1234 5678 9GB"). An email with only
+      an HTML part is read with its paragraphs on separate lines, since the
+      text kept for it is all on one line and would join the number to the
+      next paragraph (a plain part of its own is read as it is). Finding the
+      account's other emails about the package skips those spaces too, so
+      an email that writes the number in groups joins the card. Left as
+      they are, from review round 2 (rare, and they give no card or the
+      number as before): a number in `<pre>` text or with `&#160;` or
+      `&thinsp;` between groups, and a postal number with its last two
+      letters in a group of their own (Architecture decisions,
+      2026-12-10).)*
+
+- [x] `check:privacy` misses files git doesn't track yet *(found
+      2026-12-02 on branch `compose-minimize-scale`, PR #312)*.
+      `scripts/check-privacy.ts` scanned the files `git ls-files` lists and
+      the commits since `@{upstream}`, so a new file was first checked once
+      it was committed. A full `bun run check` passed with a flagged
+      sentence in a new, untracked file; the check caught it only after the
+      commit, and the commit was amended before it was pushed. A possible fix:
+      also list untracked files that aren't ignored
+      (`git ls-files --others --exclude-standard`).
+      *(moved to 0.6.0, owner, 2026-12-10)*
+      *(Done 2026-12-10, branch `privacy-untracked`: the check also scans
+      new files git doesn't track or ignore, so it catches them before the
+      first commit. A folder holding a repository of its own is left out,
+      an untracked symlink is checked by its link text (what git would
+      commit), and a new file over 10 MB fails the check unread.)*
+
+- [x] The Gmail quota costs the pacer charges are older than Google's
+      current table *(found 2026-12-04 in the review of branch
+      `draft-reopen`; moved from the Bug backlog into 0.5.0, owner,
+      2026-12-07; moved back here, owner, 2026-12-08)*: `cost` in
+      `crates/core/src/gmail/pacer.rs` predates Google's quota page; so
+      far only `drafts.get` uses the current figure.
+      *(2026-12-08: every row checked against Google's quota page,
+      <https://developers.google.com/workspace/gmail/api/reference/quota>.
+      Five calls differ: `threads.get` (metadata) 10, page 40 (120 with
+      `format=full`); `messages.get` 5, page 20 for metadata and 60 for
+      `full` or `raw` (opening an email, Show original);
+      `messages.attachments.get` 5, page 20; `messages.trash` 5, page 20
+      (`untrash` stays 5); `threads.trash` 10, page 20 (`untrash` stays
+      10). The rest match. The page gives 6,000 units per minute per user.
+      This is more than a table edit, for two reasons. The pacer's
+      defaults (60 units/s, 60-unit bursts) were tuned by watching when
+      Google refused requests, with each request counted at the old
+      prices. At the page's prices that speed would be well over 6,000
+      units a minute and be refused constantly, but it isn't, so Google
+      may not yet charge this project the listed prices. Also, `acquire`
+      caps one charge at the burst size, so a batch of five `threads.get`
+      (200 at the new price) would still be charged 60. New prices would
+      barely slow sync but would make single calls, such as opening an
+      email, much dearer. Options put to the owner: (A) compare the Cloud
+      console's per-user usage with the log's "quota: N units used" lines
+      for the same minute, which tells whether the new prices apply; (B)
+      take the page's prices, with 100 units/s and 200-unit bursts so a
+      batch fits, which slows background sync; (C) keep the measured
+      prices, note why in the code, and recheck after Google's
+      verification. Whichever is chosen, charge a batch its full price.
+      Update the limits in `AGENTS.md` if they change.)*
+      *(moved to 0.6.0, owner, 2026-12-10: start with option A, then the owner picks B or C)*
+      *(Done 2026-12-12, option B, owner. Option A, done through the
+      project's Cloud Monitoring rather than the sync log: Google keeps
+      two per-user limits, 15,000 units a minute at the older prices and
+      6,000 at the current ones, its units per call match the page, and
+      its refusals all came under the 6,000 one. The old pacing kept
+      under it only by halving after each refusal. `cost` now has the
+      page's prices, with `messages.get` split by format and `untrash`
+      priced apart from `trash`, and the pacer runs at 90 units/s with
+      200-unit bursts, so a batch of five `threads.get` is charged in
+      full and work that waits for quota never passes 5,600 in a minute.
+      Each attempt is charged as it is sent, retries included, so a
+      background retry after a rate limit waits out the pacer's pause, and a throttle keeps
+      what the user's own requests owe. `AGENTS.md` and the Quota section
+      of `docs/ARCHITECTURE.md` say so.)*
+
+- [x] The unread count never shows on the Dock icon on macOS *(found
+      2026-12-11 by the owner in 0.5.0)*. With Settings → Notifications →
+      Dock set to Inbox and unread mail in the Inbox, the Dock shows no
+      badge, and System Settings → Notifications has no "Badge app icon"
+      switch for the app. `badge.rs` sets the count and gets Ok back, but
+      the app asked macOS only for alerts and sounds, and since macOS 12
+      the Dock ignores the badge of an app that never asked for it.
+      *(Done 2026-12-11, branch `dock-badge`: `notifications::install`
+      asks for the badge too, and when macOS answers, the Dock badge
+      watcher sets the count again, in case it was set before the badge
+      was allowed. Someone who answered the earlier request
+      isn't asked again; the system adds the option on the next launch.
+      Tried by the owner in a dev build that had answered the earlier
+      request: the badge shows, and the "Badge app icon" switch appears,
+      already on.
+      The request stays in `setup`, which Tauri runs on the main thread
+      just before `RunEvent::Ready` (Architecture decisions,
+      2026-12-11).)*
+
+- [x] Label names don't show as Gmail spells them, and a new label loses
+      the spaces typed around a "/" *(found 2026-12-11 by the owner in
+      0.6.0-beta.0)*. The label picker, the command palette and the rule
+      editor join a name's parts with " / ", so "Acme: Review" shows as
+      "Acme / Review" and "Projects/2026" as "Projects / 2026", and they
+      drop brackets, so "[Imap]/Outbox" shows as "Imap / Outbox". The
+      sidebar does the same for a lone chain shown as one row. A saved
+      search named after a nested label takes only its last part. Creating
+      "Foo / Bar" makes "Foo/Bar" in Gmail, while the sidebar shows
+      "Foo / Bar".
+      *(Done 2026-12-11, branch `label-names`: every place that shows a
+      label as one name shows it as Gmail has it. The sidebar nests on
+      "/" only, splitting the name as it is, with nothing trimmed and no
+      grouping on "Prefix: ", and a lone chain shows its whole name.
+      Create and Rename send the name as typed, trimmed only at the ends,
+      and Create keeps the name Gmail answers with.)*
+
+- [x] The attachment eye's Quick Look shows "[DEBUG]" in its title bar
+      *(found by the owner, 2026-12-11, while trying Open in Preview,
+      in "Other items" above)*. `files::quick_look` runs `qlmanage -p`, Apple's tool for
+      debugging Quick Look, release builds included. The real Quick Look
+      panel (`QLPreviewPanel`) needs native code; the other choice is to
+      open the attachment in its default app, as clicking its name does.
+      Neither prints from the preview: Quick Look has no print button.
+      *(Done 2026-12-12, branch `quick-look`: the eye shows the file in
+      macOS's shared Quick Look panel (`quick_look.rs`; the ARCHITECTURE
+      decisions table explains how), and `qlmanage` is gone. Showing another
+      file while the panel is up replaces the one it shows, and only the
+      latest click is shown, so a file that downloads slowly doesn't
+      replace one clicked after it. "Delete all data", Clear cache and
+      quitting close the panel before the opened copies are deleted.
+      Windows and Linux still open the file with its default app. The chip waits half
+      a second before it says "Opening…", so a file already downloaded no
+      longer flashes the label. Each chip keeps its own wait, so clicking
+      a second chip neither shortens that chip's wait nor frees the
+      first chip. Tried by the owner in demo mode: an
+      attachment opens in the panel, a second eye click switches it to the
+      other file, Space and Esc close it, it holds up when the window loses
+      focus and comes back, Clear cache closes it, quitting with it open is
+      clean, and a key that does nothing beeps no more than before. Demo
+      mail has no images, so an image attachment and the image menu weren't
+      tried by hand.)*
+
+- [x] An attachment or email image still on its way when "Delete all
+      data" or Clear cache runs can leave a decrypted copy behind *(found
+      2026-12-12 in the second review of branch `quick-look`; older than
+      that branch)*. Opening, Quick Look and an image's menu item write
+      their copy to `<app cache>/opened` when the download finishes, so one
+      that finishes after the folder was emptied writes a new copy there,
+      which stays until the next start or quit. A click in the moment
+      between Quick Look closing and the files going can also show a file
+      that is then deleted under it. A fix would keep those copies from
+      being written while the folder is being emptied, and drop the
+      requests that started before it.
+      *(Done 2026-12-12, branch `opened-race`: the folder is now
+      `sealed::OpenedCopies`. A request takes a pass before its download
+      and writes its copy after. Delete all data and Clear cache shut the
+      gate before Quick Look closes, and quitting shuts it too. A pass taken
+      before or during that emptying is refused, so a late download writes
+      nothing and the app says it couldn't open the file. A copy
+      written just before the gate shut is deleted with the rest, and Quick
+      Look's own ticket keeps it from showing. The gate stays shut until
+      every emptying under way has ended. It works within one running copy
+      of the app: two copies sharing one cache (a dev build next to the
+      installed app) each have their own. Rust tests cover a pass taken
+      before, during and after an emptying, and two emptyings that overlap.
+      See Architecture decisions, 2026-12-12.)*
+
+- [x] Clearing the cache with a conversation open leaves the reader
+      saying "not found: thread" *(found by the owner, 2026-12-12)*: the
+      cache's conversations are deleted, so the open one's next read fails,
+      and the reader showed the raw error.
+      *(Done 2026-12-12, branch `reader-gone`: when the open conversation
+      comes back not found, the app closes it, as going to another folder
+      does, and the reader slides away without the error. This covers any
+      conversation gone from the cache, not only a clear. Conversation IDs
+      are never reused (`store::NEXT_THREAD_ID`), so a closed one can't
+      come back as another. The not-found answer isn't retried: offline,
+      the retry would wait for the connection and keep the conversation
+      open (review). A browser test opens one, makes it gone and checks
+      that the reader closes; a Vitest test checks that the error arrives
+      at once while offline.)*
+
+- [x] Sync asks Gmail for conversations it already knows are gone *(found
+      2026-12-12 in the quota check)*. When history reports that emails
+      were deleted, sync deletes them from the cache, then still fetches
+      each of their conversations, and Gmail answers "not found" for those
+      left with no emails. Each costs a `threads.get` (40 units), and
+      large deletions, such as Gmail emptying Spam and Trash, come in
+      bursts.
+      *(Done 2026-12-12, branch `gone-threads`: a conversation whose only
+      mentions in the pass are deleted emails, and that isn't cached once
+      they're applied, isn't fetched. It still counts as changed, so the
+      window refreshes. One that still has cached emails, that history
+      lists an undeleted email of, or that a new email or label change
+      touched, is fetched as before. A sync test covers each case.)*
+
+- [x] macOS: menu names from the launch menu bar stay drawn under the
+      full bar *(issue #432, 2026-12-10; the owner couldn't reproduce it,
+      and the reporter hasn't answered yet)*. At launch the app shows the
+      standard menu bar. When the window sends its commands, `menu::set`
+      built a second bar and swapped it in with `app.set_menu`. The report
+      says the old titles stay drawn under the new ones until another app
+      is brought forward.
+      *(Done 2026-12-12, branch `menu-in-place`: the bar set at launch stays
+      the app's menu bar, and `set` adds the window's menus to it, as the
+      reporter suggested. Settings… is added to the default bar Tauri sets
+      before setup, rather than a second default bar replacing it (review). It remembers what it added, so a second call (a
+      page reload) takes that out first. Checked in demo mode: the titles
+      are right after launch and after a reload. Without a reproduction,
+      it isn't known whether this fixes the report; the release asks the
+      reporter to try it.)*
 
 ## Later / unscheduled
+
+- [ ] Linux notifications: a service that stays on the bus but never
+      answers holds up every later notification *(found in review of
+      #236, 2026-12-13)*. The app's one worker waits for each answer
+      with no time limit, so a stuck `GetCapabilities` or `Notify` stops
+      new notifications and the take-back Delete all data asks for (its
+      caller gives up after ten seconds; the work stays queued). Bound
+      the calls, and let a new owner of the service's name take over,
+      while still taking back a notification whose answer comes late.
+
+- [ ] Flatpak (Flathub) and the AUR package, after the first release
+      *(moved from 0.6.0's Linux item, 2026-12-13)*.
+      An AUR package built from the `.deb` would carry its bundle type,
+      so the updater would try `dpkg` on Arch: it should build from the
+      AppImage, or turn the updater off
+
+- [ ] Try the Linux packages on X11 and on a desktop with no keyring
+      *(moved from 0.6.0's Linux item, 2026-12-13; the owner deferred the
+      desktop with no keyring)*. With no keyring, the start should stop on
+      the screen that says the keychain didn't answer, as it does for a
+      locked keyring.
+
+- [ ] A bar on an email's image when the pointer rests on it, with Open
+      in Preview, Save and Copy *(owner, 2026-12-11; mockup: the artifact
+      "Email image hover bar")*. Nothing runs inside an email, so the app
+      would ask the email what's under the pointer several times a second
+      and place the bar over the image on its own page, following scrolls
+      and text size. The right-click menu has the same items meanwhile.
+
+- [ ] Keep running in the notification area on Windows *(moved from
+      0.6.0's "Keep running when the window closes", owner, 2026-12-11)*:
+      a setting, off by default, that makes closing the window keep the
+      app running with an icon in the notification area (open the window,
+      quit), so sync, notifications and features that act only while the
+      app runs (Mute) go on. Closing the window quits on Windows by
+      convention, so it's a choice and not the default as on the Mac.
+      Mockup first.
+
+- [ ] Uninstalling on Windows *(found in review of Dependabot's #386,
+      2026-12-07; moved from 0.5.0's release docs, owner, 2026-12-08)*:
+      the uninstaller's "Delete app data" check box deletes the app's
+      folders in `%APPDATA%` and `%LOCALAPPDATA%` (the cache, settings and a saved Google credentials file), and since Tauri 2.13
+      the `/DELETEAPPDATA` flag does the same for an uninstall run
+      without the window. The policy's retention line names only
+      removing the account and Delete all data, so it should say this
+      too; check Settings → Privacy's wording at the same time. The
+      sign-in kept in Windows Credential Manager stays after uninstall
+      (the installer hook doesn't remove it). Try both in the Windows VM
+      with demo data first, and say only what that shows.
 
 - Sign-in codes kept out of clipboard history and sync: *moved to
   0.5.0 as "Sign-in codes kept out of clipboard history", without the
@@ -11547,21 +13012,6 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
   when it closed, 2026-10-27)*: *moved to UX Spike 5 (owner,
   2026-11-13)*
 
-- [ ] Linux *(moved from Milestone 9 when it closed, 2026-10-25; it was
-      a "nice-to-have" there, never started)*: Tauri builds for Linux,
-      but nothing has been tried; the Windows work (`shared/lib/platform`,
-      Ctrl shortcuts, the named-pipe MCP) would mostly carry over
-      *(2026-11-11: a friend of the owner asked for an Arch Linux package, in
-      the AUR, which needs a Linux build to point at first. The owner wants to take up Linux soon: after clearing some bugs, and together with a few
-      features from this list, such as "add to Todoist and archive" and
-      "Clone a sent email")*
-      *(2026-11-25: part of the release scripts' groundwork moved to main
-      ahead of it, branch `release-scripts-groundwork`: the checks of a
-      Linux program (`elfProblems`, `check-binaries.ts linux`, which
-      nothing runs yet), and the bills of materials each made on the
-      computer that builds their download (`host` in `SBOM_DOWNLOADS`).
-      No Linux download is added to the release.)*
-
 - [ ] Send from your own address through its own mail server (SMTP)
       *(proposed in [#322](https://github.com/nwoolls/mailboat/issues/322);
       added by the owner, 2026-12-03)*. Gmail stops sending as an address
@@ -11650,6 +13100,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       translation, the provider) shown again when the email opens, and
       deleted when the card is closed. Stores translated mail text on
       disk, as summaries already do
+      *(owner, 2026-12-10: left out of 0.6.0. The privacy policy lists what
+      is saved, summaries among it, so saved translations would add a
+      line there, which waits for Google's verification)*
 
 - [ ] AI apps can label and archive conversations through the MCP server
       *(moved from AI Spike 2 when it closed, owner, 2026-10-25)*: each
@@ -11659,26 +13112,9 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       *(moved here from the Release Spike, 2026-10-25: not needed for
       the open-source release, and real mail, however scrubbed, is a
       leak risk in a public repository)*
-- [ ] Mute a conversation *(owner request, 2026-10-21; moved here from Milestone 8, owner,
-      2026-10-24: "leave it for now")*: later replies
-      skip the Inbox and don't notify, as Gmail's Mute does
-      *Tried with the owner (2026-10-24, on a test email in a personal
-      account): Gmail's API refuses the label
-      (`400 Invalid label: MUTED`), and `labels.list` has no MUTED. So
-      Mailboat can't set Gmail's own Mute. Muted in Gmail's web app, the
-      conversation only lost INBOX (and IMPORTANT) through the API, with
-      no label Mailboat can see, so a Gmail-muted conversation looks archived
-      and Mailboat can't tell. A reply sent from another of the owner's
-      addresses to them alone, came back to the Inbox, as Google's help says it
-      does when you're the only recipient or in To/Cc. So Mute would have
-      to be Mailboat's own: a "Muted" label it adds, with later replies
-      archived and kept quiet as they sync (only while Mailboat runs; the
-      Gmail phone app would still notify). Offered, not chosen yet*
+- Mute a conversation: *moved to 0.6.0, owner, 2026-12-10*
 
-- [ ] Optional *(moved from Milestone 15, 2026-11-05; moved from
-      Milestone 17 when it closed, owner, 2026-11-14)*: a Homebrew tap of
-      the owner's own (the main Homebrew list needs an app to be popular
-      first) and `winget` for Windows
+- A Homebrew tap and `winget`: *moved to 0.6.0, owner, 2026-12-10*
 
 - [x] "Use a different file" on "Google Cloud is set up" goes back to
       the start of the walkthrough *(owner, 2026-10-30: fine for now;
@@ -11687,17 +13123,29 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       *(moved from Milestone 12 when it closed, owner, 2026-11-14)*
       *(moved into 0.3.0 and fixed, owner, 2026-11-18: see its item there)*
 
-- [ ] `check:privacy` misses files git doesn't track yet *(found
-      2026-12-02 on branch `compose-minimize-scale`, PR #312)*.
-      `scripts/check-privacy.ts` scans the files `git ls-files` lists and
-      the commits since `@{upstream}`, so a new file is first checked once
-      it is committed. A full `bun run check` passed with a flagged
-      sentence in a new, untracked file; the check caught it only after the
-      commit, and the commit was amended before it was pushed. A possible fix:
-      also list untracked files that aren't ignored
-      (`git ls-files --others --exclude-standard`).
+- `check:privacy` misses files git doesn't track yet: *moved to 0.6.0, owner, 2026-12-10*
 
 ### Open bugs (moved from the Bug backlog, owner, 2026-11-14)
+
+- [ ] A change made after pressing Undo can reach Gmail before the Undo
+      *(found 2026-12-08 in the reviews of branches `account-queue` and
+      `bulk-partial-undo`; moved here from 0.6.0's "Two Undo cases left
+      from 0.5.0", owner, 2026-12-12)*. An Undo takes its place in the
+      account's queue only once the change it undoes has gone through, so a
+      label taken off and given again between pressing Undo and that point
+      reaches Gmail before the Undo, and the label ends up off. A first try
+      (branch `undo-cases`, not merged) kept a place in the queue when Undo
+      was pressed and filled it once the change had gone through. Review
+      found that it can't work while a change enters the queue only inside
+      TanStack's `mutationFn`: offline, TanStack doesn't call it, so the
+      Undo's place sits ahead of the change it waits for, and that account's
+      changes stop for good. The place's release also raced the Undo's own
+      requests, held up the refresh after the last change, and kept every
+      account waiting for the slowest. A fix means each change, and each
+      Undo, taking its place in the queue when it's made and waiting for
+      the network inside the queue rather than in TanStack, which touches
+      every change to mail, and the owner chose not to do it now
+      (2026-12-12).
 
 - [x] Esc doesn't put away a floating sidebar that came in under a resting
       pointer *(found 2026-11-16 in the Flaky Test Spike, through the
@@ -11857,8 +13305,76 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       itself. No automated test: CI can't assign an app to a desktop or
       switch desktops)*
 
+- The Gmail quota costs the pacer charges: *moved to 0.6.0, owner, 2026-12-10*
+
 ### Flaky tests (moved from the Flaky tests section, owner, 2026-11-14)
 
+- [x] `labels.spec.ts`: "opened from More's menu, the label picker
+      follows Labels back out".
+      - 2026-12-08, local full check on branch `account-queue` (the UI's
+        mail queue; nothing near the toolbar or the picker), with the
+        machine's load average above 100 from other work: after the window
+        widened back, the picker's right edge stayed 3 px from Labels'
+        for the whole 15 s poll (`rightEdgesApart`, expected 0, received
+        3), so it settled in the wrong place rather than late. Vite's log
+        had a "ResizeObserver loop completed with undelivered
+        notifications" just before. Alone it passed 8 runs of 8. Not fixed
+        yet; the picker's `follow` (`mailbox/ui/LabelPicker.tsx`) may miss
+        a last move when the toolbar settles after its last resize.
+      - Fixed 2026-12-08 (#408), in the app: the picker followed its
+        button for only ten frames after a resize, and the toolbar moved
+        Labels later than that. While open, it now checks its button every
+        frame and moves when the button has, and it places itself again
+        when its own size changes. A new test that moves the button 20
+        frames after a resize failed without the fix (3 px off). The
+        picker tests passed 10 runs each and on the slowed page.
+- [x] `crates/core/src/relaunch.rs`:
+      `runs_the_fallback_when_the_opener_is_missing` (and once a second
+      relaunch test with it).
+      - 2026-12-08, local full check on branch `account-queue` (a change
+        to the UI's mail queue; no Rust changed): `assertion failed:
+        appears(&fallback, Duration::from_secs(5))`. Run alone, the
+        relaunch tests failed once in 5 runs (two tests), then passed 6 of
+        6. The machine's load average was about 245 at the time, from other
+        work, and the test waits at most 5 s for the spawned waiter to
+        create its file. Not fixed yet.
+      - 2026-12-08, local `bun run check` on the branch `reply-icons` (a
+        change to three icons, no Rust): both relaunch tests failed with
+        the same assertion, the machine's load average near 105 from other
+        work. `cargo test -p mail-core --lib relaunch` at once: all 6
+        passed in 2.4 s.
+      - Fixed 2026-12-08 (#407): the checks that wait for the file now
+        wait up to 30 s, returning as soon as it appears, and the two
+        fallback tests give the waiter 1 s to see that the program has
+        ended, in case its process ID is in use again. Not reproduced on
+        demand (that needs more load than the four processes allowed here);
+        passed 5 runs of 5 and the full check.
+- [x] `scripts/ciAppChanged.test.ts`: "says site when the website, its
+      image script or its own checks change, with or without docs", and
+      `scripts/ciWorkflow.test.ts`: "keeps the required browser check's
+      name on the job that sums up the parts…".
+      - 2026-12-08, local full check on branch `account-queue` (no change
+        to CI or its scripts), the machine's load average far above its
+        cores from other work: both timed out at Vitest's 30 s
+        (`TestTimeoutError`). Alone, both files pass in seconds.
+      - Fixed 2026-12-08 (branch `flaky-zoom-step`): each test starts many
+        processes (git and the script, or a shell per case), so their
+        groups now have two minutes. A passing run is no slower. Passed
+        alone and in the full check.
+- [x] `website-zoom.spec.ts`: "website zoom: a step during a crossfade
+      doesn't snap the leaving picture back".
+      - 2026-12-08, CI (browser tests part 3 of 3, pull request #408, a
+        change to the app's label picker, nothing on the website),
+        https://github.com/nwoolls/mailboat/actions/runs/48138785628:
+        `expect(leaving.length).toBeGreaterThan(1)`, received 1. The test
+        read the leaving picture's opacity once per frame of real time,
+        and on a slow runner one frame outlasted the whole 240 ms fade.
+      - Fixed 2026-12-08 (branch `flaky-zoom-step`): the test catches the
+        fade as it starts (a `MutationObserver` on `aria-hidden`, set in
+        the same task that starts it), holds it, and reads the opacity
+        every 20 ms of the fade by hand. With the old snap back put into
+        `website/site.js`, it still fails. Passed 20 runs and the whole
+        file on the slowed page.
 - [x] `ai-panel.spec.ts`: "inline reply: opening and closing the panel many
       times never moves the reply". Back after the 2026-11-08 fix.
       - 2026-11-12, local full check on branch `trash-leaves-inbox` (a
@@ -11944,6 +13460,25 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         so it shows the fix only on a slowed page (`bun run
         test:browser:slow`): there it failed 5 runs of 5 without the fix,
         the reply 182–432 px below as in CI, and passed 5 of 5 with it.
+- [x] `reply-scroll.spec.ts`: "Reply with AI: opening slides to the reply
+      rather than jumping" (line 291).
+      - 2026-11-25, local full check on branch `linux-build` (the change
+        under test was Linux-only Rust and docs, nothing the browser tests
+        run): no painted scroll position fell between the start and the
+        halfway point (`seen.tops.some(...)`, expected true, received
+        false), so the slide wasn't seen. The same test passed in three
+        full checks on the branch earlier that day, and the whole file then
+        passed 5 runs of 5 with no change (120 tests).
+      - Fixed 2026-11-25 (#239, branch `fix-reply-ai-slide-flake`): the app
+        was sliding; the test sampled the reader once a frame, and with
+        frames coming late WebKit's smooth scroll crossed past halfway
+        between two samples, so the slide looked like a jump. On the slowed
+        page the old test failed 16 runs of 20. The test now checks how the
+        reader is moved instead: no move made at once may go further than
+        40 px before the fallback, and a smooth scroll must have been asked
+        for. With growth scrolling at once to the end put back, it fails 10
+        of 10 (5 of 5 slowed); with the fix it passed 40 of 40 at normal
+        speed and 20 of 20 slowed.
 - [x] Find out why browser tests on 4 workers or more often crash macOS's
       window server on the owner's Mac *(owner, 2026-12-06)*. Until then
       `bun run check` runs them on 2 workers, and repeated or slowed runs
@@ -11972,6 +13507,40 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
         workers, beside another session's browser tests, made no captures
         in any of its 8 browser processes, and the system's IOSurfaces
         went back down after it.
+- [x] `labels.spec.ts`: "opened at a right-click low in the list, the label
+      picker stays inside a shorter window".
+      - 2026-12-08, local: two repeated runs of the whole browser suite on
+        branch `harness-distinct-threads` (a test harness change that
+        doesn't touch the label picker): the picker's left edge moved
+        2.0005 px across the resize (`toBeLessThan(2)`). It passed 30 runs
+        of 30 alone, on that branch and on `main`.
+      - Fixed 2026-12-08 on the same branch. The picker enters with
+        `pop-in`, a 120 ms scale from 0.97 around its center, which moves
+        its left edge by up to 3.8 px. On a busy machine the test read
+        where it opened during that entrance and where it ended up after
+        it. It now waits for the entrance to end first (at most 120
+        frames). With the entrance stretched to 1.5 s, the old test failed
+        (3.4 px) and the new one passed. Passed 20 runs and the slowed page.
+- [x] `email-actions.spec.ts`: "a reply that has to wait on Gmail doesn't
+      replace one asked for after it".
+      - 2026-12-08, CI (browser tests part 1 of 3, pull request #407, which
+        changes only the relaunch tests in Rust): the click on the last
+        email's Forward timed out after 30 s. Playwright found the button
+        "not stable", then the reader's sticky foot "intercepts pointer
+        events", then "element is not visible". The trace's frames show the
+        reader scrolling under the pointer. It passed locally every time.
+      - Fixed 2026-12-08 on the same branch. This is the failure already
+        fixed for ⋯ (`emailMenu`): the buttons grow in after the hover,
+        Playwright retries a click on a button still growing, each retry
+        scrolls it into view another way, and the header moves out from
+        under the pointer (here, behind the sticky foot), so its buttons
+        hide. Forward and ⋯ now share one helper (`emailButton`): it puts
+        the header in the middle of the reader, waits for the reader to
+        stand still, hovers, and clicks only once the button shows and
+        nothing in the header moves. The race couldn't be forced locally
+        (the reader stood still after Reply in every run), so there is no
+        failing run without the fix. Passed 10 runs of the three tests that
+        use the helper, and the whole file on the slowed page.
 
 ### Reading
 
@@ -12036,10 +13605,7 @@ has published 0.5.0 (`docs/DEVELOPMENT.md` → Releasing).*
       - Asking whether the card is correct, as Gmail does. The app has no
         server to send the answer to; it could only hide the card for that
         email.
-      - A tracking number written in groups with spaces ("Tracking number:
-        9400 1118 …") is read only up to the first space, as in 0.4.0, so
-        the card shows part of it. Reading the whole number needs to know
-        where it ends (review, round 3, 2026-12-05).
+      - A tracking number written in groups with spaces: *moved to 0.6.0, owner, 2026-12-10*
 
 ### Writing (was Milestone 9; moved here, owner, 2026-10-24: "fairly
 niche or extra", so Windows and the Release Spike come first)
@@ -12262,8 +13828,18 @@ niche or extra", so Windows and the Release Spike come first)
 - [ ] Snooze. No Gmail API: Mailboat would do it itself (likely a "Snoozed"
       label plus a timer, acting only while Mailboat runs), so it would
       differ from Gmail's own. Design to agree first
+      *(moved to 0.6.0 and back here the same day, owner, 2026-12-10:
+      "for now". If it comes back, it follows 0.6.0's rules for features
+      that work only while the app is open, on Mute's label. Open: where
+      the wake-up time is kept so a second computer knows it, in the
+      label's name (such as `Snoozed/…`) or only on the computer that
+      snoozed it, as a known gap)*
 - [ ] Schedule send. No Gmail API either: a draft Mailboat sends at the time,
       only while it's running. Design to agree first
+      *(owner, 2026-12-10: stays here. It fails 0.6.0's rules for features
+      that work only while the app is open: if the app is closed or the
+      computer asleep at the time, the email isn't sent and nothing says
+      so)*
 - "Send mail as" aliases and forwarding: *moved to "Gmail and Google features
   not built yet" below, under "Workspace administrators only" (2026-11-14)*
 - Inbox category tabs (Promotions, Social…): *moved to "Gmail and Google
@@ -12433,15 +14009,17 @@ For people, they stay in Gmail's own settings.
 Mailboat could only build its own versions of these, working while the app
 runs, as with Snooze and Schedule send above.
 
-- Mute: listed above ("Mute a conversation"). The API refuses Gmail's
+- Mute: in 0.6.0, as Mailboat's own ("Mute a conversation"). The API refuses Gmail's
   MUTED label.
 - Report phishing: no API. Mailboat has Report spam; the "Phishing
   warnings" idea in the bytemail notes is the nearest.
 - Confidential mode: can't be built outside Gmail, and such emails arrive
   as a link to read in Gmail.
 - Templates: Mailboat's own, in 0.4.0 ("Templates").
-- Nudges (Gmail brings back mail you haven't answered): see "Remind me if
-  no reply" in the bytemail notes.
+- Nudges (Gmail brings back mail you haven't answered): in 0.6.0, worked
+  out from the cache ("Waiting on you and waiting on them"). "Remind me if
+  no reply" in the bytemail notes is the version with a time the person
+  picks.
 - Smart Compose: the AI writing features cover a similar need.
 
 ### Considered, not planned (settings comparison, 2026-10-19)

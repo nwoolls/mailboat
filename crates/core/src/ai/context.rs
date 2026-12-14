@@ -52,6 +52,18 @@ impl ThreadText {
         self.messages.last().map(|m| m.id)
     }
 
+    /// The conversation as it stood at `message`: it and the emails before
+    /// it. Unchanged when `message` isn't one of its emails (a draft, or one
+    /// deleted since).
+    pub fn up_to(mut self, message: MessageId) -> ThreadText {
+        let Some(i) = self.messages.iter().position(|m| m.id == message) else {
+            return self;
+        };
+        let later: Vec<MessageId> = self.messages.drain(i + 1..).map(|m| m.id).collect();
+        self.missing_bodies.retain(|m| !later.contains(m));
+        self
+    }
+
     /// Characters of email text in the conversation (to decide whether
     /// it's long enough to be worth summarizing).
     pub fn length(&self) -> usize {

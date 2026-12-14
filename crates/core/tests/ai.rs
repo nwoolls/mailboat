@@ -8,7 +8,7 @@ mod common;
 use mail_core::ai::summaries::{self, SummaryKind};
 use mail_core::ai::tasks::{self, Summarized, SummaryRequest};
 use mail_core::ai::usage;
-use mail_core::ai::{AiProvider, Programs};
+use mail_core::ai::{AiProvider, Programs, Quality};
 use mail_core::db::store::{self, IncomingLabel, IncomingMessage, IncomingThread, StoredBody};
 use mail_core::db::{accounts, Db};
 use mail_core::model::*;
@@ -274,7 +274,8 @@ async fn reply_ideas_are_saved_until_new_mail() {
     );
     let tb = put_thread(&db, b, vec![message("m1", 1_000, &["INBOX"])], "beta plans");
     let (programs, dir) = fake_apple();
-    let ask = |thread| tasks::reply_ideas(&db, None, &programs, AiProvider::Apple, thread, false);
+    let ask =
+        |thread| tasks::reply_ideas(&db, None, &programs, AiProvider::Apple, thread, None, false);
     assert_eq!(ask(t).await.unwrap().0, ["Alpha summary"]);
     assert_eq!(
         ask(tb).await.unwrap().0,
@@ -293,7 +294,7 @@ async fn reply_ideas_are_saved_until_new_mail() {
     };
     assert_eq!(requests(&db), 2, "the second time came from the saved copy");
     // A forward's chips are separate from a reply's.
-    assert!(summaries::current_ideas(&db.conn(), t, true)
+    assert!(summaries::current_ideas(&db.conn(), t, true, None)
         .unwrap()
         .is_none());
     put_thread(
@@ -305,9 +306,129 @@ async fn reply_ideas_are_saved_until_new_mail() {
         ],
         "alpha again",
     );
-    assert!(summaries::current_ideas(&db.conn(), t, false)
+    assert!(summaries::current_ideas(&db.conn(), t, false, None)
         .unwrap()
         .is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The email's ID in the conversation, by its Gmail ID.
+fn message_id(db: &Db, thread: ThreadId, gmail_id: &str) -> MessageId {
+    db.conn()
+        .query_row(
+            "SELECT id FROM messages WHERE thread_id = ?1 AND gmail_message_id = ?2",
+            rusqlite::params![thread, gmail_id],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+/// Replying to an email in the middle of a conversation, the writing
+/// assistant and its chips read the conversation up to that email, not the
+/// later ones (which would have it answer the newest email instead).
+#[tokio::test]
+async fn a_reply_from_the_middle_reads_up_to_the_email_answered() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a", "a@x.example");
+    let t = put_thread(
+        &db,
+        a,
+        vec![
+            message("m1", 1_000, &["INBOX"]),
+            message("m2", 2_000, &["INBOX"]),
+        ],
+        "beta plans",
+    );
+    let (m1, m2) = (message_id(&db, t, "m1"), message_id(&db, t, "m2"));
+    // Only the later email says "alpha", which the stand-in answers to.
+    store::set_body(
+        &mut db.conn(),
+        m2,
+        &StoredBody {
+            html: None,
+            text: Some("alpha plans".into()),
+        },
+        &[],
+    )
+    .unwrap();
+    let (programs, dir) = fake_apple();
+
+    let write = |replying_to| {
+        let request = tasks::WriteRequest {
+            thread_id: Some(t),
+            replying_to,
+            kind: "reply".into(),
+            writer: "Maya Chen <a@x.example>".into(),
+            to: "Sam <sam@example.com>".into(),
+            subject: "Re: Plans".into(),
+            draft: String::new(),
+            chat: Vec::new(),
+            has_signature: false,
+            account: a,
+        };
+        let programs = &programs;
+        let db = &db;
+        async move {
+            tasks::write(
+                db,
+                None,
+                programs,
+                AiProvider::Apple,
+                Quality::Best,
+                &request,
+                &|_| {},
+            )
+            .await
+            .unwrap()
+            .0
+            .text
+        }
+    };
+    assert_eq!(
+        write(Some(m1)).await,
+        "Beta summary",
+        "the later email left out"
+    );
+    assert_eq!(write(Some(m2)).await, "Alpha summary");
+    assert_eq!(
+        write(None).await,
+        "Alpha summary",
+        "no email given: all of it"
+    );
+
+    let ideas =
+        |answered| tasks::reply_ideas(&db, None, &programs, AiProvider::Apple, t, answered, false);
+    assert_eq!(ideas(Some(m1)).await.unwrap().0, ["Beta summary"]);
+    assert_eq!(
+        summaries::current_ideas(&db.conn(), t, false, Some(m1)).unwrap(),
+        Some(vec!["Beta summary".to_string()]),
+        "saved for the email answered"
+    );
+    assert!(
+        summaries::current_ideas(&db.conn(), t, false, None)
+            .unwrap()
+            .is_none(),
+        "not taken for the newest email's"
+    );
+    assert_eq!(ideas(None).await.unwrap().0, ["Alpha summary"]);
+    assert_eq!(
+        summaries::current_ideas(&db.conn(), t, false, Some(m2)).unwrap(),
+        Some(vec!["Alpha summary".to_string()]),
+        "the newest email named is the same as none"
+    );
+
+    // Chips saved for an email that has since left the conversation (one
+    // written while it was deleted) aren't offered for it.
+    summaries::store_ideas(&db.conn(), t, false, m1, &["Old idea".to_string()]).unwrap();
+    db.conn()
+        .execute("DELETE FROM messages WHERE id = ?1", [m1])
+        .unwrap();
+    assert!(
+        summaries::current_ideas(&db.conn(), t, false, Some(m1))
+            .unwrap()
+            .is_none(),
+        "an email no longer there reads as the newest"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -474,8 +595,18 @@ async fn summaries_are_forgotten_only_when_the_person_chose_not_to_keep_them() {
             .len()
     };
     assert_eq!(shown(&db), 1);
-    summaries::store_ideas(&db.conn(), thread, false, &["Sounds good".to_string()]).unwrap();
-    let ideas = |db: &Db| summaries::current_ideas(&db.conn(), thread, false).unwrap();
+    let newest = summaries::newest_message(&db.conn(), thread)
+        .unwrap()
+        .unwrap();
+    summaries::store_ideas(
+        &db.conn(),
+        thread,
+        false,
+        newest,
+        &["Sounds good".to_string()],
+    )
+    .unwrap();
+    let ideas = |db: &Db| summaries::current_ideas(&db.conn(), thread, false, None).unwrap();
     assert_eq!(ideas(&db), Some(vec!["Sounds good".to_string()]));
 
     // Kept by default: nothing happens.
@@ -648,5 +779,162 @@ async fn a_list_line_keeps_only_what_the_conversation_says() {
     let saved = summaries::current_lines(&db.conn(), &[proofs, lunch]).unwrap();
     let texts: Vec<&str> = saved.iter().map(|s| s.text.as_str()).collect();
     assert_eq!(texts, ["Studio54 sent the proofs for Thursday", ""]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_name_the_model_signs_under_the_closing_goes_when_a_signature_follows() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a", "a@x.example");
+    let t = put_thread(&db, a, vec![message("m1", 1_000, &["INBOX"])], "plans");
+    // Apple's small model signs though told not to, sometimes with its own name.
+    let signed = "Booked.\\n\\nThanks,\\n\\n*foundation model*";
+    let (programs, dir) = fake_apple_answering(signed, signed);
+    let write = |has_signature| {
+        let request = tasks::WriteRequest {
+            thread_id: Some(t),
+            replying_to: None,
+            kind: "reply".into(),
+            writer: "Maya Chen <a@x.example>".into(),
+            to: "Sam <sam@example.com>".into(),
+            subject: "Re: Plans".into(),
+            draft: String::new(),
+            chat: Vec::new(),
+            has_signature,
+            account: a,
+        };
+        let programs = &programs;
+        let db = &db;
+        async move {
+            tasks::write(
+                db,
+                None,
+                programs,
+                AiProvider::Apple,
+                Quality::Best,
+                &request,
+                &|_| {},
+            )
+            .await
+            .unwrap()
+            .0
+        }
+    };
+    let signed_off = write(true).await;
+    assert_eq!(
+        signed_off.text, "Booked.\n\nThanks,",
+        "the signature has the name"
+    );
+    // What Insert and Replace put in the message: the text, not the name.
+    assert!(signed_off.html.contains("Booked."), "{}", signed_off.html);
+    assert!(
+        !signed_off.html.contains("foundation model"),
+        "{}",
+        signed_off.html
+    );
+    assert_eq!(
+        write(false).await.text,
+        "Booked.\n\nThanks,\n\n*foundation model*",
+        "without a signature, the last line is the model's to write"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A draft follows the writing style of the account it's written from,
+/// read from that account when the request is made; another account's
+/// style, or none, doesn't reach it.
+#[tokio::test]
+async fn a_draft_follows_the_writing_style_of_its_account() {
+    let db = Db::open_in_memory().unwrap();
+    let work = add_account(&db, "a", "a@x.example");
+    let home = add_account(&db, "b", "b@x.example");
+    // The stand-in answers "styled" when the prompt holds the word "proofs".
+    accounts::set_writing_style(&db.conn(), work, "Formal, and mention the proofs.").unwrap();
+    let (programs, dir) = fake_apple_answering("styled", "plain");
+    let write = |account| {
+        let request = tasks::WriteRequest {
+            thread_id: None,
+            replying_to: None,
+            kind: "new message".into(),
+            writer: "Maya Chen <a@x.example>".into(),
+            to: "Sam <sam@example.com>".into(),
+            subject: "Plans".into(),
+            draft: String::new(),
+            chat: Vec::new(),
+            has_signature: false,
+            account,
+        };
+        let programs = &programs;
+        let db = &db;
+        async move {
+            tasks::write(
+                db,
+                None,
+                programs,
+                AiProvider::Apple,
+                Quality::Best,
+                &request,
+                &|_| {},
+            )
+            .await
+            .unwrap()
+            .0
+            .text
+        }
+    };
+    assert_eq!(write(work).await, "styled");
+    assert_eq!(write(home).await, "plain");
+    // Cleared: the default style again.
+    accounts::set_writing_style(&db.conn(), work, "").unwrap();
+    assert_eq!(write(work).await, "plain");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A reply (or a forward's note) follows the style of the account it's
+/// written from, not of the account the conversation is in (From can be
+/// another of the owner's accounts).
+#[tokio::test]
+async fn a_reply_follows_the_style_of_its_from_account() {
+    let db = Db::open_in_memory().unwrap();
+    let owner = add_account(&db, "a", "a@x.example");
+    let other = add_account(&db, "b", "b@x.example");
+    let t = put_thread(&db, owner, vec![message("m1", 1_000, &["INBOX"])], "plans");
+    accounts::set_writing_style(&db.conn(), other, "Formal, and mention the proofs.").unwrap();
+    let (programs, dir) = fake_apple_answering("styled", "plain");
+    let write = |account, kind: &str| {
+        let request = tasks::WriteRequest {
+            thread_id: Some(t),
+            replying_to: None,
+            kind: kind.into(),
+            writer: "Maya Chen <b@x.example>".into(),
+            to: "Sam <sam@example.com>".into(),
+            subject: "Re: Plans".into(),
+            draft: String::new(),
+            chat: Vec::new(),
+            has_signature: false,
+            account,
+        };
+        let programs = &programs;
+        let db = &db;
+        async move {
+            tasks::write(
+                db,
+                None,
+                programs,
+                AiProvider::Apple,
+                Quality::Best,
+                &request,
+                &|_| {},
+            )
+            .await
+            .unwrap()
+            .0
+            .text
+        }
+    };
+    assert_eq!(write(other, "reply").await, "styled");
+    assert_eq!(write(owner, "reply").await, "plain");
+    // A forward's note is written from the account too.
+    assert_eq!(write(other, "forward").await, "styled");
     let _ = std::fs::remove_dir_all(dir);
 }

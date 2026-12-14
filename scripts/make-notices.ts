@@ -14,6 +14,7 @@
 // Run after `bun install --frozen-lockfile` (it reads installed packages'
 // license files) with Rust installed (`cargo tree` and `cargo metadata`).
 
+import { bundledNotices } from "./tauriBundled";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -197,7 +198,7 @@ function make(target: string): string {
     app: brand.name,
     version: pkg.version,
     target,
-    packages: [...rustPackages(target), ...javascriptPackages()],
+    packages: [...rustPackages(target), ...javascriptPackages(), ...bundledNotices(target)],
     standard,
   });
   if (missing.length > 0) {

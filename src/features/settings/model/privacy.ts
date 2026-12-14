@@ -87,8 +87,11 @@ export function leavesRows(
   // rule of the email they come from (`quote_preview`, `draft_rule`); a
   // reopened draft whose email isn't here waits for Show here
   // (`DraftImages.tsx`), whatever the setting.
+  // The menu over an email's image fetches a web image again
+  // (`email_image` in commands.rs); an inline or downloaded one is already
+  // in the email.
   imagesWhen +=
-    " A reply, forward or reopened draft loads the images of the email it comes from as that email would. A reopened draft whose email isn't on this computer loads them only when you choose Show here.";
+    " A reply, forward or reopened draft loads the images of the email it comes from as that email would. A reopened draft whose email isn't on this computer loads them only when you choose Show here. Saving, copying or opening an image from its right-click menu downloads it again if it wasn't downloaded already.";
 
   const uses = cloudUses(settings.ai);
   const exists = new Set(accountIds);
@@ -145,7 +148,7 @@ export function leavesRows(
     {
       id: "cloudAi",
       where: "Claude or ChatGPT",
-      gets: "What it is asked about: a conversation to summarize, or the text, instructions and selection you give it, so the provider may keep it or train on it.",
+      gets: "What it is asked about: a conversation to summarize or answer (up to the email you reply to), or the text, instructions and selection you give it, so the provider may keep it or train on it.",
       when: uses.length ? "Only for what is set to it." : "Never.",
       now: uses.length ? `Used for ${uses.join("; ")}.` : "Nothing is set to a cloud provider.",
       section: "ai",
@@ -197,7 +200,7 @@ export function staysOnThisComputer(
 
 /** What never leaves the computer, whatever the settings. */
 export const STAYS_ON_THIS_COMPUTER: readonly string[] = [
-  "Your mail cache, with the attachments and images it keeps, encrypted with a key kept in the system keychain. An attachment you open in another app gets an unencrypted copy, deleted when the app quits or starts again once no other app has it open.",
+  "Your mail cache, with the attachments and images it keeps, encrypted with a key kept in the system keychain. An attachment or an email's image you open in another app gets an unencrypted copy, deleted when the app quits or starts again once no other app has it open.",
   "Sign-in tokens, and the passwords of mail servers you add, kept in the system keychain and never in a file. A password is sent only to its own mail server.",
   "Searching the mail stored here, and finding the sign-in codes and package tracking numbers in it. A package's number or order goes to its carrier, its store or the tracking site its email links to only when you click Track package or View order, which open that page in your browser.",
   "A sign-in code copied with its Copy button is marked as sensitive, so Windows leaves it out of its clipboard history, and clipboard managers that honor the mark leave it out or hide it. The mark doesn't turn off clipboard sync to your other devices, though on Windows the code goes only when sync is automatic, since manual sync sends what you pick from the history.",
@@ -206,5 +209,7 @@ export const STAYS_ON_THIS_COMPUTER: readonly string[] = [
   "Addresses you removed from compose suggestions, for all your accounts, until you restore them or delete all data. Removing an account keeps them.",
   "Your templates, for all your accounts, until you delete them or delete all data. Removing an account keeps them.",
   "Your saved searches, until you delete them or delete all data; one saved for a single account is deleted with that account.",
+  "Each account's writing style, until you change it, remove the account or delete all data. It goes out only with that account's requests for writing help, when Claude or ChatGPT writes.",
+  "The image and color choices you make for a sender, for all your accounts, until you delete all data. Removing an account keeps them.",
   "No account with us, no analytics and no crash reports.",
 ];

@@ -76,6 +76,12 @@ export function menuTargets<T extends Pick<ThreadSummary, "id">>(
   return one ? [one] : [];
 }
 
+/** Picks without these (the rows an action took out of the list). */
+export function unpick(checked: Checked, gone: ReadonlySet<ThreadId>): Checked {
+  const kept = [...checked].filter((id) => !gone.has(id));
+  return kept.length === 0 ? NONE : kept.length === checked.size ? checked : new Set(kept);
+}
+
 /** Picks that are still in the list (the rest were archived, trashed, …). */
 export function prune(checked: Checked, threads: Pick<ThreadSummary, "id">[]): Checked {
   if (checked.size === 0) return checked;

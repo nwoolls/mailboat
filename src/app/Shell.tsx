@@ -12,6 +12,7 @@ import { commands, events } from "../platform/tauri/bindings";
 import type {
   AccountId,
   Category,
+  LabelChanged,
   MailView,
   MessageId,
   MessageMeta,
@@ -35,7 +36,7 @@ import {
   INBOX_TABPANEL_ID,
 } from "../features/mailbox/ui/CategoryTabs";
 import { useQueryClient } from "@tanstack/react-query";
-import { IS_TAURI, unwrap } from "../platform/tauri/ipc";
+import { IS_TAURI, isNotFound, unwrap } from "../platform/tauri/ipc";
 import { indexAccounts, syncAttention } from "../features/accounts/model/accounts";
 import { Sidebar } from "../features/accounts/ui/Sidebar";
 import {
@@ -93,14 +94,18 @@ import {
   rangeBetween,
   rangeChecked,
   toggleChecked,
+  unpick,
 } from "../features/mailbox/model/multiSelect";
 import {
   actionMessage,
+  inverse,
   actionVerb,
+  partlyRefusedMessage,
   undoActions,
   labelState,
   labelToggle,
   leavesView,
+  rowLeavesView,
   moveAfterRemoval,
   nextAfterRemoval,
   selectionAfterUndo,
@@ -113,7 +118,7 @@ import { LabelPicker } from "../features/mailbox/ui/LabelPicker";
 import { ShortcutsHelp } from "../features/mailbox/ui/ShortcutsHelp";
 import { GO_TO_MS, goToView } from "../features/mailbox/model/shortcuts";
 import { useOlderMail } from "../features/mailbox/ui/useOlderMail";
-import { useThreadAction } from "../features/mailbox/ui/useThreadAction";
+import { type ActionDone, useThreadAction } from "../features/mailbox/ui/useThreadAction";
 import { anchorBelow, Menu, type MenuAnchor, MenuItem, MenuSeparator } from "../shared/ui/Menu";
 import { MoreIcon } from "../shared/ui/icons";
 import { commandIcon } from "./commandIcons";
@@ -154,6 +159,7 @@ import {
   appCommands,
   type CommandId,
   conversationCommands,
+  muteTargets,
   isCommandId,
   MENU_BAR,
   menuBarSpecs,
@@ -189,10 +195,12 @@ import {
   useComposeActions,
   useComposeState,
   minimizeOpenCard,
+  replyKeptIn,
 } from "../features/compose/ui/useCompose";
 import { useFeatureFlags } from "../shared/lib/featureFlags";
 import { accelMatches, imeKey, IS_MAC, primaryKey } from "../shared/lib/platform";
 import { focusSearch, SEARCH_INPUT_ID } from "./TitleSearch";
+import { hasAccountTerm } from "../features/search/model/builder";
 import { rememberSearch } from "../features/search/ui/history";
 import { LABEL_BUTTON_ID, MORE_BUTTON_ID, Toolbar, type ToolbarActions } from "./Toolbar";
 
@@ -452,6 +460,7 @@ export function Shell() {
   const updateSaved = useUpdateSavedSearch();
   // Saving a search as a saved search (or Save as new while editing one).
   const [savedDialog, setSavedDialog] = useState<SavedSearchDialogMode | null>(null);
+  const [searchOptionsOpen, setSearchOptionsOpen] = useState(false);
   const [savedBusy, setSavedBusy] = useState(false);
   const [savedError, setSavedError] = useState<string | null>(null);
   const { searchSpamTrash, markRead } = viewingPrefs.use();
@@ -502,13 +511,20 @@ export function Shell() {
   // The counts are asked for, not in yet: an empty tab isn't "All caught
   // up" until they say the whole Inbox is empty.
   const countsPending = !!allTabs && !categoryCounts && !categoryCountsQuery.isError;
+  // A saved search being edited covers the account picked for it, unless
+  // its text names its own (`account:`): then it covers those, and is
+  // stored for every account, as one saved from the search box is.
+  const editQuery = editingSearch ? search.trim() || editingSearch.query : "";
+  const editScope = hasAccountTerm(editQuery) ? null : editAccount;
   const selection: Selection = editingSearch
     ? // What it will show: the search as typed (or as it was, while the
       // box is empty), over the accounts picked.
-      draftSelection(search.trim() || editingSearch.query, editAccount)
+      draftSelection(editQuery, editScope)
     : search.trim()
       ? {
-          accounts: baseSelection.accounts,
+          // A search that names its accounts (`account:`) covers those,
+          // whichever the sidebar picks.
+          accounts: hasAccountTerm(search) ? { kind: "all" } : baseSelection.accounts,
           view: { kind: "search", text: search.trim(), withSpamTrash: searchSpamTrash },
         }
       : allTabs
@@ -626,6 +642,12 @@ export function Shell() {
     setSelectedId(null);
     setCursorId(null);
   }
+  // The open conversation gone from the cache (Settings → Advanced → Clear
+  // the cache, or a sync that removed it) closes, rather than leaving the
+  // reader saying it wasn't found. Its ID never comes back as another
+  // conversation (`store::NEXT_THREAD_ID`).
+  const selectedThread = useThread(selectedId);
+  if (selectedId !== null && isNotFound(selectedThread.error)) setSelectedId(null);
   const cursorId = threads.some((t) => t.id === cursorState) ? cursorState : null;
   // The conversation the buttons and keys act on: previewed or not.
   const chosenId = selectedId ?? cursorId;
@@ -789,7 +811,11 @@ export function Shell() {
       input: {
         name: suggestedName(query, labels),
         query,
-        account: editingSearch ? editAccount : defaultAccount(baseSelection.accounts),
+        account: editingSearch
+          ? editScope
+          : hasAccountTerm(query)
+            ? null
+            : defaultAccount(baseSelection.accounts),
       },
       queryEditable: false,
     });
@@ -805,7 +831,9 @@ export function Shell() {
     const { id } = editingSearch;
     setEditingSearch(null);
     setSearch("");
-    updateSaved(unwrap(commands.savedSearchSetSearch(id, query, editAccount)))
+    updateSaved(
+      unwrap(commands.savedSearchSetSearch(id, query, hasAccountTerm(query) ? null : editAccount)),
+    )
       .then((saved) =>
         setChosen((current) =>
           current?.view.kind === "savedSearch" && current.view.id === id
@@ -1031,6 +1059,29 @@ export function Shell() {
     setReaderOpen(!readerOpen);
   }, [readerOpen]);
   /**
+   * Undo of a label change on conversations: only the emails it changed
+   * get the label back or lose it again (`labelUndo`), so an email that
+   * had it before keeps it.
+   */
+  const undoLabels = useCallback(
+    (changed: LabelChanged[], action: Extract<ThreadAction, { kind: "labels" }>, count: number) => {
+      const undo = inverse(action);
+      const ids = [...new Set(changed.map((c) => c.thread))];
+      // The change found nothing to change (the list was behind): nothing
+      // to put back, and nothing to say.
+      if (ids.length === 0) return;
+      mutateThreads({ ids, action: undo, exact: changed }).catch((error: Error) =>
+        showToast({
+          tone: "error",
+          message: `Couldn’t ${actionVerb(undo)}: ${error.message}`,
+        }),
+      );
+      const message = actionMessage(undo, count);
+      if (message) showToast({ message });
+    },
+    [mutateThreads],
+  );
+  /**
    * Runs an action on the chosen conversations (or `ids`). If they leave
    * the current view, the next conversation is chosen as Settings → Viewing
    * says: previewed when the preview shows, only selected when it was
@@ -1052,8 +1103,16 @@ export function Shell() {
       if (action.kind === "read") setOpened(null);
       if (action.kind === "read" && !action.read) for (const id of ids) keepUnread(id);
       const openBefore = openNow.current;
-      if (leavesView(action, selection.view)) {
-        const removed = new Set(ids);
+      // The ones the action takes out of this view (not all of them: Move
+      // to Inbox leaves a conversation only partly in the Trash there).
+      const leaving = ids.filter((id) => {
+        const row = threads.find((t) => t.id === id);
+        return row
+          ? rowLeavesView(action, selection.view, row)
+          : leavesView(action, selection.view);
+      });
+      if (leaving.length > 0) {
+        const removed = new Set(leaving);
         const { afterRemoval } = viewingPrefs.get();
         if (!fromUndo) {
           const moved = moveAfterRemoval(
@@ -1072,26 +1131,86 @@ export function Shell() {
           setSelectedId((current) => nextAfterRemoval(threads, removed, current, afterRemoval));
           setCursorId((current) => nextAfterRemoval(threads, removed, current, afterRemoval));
         }
-        setChecked(NONE);
+        // Picks on rows that stay are kept (code review).
+        setChecked((current) => unpick(current, removed));
       }
-      // Which were in the Trash, for Undo of a Move to Inbox (undoActions).
-      const wasInTrash = new Set(
-        threads.filter((t) => t.inTrash && ids.includes(t.id)).map((t) => t.id),
+      // Each conversation's row before, for Undo, which leaves out what
+      // this didn't change (`undoActions`). Only while no other change is
+      // on its way: until Gmail answers, a row shows that change as done,
+      // and Gmail may yet refuse it (review). Otherwise Undo puts back the
+      // inverse on all of them, as before.
+      const before = new Map(
+        queryClient.isMutating() === 0
+          ? threads.filter((t) => ids.includes(t.id)).map((t) => [t.id, t])
+          : [],
       );
-      // Whether it went through. Undo waits for it, so Gmail never gets
-      // the undo first, and does nothing to an action that failed (code
-      // review).
+      // What went through. Undo waits for it, so Gmail never gets the undo
+      // first, does nothing to an action that failed (code review), and
+      // puts back only the conversations that changed when Gmail refused
+      // some of them.
+      const message = actionMessage(action, ids.length);
+      // Undo runs once, from whichever toast it's pressed on; pressed
+      // before Gmail answers, the error toast that follows offers none.
+      let undone = false;
+      let undoPressed = false;
+      const undoOf = (done: ActionDone) => {
+        if (undone) return;
+        undone = true;
+        if (undoWith) undoWith();
+        else if (action.kind === "labels") undoLabels(done.labels, action, done.changed.length);
+        else
+          for (const undo of undoActions(action, done.changed, before))
+            run(undo.action, undo.ids, true);
+      };
+      // Back to the conversation that was open, if this moved on from it
+      // and Undo brings it back; one that wasn't open (a swipe) stays
+      // closed.
+      const reopen = (restored: readonly ThreadId[]) => {
+        if (restored.length > 0)
+          setSelectedId((current) => selectionAfterUndo(openBefore, restored, current));
+      };
       const done = mutateThreads({ ids, action }).then(
-        () => true,
+        (result) => {
+          // Undo pressed while Gmail was answering goes first, so the
+          // refusal is the last thing said.
+          if (undoPressed) undoOf(result);
+          if (result.error)
+            showToast({
+              tone: "error",
+              message: partlyRefusedMessage(
+                action,
+                result.refused.length,
+                result.changed.length + result.refused.length,
+                result.error.message,
+              ),
+              // Undo here puts back what went through, as the toast it
+              // replaces would have.
+              action:
+                message && !fromUndo && !undoPressed
+                  ? {
+                      label: "Undo",
+                      undo: true,
+                      run: () => {
+                        // After the toast is dismissed (the button and z
+                        // do it as Undo runs), so the line Undo shows stays
+                        // (code review).
+                        queueMicrotask(() => undoOf(result));
+                        // Only a conversation that went through comes back.
+                        reopen(leaving.filter((id) => result.changed.includes(id)));
+                      },
+                    }
+                  : undefined,
+            });
+          return result;
+        },
         (error: Error) => {
           showToast({
             tone: "error",
             message: `Couldn’t ${actionVerb(action)}: ${error.message}`,
           });
-          return false;
+          return null;
         },
       );
-      const message = actionMessage(action, ids.length);
       if (message)
         showToast({
           message,
@@ -1100,23 +1219,26 @@ export function Shell() {
                 label: "Undo",
                 undo: true,
                 run: () => {
-                  void done.then((ok) => {
-                    if (!ok) return;
-                    if (undoWith) undoWith();
-                    else
-                      for (const undo of undoActions(action, ids, wasInTrash))
-                        run(undo.action, undo.ids, true);
+                  undoPressed = true;
+                  void done.then((result) => {
+                    if (result) undoOf(result);
                   });
-                  // Back to the conversation that was open, if this moved
-                  // on from it; one that wasn't open (a swipe) stays closed.
-                  if (leavesView(action, selection.view))
-                    setSelectedId((current) => selectionAfterUndo(openBefore, ids, current));
+                  reopen(leaving);
                 },
               }
             : undefined,
         });
     },
-    [mutateThreads, selection.view, threads, selectedId, cursorId, readerOpen],
+    [
+      mutateThreads,
+      undoLabels,
+      selection.view,
+      threads,
+      selectedId,
+      cursorId,
+      readerOpen,
+      queryClient,
+    ],
   );
   const lastUndo = toastUndo(toast);
   const { startNew: openNew, startFromTemplate: openFromTemplate } = compose;
@@ -1450,7 +1572,10 @@ export function Shell() {
           // As the reader's Reply with AI button: a plain Reply with the
           // writing assistant open, its chips started while it loads.
           openAssistantForNextReply(row.id);
-          prefetchIdeas(row.id, ai.writingProvider);
+          prefetchIdeas(row.id, ai.writingProvider, {
+            inTrashView,
+            kept: replyKeptIn(row.id)?.draft,
+          });
         }
         void compose.startReply(id === "replyAi" ? "reply" : id, row.id, { inTrashView });
         return;
@@ -1465,6 +1590,13 @@ export function Shell() {
       case "star":
       case "spam":
         if (command.action) act(command.action, ids);
+        return;
+      case "mute":
+        if (command.action)
+          act(
+            command.action,
+            muteTargets(rows).map((t) => t.id),
+          );
         return;
       case "labels": {
         const button = labelPickerButton();
@@ -1531,6 +1663,9 @@ export function Shell() {
         return;
       case "search":
         focusSearch();
+        return;
+      case "searchOptions":
+        setSearchOptionsOpen(true);
         return;
       case "sync":
         void commands.syncNow(null);
@@ -1627,7 +1762,15 @@ export function Shell() {
         openPalette();
         return;
       }
-      if (e.key === "/" && !isEditable(e.target)) {
+      // ⌘/ (Ctrl+/): the search options. Matched here too, as ⌘K is: the
+      // menu bar only sees it once the page lets the key go.
+      if (accelMatches(e, "Cmd+/")) {
+        e.preventDefault();
+        setSearchOptionsOpen(true);
+        return;
+      }
+      // `/` alone: with a modifier it's another shortcut (⌘/ above).
+      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditable(e.target)) {
         e.preventDefault();
         focusSearch();
         return;
@@ -1720,13 +1863,15 @@ export function Shell() {
         return;
       }
       const plain = !isEditable(e.target) && !e.metaKey && !e.ctrlKey && !e.altKey;
-      const toggles: Record<string, "read" | "archive" | "star" | "trash" | "spam"> = {
+      const toggles: Record<string, "read" | "archive" | "star" | "trash" | "spam" | "mute"> = {
         u: "read",
         e: "archive",
         s: "star",
         "#": "trash",
         // Gmail's key for Report spam.
         "!": "spam",
+        // Gmail's key for Mute.
+        m: "mute",
       };
       // `g` then a letter: go to a view (Gmail's keys), keeping the
       // accounts being viewed. The letter after `g` isn't its usual key.
@@ -1751,12 +1896,14 @@ export function Shell() {
       }
       const kind = plain ? toggles[e.key] : undefined;
       if (kind) {
-        const action = toggleFor(kind, targets);
+        // Mute leaves out conversations that are only a draft, as its menu does.
+        const rows = kind === "mute" ? muteTargets(targets) : targets;
+        const action = rows.length > 0 ? toggleFor(kind, rows) : null;
         if (action) {
           e.preventDefault();
           act(
             action,
-            targets.map((t) => t.id),
+            rows.map((t) => t.id),
           );
         }
         return;
@@ -1993,6 +2140,23 @@ export function Shell() {
           search={search}
           onSearch={setSearch}
           onSearchDone={setToResults}
+          searchOptions={{
+            open: searchOptionsOpen,
+            onOpen: setSearchOptionsOpen,
+            // The accounts the search covers without `account:`: the
+            // saved search's while one is edited, else the sidebar's.
+            scope: editingSearch
+              ? editAccount === null
+                ? accountList.map((a) => a.id)
+                : [editAccount]
+              : baseSelection.accounts.kind === "all"
+                ? accountList.map((a) => a.id)
+                : baseSelection.accounts.ids,
+            onSave: () => {
+              setSearchOptionsOpen(false);
+              saveSearch();
+            },
+          }}
           actions={toolbarActions}
           sidebarOpen={sidebarDocked}
           syncAttention={syncAttention(syncStates)}
@@ -2150,7 +2314,8 @@ export function Shell() {
                       <span className="truncate font-semibold">{editingSearch.name}</span>
                     </h2>
                     <span className="ml-auto flex shrink-0 items-center gap-1.5">
-                      {accountList.length > 1 && (
+                      {/* Hidden while the text names its own accounts. */}
+                      {accountList.length > 1 && !hasAccountTerm(editQuery) && (
                         <select
                           aria-label="Accounts"
                           value={editAccount ?? ""}
@@ -2382,6 +2547,7 @@ export function Shell() {
                       }
                       people={people}
                       onEmailAction={onEmailAction}
+                      onUnmute={(id) => act({ kind: "mute", muted: false }, [id])}
                       renderFooter={(detail) => (
                         <ReplyArea
                           detail={detail}
@@ -2580,7 +2746,7 @@ export function Shell() {
             ),
             ...conversationList.filter(
               (c) =>
-                ["filterLike", "block", "original", "print"].includes(c.id) ||
+                ["mute", "filterLike", "block", "original", "print"].includes(c.id) ||
                 // Only for an email you sent, as in the right-click menu.
                 (c.id === "saveAsTemplate" && c.enabled),
             ),

@@ -28,6 +28,9 @@ specta.workspace = true
 tauri-specta = { version = "=2.0.0-rc.25", features = ["derive", "typescript"] }
 specta-typescript = "0.0.12"
 open = "5"
+# The XDG data folders, where Linux keeps desktop entries (src/mail_handler.rs).
+# Tauri's own crate and version, already in the build on every platform.
+dirs = "7"
 time = { version = "0.3.55", features = ["formatting"] }
 tauri-plugin-window-state = "2"
 tauri-plugin-notification = "2"
@@ -43,14 +46,30 @@ tauri-plugin-updater = { version = "2", default-features = false, features = ["s
 # Already part of the build through Tauri; declared to set the Dock picture
 # (src/dock.rs) and to read trackpad phases (src/trackpad.rs).
 # Same versions as Tauri and MonoCode.
-# Windows: a mailto: link clicked, or an entry chosen in the taskbar icon's
-# menu, while the app is open starts a second copy, which hands its arguments
-# to the running one and quits (src/lib.rs).
-[target.'cfg(windows)'.dependencies]
+# Windows and Linux: opening the app (or a mailto: link, or on Windows an
+# entry chosen in the taskbar icon's menu) while it's open starts a second
+# copy, which hands its arguments to the running one and quits (src/lib.rs).
+# On Linux it talks over D-Bus with zbus, already in the build.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "2"
+
+# Linux: new-mail notifications that report a click, and can be taken back,
+# over one D-Bus connection (src/notifications.rs). The notification plugin
+# doesn't pass clicks on. zbus is already in the Linux build, with these
+# features, through that plugin and the single-instance plugin.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"
+# Linux: holds a theme chosen in Settings against tao changing GTK's
+# "prefer dark" under it when the desktop's changes (src/theme.rs), and
+# copies text with GTK's clipboard (src/email_menu.rs). Already in the
+# build through Tauri, at the same version.
+gtk = "0.19"
+
+[target.'cfg(windows)'.dependencies]
 # Copy on Windows (sign-in codes, tracking numbers, links: src/email_menu.rs).
-# 1Password's clipboard crate, text only (no images, so no image decoder);
-# it also covers Linux when that build lands. The Mac uses NSPasteboard.
+# 1Password's clipboard crate, text only (no images, so no image decoder).
+# The Mac uses NSPasteboard, Linux GTK's own clipboard (which keeps serving
+# the text while the app runs; arboard's lasts only as long as its object).
 arboard = { version = "3.7", default-features = false }
 # Which app Windows sends mailto: links to (src/mail_handler.rs). Microsoft's
 # crate, already in the build through Tauri.
@@ -86,8 +105,15 @@ objc2-web-kit = { version = "0.3", default-features = false, features = ["std", 
 # NSUserDefaults, NSDictionary and NSValue (NSNumber): spell checking as
 # you type (src/spelling.rs).
 objc2-foundation = { version = "0.3", features = ["NSData", "NSBundle", "NSURL", "NSString", "NSError", "NSArray", "NSGeometry", "NSNotification", "NSOperation", "NSUserDefaults", "NSDictionary", "NSValue", "block2"] }
+# SMAppService: the app opening at login (src/login_item.rs), macOS 13 and
+# later. Same family and version as above; only the one class.
+objc2-service-management = { version = "0.3", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
 # The trackpad monitor's handler (src/trackpad.rs); same version as Tauri's.
 block2 = "0.6"
+# The Quick Look panel for an attachment's eye button
+# (src/quick_look.rs), in place of `qlmanage`, Apple's debugging tool.
+# Same family and version as above; only the panel and its item.
+objc2-quick-look-ui = { version = "0.3", default-features = false, features = ["std", "QLPreviewPanel", "QLPreviewItem", "objc2-app-kit"] }
 # New-mail notifications through macOS's own notification center, so a
 # click can open its conversation (src/notifications.rs); the notification
 # plugin can't report clicks on macOS. Same family and version as above.

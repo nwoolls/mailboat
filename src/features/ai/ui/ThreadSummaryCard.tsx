@@ -62,6 +62,9 @@ export function ThreadSummaryCard({ detail, zoom }: { detail: ThreadDetail; zoom
     staleTime: Infinity,
     gcTime: 30 * 60_000,
     retry: false,
+    // Offline, Rust would summarize from the emails' snippets where a body
+    // isn't downloaded yet, and keep that summary; this waits instead.
+    networkMode: "online",
   });
   const streamed = useStreamedText(query.isFetching ? requestId : null);
   // Asked again (mail changed), the summary shown stays until new text

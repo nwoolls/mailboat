@@ -85,6 +85,7 @@ impl Db {
     fn init(mut conn: Connection) -> Result<Self> {
         cipher_version(&conn)?;
         local_search::register_casefold(&conn)?;
+        register_migration_functions(&conn)?;
         migrate(&mut conn)?;
         let version = data_version(&conn)?;
         Ok(Self {
@@ -146,6 +147,52 @@ fn data_version(conn: &Connection) -> Result<i64> {
     Ok(conn.query_row("PRAGMA data_version", [], |r| r.get(0))?)
 }
 
+/// Functions the migrations call. A migration that reads every cached
+/// body runs at startup, before the window shows, so its test is written in
+/// Rust: SQLite's `GLOB` with a character class over every body took
+/// seconds on a large cache.
+fn register_migration_functions(conn: &Connection) -> Result<()> {
+    use rusqlite::functions::FunctionFlags;
+    use rusqlite::types::ValueRef;
+    // `MIGRATION_V31`: text with a Chinese, Japanese or Korean character,
+    // or U+FFFD. Reads the text where SQLite keeps it, without a copy. It
+    // marks what the `GLOB` beta.5 shipped marked: it stops at a NUL, as
+    // `GLOB` does, and reads a BLOB as text, as `GLOB` does. Text that isn't
+    // valid UTF-8 is never marked; the app only writes valid text, and
+    // `GLOB` on such bytes follows no rule worth copying.
+    conn.create_scalar_function(
+        "cjk_or_replacement",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| {
+            Ok(match ctx.get_raw(0) {
+                ValueRef::Text(bytes) | ValueRef::Blob(bytes) => {
+                    let bytes = bytes.split(|&b| b == 0).next().unwrap_or_default();
+                    std::str::from_utf8(bytes).is_ok_and(cjk_or_replacement)
+                }
+                _ => false,
+            })
+        },
+    )?;
+    Ok(())
+}
+
+/// Whether `text` has a character `MIGRATION_V31` looks for: CJK
+/// (U+2E80–U+9FFF), Hangul syllables (U+AC00–U+D7AF), compatibility
+/// ideographs (U+F900–U+FAFF), half-width katakana (U+FF61–U+FF9F) or
+/// U+FFFD. Plain ASCII, most of a cache, is ruled out at once.
+fn cjk_or_replacement(text: &str) -> bool {
+    !text.is_ascii()
+        && text.chars().any(|c| {
+            matches!(c,
+                '\u{2e80}'..='\u{9fff}'
+                | '\u{ac00}'..='\u{d7af}'
+                | '\u{f900}'..='\u{faff}'
+                | '\u{ff61}'..='\u{ff9f}'
+                | '\u{fffd}')
+        })
+}
+
 fn migrate(conn: &mut Connection) -> Result<()> {
     conn.execute(
         "CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -192,6 +239,8 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         (30, schema::MIGRATION_V30),
         (31, schema::MIGRATION_V31),
         (32, schema::MIGRATION_V32),
+        (33, schema::MIGRATION_V33),
+        (34, schema::MIGRATION_V34),
     ];
     for (version, sql) in steps {
         if current < *version {
@@ -205,6 +254,27 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// For tests that rewind `schema_migrations` to replay an upgrade: drops
+/// the columns later migrations add, as `ADD COLUMN` can't run twice (the
+/// other steps since V22 are written to be replayed). Each is dropped only
+/// when its migration is no longer recorded, so replaying adds it back.
+#[cfg(test)]
+pub(crate) fn undo_added_columns(conn: &Connection) {
+    let applied = |v: i64| -> bool {
+        conn.query_row(
+            "SELECT COUNT(*) FROM schema_migrations WHERE version = ?1",
+            [v],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+            > 0
+    };
+    if !applied(33) {
+        conn.execute_batch("ALTER TABLE accounts DROP COLUMN writing_style")
+            .unwrap();
+    }
 }
 
 pub fn now_millis() -> i64 {
@@ -291,7 +361,7 @@ mod tests {
         let versions: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(versions, 32);
+        assert_eq!(versions, 34);
         // Migration 22's columns, with Gmail's defaults.
         conn.execute("INSERT INTO accounts (id, google_sub, email, color, oauth_client, created_at) VALUES (1, 's', 'a@example.com', '#5b8def', 'default', 0)", []).unwrap();
         conn.execute("INSERT INTO labels (account_id, gmail_label_id, name, kind) VALUES (1, 'L', 'L', 'user')", []).unwrap();
@@ -338,6 +408,7 @@ mod tests {
                VALUES ('app', '{\"theme\":\"dark\",\"mcp\":{\"read\":[1,2],\"drafts\":[2]}}');",
         )
         .unwrap();
+        undo_added_columns(&conn);
         migrate(&mut conn).unwrap();
         let s = crate::settings::load(&conn).unwrap();
         assert_eq!(s.mcp.read, [crate::model::AccountId(1)]);
@@ -369,6 +440,7 @@ mod tests {
         )
         .unwrap();
         saved_summaries(&conn);
+        undo_added_columns(&conn);
         migrate(&mut conn).unwrap();
         assert_eq!(summaries_left(&conn), [(1, "full".to_string())]);
     }
@@ -507,10 +579,10 @@ mod tests {
             )
             .unwrap();
         }
-        // A database at version 30, upgraded (later migrations run again,
-        // which they allow).
-        conn.execute("DELETE FROM schema_migrations WHERE version > 30", [])
+        // A database at version 30, upgraded.
+        conn.execute("DELETE FROM schema_migrations WHERE version >= 31", [])
             .unwrap();
+        undo_added_columns(&conn);
         migrate(&mut conn).unwrap();
         let ids = |sql: &str| -> Vec<i64> {
             conn.prepare(sql)
@@ -528,6 +600,70 @@ mod tests {
             ids("SELECT message_id FROM message_bodies WHERE NOT calendar_read ORDER BY 1"),
             [8]
         );
+    }
+
+    /// `cjk_or_replacement` marks what the `GLOB` beta.5 shipped in
+    /// `MIGRATION_V31` marked: each range's first and last character and its
+    /// neighbors outside it, in short and long text, plus NULL and empty.
+    #[test]
+    fn migration_function_matches_the_glob_it_replaced() {
+        const GLOB: &str =
+            "'*[\u{2e80}-\u{9fff}\u{ac00}-\u{d7af}\u{f900}-\u{faff}\u{ff61}-\u{ff9f}\u{fffd}]*'";
+        let db = Db::open_in_memory().unwrap();
+        let conn = db.conn();
+        let edges = [
+            0x2e7f, 0x2e80, 0x9fff, 0xa000, 0xabff, 0xac00, 0xd7af, 0xd7b0, 0xf8ff, 0xf900, 0xfaff,
+            0xfb00, 0xff60, 0xff61, 0xff9f, 0xffa0, 0xfffc, 0xfffd, 0xfffe,
+        ];
+        let mut texts: Vec<Option<String>> = vec![
+            None,
+            Some(String::new()),
+            Some("plain ascii".into()),
+            Some("Café “quotes” — ok".into()),
+            Some("emoji 🙂 only".into()),
+        ];
+        for code in edges {
+            let c = char::from_u32(code).unwrap();
+            texts.push(Some(c.to_string()));
+            texts.push(Some(format!(
+                "{}{c}{}",
+                "<p>x</p>".repeat(500),
+                " é".repeat(50)
+            )));
+        }
+        for text in &texts {
+            let (glob, function): (Option<bool>, Option<bool>) = conn
+                .query_row(
+                    &format!("SELECT ?1 GLOB {GLOB}, cjk_or_replacement(?1)"),
+                    params![text],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            // NULL GLOB is NULL, which a WHERE treats as false.
+            assert_eq!(glob.unwrap_or(false), function.unwrap(), "{text:?}");
+        }
+        // What the app never writes: text after a NUL, bytes that aren't
+        // UTF-8 (alone, and after a match), a BLOB.
+        for value in [
+            "'a' || char(0) || '会'",
+            "'会' || char(0) || 'a'",
+            "CAST(x'80' AS TEXT)",
+            "CAST(x'61e4bc9a80' AS TEXT)",
+            "x'e4bc9a'",
+            "x'616263'",
+        ] {
+            let (glob, function): (Option<bool>, Option<bool>) = conn
+                .query_row(
+                    &format!("SELECT {value} GLOB {GLOB}, cjk_or_replacement({value})"),
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(glob.unwrap_or(false), function.unwrap(), "{value}");
+        }
+        // The migration calls the function: the GLOB is what was slow.
+        assert!(!schema::MIGRATION_V31.contains("GLOB"));
+        assert!(schema::MIGRATION_V31.contains("cjk_or_replacement(html)"));
     }
 
     /// Two list lines and a full summary, as an older version saved them.
@@ -577,6 +713,7 @@ mod tests {
                VALUES (7, 'https://x.example/a.png', 'image/png', 1, 0, 0);",
         )
         .unwrap();
+        undo_added_columns(&conn);
         migrate(&mut conn).unwrap();
         let old: i64 = conn
             .query_row("SELECT COUNT(*) FROM image_cache", [], |r| r.get(0))
@@ -662,5 +799,31 @@ mod changed_elsewhere_tests {
         assert!(mine.changed_elsewhere().unwrap());
         assert!(!mine.changed_elsewhere().unwrap(), "reported once");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// `MIGRATION_V32` on a database from before it: a sender saved with
+    /// "Original colors" stays Original, and "Adapted" can be kept too.
+    #[test]
+    fn upgrading_keeps_senders_saved_with_original_colors() {
+        let db = Db::open_in_memory().unwrap();
+        let mut conn = db.conn();
+        conn.execute_batch(
+            "DROP TABLE sender_color_adapted;
+             DELETE FROM schema_migrations WHERE version >= 32;
+             INSERT INTO sender_color_prefs (sender_email, updated_at)
+               VALUES ('news@key.example', 1);",
+        )
+        .unwrap();
+        undo_added_columns(&conn);
+        migrate(&mut conn).unwrap();
+        assert_eq!(
+            crate::db::store::sender_color_choice(&conn, "news@key.example").unwrap(),
+            Some(true)
+        );
+        crate::db::store::set_sender_original_colors(&conn, "news@key.example", false).unwrap();
+        assert_eq!(
+            crate::db::store::sender_color_choice(&conn, "news@key.example").unwrap(),
+            Some(false)
+        );
     }
 }

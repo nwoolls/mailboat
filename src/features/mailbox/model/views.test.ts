@@ -27,6 +27,7 @@ const accounts: Account[] = [
     color: "#5b8def",
     oauthClient: "default",
     missingPermissions: [],
+    writingStyle: "",
   },
   {
     id: 2,
@@ -36,6 +37,7 @@ const accounts: Account[] = [
     color: "#e0795b",
     oauthClient: "default",
     missingPermissions: [],
+    writingStyle: "",
   },
 ];
 const work = (id: number, accountId: number): Label => ({
@@ -102,6 +104,14 @@ describe("selections", () => {
       view: { kind: "search" as const, text: "newsy" },
     };
     expect(selectionTitle(search, accounts, [])).toBe("Results for “newsy”");
+  });
+
+  it("shows a quoted phrase's quotes once", () => {
+    const title = (text: string) =>
+      selectionTitle({ accounts: { kind: "all" }, view: { kind: "search", text } }, accounts, []);
+    expect(title('"weekly notes"')).toBe("Results for “weekly notes”");
+    // Quotes around only part of it stay as typed.
+    expect(title('"weekly notes" maya')).toBe('Results for “"weekly notes" maya”');
   });
 
   it("All Mail and Archive are views like any other, per account or unified", () => {

@@ -23,6 +23,7 @@ const row = (id: number, at: number, unread = true): ThreadSummary =>
     inSent: false,
     inSpam: false,
     signInCode: null,
+    muted: false,
   }) as unknown as ThreadSummary;
 
 const list = (...pages: ThreadSummary[][]): ListData => ({

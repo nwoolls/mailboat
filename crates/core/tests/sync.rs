@@ -390,6 +390,8 @@ struct Recorder {
     changed: Mutex<Vec<AccountId>>,
     profile_changed: Mutex<Vec<AccountId>>,
     lines: Mutex<Vec<String>>,
+    /// Each `new_mail` call: the Inbox list and the all-mail list.
+    new_mail: Mutex<Vec<(Vec<MessageId>, Vec<MessageId>)>>,
 }
 
 impl SyncEvents for Recorder {
@@ -405,6 +407,12 @@ impl SyncEvents for Recorder {
     }
     fn account_changed(&self, a: AccountId) {
         self.profile_changed.lock().unwrap().push(a);
+    }
+    fn new_mail(&self, _: AccountId, inbox: &[MessageId], all: &[MessageId]) {
+        self.new_mail
+            .lock()
+            .unwrap()
+            .push((inbox.to_vec(), all.to_vec()));
     }
 }
 
@@ -476,6 +484,119 @@ async fn a_failed_sync_logs_the_status_not_googles_message() {
         assert!(!line.contains("ada@example.com"), "{line}");
         assert!(!line.contains("madeupsecret"), "{line}");
     }
+}
+
+/// New mail still notifies when a later step of the same pass fails. The
+/// pass moves the history cursor past the new mail before it downloads
+/// bodies, so if that download fails, the next pass starts after the mail
+/// and would never see it as new.
+#[tokio::test]
+async fn new_mail_notifies_even_when_the_body_download_after_it_fails() {
+    let server = MockServer::start().await;
+    mount_mailbox(&server).await;
+    Mock::given(method("POST"))
+        .and(path("/batch/gmail/v1"))
+        .respond_with(initial_batch())
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let account = add_account(&db, "a");
+    run(&db, &server, account).await.unwrap();
+
+    // The next pass finds t3, new and unread in the Inbox...
+    Mock::given(path("/gmail/v1/users/me/history"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_raw(fixture("history.json"), "application/json"),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/batch/gmail/v1"))
+        .respond_with(BatchResponder(HashMap::from([
+            ("t1", "thread_t1_archived.json"),
+            ("t3", "thread_t3.json"),
+        ])))
+        .with_priority(2)
+        .mount(&server)
+        .await;
+    // ...and then can't download any body: Gmail refuses for good.
+    Mock::given(method("GET"))
+        .and(wiremock::matchers::path_regex(
+            r"^/gmail/v1/users/me/messages/[^/]+$",
+        ))
+        .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+            "error": { "code": 400, "message": "Bad request" }
+        })))
+        .mount(&server)
+        .await;
+
+    let events = Arc::new(Recorder::default());
+    let supervisor = Supervisor::new(
+        tokio::runtime::Handle::current(),
+        db.clone(),
+        events.clone(),
+        SyncConfig {
+            body_prefetch: 10,
+            ..SyncConfig::default()
+        },
+        WorkerTiming {
+            poll_interval: Duration::from_secs(3600),
+            error_retry: Duration::from_secs(3600),
+            ..WorkerTiming::default()
+        },
+    );
+    supervisor.start(account, client(&server.uri()).0);
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while events.last_status(account) != Some(SyncStatus::Error) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the pass didn't fail: {:?}",
+            events.lines.lock().unwrap()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(store::history_id(&db.conn(), account).unwrap(), Some(9005));
+    let notified = events.new_mail.lock().unwrap().clone();
+    assert_eq!(notified.len(), 1, "one new_mail call: {notified:?}");
+    let (inbox, all) = &notified[0];
+    assert_eq!(inbox.len(), 1);
+    assert_eq!(all, inbox);
+    let (_, thread, _) = store::message_ref(&db.conn(), inbox[0]).unwrap();
+    let summary = query::thread_summary(&db.conn(), thread).unwrap();
+    assert_eq!(summary.subject, "Hello there");
+
+    // The next pass starts after t3 and fails the same way: t3 isn't
+    // announced a second time.
+    Mock::given(path("/gmail/v1/users/me/history"))
+        .and(wiremock::matchers::query_param("startHistoryId", "9005"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({ "historyId": "9005" })),
+        )
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    supervisor.sync_now(Some(&[account]));
+    let failures = || {
+        events
+            .lines
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| l.starts_with("sync failed"))
+            .count()
+    };
+    while failures() < 2 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the second pass didn't run: {:?}",
+            events.lines.lock().unwrap()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(events.new_mail.lock().unwrap().len(), 1, "no second call");
 }
 
 #[tokio::test]
@@ -1326,4 +1447,120 @@ async fn a_label_changed_in_gmail_is_read_again_and_reported() {
     let outcome = run(&db, &server, account).await.unwrap();
     assert!(outcome.labels_changed);
     assert_eq!(outcome.changed_threads, 0);
+}
+
+/// A thread that only deletions touched, and that isn't cached afterwards,
+/// isn't fetched: there's nothing left of it to update. One that still has
+/// emails, that a record lists an undeleted email of, or that a new email
+/// or a label change touched, still is.
+#[tokio::test]
+async fn threads_only_deletions_emptied_are_not_fetched() {
+    let server = MockServer::start().await;
+    mount_mailbox(&server).await;
+    Mock::given(method("POST"))
+        .and(path("/batch/gmail/v1"))
+        .respond_with(initial_batch())
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let account = add_account(&db, "a");
+    run(&db, &server, account).await.unwrap();
+    let before = server.received_requests().await.unwrap().len();
+
+    let deleted = |id: &str, thread: &str| {
+        serde_json::json!({
+            "id": "9001",
+            "messages": [{ "id": id, "threadId": thread }],
+            "messagesDeleted": [{ "message": { "id": id, "threadId": thread } }],
+        })
+    };
+    let history = serde_json::json!({
+        "history": [
+            // t2's only email: nothing of t2 is left.
+            deleted("m3", "t2"),
+            // One of t1's two emails: t1 keeps m2.
+            deleted("m1", "t1"),
+            // An email of never-cached t9, in a record that also lists an
+            // email of never-cached t7 it didn't delete.
+            {
+                "id": "9002",
+                "messages": [
+                    { "id": "m9", "threadId": "t9" },
+                    { "id": "m7", "threadId": "t7" },
+                ],
+                "messagesDeleted": [{ "message": { "id": "m9", "threadId": "t9" } }],
+            },
+            // t4's only email goes and a new one arrives, in one record:
+            // only the typed addition says t4 lives on.
+            {
+                "id": "9003",
+                "messages": [{ "id": "m5", "threadId": "t4" }],
+                "messagesAdded": [{ "message": { "id": "m6", "threadId": "t4", "labelIds": ["INBOX"] } }],
+                "messagesDeleted": [{ "message": { "id": "m5", "threadId": "t4" } }],
+            },
+            // A label change on an email of never-cached t8.
+            {
+                "id": "9004",
+                "messages": [{ "id": "m8", "threadId": "t8" }],
+                "labelsAdded": [{ "message": { "id": "m8", "threadId": "t8", "labelIds": ["STARRED"] }, "labelIds": ["STARRED"] }],
+            },
+        ],
+        "historyId": "9005",
+    });
+    Mock::given(path("/gmail/v1/users/me/history"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(history))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/batch/gmail/v1"))
+        .respond_with(BatchResponder(HashMap::from([
+            ("t1", "thread_t1_m2_only.json"),
+            ("t4", "thread_t4_m6_only.json"),
+        ])))
+        .with_priority(2)
+        .mount(&server)
+        .await;
+
+    let outcome = run(&db, &server, account).await.unwrap();
+    assert_eq!(outcome.kind, SyncKind::Incremental);
+    assert_eq!(
+        outcome.changed_threads, 6,
+        "skipped threads still count as changed"
+    );
+
+    let asked: String = server.received_requests().await.unwrap()[before..]
+        .iter()
+        .filter(|r| r.url.path() == "/batch/gmail/v1")
+        .map(|r| String::from_utf8_lossy(&r.body).into_owned())
+        .collect();
+    for (thread, why) in [
+        ("t1", "t1 still has an email"),
+        ("t4", "t4 got a new email"),
+        ("t7", "the record lists t7's email without deleting it"),
+        ("t8", "t8 had a label change"),
+    ] {
+        assert!(asked.contains(&format!("/threads/{thread}?")), "{why}");
+    }
+    assert!(!asked.contains("/threads/t2?"), "nothing of t2 is left");
+    assert!(!asked.contains("/threads/t9?"), "t9 was never cached");
+
+    let conn = db.conn();
+    let emails = |thread: &str| -> Vec<String> {
+        conn.prepare(
+            "SELECT m.gmail_message_id FROM messages m JOIN threads t ON t.id = m.thread_id
+             WHERE t.account_id = ?1 AND t.gmail_thread_id = ?2 ORDER BY m.gmail_message_id",
+        )
+        .unwrap()
+        .query_map(rusqlite::params![account, thread], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+    };
+    assert!(store::thread_id_for(&conn, account, "t2")
+        .unwrap()
+        .is_none());
+    assert_eq!(emails("t1"), ["m2"]);
+    assert_eq!(emails("t4"), ["m6"]);
 }

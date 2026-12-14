@@ -165,7 +165,12 @@ export function spansAccounts(s: Selection, accountCount: number): boolean {
  */
 export function selectionTitle(s: Selection, accounts: Account[], labels: Label[]): string {
   const v = s.view;
-  if (v.kind === "search") return `Results for “${v.text}”`;
+  if (v.kind === "search") {
+    // A search that is one quoted phrase already has its quotes: show them
+    // once, as the title's own.
+    const phrase = /^"([^"]*)"$/.exec(v.text.trim());
+    return `Results for “${phrase ? phrase[1] : v.text}”`;
+  }
   if (v.kind === "userLabel") return labels.find((l) => l.id === v.labelId)?.name ?? "Label";
   const base = viewTitle(v);
   // Every account's: named plainly, as the sidebar's "All accounts" does.

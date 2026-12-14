@@ -1,7 +1,9 @@
 import type { InfiniteData } from "@tanstack/react-query";
 import type {
   Label,
+  LabelChanged,
   MailView,
+  MessageId,
   ThreadDetail,
   ThreadId,
   ThreadPage,
@@ -15,11 +17,13 @@ export type ThreadAction =
   | { kind: "star"; starred: boolean }
   | { kind: "trash"; trashed: boolean }
   | { kind: "spam"; spam: boolean }
+  | { kind: "mute"; muted: boolean }
   | { kind: "labels"; add: Label[]; remove: Label[] };
 
-type Flags = Pick<ThreadSummary, "unread" | "starred" | "inInbox" | "inTrash" | "inSpam"> & {
-  partlyTrashed?: true;
-};
+type Flags = Pick<ThreadSummary, "unread" | "starred" | "inInbox" | "inTrash" | "inSpam"> &
+  Partial<Pick<ThreadSummary, "muted">> & {
+    partlyTrashed?: true;
+  };
 
 /**
  * The Trash view's rows, with each conversation only some of whose emails
@@ -71,7 +75,7 @@ export function labelToggle(
  * (e.g. star all unless every one is already starred).
  */
 export function toggleFor(
-  kind: "read" | "archive" | "star" | "trash" | "spam",
+  kind: "read" | "archive" | "star" | "trash" | "spam" | "mute",
   threads: Flags[],
 ): ThreadAction | null {
   if (threads.length === 0) return null;
@@ -89,6 +93,8 @@ export function toggleFor(
       return { kind, trashed: threads.some((t) => !t.inTrash) };
     case "spam":
       return { kind, spam: threads.some((t) => !t.inSpam) };
+    case "mute":
+      return { kind, muted: threads.some((t) => !t.muted) };
   }
 }
 
@@ -132,6 +138,10 @@ export function leavesView(action: ThreadAction, view: MailView): boolean {
       return action.spam ? system !== "spam" : system === "spam";
     case "star":
       return !action.starred && system === "starred";
+    // Muting archives, as Gmail's Mute does; unmuting leaves it where it
+    // is (the mute label's own view is read again after the action).
+    case "mute":
+      return action.muted && system === "inbox";
     case "labels":
       return view.kind === "userLabel" && action.remove.some((l) => l.id === view.labelId);
     case "read":
@@ -139,6 +149,21 @@ export function leavesView(action: ThreadAction, view: MailView): boolean {
       // list refreshes rather than vanishing from under the pointer.
       return false;
   }
+}
+
+/**
+ * `leavesView` for one row. In the Trash, Move to Inbox takes out only a
+ * conversation wholly in the Trash; one only partly there keeps its deleted
+ * emails in the Trash (`set_archived` in Rust), so it stays in the view.
+ */
+export function rowLeavesView(
+  action: ThreadAction,
+  view: MailView,
+  t: Pick<ThreadSummary, "inTrash">,
+): boolean {
+  if (!leavesView(action, view)) return false;
+  const inTrashView = view.kind === "system" && view.label === "trash";
+  return !(action.kind === "archive" && !action.archived && inTrashView && !t.inTrash);
 }
 
 /** A list row after the action. */
@@ -161,6 +186,8 @@ export function updateSummary(action: ThreadAction, t: ThreadSummary): ThreadSum
       return { ...t, inTrash: action.trashed, inInbox: action.trashed ? false : t.inInbox };
     case "spam":
       return { ...t, inSpam: action.spam, inInbox: !action.spam };
+    case "mute":
+      return { ...t, muted: action.muted, inInbox: action.muted ? false : t.inInbox };
     case "labels": {
       const removed = new Set(action.remove.map((l) => l.id));
       const kept = t.labelIds.filter((id) => !removed.has(id));
@@ -180,7 +207,6 @@ export function withAction(
   view: MailView,
 ): (InfiniteData<ThreadPage> & { local?: true }) | undefined {
   if (!data) return data;
-  const leaves = leavesView(action, view);
   return {
     ...data,
     // The app's own update: the Unread list takes it as it is (unreadList.ts).
@@ -188,7 +214,7 @@ export function withAction(
     pages: data.pages.map((page) => ({
       ...page,
       threads: page.threads.flatMap((t) =>
-        !ids.has(t.id) ? [t] : leaves ? [] : [updateSummary(action, t)],
+        !ids.has(t.id) ? [t] : rowLeavesView(action, view, t) ? [] : [updateSummary(action, t)],
       ),
     })),
   };
@@ -264,32 +290,131 @@ export function withDetailAction(
         thread,
         messages: detail.messages.map((m) => ({ ...m, inInbox: !action.spam })),
       };
+    case "mute":
+      return action.muted
+        ? { ...detail, thread, messages: detail.messages.map((m) => ({ ...m, inInbox: false })) }
+        : { ...detail, thread };
     default:
       return { ...detail, thread };
   }
 }
 
+/** A conversation's state before an action, as its row showed it, for Undo. */
+export type StateBefore = Pick<
+  ThreadSummary,
+  "unread" | "starred" | "inInbox" | "inTrash" | "inSpam"
+> &
+  Partial<Pick<ThreadSummary, "muted">>;
+
 /**
- * What Undo runs for `action` on `ids`: its inverse, except for Move to
- * Inbox, which takes conversations in the Trash (`wasInTrash`, noted when
- * it ran) out of it too: those go back to the Trash, which also takes them
- * out of the Inbox; the rest are archived (owner, 2026-11-12).
+ * Whether a conversation was already as `action` leaves it, so the action
+ * changed nothing there and Undo leaves it alone: archiving one already
+ * archived, then Undo, doesn't move it to the Inbox. Only an action that
+ * only clears a flag can tell: a row's Inbox, star, unread and mute show
+ * whether any of its emails has them, so a row without one has none. A
+ * row with one may still have emails without it, which the action changed,
+ * so Undo puts those back as before. Trash is the other way round: a row
+ * shows it only when every email is there. Labels are put back email by
+ * email instead (`labelUndo`).
+ */
+function alreadyDone(action: ThreadAction, was: StateBefore): boolean {
+  switch (action.kind) {
+    case "read":
+      return action.read && !was.unread;
+    case "star":
+      return !action.starred && !was.starred;
+    case "archive":
+      return action.archived && !was.inInbox;
+    case "trash":
+      return action.trashed && was.inTrash;
+    // Not spam also moves to the Inbox, so it can change a row without Spam.
+    case "spam":
+      return false;
+    // Undo of a Mute has always left out the ones muted before (and of an
+    // Unmute, those not muted).
+    case "mute":
+      return action.muted === (was.muted ?? false);
+    case "labels":
+      return false;
+  }
+}
+
+/**
+ * What Undo runs for `action` on `ids`, the conversations it changed:
+ * its inverse, for those that weren't already as it leaves them (`before`,
+ * noted when it ran; one with no note counts as changed). Except Move to
+ * Inbox, which takes conversations in the Trash out of it too: those go
+ * back to the Trash, which also takes them out of the Inbox; the rest are
+ * archived (owner, 2026-11-12). And Mute, which archives too, so its Undo
+ * puts back both what it did: it unmutes the ones that weren't muted, and
+ * moves back to the Inbox the ones that were there. Undo of Unmute mutes
+ * again the ones that were muted, which archives, so it moves the ones
+ * that were in the Inbox back too.
  */
 export function undoActions(
   action: ThreadAction,
   ids: readonly ThreadId[],
-  wasInTrash: ReadonlySet<ThreadId>,
+  before: ReadonlyMap<ThreadId, StateBefore> = new Map(),
 ): { action: ThreadAction; ids: ThreadId[] }[] {
+  const changed = ids.filter((i) => {
+    const was = before.get(i);
+    return !was || !alreadyDone(action, was);
+  });
+  if (action.kind === "mute") {
+    const inbox = ids.filter((i) => before.get(i)?.inInbox === true);
+    return [
+      ...(changed.length > 0 ? [{ action: inverse(action), ids: changed }] : []),
+      ...(inbox.length > 0
+        ? [{ action: { kind: "archive", archived: false } as const, ids: inbox }]
+        : []),
+    ];
+  }
+  if (changed.length === 0) return [];
   if (action.kind !== "archive" || action.archived)
-    return [{ action: inverse(action), ids: [...ids] }];
-  const trashed = ids.filter((i) => wasInTrash.has(i));
-  const rest = ids.filter((i) => !wasInTrash.has(i));
+    return [{ action: inverse(action), ids: changed }];
+  const trashed = changed.filter((i) => before.get(i)?.inTrash === true);
+  const rest = changed.filter((i) => before.get(i)?.inTrash !== true);
   return [
     ...(trashed.length > 0
       ? [{ action: { kind: "trash", trashed: true } as const, ids: trashed }]
       : []),
     ...(rest.length > 0 ? [{ action: inverse(action), ids: rest }] : []),
   ];
+}
+
+/**
+ * Undo of a label change, email by email: each conversation's emails the
+ * change touched (`threads_change_labels` says which) get the label back
+ * or lose it again, and an email that had it before keeps it. A label not
+ * among `labels` (the action's own) is left out. `row` is what the
+ * conversation's row shows meanwhile: it loses an added label only when
+ * no other email had it, and gets a removed one back.
+ */
+export function labelUndo(
+  changed: readonly LabelChanged[],
+  labels: readonly Label[],
+): {
+  threadId: ThreadId;
+  ids: MessageId[];
+  add: Label[];
+  remove: Label[];
+  row: ThreadAction | null;
+}[] {
+  return changed.flatMap((c) => {
+    const label = labels.find((l) => l.id === c.label);
+    if (!label || c.messages.length === 0) return [];
+    const add = c.added ? [] : [label];
+    const remove = c.added ? [label] : [];
+    return [
+      {
+        threadId: c.thread,
+        ids: [...c.messages],
+        add,
+        remove,
+        row: c.added && c.alreadyOn ? null : { kind: "labels" as const, add, remove },
+      },
+    ];
+  });
 }
 
 /** The action that puts things back (for Undo). */
@@ -305,6 +430,8 @@ export function inverse(action: ThreadAction): ThreadAction {
       return { kind: "trash", trashed: !action.trashed };
     case "spam":
       return { kind: "spam", spam: !action.spam };
+    case "mute":
+      return { kind: "mute", muted: !action.muted };
     case "labels":
       return { kind: "labels", add: action.remove, remove: action.add };
   }
@@ -326,6 +453,10 @@ export function actionMessage(action: ThreadAction, count: number): string | nul
       return action.trashed ? `${what} moved to Trash` : `${what} restored from Trash`;
     case "spam":
       return action.spam ? `${what} reported as spam` : `${what} marked not spam`;
+    // Short, as the other actions' lines are: the open conversation's
+    // banner says what Mute does and that it needs the app open (owner).
+    case "mute":
+      return action.muted ? `${what} muted` : `${what} unmuted`;
     case "labels": {
       const parts = [
         action.add.length > 0 && `Labeled ${quoted(action.add)}`,
@@ -351,6 +482,8 @@ export function actionLabel(action: ThreadAction): string {
       return action.trashed ? "Move to Trash" : "Restore from Trash";
     case "spam":
       return action.spam ? "Report spam" : "Not spam";
+    case "mute":
+      return action.muted ? "Mute" : "Unmute";
     case "labels":
       return "Labels…";
   }
@@ -369,9 +502,44 @@ export function actionVerb(action: ThreadAction): string {
       return action.trashed ? "move to Trash" : "restore from Trash";
     case "spam":
       return action.spam ? "report spam" : "mark as not spam";
+    case "mute":
+      return action.muted ? "mute" : "unmute";
     case "labels":
       return "change labels";
   }
+}
+
+/**
+ * The error line when Gmail refused some of an action's conversations and
+ * took the rest: "Couldn’t move 1 of 3 conversations to Inbox: …". The
+ * toast keeps Undo for the ones that went through, where the action has one.
+ */
+export function partlyRefusedMessage(
+  action: ThreadAction,
+  refused: number,
+  total: number,
+  error: string,
+): string {
+  const n = `${refused} of ${total} conversations`;
+  const what = (() => {
+    switch (action.kind) {
+      case "read":
+        return `mark ${n} as ${action.read ? "read" : "unread"}`;
+      case "archive":
+        return action.archived ? `archive ${n}` : `move ${n} to Inbox`;
+      case "star":
+        return `${action.starred ? "star" : "unstar"} ${n}`;
+      case "trash":
+        return action.trashed ? `move ${n} to Trash` : `restore ${n} from Trash`;
+      case "spam":
+        return action.spam ? `report ${n} as spam` : `mark ${n} as not spam`;
+      case "mute":
+        return `${action.muted ? "mute" : "unmute"} ${n}`;
+      case "labels":
+        return `change labels on ${n}`;
+    }
+  })();
+  return `Couldn’t ${what}: ${error}`;
 }
 
 /** What opens when the open conversation leaves the list (Settings → Viewing). */

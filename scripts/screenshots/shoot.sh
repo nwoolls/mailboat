@@ -16,7 +16,9 @@ backdrop=$!
 trap 'kill "$backdrop" 2>/dev/null || true' EXIT
 sleep 1.2
 osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $pid) to true" >/dev/null 2>&1
-"$OUT/bin/mouse" 2500 60
+# KEEP_POINTER=1 leaves it where it is, for a card that shows only while the
+# pointer rests on something (a capture never draws the pointer).
+[ -n "${KEEP_POINTER:-}" ] || "$OUT/bin/mouse" 2500 60
 sleep 1.2
 screencapture -R 552,260,1600,900 -x "$2"
 kill "$backdrop" 2>/dev/null || true

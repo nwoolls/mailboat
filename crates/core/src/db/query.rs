@@ -171,7 +171,12 @@ const THREAD_COLUMNS: &str = concat!(
           WHERE tl.thread_id = t.id AND l.gmail_label_id = 'SPAM'),
   EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id AND ",
     sent_not_draft!(),
-    ")"
+    "),
+  EXISTS (SELECT 1 FROM thread_labels tl JOIN labels l ON l.id = tl.label_id
+          WHERE tl.thread_id = t.id AND l.kind = 'user' AND l.name = '",
+    // `mute::LABEL`, which a const can't be spliced from (a test checks).
+    env!("BRAND_NAME"),
+    ": Muted')"
 );
 
 /// How long a sign-in code is worth showing on its row: codes expire in
@@ -203,6 +208,7 @@ fn thread_from_row(row: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         in_sent: row.get(15)?,
         // Filled in by `add_code`, which needs the newest message.
         sign_in_code: None,
+        muted: row.get(16)?,
     })
 }
 
@@ -336,7 +342,7 @@ fn list(
         MailView::Search {
             text,
             with_spam_trash,
-        } => search_clauses(text, *with_spam_trash, &mut clauses, &mut values),
+        } => box_search_clauses(conn, text, *with_spam_trash, &mut clauses, &mut values)?,
         MailView::SavedSearch { id } => {
             let Some((text, account)) = local_search::saved_row(conn, *id)? else {
                 return Ok(ThreadPage {
@@ -357,11 +363,49 @@ fn list(
         }
     }
 
+    // A search from the search box is ordered by how it matched first
+    // (`search_rank`), then by date. Saved searches stay in date order, as
+    // a mailbox is: Unread's kept rows are placed by date (`unreadList.ts`).
+    let rank = match &query.view {
+        MailView::Search {
+            text,
+            with_spam_trash,
+        } => {
+            let rest = local_search::split_accounts(text).1;
+            // Text the cache answers itself has no words to rank by.
+            match local_search::parse(&rest) {
+                Some(_) => None,
+                None => search_rank(&rest, *with_spam_trash),
+            }
+        }
+        _ => None,
+    };
+
     if let Some(cursor) = &query.cursor {
-        clauses.push(format!("({last} < ? OR ({last} = ? AND t.id < ?))"));
-        values.push(Value::Integer(cursor.last_message_at));
-        values.push(Value::Integer(cursor.last_message_at));
-        values.push(Value::Integer(cursor.thread_id.0));
+        match &rank {
+            Some((rank_sql, fts)) => {
+                // Later rows have a higher group, or the same group and an
+                // older date, or the same date and a lower id. Compared
+                // directly: negating a cursor's values could overflow.
+                let group = i64::from(cursor.rank.unwrap_or(0));
+                clauses.push(format!(
+                    "({rank_sql} > ? OR ({rank_sql} = ? AND ({last} < ? OR ({last} = ? AND t.id < ?))))"
+                ));
+                values.push(fts.clone());
+                values.push(Value::Integer(group));
+                values.push(fts.clone());
+                values.push(Value::Integer(group));
+                values.push(Value::Integer(cursor.last_message_at));
+                values.push(Value::Integer(cursor.last_message_at));
+                values.push(Value::Integer(cursor.thread_id.0));
+            }
+            None => {
+                clauses.push(format!("({last} < ? OR ({last} = ? AND t.id < ?))"));
+                values.push(Value::Integer(cursor.last_message_at));
+                values.push(Value::Integer(cursor.last_message_at));
+                values.push(Value::Integer(cursor.thread_id.0));
+            }
+        }
     }
 
     // When `visible`, the row's date is the newest visible email's, so
@@ -372,26 +416,44 @@ fn list(
     } else {
         format!("WHERE {}", clauses.join(" AND "))
     };
+    // The group is the last column, so its value is bound first.
+    let (rank_column, rank_order) = match &rank {
+        Some((rank_sql, fts)) => {
+            values.insert(0, fts.clone());
+            (format!(", {rank_sql} AS search_rank"), "search_rank, ")
+        }
+        None => (String::new(), ""),
+    };
     // Fetch one extra row to know whether another page exists.
     let sql = format!(
-        "SELECT {columns} FROM threads t {where_sql}
-         ORDER BY {last} DESC, t.id DESC LIMIT {}",
+        "SELECT {columns}{rank_column} FROM threads t {where_sql}
+         ORDER BY {rank_order}{last} DESC, t.id DESC LIMIT {}",
         limit + 1
     );
     let mut stmt = conn.prepare(&sql)?;
-    let mut threads: Vec<ThreadSummary> = stmt
-        .query_map(params_from_iter(values), thread_from_row)?
+    let rows: Vec<(ThreadSummary, Option<u8>)> = stmt
+        .query_map(params_from_iter(values), |row| {
+            let group = match rank {
+                Some(_) => Some(row.get(row.as_ref().column_count() - 1)?),
+                None => None,
+            };
+            Ok((thread_from_row(row)?, group))
+        })?
         .collect::<rusqlite::Result<_>>()?;
 
-    let next_cursor = if threads.len() > limit as usize {
-        threads.truncate(limit as usize);
-        threads.last().map(|t| ListCursor {
+    let next_cursor = (rows.len() > limit as usize).then(|| {
+        let (t, group) = &rows[limit as usize - 1];
+        ListCursor {
             last_message_at: t.last_message_at,
             thread_id: t.id,
-        })
-    } else {
-        None
-    };
+            rank: *group,
+        }
+    });
+    let mut threads: Vec<ThreadSummary> = rows
+        .into_iter()
+        .take(limit as usize)
+        .map(|(t, _)| t)
+        .collect();
     let mut body_reads = MAX_BODY_READS;
     for t in &mut threads {
         add_code(conn, t, &mut body_reads);
@@ -451,6 +513,50 @@ fn search_clauses(
     values.push(Value::Text(search_key(text, with_spam_trash)));
 }
 
+/// The conditions of the search box's text: its `account:` terms, the
+/// cache's own, and a search for the rest (`search_clauses`). Text that is
+/// only `account:` terms lists those accounts' mail, as All Mail does. When
+/// the rest is all terms the cache answers (`local_search::parse`), such as
+/// `in:trash` or `is:unread`, the cache answers it as a saved search's, so
+/// it works offline and isn't looked for as words, listed by date. Spam and
+/// Trash still follow `with_spam_trash`, not the text: an AI app's search
+/// (`with_spam_trash` off) stays out of them even with `in:trash`, and the
+/// desktop turns it on for text that names them (`search_box_view`). With
+/// it off, each term is checked on the emails outside Spam and Trash only.
+fn box_search_clauses(
+    conn: &Connection,
+    text: &str,
+    with_spam_trash: bool,
+    clauses: &mut Vec<String>,
+    values: &mut Vec<Value>,
+) -> Result<()> {
+    let (accounts, rest) = local_search::split_accounts(text);
+    let (more, more_values) = local_search::clauses(conn, &accounts)?;
+    clauses.extend(more);
+    values.extend(more_values);
+    if rest.trim().is_empty() {
+        if !with_spam_trash {
+            clauses.push(IN_ALL_MAIL.into());
+        }
+    } else if let Some(terms) = local_search::parse(&rest) {
+        // Without Spam and Trash, each term must hold on an email outside
+        // them, as words must (`search_clauses`): a trashed reply alone
+        // never makes a conversation match.
+        let only = if with_spam_trash {
+            None
+        } else {
+            clauses.push(IN_ALL_MAIL.into());
+            Some(OUTSIDE_SPAM_TRASH)
+        };
+        let (more, more_values) = local_search::clauses_on(conn, &terms, only)?;
+        clauses.extend(more);
+        values.extend(more_values);
+    } else {
+        search_clauses(&rest, with_spam_trash, clauses, values);
+    }
+    Ok(())
+}
+
 /// The conditions of a saved search's text: the cache's own when it can
 /// answer it (`local_search::parse`), else a search, as the search box's,
 /// with Spam and Trash when the text names them.
@@ -469,23 +575,87 @@ fn saved_clauses(
             clauses.extend(more);
             values.extend(more_values);
         }
-        None => search_clauses(text, local_search::spam_trash_for(text), clauses, values),
+        None => box_search_clauses(
+            conn,
+            text,
+            local_search::spam_trash_for(text),
+            clauses,
+            values,
+        )?,
     }
     Ok(())
 }
 
-/// Turns user input into a safe FTS5 query: every word must match, as a
-/// prefix. Quotes are escaped so input can never be parsed as FTS syntax.
+/// Turns user input into a safe FTS5 query. Every word must match; text in
+/// double quotes must match as a phrase, its words side by side. Words
+/// match whole, except a last word that isn't in quotes, which matches as a
+/// prefix too, so a word still being typed finds something. Quotes only
+/// mark phrases, so input can never be parsed as FTS syntax (`OR`, `NEAR`,
+/// `*` and column names are plain words inside a quoted FTS string).
 fn fts_query(text: &str) -> Option<String> {
-    let terms: Vec<String> = text
-        .split_whitespace()
-        .map(|w| format!("\"{}\"*", w.replace('"', "\"\"")))
-        .collect();
-    if terms.is_empty() {
-        None
-    } else {
-        Some(terms.join(" "))
+    let mut terms: Vec<(String, bool)> = Vec::new();
+    let mut word = String::new();
+    let mut quoted = false;
+    let mut flush = |word: &mut String, quoted: bool| {
+        let w = word.trim();
+        if !w.is_empty() {
+            terms.push((w.split_whitespace().collect::<Vec<_>>().join(" "), quoted));
+        }
+        word.clear();
+    };
+    for c in text.chars() {
+        if c == '"' {
+            flush(&mut word, quoted);
+            quoted = !quoted;
+        } else if (c.is_whitespace() || c.is_control()) && !quoted {
+            flush(&mut word, false);
+        } else if c.is_control() {
+            // Inside a phrase too: SQLite refuses a NUL in an FTS query.
+            word.push(' ');
+        } else {
+            word.push(c);
+        }
     }
+    // An unclosed quote is a phrase to the end.
+    flush(&mut word, quoted);
+    let last = terms.len().checked_sub(1)?;
+    Some(
+        terms
+            .iter()
+            .enumerate()
+            .map(|(i, (t, quoted))| {
+                let star = if i == last && !quoted { "*" } else { "" };
+                format!("\"{}\"{star}", t.replace('"', "\"\""))
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
+/// How a search's conversation matched, for its order (`list`): `0` when
+/// the words are all in the subject, sender or recipients of one of its
+/// emails, `1` otherwise (only in the text, or found by Gmail alone). Within
+/// a group the newest comes first. Gmail orders its own results by a
+/// relevance it doesn't share, and its hits arrive a page at a time, so a
+/// full relevance score would reshuffle the list as they come in; two
+/// groups keep it steady while putting the likeliest ones first.
+///
+/// The SQL for the group, and the value of its one `?`. Emails in Spam and
+/// Trash count only when the search takes them in, as for matching.
+fn search_rank(text: &str, with_spam_trash: bool) -> Option<(String, Value)> {
+    let fts = fts_query(text)?;
+    let outside = if with_spam_trash {
+        String::new()
+    } else {
+        format!(" AND {OUTSIDE_SPAM_TRASH}")
+    };
+    Some((
+        format!(
+            "(CASE WHEN t.id IN (SELECT m.thread_id FROM messages_fts f JOIN messages m ON m.id = f.rowid
+                                 WHERE messages_fts MATCH ?{outside}) THEN 0 ELSE 1 END)"
+        ),
+        Value::Text(format!("{{subject sender recipients}} : ({fts})")),
+    ))
 }
 
 /// The most rows of a page that may read a body for a sign-in code: the
@@ -926,9 +1096,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_muted_column_names_the_mute_label() {
+        assert!(THREAD_COLUMNS.contains(&format!("l.name = '{}'", crate::mute::LABEL)));
+    }
+
+    #[test]
     fn fts_query_escapes_user_input() {
         assert_eq!(fts_query("  "), None);
-        assert_eq!(fts_query("hello wor").unwrap(), "\"hello\"* \"wor\"*");
-        assert_eq!(fts_query("a\"b OR").unwrap(), "\"a\"\"b\"* \"OR\"*");
+        assert_eq!(fts_query("hello wor").unwrap(), "\"hello\" \"wor\"*");
+        assert_eq!(
+            fts_query("\"change  control\"").unwrap(),
+            "\"change control\""
+        );
+        assert_eq!(fts_query("a\"b OR").unwrap(), "\"a\" \"b OR\"");
+        assert_eq!(fts_query("\"\" OR").unwrap(), "\"OR\"*");
+        assert_eq!(fts_query("\""), None);
+        assert_eq!(fts_query("a\0b \"c\0d\"").unwrap(), "\"a\" \"b\" \"c d\"");
     }
 }

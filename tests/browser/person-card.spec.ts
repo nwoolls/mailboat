@@ -22,11 +22,30 @@ async function focusReader(page: Page) {
 const order = (page: Page) =>
   page.evaluate(() => (window as unknown as { __order?: string[] }).__order ?? []);
 
-/** The first email, with its Details open. */
+/**
+ * The first email, with its Details open and done opening. Details grows
+ * in a fold that clips what it holds: a click on a name still clipped makes
+ * Playwright scroll the fold to reach it, the scroll drops back as the
+ * fold finishes, and the name under the pointer is someone else's
+ * (docs/ROADMAP.md → Flaky tests).
+ */
 async function openDetails(page: Page) {
   await page.goto("/tests/browser/harness.html?recipients=many");
   const card = page.locator("section[data-message-id]").first();
-  await card.getByRole("button", { name: "Details" }).click();
+  const details = card.getByRole("button", { name: "Details" });
+  await details.click();
+  await expect(details).toHaveAttribute("aria-expanded", "true");
+  // Open all the way: the fold (the grid two levels up from the list) as
+  // tall as what it holds, so nothing in it is clipped. Waiting for its
+  // transition to end could look before the transition starts.
+  const fold = card.locator("dl").locator("xpath=../..");
+  await expect
+    .poll(() =>
+      fold.evaluate(
+        (el) => el.getBoundingClientRect().height >= el.firstElementChild!.scrollHeight - 0.5,
+      ),
+    )
+    .toBe(true);
   const person = card.getByRole("button", { name: "To Person 1 <to1@x.example>" });
   await expect(person).toBeInViewport();
   return { card, person };

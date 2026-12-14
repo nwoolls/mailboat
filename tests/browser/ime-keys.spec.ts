@@ -146,6 +146,12 @@ for (const way of ways) {
     await page.getByRole("button", { name: "Reply", exact: true }).click();
     const reply = page.getByRole("region", { name: "Reply" });
     const to = reply.getByRole("combobox", { name: "To" });
+    // The reply puts the keyboard in its text as it opens, and again a
+    // frame later (TipTap's focus, in WebKit). On a busy machine that frame
+    // came after the move to To and took the keyboard back from it
+    // (docs/ROADMAP.md → Flaky tests), so To waits for it to have passed.
+    await expect(reply.locator(".ProseMirror")).toBeFocused();
+    await frames(page);
     await to.focus();
     const chips = reply.locator("[data-chip-remove]");
     const before = await chips.count();

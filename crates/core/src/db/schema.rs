@@ -617,13 +617,38 @@ CREATE INDEX IF NOT EXISTS messages_by_account_date ON messages (account_id, int
 /// kana, ideographs), Hangul syllables (U+AC00–U+D7AF), compatibility
 /// ideographs (U+F900–U+FAFF), half-width katakana (U+FF61–U+FF9F) and
 /// U+FFFD. A calendar part is marked as not read too, as in V28.
+///
+/// The test is `cjk_or_replacement` (`db::register_migration_functions`),
+/// a Rust function: it runs at startup, before the window shows, over every
+/// cached body, and SQLite's `GLOB` with a character class (what beta.5
+/// shipped) took seconds on a large cache. It marks the same bodies.
 pub const MIGRATION_V31: &str = concat!(
     "UPDATE message_bodies SET parts_version = 0, calendar_read = 0 WHERE calendar_read AND ",
-    "calendar GLOB '*[\u{2e80}-\u{9fff}\u{ac00}-\u{d7af}\u{f900}-\u{faff}\u{ff61}-\u{ff9f}\u{fffd}]*';\n",
+    "cjk_or_replacement(calendar);\n",
     "UPDATE message_bodies SET parts_version = 0 WHERE parts_version > 0 AND (",
-    "html GLOB '*[\u{2e80}-\u{9fff}\u{ac00}-\u{d7af}\u{f900}-\u{faff}\u{ff61}-\u{ff9f}\u{fffd}]*' ",
-    "OR text GLOB '*[\u{2e80}-\u{9fff}\u{ac00}-\u{d7af}\u{f900}-\u{faff}\u{ff61}-\u{ff9f}\u{fffd}]*');"
+    "cjk_or_replacement(html) OR cjk_or_replacement(text));"
 );
+
+/// Senders whose emails open adapted to the theme, chosen in the reader
+/// ("Adapted colors"), so the choice wins over Settings → Viewing → Email
+/// colors on "Original" (#418). Kept apart from `sender_color_prefs`, whose
+/// rows still mean "Original", so an older build reading the database sees
+/// what it always did; when both tables hold a sender (an older build chose
+/// "Original" again), the newer row wins (`store::sender_color_choice`).
+pub const MIGRATION_V32: &str = r#"
+CREATE TABLE IF NOT EXISTS sender_color_adapted (
+  sender_email TEXT PRIMARY KEY COLLATE NOCASE,
+  updated_at INTEGER NOT NULL
+);
+"#;
+
+/// Each account's writing style for the AI writing assistant (Settings →
+/// AI → Writing style): how drafts from that account should sound, in the
+/// owner's words. Empty is no style (the assistant's own default). Kept on
+/// the account's row, so removing the account removes it.
+pub const MIGRATION_V33: &str = r#"
+ALTER TABLE accounts ADD COLUMN writing_style TEXT NOT NULL DEFAULT '';
+"#;
 
 /// Addresses sent through the person's own mail server (`crate::smtp`).
 /// Each belongs to a Gmail account and goes with it; the password is in
@@ -635,7 +660,7 @@ pub const MIGRATION_V31: &str = concat!(
 /// `smtp_sent_copies` holds a message the server took but Gmail's Sent
 /// hasn't been given yet (`messages.insert` failed): the whole message,
 /// as sent, with its Bcc, kept until the copy is made.
-pub const MIGRATION_V32: &str = r#"
+pub const MIGRATION_V34: &str = r#"
 CREATE TABLE IF NOT EXISTS smtp_identities (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

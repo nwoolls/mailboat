@@ -85,6 +85,7 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
       ["s", "Star / Unstar"],
       ["!", "Report spam / Not spam"],
       ["l", "Labels"],
+      ["m", "Mute / Unmute"],
       ["x", "Pick the selected conversation"],
       [IS_MAC ? "⇧↓ / ⇧↑" : "Shift+↓ / Shift+↑", "Pick a range"],
       [`z or ${accelLabel("Cmd+Z")}`, "Undo"],

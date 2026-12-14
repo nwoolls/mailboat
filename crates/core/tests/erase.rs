@@ -136,6 +136,7 @@ fn erasing_empties_every_table_but_the_databases_own_bookkeeping() {
         settings::save(&conn, &s).unwrap();
         store::set_sender_allows_images(&conn, "maya@x.example", true).unwrap();
         store::set_sender_original_colors(&conn, "maya@x.example", true).unwrap();
+        store::set_sender_original_colors(&conn, "priya@x.example", false).unwrap();
         conn.execute(
             "INSERT INTO ai_usage (at, provider, purpose, ok, input_tokens, output_tokens, cost_usd)
              VALUES (0, 'apple', 'summary', 1, 1, 1, NULL)",
@@ -167,6 +168,7 @@ fn erasing_empties_every_table_but_the_databases_own_bookkeeping() {
         "app_settings",
         "sender_image_prefs",
         "sender_color_prefs",
+        "sender_color_adapted",
         "ai_summaries",
         "ai_usage",
         "mcp_log",

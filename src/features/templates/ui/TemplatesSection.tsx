@@ -83,7 +83,7 @@ export function TemplatesSection({
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[13px] font-medium">{t.name}</div>
                 <div className="truncate text-xs text-content/50">{templateLine(t) || "Empty"}</div>
-                <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] text-content/45">
+                <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] text-muted">
                   {[
                     t.from && `From ${t.from}`,
                     t.to.length + t.cc.length + t.bcc.length > 0 &&

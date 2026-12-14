@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useId, useState, useSyncExternalStore } from "react";
 import {
   commands,
   type Account,
@@ -25,6 +25,8 @@ import {
   useIdentities,
   useOutsideRule,
   useMakeDefaultMailApp,
+  useOpenAtLogin,
+  useSetOpenAtLogin,
   useSaveAppSettings,
   useSetAccountColor,
   useSmtpIdentities,
@@ -40,6 +42,7 @@ import { SHORTCUTS } from "../../mailbox/model/shortcuts";
 import type {
   AppSettings,
   DockBadge,
+  EmailColors,
   NotificationContent,
   NotifyFor,
   RemoteImages,
@@ -94,6 +97,7 @@ import { AppIconPicker } from "./AppIconPicker";
 import { IS_MAC, PLATFORM, revealLabel, systemName } from "../../../shared/lib/platform";
 import { iconSetting, shownIcon } from "../model/appIcon";
 import { defaultMailAppRow } from "../model/mailApp";
+import { openAtLoginRow } from "../model/openAtLogin";
 import { describeImageCache, IMAGE_CACHE_SIZES } from "../model/imageCache";
 import { APP_NAME } from "../../../shared/lib/brand";
 import { leavesRows, staysOnThisComputer } from "../model/privacy";
@@ -113,7 +117,7 @@ export function GeneralSection() {
   const [showingLicenses, setShowingLicenses] = useState(false);
   return (
     <>
-      <DefaultMailAppGroup />
+      <SystemGroup />
       <Group title="About">
         <Row label={`${APP_NAME}`} description={info ? `Version ${info.version}` : undefined} />
         <Row label="Updates" description={describeUpdate(update)}>
@@ -236,32 +240,66 @@ export function PrivacySection({
   );
 }
 
-/** Whether `mailto:` links open in the app, and a button to make them. */
-function DefaultMailAppGroup() {
-  const current = useDefaultMailApp().data;
+/**
+ * The settings kept by the operating system: Open at login
+ * (`openAtLoginRow`) and which app opens `mailto:` links
+ * (`defaultMailAppRow`). Each row shows once the system has answered.
+ * Open at login is hidden where it isn't offered; Default email reader
+ * always shows, saying so where it isn't.
+ */
+function SystemGroup() {
+  const login = useOpenAtLogin().data;
+  const setOn = useSetOpenAtLogin();
+  const mailApp = useDefaultMailApp().data;
   const makeDefault = useMakeDefaultMailApp();
-  if (!current) return null;
-  const row = defaultMailAppRow(current);
+  const descriptionId = useId();
+  const loginRow = login && openAtLoginRow(login);
+  const mailAppRow = mailApp && defaultMailAppRow(mailApp);
+  if (!loginRow && !mailAppRow) return null;
   return (
-    <Group title="Email links">
-      <Row label="Default email reader" description={row.description}>
-        {row.action && (
-          <Button
-            disabled={makeDefault.isPending}
-            onClick={() =>
-              makeDefault.mutate(undefined, {
+    <Group title="System">
+      {loginRow && (
+        <Row label="Open at login" description={loginRow.description} descriptionId={descriptionId}>
+          {loginRow.action && (
+            <Button onClick={() => void commands.openAtLoginSettings()}>{loginRow.action}</Button>
+          )}
+          <Toggle
+            label="Open at login"
+            describedBy={descriptionId}
+            on={loginRow.on}
+            disabled={setOn.isPending}
+            onChange={(on) =>
+              setOn.mutate(on, {
                 onError: (e) =>
                   showToast({
                     tone: "error",
-                    message: `${APP_NAME} isn’t the default: ${errorText(e)}`,
+                    message: `Open at login didn’t change: ${errorText(e)}`,
                   }),
               })
             }
-          >
-            {row.action}
-          </Button>
-        )}
-      </Row>
+          />
+        </Row>
+      )}
+      {mailAppRow && (
+        <Row label="Default email reader" description={mailAppRow.description}>
+          {mailAppRow.action && (
+            <Button
+              disabled={makeDefault.isPending}
+              onClick={() =>
+                makeDefault.mutate(undefined, {
+                  onError: (e) =>
+                    showToast({
+                      tone: "error",
+                      message: `${APP_NAME} isn’t the default: ${errorText(e)}`,
+                    }),
+                })
+              }
+            >
+              {mailAppRow.action}
+            </Button>
+          )}
+        </Row>
+      )}
     </Group>
   );
 }
@@ -377,7 +415,7 @@ function AccountGroup({
         <>
           <AccountAvatar account={account} state={state} />
           <span className="truncate">{name || account.email}</span>
-          {name && <span className="truncate font-normal text-content/45">{account.email}</span>}
+          {name && <span className="truncate font-normal text-muted">{account.email}</span>}
         </>
       }
     >
@@ -820,6 +858,18 @@ export function ViewingSection() {
             onChange={(order) => viewingPrefs.set({ ...prefs, order })}
           />
         </Row>
+        <Row
+          label="Email colors"
+          description="Adapted emails follow the theme, with their colors adjusted in dark mode. Original shows formatted emails on white, as their senders made them; plain text still follows the theme. A sender you switch in the reader keeps that choice."
+        >
+          <Segmented
+            label="Email colors"
+            value={settings?.emailColors ?? "adapted"}
+            options={EMAIL_COLORS}
+            onChange={(emailColors) => update({ emailColors })}
+            disabled={!settings}
+          />
+        </Row>
       </Group>
       <InboxCategoriesGroup settings={settings} update={update} />
       <Group title="Search">
@@ -1110,6 +1160,11 @@ const THEMES: { value: Theme; label: string }[] = [
   { value: "dark", label: "Dark" },
 ];
 
+const EMAIL_COLORS: { value: EmailColors; label: string }[] = [
+  { value: "adapted", label: "Adapted" },
+  { value: "original", label: "Original" },
+];
+
 export function AppearanceSection({
   header,
 }: {
@@ -1211,7 +1266,7 @@ export function AppearanceSection({
                 "sidebarTint",
                 "Window",
                 "--glass-sidebar-base",
-                "The glass behind everything: sidebar, reader and list.",
+                "The glass behind everything: sidebar, reader and list. In the light theme, also how much shows through under an open email.",
               ],
               [
                 "listTint",
@@ -1422,9 +1477,7 @@ export function ToyboxSection() {
               onChange={(id) => emptyToy.set(id)}
             />
             {toyInfo && (
-              <p className="mt-2 text-[12px] leading-relaxed text-content/45">
-                {toyInfo.description}
-              </p>
+              <p className="mt-2 text-[12px] leading-relaxed text-muted">{toyInfo.description}</p>
             )}
           </div>
         )}
@@ -1470,7 +1523,7 @@ export function ToyboxSection() {
             </div>
             <div className="px-4 pb-2">
               <div className="text-[13px] font-medium text-content">Colors</div>
-              <div className="mt-1 text-[12px] leading-relaxed text-content/45">
+              <div className="mt-1 text-[12px] leading-relaxed text-muted">
                 “Mono + accent” and “Accent” follow the accent color in Appearance.
               </div>
             </div>

@@ -1,3 +1,4 @@
+import { hasAccountTerm } from "../../search/model/builder";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -57,6 +58,9 @@ export function SavedSearchDialog({
     return () => el?.close();
   }, []);
   const trimmed = query.trim();
+  // A search that names its own accounts (`account:`) covers those, and is
+  // kept for every account (as Rust stores it).
+  const namesAccounts = hasAccountTerm(trimmed);
   const local = useQuery({
     queryKey: ["searchIsLocal", trimmed],
     queryFn: () => commands.searchIsLocal(trimmed),
@@ -76,7 +80,8 @@ export function SavedSearchDialog({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (name.trim() && trimmed) onSave({ name, query: trimmed, account });
+          if (name.trim() && trimmed)
+            onSave({ name, query: trimmed, account: namesAccounts ? null : account });
         }}
       >
         <h2 id="saved-search-title" className="mb-3 text-sm font-semibold">
@@ -112,7 +117,7 @@ export function SavedSearchDialog({
             </p>
           </div>
         )}
-        {isNew && accounts.length > 1 && (
+        {isNew && accounts.length > 1 && !namesAccounts && (
           <label className="mt-3 flex flex-col gap-1">
             <span className="text-xs text-content/55">Accounts</span>
             <select

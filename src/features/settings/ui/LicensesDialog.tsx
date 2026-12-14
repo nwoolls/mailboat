@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Notices } from "../../../platform/tauri/bindings";
 import { APP_NAME } from "../../../shared/lib/brand";
+import { imeKey } from "../../../shared/lib/platform";
 import { useThirdPartyNotices } from "../../../shared/lib/queries";
 import { ClearIcon, SearchIcon } from "../../../shared/ui/icons";
 import {
@@ -42,6 +43,14 @@ export function LicensesDialog({ onClose }: { onClose: () => void }) {
       ref={ref}
       aria-labelledby="licenses-title"
       onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onKeyDown={(e) => {
+        // The app's web view keeps Esc in a search box for itself, so the
+        // dialog's cancel never comes: close on the key. Handling it here
+        // stops the cancel too, where a browser would send one.
+        if (e.key !== "Escape" || e.defaultPrevented || imeKey(e)) return;
         e.preventDefault();
         onClose();
       }}
@@ -149,7 +158,7 @@ function LicensesBrowser({ notices }: { notices: Notices }) {
         <label className="relative min-w-0 flex-[1_1_14rem]">
           <SearchIcon
             size={14}
-            className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-content/45"
+            className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted"
           />
           <input
             type="search"
@@ -163,7 +172,7 @@ function LicensesBrowser({ notices }: { notices: Notices }) {
             className="h-7 w-full rounded-md border border-content/10 bg-background-base pr-2 pl-7 text-[12px] outline-none placeholder:text-content/40 focus:border-accent"
           />
         </label>
-        <span className="ml-auto text-[11.5px] text-content/45 tabular-nums" aria-live="polite">
+        <span className="ml-auto text-[11.5px] text-muted tabular-nums" aria-live="polite">
           {plural(packages.length, "package", "packages")}
         </span>
       </div>
@@ -176,7 +185,7 @@ function LicensesBrowser({ notices }: { notices: Notices }) {
           className="max-h-[40%] shrink-0 overflow-y-auto border-b border-content/10 p-1.5 sm:max-h-none sm:w-68 sm:border-r sm:border-b-0"
         >
           {packages.length === 0 && (
-            <p className="px-3 py-6 text-center text-[12px] text-content/45">
+            <p className="px-3 py-6 text-center text-[12px] text-muted">
               Nothing matches “{query.trim()}”.
             </p>
           )}
@@ -239,6 +248,9 @@ function ListItem({
   aside: string;
   line: string;
 }) {
+  // The selected row's tint takes contrast from muted text, so it reads
+  // stronger there.
+  const muted = pressed ? "text-content/70" : "text-muted";
   return (
     <div role="listitem">
       <button
@@ -252,9 +264,9 @@ function ListItem({
       >
         <span className="flex items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
-          <span className="shrink-0 text-[11px] text-content/45 tabular-nums">{aside}</span>
+          <span className={`shrink-0 text-[11px] tabular-nums ${muted}`}>{aside}</span>
         </span>
-        <span className="block truncate text-[11px] text-content/45">{line}</span>
+        <span className={`block truncate text-[11px] ${muted}`}>{line}</span>
       </button>
     </div>
   );
@@ -268,10 +280,11 @@ function Intro({ notices }: { notices: Notices }) {
       <div className="my-3.5 flex flex-wrap gap-2">
         <Stat value={c.rust} label="Rust crates" />
         <Stat value={c.javascript} label="JavaScript packages" />
+        {c.library > 0 && <Stat value={c.library} label="prebuilt libraries" />}
         <Stat value={c.texts} label="distinct license texts" />
       </div>
       <p className="selectable mb-2.5 max-w-[60ch] text-content/75">{notices.intro}</p>
-      <p className="text-content/45">Choose a package to read its license.</p>
+      <p className="text-muted">Choose a package to read its license.</p>
     </div>
   );
 }
@@ -280,7 +293,7 @@ function Stat({ value, label }: { value: number; label: string }) {
   return (
     <div className="min-w-[7.5rem] rounded-lg border border-content/10 px-3 py-2">
       <div className="text-base font-semibold tabular-nums">{value}</div>
-      <div className="text-[11.5px] text-content/45">{label}</div>
+      <div className="text-[11.5px] text-muted">{label}</div>
     </div>
   );
 }
@@ -348,22 +361,22 @@ function PackageDetail({
     <div>
       <h3 className="flex flex-wrap items-baseline gap-2 text-[15px] font-semibold">
         <span className="selectable">{p.name}</span>
-        <span className="text-[12px] font-normal text-content/45">{p.version}</span>
+        <span className="text-[12px] font-normal text-muted">{p.version}</span>
       </h3>
       <dl className="selectable mt-3 mb-4 grid grid-cols-[max-content_1fr] gap-x-3.5 gap-y-1 text-[12px]">
-        <dt className="text-content/45">Kind</dt>
+        <dt className="text-muted">Kind</dt>
         <dd className="min-w-0">{kindName(p.kind)}</dd>
-        <dt className="text-content/45">License</dt>
+        <dt className="text-muted">License</dt>
         <dd className="min-w-0 break-words">{p.license}</dd>
         {p.repository && (
           <>
-            <dt className="text-content/45">Source</dt>
+            <dt className="text-muted">Source</dt>
             <dd className="min-w-0 break-all">{p.repository}</dd>
           </>
         )}
         {p.note && (
           <>
-            <dt className="text-content/45">Note</dt>
+            <dt className="text-muted">Note</dt>
             <dd className="min-w-0 break-words">{p.note}</dd>
           </>
         )}
@@ -383,7 +396,7 @@ function PackageDetail({
       )}
       <LicenseText text={notices.texts[current]!} />
       {others.length > 0 && (
-        <div className="mt-3.5 text-[12px] text-content/45">
+        <div className="mt-3.5 text-[12px] text-muted">
           Same text: {plural(others.length, "other package", "other packages")}
           <PackageButtons notices={notices} indexes={others} onPackage={onPackage} text={current} />
         </div>

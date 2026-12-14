@@ -13,9 +13,12 @@ use crate::error::{CoreError, Result};
 use crate::gmail::GmailClient;
 use crate::model::{AccountId, Label, LabelId, LabelKind, LabelSidebar};
 
+/// A label name as typed, without the spaces at either end. Spaces around
+/// a "/" stay (`"Foo / Bar"`), so Gmail gets the name that was typed; a
+/// part between slashes with nothing in it is refused.
 fn clean(name: &str) -> Result<String> {
-    let name = name.split('/').map(str::trim).collect::<Vec<_>>().join("/");
-    if name.is_empty() || name.split('/').any(str::is_empty) {
+    let name = name.trim().to_string();
+    if name.is_empty() || name.split('/').any(|part| part.trim().is_empty()) {
         return Err(CoreError::Invalid("A label needs a name.".into()));
     }
     Ok(name)
@@ -124,10 +127,13 @@ pub async fn rename(
         let conn = db.conn();
         let mut stmt = conn.prepare(
             "SELECT id, gmail_label_id, name FROM labels
-             WHERE account_id = ?1 AND kind = 'user' AND substr(name, 1, ?3) = ?2",
+             WHERE account_id = ?1 AND kind = 'user' AND substr(name, 1, ?3) = ?2
+               AND id != ?4",
         )?;
+        // Not the label itself, renamed under its old name ("A" to "A/B"):
+        // its own turn is held already.
         let rows = stmt.query_map(
-            params![account, prefix, prefix.chars().count() as i64],
+            params![account, prefix, prefix.chars().count() as i64, id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
         rows.collect::<rusqlite::Result<_>>()?

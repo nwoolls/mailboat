@@ -7,6 +7,7 @@ import {
   rangeChecked,
   toggleChecked,
   rangeBetween,
+  unpick,
 } from "./multiSelect";
 
 const list = [1, 2, 3, 4, 5].map((id) => ({ id }));
@@ -57,5 +58,14 @@ describe("rangeBetween", () => {
   });
   it("is empty when a row has left the list", () => {
     expect(rangeBetween(rows, 2, 9).size).toBe(0);
+  });
+});
+
+describe("unpick", () => {
+  it("drops only the rows that went", () => {
+    const picks = new Set([1, 2, 3]);
+    expect([...unpick(picks, new Set([2]))]).toEqual([1, 3]);
+    expect(unpick(picks, new Set([4]))).toBe(picks);
+    expect(unpick(picks, new Set([1, 2, 3]))).toBe(NONE);
   });
 });

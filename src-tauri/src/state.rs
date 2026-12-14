@@ -13,7 +13,7 @@ use mail_core::gmail::GmailClient;
 use mail_core::model::MailView;
 use mail_core::model::{AccountId, AttachmentId};
 use mail_core::reqwest;
-use mail_core::sealed::{FileKey, Sealed};
+use mail_core::sealed::{FileKey, OpenedCopies, Sealed};
 use mail_core::sync::{OlderCursor, Supervisor};
 use mail_core::Result;
 
@@ -70,8 +70,8 @@ pub struct AppState {
     /// Remote images downloaded when mail arrived (`mail::prefetch`),
     /// encrypted.
     pub images: Sealed,
-    /// Decrypted copies of attachments for other apps to open.
-    pub opened_dir: PathBuf,
+    /// Decrypted copies of attachments and images for other apps to open.
+    pub opened: OpenedCopies,
     /// The cache folder, for the plain folders from before encryption
     /// (`PLAIN_FOLDERS`), which Delete all data deletes too.
     pub cache_dir: PathBuf,
@@ -117,7 +117,7 @@ impl AppState {
             config_dir: dirs.config,
             attachments: Sealed::new(dirs.cache.join(ATTACHMENTS_FOLDER), dirs.files.clone()),
             images: Sealed::new(dirs.cache.join(IMAGES_FOLDER), dirs.files),
-            opened_dir: dirs.cache.join(OPENED_FOLDER),
+            opened: OpenedCopies::new(dirs.cache.join(OPENED_FOLDER)),
             cache_dir: dirs.cache.clone(),
             downloads_dir: dirs.downloads,
             saved: Mutex::new(HashMap::new()),
@@ -307,6 +307,14 @@ mod tests {
         std::fs::create_dir_all(&inner).unwrap();
         std::fs::write(inner.join("2"), b"x").unwrap();
         std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o500)).unwrap();
+        // Root ignores the folder's permissions (`scripts/linux.sh` runs
+        // the tests as root in Docker): nothing here can be made
+        // undeletable, so there's nothing to check.
+        if std::fs::write(inner.join("probe"), b"").is_ok() {
+            std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let _ = std::fs::remove_dir_all(&cache);
+            return;
+        }
         assert!(!remove_plain_folders(&cache, false));
         std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert!(

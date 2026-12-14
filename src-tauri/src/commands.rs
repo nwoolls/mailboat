@@ -362,7 +362,13 @@ async fn delete_everything(
     }
     // Decrypted copies given to other apps: best effort, as one another app
     // still has open can't be deleted on Windows; it goes at a later start.
-    mail_core::sealed::empty_dir(&state.opened_dir);
+    // None is written from here on, so a download still on its way leaves
+    // nothing behind, and Quick Look can't show one deleted under it.
+    let emptying = state.opened.start_emptying();
+    #[cfg(target_os = "macos")]
+    crate::quick_look::close(app).await;
+    emptying.empty();
+    drop(emptying);
     state.saved.lock().unwrap().clear();
     state
         .sync_log
@@ -379,6 +385,11 @@ async fn delete_everything(
 #[tauri::command]
 #[specta::specta]
 pub fn threads_list(state: State<'_, AppState>, query: ListQuery) -> CmdResult<ThreadPage> {
+    // A search naming Spam or Trash takes them in (as `threads_load_older`).
+    let query = ListQuery {
+        view: mail_core::db::local_search::search_box_view(query.view),
+        ..query
+    };
     let conn = state.db.conn();
     let split = mail_core::settings::load(&conn)?.category_split();
     Ok(query::list_threads_split(&conn, &query, &split)?)
@@ -450,7 +461,8 @@ pub async fn threads_load_older(
             };
             (accounts, MailView::SavedSearchDraft { query })
         }
-        view => (accounts, view),
+        // A search naming Spam or Trash takes them in (as `threads_list`).
+        view => (accounts, mail_core::db::local_search::search_box_view(view)),
     };
     let ids: Vec<AccountId> = match accounts {
         AccountFilter::All => accounts::list(&state.db.conn())?
@@ -459,6 +471,9 @@ pub async fn threads_load_older(
             .collect(),
         AccountFilter::Only(ids) => ids,
     };
+    // Only the accounts the view asks Gmail about: one a search's
+    // `account:` terms leave out isn't tried, so it can't fail the request.
+    let ids = mail_core::sync::older::accounts_to_ask(&state.db.conn(), &ids, &view)?;
     let mut tasks = tokio::task::JoinSet::new();
     for account in ids {
         let mut cursor = state.take_older_cursor(account, &view);
@@ -594,8 +609,9 @@ pub struct OpenedMessage {
     pub image_policy: ImagePolicy,
     /// Files attached to the message (inline images left out).
     pub attachments: Vec<Attachment>,
-    /// Shown with its original colors on the white card, because its
-    /// sender was switched to "Original colors" (remembered by address).
+    /// Shown with its original colors on the white card: its sender was
+    /// switched to "Original colors" (remembered by address), or has no
+    /// choice of its own and Settings → Viewing → Email colors says so.
     pub original_colors: bool,
     /// The package the email says is on its way, for the card above it.
     pub shipment: Option<mail::shipment::Shipment>,
@@ -661,7 +677,8 @@ async fn open_message(
     let (image_policy, sender_email) = images::policy_for_message(&state.db.conn(), message_id)?;
     let images_allowed = image_policy.allows();
     let sender_name = images::sender_name(&state.db.conn(), message_id)?;
-    let original_colors = store::sender_wants_original_colors(&state.db.conn(), &sender_email)?;
+    // The sender's own choice wins; without one, the setting decides.
+    let original_colors = store::opens_in_original_colors(&state.db.conn(), &sender_email)?;
     // Inline images are part of the email, not remote content, so they're
     // fetched (once, then cached) whatever the remote-image choice.
     let inline = match state.gmail_for(account) {
@@ -747,8 +764,9 @@ pub fn code_copy(code: String) -> CmdResult<()> {
     Ok(crate::email_menu::copy_text(&code, true).map_err(CoreError::Other)?)
 }
 
-/// Remembers (or forgets) that a sender's emails open with their original
-/// colors on the white card, for every account.
+/// Remembers whether a sender's emails open with their original colors on
+/// the white card or adapted to the theme, for every account. Either wins
+/// over Settings → Viewing → Email colors.
 #[tauri::command]
 #[specta::specta]
 pub fn sender_original_colors(
@@ -763,24 +781,50 @@ pub fn sender_original_colors(
     )?)
 }
 
+/// What an action on conversations did: the conversations Gmail took, and
+/// those it refused (put back as they were) with why, so Undo can still put
+/// back the ones that changed. A command fails only when none changed.
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadsChanged {
+    pub changed: Vec<ThreadId>,
+    pub refused: Vec<ThreadId>,
+    pub error: Option<AppError>,
+    /// For a label change: the emails it changed in the conversations
+    /// that went through, for an exact Undo (`label_changes`).
+    pub labels: Vec<mail_core::actions::LabelChanged>,
+}
+
+impl From<mail_core::actions::Applied> for ThreadsChanged {
+    fn from(applied: mail_core::actions::Applied) -> Self {
+        Self {
+            changed: applied.changed,
+            refused: applied.refused,
+            error: applied.error.map(AppError::from),
+            labels: Vec::new(),
+        }
+    }
+}
+
 /// Marks threads read or unread. Threads may span accounts; each is sent to
 /// its own account. The local cache changes immediately; anything Gmail
-/// refuses is put back, and the error is returned.
+/// refuses is put back, and reported (`ThreadsChanged`).
 #[tauri::command]
 #[specta::specta]
 pub async fn threads_set_read(
     state: State<'_, AppState>,
     thread_ids: Vec<ThreadId>,
     read: bool,
-) -> CmdResult<()> {
+) -> CmdResult<ThreadsChanged> {
     mail_core::actions::set_read(
         &state.db,
         |account| state.gmail_for(account),
         &thread_ids,
         read,
     )
-    .await?;
-    Ok(())
+    .await
+    .map(ThreadsChanged::from)
+    .map_err(AppError::from)
 }
 
 /// Archives threads (out of the Inbox) or moves them back to the Inbox.
@@ -791,15 +835,16 @@ pub async fn threads_set_archived(
     state: State<'_, AppState>,
     thread_ids: Vec<ThreadId>,
     archived: bool,
-) -> CmdResult<()> {
+) -> CmdResult<ThreadsChanged> {
     mail_core::actions::set_archived(
         &state.db,
         |account| state.gmail_for(account),
         &thread_ids,
         archived,
     )
-    .await?;
-    Ok(())
+    .await
+    .map(ThreadsChanged::from)
+    .map_err(AppError::from)
 }
 
 /// Stars or unstars threads. Routed per account like `threads_set_read`.
@@ -809,15 +854,16 @@ pub async fn threads_set_starred(
     state: State<'_, AppState>,
     thread_ids: Vec<ThreadId>,
     starred: bool,
-) -> CmdResult<()> {
+) -> CmdResult<ThreadsChanged> {
     mail_core::actions::set_starred(
         &state.db,
         |account| state.gmail_for(account),
         &thread_ids,
         starred,
     )
-    .await?;
-    Ok(())
+    .await
+    .map(ThreadsChanged::from)
+    .map_err(AppError::from)
 }
 
 /// Moves threads to the Trash, or restores them. Routed per account like
@@ -828,15 +874,16 @@ pub async fn threads_set_trashed(
     state: State<'_, AppState>,
     thread_ids: Vec<ThreadId>,
     trashed: bool,
-) -> CmdResult<()> {
+) -> CmdResult<ThreadsChanged> {
     mail_core::actions::set_trashed(
         &state.db,
         |account| state.gmail_for(account),
         &thread_ids,
         trashed,
     )
-    .await?;
-    Ok(())
+    .await
+    .map(ThreadsChanged::from)
+    .map_err(AppError::from)
 }
 
 /// Creates a user label in one account.
@@ -986,19 +1033,41 @@ pub async fn threads_set_spam(
     state: State<'_, AppState>,
     thread_ids: Vec<ThreadId>,
     spam: bool,
-) -> CmdResult<()> {
+) -> CmdResult<ThreadsChanged> {
     mail_core::actions::set_spam(
         &state.db,
         |account| state.gmail_for(account),
         &thread_ids,
         spam,
     )
-    .await?;
-    Ok(())
+    .await
+    .map(ThreadsChanged::from)
+    .map_err(AppError::from)
+}
+
+/// Mutes or unmutes threads (`mail_core::mute`). Routed per account like
+/// `threads_set_read`.
+#[tauri::command]
+#[specta::specta]
+pub async fn threads_set_muted(
+    state: State<'_, AppState>,
+    thread_ids: Vec<ThreadId>,
+    muted: bool,
+) -> CmdResult<ThreadsChanged> {
+    mail_core::actions::set_muted(
+        &state.db,
+        |account| state.gmail_for(account),
+        &thread_ids,
+        muted,
+    )
+    .await
+    .map(ThreadsChanged::from)
+    .map_err(AppError::from)
 }
 
 /// Adds and removes user labels. Each label applies only to threads of
-/// the account it belongs to.
+/// the account it belongs to. Answers with the emails it changed, per
+/// conversation and label, so Undo puts back only those.
 #[tauri::command]
 #[specta::specta]
 pub async fn threads_change_labels(
@@ -1006,8 +1075,10 @@ pub async fn threads_change_labels(
     thread_ids: Vec<ThreadId>,
     add: Vec<LabelId>,
     remove: Vec<LabelId>,
-) -> CmdResult<()> {
-    mail_core::actions::change_labels(
+) -> CmdResult<ThreadsChanged> {
+    // Read before the change, for its Undo: which emails it changes.
+    let labels = mail_core::actions::label_changes(&state.db, &thread_ids, &add, &remove)?;
+    let applied = mail_core::actions::change_labels(
         &state.db,
         |account| state.gmail_for(account),
         &thread_ids,
@@ -1015,7 +1086,11 @@ pub async fn threads_change_labels(
         &remove,
     )
     .await?;
-    Ok(())
+    let labels = applied.kept(labels);
+    Ok(ThreadsChanged {
+        labels,
+        ..applied.into()
+    })
 }
 
 /// Marks emails read or unread, each alone rather than its whole
@@ -1097,8 +1172,11 @@ async fn opened_copy(
     state: &AppState,
     attachment_id: AttachmentId,
 ) -> CmdResult<std::path::PathBuf> {
+    // Before the download: one that ends after the folder was emptied
+    // writes nothing (`OpenedCopies`).
+    let pass = state.opened.pass();
     let (filename, bytes) = downloaded(state, attachment_id).await?;
-    let path = mail_core::sealed::decrypted_copy(&state.opened_dir, &filename, &bytes)?;
+    let path = state.opened.write(pass, &filename, &bytes)?;
     files::quarantine(&path);
     Ok(path)
 }
@@ -1114,15 +1192,37 @@ pub async fn attachment_open(
     Ok(files::open(&path)?)
 }
 
-/// Shows an attachment in Quick Look (macOS).
+/// Shows an attachment in the Quick Look panel (macOS); elsewhere opens it
+/// with its default app.
 #[tauri::command]
 #[specta::specta]
 pub async fn attachment_preview(
+    app: AppHandle,
     state: State<'_, AppState>,
     attachment_id: AttachmentId,
 ) -> CmdResult<()> {
+    #[cfg(target_os = "macos")]
+    let ticket = crate::quick_look::ticket();
     let path = opened_copy(&state, attachment_id).await?;
-    Ok(files::quick_look(&path)?)
+    #[cfg(target_os = "macos")]
+    return quick_look(&app, path, ticket).await;
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Ok(files::open(&path)?)
+    }
+}
+
+/// Shows a file in the Quick Look panel, or opens it with its default app
+/// if something else in the app has the panel. Nothing if a newer request
+/// came after `ticket`.
+#[cfg(target_os = "macos")]
+async fn quick_look(app: &AppHandle, path: std::path::PathBuf, ticket: u64) -> CmdResult<()> {
+    use crate::quick_look::Shown;
+    match crate::quick_look::show(app, path.clone(), ticket).await? {
+        Shown::Panel | Shown::Stale => Ok(()),
+        Shown::NotOurs => Ok(files::open(&path)?),
+    }
 }
 
 /// Saves a copy of an attachment to Downloads ("name (1).pdf" if the name
@@ -1151,7 +1251,9 @@ pub async fn attachment_save(
 }
 
 /// Shows a saved attachment in Finder.
-#[tauri::command]
+// Off the UI thread: on Linux, revealing waits for the file manager's
+// answer over D-Bus (`files::reveal`).
+#[tauri::command(async)]
 #[specta::specta]
 pub fn attachment_reveal(state: State<'_, AppState>, attachment_id: AttachmentId) -> CmdResult<()> {
     let saved = state.saved.lock().unwrap().get(&attachment_id).cloned();
@@ -1170,7 +1272,7 @@ pub async fn email_image_save(state: State<'_, AppState>, src: String) -> CmdRes
         .downloads_dir
         .clone()
         .ok_or_else(|| CoreError::Config("couldn't find the Downloads folder".into()))?;
-    let image = mail_core::mail::saved_image::load(&state.http, &src).await?;
+    let image = email_image(&src).await?;
     let target = attachments::unique_path(&downloads, &image.filename);
     std::fs::write(&target, &image.bytes)
         .map_err(|e| CoreError::Other(format!("could not save to Downloads: {e}")))?;
@@ -1227,7 +1329,9 @@ pub async fn message_original_save(
 }
 
 /// Shows a file saved to Downloads (by `email_image_save`) in Finder.
-#[tauri::command]
+// Off the UI thread: on Linux, revealing waits for the file manager's
+// answer over D-Bus (`files::reveal`).
+#[tauri::command(async)]
 #[specta::specta]
 pub fn download_reveal(state: State<'_, AppState>, file_name: String) -> CmdResult<()> {
     let downloads = state
@@ -1242,9 +1346,54 @@ pub fn download_reveal(state: State<'_, AppState>, file_name: String) -> CmdResu
 /// Puts an image from an email on the clipboard.
 #[tauri::command]
 #[specta::specta]
-pub async fn email_image_copy(state: State<'_, AppState>, src: String) -> CmdResult<()> {
-    let image = mail_core::mail::saved_image::load(&state.http, &src).await?;
+pub async fn email_image_copy(src: String) -> CmdResult<()> {
+    let image = email_image(&src).await?;
     Ok(crate::email_menu::copy_image(&image.bytes).map_err(CoreError::Other)?)
+}
+
+/// Shows an image from an email (its right-click menu) in the Quick Look
+/// panel on the Mac, whose Open with Preview leads to printing; elsewhere
+/// opens it in the system's image app. Only PNG, JPEG,
+/// GIF, WebP and BMP, told by the image's own bytes, which also name the
+/// file (`saved_image::open_extension`). A decrypted copy goes in the
+/// folder emptied at every start and quit, marked as downloaded from the
+/// internet, as an opened attachment is.
+#[tauri::command]
+#[specta::specta]
+pub async fn email_image_open(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    src: String,
+) -> CmdResult<()> {
+    #[cfg(target_os = "macos")]
+    let ticket = crate::quick_look::ticket();
+    let pass = state.opened.pass();
+    let image = email_image(&src).await?;
+    let ext = mail_core::mail::saved_image::open_extension(&image.bytes)
+        .ok_or_else(|| CoreError::Invalid("that image can't be opened in another app".into()))?;
+    let path = state
+        .opened
+        .write(pass, &format!("image.{ext}"), &image.bytes)?;
+    files::quarantine(&path);
+    #[cfg(target_os = "macos")]
+    return quick_look(&app, path, ticket).await;
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Ok(files::open(&path)?)
+    }
+}
+
+/// An email's image for its right-click menu: decoded from a `data:` URL,
+/// or fetched again with prefetching's guarded client
+/// (`mail::prefetch::image_client`). An address on the reader's own
+/// computer or network is refused first.
+async fn email_image(src: &str) -> CmdResult<mail_core::mail::saved_image::EmailImage> {
+    if mail_core::mail::saved_image::is_local_address(src) {
+        return Err(CoreError::Invalid("that image is on this computer's network".into()).into());
+    }
+    let http = mail_core::mail::prefetch::image_client()?;
+    Ok(mail_core::mail::saved_image::load(&http, src).await?)
 }
 
 /// Opens a link from an email (its `email-link:` address, as the email
@@ -1826,6 +1975,8 @@ pub struct AppInfo {
     pub account_colors: Vec<String>,
     /// The app icons Settings offers, by name (see `app_icon`).
     pub icon_choices: Vec<String>,
+    /// The longest writing style an account can have, in characters.
+    pub writing_style_max: u32,
 }
 
 #[tauri::command]
@@ -1838,6 +1989,7 @@ pub fn app_info() -> AppInfo {
             .map(|c| (*c).to_string())
             .collect(),
         icon_choices: crate::app_icon::names(),
+        writing_style_max: accounts::WRITING_STYLE_MAX as u32,
     }
 }
 
@@ -1903,6 +2055,22 @@ pub fn account_set_color(
     color: String,
 ) -> CmdResult<Account> {
     Ok(accounts::set_color(&state.db.conn(), account_id, &color)?)
+}
+
+/// Saves how the AI writing assistant writes for an account (Settings → AI
+/// → Writing style); at most `AppInfo::writing_style_max` characters.
+#[tauri::command]
+#[specta::specta]
+pub fn account_set_writing_style(
+    state: State<'_, AppState>,
+    account_id: AccountId,
+    style: String,
+) -> CmdResult<Account> {
+    Ok(accounts::set_writing_style(
+        &state.db.conn(),
+        account_id,
+        &style,
+    )?)
 }
 
 /// Opens the app's page in System Settings → Notifications, where macOS
@@ -2126,15 +2294,17 @@ pub fn view_request_take(request: State<'_, crate::jump_list::ViewRequest>) -> O
     request.take()
 }
 
-/// Which app opens `mailto:` links (Settings → General).
-#[tauri::command]
+/// Which app opens `mailto:` links (Settings → General). Off the UI
+/// thread: on Linux it runs `xdg-settings`.
+#[tauri::command(async)]
 #[specta::specta]
 pub fn mail_app_default() -> crate::mail_handler::DefaultMailApp {
     crate::mail_handler::default_app()
 }
 
-/// Asks macOS to make this copy of the app the default email reader; macOS
-/// asks the user to confirm.
+/// Makes this copy of the app the default email reader: macOS asks the
+/// user to confirm; Linux sets it with `xdg-settings`; Windows opens its
+/// Default apps page instead.
 #[tauri::command]
 #[specta::specta]
 pub async fn mail_app_make_default(app: tauri::AppHandle) -> CmdResult<()> {
@@ -2144,6 +2314,37 @@ pub async fn mail_app_make_default(app: tauri::AppHandle) -> CmdResult<()> {
             kind: "platform".into(),
             message,
         })
+}
+
+/// Whether the app opens at login (Settings → General), read from the
+/// system each time: it can be changed there too.
+#[tauri::command]
+#[specta::specta]
+pub fn open_at_login(
+    offered: State<'_, crate::login_item::Offered>,
+) -> crate::login_item::OpenAtLogin {
+    crate::login_item::status(&offered)
+}
+
+/// Turns opening at login on or off; returns the system's state after.
+#[tauri::command]
+#[specta::specta]
+pub fn open_at_login_set(
+    offered: State<'_, crate::login_item::Offered>,
+    on: bool,
+) -> CmdResult<crate::login_item::OpenAtLogin> {
+    crate::login_item::set(&offered, on).map_err(|message| AppError {
+        kind: "platform".into(),
+        message,
+    })
+}
+
+/// Opens System Settings → General → Login Items (macOS), where the person
+/// allows the app to open at login.
+#[tauri::command]
+#[specta::specta]
+pub fn open_at_login_settings() {
+    crate::login_item::open_system_settings();
 }
 
 /// Puts the window's commands in the menu bar (see `menu.rs`).
@@ -2210,7 +2411,7 @@ pub fn cache_size(state: State<'_, AppState>) -> CmdResult<CacheSize> {
         .map_err(CoreError::from)?;
     let files = files::dir_size(&state.attachments.dir)
         + files::dir_size(&state.images.dir)
-        + files::dir_size(&state.opened_dir);
+        + files::dir_size(state.opened.dir());
     let kb = |bytes: u64| u32::try_from(bytes / 1024).unwrap_or(u32::MAX);
     Ok(CacheSize {
         mail_kilobytes: kb(db_bytes.max(0) as u64),
@@ -2231,10 +2432,16 @@ pub async fn cache_clear(app: AppHandle, state: State<'_, AppState>) -> CmdResul
         state.forget_account(account.id);
         store::clear_mail(&mut state.db.conn(), account.id)?;
     }
+    // Decrypted copies given to other apps, which count in the size shown:
+    // none is written from here on, so a download still on its way leaves
+    // nothing behind, and Quick Look, which may show one, closes first.
+    let emptying = state.opened.start_emptying();
+    #[cfg(target_os = "macos")]
+    crate::quick_look::close(&app).await;
+    emptying.empty();
+    drop(emptying);
     let cleared = (|| -> Result<(), CoreError> {
         prefetch::clear(&state.db.conn(), &state.images.dir)?;
-        // Decrypted copies given to other apps: they count in the size shown.
-        mail_core::sealed::empty_dir(&state.opened_dir);
         // Hand the freed space back to the disk.
         state.db.conn().execute_batch("VACUUM")?;
         Ok(())
@@ -2273,7 +2480,9 @@ pub async fn spam_empty(
 }
 
 /// Shows the sync log in Finder.
-#[tauri::command]
+// Off the UI thread: on Linux, revealing waits for the file manager's
+// answer over D-Bus (`files::reveal`).
+#[tauri::command(async)]
 #[specta::specta]
 pub fn sync_log_reveal(state: State<'_, AppState>) -> CmdResult<()> {
     Ok(files::reveal(state.sync_log.path())?)

@@ -51,6 +51,9 @@ pub struct Account {
     /// Features this account's sign-in doesn't cover yet (it signed in
     /// before the app asked for them); signing in again adds them.
     pub missing_permissions: Vec<Permission>,
+    /// How the AI writing assistant should write for this account, in the
+    /// owner's words (Settings → AI → Writing style); empty is none.
+    pub writing_style: String,
 }
 
 /// Optional Google permissions, by the feature that needs them.
@@ -310,6 +313,10 @@ pub enum MailView {
 pub struct ListCursor {
     pub last_message_at: i64,
     pub thread_id: ThreadId,
+    /// A search's group of the last row (`query::search_rank`): a search
+    /// is ordered by it first. `None` for every other view.
+    #[serde(default)]
+    pub rank: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -351,6 +358,8 @@ pub struct ThreadSummary {
     /// A sign-in code in its newest mail, if it arrived in the last day
     /// (`mail::codes`), shown on the row to copy.
     pub sign_in_code: Option<String>,
+    /// Muted (`mute`): carries the app's mute label in its account.
+    pub muted: bool,
 }
 
 /// Someone who wrote in a conversation, for its list row.

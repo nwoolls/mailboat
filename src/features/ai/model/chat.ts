@@ -36,6 +36,8 @@ const KINDS: Record<Draft["kind"], string> = {
 export function writeRequest(draft: Draft, messages: ChatMessage[]): WriteRequest {
   return {
     threadId: draft.kind === "new" ? null : draft.threadId,
+    // A reply from the middle of the conversation answers that email.
+    replyingTo: draft.kind === "new" ? null : draft.replyingTo,
     kind: KINDS[draft.kind],
     writer: formatAddress(draft.from),
     to: [...draft.to, ...draft.cc].map(formatAddress).join(", "),
@@ -44,6 +46,8 @@ export function writeRequest(draft: Draft, messages: ChatMessage[]): WriteReques
     chat: toTurns(messages),
     // Its signature carries the name, so the sign-off leaves it out.
     hasSignature: draft.signature.trim() !== "",
+    // The draft follows the writing style of the account it's from.
+    account: draft.accountId,
   };
 }
 

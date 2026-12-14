@@ -8,6 +8,7 @@
     "end": 420
   },
   "theme": "system",
+  "emailColors": "adapted",
   "appIcon": null,
   "dockBadge": "inbox",
   "remoteImages": "load",

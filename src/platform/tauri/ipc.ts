@@ -10,6 +10,11 @@ export class IpcError extends Error {
   }
 }
 
+/** Whether an error says the thing asked for no longer exists in the cache. */
+export function isNotFound(e: unknown): boolean {
+  return e instanceof IpcError && e.kind === "not_found";
+}
+
 type Typed<T> = { status: "ok"; data: T } | { status: "error"; error: AppError };
 
 /** Turns a generated command's `{status, data|error}` result into a value or a thrown IpcError. */

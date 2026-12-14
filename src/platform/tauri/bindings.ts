@@ -105,26 +105,31 @@ export const commands = {
 	/**
 	 *  Marks threads read or unread. Threads may span accounts; each is sent to
 	 *  its own account. The local cache changes immediately; anything Gmail
-	 *  refuses is put back, and the error is returned.
+	 *  refuses is put back, and reported (`ThreadsChanged`).
 	 */
-	threadsSetRead: (threadIds: ThreadId[], read: boolean) => typedError<null, AppError>(__TAURI_INVOKE("threads_set_read", { threadIds, read })),
+	threadsSetRead: (threadIds: ThreadId[], read: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_read", { threadIds, read })),
 	/**
 	 *  Archives threads (out of the Inbox) or moves them back to the Inbox.
 	 *  Routed per account like `threads_set_read`.
 	 */
-	threadsSetArchived: (threadIds: ThreadId[], archived: boolean) => typedError<null, AppError>(__TAURI_INVOKE("threads_set_archived", { threadIds, archived })),
+	threadsSetArchived: (threadIds: ThreadId[], archived: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_archived", { threadIds, archived })),
 	/**  Stars or unstars threads. Routed per account like `threads_set_read`. */
-	threadsSetStarred: (threadIds: ThreadId[], starred: boolean) => typedError<null, AppError>(__TAURI_INVOKE("threads_set_starred", { threadIds, starred })),
+	threadsSetStarred: (threadIds: ThreadId[], starred: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_starred", { threadIds, starred })),
 	/**
 	 *  Moves threads to the Trash, or restores them. Routed per account like
 	 *  `threads_set_read`.
 	 */
-	threadsSetTrashed: (threadIds: ThreadId[], trashed: boolean) => typedError<null, AppError>(__TAURI_INVOKE("threads_set_trashed", { threadIds, trashed })),
+	threadsSetTrashed: (threadIds: ThreadId[], trashed: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_trashed", { threadIds, trashed })),
 	/**
 	 *  Reports threads as spam or not spam. Routed per account like
 	 *  `threads_set_read`.
 	 */
-	threadsSetSpam: (threadIds: ThreadId[], spam: boolean) => typedError<null, AppError>(__TAURI_INVOKE("threads_set_spam", { threadIds, spam })),
+	threadsSetSpam: (threadIds: ThreadId[], spam: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_spam", { threadIds, spam })),
+	/**
+	 *  Mutes or unmutes threads (`mail_core::mute`). Routed per account like
+	 *  `threads_set_read`.
+	 */
+	threadsSetMuted: (threadIds: ThreadId[], muted: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_muted", { threadIds, muted })),
 	/**  Creates a user label in one account. */
 	labelCreate: (accountId: AccountId, name: string) => typedError<Label, AppError>(__TAURI_INVOKE("label_create", { accountId, name })),
 	/**  Renames a user label (and the labels nested under it). */
@@ -144,9 +149,10 @@ export const commands = {
 	labelDelete: (labelId: LabelId) => typedError<null, AppError>(__TAURI_INVOKE("label_delete", { labelId })),
 	/**
 	 *  Adds and removes user labels. Each label applies only to threads of
-	 *  the account it belongs to.
+	 *  the account it belongs to. Answers with the emails it changed, per
+	 *  conversation and label, so Undo puts back only those.
 	 */
-	threadsChangeLabels: (threadIds: ThreadId[], add: LabelId[], remove: LabelId[]) => typedError<null, AppError>(__TAURI_INVOKE("threads_change_labels", { threadIds, add, remove })),
+	threadsChangeLabels: (threadIds: ThreadId[], add: LabelId[], remove: LabelId[]) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_change_labels", { threadIds, add, remove })),
 	/**
 	 *  Marks emails read or unread, each alone rather than its whole
 	 *  conversation ("Mark unread from here"). Routed per account like
@@ -169,8 +175,9 @@ export const commands = {
 	 */
 	senderAllowImages: (senderEmail: string, allow: boolean) => typedError<null, AppError>(__TAURI_INVOKE("sender_allow_images", { senderEmail, allow })),
 	/**
-	 *  Remembers (or forgets) that a sender's emails open with their original
-	 *  colors on the white card, for every account.
+	 *  Remembers whether a sender's emails open with their original colors on
+	 *  the white card or adapted to the theme, for every account. Either wins
+	 *  over Settings → Viewing → Email colors.
 	 */
 	senderOriginalColors: (senderEmail: string, original: boolean) => typedError<null, AppError>(__TAURI_INVOKE("sender_original_colors", { senderEmail, original })),
 	/**  Copies text to the clipboard (a tracking number, an address). */
@@ -189,7 +196,10 @@ export const commands = {
 	pageSelectionSet: (selected: boolean) => typedError<null, AppError>(__TAURI_INVOKE("page_selection_set", { selected })),
 	/**  Opens an attachment with its default app. */
 	attachmentOpen: (attachmentId: AttachmentId) => typedError<null, AppError>(__TAURI_INVOKE("attachment_open", { attachmentId })),
-	/**  Shows an attachment in Quick Look (macOS). */
+	/**
+	 *  Shows an attachment in the Quick Look panel (macOS); elsewhere opens it
+	 *  with its default app.
+	 */
 	attachmentPreview: (attachmentId: AttachmentId) => typedError<null, AppError>(__TAURI_INVOKE("attachment_preview", { attachmentId })),
 	/**
 	 *  Saves a copy of an attachment to Downloads ("name (1).pdf" if the name
@@ -207,6 +217,16 @@ export const commands = {
 	emailImageSave: (src: string) => typedError<string, AppError>(__TAURI_INVOKE("email_image_save", { src })),
 	/**  Puts an image from an email on the clipboard. */
 	emailImageCopy: (src: string) => typedError<null, AppError>(__TAURI_INVOKE("email_image_copy", { src })),
+	/**
+	 *  Shows an image from an email (its right-click menu) in the Quick Look
+	 *  panel on the Mac, whose Open with Preview leads to printing; elsewhere
+	 *  opens it in the system's image app. Only PNG, JPEG,
+	 *  GIF, WebP and BMP, told by the image's own bytes, which also name the
+	 *  file (`saved_image::open_extension`). A decrypted copy goes in the
+	 *  folder emptied at every start and quit, marked as downloaded from the
+	 *  internet, as an opened attachment is.
+	 */
+	emailImageOpen: (src: string) => typedError<null, AppError>(__TAURI_INVOKE("email_image_open", { src })),
 	/**
 	 *  Opens a link from an email (its `email-link:` address, as the email
 	 *  shows it), as clicking it would.
@@ -419,6 +439,11 @@ export const commands = {
 	/**  Marks an account's rows with another colour from `AppInfo::account_colors`. */
 	accountSetColor: (accountId: AccountId, color: string) => typedError<Account, AppError>(__TAURI_INVOKE("account_set_color", { accountId, color })),
 	/**
+	 *  Saves how the AI writing assistant writes for an account (Settings → AI
+	 *  → Writing style); at most `AppInfo::writing_style_max` characters.
+	 */
+	accountSetWritingStyle: (accountId: AccountId, style: string) => typedError<Account, AppError>(__TAURI_INVOKE("account_set_writing_style", { accountId, style })),
+	/**
 	 *  Opens the app's page in System Settings → Notifications, where macOS
 	 *  keeps whether notifications may show and in what style.
 	 */
@@ -512,13 +537,29 @@ export const commands = {
  *  will show.
  */
 { kind: "savedSearchDraft"; query: string } | null>("view_request_take"),
-	/**  Which app opens `mailto:` links (Settings → General). */
+	/**
+	 *  Which app opens `mailto:` links (Settings → General). Off the UI
+	 *  thread: on Linux it runs `xdg-settings`.
+	 */
 	mailAppDefault: () => __TAURI_INVOKE<DefaultMailApp>("mail_app_default"),
 	/**
-	 *  Asks macOS to make this copy of the app the default email reader; macOS
-	 *  asks the user to confirm.
+	 *  Makes this copy of the app the default email reader: macOS asks the
+	 *  user to confirm; Linux sets it with `xdg-settings`; Windows opens its
+	 *  Default apps page instead.
 	 */
 	mailAppMakeDefault: () => typedError<null, AppError>(__TAURI_INVOKE("mail_app_make_default")),
+	/**
+	 *  Whether the app opens at login (Settings → General), read from the
+	 *  system each time: it can be changed there too.
+	 */
+	openAtLogin: () => __TAURI_INVOKE<OpenAtLogin>("open_at_login"),
+	/**  Turns opening at login on or off; returns the system's state after. */
+	openAtLoginSet: (on: boolean) => typedError<OpenAtLogin, AppError>(__TAURI_INVOKE("open_at_login_set", { on })),
+	/**
+	 *  Opens System Settings → General → Login Items (macOS), where the person
+	 *  allows the app to open at login.
+	 */
+	openAtLoginSettings: () => __TAURI_INVOKE<void>("open_at_login_settings"),
 	/**  Puts the window's commands in the menu bar (see `menu.rs`). */
 	menuBarSet: (menus: MenuSpec[]) => typedError<null, AppError>(__TAURI_INVOKE("menu_bar_set", { menus })),
 	/**  New names and on/off states for the menu bar's commands. */
@@ -587,13 +628,14 @@ export const commands = {
 	mcpConnectClaudeCode: () => typedError<null, AppError>(__TAURI_INVOKE("mcp_connect_claude_code")),
 	/**  Adds the app to Claude Desktop's config (it needs restarting to see it). */
 	mcpConnectClaudeDesktop: () => typedError<null, AppError>(__TAURI_INVOKE("mcp_connect_claude_desktop")),
-	/**  What AI apps asked for, newest first. */
-	mcpLog: (limit: number) => typedError<McpLogEntry[], AppError>(__TAURI_INVOKE("mcp_log", { limit })),
+	/**  What AI apps asked for, newest first: a page of `limit` after `offset`. */
+	mcpLog: (offset: number, limit: number) => typedError<McpLogPage, AppError>(__TAURI_INVOKE("mcp_log", { offset, limit })),
 	/**
 	 *  Suggestions for the writing assistant's chips, from the conversation
-	 *  being answered or forwarded (with the writing provider).
+	 *  being answered or forwarded, read up to the email answered (with the
+	 *  writing provider).
 	 */
-	aiReplyIdeas: (threadId: ThreadId, forward: boolean, requestId: number) => typedError<string[], AppError>(__TAURI_INVOKE("ai_reply_ideas", { threadId, forward, requestId })),
+	aiReplyIdeas: (threadId: ThreadId, replyingTo: number | null, forward: boolean, requestId: number) => typedError<string[], AppError>(__TAURI_INVOKE("ai_reply_ideas", { threadId, replyingTo, forward, requestId })),
 	/**  The ChatGPT models Codex offers, for Settings → AI (read afresh). */
 	aiChatgptModels: () => typedError<CodexModel[], AppError>(__TAURI_INVOKE("ai_chatgpt_models")),
 	aiCancel: (requestId: number) => __TAURI_INVOKE<void>("ai_cancel", { requestId }),
@@ -681,6 +723,11 @@ export type Account = {
 	 *  before the app asked for them); signing in again adds them.
 	 */
 	missingPermissions: Permission[],
+	/**
+	 *  How the AI writing assistant should write for this account, in the
+	 *  owner's words (Settings → AI → Writing style); empty is none.
+	 */
+	writingStyle: string,
 };
 
 /**  Which accounts a query covers. A single-account view is `Only` with one ID. */
@@ -799,6 +846,8 @@ export type AppInfo = {
 	accountColors: string[],
 	/**  The app icons Settings offers, by name (see `app_icon`). */
 	iconChoices: string[],
+	/**  The longest writing style an account can have, in characters. */
+	writingStyleMax: number,
 };
 
 export type AppSettings = AppSettings_Serialize | AppSettings_Deserialize;
@@ -817,6 +866,8 @@ export type AppSettings_Deserialize = {
 	 *  own dark styles all follow it, from the first paint.
 	 */
 	theme?: Theme,
+	/**  How emails are colored, for senders without a choice of their own. */
+	emailColors?: EmailColors,
 	/**
 	 *  Which of the app icon choices shows in the Dock, by name (e.g.
 	 *  "C10-orange"); `None` is the icon the app is built with.
@@ -873,6 +924,8 @@ export type AppSettings_Serialize = {
 	 *  own dark styles all follow it, from the first paint.
 	 */
 	theme: Theme,
+	/**  How emails are colored, for senders without a choice of their own. */
+	emailColors: EmailColors,
 	/**
 	 *  Which of the app icon choices shows in the Dock, by name (e.g.
 	 *  "C10-orange"); `None` is the icon the app is built with.
@@ -1194,6 +1247,14 @@ export type EditorImageQuery = {
 };
 
 /**
+ *  How emails that can follow the theme are shown, for senders without a
+ *  choice of their own (the reader's "Original colors" / "Adapted colors",
+ *  which wins): adapted to the theme (the default), or in their original
+ *  colors on a white card.
+ */
+export type EmailColors = "adapted" | "original";
+
+/**
  *  A right-click on an image or link inside an email, at `x`, `y` in the
  *  window's page coordinates. `image` / `link`: what WebKit found there.
  */
@@ -1368,6 +1429,25 @@ export type Label = {
 	onConversations: boolean,
 };
 
+/**
+ *  The emails of one conversation whose label a change adds or removes:
+ *  for an added label, those that didn't have it; for a removed one, those
+ *  that did. Undo puts back exactly these, so an email that had the label
+ *  before keeps it. Drafts are left out: Gmail gives them only DRAFT, and
+ *  would refuse a user label on one.
+ */
+export type LabelChanged = {
+	thread: ThreadId,
+	label: LabelId,
+	added: boolean,
+	messages: MessageId[],
+	/**
+	 *  An added label was already on another email of the conversation, so
+	 *  the conversation keeps it after Undo.
+	 */
+	alreadyOn: boolean,
+};
+
 export type LabelId = number;
 
 export type LabelKind = "system" | "user";
@@ -1396,6 +1476,11 @@ export type LabelUnread = {
 export type ListCursor = {
 	lastMessageAt: number,
 	threadId: ThreadId,
+	/**
+	 *  A search's group of the last row (`query::search_rank`): a search
+	 *  is ordered by it first. `None` for every other view.
+	 */
+	rank?: number | null,
 };
 
 export type ListQuery = {
@@ -1498,6 +1583,12 @@ export type McpLogEntry = {
 	subject: string | null,
 	detail: string,
 	ok: boolean,
+};
+
+/**  One page of requests, newest first, and how many there are in all. */
+export type McpLogPage = {
+	entries: McpLogEntry[],
+	total: number,
 };
 
 /**
@@ -1667,6 +1758,16 @@ export type OlderLoaded = {
 	failed: number,
 };
 
+/**  Whether the app opens at login. */
+export type OpenAtLogin = { kind: "on" } | { kind: "off" } | 
+/**
+ *  Turned on, but macOS waits for the person to allow it in System
+ *  Settings → General → Login Items.
+ */
+{ kind: "needsApproval" } | 
+/**  Not on this system or in this mode. */
+{ kind: "unsupported" };
+
 /**  The app → Settings… (⌘,) in the menu bar: open the Settings page. */
 export type OpenSettingsEvent = null;
 
@@ -1715,8 +1816,9 @@ export type OpenedMessage = {
 	/**  Files attached to the message (inline images left out). */
 	attachments: Attachment[],
 	/**
-	 *  Shown with its original colors on the white card, because its
-	 *  sender was switched to "Original colors" (remembered by address).
+	 *  Shown with its original colors on the white card: its sender was
+	 *  switched to "Original colors" (remembered by address), or has no
+	 *  choice of its own and Settings → Viewing → Email colors says so.
 	 */
 	originalColors: boolean,
 	/**  The package the email says is on its way, for the card above it. */
@@ -1795,7 +1897,13 @@ export type OutsideRule = {
 	known: string[],
 };
 
-export type PackageKind = "rust" | "javascript";
+/**
+ *  What a listed package is: a Rust crate, a JavaScript package, or a
+ *  prebuilt library (`Library`: a file a bundler adds that no lockfile
+ *  lists, such as Tauri's GStreamer plugin in the Linux packages;
+ *  `scripts/tauriBundled.ts`).
+ */
+export type PackageKind = "rust" | "javascript" | "library";
 
 /**  Optional Google permissions, by the feature that needs them. */
 export type Permission = 
@@ -2340,6 +2448,24 @@ export type ThreadSummary = {
 	 *  (`mail::codes`), shown on the row to copy.
 	 */
 	signInCode: string | null,
+	/**  Muted (`mute`): carries the app's mute label in its account. */
+	muted: boolean,
+};
+
+/**
+ *  What an action on conversations did: the conversations Gmail took, and
+ *  those it refused (put back as they were) with why, so Undo can still put
+ *  back the ones that changed. A command fails only when none changed.
+ */
+export type ThreadsChanged = {
+	changed: ThreadId[],
+	refused: ThreadId[],
+	error: AppError | null,
+	/**
+	 *  For a label change: the emails it changed in the conversations
+	 *  that went through, for an exact Undo (`label_changes`).
+	 */
+	labels: LabelChanged[],
 };
 
 /**
@@ -2439,6 +2565,11 @@ export type WriteAnswer = {
 export type WriteRequest = {
 	/**  The conversation being answered; none for a new message. */
 	threadId: ThreadId | null,
+	/**
+	 *  The email replied to or forwarded: the conversation is read up to
+	 *  it, so a reply from the middle answers that email, not a later one.
+	 */
+	replyingTo: MessageId | null,
 	/**  "reply", "reply all", "forward" or "new message". */
 	kind: string,
 	writer: string,
@@ -2450,6 +2581,8 @@ export type WriteRequest = {
 	chat: ChatTurn[],
 	/**  A signature follows the text (so no name in the sign-off). */
 	hasSignature: boolean,
+	/**  The account it's written from, whose writing style the draft follows. */
+	account: AccountId,
 };
 
 /* Tauri Specta runtime */

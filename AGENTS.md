@@ -1,7 +1,7 @@
 # Mailboat — agent instructions
 
-Mailboat is a cross-platform desktop Gmail client (macOS and Windows, Linux to
-follow). It uses the Gmail REST API directly, with a calm, minimal look
+Mailboat is a cross-platform desktop Gmail client (macOS, Windows and
+Linux). It uses the Gmail REST API directly, with a calm, minimal look
 (MonoCode × Notion Mail).
 
 Agents write all the code, so:
@@ -83,7 +83,8 @@ How this is enforced:
   planned by release: a section per release (`## 0.3.0`) holds the items
   pulled into it from "Later / unscheduled", and a milestone is kept only
   for a project that spans releases and waits on something of its own
-  (Milestone 18 waits on Google). If something moves between releases,
+  (Milestone 18, the paid option, which the owner decides on now that Google
+  approved the verification). If something moves between releases,
   milestones or the backlog, move it there with a note; nothing may
   silently drop off.
 - `docs/ARCHITECTURE.md`: how the app works, plus a dated decisions table.
@@ -255,14 +256,38 @@ made only by `bun run version-packages`, never by hand; the new section is
 then curated as `docs/DEVELOPMENT.md` → Releasing says (the exception for 0.0.1 and 0.0.2
 under "Versions" is history, not a method).
 
+After a stable release is published, its new version still has to be
+submitted to winget by hand (`docs/DEVELOPMENT.md` → Releasing → winget). When
+the owner says a stable release is published, or an agent sees it is, offer
+to run that `komac update`. It opens a pull request on Microsoft's
+repository under the owner's account, so it waits for their OK. Then check
+that the Homebrew tap picked the version up.
+
 ### Pull requests (once the repository's ruleset is on)
 
 Nothing goes to `main` directly. For each piece of work:
 
 1. Branch from an up-to-date `main` (`git switch -c <topic>`), commit there
    (the checks and commit rules above still apply), and push the branch.
+   Before every push (the first one too), bring the branch up to date:
+   `git fetch origin`, then `git merge origin/main`, resolve any conflict,
+   and run the checks again if the merge brought in anything. Merge, don't
+   rebase: a rebased branch needs a force push, which is never allowed.
+   Other sessions merge work all day, and a branch is often hours old by
+   the time its reviews are done, so a branch pushed without this tends to
+   open as a pull request that already conflicts (owner, 2026-12-11). The
+   shared logs conflict most: `docs/ROADMAP.md` (items ticked in the same
+   section) and the end of the decisions table in `docs/ARCHITECTURE.md`
+   (rows appended last). Keep both sides: every row and note from each,
+   rows in date order.
 2. Open a pull request with `gh pr create`: what changed and why, and the
-   roadmap item it ticks. One topic per pull request.
+   roadmap item it ticks. One topic per pull request. Then check that
+   GitHub sees no conflict (`gh pr view --json mergeable` says
+   `MERGEABLE`; `UNKNOWN` means it's still working it out, so ask again).
+   Right after a push it can still answer for the commit before, so
+   believe it only once `gh pr view --json headRefOid` names the commit
+   you pushed. If it says `CONFLICTING`, merge `origin/main` again as
+   above and push.
 3. Wait for the checks (`gh pr checks`) and for Copilot's review. Deal with
    every review comment: fix it, or reply with why not. A failing check is
    never "flaky" until the logs show it.
@@ -438,23 +463,31 @@ these rules. Keep it passing.
     warning once, and Google ends each account's sign-in after seven days,
     which is expected, not a bug.
   - Mailboat's own client, in a separate Google Cloud project, is the one
-    under Google's verification for the paid version
-    (`docs/GOOGLE-VERIFICATION.md`). It has been In production since
-    2026-11-07: no test users and no seven-day limit, but unverified until
-    Google approves (the warning still shows, and at most 100 accounts can
-    ever grant it the permissions over the project's lifetime). While Google reviews it, never switch it back to Testing or
-    change its user type, scopes or logo.
+    for the paid version (`docs/GOOGLE-VERIFICATION.md`). It has been In
+    production since 2026-11-07 (no test users, no seven-day limit), and
+    Google approved its verification on 2026-12-13 for every sensitive and
+    restricted permission in
+    `SCOPES`. It must be recertified every year (`docs/CASA.md`). Never
+    switch it back to Testing or change its user type; a new permission or
+    any change to its consent screen (name, logo, home page, policy) needs
+    a new verification request, so ask the owner first.
   Each account records which OAuth client it used (`accounts.oauth_client`)
   so a second, Internal client can be added later.
 - Credentials are never committed. The app reads Google's downloaded client
   JSON from `~/Library/Application Support/com.nwoolls.mailboat/google-oauth-client.json`
-  (Windows: `%APPDATA%\com.nwoolls.mailboat\`), or from env vars
+  (Windows: `%APPDATA%\com.nwoolls.mailboat\`; Linux:
+  `~/.config/com.nwoolls.mailboat/`), or from env vars
   `MAILBOAT_GOOGLE_CLIENT_ID` / `MAILBOAT_GOOGLE_CLIENT_SECRET`.
-- Respect quotas: batch requests, exponential backoff on 429/5xx. The
-  owner's Cloud project allows 6,000 Gmail units per minute per user (not
-  the documented 15,000); Google enforces it as ~100 units/second with
-  almost no burst, so `QuotaPacer` defaults to 60 units/s with 60-unit
-  bursts, batches hold 5 requests, and the rate halves on rate-limit errors. Diagnostics: `~/Library/Logs/com.nwoolls.mailboat/sync.log`.
+- Respect quotas: batch requests, exponential backoff on 429/5xx. Google
+  charges the prices on its current quota page (`threads.get` 40,
+  `messages.get` 60 full or 20 metadata) against 6,000 units per minute per
+  user (the 15,000 limit is a second one, at older prices, that never
+  binds); it enforces that as ~100 units/second with almost no burst, so
+  `QuotaPacer` defaults to 90 units/s with 200-unit bursts, batches hold 5
+  requests, and the rate halves on rate-limit errors. Check what Google
+  charges in the project's Cloud Monitoring (`serviceruntime` quota
+  metrics), not by watching refusals. Diagnostics: `~/Library/Logs/com.nwoolls.mailboat/sync.log` (Linux:
+  `~/.local/share/com.nwoolls.mailboat/logs/sync.log`).
 
 ## Security
 
@@ -479,22 +512,24 @@ these rules. Keep it passing.
 ChatGPT runs through OpenAI's `codex` command-line tool, which can't
 promise no tools, so it's fenced in (docs/ROADMAP.md → Milestone 13,
 Codex): every switch turned off per request, a sandbox (macOS's on the
-Mac; none on Windows), and a runtime check that pauses ChatGPT when a
-switch it hasn't reviewed stays on. What was reviewed is
+Mac, bubblewrap on Linux where it's installed and allowed; none on
+Windows, nor on a Linux without it), and a runtime check that pauses
+ChatGPT when a switch it hasn't reviewed stays on. What was reviewed is
 `crates/core/src/ai/codex_review.json`: one entry per system in
-`platforms` (`macos`, `windows`: date and Codex version), and the lists
-every reviewed system showed together.
+`platforms` (`macos`, `windows`, `linux`: date and Codex version), and
+the lists every reviewed system showed together.
 
 Each system is reviewed on its own, because what stops Codex differs
-(the sandbox) and so can Codex's own tools. The owner runs both on the
-same day each month: the Mac in the repository, Windows in its VM with
-only Codex installed and signed in, using a test program built on the
-Mac (`scripts/windows.sh codex-review`; copy the file into the VM and run
-it there with the same arguments as below, after `--`). Every system runs
-the full recheck, the offline tests included, even when its lists match
-the Mac's (owner, 2026-11-26): they cost nothing on the subscription, and
-they're the only check that catches a new tool, which comes with a
-Codex version (the version in each VM can differ from the Mac's).
+(the sandbox) and so can Codex's own tools. The owner runs all three on
+the same day each month: the Mac in the repository, Windows and Linux in
+their VMs with only Codex installed and signed in, using a test program
+built on the Mac (`scripts/windows.sh codex-review`, `scripts/linux.sh
+codex-review`; copy the file into the VM and run it there with the same
+arguments as below, after `--`). Every system runs the full recheck, the
+offline tests included, even when its lists match the Mac's (owner,
+2026-11-26): they cost nothing on the subscription, and they're the only
+check that catches a new tool, which comes with a Codex version (the
+version in each VM can differ from the Mac's).
 
 `bun run check` (and `check:quick`) stops when a system's review is over
 31 days old, on the owner's machine (an empty, uncommitted

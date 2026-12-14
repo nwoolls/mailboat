@@ -37,6 +37,7 @@ export const account = {
   color: personal.color ?? "#5b8def",
   oauthClient: "demo",
   missingPermissions: [],
+  writingStyle: "",
 };
 export const me: Person = { name: personal.name, email: personal.email };
 export const identity = {
@@ -127,6 +128,7 @@ export function threadOf(c: DemoConversation, id: number) {
     inSent: c.messages.some((m) => m.from === "me"),
     inSpam: false,
     signInCode: null,
+    muted: false,
   };
 }
 

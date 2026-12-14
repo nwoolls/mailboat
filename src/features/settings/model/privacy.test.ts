@@ -50,6 +50,9 @@ describe("what leaves the computer", () => {
   it("says nothing goes to a cloud model when everything runs on the Mac", () => {
     const r = row(settings(), "cloudAi");
     expect(r.when).toBe("Never.");
+    // Writing help reads the conversation being answered, not only the
+    // text and instructions given.
+    expect(r.gets).toContain("a conversation to summarize or answer");
     expect(r.now).toContain("Nothing is set to a cloud provider");
   });
 
@@ -208,7 +211,8 @@ describe("what stays on the computer", () => {
 
   it("says a copied sign-in code is marked for clipboard history, not for sync", () => {
     // `code_copy`: arboard's `exclude_from_history` on Windows (not
-    // `exclude_from_cloud`), `org.nspasteboard.ConcealedType` on the Mac.
+    // `exclude_from_cloud`), `org.nspasteboard.ConcealedType` on the Mac,
+    // `x-kde-passwordManagerHint` on Linux.
     expect(STAYS_ON_THIS_COMPUTER).toContain(
       "A sign-in code copied with its Copy button is marked as sensitive, so Windows leaves it out of its clipboard history, and clipboard managers that honor the mark leave it out or hide it. The mark doesn't turn off clipboard sync to your other devices, though on Windows the code goes only when sync is automatic, since manual sync sends what you pick from the history.",
     );
@@ -227,6 +231,18 @@ describe("what stays on the computer", () => {
     // data; one for a single account goes with it (ON DELETE CASCADE).
     expect(STAYS_ON_THIS_COMPUTER).toContain(
       "Your saved searches, until you delete them or delete all data; one saved for a single account is deleted with that account.",
+    );
+    // Writing styles live on the account's row (`accounts.writing_style`),
+    // so they go with the account and with all data, and are sent only
+    // inside a writing request (`ai::tasks::write`).
+    expect(STAYS_ON_THIS_COMPUTER).toContain(
+      "Each account's writing style, until you change it, remove the account or delete all data. It goes out only with that account's requests for writing help, when Claude or ChatGPT writes.",
+    );
+    // Per-sender choices for images and colors are kept by address, both
+    // ways (`sender_image_prefs`, `sender_color_prefs`,
+    // `sender_color_adapted`): erased with all data, kept with an account.
+    expect(STAYS_ON_THIS_COMPUTER).toContain(
+      "The image and color choices you make for a sender, for all your accounts, until you delete all data. Removing an account keeps them.",
     );
   });
 
@@ -266,5 +282,6 @@ describe("what stays on the computer", () => {
     expect(cache).toContain(
       "unencrypted copy, deleted when the app quits or starts again once no other app has it open",
     );
+    expect(cache).toContain("An attachment or an email's image you open in another app");
   });
 });

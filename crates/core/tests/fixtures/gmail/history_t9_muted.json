@@ -1,0 +1,40 @@
+{
+  "history": [
+    {
+      "id": "9100",
+      "messages": [
+        {
+          "id": "m92",
+          "threadId": "t9"
+        },
+        {
+          "id": "m93",
+          "threadId": "t9"
+        }
+      ],
+      "messagesAdded": [
+        {
+          "message": {
+            "id": "m92",
+            "threadId": "t9",
+            "labelIds": [
+              "INBOX",
+              "UNREAD"
+            ]
+          }
+        },
+        {
+          "message": {
+            "id": "m93",
+            "threadId": "t9",
+            "labelIds": [
+              "INBOX",
+              "UNREAD"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "historyId": "9100"
+}

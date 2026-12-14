@@ -330,8 +330,8 @@ test("a new saved search from the folded section's + opens it", async ({ page })
 test("a saved search for unread mail keeps what's read until it's left, as Unread does", async ({
   page,
 }) => {
-  // `threads=distinct`: opening a conversation marks it read, as the app does.
-  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&threads=distinct");
+  // Opening a conversation marks it read, as the app does.
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
   await searchBox(page).fill("is:unread");
   await page.getByRole("button", { name: "Save search" }).click();
   await page
@@ -385,7 +385,11 @@ const refreshLists = (page: Page) =>
 test("in a saved search for unread mail, one archived while unread still goes", async ({
   page,
 }) => {
-  // Without `threads=distinct`, opening a conversation leaves it unread.
+  // Opening a conversation leaves it as it was (Settings → Viewing: mark
+  // read never), so it is still unread when it's archived.
+  await page.addInitScript(() =>
+    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),
+  );
   await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
   await saveTyped(page, "in:inbox is:unread");
   const first = page.getByRole("option").first();
@@ -399,7 +403,7 @@ test("in a saved search for unread mail, one archived while unread still goes", 
 test("a deleted saved search for unread mail comes back from Undo with a fresh list", async ({
   page,
 }) => {
-  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&threads=distinct");
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
   const saved = await saveTyped(page, "is:unread");
   const first = page.getByRole("option").first();
   const id = await first.getAttribute("data-thread-id");

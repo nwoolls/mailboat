@@ -92,9 +92,10 @@ export function licenseName(text: string): string {
 }
 
 export const kindName = (kind: PackageKind): string =>
-  kind === "rust" ? "Rust crate" : "JavaScript package";
+  ({ rust: "Rust crate", javascript: "JavaScript package", library: "Prebuilt library" })[kind];
 
-export const kindShort = (kind: PackageKind): string => (kind === "rust" ? "Rust" : "JavaScript");
+export const kindShort = (kind: PackageKind): string =>
+  ({ rust: "Rust", javascript: "JavaScript", library: "Prebuilt" })[kind];
 
 const fold = (s: string) => s.trim().toLowerCase();
 
@@ -128,9 +129,20 @@ export function sharing(texts: LicenseText[], text: number, pkg: number): number
 }
 
 /** How many packages of each kind, and how many distinct texts. */
-export function counts(notices: Notices): { rust: number; javascript: number; texts: number } {
-  const rust = notices.packages.filter((p: NoticePackage) => p.kind === "rust").length;
-  return { rust, javascript: notices.packages.length - rust, texts: notices.texts.length };
+export function counts(notices: Notices): {
+  rust: number;
+  javascript: number;
+  library: number;
+  texts: number;
+} {
+  const of = (kind: PackageKind) =>
+    notices.packages.filter((p: NoticePackage) => p.kind === kind).length;
+  return {
+    rust: of("rust"),
+    javascript: of("javascript"),
+    library: of("library"),
+    texts: notices.texts.length,
+  };
 }
 
 /**

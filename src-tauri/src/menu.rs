@@ -50,22 +50,63 @@ pub struct MenuItemState {
     pub enabled: bool,
 }
 
-/// The window's menu items, by command ID, for updates (macOS only:
-/// elsewhere there's no menu bar).
+/// The menu bar set at launch and what the window added to it (macOS
+/// only: elsewhere there's no menu bar).
 #[derive(Default)]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub struct MenuItems(Mutex<HashMap<String, MenuItem<tauri::Wry>>>);
+pub struct MenuBar(Mutex<Bar>);
 
-/// Sets the standard menu bar (with Settings…) until the window sends its
-/// commands. Other platforms keep no menu bar (Settings opens from the
-/// sidebar's gear there).
+#[derive(Default)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+struct Bar {
+    /// The bar `install` set. It stays the app's menu bar: the window's
+    /// menus are added to it rather than swapped in as a new bar (issue
+    /// #432 reports the old bar's titles left drawn under a swapped-in one).
+    menu: Option<tauri::menu::Menu<tauri::Wry>>,
+    /// What `set` added, so a second call takes it out first.
+    added: Vec<Added>,
+    /// The window's menu items, by command ID, for updates.
+    items: HashMap<String, MenuItem<tauri::Wry>>,
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+enum Added {
+    /// One of the window's own menus (Go, Mailbox…).
+    Menu(tauri::menu::Submenu<tauri::Wry>),
+    /// Items put at the top of one of macOS's menus (File, View).
+    Items(
+        tauri::menu::Submenu<tauri::Wry>,
+        Vec<tauri::menu::MenuItemKind<tauri::Wry>>,
+    ),
+}
+
+/// Adds Settings… to the standard menu bar Tauri sets on macOS before
+/// setup, and keeps that bar: the window's commands are added to it later.
+/// Other platforms keep no menu bar (Settings opens from the sidebar's gear
+/// there).
 #[cfg(target_os = "macos")]
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
+    use tauri::Manager;
     use tauri_specta::Event;
 
-    app.set_menu(standard_menu(app)?)?;
+    // Tauri sets its default bar before setup. If it ever doesn't, set one.
+    let menu = match app.menu() {
+        Some(menu) => menu,
+        None => {
+            let menu = tauri::menu::Menu::default(app)?;
+            app.set_menu(menu.clone())?;
+            menu
+        }
+    };
+    add_settings(app, &menu)?;
+    app.state::<MenuBar>().0.lock().unwrap().menu = Some(menu);
     app.on_menu_event(|app, event| {
         let id = event.id().as_ref();
+        // With the window closed (keep_running.rs), a command from the menu
+        // bar would act out of sight: bring the window back first.
+        if id == OPEN_SETTINGS || id.starts_with(COMMAND_PREFIX) {
+            crate::keep_running::show_window(app);
+        }
         if id == OPEN_SETTINGS {
             let _ = crate::events::OpenSettingsEvent.emit(app);
         } else if let Some(command) = id.strip_prefix(COMMAND_PREFIX) {
@@ -76,10 +117,9 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
 }
 
 #[cfg(target_os = "macos")]
-fn standard_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{Menu, MenuItemBuilder, MenuItemKind, PredefinedMenuItem};
+fn add_settings(app: &AppHandle, menu: &tauri::menu::Menu<tauri::Wry>) -> tauri::Result<()> {
+    use tauri::menu::{MenuItemBuilder, MenuItemKind, PredefinedMenuItem};
 
-    let menu = Menu::default(app)?;
     // The app menu comes first: About the app, a separator, then Services…
     // Settings goes after the separator, with its own below it.
     if let Some(MenuItemKind::Submenu(app_menu)) = menu.items()?.into_iter().next() {
@@ -88,19 +128,66 @@ fn standard_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>
             .build(app)?;
         app_menu.insert_items(&[&settings, &PredefinedMenuItem::separator(app)?], 2)?;
     }
-    Ok(menu)
+    Ok(())
 }
 
-/// Rebuilds the menu bar with the window's menus (safe to call again).
+/// Adds the window's menus to the bar `install` set (safe to call again:
+/// what an earlier call added is taken out first).
 #[cfg(target_os = "macos")]
 pub fn set(app: &AppHandle, specs: &[MenuSpec]) -> tauri::Result<()> {
+    use tauri::Manager;
+
+    // The lock isn't held while the menus change: take what's needed, put
+    // the result back at the end.
+    let state = app.state::<MenuBar>();
+    let (menu, earlier) = {
+        let mut bar = state.0.lock().unwrap();
+        bar.items.clear();
+        (bar.menu.clone(), std::mem::take(&mut bar.added))
+    };
+    let Some(menu) = menu else {
+        // `install` runs at setup, before any window can call this.
+        return Ok(());
+    };
+    // An entry that isn't in its menu (a step that failed before it was
+    // inserted) is already out: muda's error for that is ignored.
+    for added in earlier {
+        match added {
+            Added::Menu(submenu) => {
+                let _ = menu.remove(&submenu);
+            }
+            Added::Items(submenu, items) => {
+                for item in &items {
+                    let _ = submenu.remove(item);
+                }
+            }
+        }
+    }
+
+    let mut made = HashMap::new();
+    let mut added = Vec::new();
+    // What was added is kept even if a step fails, so the next call can
+    // still take it out.
+    let result = add(app, &menu, specs, &mut made, &mut added);
+    let mut bar = state.0.lock().unwrap();
+    bar.added = added;
+    bar.items = made;
+    result
+}
+
+/// Adds the window's menus to `menu`, noting each in `added` as it goes.
+#[cfg(target_os = "macos")]
+fn add(
+    app: &AppHandle,
+    menu: &tauri::menu::Menu<tauri::Wry>,
+    specs: &[MenuSpec],
+    made: &mut HashMap<String, MenuItem<tauri::Wry>>,
+    added: &mut Vec<Added>,
+) -> tauri::Result<()> {
     use tauri::menu::{
         IsMenuItem, MenuItemBuilder, MenuItemKind, PredefinedMenuItem, Submenu, SubmenuBuilder,
     };
-    use tauri::Manager;
 
-    let menu = standard_menu(app)?;
-    let mut made = HashMap::new();
     for spec in specs {
         let mut items: Vec<MenuItemKind<tauri::Wry>> = Vec::new();
         for entry in &spec.items {
@@ -142,9 +229,17 @@ pub fn set(app: &AppHandle, specs: &[MenuSpec]) -> tauri::Result<()> {
             // macOS's own File and View: ours first, then a separator.
             Some(submenu) => {
                 let has_own = !submenu.items()?.is_empty();
+                let separator = PredefinedMenuItem::separator(app)?;
+                // Noted before it's inserted, so a failure part way still
+                // leaves it to take out.
+                let mut noted = items.clone();
+                if has_own {
+                    noted.push(MenuItemKind::Predefined(separator.clone()));
+                }
+                added.push(Added::Items(submenu.clone(), noted));
                 submenu.insert_items(&refs, 0)?;
                 if has_own {
-                    submenu.insert(&PredefinedMenuItem::separator(app)?, refs.len())?;
+                    submenu.insert(&separator, refs.len())?;
                 }
             }
             // A new menu, before Window (second to last, before Help).
@@ -152,12 +247,11 @@ pub fn set(app: &AppHandle, specs: &[MenuSpec]) -> tauri::Result<()> {
                 let submenu: Submenu<tauri::Wry> =
                     SubmenuBuilder::new(app, &spec.title).items(&refs).build()?;
                 let at = existing.len().saturating_sub(2);
+                added.push(Added::Menu(submenu.clone()));
                 menu.insert(&submenu, at)?;
             }
         }
     }
-    app.set_menu(menu)?;
-    *app.state::<MenuItems>().0.lock().unwrap() = made;
     Ok(())
 }
 
@@ -166,7 +260,7 @@ pub fn set(app: &AppHandle, specs: &[MenuSpec]) -> tauri::Result<()> {
 pub fn update(app: &AppHandle, states: &[MenuItemState]) -> tauri::Result<()> {
     use tauri::Manager;
 
-    let items = app.state::<MenuItems>().0.lock().unwrap().clone();
+    let items = app.state::<MenuBar>().0.lock().unwrap().items.clone();
     for state in states {
         if let Some(item) = items.get(&state.id) {
             item.set_text(&state.title)?;

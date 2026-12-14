@@ -24,7 +24,7 @@ import {
   StarIcon,
   TrashIcon,
 } from "../shared/ui/icons";
-import { TitleSearch } from "./TitleSearch";
+import { type SearchOptionsProps, TitleSearch } from "./TitleSearch";
 import { accelLabel, IS_MAC } from "../shared/lib/platform";
 
 /** Room for the macOS traffic lights at the left of the toolbar (Windows
@@ -56,6 +56,8 @@ type Props = {
   onSearch: (text: string) => void;
   /** Return in the search box: the keyboard goes to the results (null: called off). */
   onSearchDone: (text: string | null) => void;
+  /** The search options form under the box. */
+  searchOptions?: SearchOptionsProps;
   /** Mail actions for the chosen conversations; null when nothing is chosen. */
   actions: ToolbarActions;
   sidebarOpen: boolean;
@@ -107,6 +109,7 @@ export function Toolbar({
   search,
   onSearch,
   onSearchDone,
+  searchOptions,
   actions,
   sidebarOpen,
   syncAttention,
@@ -169,7 +172,13 @@ export function Toolbar({
         />
       </div>
       <div data-tauri-drag-region className="flex-1 self-stretch" />
-      <TitleSearch value={search} onChange={onSearch} onDone={onSearchDone} placement={placement} />
+      <TitleSearch
+        value={search}
+        onChange={onSearch}
+        onDone={onSearchDone}
+        placement={placement}
+        options={searchOptions}
+      />
       {/* Conversation actions dim with nothing chosen. */}
       <div ref={rightRef} data-toolbar-end className="flex items-center gap-0.5">
         <ToolButton

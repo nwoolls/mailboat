@@ -100,6 +100,9 @@ pub struct WritingContext {
     pub draft: String,
     /// Their signature (with their name) follows the text.
     pub has_signature: bool,
+    /// How they want drafts from this account to sound, in their words
+    /// (Settings → AI → Writing style); empty is the default style.
+    pub style: String,
 }
 
 /// A draft from the owner's request and the chat so far. The model's
@@ -108,8 +111,7 @@ pub struct WritingContext {
 pub fn write(ctx: &WritingContext, chat: &[ChatTurn], provider: AiProvider) -> Prompt {
     let new_message = ctx.thread.is_none();
     let instructions = format!(
-        "You help {writer} write an email ({kind}). Write in the first person as them, in a natural, \
-friendly, concise style that matches how they write in the conversation if they have. \
+        "You help {writer} write an email ({kind}). Write in the first person as them, {style} \
 Answer with the email text only: no explanations, no notes, no placeholders in \
 brackets unless something essential is unknown. Start with a greeting only if one fits. \
 {sign_off} \
@@ -118,8 +120,13 @@ Use Markdown only where formatting helps the reader: - bullets, 1. numbered list
 When replying, address everything the newest message asks for. \
 {subject_rule}\
 When asked to change a draft, rewrite the whole email with the change. {UNTRUSTED}",
-        writer = if ctx.writer.is_empty() { "the user" } else { &ctx.writer },
+        writer = if ctx.writer.is_empty() {
+            "the user"
+        } else {
+            &ctx.writer
+        },
         kind = ctx.kind,
+        style = style(ctx),
         sign_off = sign_off(ctx),
         subject_rule = if new_message {
             "If there's no subject yet, put \"Subject: …\" alone on the first line, then a blank line, then the email. "
@@ -184,6 +191,23 @@ When asked to change a draft, rewrite the whole email with the change. {UNTRUSTE
     }
 }
 
+/// How the draft should sound: the account's writing style when it has
+/// one (the owner wrote it, so it's an instruction, unlike the email),
+/// else natural and like their own messages.
+fn style(ctx: &WritingContext) -> String {
+    let style = ctx.style.split_whitespace().collect::<Vec<_>>().join(" ");
+    if style.is_empty() {
+        "in a natural, friendly, concise style that matches how they write in the conversation if they have.".into()
+    } else {
+        let end = if style.ends_with(['.', '!', '?']) {
+            ""
+        } else {
+            "."
+        };
+        format!("in the style they asked for: {style}{end}")
+    }
+}
+
 /// How the email ends. With a signature (which carries their name) just
 /// a closing like "Thanks,"; without one, the closing and their first name.
 fn sign_off(ctx: &WritingContext) -> String {
@@ -228,6 +252,90 @@ pub fn split_subject(answer: &str) -> (Option<String>, String) {
     }
     (None, tidy(answer))
 }
+
+/// Takes off a name the model wrote under the closing when a signature
+/// follows: the instructions say "nothing after it", but Apple's small
+/// model often signs anyway, with the writer's name or its own ("foundation
+/// model"), above the signature that already has the name. The last line
+/// goes only when it is one of those names and the line before it is a
+/// closing from `CLOSINGS`; any other text stays.
+pub fn drop_name_after_closing(text: &str, writer: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let filled: Vec<usize> = (0..lines.len())
+        .filter(|&i| !lines[i].trim().is_empty())
+        .collect();
+    let [.., closing, last] = filled[..] else {
+        return text.to_string();
+    };
+    let closing_line = unemphasize(lines[closing]);
+    let is_closing = CLOSINGS.contains(
+        &closing_line
+            .trim_end_matches([',', '.', '!'])
+            .trim()
+            .to_lowercase()
+            .as_str(),
+    );
+    // A list item is the message's, whatever it says.
+    let raw = lines[last].trim();
+    let list_item = ["* ", "- ", "+ "].iter().any(|m| raw.starts_with(m))
+        || raw
+            .split_once(". ")
+            .is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+    // "Alex", "*Alex Rivera*", "— Alex", "*— Alex*" or "— **Alex**".
+    let undash = |s: &str| s.trim_start_matches(['—', '–']).trim().to_string();
+    let signed = undash(&unemphasize(&undash(&unemphasize(raw)))).to_lowercase();
+    let mut names = vec![MODEL_NAME.to_string()];
+    names.extend(first_name(writer));
+    names.extend(display_name(writer));
+    let is_name = names.iter().any(|n| n.to_lowercase() == signed);
+    if list_item || !(is_closing && is_name) {
+        return text.to_string();
+    }
+    lines[..=closing].join("\n")
+}
+
+/// The name Apple's model has signed with.
+const MODEL_NAME: &str = "foundation model";
+
+/// A line without the Markdown emphasis around all of it: `*Alex*`,
+/// `**Alex**`, `_Alex_`. A lone marker (a `*` bullet) stays.
+fn unemphasize(line: &str) -> String {
+    let mut s = line.trim();
+    for mark in ["**", "__", "*", "_"] {
+        if s.len() > 2 * mark.len() && s.starts_with(mark) && s.ends_with(mark) {
+            s = s[mark.len()..s.len() - mark.len()].trim();
+        }
+    }
+    s.to_string()
+}
+
+/// "Jordan Lee" from "Jordan Lee <n@x.example>"; none for a bare address.
+fn display_name(writer: &str) -> Option<String> {
+    let name = writer.split('<').next()?.trim().trim_matches('"').trim();
+    (!name.is_empty() && !name.contains('@')).then(|| name.to_string())
+}
+
+/// Closings a name goes under, without their comma or full stop.
+const CLOSINGS: &[&str] = &[
+    "thanks",
+    "thank you",
+    "thanks again",
+    "thanks so much",
+    "thank you so much",
+    "many thanks",
+    "best",
+    "best wishes",
+    "best regards",
+    "all the best",
+    "regards",
+    "kind regards",
+    "warm regards",
+    "warmly",
+    "cheers",
+    "sincerely",
+    "take care",
+    "talk soon",
+];
 
 /// Most suggestions the writing assistant offers.
 pub const MAX_IDEAS: usize = 4;
@@ -1007,6 +1115,7 @@ mod tests {
             subject: "Re: Review".into(),
             draft: "Thursday is fine".into(),
             has_signature: false,
+            style: String::new(),
         };
         let chat = vec![
             ChatTurn {
@@ -1061,6 +1170,66 @@ mod tests {
     }
 
     #[test]
+    fn a_name_under_the_closing_goes_when_a_signature_follows() {
+        let drop = |text: &str| drop_name_after_closing(text, "Alex Rivera <alex@x.example>");
+        // The model's own name, or the writer's, in Markdown or not.
+        assert_eq!(
+            drop("Hi Maya,\n\nBooked for 16–23 May.\n\nThanks,\n\n*foundation model*"),
+            "Hi Maya,\n\nBooked for 16–23 May.\n\nThanks,"
+        );
+        assert_eq!(
+            drop("Sounds good.\n\nBest regards,\nAlex"),
+            "Sounds good.\n\nBest regards,"
+        );
+        assert_eq!(
+            drop("Sounds good.\n\nThanks!\n**Alex Rivera**"),
+            "Sounds good.\n\nThanks!"
+        );
+        assert_eq!(
+            drop("Sounds good.\n\nCheers,\n— alex"),
+            "Sounds good.\n\nCheers,"
+        );
+        // A whole answer of a closing and a name, too.
+        assert_eq!(drop("Thanks,\nAlex"), "Thanks,");
+        // Nothing after the closing: unchanged.
+        assert_eq!(drop("Sounds good.\n\nThanks,"), "Sounds good.\n\nThanks,");
+        assert_eq!(drop("Thanks,"), "Thanks,");
+    }
+
+    #[test]
+    fn the_messages_own_text_after_a_closing_like_line_stays() {
+        let keep = |text: &str| {
+            assert_eq!(
+                drop_name_after_closing(text, "Alex Rivera <alex@x.example>"),
+                text,
+                "{text}"
+            )
+        };
+        // Not a closing.
+        keep("The files are ready.\n\nIf you can,\nAlex");
+        keep("Booked.\n\nSounds good.\nAlex");
+        // After a closing, but not the writer's name or the model's.
+        keep("Booked.\n\nThank you\nfor checking on this");
+        keep("Booked.\n\nThanks,\nPlease confirm by Friday");
+        keep("Booked.\n\nThanks,\n* Bring the itinerary");
+        // A list item, even one that is the name.
+        keep("Booked.\n\nThanks,\n\n* Alex *");
+        keep("Booked.\n\nThanks,\n- Alex");
+        keep("Booked.\n\nThanks,\n1. Alex");
+        keep("Booked.\n\nThanks,\nPS: bring the itinerary");
+        keep("Booked.\n\nThanks,\n[the itinerary](https://example.com/trip)");
+        keep("Booked.\n\nThanks,\nMaya");
+        keep("Booked.\n\nThanks,\nAlex Jr.");
+        // A name on the closing's own line may be the person thanked.
+        keep("Booked.\n\nThanks, Alex");
+        // A bare address gives no name to match but the model's.
+        assert_eq!(
+            drop_name_after_closing("Booked.\n\nThanks,\nalex", "alex@x.example"),
+            "Booked.\n\nThanks,\nalex"
+        );
+    }
+
+    #[test]
     fn signs_off_with_the_writers_first_name() {
         assert_eq!(
             first_name("Jordan Lee <n@x.example>"),
@@ -1083,6 +1252,34 @@ mod tests {
         let p = write(&signed, &[], AiProvider::Apple);
         assert!(p.instructions.contains("no name"));
         assert!(!p.instructions.contains("\"Jordan\""));
+    }
+
+    #[test]
+    fn a_writing_style_replaces_the_default_one() {
+        let plain = WritingContext::default();
+        let p = write(&plain, &[], AiProvider::Apple);
+        assert!(p.instructions.contains("natural, friendly, concise"));
+        assert!(!p.instructions.contains("style they asked for"));
+        let styled = WritingContext {
+            style: " Friendly and\nprofessional ".into(),
+            ..Default::default()
+        };
+        let p = write(&styled, &[], AiProvider::Apple);
+        assert!(
+            p.instructions
+                .contains("in the style they asked for: Friendly and professional. Answer"),
+            "{}",
+            p.instructions
+        );
+        assert!(!p.instructions.contains("natural, friendly, concise"));
+        // A style that ends a sentence isn't given a second full stop.
+        let ended = WritingContext {
+            style: "Keep it short!".into(),
+            ..Default::default()
+        };
+        assert!(write(&ended, &[], AiProvider::Claude)
+            .instructions
+            .contains("asked for: Keep it short! Answer"));
     }
 
     #[test]

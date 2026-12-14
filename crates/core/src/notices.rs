@@ -42,11 +42,16 @@ pub struct Notices {
     pub texts: Vec<String>,
 }
 
+/// What a listed package is: a Rust crate, a JavaScript package, or a
+/// prebuilt library (`Library`: a file a bundler adds that no lockfile
+/// lists, such as Tauri's GStreamer plugin in the Linux packages;
+/// `scripts/tauriBundled.ts`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "lowercase")]
 pub enum PackageKind {
     Rust,
     JavaScript,
+    Library,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -166,6 +171,7 @@ fn package_line(line: &str) -> Option<NoticePackage> {
     let kind = match kind {
         "Rust crate" => PackageKind::Rust,
         "JavaScript package" => PackageKind::JavaScript,
+        "Prebuilt library" => PackageKind::Library,
         _ => return None,
     };
     if name.is_empty() || version.is_empty() || license.is_empty() {
@@ -274,6 +280,20 @@ mod tests {
     fn windows_line_endings_read_the_same() {
         let crlf = FIXTURE.replace('\n', "\r\n");
         assert_eq!(parse(&crlf).unwrap(), parse(FIXTURE).unwrap());
+    }
+
+    /// The Linux notices list Tauri's GStreamer plugin as a prebuilt
+    /// library; a kind the reader didn't know made the whole list fail.
+    #[test]
+    fn reads_a_prebuilt_library() {
+        let file = format!(
+            "Third-party notices for X 1 (t)\n\nIntro\n\n{RULE}\n  gst-plugin-tauri 0.0.2 (Prebuilt library), license: MIT OR Apache-2.0\n    https://github.com/tauri-apps/tauri-gstreamer-plugin\n{THIN}\nMIT License\n"
+        );
+        let notices = parse(&file).unwrap();
+        assert_eq!(notices.packages.len(), 1);
+        assert_eq!(notices.packages[0].kind, PackageKind::Library);
+        assert_eq!(notices.packages[0].name, "gst-plugin-tauri");
+        assert_eq!(notices.packages[0].license, "MIT OR Apache-2.0");
     }
 
     #[test]

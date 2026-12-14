@@ -12,7 +12,7 @@ export function SettingsTitleBar({ section }: { section: SettingsSectionId }) {
       className="flex h-10 shrink-0 items-center gap-2 pr-2 text-[13px]"
       style={{ paddingLeft: TRAFFIC_LIGHTS_WIDTH + 8 }}
     >
-      <span data-tauri-drag-region className="text-content/45">
+      <span data-tauri-drag-region className="text-muted">
         Settings
       </span>
       <span data-tauri-drag-region aria-hidden className="text-content/25">

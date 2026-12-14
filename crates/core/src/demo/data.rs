@@ -4,8 +4,9 @@
 
 use std::collections::HashMap;
 
+use jiff::civil::Date;
 use jiff::tz::{AmbiguousOffset, TimeZone};
-use jiff::{Timestamp, ToSpan};
+use jiff::{Span, Timestamp};
 use mail_builder::headers::address::Address as MimeAddress;
 use mail_builder::MessageBuilder;
 use serde::Deserialize;
@@ -319,7 +320,11 @@ pub fn build(d: &Draft<'_>, now_ms: u64) -> Result<Vec<u8>> {
         .subject(d.subject.to_string())
         .date((d.date_ms / 1000) as i64)
         .message_id(d.message_id.to_string())
-        .text_body(d.text.replace("\r\n", "\n").replace('\n', "\r\n"));
+        .text_body(
+            expand(d.text, now_ms)
+                .replace("\r\n", "\n")
+                .replace('\n', "\r\n"),
+        );
     if !d.to.is_empty() {
         builder = builder.to(list(d.to));
     }
@@ -327,7 +332,7 @@ pub fn build(d: &Draft<'_>, now_ms: u64) -> Result<Vec<u8>> {
         builder = builder.cc(list(d.cc));
     }
     if let Some(html) = d.html {
-        builder = builder.html_body(html.to_string());
+        builder = builder.html_body(expand(html, now_ms));
     }
     if let Some(last) = d.references.last() {
         builder = builder
@@ -343,40 +348,64 @@ pub fn build(d: &Draft<'_>, now_ms: u64) -> Result<Vec<u8>> {
         .map_err(|e| CoreError::Other(format!("demo mail: {e}")))
 }
 
-/// Fills in `{{ics:+1d 10:00}}` placeholders.
+/// Fills in `{{ics:+1d 10:00}}` placeholders, and `{{date:+2d}}`: that
+/// many days from today as a local date (`2026-12-10`), for markup such as
+/// a shipment's expected day.
 fn expand(text: &str, now_ms: u64) -> String {
     let mut out = String::new();
     let mut rest = text;
-    while let Some(start) = rest.find("{{ics:") {
+    while let Some(start) = rest.find("{{") {
         out.push_str(&rest[..start]);
-        let after = &rest[start + 6..];
+        let after = &rest[start + 2..];
         let Some(end) = after.find("}}") else {
             rest = &rest[start..];
             break;
         };
-        out.push_str(&ics_time(&after[..end], now_ms).unwrap_or_default());
+        let inner = &after[..end];
+        if let Some(spec) = inner.strip_prefix("ics:") {
+            out.push_str(&ics_time(spec, now_ms).unwrap_or_default());
+        } else if let Some(spec) = inner.strip_prefix("date:") {
+            out.push_str(&local_day(spec, now_ms).unwrap_or_default());
+        } else {
+            // Not a placeholder: keep its `{{` and look again after it, so
+            // one inside it ("{{literal {{ics:…}}") is still found.
+            out.push_str("{{");
+            rest = after;
+            continue;
+        }
         rest = &after[end + 2..];
     }
     out.push_str(rest);
     out
 }
 
+/// `+2d` → the local date that many days from today.
+fn days_from_today(spec: &str, now_ms: u64) -> Option<Date> {
+    let spec = spec.trim().strip_suffix('d')?;
+    let days: i64 = spec.strip_prefix('+').unwrap_or(spec).parse().ok()?;
+    let today = Timestamp::from_millisecond(i64::try_from(now_ms).ok()?)
+        .ok()?
+        .to_zoned_datetime(TimeZone::system())
+        .date();
+    today.checked_add(Span::new().try_days(days).ok()?).ok()
+}
+
+/// `+2d` → `2026-12-10`: that many days from today, as a local date.
+fn local_day(spec: &str, now_ms: u64) -> Option<String> {
+    Some(
+        days_from_today(spec, now_ms)?
+            .strftime("%Y-%m-%d")
+            .to_string(),
+    )
+}
+
 /// `+1d 10:00` → `20261027T150000Z`: that many days from today, at that
 /// local time.
 fn ics_time(spec: &str, now_ms: u64) -> Option<String> {
     let (days, time) = spec.trim().split_once(' ')?;
-    let days: i64 = days
-        .trim_start_matches('+')
-        .trim_end_matches('d')
-        .parse()
-        .ok()?;
     let (hour, minute) = time.split_once(':')?;
     let zone = TimeZone::system();
-    let today = Timestamp::from_millisecond(i64::try_from(now_ms).ok()?)
-        .ok()?
-        .to_zoned_datetime(zone.clone())
-        .date();
-    let day = today.checked_add(days.days()).ok()?;
+    let day = days_from_today(days, now_ms)?;
     let local = day.at(hour.parse().ok()?, minute.parse().ok()?, 0, 0);
     // A time in a spring-forward gap has none; a fall-back one takes the earlier.
     let ambiguous = zone.to_ambiguous_timestamp(local);
@@ -415,9 +444,10 @@ mod tests {
     }
 
     #[test]
-    fn the_demo_has_one_shipment_card() {
-        use crate::mail::shipment::{self, Carrier};
+    fn the_demo_has_an_order_and_its_shipment() {
+        use crate::mail::shipment::{self, Carrier, ShipmentStatus};
         let data = DemoData::builtin();
+        let now = 1_800_000_000_000;
         let cards: Vec<_> = data
             .accounts
             .iter()
@@ -425,17 +455,23 @@ mod tests {
             .filter(|c| !c.labels.iter().any(|l| l == "SPAM" || l == "TRASH"))
             .flat_map(|c| &c.messages)
             .filter_map(|m| {
-                shipment::find(
-                    m.subject.as_deref().unwrap_or(""),
-                    m.html.as_deref(),
-                    &m.text,
-                )
+                let html = m.html.as_deref().map(|h| expand(h, now));
+                shipment::find(m.subject.as_deref().unwrap_or(""), html.as_deref(), &m.text)
             })
             .collect();
-        assert_eq!(cards.len(), 1, "{cards:?}");
-        assert_eq!(cards[0].carrier, Some(Carrier::Ups));
-        assert_eq!(cards[0].item.as_deref(), Some("Linen planner"));
-        assert!(cards[0].order_url.is_some());
+        assert_eq!(cards.len(), 2, "{cards:?}");
+        let (ordered, shipped) = (&cards[0], &cards[1]);
+        assert_eq!(ordered.status, Some(ShipmentStatus::Ordered));
+        assert_eq!(ordered.order_number.as_deref(), Some("PL-20417"));
+        assert_eq!(shipped.carrier, Some(Carrier::Ups));
+        assert_eq!(shipped.item.as_deref(), Some("Linen planner"));
+        assert_eq!(shipped.order_number.as_deref(), Some("PL-20417"));
+        assert!(shipped.order_url.is_some());
+        let two_days = local_day("+2d", now);
+        for card in &cards {
+            assert_eq!(card.store.as_deref(), Some("Paperleaf"));
+            assert_eq!(card.expected, two_days);
+        }
     }
 
     #[test]
@@ -447,5 +483,19 @@ mod tests {
         let filled = expand("DTSTART:{{ics:+1d 10:00}}\r\nX", now);
         assert!(filled.starts_with("DTSTART:20"), "{filled}");
         assert!(filled.ends_with("00Z\r\nX"), "{filled}");
+        let inner = expand("é {{literal {{ics:+1d 10:00}} tail", now);
+        assert!(
+            inner.starts_with("é {{literal 20") && inner.ends_with("00Z tail"),
+            "{inner}"
+        );
+        assert_eq!(
+            expand("{{date:++2dd}} {{date:+9223372036854775807d}}", now),
+            " "
+        );
+        let day = expand("\"{{date:+2d}}\" {{other}}", now);
+        assert!(
+            day.len() == 22 && day.starts_with("\"20") && day.ends_with("\" {{other}}"),
+            "{day}"
+        );
     }
 }

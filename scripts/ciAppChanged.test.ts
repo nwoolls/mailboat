@@ -54,10 +54,11 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 /**
  * Each check runs the script, which runs git, several times: on a busy
- * machine one test took longer than 5 s, so `vitest.config.ts`'s 30 s
- * limit matters here (docs/ROADMAP.md → Flaky tests).
+ * machine one test took longer than 5 s, and on one loaded far past its
+ * cores longer than `vitest.config.ts`'s 30 s, so these have two minutes
+ * (docs/ROADMAP.md → Flaky tests).
  */
-describe("ci-app-changed.sh", () => {
+describe("ci-app-changed.sh", { timeout: 120_000 }, () => {
   it("says docs when only docs, changesets and top-level Markdown change", () => {
     expect(
       answer(() => {

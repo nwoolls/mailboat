@@ -522,3 +522,25 @@ fn a_saved_search_for_one_account_lists_only_its_mail_whatever_is_asked() {
     assert_eq!(shown.threads.len(), 1);
     assert_eq!(shown.threads[0].account_id, b);
 }
+
+/// A search that names its own accounts is kept for every account, whatever
+/// account it's saved or edited with, so the stored account can't narrow
+/// its `account:` terms down to nothing.
+#[test]
+fn a_search_naming_accounts_is_kept_for_every_account() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let conn = db.conn();
+    let saved =
+        saved_searches::create(&conn, &input("Work", "account:work invoice", Some(a))).unwrap();
+    assert_eq!(saved.account, None);
+    let edited = saved_searches::set_search(&conn, saved.id, "invoice", Some(a)).unwrap();
+    assert_eq!(edited.account, Some(a));
+    let edited =
+        saved_searches::set_search(&conn, saved.id, "-account:home invoice", Some(a)).unwrap();
+    assert_eq!(edited.account, None);
+    // An `account:` Gmail reads as words (next to an OR) doesn't count.
+    let other =
+        saved_searches::create(&conn, &input("Either", "x OR account:work", Some(a))).unwrap();
+    assert_eq!(other.account, Some(a));
+}

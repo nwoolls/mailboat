@@ -1,6 +1,6 @@
 {
   "name": "desktop",
-  "version": "0.5.0-beta.5",
+  "version": "0.6.0-beta.2",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",
@@ -26,6 +26,7 @@
     "fmt:check": "oxfmt --check",
     "check": "scripts/check.sh",
     "check:quick": "scripts/check-quick.sh",
+    "downloads": "bun scripts/download-stats.ts",
     "check:brand": "bun scripts/check-brand.ts",
     "check:website": "bun scripts/check-website.ts",
     "check:readme": "bun scripts/check-readme.ts",

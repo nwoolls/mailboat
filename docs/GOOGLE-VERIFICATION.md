@@ -32,6 +32,9 @@ domain is verified in Google Search Console.
    AL1 by 2027-02-12 from an ADA-authorized lab, then every year. The work is
    in `docs/ROADMAP.md` → 0.3.0 → Security assessment (CASA); reply to
    Google's email once it is done.
+7. Google approves the permissions (2026-12-13), then a new assessment every
+   year (`docs/CASA.md`). A new permission, or a change to the consent
+   screen, needs a new verification request.
 
 ## The eight permissions
 
@@ -397,11 +400,19 @@ Updated as each piece is done.
   `docs/ROADMAP.md` → 0.3.0 → Security assessment (CASA), and the work after
   it → CASA assessment, after 0.3.0. How to go through it each year:
   `docs/CASA.md`.
-- [ ] The security assessment's letter of validation. The self-assessment
-  went to the lab on 2026-11-25; the lab's review is under way
-  (`docs/ROADMAP.md` → CASA assessment, after 0.3.0). The lab also sends the
-  letter to Google; reply to Google's email when it is issued.
-- [ ] Google's final decision on the permissions
+- [x] The security assessment's letter of validation. The self-assessment
+  went to the lab on 2026-11-25 (`docs/ROADMAP.md` → CASA assessment, after
+  0.3.0). The lab approved it and sent the letter to Google, and the reply to
+  Google's email went out on 2026-12-09.
+- [x] Google's final decision on the permissions: approved (2026-12-13), for
+  `gmail.modify`, `gmail.settings.basic`, `contacts.readonly`,
+  `contacts.other.readonly` and `calendar.events.owned`. The app must be
+  recertified every year (a new assessment, `docs/CASA.md`). A new
+  permission, or a change to the consent screen's configuration, needs a new
+  verification request, and an approved permission doesn't extend to new ones.
+- [ ] Rotate the client secret, now that the review is over (the console's
+  "Add secret", then disable the old one). Check first what builds that carry
+  the old secret do once it is disabled.
 
 Choices made on the submission form: the Gmail permissions were described
 as an "Email client"; the questionnaire answers were No to personal use,

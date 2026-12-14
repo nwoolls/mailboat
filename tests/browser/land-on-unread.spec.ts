@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { advance, holdTime } from "./time";
 
 /**
  * Opening a conversation lands on its first unread email (owner request,
@@ -89,9 +90,11 @@ test("a conversation whose emails are measured late still lands on its first unr
   const frames = page.locator('.reader-scroll iframe[title="Message content"]');
   await expect(frames.first()).toBeAttached();
   // Past two settle times (`LANDING_SETTLE_MS`, 1.5 s), with the frames
-  // still short.
-  await page.clock.pauseAt(Date.now() + 100);
-  await page.clock.runFor(3500);
+  // still short. `holdTime` stops the clock a second ahead: it stopped
+  // 100 ms ahead here, and on a busy runner the page's clock had passed
+  // that by the time the pause reached it (docs/ROADMAP.md → Flaky tests).
+  await holdTime(page);
+  await advance(page, 3500);
   await page.clock.resume();
   await page.evaluate(() =>
     (window as unknown as { __releaseFrameLoads: () => void }).__releaseFrameLoads(),

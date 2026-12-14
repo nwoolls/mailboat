@@ -940,6 +940,22 @@ pub fn new_unread_messages(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// When Gmail received each of these emails (its internal date, in
+/// milliseconds), for the sync log's note on how long new mail took to
+/// arrive. Emails no longer cached are left out; the order is unspecified.
+pub fn internal_dates(conn: &Connection, ids: &[MessageId]) -> Result<Vec<i64>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sql = format!(
+        "SELECT internal_date FROM messages WHERE id IN ({})",
+        placeholders(ids.len()),
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(ids.iter()), |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Of these emails, the ones in Primary as `split` sorts them (every one,
 /// for an account with Inbox categories off), in the order given: what
 /// notifies about new Inbox mail while categories are on.
@@ -1134,36 +1150,64 @@ pub fn set_sender_allows_images(conn: &Connection, sender_email: &str, allow: bo
     Ok(())
 }
 
-/// Whether the sender's emails open with their original colors (the
-/// reader's "Original colors"), remembered by address for every account.
-pub fn sender_wants_original_colors(conn: &Connection, sender_email: &str) -> Result<bool> {
-    Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM sender_color_prefs WHERE sender_email = ?1)",
+/// The sender's own color choice (the reader's "Original colors" or
+/// "Adapted colors"), remembered by address for every account: `Some(true)`
+/// for original colors, `Some(false)` for adapted, `None` when the sender
+/// follows Settings → Viewing → Email colors. "Original" is a row in
+/// `sender_color_prefs`, "Adapted" one in `sender_color_adapted`; if both
+/// are there (an older build, which knows only the first table, chose
+/// "Original" again), the newer wins.
+pub fn sender_color_choice(conn: &Connection, sender_email: &str) -> Result<Option<bool>> {
+    let (original, adapted): (Option<i64>, Option<i64>) = conn.query_row(
+        "SELECT (SELECT updated_at FROM sender_color_prefs WHERE sender_email = ?1),
+                (SELECT updated_at FROM sender_color_adapted WHERE sender_email = ?1)",
         [sender_email],
-        |r| r.get(0),
-    )?)
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok(match (original, adapted) {
+        (Some(o), Some(a)) => Some(o >= a),
+        (Some(_), None) => Some(true),
+        (None, Some(_)) => Some(false),
+        (None, None) => None,
+    })
 }
 
-/// Remembers (or forgets) that a sender's emails open with their original
-/// colors.
+/// Remembers a sender's color choice, original colors or adapted, and
+/// forgets the other.
 pub fn set_sender_original_colors(
     conn: &Connection,
     sender_email: &str,
     original: bool,
 ) -> Result<()> {
-    if original {
-        conn.execute(
-            "INSERT INTO sender_color_prefs (sender_email, updated_at) VALUES (?1, ?2)
-             ON CONFLICT (sender_email) DO UPDATE SET updated_at = excluded.updated_at",
-            params![sender_email, now_millis()],
-        )?;
+    let (keep, drop) = if original {
+        ("sender_color_prefs", "sender_color_adapted")
     } else {
-        conn.execute(
-            "DELETE FROM sender_color_prefs WHERE sender_email = ?1",
-            [sender_email],
-        )?;
-    }
+        ("sender_color_adapted", "sender_color_prefs")
+    };
+    // Both or neither: a half-done switch would leave both rows.
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        &format!(
+            "INSERT INTO {keep} (sender_email, updated_at) VALUES (?1, ?2)
+             ON CONFLICT (sender_email) DO UPDATE SET updated_at = excluded.updated_at"
+        ),
+        params![sender_email, now_millis()],
+    )?;
+    tx.execute(
+        &format!("DELETE FROM {drop} WHERE sender_email = ?1"),
+        [sender_email],
+    )?;
+    tx.commit()?;
     Ok(())
+}
+
+/// Whether the sender's emails open in their original colors: the sender's
+/// own choice, or else Settings → Viewing → Email colors.
+pub fn opens_in_original_colors(conn: &Connection, sender_email: &str) -> Result<bool> {
+    Ok(match sender_color_choice(conn, sender_email)? {
+        Some(original) => original,
+        None => crate::settings::load(conn)?.email_colors == crate::settings::EmailColors::Original,
+    })
 }
 
 // ---- Local label changes for actions (applied optimistically) ----
@@ -1266,9 +1310,19 @@ pub fn set_thread_label(
     let tx = conn.transaction()?;
     let label = label_id(&tx, account, gmail_label_id)?;
     if present {
+        // Gmail gives a draft only DRAFT, so a user label ("Label_<n>")
+        // doesn't go on one here either: Undo, which leaves drafts out,
+        // then takes it off the whole conversation (code review).
+        let drafts = if gmail_label_id.starts_with("Label_") {
+            format!("AND {NOT_DRAFT}")
+        } else {
+            String::new()
+        };
         tx.execute(
-            "INSERT OR IGNORE INTO message_labels (account_id, message_id, label_id)
-             SELECT ?1, id, ?2 FROM messages WHERE thread_id = ?3",
+            &format!(
+                "INSERT OR IGNORE INTO message_labels (account_id, message_id, label_id)
+                 SELECT ?1, m.id, ?2 FROM messages m WHERE m.thread_id = ?3 {drafts}"
+            ),
             params![account, label, thread],
         )?;
     } else {
@@ -1281,6 +1335,23 @@ pub fn set_thread_label(
     refresh_thread(&tx, account, thread)?;
     tx.commit()?;
     Ok(())
+}
+
+/// SQL: the email `m` isn't a draft.
+const NOT_DRAFT: &str =
+    "NOT EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
+     WHERE ml.message_id = m.id AND l.gmail_label_id = 'DRAFT')";
+
+/// The cached emails of a thread, drafts left out: Gmail gives a draft
+/// only its DRAFT label, so a user label never goes on or comes off one.
+pub fn thread_message_ids(conn: &Connection, thread: ThreadId) -> Result<Vec<MessageId>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT m.id FROM messages m WHERE m.thread_id = ?1 AND {NOT_DRAFT} ORDER BY m.id"
+    ))?;
+    let ids = stmt
+        .query_map([thread], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(ids)
 }
 
 /// The owning account, thread and Gmail ID of a local message.
@@ -1345,10 +1416,13 @@ pub fn restore_label_snapshot(conn: &mut Connection, snapshot: &LabelSnapshot) -
          AND message_id IN (SELECT id FROM messages WHERE thread_id = ?2)",
         params![label, snapshot.thread],
     )?;
+    // Only onto emails still in the conversation: one a sync deleted
+    // meanwhile would fail the foreign key (code review).
     for message in &snapshot.messages_with_label {
         tx.execute(
-            "INSERT OR IGNORE INTO message_labels (account_id, message_id, label_id) VALUES (?1, ?2, ?3)",
-            params![account, message, label],
+            "INSERT OR IGNORE INTO message_labels (account_id, message_id, label_id)
+             SELECT ?1, id, ?3 FROM messages WHERE id = ?2 AND thread_id = ?4",
+            params![account, message, label, snapshot.thread],
         )?;
     }
     refresh_thread(&tx, account, snapshot.thread)?;
@@ -1424,15 +1498,69 @@ mod tests {
     use super::*;
 
     #[test]
-    fn original_colors_are_remembered_per_sender_whatever_the_case() {
+    fn color_choices_are_remembered_per_sender_whatever_the_case() {
         let db = crate::db::Db::open_in_memory().unwrap();
         let conn = db.conn();
-        assert!(!sender_wants_original_colors(&conn, "news@key.example").unwrap());
+        assert_eq!(
+            sender_color_choice(&conn, "news@key.example").unwrap(),
+            None
+        );
         set_sender_original_colors(&conn, "News@Key.example", true).unwrap();
         set_sender_original_colors(&conn, "news@key.example", true).unwrap();
-        assert!(sender_wants_original_colors(&conn, "news@key.example").unwrap());
-        assert!(!sender_wants_original_colors(&conn, "other@key.example").unwrap());
+        assert_eq!(
+            sender_color_choice(&conn, "news@key.example").unwrap(),
+            Some(true)
+        );
+        assert_eq!(
+            sender_color_choice(&conn, "other@key.example").unwrap(),
+            None
+        );
+        // "Adapted colors" is remembered too, so it wins over an "Original"
+        // default in Settings.
         set_sender_original_colors(&conn, "news@key.example", false).unwrap();
-        assert!(!sender_wants_original_colors(&conn, "NEWS@key.example").unwrap());
+        assert_eq!(
+            sender_color_choice(&conn, "NEWS@key.example").unwrap(),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn an_older_build_choosing_original_again_wins_over_an_adapted_choice() {
+        let db = crate::db::Db::open_in_memory().unwrap();
+        let conn = db.conn();
+        set_sender_original_colors(&conn, "news@key.example", false).unwrap();
+        // An older build knows only `sender_color_prefs`: it adds a row
+        // there, later, and leaves the adapted one alone.
+        conn.execute(
+            "INSERT INTO sender_color_prefs (sender_email, updated_at) VALUES ('news@key.example', ?1)",
+            [now_millis() + 1000],
+        )
+        .unwrap();
+        assert_eq!(
+            sender_color_choice(&conn, "news@key.example").unwrap(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn the_sender_s_choice_wins_over_the_email_colors_setting() {
+        use crate::settings::{self, EmailColors};
+        let db = crate::db::Db::open_in_memory().unwrap();
+        let conn = db.conn();
+        set_sender_original_colors(&conn, "original@key.example", true).unwrap();
+        set_sender_original_colors(&conn, "adapted@key.example", false).unwrap();
+        for default in [EmailColors::Adapted, EmailColors::Original] {
+            let mut s = settings::load(&conn).unwrap();
+            s.email_colors = default;
+            settings::save(&conn, &s).unwrap();
+            let chosen = default == EmailColors::Original;
+            assert_eq!(
+                opens_in_original_colors(&conn, "nobody@key.example").unwrap(),
+                chosen,
+                "a sender without a choice follows {default:?}"
+            );
+            assert!(opens_in_original_colors(&conn, "original@key.example").unwrap());
+            assert!(!opens_in_original_colors(&conn, "adapted@key.example").unwrap());
+        }
     }
 }

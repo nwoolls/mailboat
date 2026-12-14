@@ -159,6 +159,23 @@ const harnessMode = new URLSearchParams(location.search).get("mode");
 // hidden and one set not to show on conversations, and the first rows carry
 // some of them.
 const withLabels = new URLSearchParams(location.search).get("labels") === "1";
+// `&trashedRows=1,2`: those rows of the demo's Inbox (by position) are
+// wholly in the Trash, as Rust lists one: in the Trash, out of the Inbox.
+const trashedRows = new Set(
+  (new URLSearchParams(location.search).get("trashedRows") ?? "")
+    .split(",")
+    .filter(Boolean)
+    .map(Number),
+);
+// `&workRows=1,2` (with `&accounts=2`): those rows of the demo's Inbox (by
+// position) belong to the second account, in the list and when opened.
+const workRows = new Set(
+  (new URLSearchParams(location.search).get("workRows") ?? "")
+    .split(",")
+    .filter(Boolean)
+    .map(Number),
+);
+const accountOfRow = (i: number) => (workRows.has(i) ? 2 : 1);
 const userLabel = (id: number, name: string, over: Record<string, unknown> = {}) => ({
   id,
   accountId: 1,
@@ -265,7 +282,18 @@ const savedCounts = new Map<number, number>(
 );
 let templates = structuredClone(demoTemplates);
 /** `?mode=shell`: stars and read states changed by the app, by conversation. */
-const shellChanges = new Map<number, { starred?: boolean; unread?: boolean; inInbox?: boolean }>();
+const shellChanges = new Map<
+  number,
+  { starred?: boolean; unread?: boolean; inInbox?: boolean; inTrash?: boolean }
+>();
+/** The conversation the app last asked for (`thread_get`). */
+let openedThread: number | null = null;
+/**
+ * The conversation shown in the reader, which a reply, a draft or a
+ * summary there belongs to: each conversation asked for is answered with
+ * its own ID (`thread_get`), as in the app.
+ */
+const shownThread = () => openedThread ?? thread.id;
 /**
  * `?mode=shell`: emails changed one at a time (an email's own menu), by
  * email, so the conversation asked for again shows it, as Rust's would.
@@ -382,6 +410,27 @@ const ruleLoads = (rule: FakeImageRule) =>
   rule.policy === "loadedByDefault" || rule.policy === "loadedForSender";
 
 /** The fake Rust side's answer to each command. */
+
+/**
+ * Rust's answer to a change to conversations (`ThreadsChanged`).
+ * `window.__refuseThreads = [ids]`: Gmail refuses those conversations, each
+ * once, and takes the rest, as it can when it takes each on its own; with
+ * every one refused, the change fails, as Rust's does. A request refuses
+ * only its own (each account sends its own). `window.__threadsSent`
+ * records each change (`what`, the flag it sets) and the conversations it
+ * changed: `archived=true:3,5` (none for a change refused outright).
+ */
+function threadsChanged(ids: number[], what: string) {
+  const w = window as unknown as { __refuseThreads?: number[]; __threadsSent?: string[] };
+  const refused = ids.filter((id) => w.__refuseThreads?.includes(id));
+  w.__refuseThreads = w.__refuseThreads?.filter((id) => !refused.includes(id));
+  const changed = ids.filter((id) => !refused.includes(id));
+  const error = { kind: "network", message: "Gmail refused the change" };
+  if (refused.length > 0 && changed.length === 0) throw error;
+  (w.__threadsSent ??= []).push(`${what}:${changed.join(",")}`);
+  return { changed, refused, error: refused.length > 0 ? error : null, labels: [] };
+}
+
 const answer = (cmd: string, args: unknown): unknown => {
   switch (cmd) {
     case "oauth_setup":
@@ -630,6 +679,7 @@ const answer = (cmd: string, args: unknown): unknown => {
             : v.kind === "savedSearchDraft"
               ? v.query
               : undefined;
+        if (v.kind === "search") record(`threads_list search:${v.text} ${scope}`);
         if (v.kind === "savedSearch") record(`threads_list savedSearch:${v.id} ${scope}`);
         if (v.kind === "savedSearchDraft")
           record(`threads_list savedSearchDraft:${v.query} ${scope}`);
@@ -676,6 +726,8 @@ const answer = (cmd: string, args: unknown): unknown => {
             ...t,
             ...(withLabels ? { labelIds: rowLabelIds[i] ?? [] } : {}),
             ...(withCodes && isCodeEmail(t.subject) ? { signInCode: DEMO_CODE } : {}),
+            ...(trashedRows.has(i) ? { inTrash: true, inInbox: false } : {}),
+            accountId: accountOfRow(i),
             ...shellChanges.get(t.id),
           })),
           nextCursor: null,
@@ -689,6 +741,14 @@ const answer = (cmd: string, args: unknown): unknown => {
         .filter((t) => ids.has(t.id))
         .map((t) => ({ ...t, ...shellChanges.get(t.id) }))
         .filter((t) => !t.inTrash);
+    }
+    case "threads_set_trashed":
+    case "threads_set_spam": {
+      const { threadIds, ...flag } = args as { threadIds: number[] } & Record<string, unknown>;
+      const what = Object.entries(flag)
+        .map(([k, v]) => `${k}=${String(v)}`)
+        .join(",");
+      return threadsChanged(threadIds, what);
     }
     case "threads_set_starred":
     case "threads_set_archived":
@@ -708,14 +768,67 @@ const answer = (cmd: string, args: unknown): unknown => {
         refuse.__refuseThreadChange = false;
         throw { kind: "network", message: "Gmail refused the change" };
       }
-      for (const id of a.threadIds) {
+      const result = threadsChanged(
+        a.threadIds,
+        Object.entries({ starred: a.starred, read: a.read, archived: a.archived })
+          .filter(([, v]) => v !== undefined)
+          .map(([k, v]) => `${k}=${String(v)}`)
+          .join(","),
+      );
+      for (const id of result.changed) {
         const now = shellChanges.get(id) ?? {};
         if (a.starred !== undefined) now.starred = a.starred;
         if (a.read !== undefined) now.unread = !a.read;
         if (a.archived !== undefined) now.inInbox = !a.archived;
+        // Move to Inbox takes a conversation wholly in the Trash out of it,
+        // as Rust's `set_archived` does (`&trashedRows`).
+        if (a.archived === false && trashedRows.has(inbox().findIndex((t) => t.id === id)))
+          now.inTrash = false;
         shellChanges.set(id, now);
       }
-      return null;
+      return result;
+    }
+    case "threads_change_labels": {
+      // As Rust: each label goes on (or off) every email of the
+      // conversation, and the answer names the emails that changed, for
+      // Undo. The conversation last opened has the demo's emails, with the
+      // labels the app gave them; any other has two emails of its own
+      // (its ID times 1000, plus 1 and 2), so Undo's changes to it show.
+      const a = args as { threadIds: number[]; add: number[]; remove: number[] };
+      record(`threads_change_labels:${a.threadIds.join(",")}`);
+      const result = threadsChanged(a.threadIds, "labels");
+      const changed: {
+        thread: number;
+        label: number;
+        added: boolean;
+        messages: number[];
+        alreadyOn: boolean;
+      }[] = [];
+      for (const id of result.changed) {
+        const ids: number[] =
+          id === openedThread
+            ? detail.messages.map((m: { id: number }) => m.id)
+            : [id * 1000 + 1, id * 1000 + 2];
+        const has = (m: number, l: number) => (emailChanges.get(m)?.labelIds ?? []).includes(l);
+        for (const label of a.add) {
+          const messages = ids.filter((m) => !has(m, label));
+          const alreadyOn = messages.length < ids.length;
+          if (messages.length)
+            changed.push({ thread: id, label, added: true, messages, alreadyOn });
+        }
+        for (const label of a.remove) {
+          const messages = ids.filter((m) => has(m, label));
+          if (messages.length)
+            changed.push({ thread: id, label, added: false, messages, alreadyOn: false });
+        }
+        for (const m of ids) {
+          const now = emailChanges.get(m) ?? {};
+          const own = (now.labelIds ?? []).filter((l) => !a.remove.includes(l));
+          now.labelIds = [...own, ...a.add.filter((l) => !own.includes(l))];
+          emailChanges.set(m, now);
+        }
+      }
+      return { ...result, labels: changed };
     }
     case "messages_set_read":
     case "messages_set_trashed":
@@ -950,6 +1063,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       return new Promise((done) => setTimeout(() => done(ideas), 800));
     }
     case "thread_get": {
+      openedThread = (args as { threadId: number }).threadId;
       // `window.__holdThreads = true`: the next conversation asked for
       // answers only when the test calls `window.__releaseThreads()`, so the
       // last one stays up, dimmed, as while a slow one loads.
@@ -960,6 +1074,11 @@ const answer = (cmd: string, args: unknown): unknown => {
           w.__releaseThreads = () => done(answer(cmd, args));
         });
       }
+      // `window.__goneThreads = [id, …]`: those conversations are gone from
+      // the cache, as after Clear the cache (then `window.__invalidateAll()`).
+      const gone = (window as unknown as { __goneThreads?: number[] }).__goneThreads;
+      if (gone?.includes((args as { threadId: number }).threadId))
+        throw { kind: "not_found", message: "not found: thread" };
       // `window.__droppedMessages = [id, …]`: those emails are gone, as
       // after a sync deleted them elsewhere (then `window.__invalidateAll()`).
       const dropped = (window as unknown as { __droppedMessages?: number[] }).__droppedMessages;
@@ -972,18 +1091,19 @@ const answer = (cmd: string, args: unknown): unknown => {
         messages,
         thread: { ...kept.thread, unread: messages.some((m) => m.unread) },
       };
-      // `&threads=distinct`: answered as the conversation asked for, so
-      // moving to another one (j/k) shows a different conversation, as in
-      // the app. Not by default: the fake reply belongs to conversation 7.
-      // Read or unread as its row is, so opening an unread one marks it
-      // read (Settings → Viewing), as in the app.
-      if (new URLSearchParams(location.search).get("threads") === "distinct") {
-        const id = (args as { threadId: number }).threadId;
-        const row = inbox().find((t) => t.id === id);
-        const unread = shellChanges.get(id)?.unread ?? row?.unread ?? detail.thread.unread;
-        return { ...shown, thread: { ...detail.thread, id, unread } };
-      }
-      return shown;
+      // Answered as the conversation asked for, so moving to another one
+      // (j/k) shows a different conversation, and a change to an email
+      // shows in the reader before Gmail answers, as in the app. Read or
+      // unread as its row is, so opening an unread one marks it read
+      // (Settings → Viewing), as in the app.
+      const id = (args as { threadId: number }).threadId;
+      const at = inbox().findIndex((t) => t.id === id);
+      const row = inbox()[at];
+      const unread = shellChanges.get(id)?.unread ?? row?.unread ?? detail.thread.unread;
+      return {
+        ...shown,
+        thread: { ...detail.thread, id, unread, accountId: at < 0 ? 1 : accountOfRow(at) },
+      };
     }
     case "send_again_source": {
       // Send again on one of your emails in the conversation: as sent,
@@ -1046,7 +1166,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       return {
         messageId: message.id,
         accountId: 1,
-        threadId: 7,
+        threadId: shownThread(),
         from: maya,
         to: [me],
         cc: [],
@@ -1160,7 +1280,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         draft: 900,
         message: (args as { messageId: number }).messageId,
         accountId: 1,
-        threadId: 7,
+        threadId: shownThread(),
         from: me,
         to: [maya],
         cc: [],
@@ -1197,7 +1317,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       // moment's round trip.
       return new Promise((done) =>
         setTimeout(
-          () => done({ threadId: 7, text: SUMMARY, provider: "apple", createdAt: 0 }),
+          () => done({ threadId: shownThread(), text: SUMMARY, provider: "apple", createdAt: 0 }),
           250,
         ),
       );
@@ -1538,6 +1658,7 @@ const client = new QueryClient({
     __changesWaiting?: string[];
     __holdChanges: () => void;
     __releaseChanges: () => void;
+    __releaseChange: () => void;
   };
   g.__holdChanges = () => {
     g.__changesHeld = [];
@@ -1548,6 +1669,11 @@ const client = new QueryClient({
     g.__changesHeld = undefined;
     g.__changesWaiting = [];
     for (const done of held) done();
+  };
+  // Answers only the first change waiting; the hold goes on.
+  g.__releaseChange = () => {
+    g.__changesWaiting?.shift();
+    g.__changesHeld?.shift()?.();
   };
 }
 // Starts and ends the hold on `identities_list` above.

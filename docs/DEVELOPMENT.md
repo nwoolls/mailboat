@@ -189,13 +189,56 @@ silicon Mac); for an Intel/AMD PC, set
 goes in `%APPDATA%\com.nwoolls.mailboat\google-oauth-client.json`.
 
 The installer registers Mailboat as an email app. To have email links open
-it, choose Mailboat for `MAILTO` in Settings → Apps → Default apps (Mailboat's
-Settings → General → Email links opens that page).
+it, choose Mailboat for `MAILTO` in Settings → Apps → Default apps (the
+Choose in Windows Settings button in Mailboat's Settings → General → System
+opens that page).
 
 The installed app also fills its taskbar icon's right-click menu (New
 message and the unified folders). Only the installed copy does it, so try it
 from the installer, not a build run from `target\`. To redraw the menu's
 icons from the sidebar's, run `bun scripts/build-jump-list-icons.ts`.
+
+## Linux (built in Docker on the Mac)
+
+Tauri's Linux build needs GTK and WebKitGTK, so it can't be cross-compiled
+from macOS as the Windows build is. `scripts/linux.sh` runs it in a Docker
+container instead: Ubuntu 22.04, the oldest Ubuntu Tauri supports, which CI
+and the test builds use too. Start Docker Desktop, then:
+
+```sh
+scripts/linux.sh check   # clippy and the Rust tests, on Linux
+scripts/linux.sh build   # the .deb, .rpm and AppImage, into target/linux/bundle/
+scripts/linux.sh shell   # a shell in the container
+```
+
+The first run builds the image, which takes a few minutes. The container
+works on a copy of the repository, so the Mac's `node_modules` and its own
+build in `target` are left alone; it writes only `target/linux` (the packages
+land in `target/linux/bundle`, replaced on each build); Rust's build and Bun's packages stay in Docker volumes
+(`mailboat-linux-*`) between runs. Those take about 20 GB once both `check`
+and `build` have run, and each checkout (a worktree too) has its own, so
+Docker Desktop's disk needs room for them (Settings → Resources);
+`docker volume rm` them to get it back. The container has the Mac's processor, so
+on Apple silicon the packages are for Arm Linux; the test builds on a pull
+request make both Arm and Intel/AMD ones.
+
+To try a package, install it in a Linux VM (UTM or Parallels on the Mac) or
+on a Linux computer: `sudo apt install ./Mailboat_<version>_arm64.deb` on
+Debian or Ubuntu, `sudo dnf install ./Mailboat-<version>-1.aarch64.rpm` on
+Fedora, or make the AppImage executable and run it. Sign-in needs the
+desktop's keyring (GNOME Keyring or KWallet) running and unlocked, as it is
+on an ordinary GNOME or KDE desktop. The Google client file goes in
+`~/.config/com.nwoolls.mailboat/google-oauth-client.json`.
+
+On Linux the window keeps the desktop's own title bar, and is painted with
+the theme's base color, since WebKitGTK has no blur behind a window.
+Apple Intelligence is a Mac feature, so AI uses Claude or ChatGPT there.
+The `.deb` and `.rpm` register the app for `mailto:` links (an AppImage
+can't: it installs no desktop entry), and Settings → General makes it the
+default through `xdg-settings`. A click on a new-mail notification opens its
+conversation, as on the Mac, where the desktop's notification service
+supports actions (GNOME and KDE do). ChatGPT runs inside bubblewrap where
+it's installed and the system allows it (`docs/AI.md`).
 
 ## Check
 
@@ -233,7 +276,16 @@ too. `bun run test:browser:slow` runs the tests with the page kept busy most
 of the time (`tests/browser/slowMachine.ts`), as on a loaded CI runner, so
 check such a test with it before trusting it; the whole suite takes about 25
 minutes this way. A test that measures motion drives the page's clock
-(`tests/browser/time.ts`) rather than waiting real time. A test that checks
+(`tests/browser/time.ts`) rather than waiting real time. Use `holdTime` and
+`advance` from there, not `page.clock.pauseAt` or `page.clock.runFor`:
+Playwright's own calls wait on every frame of the page, and WebKit never
+answers in an email's frame, which runs no script, so once an email is open
+they wait forever. With the clock held, a hover works like any other step:
+move the pointer, `advance` by less than the hover's delay to see that
+nothing has changed yet, then past it (the email buttons' test in
+`email-actions.spec.ts` does this). `driveTime` holds each CSS transition
+from the moment it starts, so a slow page can't run one to its end before
+the test moves time on. A test that checks
 what shows while the harness's fake Rust side is still answering (stand-ins
 while the AI's reply ideas load, for example) has the harness hold that
 answer until the test releases it (`&ideas=held` and
@@ -324,16 +376,18 @@ The mail cache's SQLite is SQLite3 Multiple Ciphers, an encrypting build of
 SQLite. rusqlite doesn't offer it, so `vendor/libsqlite3-sys/` holds a copy
 of rusqlite's `libsqlite3-sys` that compiles it instead of plain SQLite, and
 the workspace's `Cargo.toml` swaps the copy in with `[patch.crates-io]`. The
-copy changes four things, each marked `app:` in its `build.rs` and
+copy changes five things, each marked `app:` in its `build.rs` and
 `Cargo.toml`: the source it compiles (from the `sqlite3mc-src` crate);
 temporary tables and sorts kept in memory (`SQLITE_TEMP_STORE=2`), as
 SQLite3 Multiple Ciphers doesn't encrypt temporary files; for Windows builds
 with clang-cl, a flag that works around
 [utelle/SQLite3MultipleCiphers#319](https://github.com/utelle/SQLite3MultipleCiphers/issues/319);
-and Cargo watches `sqlite3/wasm32-wasi-vfs.c` only when the WASI build
-compiles it. The copy leaves that file out, and Cargo counts a missing watched
-file as changed; while the line watched it always, every Cargo command rebuilt
-SQLite, rusqlite and everything that depends on them.
+on Linux, hidden symbols (`-fvisibility=hidden`), so WebKitGTK and libsoup
+keep using the system's SQLite rather than the app's; and Cargo watches
+`sqlite3/wasm32-wasi-vfs.c` only when the WASI build compiles it. The copy
+leaves that file out, and Cargo counts a missing watched file as changed;
+while the line watched it always, every Cargo command rebuilt SQLite,
+rusqlite and everything that depends on them.
 The copy leaves out SQLite's own source files. The code for SQLCipher and
 the other build modes stays in its `build.rs` and `Cargo.toml`, unused: the
 app uses only the bundled build.
@@ -530,9 +584,23 @@ different app to macOS. "Always Allow" ends the question for this signature.
 
 ## The release workflow
 
-`.github/workflows/release.yml` builds, signs and notarizes the Mac app, and
-builds and signs the Windows installers (x64 and ARM64), on GitHub's own
-macOS runners, so a release doesn't depend on one laptop. A tag run then
+`.github/workflows/release.yml` builds, signs and notarizes the Mac app,
+builds and signs the Windows installers (x64 and ARM64) on GitHub's own
+macOS runners, and builds the Linux packages (`.deb`, `.rpm` and AppImage,
+for x86-64 and Arm) on its Ubuntu 22.04 runners, so a release doesn't depend
+on one laptop. Linux packages aren't code-signed (Linux has no common
+system for it); like every download they are covered by the checksums and
+the build provenance, and each carries an update signature. They are built
+without any secret, with the AppImage's tools checked against recorded
+digests first (`scripts/appimage-tools.sh`, which also runs in the test
+builds and `scripts/linux.sh build`), the AppImage's runtime pinned the
+same way (`LDAI_RUNTIME_FILE`) and checked in the finished AppImage
+(`scripts/check-appimage-runtime.ts`), and a separate job signs exactly
+the files it expects. When
+the Tauri CLI is updated, that script stops until its tools' names and
+digests are brought up to date. Each AppImage also gets a bill of materials
+of its own, for the system libraries it carries
+(`scripts/make-appimage-sbom.ts`). A tag run then
 turns the results into a draft GitHub release (see "Releasing" below); a run
 started by hand only keeps the builds as artifacts for a week.
 
@@ -625,8 +693,10 @@ private key that matches the public one in the config.
   and a message typed without a pause would never have been saved); if one
   can't be saved, nothing is installed and the notice says so. On the Mac the
   app quits and a helper opens it again once it has ended
-  (`mail_core::relaunch`), so it comes back as the app in the Dock; Tauri's
-  restart is the fallback.
+  (`mail_core::relaunch`), so it comes back as the app in the Dock; on Linux
+  the same helper starts the program once the app has ended, since a copy
+  started beside it would hand over to it and quit with it. Tauri's restart
+  is the fallback.
 - **What a person sees from the manifest.** Only the version. The manifest
   (`latest.json`) is not signed, only the downloaded update is, so no release
   notes are shown, and `requireSignedVersion` has the plugin refuse an update
@@ -635,10 +705,21 @@ private key that matches the public one in the config.
   The Tauri CLI records the version in each signature when it builds, and the
   release workflow's publish job checks every signature for it (see Releasing).
 - **The files.** A release build (the release workflow) turns on
-  `createUpdaterArtifacts` through `src-tauri/tauri.updater-artifacts.conf.json`,
-  and Tauri signs each update payload with the private key as its last step:
-  the Mac app as a `.app.tar.gz`, and each Windows installer itself (after its
-  Authenticode signing, so the signature covers the final file). A normal build
+  `createUpdaterArtifacts` through `src-tauri/tauri.updater-artifacts.conf.json`
+  for the Mac and Windows, and Tauri signs each update payload with the
+  private key as its last step: the Mac app as a `.app.tar.gz`, and each
+  Windows installer itself (after its Authenticode signing, so the
+  signature covers the final file). Each Linux package is its own payload:
+  it's built without the key, and a separate job signs it with
+  `tauri signer sign --app-version`. On Linux the updater installs the kind of package
+  the app came as (the Tauri CLI writes it into the program when it
+  bundles): it replaces an AppImage file, and installs a `.deb` or `.rpm`
+  with the system's package tool, with the administrator's rights. It asks
+  through `pkexec` first; if that fails or is dismissed, it asks for the
+  password in a Zenity or KDialog window (where one is installed) and
+  passes it to `sudo`; last it tries `sudo` alone, which fails without a
+  terminal. So dismissing the first prompt can bring a second. The manifest has an entry for each
+  (`linux-x86_64-deb`, `linux-aarch64-appimage` and so on). A normal build
   doesn't, since that needs the key. The `latest.json` the app reads is made by
   the release workflow (`scripts/make-release-files.ts`). Until a release is
   *published* the address answers 404 and a check says it couldn't reach the
@@ -821,6 +902,42 @@ notes for people:
    and `.../updates/beta/latest.json` each answer 302, and the file behind the
    one for this release's channel has its version. Then "Check for updates" on
    an install of that channel.
+6. Stable releases only: submit the new version to winget (**winget**, below),
+   and check a few hours later that the Homebrew tap has it (**Homebrew**).
+
+**Homebrew.** The tap `nwoolls/homebrew-tap` picks up a published stable
+release by itself within six hours: its workflow
+(`.github/workflows/update-mailboat.yml` in the tap) reads the latest release,
+takes the Mac disk image's checksum from `SHA256SUMS`, tests the updated cask
+and commits it. Run that workflow from the tap's Actions tab to update it at
+once. It needs the disk image named `<App>_<version>_universal.dmg` and listed
+in `SHA256SUMS`, so a change to either updates the tap's workflow at the same
+time. Betas never reach it.
+
+**winget.** Each stable release is submitted to winget (package
+`nwoolls.Mailboat`) by hand, once the owner has published it. A job could run
+on `release: published`, after the owner's approvals, but it would need a
+token that can open pull requests on Microsoft's repository
+(`microsoft/winget-pkgs`): a classic token with `public_repo`, which could also
+push to this repository. So the owner runs this on their Mac, signed in to
+`gh`, with the version in place of `<version>`:
+
+```
+GITHUB_TOKEN=$(gh auth token) komac update nwoolls.Mailboat --version <version> \
+  --urls https://github.com/nwoolls/mailboat/releases/download/v<version>/Mailboat_<version>_x64-setup.exe \
+         https://github.com/nwoolls/mailboat/releases/download/v<version>/Mailboat_<version>_arm64-setup.exe \
+  --release-notes-url https://github.com/nwoolls/mailboat/releases/tag/v<version> --submit
+```
+
+`komac` (`brew install komac`) takes the rest of the manifest from the
+previous version, downloads both installers to work out their checksums, and
+opens the pull request from the fork `nwoolls/winget-pkgs`. Microsoft's checks
+and a moderator then merge it, usually within a few days, and `winget upgrade`
+offers it after that. Betas are never submitted. The manifest depends on the
+installers' names (`<App>_<version>_x64-setup.exe` and
+`…_arm64-setup.exe`) and on the uninstall entry the installer writes (name
+Mailboat, publisher `nwoolls`), so a change to either updates the manifest in
+the same release.
 
 **Trying an update before shipping it.** Install the newest release by hand
 once and set Update channel to Beta. Cut a beta numbered above it, as above.
@@ -937,6 +1054,49 @@ kinds CI doesn't ask a changeset of. Never edit the version by hand. The new
 Curating the release notes); older sections stay as they were. Details:
 `.changeset/README.md`.
 
+## Download stats
+
+`bun run downloads report` takes a snapshot of the download counts GitHub
+keeps for every file on a release, writes a report page and opens it:
+update checks a day (an estimate of the copies in use), installer and
+update downloads over time, and totals by release and by platform. It
+fetches only public release data, and needs no sign-in (`GITHUB_TOKEN` or
+`GH_TOKEN` is used if set). Test versions' downloads are left out unless
+"Show beta downloads" at the top of the page is ticked; the Beta
+channel's update checks count either way, since beta testers' copies are in
+use too.
+
+GitHub keeps only running totals, so the history is the snapshots. Run
+`bun run downloads schedule` once to take one every day at 9:00 (launchd;
+if the Mac is asleep then, it runs on wake), from the checkout you want it
+to keep running: it runs the script where it is when scheduled, so use the
+main checkout, not a worktree. Each snapshot also rewrites the report, so
+a report left open in the browser shows the new day when reloaded.
+`bun run downloads snapshot` takes one by hand, `report --offline` makes
+the page without fetching, and `unschedule` stops the daily one. Snapshots, the report and the job's log
+live in `~/.config/mailboat/download-stats/` (`DOWNLOAD_STATS_DIR` moves
+them), never in the repository.
+
+The counts, as `scripts/downloadStats.ts` reads them:
+
+- **Update checks** are downloads of `latest.json`: the website redirects
+  the app's check to the newest release's copy, and the Beta channel's to
+  the `updates-beta` release's. The app checks about 30 seconds after it
+  starts and then daily, so checks a day is close to the copies in use
+  each day; a copy restarted during the day counts more than once, and one
+  with automatic checks off isn't counted. A test version's own
+  `latest.json` is left out: only the release workflow reads it. A new
+  beta replaces the Beta channel's `latest.json`, so the checks the old one
+  got since the last snapshot are lost and that day reads low.
+- **Installer downloads** are the version-free names the website's buttons
+  link to, and the versioned disk image.
+- **Update downloads** are the Mac app's `.app.tar.gz` and the versioned
+  Windows installers, which the updater fetches. Someone picking a
+  versioned Windows installer from the release page counts here too.
+- Every download counts, including tests by hand, bots and the release
+  workflow, so each test version shows a few update downloads that are
+  likely the workflow's own.
+
 ## Files on your Mac
 
 | What | Where |
@@ -949,3 +1109,16 @@ Curating the release notes); older sections stay as they were. Details:
 | AI usage | In the mail cache (`ai_usage`: sizes only, never prompts or answers) |
 | AI apps' socket | `~/Library/Application Support/com.nwoolls.mailboat/mcp.sock` (while Mailboat runs) |
 | AI apps' requests | In the mail cache (`mcp_log`: what was asked, never content; 30 days) |
+
+## Files on Linux
+
+| What | Where |
+|---|---|
+| Mail cache (SQLite) | `~/.local/share/com.nwoolls.mailboat/mail.sqlite3` |
+| OAuth client file | `~/.config/com.nwoolls.mailboat/google-oauth-client.json` |
+| Sign-in tokens | The desktop's keyring (Secret Service), service `com.nwoolls.mailboat` |
+| Sync log | `~/.local/share/com.nwoolls.mailboat/logs/sync.log` |
+| AI apps' socket | `~/.local/share/com.nwoolls.mailboat/mcp.sock` (while Mailboat runs) |
+
+`~/.local/share` and `~/.config` are `$XDG_DATA_HOME` and `$XDG_CONFIG_HOME`
+when those are set. Everything else is in the mail cache, as on the Mac.

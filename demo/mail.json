@@ -374,15 +374,28 @@
           ]
         },
         {
+          "labels": ["CATEGORY_UPDATES"],
+          "summary": "Paperleaf confirmed the order for a linen planner, due in two days.",
+          "messages": [
+            {
+              "from": "shop",
+              "ago": "2d",
+              "subject": "Thanks for your Paperleaf order",
+              "text": "Thanks for your order, Alex!\n\nOrder #PL-20417\nLinen planner × 1\n\nWe'll email you when it ships. It should be with you in four days.",
+              "html": "<script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Order\",\"orderNumber\":\"PL-20417\",\"orderStatus\":\"https://schema.org/OrderProcessing\",\"merchant\":{\"@type\":\"Organization\",\"name\":\"Paperleaf\"},\"acceptedOffer\":[{\"@type\":\"Offer\",\"itemOffered\":{\"@type\":\"Product\",\"name\":\"Linen planner\"}}],\"orderDelivery\":{\"@type\":\"ParcelDelivery\",\"expectedArrivalUntil\":\"{{date:+2d}}\"}}</script>\n<div style=\"font-family:Helvetica,Arial,sans-serif;color:#333;padding:24px\">\n<p style=\"color:#999;text-transform:uppercase\">Order #PL-20417</p>\n<h2 style=\"font-weight:normal;margin:0 0 12px\">Thanks for your order, Alex!</h2>\n<p>We'll email you when it ships. It should be with you in four days.</p>\n<h3 style=\"font-weight:normal\">Your order</h3>\n<p>Linen planner × 1</p></div>"
+            }
+          ]
+        },
+        {
           "labels": ["INBOX", "CATEGORY_UPDATES"],
-          "summary": "Your Paperleaf linen planner has shipped with UPS and should arrive Thursday.",
+          "summary": "Your Paperleaf linen planner has shipped with UPS and should arrive in two days.",
           "messages": [
             {
               "from": "shop",
               "ago": "20h",
               "subject": "Your Paperleaf order has shipped",
-              "text": "Good news, Alex! Your linen planner is on its way.\n\nOrder #PL-20417\nUPS tracking number: 1Z999AA10123456784\n\nIt should arrive by Thursday. Thanks for shopping with Paperleaf.",
-              "html": "<div style=\"font-family:Helvetica,Arial,sans-serif;color:#333;padding:24px\">\n<p style=\"color:#999;text-transform:uppercase\">Order #PL-20417</p>\n<h2 style=\"font-weight:normal;margin:0 0 12px\">Your order is on the way</h2>\n<p>Good news, Alex! It should arrive by Thursday.</p>\n<p><a href=\"https://paperleaf.example/orders/PL-20417\" style=\"background:#7a4b2a;color:#fff;text-decoration:none;padding:12px 18px;border-radius:6px\">View your order</a></p>\n<p style=\"color:#999\">UPS tracking number: 1Z999AA10123456784</p>\n<h3 style=\"font-weight:normal\">Items in this shipment</h3>\n<p><span class=\"order-list__item-title\">Linen planner × 1</span></p></div>"
+              "text": "Good news, Alex! Your linen planner is on its way.\n\nOrder #PL-20417\nUPS tracking number: 1Z999AA10123456784\n\nIt should be with you in two days. Thanks for shopping with Paperleaf.",
+              "html": "<script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"ParcelDelivery\",\"trackingNumber\":\"1Z999AA10123456784\",\"carrier\":{\"@type\":\"Organization\",\"name\":\"UPS\"},\"expectedArrivalUntil\":\"{{date:+2d}}\",\"itemShipped\":{\"@type\":\"Product\",\"name\":\"Linen planner\"},\"partOfOrder\":{\"@type\":\"Order\",\"orderNumber\":\"PL-20417\",\"orderStatus\":\"https://schema.org/OrderInTransit\",\"merchant\":{\"@type\":\"Organization\",\"name\":\"Paperleaf\"}}}</script>\n<div style=\"font-family:Helvetica,Arial,sans-serif;color:#333;padding:24px\">\n<p style=\"color:#999;text-transform:uppercase\">Order #PL-20417</p>\n<h2 style=\"font-weight:normal;margin:0 0 12px\">Your order is on the way</h2>\n<p>Good news, Alex! It should be with you in two days.</p>\n<p><a href=\"https://paperleaf.example/orders/PL-20417\" style=\"background:#7a4b2a;color:#fff;text-decoration:none;padding:12px 18px;border-radius:6px\">View your order</a></p>\n<p style=\"color:#999\">UPS tracking number: 1Z999AA10123456784</p>\n<h3 style=\"font-weight:normal\">Items in this shipment</h3>\n<p><span class=\"order-list__item-title\">Linen planner × 1</span></p></div>"
             }
           ]
         },

@@ -214,7 +214,7 @@ export function ReplyArea({
             onClick={() => {
               openAssistantForNextReply(detail.thread.id);
               // The chips start being written now, while the reply loads.
-              prefetchIdeas(detail.thread.id, writing);
+              prefetchIdeas(detail.thread.id, writing, { inTrashView });
               onStart("reply");
             }}
           />

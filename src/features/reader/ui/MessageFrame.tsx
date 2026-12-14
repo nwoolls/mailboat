@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { refreshOpenedMessages } from "../../../shared/lib/refreshMessages";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { commands } from "../../../platform/tauri/bindings";
 import type { MessageId } from "../../../platform/tauri/bindings";
@@ -53,14 +54,26 @@ export function selectedInMessage(): { messageId: MessageId; text: string } | nu
  * narrower, say), it kept that height, with blank space under it. So it's
  * measured with the frame collapsed for that moment. Both changes happen
  * before anything is drawn, so nothing flickers.
+ *
+ * Collapsing the frame also makes the reader shorter for that moment, and
+ * WebKit pulls a reader scrolled further down than that up to the new end
+ * there and then, which putting the frame's height back doesn't undo. Every
+ * email re-measures when the reader's width changes (Settings opening in
+ * a window whose sidebar is folded or hidden, the sidebar toggled), so the
+ * reader jumped far up, away from a reply being written (owner report,
+ * 2026-12-09). So whatever scrolls around the frame is put back where it was.
  */
 export function contentHeight(frame: HTMLIFrameElement): number {
   const doc = frame.contentDocument;
   if (!doc?.documentElement) return 0;
+  const scrolled: [Element, number][] = [];
+  for (let el = frame.parentElement; el; el = el.parentElement)
+    if (el.scrollTop > 0) scrolled.push([el, el.scrollTop]);
   const kept = frame.style.height;
   frame.style.height = "0px";
   const height = doc.documentElement.scrollHeight;
   frame.style.height = kept;
+  for (const [el, top] of scrolled) if (el.scrollTop !== top) el.scrollTop = top;
   return Math.max(60, height);
 }
 
@@ -128,7 +141,7 @@ export function MessageFrame({ messageId }: { messageId: MessageId }) {
   const senderColors = useMutation({
     mutationFn: ({ email, original }: { email: string; original: boolean }) =>
       unwrap(commands.senderOriginalColors(email, original)),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["message"] }),
+    onSuccess: () => refreshOpenedMessages(qc),
   });
 
   // Settings → Appearance → Text size, applied inside the email (WebKit

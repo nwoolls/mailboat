@@ -1,11 +1,12 @@
 //! ChatGPT, through OpenAI's `codex` command-line tool, signed in with the
 //! owner's ChatGPT account (`codex login`). The app never sees a token.
 //!
-//! Codex is a coding agent, so each request turns its tools off (shell,
-//! web search, plugins, browser…) through `-c features.…=false`, which
-//! newer versions ignore for names they don't know (`--disable` would
-//! fail instead), and runs read-only in an empty folder. Its `--json`
-//! output doesn't stream text, so the answer arrives whole.
+//! Codex is a coding agent, so each request turns off every switch Codex
+//! reports (shell, web search, plugins, browser…) with `--disable`, and
+//! runs read-only in an empty folder. Since Codex 0.175, `-c
+//! features.…=false` fails for some switches `features list` reports;
+//! `--disable` takes them all. Its `--json` output doesn't stream text,
+//! so the answer arrives whole.
 //!
 //! Models come from Codex's own catalog (`codex debug models`). Quick
 //! requests (summaries, the writing assistant's chips) use the catalog's
@@ -21,28 +22,6 @@ use specta::Type;
 
 use super::{process, Answer, Prompt, ProviderState, Quality, Usage};
 use crate::error::{CoreError, Result};
-
-/// Codex tools that could act on the Mac or the web: always turned off,
-/// even if `codex features list` stops listing them. Every other switch
-/// Codex reports on is turned off too (`switches_off`).
-const TOOLS_OFF: &[&str] = &[
-    "shell_tool",
-    "unified_exec",
-    "apps",
-    "plugins",
-    "multi_agent",
-    "browser_use",
-    "browser_use_external",
-    "computer_use",
-    "in_app_browser",
-    "image_generation",
-    "view_image",
-    "hooks",
-    "skill_search",
-    "tool_suggest",
-    "goals",
-    "memories",
-];
 
 /// Which model and reasoning effort a request runs with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,15 +94,13 @@ pub fn parse_switches(stdout: &str) -> Option<Vec<(String, bool)>> {
     (!found.is_empty()).then_some(found)
 }
 
-/// Codex's switches as it reports them, with `overrides` (`-c` settings)
-/// applied. An error when Codex can't say, so a request never goes ahead
-/// unchecked.
-pub async fn switches(program: &Path, overrides: &[String]) -> Result<Vec<(String, bool)>> {
+/// Codex's switches as it reports them, with the switches in `off`
+/// turned off. An error when Codex can't say, so a request never goes
+/// ahead unchecked.
+pub async fn switches(program: &Path, off: &[String]) -> Result<Vec<(String, bool)>> {
+    let disable = disable_args(off);
     let mut args: Vec<&str> = vec!["features", "list"];
-    for o in overrides {
-        args.push("-c");
-        args.push(o);
-    }
+    args.extend(disable.iter().map(String::as_str));
     let (ok, stdout, _) = process::run_quick_with(program, &args, process::Env::Minimal).await?;
     match parse_switches(&stdout) {
         Some(found) if ok => Ok(found),
@@ -133,20 +110,15 @@ pub async fn switches(program: &Path, overrides: &[String]) -> Result<Vec<(Strin
     }
 }
 
-/// Every switch to turn off for a request: the known tool switches and
-/// every switch Codex reports, on or off, so one added in an update is
-/// off too. Off ones as well because `features list` reads the owner's
-/// Codex config and `exec` (with `--ignore-user-config`) doesn't: a switch
+/// Every switch to turn off for a request: every switch Codex reports,
+/// on or off, so one added in an update is off too. Only reported ones,
+/// because `--disable` fails on a name Codex doesn't know (so a fixed
+/// list of tool names would pause ChatGPT once Codex drops one). Off ones
+/// as well because `features list` reads the owner's Codex config and `exec` (with `--ignore-user-config`) doesn't: a switch
 /// their config turns off would otherwise be back at its default, on, in
 /// the request (code review R6-02).
 pub fn switches_off(reported: &[(String, bool)]) -> Vec<String> {
-    let mut off: Vec<String> = TOOLS_OFF.iter().map(|t| t.to_string()).collect();
-    for (name, _) in reported {
-        if !off.contains(name) {
-            off.push(name.clone());
-        }
-    }
-    off
+    reported.iter().map(|(name, _)| name.clone()).collect()
 }
 
 /// Turns every switch off and checks Codex agrees: the switches still on
@@ -158,12 +130,26 @@ async fn checked(program: &Path) -> Result<(Vec<String>, Vec<String>)> {
     Ok((super::codex_review::unreviewed(&still_on), off))
 }
 
-/// The switches still on after `off` are turned off.
+/// The switches still on after `off` are turned off. An error when the
+/// listing leaves out a switch in `off`, whose state would go unchecked.
 async fn still_on_after(program: &Path, off: &[String]) -> Result<Vec<String>> {
-    Ok(switches(program, &overrides(off))
-        .await?
-        .into_iter()
-        .filter_map(|(name, on)| on.then_some(name))
+    still_on_in(&switches(program, off).await?, off)
+}
+
+/// The switches on in `listed`, if it names every switch in `off`.
+fn still_on_in(listed: &[(String, bool)], off: &[String]) -> Result<Vec<String>> {
+    if off
+        .iter()
+        .any(|name| !listed.iter().any(|(n, _)| n == name))
+    {
+        return Err(CoreError::Ai(
+            "Couldn't check ChatGPT's Codex switches.".into(),
+        ));
+    }
+    Ok(listed
+        .iter()
+        .filter(|(_, on)| *on)
+        .map(|(name, _)| name.clone())
         .collect())
 }
 
@@ -189,9 +175,11 @@ fn paused(unreviewed: &[String]) -> CoreError {
     ))
 }
 
-/// The `-c` settings that turn `off` off.
-pub fn overrides(off: &[String]) -> Vec<String> {
-    off.iter().map(|t| format!("features.{t}=false")).collect()
+/// The arguments that turn `off` off: `--disable <name>` for each.
+pub fn disable_args(off: &[String]) -> Vec<String> {
+    off.iter()
+        .flat_map(|t| ["--disable".to_string(), t.clone()])
+        .collect()
 }
 
 /// `codex exec`'s arguments for a request, with the switches in `off`
@@ -211,10 +199,7 @@ pub fn args(choice: &Choice, off: &[String]) -> Vec<String> {
     .into_iter()
     .map(String::from)
     .collect();
-    for o in overrides(off) {
-        a.push("-c".into());
-        a.push(o);
-    }
+    a.extend(disable_args(off));
     a.push("-c".into());
     a.push("web_search=\"disabled\"".into());
     a.push("-c".into());
@@ -623,7 +608,7 @@ brand_new_tool                           stable             true
 shell_tool                               stable             false
 ";
 
-    /// `FEATURES` after `-c features.…=false`: all off.
+    /// `FEATURES` after `--disable` for each: all off.
     #[cfg(unix)]
     const FEATURES_OFF: &str = "apps                                     stable             false
 agent_message_board                      under development  false
@@ -640,12 +625,14 @@ brand_new_tool                           stable             true
 shell_tool                               stable             false
 ";
 
-    /// A shell line that answers `features list` like Codex: `FEATURES`,
-    /// or `after` when switches are turned off (`-c`).
+    /// A shell line that answers `features list` like Codex: `after`
+    /// when every switch in `FEATURES` is turned off (`--disable <name>`),
+    /// else `FEATURES`, so a dropped `--disable` leaves a switch on.
     #[cfg(unix)]
     fn features_answer(after: &str) -> String {
+        let all = "apps agent_message_board brand_new_tool shell_tool";
         format!(
-            "if [ \"$1\" = features ]; then if [ \"$3\" = -c ]; then printf '%s' '{after}'; else printf '%s' '{FEATURES}'; fi; exit 0; fi\n"
+            "if [ \"$1\" = features ]; then all=1; for n in {all}; do case \" $* \" in *\" --disable $n \"*) ;; *) all=0 ;; esac; done; if [ $all = 1 ]; then printf '%s' '{after}'; else printf '%s' '{FEATURES}'; fi; exit 0; fi\n"
         )
     }
 
@@ -673,23 +660,45 @@ shell_tool                               stable             false
         }
     }
 
+    /// A listing with every switch off that leaves one out can't vouch
+    /// for it, so the check fails rather than pass it unchecked.
+    #[cfg(unix)]
+    #[test]
+    fn a_listing_that_leaves_out_a_switch_fails_the_check() {
+        let off = switches_off(&parse_switches(FEATURES).unwrap());
+        let all = parse_switches(FEATURES_OFF).unwrap();
+        assert_eq!(still_on_in(&all, &off).unwrap(), Vec::<String>::new());
+        let partial: Vec<_> = all
+            .into_iter()
+            .filter(|(n, _)| n != "brand_new_tool")
+            .collect();
+        assert!(still_on_in(&partial, &off).is_err());
+    }
+
+    /// Whether `a` turns `name` off (`--disable <name>`).
+    fn disables(a: &[String], name: &str) -> bool {
+        a.windows(2).any(|w| w[0] == "--disable" && w[1] == name)
+    }
+
     /// Round 5 (Codex fenced in): a switch an update adds, on by
-    /// default, is turned off without anyone naming it; known tool
-    /// switches stay off even if Codex stops listing them.
+    /// default, is turned off without anyone naming it.
     #[test]
     fn every_switch_codex_reports_is_turned_off() {
         let off = switches_off(&parse_switches(FEATURES).unwrap());
         let a = args(&choice(Quality::Fast, &Models::default()), &off);
-        for name in ["brand_new_tool", "apps", "shell_tool", "browser_use"] {
-            assert!(
-                a.contains(&format!("features.{name}=false")),
-                "{name}: {a:?}"
-            );
+        for name in ["brand_new_tool", "apps", "shell_tool"] {
+            assert!(disables(&a, name), "{name}: {a:?}");
         }
         // R6-02: one reported off is turned off too. The check reads the
         // owner's Codex config, a request ignores it, so a switch their
         // config turns off would be back on (its default) in the request.
-        assert!(a.contains(&"features.agent_message_board=false".to_string()));
+        assert!(disables(&a, "agent_message_board"), "{a:?}");
+        // Codex 0.175 rejects a switch it doesn't know (`--disable` and
+        // `-c features.…` alike), so one it didn't report isn't sent.
+        assert!(!a.iter().any(|x| x == "browser_use"), "{a:?}");
+        // Nor `-c features.…=false`, which 0.175 refuses for some
+        // switches `features list` reports.
+        assert!(!a.iter().any(|x| x.starts_with("features.")), "{a:?}");
     }
 
     /// The whole request against a stand-in `codex`: the switches it
@@ -728,7 +737,14 @@ shell_tool                               stable             false
             .unwrap();
         assert_eq!(answer.text, "Done.");
         let ran = std::fs::read_to_string(&log).unwrap();
-        assert!(ran.contains("features.brand_new_tool=false"), "{ran}");
+        for name in [
+            "apps",
+            "agent_message_board",
+            "brand_new_tool",
+            "shell_tool",
+        ] {
+            assert!(ran.contains(&format!("--disable {name} ")), "{name}: {ran}");
+        }
         assert!(!ran.contains("AI_ENV_PROBE_CODEX"), "{ran}");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -871,9 +887,9 @@ shell_tool                               stable             false
     fn tools_are_off_and_the_prompt_comes_on_stdin() {
         let a = args(
             &choice(Quality::Fast, &Models::default()),
-            &switches_off(&[]),
+            &switches_off(&[("shell_tool".into(), true)]),
         );
-        assert!(a.contains(&"features.shell_tool=false".to_string()));
+        assert!(disables(&a, "shell_tool"), "{a:?}");
         assert!(a.contains(&"web_search=\"disabled\"".to_string()));
         assert!(a.contains(&"read-only".to_string()));
         assert_eq!(a.last().unwrap(), "-");

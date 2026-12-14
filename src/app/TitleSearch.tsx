@@ -2,8 +2,20 @@ import { useState } from "react";
 import type { SearchPlacement } from "../features/layout/model/titleSearch";
 import { forget, suggestions } from "../features/search/model/history";
 import { rememberSearch, searchHistory } from "../features/search/ui/history";
-import { ClearIcon, SearchIcon } from "../shared/ui/icons";
+import { ClearIcon, SearchIcon, SearchOptionsIcon } from "../shared/ui/icons";
+import { SEARCH_FIELD, SearchOptions } from "../features/search/ui/SearchOptions";
+import { accelLabel } from "../shared/lib/platform";
 import { imeKey } from "../shared/lib/platform";
+
+/** The search options form under the box (`SearchOptions`). */
+export type SearchOptionsProps = {
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  /** The accounts the sidebar picks. */
+  scope: number[];
+  /** Save search…, with the box's text. */
+  onSave: () => void;
+};
 
 /** The search box's DOM id; `/` focuses it from anywhere. */
 export const SEARCH_INPUT_ID = "title-search";
@@ -35,12 +47,16 @@ export function focusSearch() {
  * with the list put away) is done typing and hands the search to
  * `onDone`, which takes the keyboard to the results; Esc goes back a step
  * at a time: the list put away, then the text cleared, then out of the box.
+ *
+ * The button at its right end opens the search options (`SearchOptions`),
+ * which write the search into the box as they're filled in.
  */
 export function TitleSearch({
   value,
   onChange,
   placement,
   onDone,
+  options,
 }: {
   value: string;
   onChange: (text: string) => void;
@@ -50,6 +66,7 @@ export function TitleSearch({
    * Called with null when that's called off: the text edited or the box left.
    */
   onDone?: (text: string | null) => void;
+  options?: SearchOptionsProps;
 }) {
   // Tracked in state rather than with :focus-within, which WebKit doesn't
   // always restyle when the window goes to the background and back.
@@ -58,7 +75,8 @@ export function TitleSearch({
   // Put away by Esc or a pick, until the text changes or focus returns.
   const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(-1);
-  const offered = focused && !dismissed ? suggestions(history, value) : [];
+  const optionsOpen = options?.open ?? false;
+  const offered = focused && !dismissed && !optionsOpen ? suggestions(history, value) : [];
   const change = (text: string) => {
     onDone?.(null);
     setDismissed(false);
@@ -110,6 +128,14 @@ export function TitleSearch({
       return;
     }
     if (e.key !== "Escape") return;
+    // With the search options open, Esc puts them away and keeps the text,
+    // as it does from the form's own fields.
+    if (options && optionsOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      options.onOpen(false);
+      return;
+    }
     // The first Esc only puts the list away, the next clears the text (as
     // macOS and Windows search fields do), and the one after leaves the box.
     if (offered.length > 0) {
@@ -126,6 +152,7 @@ export function TitleSearch({
   };
   return (
     <div
+      {...{ [SEARCH_FIELD]: "" }}
       // z-30: the vertical centering transform makes this its own layer, so
       // without it the panels below would draw over the recent-searches list.
       style={
@@ -181,7 +208,7 @@ export function TitleSearch({
             change("");
             setDismissed(true);
           }}
-          className="-mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-content/50 hover:bg-selection hover:text-content"
+          className={`${options ? "" : "-mr-1 "}flex h-5 w-5 shrink-0 items-center justify-center rounded text-content/50 hover:bg-selection hover:text-content`}
         >
           <ClearIcon size={12} />
         </button>
@@ -191,6 +218,43 @@ export function TitleSearch({
             /
           </kbd>
         )
+      )}
+      {options && (
+        <button
+          type="button"
+          aria-label="Search options"
+          aria-expanded={optionsOpen}
+          title={`Search options (${accelLabel("Cmd+/")})`}
+          // Keeps the focus where it is: the form takes it when it opens.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => options.onOpen(!optionsOpen)}
+          className={`-mr-1.5 flex h-5 w-5 shrink-0 items-center justify-center rounded ${
+            optionsOpen
+              ? "bg-accent/20 text-accent"
+              : "text-content/50 hover:bg-selection hover:text-content"
+          }`}
+        >
+          <SearchOptionsIcon size={14} />
+        </button>
+      )}
+      {options && optionsOpen && (
+        <SearchOptions
+          text={value}
+          onChange={change}
+          scope={options.scope}
+          onSave={options.onSave}
+          onClose={() => {
+            options.onOpen(false);
+            document.getElementById(SEARCH_INPUT_ID)?.focus();
+          }}
+          onSearch={() => {
+            const text = value.trim();
+            options.onOpen(false);
+            if (!text) return;
+            rememberSearch(text);
+            onDone?.(text);
+          }}
+        />
       )}
       {offered.length > 0 && (
         <div

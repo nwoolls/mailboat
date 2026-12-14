@@ -156,7 +156,7 @@ describe("tabLabels", () => {
 
 describe("counts and plural", () => {
   it("counts packages by kind and the distinct texts", () => {
-    expect(counts(notices)).toEqual({ rust: 2, javascript: 1, texts: 3 });
+    expect(counts(notices)).toEqual({ rust: 2, javascript: 1, library: 0, texts: 3 });
   });
 
   it("says one or many", () => {

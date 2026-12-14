@@ -99,8 +99,16 @@ export function noticesTarget(text: string): string | undefined {
 }
 
 /** One package built into the app, as found on disk. */
+/**
+ * The kinds a package line can name. The app's reader
+ * (`crates/core/src/notices.rs`, `package_line`) accepts these and no
+ * other, and rejects the whole list on any other (a test checks it knows
+ * each).
+ */
+export const PACKAGE_KINDS = ["Rust crate", "JavaScript package", "Prebuilt library"] as const;
+
 export type NoticePackage = {
-  kind: "Rust crate" | "JavaScript package";
+  kind: (typeof PACKAGE_KINDS)[number];
   name: string;
   version: string;
   /** The license its manifest declares (an SPDX expression, as a rule). */

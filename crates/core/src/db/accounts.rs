@@ -20,7 +20,8 @@ pub struct NewAccount<'a> {
     pub oauth_client: &'a str,
 }
 
-const COLUMNS: &str = "id, email, display_name, avatar_url, color, oauth_client, granted_scopes";
+const COLUMNS: &str =
+    "id, email, display_name, avatar_url, color, oauth_client, granted_scopes, writing_style";
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Account> {
     Ok(Account {
@@ -31,6 +32,7 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Account> {
         color: row.get(4)?,
         oauth_client: row.get(5)?,
         missing_permissions: missing(row.get::<_, Option<String>>(6)?.as_deref()),
+        writing_style: row.get(7)?,
     })
 }
 
@@ -200,6 +202,32 @@ pub fn set_color(conn: &Connection, id: AccountId, color: &str) -> Result<Accoun
     let changed = conn.execute(
         "UPDATE accounts SET color = ?2 WHERE id = ?1",
         params![id, color],
+    )?;
+    if changed == 0 {
+        return Err(CoreError::NotFound(format!("account {}", id.0)));
+    }
+    get(conn, id)
+}
+
+/// The longest writing style, in characters. It goes into every writing
+/// request, and Apple's on-device model reads about 4,000 tokens in all,
+/// so it stays a few sentences (about 75 tokens) and leaves the room to
+/// the conversation being answered.
+pub const WRITING_STYLE_MAX: usize = 300;
+
+/// Saves how the AI writing assistant should write for an account. Runs of
+/// whitespace (line breaks too) become one space, as it's read as one
+/// instruction; empty clears it. Longer than `WRITING_STYLE_MAX` is refused.
+pub fn set_writing_style(conn: &Connection, id: AccountId, style: &str) -> Result<Account> {
+    let style = style.split_whitespace().collect::<Vec<_>>().join(" ");
+    if style.chars().count() > WRITING_STYLE_MAX {
+        return Err(CoreError::Invalid(format!(
+            "a writing style can be at most {WRITING_STYLE_MAX} characters"
+        )));
+    }
+    let changed = conn.execute(
+        "UPDATE accounts SET writing_style = ?2 WHERE id = ?1",
+        params![id, style],
     )?;
     if changed == 0 {
         return Err(CoreError::NotFound(format!("account {}", id.0)));
@@ -431,5 +459,40 @@ mod tests {
         ];
         set_granted_scopes(&conn, a.id, &old).unwrap();
         assert!(get(&conn, a.id).unwrap().missing_permissions.is_empty());
+    }
+
+    #[test]
+    fn a_writing_style_is_saved_per_account_on_one_line_and_capped() {
+        let db = Db::open_in_memory().unwrap();
+        let conn = db.conn();
+        let work = upsert(&conn, &new("sub-1", "a@x.example")).unwrap().id;
+        let home = upsert(&conn, &new("sub-2", "b@x.example")).unwrap().id;
+        assert_eq!(get(&conn, work).unwrap().writing_style, "");
+        let a = set_writing_style(&conn, work, "  Friendly and\n\n professional.  ").unwrap();
+        assert_eq!(a.writing_style, "Friendly and professional.");
+        // Each account keeps its own.
+        set_writing_style(&conn, home, "Casual.").unwrap();
+        assert_eq!(
+            get(&conn, work).unwrap().writing_style,
+            "Friendly and professional."
+        );
+        assert_eq!(get(&conn, home).unwrap().writing_style, "Casual.");
+        // The cap counts characters, not bytes, and spaces after collapsing.
+        let longest = "é".repeat(WRITING_STYLE_MAX);
+        assert!(set_writing_style(&conn, home, &longest).is_ok());
+        let err = set_writing_style(&conn, home, &format!("{longest}x")).unwrap_err();
+        assert!(matches!(err, CoreError::Invalid(_)));
+        assert_eq!(get(&conn, home).unwrap().writing_style, longest);
+        // Empty clears it; an unknown account is an error.
+        assert_eq!(
+            set_writing_style(&conn, work, " \n ")
+                .unwrap()
+                .writing_style,
+            ""
+        );
+        assert!(matches!(
+            set_writing_style(&conn, AccountId(999), "Brief."),
+            Err(CoreError::NotFound(_))
+        ));
     }
 }

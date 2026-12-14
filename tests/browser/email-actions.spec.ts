@@ -23,6 +23,7 @@ async function closedEmail(page: Page) {
   await page.goto("/tests/browser/harness.html?mode=unread");
   const card = page.locator("section.message-card-collapsed[data-email-actions]").first();
   await expect(card).toBeVisible();
+  await landingEnded(page);
   const header = card.locator("button[aria-expanded]").first();
   const snippet = header.locator(".h-7 > span.truncate").last();
   const date = header.locator(".h-7 > span[title]");
@@ -31,6 +32,34 @@ async function closedEmail(page: Page) {
 
 /** The pointer off the reader (760 wide), so no header is hovered. */
 const away = (page: Page) => page.mouse.move(1200, 800);
+
+/**
+ * Before a test points at an email. The reader (sliding in, in the whole
+ * window) lands on an email, the newest or the first unread, and keeps it
+ * there while the emails load, pulling back any scroll that isn't a hand's;
+ * an email's buttons show only while the pointer is on its header. On a
+ * slow runner the hover's scroll was pulled back, the click's own scroll
+ * then moved the header from under the pointer, and the buttons hid before
+ * the click (found in CI, in both the whole window and the reader alone:
+ * docs/ROADMAP.md → Flaky tests). So the landing is ended as a person's
+ * scroll ends it (a wheel, the pointer away), the reader put at its top
+ * with the first header in full view, and its slide-in finished.
+ */
+async function landingEnded(page: Page) {
+  await away(page);
+  await page.evaluate(() => {
+    window.dispatchEvent(new WheelEvent("wheel", { deltaY: 0 }));
+    document.querySelector(".reader-scroll")!.scrollTo({ top: 0, behavior: "instant" });
+  });
+  await expect
+    .poll(() =>
+      page
+        .locator(".reader-scroll")
+        .evaluate((e) => e.getAnimations().filter((a) => a.playState === "running").length),
+    )
+    .toBe(0);
+  await scrollSettled(page);
+}
 
 const width = (el: Locator) => el.evaluate((e) => e.getBoundingClientRect().width);
 
@@ -106,6 +135,28 @@ const releaseHeld = (page: Page) =>
     const held = (window as unknown as { __held: Animation[] }).__held;
     for (const a of held.splice(0)) a.finish();
   });
+
+test("with the page's clock held, hovering an email shows its buttons only as time moves on", async ({
+  page,
+}) => {
+  // `holdTime` and `advance` work with an email open: its frame runs no
+  // script, and `page.clock`'s own calls waited on it forever.
+  await driveTime(page);
+  const { card, header } = await closedEmail(page);
+  await header.hover();
+  await away(page);
+  const reply = card.getByRole("button", { name: /^Reply: / });
+  await expect(reply).toBeHidden();
+  await scrollSettled(page);
+  await holdTime(page);
+  const box = (await header.boundingBox())!;
+  await page.mouse.move(box.x + box.width - 250, box.y + 12);
+  // Inside the wait (80 ms), nothing yet; well past it, the buttons.
+  await advance(page, 40);
+  await expect(reply).toBeHidden();
+  await advance(page, 460);
+  await expect(reply).toBeVisible();
+});
 
 test("the buttons wait a moment on hover, then cross-fade with the date where it was", async ({
   page,
@@ -259,7 +310,6 @@ test("a button acts on its own email, and ⋯ opens the email's menu, kept while
 
 test("right-clicking an email's header opens its menu at the pointer", async ({ page }) => {
   const { header, id } = await closedEmail(page);
-  // Scrolled into view first: the reader lands on the first unread email.
   await header.click({ button: "right", position: { x: 200, y: 12 } });
   const menu = page.getByRole("menu", { name: "This email" });
   await expect(menu).toBeVisible();
@@ -280,27 +330,7 @@ async function shell(page: Page, extra = "") {
   await page.getByRole("option").first().click();
   await expect(cards(page).first()).toBeVisible();
   await expect(page.getByRole("status", { name: "Loading message" })).toHaveCount(0);
-  // Still before the tests point at an email. The reader slides in and
-  // lands on the newest email, pulling back any scroll that isn't a hand's,
-  // and an email's buttons show only while the pointer is on its header.
-  // On a slow runner the hover's scroll was pulled back, the click's own
-  // scroll then moved the header from under the pointer, and the buttons
-  // hid before the click (found in CI). So the landing is ended as a
-  // person's scroll ends it (a wheel, the pointer away), the reader put at
-  // its top with the first header in full view, and its slide-in finished.
-  await away(page);
-  await page.evaluate(() => {
-    window.dispatchEvent(new WheelEvent("wheel", { deltaY: 0 }));
-    document.querySelector(".reader-scroll")!.scrollTo({ top: 0, behavior: "instant" });
-  });
-  await expect
-    .poll(() =>
-      page
-        .locator(".reader-scroll")
-        .evaluate((e) => e.getAnimations().filter((a) => a.playState === "running").length),
-    )
-    .toBe(0);
-  await scrollSettled(page);
+  await landingEnded(page);
 }
 
 const THIS_EMAIL = [
@@ -343,7 +373,7 @@ test("⌘K lists the outlined email's actions, and Show original starts on that 
 test("a conversation on its way out has no email actions while the next one loads", async ({
   page,
 }) => {
-  await shell(page, "&threads=distinct");
+  await shell(page);
   const card = cards(page).first();
   const thread = await card.getAttribute("data-conversation-id");
   const header = card.locator("[data-email-header]");
@@ -465,9 +495,7 @@ test("a reply that has to wait on Gmail doesn't replace one asked for after it",
       ),
     )
     .toBe("function");
-  const last = cards(page).last();
-  await last.locator("[data-email-header]").hover();
-  await last.getByRole("button", { name: /^Forward: / }).click();
+  await (await emailButton(page, cards(page).last(), /^Forward: /)).click();
   await expect.poll(() => reply.innerText()).toMatch(/^Forward/);
 
   await page.evaluate(() =>
@@ -513,8 +541,8 @@ const trashButton = (page: Page) => page.locator('[data-toolbar-end] [data-overf
 type Lists = { __holdLists(): void; __releaseLists(): void };
 
 /** One email of the first conversation deleted, then the Trash's list shown. */
-async function partlyTrashed(page: Page) {
-  await shell(page);
+async function partlyTrashed(page: Page, extra = "") {
+  await shell(page, extra);
   await expect(shownEmails(page)).toHaveCount(5);
   const second = shownEmails(page).nth(1);
   await (
@@ -532,6 +560,105 @@ test("in the Trash, a conversation only partly there gets no Move to Trash", asy
   await page.getByRole("option").first().click();
   await expect(shownEmails(page)).toHaveCount(1);
   await expect(trashButton(page)).toBeDisabled();
+});
+
+/**
+ * The Trash with its first row, the partly trashed conversation, archived,
+ * so its button offers Move to Inbox. Returns that row and the row count.
+ */
+async function partlyTrashedArchived(page: Page, extra = "") {
+  await partlyTrashed(page, extra);
+  const rows = page.getByRole("option");
+  const count = await rows.count();
+  const partly = page.locator(
+    `[data-thread-id="${await rows.first().getAttribute("data-thread-id")}"]`,
+  );
+  await partly.click();
+  await expect(shownEmails(page)).toHaveCount(1);
+  const archive = page.locator("[data-toolbar-end] button").first();
+  await expect(archive).toHaveAttribute("aria-label", /^Archive/);
+  await archive.click();
+  await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox/);
+  await expect(rows).toHaveCount(count);
+  return { rows, count, partly, archive };
+}
+
+test("in the Trash, Move to Inbox keeps a conversation only partly there", async ({ page }) => {
+  const { rows, count, partly, archive } = await partlyTrashedArchived(page);
+  // The list isn't read again until the end, so it shows only what the
+  // action did to it; the fewest rows it ever had is kept as it changes.
+  await page.evaluate(() => (window as unknown as Lists).__holdLists());
+  await page.evaluate(() => {
+    const list = document.querySelector('[role="listbox"]')!;
+    const w = window as unknown as { __fewestRows: number };
+    const shown = () => list.querySelectorAll('[role="option"]').length;
+    w.__fewestRows = shown();
+    new MutationObserver(() => {
+      w.__fewestRows = Math.min(w.__fewestRows, shown());
+    }).observe(list, { childList: true, subtree: true });
+  });
+  await archive.click();
+  // Its deleted email stays in the Trash, so the row stays, now in the
+  // Inbox, and stays chosen.
+  await expect(archive).toHaveAttribute("aria-label", /^Archive/);
+  await expect(partly).toHaveAttribute("aria-selected", "true");
+  await expect(rows).toHaveCount(count);
+  expect(
+    await page.evaluate(() => (window as unknown as { __fewestRows: number }).__fewestRows),
+  ).toBe(count);
+  // And after the list read again comes in.
+  await page.evaluate(() => (window as unknown as Lists).__releaseLists());
+  await frames(page);
+  await expect(rows).toHaveCount(count);
+  await expect(partly).toHaveAttribute("aria-selected", "true");
+});
+
+test("in the Trash, Move to Inbox on a mixed pick keeps the partly trashed one picked", async ({
+  page,
+}) => {
+  // The second and third conversations are wholly in the Trash.
+  const { rows, count, partly, archive } = await partlyTrashedArchived(page, "&trashedRows=1,2");
+  const [first, second] = [rows.nth(1), rows.nth(2)];
+  const ids = [
+    await first.getAttribute("data-thread-id"),
+    await second.getAttribute("data-thread-id"),
+  ];
+  // One wholly trashed open; the partly trashed one and the other wholly
+  // trashed one picked with it. The list isn't read again until the end.
+  await second.click();
+  await partly.click({ modifiers: ["Meta"] });
+  await first.click({ modifiers: ["Meta"] });
+  await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox 3/);
+  await page.evaluate(() => (window as unknown as Lists).__holdLists());
+  await archive.click();
+  // The two wholly trashed ones go; the partly trashed one stays, picked.
+  for (const id of ids) await expect(page.locator(`[data-thread-id="${id}"]`)).toHaveCount(0);
+  await expect(rows).toHaveCount(count - 2);
+  await expect(partly).toHaveAttribute("aria-selected", "true");
+  await page.evaluate(() => (window as unknown as Lists).__releaseLists());
+});
+
+test("Undo of a Move to Inbox doesn't reopen a conversation it didn't move", async ({ page }) => {
+  const { rows, partly, archive } = await partlyTrashedArchived(page, "&trashedRows=1");
+  // The partly trashed one open, the wholly trashed one picked with it.
+  const whole = rows.nth(1);
+  const wholeId = await whole.getAttribute("data-thread-id");
+  await whole.click({ modifiers: ["Meta"] });
+  await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox 2/);
+  await page.evaluate(() => (window as unknown as Lists).__holdLists());
+  await archive.click();
+  await expect(page.locator(`[data-thread-id="${wholeId}"]`)).toHaveCount(0);
+  await expect(partly).toHaveAttribute("aria-selected", "true");
+  // Another one opened, then Undo: the open one stays open.
+  const other = rows.nth(1);
+  await other.click();
+  await expect(other).toHaveAttribute("aria-selected", "true");
+  await expect(partly).toHaveAttribute("aria-selected", "false");
+  await page.getByRole("status").getByRole("button", { name: "Undo", exact: true }).click();
+  await frames(page);
+  await expect(other).toHaveAttribute("aria-selected", "true");
+  await expect(partly).toHaveAttribute("aria-selected", "false");
+  await page.evaluate(() => (window as unknown as Lists).__releaseLists());
 });
 
 test("leaving the Trash, its rows get no Move to Trash until the next list comes", async ({
@@ -552,30 +679,41 @@ test("leaving the Trash, its rows get no Move to Trash until the next list comes
 });
 
 /**
- * Opens an email's menu from its ⋯, the pointer on its header first. The
- * buttons grow in after the hover, and a click on a button still growing
- * isn't stable, so Playwright tries again, and each try after the first
- * scrolls the button into view its own way (end, center, start). That
- * scroll moved the header from under the pointer, its buttons hid, and
- * the click waited for a hidden ⋯ until the test timed out (found in CI).
- * So the click waits until ⋯ shows and nothing in the header is still
- * moving: at most 300 frames, then it fails here, saying so.
+ * Shows an email's buttons, the pointer on its header first, and returns
+ * the one named once it can be clicked. The buttons grow in after the
+ * hover, and a click on a button still growing isn't stable, so
+ * Playwright tries again, and each try after the first scrolls the button
+ * into view its own way (end, center, start). That scroll moved the header
+ * from under the pointer (or under the reader's sticky foot), its buttons
+ * hid, and the click waited for a hidden button until the test timed out
+ * (found in CI, for ⋯ and for Forward). So the header is first put in the
+ * middle of the reader, and the click waits until the button shows and
+ * nothing in the header is still moving: at most 300 frames, then it fails
+ * here, saying so.
  */
-async function emailMenu(page: Page, card: Locator) {
-  await card.locator("[data-email-header]").hover();
-  const more = card.getByRole("button", { name: /^More actions for / });
-  await more.evaluate(async (button) => {
-    const head = button.closest(".email-head")!;
+async function emailButton(page: Page, card: Locator, name: RegExp) {
+  const header = card.locator("[data-email-header]");
+  await header.evaluate((h) => h.scrollIntoView({ block: "center", behavior: "instant" }));
+  await scrollSettled(page);
+  await header.hover();
+  const button = card.getByRole("button", { name });
+  await button.evaluate(async (el) => {
+    const head = el.closest(".email-head")!;
     const frame = () => new Promise((done) => requestAnimationFrame(done));
     for (let n = 0, still = 0; still < 2; n++) {
       if (n >= 300) throw new Error("the email's buttons were still moving after 300 frames");
       await frame();
-      const shown = getComputedStyle(button).visibility === "visible";
+      const shown = getComputedStyle(el).visibility === "visible";
       const moving = head.getAnimations({ subtree: true }).some((a) => a.playState === "running");
       still = shown && !moving ? still + 1 : 0;
     }
   });
-  await more.click();
+  return button;
+}
+
+/** Opens an email's menu from its ⋯ (see `emailButton`). */
+async function emailMenu(page: Page, card: Locator) {
+  await (await emailButton(page, card, /^More actions for /)).click();
   const menu = page.getByRole("menu", { name: "This email" });
   await expect(menu).toBeVisible();
   return menu;
@@ -590,7 +728,7 @@ test("Delete this email folds it into a line, Show brings it back, and Undo rest
 }) => {
   // Answered with the conversation's own ID, as in the app, so a change
   // shows in the reader before Gmail answers.
-  await shell(page, "&threads=distinct");
+  await shell(page);
   await expect(shownEmails(page)).toHaveCount(5);
   const second = shownEmails(page).nth(1);
   const id = await second.getAttribute("data-message-id");
@@ -678,6 +816,9 @@ test("Undo waits for the email's Delete to go through", async ({ page }) => {
   )
     .getByRole("menuitem", { name: "Delete this email" })
     .click();
+  // The reader shows the Delete while Gmail still holds it: the email
+  // folds into a line.
+  await expect(page.locator(".reader-scroll section[data-folded]")).toHaveCount(1);
   await page.getByRole("status").getByRole("button", { name: "Undo", exact: true }).click();
   // Two frames for an undo sent at once to reach the faked Rust side: only
   // the Delete is on its way (code review).
@@ -847,6 +988,9 @@ const hold = (page: Page) =>
   page.evaluate(() => (window as unknown as { __holdChanges(): void }).__holdChanges());
 const release = (page: Page) =>
   page.evaluate(() => (window as unknown as { __releaseChanges(): void }).__releaseChanges());
+/** Answers only the first change waiting; the hold goes on. */
+const releaseOne = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __releaseChange(): void }).__releaseChange());
 const waiting = (page: Page) =>
   page.evaluate(() => (window as unknown as { __changesWaiting: string[] }).__changesWaiting);
 /** Two frames: a change sent at once has reached the faked Rust side. */
@@ -855,10 +999,188 @@ const twoFrames = (page: Page) =>
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   );
 
+/**
+ * The shell with the first email of the open conversation labeled
+ * "Archive box" on its own, then that conversation and the next picked
+ * and given the label from the toolbar.
+ */
+async function labeledTwice(page: Page) {
+  await shell(page, "&labels=1");
+  let picker = await emailLabels(page, 0);
+  await archiveBox(picker).click();
+  await expect(archiveBox(picker)).toHaveAttribute("aria-checked", "true");
+  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
+  await expect(picker).toHaveCount(0);
+
+  const first = Number(await page.getByRole("option").first().getAttribute("data-thread-id"));
+  const second = Number(await page.getByRole("option").nth(1).getAttribute("data-thread-id"));
+  const emails = (await shownEmails(page).evaluateAll((all) =>
+    all.map((e) => Number(e.getAttribute("data-message-id"))),
+  )) as number[];
+  await page
+    .getByRole("option")
+    .nth(1)
+    .click({ modifiers: ["Meta"] });
+  await page.locator("#toolbar-label").click();
+  picker = page.getByRole("dialog", { name: "Labels" });
+  await archiveBox(picker).click();
+  await expect.poll(() => order(page)).toContain(`threads_change_labels:${first},${second}`);
+  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
+  await expect(picker).toHaveCount(0);
+  return { first, second, emails };
+}
+
+const emailLabels = async (page: Page, n: number) => {
+  await (
+    await emailMenu(page, shownEmails(page).nth(n))
+  )
+    .getByRole("menuitem", { name: "Label this email…" })
+    .click();
+  return page.getByRole("dialog", { name: "Labels" });
+};
+const archiveBox = (picker: Locator) => picker.getByRole("option", { name: /Archive box/ });
+const undoButton = (page: Page) =>
+  page.getByRole("status").getByRole("button", { name: "Undo", exact: true });
+
+test("Undo of a label added to conversations leaves it on an email that had it before", async ({
+  page,
+}) => {
+  const { second, emails } = await labeledTwice(page);
+  // Undo right away, before its toast goes: the label comes off the
+  // emails the toolbar put it on, in both conversations, and not off the
+  // first email.
+  await undoButton(page).click();
+  await expect
+    .poll(() => order(page))
+    .toEqual(
+      expect.arrayContaining([
+        `messages_change_labels:${emails.slice(1).join(",")}`,
+        `messages_change_labels:${second * 1000 + 1},${second * 1000 + 2}`,
+      ]),
+    );
+  // Nothing after the toolbar's change touches the first email.
+  const calls = await order(page);
+  const after = calls.slice(calls.findIndex((c) => c.startsWith("threads_change_labels:")));
+  const undone = after.filter((c) => c.startsWith("messages_change_labels:"));
+  expect(undone).toHaveLength(2);
+  const touched = undone.flatMap((c) => c.split(":")[1]!.split(",").map(Number));
+  expect(touched).not.toContain(emails[0]);
+  await expect(archiveBox(await emailLabels(page, 1))).toHaveAttribute("aria-checked", "false");
+  await page.getByRole("dialog", { name: "Labels" }).getByRole("textbox").press("Escape");
+  await expect(archiveBox(await emailLabels(page, 0))).toHaveAttribute("aria-checked", "true");
+});
+
+test("a label change Gmail takes only partly keeps Undo for the conversation that changed", async ({
+  page,
+}) => {
+  await shell(page, "&labels=1");
+  const first = Number(await page.getByRole("option").first().getAttribute("data-thread-id"));
+  const second = Number(await page.getByRole("option").nth(1).getAttribute("data-thread-id"));
+  await page
+    .getByRole("option")
+    .nth(1)
+    .click({ modifiers: ["Meta"] });
+  await page.evaluate(
+    (id) => ((window as unknown as { __refuseThreads?: number[] }).__refuseThreads = [id]),
+    first,
+  );
+  await page.locator("#toolbar-label").click();
+  const picker = page.getByRole("dialog", { name: "Labels" });
+  await archiveBox(picker).click();
+  await expect.poll(() => order(page)).toContain(`threads_change_labels:${first},${second}`);
+  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(page.getByRole("status")).toContainText(
+    "Couldn’t change labels on 1 of 2 conversations",
+  );
+  // Undo takes the label back off the second conversation's emails only.
+  await undoButton(page).click();
+  const secondEmails = `messages_change_labels:${second * 1000 + 1},${second * 1000 + 2}`;
+  await expect.poll(() => order(page)).toContain(secondEmails);
+  const calls = await order(page);
+  const after = calls.slice(calls.findIndex((c) => c.startsWith("threads_change_labels:")));
+  expect(after.filter((c) => c.startsWith("messages_change_labels:"))).toEqual([secondEmails]);
+});
+
+test("a label change made after Undo isn't overtaken by it", async ({ page }) => {
+  await labeledTwice(page);
+  // Gmail holds every change from here on; Undo is pressed, then the
+  // label given again. Undo's changes go first, one after another, and the
+  // label given again only after both, so it can't land between them and
+  // it's the one that stays.
+  await hold(page);
+  await undoButton(page).click();
+  const kinds = async () => (await waiting(page)).map((c) => c.split(":")[0]);
+  await expect.poll(kinds).toEqual(["messages_change_labels"]);
+  await page.locator("#toolbar-label").click();
+  const picker = page.getByRole("dialog", { name: "Labels" });
+  await archiveBox(picker).click();
+  await twoFrames(page);
+  expect(await kinds()).toEqual(["messages_change_labels"]);
+  await releaseOne(page);
+  await expect.poll(kinds).toEqual(["messages_change_labels"]);
+  await releaseOne(page);
+  await expect.poll(kinds).toEqual(["threads_change_labels"]);
+  await release(page);
+  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(archiveBox(await emailLabels(page, 1))).toHaveAttribute("aria-checked", "true");
+});
+
+test("Undo of a label change settles only once every conversation's part has", async ({ page }) => {
+  await labeledTwice(page);
+  // Gmail holds Undo's two changes and refuses the first: the Undo isn't
+  // over (no error yet, the lists not read again) until the second, sent
+  // after it, is answered too.
+  await hold(page);
+  await undoButton(page).click();
+  const emailChanges = async () =>
+    (await waiting(page)).filter((c) => c.startsWith("messages_")).length;
+  await expect.poll(emailChanges).toBe(1);
+  await page.evaluate(() => {
+    const g = window as unknown as { __refuseEmailChange: boolean; __releaseChange(): void };
+    g.__refuseEmailChange = true;
+    g.__releaseChange();
+  });
+  await expect.poll(emailChanges).toBe(1);
+  // Ten frames: the refusal has long come back by then.
+  for (let i = 0; i < 5; i++) await twoFrames(page);
+  const refused = page.getByRole("status").getByText(/^Couldn’t /);
+  // Read once: a retrying check would pass when an early error toast
+  // times out.
+  expect(await refused.count()).toBe(0);
+  await release(page);
+  await expect(refused).toBeVisible();
+});
+
+test("an email's change waits for a conversation action on the same account", async ({ page }) => {
+  // Opening it leaves it as it was, so the only changes are the test's.
+  await page.addInitScript(() =>
+    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),
+  );
+  await shell(page, "&strict=0");
+  await hold(page);
+  await page.keyboard.press("s");
+  const kinds = async () => (await waiting(page)).map((c) => c.split(":")[0]);
+  await expect.poll(kinds).toEqual(["threads_set_starred"]);
+  await (
+    await emailMenu(page, shownEmails(page).nth(1))
+  )
+    .getByRole("menuitem", { name: "Mark unread from here" })
+    .click();
+  // Unread on screen at once; the request waits for the star.
+  await expect(shownEmails(page).nth(1)).toHaveAttribute("aria-label", /unread/);
+  await twoFrames(page);
+  expect(await kinds()).toEqual(["threads_set_starred"]);
+  await releaseOne(page);
+  await expect.poll(kinds).toEqual(["messages_set_read"]);
+  await release(page);
+});
+
 test("Undo of a Delete that took the whole conversation waits for it to go through", async ({
   page,
 }) => {
-  await shell(page, "&threads=distinct");
+  await shell(page);
   const first = await shownEmails(page).first().getAttribute("data-message-id");
   // Every email but the first deleted, the last each time: the first is
   // then the only one outside the Trash, and deleting it takes the
@@ -899,7 +1221,7 @@ test("Undo of a Delete that took the whole conversation waits for it to go throu
 test("of two email changes queued, a refused first one comes back and the second still goes through", async ({
   page,
 }) => {
-  await shell(page, "&threads=distinct");
+  await shell(page);
   const [a, b] = await Promise.all([
     shownEmails(page).nth(1).getAttribute("data-message-id"),
     shownEmails(page).nth(3).getAttribute("data-message-id"),

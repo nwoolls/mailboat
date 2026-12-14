@@ -134,7 +134,7 @@ function AccountRulesGroup({
         <>
           <AccountAvatar account={account} state={undefined} />
           <span className="truncate">{name || account.email}</span>
-          {name && <span className="truncate font-normal text-content/45">{account.email}</span>}
+          {name && <span className="truncate font-normal text-muted">{account.email}</span>}
         </>
       }
       action={ready ? <Button onClick={onNew}>New rule</Button> : undefined}

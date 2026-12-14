@@ -10,7 +10,7 @@ import { advance, holdTime } from "./time";
  * (`&strict=0`), so each mark is sent once, as in a release build.
  */
 
-const URL = "/tests/browser/harness.html?mode=shell&rows=1&threads=distinct&strict=0";
+const URL = "/tests/browser/harness.html?mode=shell&rows=1&strict=0";
 
 const reads = (page: Page) =>
   page.evaluate(() =>

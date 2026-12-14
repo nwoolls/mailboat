@@ -97,6 +97,98 @@ async fn create_rename_with_children_and_delete() {
 }
 
 #[tokio::test]
+async fn a_new_label_keeps_the_spaces_around_a_slash() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/labels"))
+        .and(body_json(serde_json::json!({
+            "name": "Foo / Bar",
+            "labelListVisibility": "labelShow",
+            "messageListVisibility": "show"
+        })))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({ "id": "Label_9", "name": "Foo / Bar" })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db);
+    let (gmail, _) = client(&server.uri());
+    let made = labels::create(&db, &gmail, a, " Foo / Bar ").await.unwrap();
+    assert_eq!(made.name, "Foo / Bar");
+    for empty in ["Foo/ /Bar", "Foo/", "/Bar"] {
+        assert!(matches!(
+            labels::create(&db, &gmail, a, empty).await.unwrap_err(),
+            CoreError::Invalid(_)
+        ));
+    }
+}
+
+#[tokio::test]
+async fn a_rename_keeps_the_spaces_around_a_slash_for_the_label_and_its_children() {
+    let server = MockServer::start().await;
+    for (id, name) in [
+        ("Label_1", "Projects / Active"),
+        ("Label_2", "Projects / Active/Plans"),
+    ] {
+        Mock::given(method("PATCH"))
+            .and(path(format!("/gmail/v1/users/me/labels/{id}")))
+            .and(body_json(serde_json::json!({ "name": name })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db);
+    for (id, name) in [("Label_1", "Work"), ("Label_2", "Work/Plans")] {
+        db.conn()
+            .execute(
+                "INSERT INTO labels (account_id, gmail_label_id, name, kind) VALUES (?1, ?2, ?3, 'user')",
+                rusqlite::params![a, id, name],
+            )
+            .unwrap();
+    }
+    let work = label_named(&db, "Work").unwrap();
+    let uri = server.uri();
+    labels::rename(&db, |_| Ok(client(&uri).0), work, " Projects / Active ")
+        .await
+        .unwrap();
+    assert!(label_named(&db, "Projects / Active").is_some());
+    assert!(label_named(&db, "Projects / Active/Plans").is_some());
+}
+
+#[tokio::test]
+async fn renaming_a_label_under_its_old_name_finishes() {
+    let server = MockServer::start().await;
+    Mock::given(method("PATCH"))
+        .and(path("/gmail/v1/users/me/labels/Label_1"))
+        .and(body_json(serde_json::json!({ "name": "Work/Plans" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db);
+    db.conn()
+        .execute(
+            "INSERT INTO labels (account_id, gmail_label_id, name, kind) VALUES (?1, 'Label_1', 'Work', 'user')",
+            [a],
+        )
+        .unwrap();
+    let work = label_named(&db, "Work").unwrap();
+    let uri = server.uri();
+    let rename = labels::rename(&db, |_| Ok(client(&uri).0), work, "Work/Plans");
+    tokio::time::timeout(std::time::Duration::from_secs(5), rename)
+        .await
+        .expect("the rename finishes")
+        .unwrap();
+    assert!(label_named(&db, "Work/Plans").is_some());
+}
+
+#[tokio::test]
 async fn a_taken_name_or_a_system_label_is_refused_kindly() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))

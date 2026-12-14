@@ -54,9 +54,9 @@ test("the star doesn't spin again when it comes back from the More menu", async 
 
 test("the read button doesn't flicker when opening an unread conversation", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 800 });
-  // `threads=distinct`: each conversation opens read or unread as its row
-  // is, so opening an unread one really marks it read.
-  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&threads=distinct");
+  // Each conversation opens read or unread as its row is, so opening an
+  // unread one really marks it read.
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
   const rows = page.locator('[role="option"]');
   const read = rows.filter({ hasNot: page.locator(".font-semibold") });
   const icon = () => readButton(page).locator("span").first().locator("svg").innerHTML();

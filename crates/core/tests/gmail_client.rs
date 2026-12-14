@@ -386,3 +386,86 @@ async fn google_shaped_answers_keep_only_reason_codes() {
         }
     }
 }
+
+/// Each call is charged its price for the format it asks for, a batch every
+/// request in it, and a retried request again for the retry.
+#[tokio::test]
+async fn calls_are_charged_by_format_batch_size_and_attempt() {
+    use mail_core::gmail::pacer::{cost, QuotaPacer};
+    let server = MockServer::start().await;
+    Mock::given(path("/gmail/v1/users/me/messages/m1"))
+        .and(query_param("format", "raw"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "m1",
+            "raw": parse::encode_base64url(b"Subject: Hi\r\n\r\nHello\r\n"),
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(path("/gmail/v1/users/me/messages/m1"))
+        .and(query_param("format", "metadata"))
+        .respond_with(ok_json("message_m3_full.json"))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/batch/gmail/v1"))
+        .respond_with(batch_response(&[
+            (200, fixture("thread_t1.json")),
+            (200, fixture("thread_t2.json")),
+            (404, fixture("error_404.json")),
+            (404, fixture("error_404.json")),
+            (404, fixture("error_404.json")),
+        ]))
+        .mount(&server)
+        .await;
+    Mock::given(path("/gmail/v1/users/me/profile"))
+        .respond_with(ResponseTemplate::new(429))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/gmail/v1/users/me/profile"))
+        .respond_with(ok_json("profile.json"))
+        .with_priority(2)
+        .mount(&server)
+        .await;
+    Mock::given(path("/gmail/v1/users/me/threads/t1/trash"))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/gmail/v1/users/me/threads/t1/trash"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .with_priority(2)
+        .mount(&server)
+        .await;
+    // A bucket that never refills, spent by a client the user is waiting
+    // for, so nothing waits and the balance shows each charge.
+    let pacer = QuotaPacer::new(1e-9, 1_000.0);
+    let (gmail, _) = client(&server.uri());
+    let gmail = gmail.with_pacer(pacer.clone()).interactive();
+    let mut left = 1_000.0;
+
+    gmail.message_raw("m1").await.unwrap();
+    left -= f64::from(cost::MESSAGES_GET_FULL);
+    assert!((pacer.available().await - left).abs() < 1e-3);
+
+    gmail.message_metadata("m1").await.unwrap();
+    left -= f64::from(cost::MESSAGES_GET_METADATA);
+    assert!((pacer.available().await - left).abs() < 1e-3);
+
+    let ids: Vec<String> = ["t1", "t2", "t3", "t4", "t5"].map(String::from).into();
+    gmail.batch_thread_metadata(&ids).await.unwrap();
+    left -= f64::from(cost::THREADS_GET * 5);
+    assert!((pacer.available().await - left).abs() < 1e-3);
+
+    // The 429 empties the bucket; the retry is charged again.
+    gmail.profile().await.unwrap();
+    left = -f64::from(cost::PROFILE);
+    assert!((pacer.available().await - left).abs() < 1e-3);
+
+    // A server error doesn't throttle, but its retry is charged again too.
+    gmail.trash_thread("t1").await.unwrap();
+    left -= f64::from(cost::THREADS_TRASH * 2);
+    assert!((pacer.available().await - left).abs() < 1e-3);
+}

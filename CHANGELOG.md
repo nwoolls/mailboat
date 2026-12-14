@@ -1,5 +1,199 @@
 # Changelog
 
+## 0.6.0-beta.2
+
+### New
+
+- **Linux.** The app runs on Linux, as a `.deb`, an `.rpm` or an AppImage (x86-64 and Arm), and updates itself there as on the Mac and Windows. It follows the desktop's light or dark theme. On desktops that pass a click on (GNOME, KDE and most others), clicking a notification opens its conversation and brings the window forward. The `.deb` and `.rpm` can be the default email app, and ChatGPT runs fenced in with bubblewrap where it's installed and allowed. Signing in needs the desktop's keyring, such as GNOME Keyring or KWallet. Settings has no Transparency on Linux, since the window isn't see-through, and a saved file is shown with "Show in Folder".
+
+### Window and Settings
+
+- Opening the app again while it's open asks its window to come forward, on Windows too.
+- Settings → General puts Open at login and the default email reader together under System, and no longer explains that closing the window on a Mac keeps the app running.
+
+## 0.6.0-beta.1
+
+### New
+
+- **Mute a conversation.** Press M or use the conversation's menu. A muted conversation leaves the Inbox, and while the app is open, new replies skip the Inbox and don't notify, unless one is sent to you alone or newly adds you to To or Cc.
+- **A writing style for each account.** Set one in Settings → AI, such as "friendly and professional" for work, and the AI writing assistant follows it when it drafts an email from that account.
+- **Quick Look.** On the Mac, the eye on an attachment opens the Mac's Quick Look panel, as Space does in Finder, and right-clicking an image in an email offers Quick Look too. Its Open with Preview button opens the image in Preview, where it can be printed. The panel no longer has "[DEBUG]" in its title, and it closes when the app quits or the app's downloaded files are deleted.
+
+### Offline
+
+- Lists and other mail already on the computer now load while it's offline, instead of waiting for the connection. An email, invitation, rule or vacation reply that couldn't reach Gmail while offline is read again once the connection is back.
+- Changes in Settings, such as an account's color, are saved right away while offline instead of waiting for the connection, and an attachment that was already downloaded opens. Settings that live in Gmail, such as filters and the vacation reply, say they couldn't be saved instead of waiting with no message.
+- Clearing the cache says it needs the connection when offline, instead of waiting, and no longer waits for mail to load again before it finishes.
+
+### Sync
+
+- Sync now paces Gmail requests by what Google charges for them today, retries included, and makes fewer requests after emails are deleted for good, such as when Spam or Trash is emptied.
+- New mail now notifies even when a later part of the same sync fails, such as downloading recent emails ahead of time.
+
+### Fixes
+
+- Label names show exactly as Gmail has them, in the sidebar, menus and saved-search names, and creating or renaming a label sends the name as you typed it.
+- On macOS, the app now adds its menus to the menu bar it shows at launch instead of replacing the whole bar, which may stop old menu names from staying drawn under the new ones.
+- When an already archived conversation is archived together with an Inbox one, Undo now moves only the Inbox one back.
+- A conversation that's open while the cache is cleared now closes, instead of showing "not found" in the reader.
+- An attachment that opens or saves at once no longer flashes "Opening…".
+- The gray box of a blocked or missing image no longer offers to save or copy it.
+- An attachment or image still downloading when you delete all data or clear the cache no longer leaves an opened copy on disk.
+
+## 0.6.0-beta.0
+
+### New
+
+- **Search options.** A form under the search box (⌘/) for From, To, Subject, words, size, date, where to look and which accounts, which writes the search for you. A new `account:` term picks the accounts a search covers.
+- **Open at login.** A new switch in Settings → General starts the app when you log in (Mac and Windows). On the Mac, closing the window keeps the app running, so it keeps syncing mail and showing notifications until you quit.
+
+### Search
+
+- A search made only of search words such as `in:trash`, `is:unread`, `label:` or `from:` now finds the right mail even offline, instead of looking for those words in the text.
+
+### Window and notifications
+
+- On the Mac, the unread count now shows on the Dock icon.
+
+### Fixes
+
+- The shipment card now reads a tracking number written in groups with spaces as one number, not only the part before the first space.
+- The sync log now says how long ago new mail arrived when a sync picks it up, which helps tell whether late mail was slow to reach Gmail or slow to sync.
+
+## 0.5.0
+
+### New
+
+- **Saved searches.** Save a search to keep it in the sidebar under Saved searches. One that uses only the common `in:`, `is:`, `label:` and `from:` searches opens at once, works offline, can show a count, and updates as you work: `in:inbox label:Waiting` drops a conversation when you archive it, and in a saved search for unread mail, a conversation you read stays in the list until you leave it, as it does in Unread. Edit a saved search in the search box with its results showing, rename it, choose whether it counts unread conversations, all of them or none, move it up or down, or delete it with Undo. The Saved searches section folds away from its header, like an account.
+- **Actions for each email.** In a conversation, hover an email's header and its Reply, Reply all, Forward and ⋯ buttons fade in over its date, after a short wait. Its ⋯ menu (or a right-click on the header) can print, translate or show the original of that email alone. ⌘K lists the same actions for the email outlined with the arrow keys.
+- **Mark, label or delete one email.** An email's ⋯ menu can also mark it and the emails after it unread, label that email alone, or move it to the Trash, and an email already in the Trash can go back to the Inbox. Deleting and labeling can be undone. In its conversation, a deleted email folds into a line that shows it again when clicked, as in Gmail; in the Trash, the emails that aren't deleted fold instead. Deleting the last email left outside the Trash moves the whole conversation there.
+- **A card for each person.** Rest the pointer on a name on an email, or click one in Details, to copy their address, start a new message to them, or search their emails.
+- **Images in the text.** A PNG, JPEG, GIF or WebP image dropped or pasted into a message now goes into its text instead of being attached: where it's dropped on the text, or at the cursor otherwise. A bar under a selected image offers Small, Best fit and Original size, as in Gmail, and a reopened draft keeps the images in its text.
+- **Intel Macs.** The Mac app now runs on Intel Macs as well as Apple silicon, in one download.
+- **Open-source licenses.** Settings → General has a new Open-source licenses row that lists the open-source packages built into the app, with each one's license. The app also includes their license notices in a file named THIRD-PARTY-NOTICES.txt.
+- The shipment card now shows the store, the expected delivery day and an Ordered status. It recognizes Canada Post, Royal Mail, OnTrac and Australia Post, opens the email's own tracking link when the carrier isn't known, and gathers an account's emails about one package into one card.
+
+### Reading
+
+- In the light theme, an open email now sits on a white, slightly see-through card instead of gray, and the Window transparency slider changes how much shows through. A new setting, Settings → Viewing → Email colors, can show formatted emails in their original colors, and a sender you switch in the reader keeps that choice.
+- Going to Settings and back while writing a reply no longer leaves the conversation scrolled far above the reply.
+
+### Screen readers
+
+- The conversation list now tells screen readers which conversation the arrow keys are on and where it sits in the list, and names each one in words: whether it's unread or starred, who wrote, the subject and the date.
+- Screen readers now name each email as you move through a conversation with the arrow keys (its sender, date, and whether it's unread, a draft, or collapsed), and the reply you're writing.
+
+### Search and sidebar
+
+- Search matches words in quotes as a phrase and other words whole, lists conversations whose subject or people match before the rest, and shows a quoted search's quotes once in its heading.
+- In the search box, Return or ↓ takes you to the results, Esc clears the search and then goes back to the list, and `/` selects the text so you can type a new search over it.
+- Clearing the search box with its X no longer opens the list of recent searches.
+- A label's ⋮ button now shows only while the pointer or the keyboard is on the label, so a selected label keeps its count in view.
+
+### Conversations
+
+- A conversation now opens scrolled to its first unread email even when its emails take a while to load, on a busy computer too, instead of at the top.
+- Opening a conversation again after marking it unread with `u` now marks it read again, as the first opening did. With "after a few seconds", closing the conversation before then leaves it unread.
+- The subject and the summary above a conversation can be selected with the mouse, to copy them.
+- Reply, Reply all and Forward now use Gmail's arrows: one arrow for Reply, a double arrow for Reply all, and the arrow turned right for Forward, so they're easy to tell apart.
+- When the computer was busy, ↑ in an open conversation could outline the first email without scrolling to it; the reader now scrolls there.
+- With the reply outlined in a conversation, Enter or → now always goes back into its text, even when pressed right after an arrow key, before the reader has scrolled down to it.
+
+### Writing and AI
+
+- Minimizing the floating card with a message you're writing now shrinks it into its tab at the bottom of the window, and opening the tab grows it back, so you can see where it went.
+- A draft reply opens, or is offered, in its conversation after Gmail has saved it again; a conversation says when it holds a draft that didn't open; and deleting a reopened draft no longer shows a false error.
+- Replying to an email in the middle of a conversation, the writing assistant and its suggestions now answer that email instead of the newest one.
+- The writing assistant now shows when it opens on a reply that's taller than the window, such as a reply to many people: the reply scrolls to its top instead of staying at its end.
+- A draft from the writing assistant no longer puts your name, or the AI's own, on a line under "Thanks," when your signature follows.
+- ChatGPT works again with Codex 0.173.0 and 0.175, which had paused it. Codex 0.173.0 had added a new switch (daemon_updates), which has now been reviewed.
+- Settings → AI shows what AI apps asked for 10 requests at a time, with buttons to page back through the last 30 days.
+
+### Changes to mail and Undo
+
+- Changes to mail now reach Gmail one after another for each account, so a quick Mark as unread after opening a conversation is no longer overtaken by the mark-read, and one account no longer waits for another.
+- When Gmail refuses some of the conversations in an action, the error now says how many, and Undo (for archive, Move to Inbox, Trash, Spam and labels) still puts back the ones that changed.
+- When Gmail refuses a change to a conversation, a change made right after to another one no longer comes undone, and a conversation kept as read in Unread or in a saved search for unread mail now shows the change put back, or leaves once it is gone.
+- Undo of a label change on conversations now changes only the emails that change touched: an email that already had an added label keeps it, and one that didn't have a removed label doesn't get it.
+- The Undo button after an action shows its keyboard shortcut, and the shortcut no longer presses a toast's other buttons.
+- In the Trash, a conversation with only some of its emails there no longer offers Move to Trash, which would have sent the rest of it to the Trash too. Move to Inbox on such a conversation no longer takes it out of the list for a moment. On a mix of conversations it keeps the picks on the ones that stay, and Undo no longer reopens a conversation the move left where it was.
+- After you remove an account, Unread no longer keeps showing that account's mail you had read there.
+
+### Keyboard, menus and Settings
+
+- The arrow keys now move between the choices of a setting, in Settings and when setting up the app, and Space or Enter chooses; each group of choices is a single Tab stop.
+- The label picker now moves with its button when the window is resized or the toolbar shifts, and stays inside the window, also when its list grows.
+- On a Mac, the right-click menu no longer offers Translate selection for text selected in the app's own views, such as Show original or a summary card.
+- The gray descriptions in Settings are darker in the light theme and a little brighter in the dark one, so they are easier to read.
+
+### Japanese, Chinese and Korean
+
+- Return and Esc while an input method converts text only confirm or cancel the conversion, and no longer send a Write with AI request, add or clear an address, or close the panel or message.
+- Emails that Gmail hands over in UTF-8 under an older charset's label (such as Windows-31J) now show their text instead of garbled characters. Ones already downloaded with Chinese, Japanese or Korean text are downloaded again when next opened or in the background.
+
+### Toybox and screensavers
+
+- The fireflies screensaver spreads out over the screen again after its flies form the boat, instead of staying bunched in the middle, and on a big screen the boat now forms before they scatter.
+
+### Fixes
+
+- Copy works on Windows: sign-in codes, tracking numbers, an email's original, an address from a person's card and the AI apps setup line no longer show an error.
+- A `mailto:` link opened in the moment the app starts now opens a new message, instead of waiting until another link arrives.
+- The first start after updating is faster: the app checks its cached email much more quickly before the window shows.
+- Closing the mail cache now releases its lock at once, even if a helper process the app started still has the lock file open.
+
+### Security and privacy
+
+- Saved searches are kept on this computer. When the app asks Gmail for older mail, Gmail gets the saved search's words, as it does for a typed search; Settings → Privacy says so.
+- The quote in a reply or forward, and a saved draft opened again, now load remote images only when the email they reply to or forward would load them in the reader, and Load images there remembers the sender, as in the reader. The reader's image notice, and the new ones on quotes and drafts, now say why images are hidden. A reopened draft whose email isn't on this computer keeps its images hidden until you choose Show here.
+- A sign-in code's Copy button now keeps the code out of Windows' clipboard history and marks it as sensitive for clipboard managers. Clipboard sync to your other devices is left on (on Windows, a code goes only when sync is automatic).
+- The library the app uses to read JSON is updated with two security fixes for the way it reads untrusted input.
+
+### Libraries
+
+- The libraries that run the app's window and web view are updated to Tauri 2.13, and the ones the app uses for dates, reading email, AI apps and Windows to their latest versions.
+
+## 0.5.0-beta.7
+
+### Reading
+
+- In the light theme, an open email now sits on a white, slightly see-through card instead of gray, and the Window transparency slider changes how much shows through. A new setting, Settings → Viewing → Email colors, can show formatted emails in their original colors, and a sender you switch in the reader keeps that choice.
+- Going to Settings and back while writing a reply no longer leaves the conversation scrolled far above the reply.
+
+### Search
+
+- Search matches words in quotes as a phrase and other words whole, lists conversations whose subject or people match before the rest, and shows a quoted search's quotes once in its heading.
+
+### AI
+
+- ChatGPT works again with Codex 0.175, which had paused it.
+
+## 0.5.0-beta.6
+
+### Writing assistant
+
+- Replying to an email in the middle of a conversation, the writing assistant and its suggestions now answer that email instead of the newest one.
+- The writing assistant now shows when it opens on a reply that's taller than the window, such as a reply to many people: the reply scrolls to its top instead of staying at its end.
+- A draft from the writing assistant no longer puts your name, or the AI's own, on a line under "Thanks," when your signature follows.
+
+### Changes to mail and Undo
+
+- Changes to mail now reach Gmail one after another for each account, so a quick Mark as unread after opening a conversation is no longer overtaken by the mark-read, and one account no longer waits for another.
+- When Gmail refuses some of the conversations in an action, the error now says how many, and Undo (for archive, Move to Inbox, Trash, Spam and labels) still puts back the ones that changed.
+- Undo of a label change on conversations now changes only the emails that change touched: an email that already had an added label keeps it, and one that didn't have a removed label doesn't get it.
+- In the Trash, Move to Inbox on a conversation with only some of its emails deleted no longer takes it out of the list for a moment. On a mix of conversations it keeps the picks on the ones that stay, and Undo no longer reopens a conversation the move left where it was.
+
+### Window and Settings
+
+- Reply, Reply all and Forward now use Gmail's arrows: one arrow for Reply, a double arrow for Reply all, and the arrow turned right for Forward, so they're easy to tell apart.
+- The label picker stays with its button when the toolbar shifts after a window resize, and stays inside the window when its list grows.
+- The gray descriptions in Settings are darker in the light theme and a little brighter in the dark one, so they are easier to read.
+- Esc now closes the Open-source licenses sheet while its search box has focus.
+
+### Speed
+
+- The first start after updating is faster: the app checks its cached email much more quickly before the window shows.
+
 ## 0.5.0-beta.5
 
 ### Conversations

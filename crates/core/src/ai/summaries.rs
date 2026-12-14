@@ -52,6 +52,20 @@ pub fn newest_message(conn: &Connection, thread: ThreadId) -> Result<Option<Mess
         .optional()?)
 }
 
+/// Whether `message` is one of the conversation's emails (not a draft).
+fn is_email_of(conn: &Connection, thread: ThreadId, message: MessageId) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM messages m WHERE m.id = ?2 AND m.thread_id = ?1
+               AND NOT EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
+                               WHERE ml.message_id = m.id AND l.gmail_label_id = 'DRAFT')",
+            params![thread, message],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
 /// The line shown for a conversation that is a sign-in code (`tasks::summarize`).
 pub const SIGN_IN_LINE: &str = "Sign-in code";
 
@@ -158,15 +172,29 @@ pub fn clear(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// The writing assistant's saved chips for a conversation, if they still
-/// cover its newest message.
+/// The writing assistant's saved chips for a conversation, if they were
+/// written from it up to `answered` (the email replied to; `None`: its
+/// newest message). One set is kept per conversation, so chips for an email
+/// in the middle replace those for the newest, and the other way round.
 pub fn current_ideas(
     conn: &Connection,
     thread: ThreadId,
     forward: bool,
+    answered: Option<MessageId>,
 ) -> Result<Option<Vec<String>>> {
-    let Some(newest) = newest_message(conn, thread)? else {
-        return Ok(None);
+    // An email no longer in the conversation (deleted while chips for it
+    // were written) is read as none, as `ThreadText::up_to` reads it, so
+    // chips saved for it aren't offered.
+    let answered = match answered {
+        Some(m) if is_email_of(conn, thread, m)? => Some(m),
+        _ => None,
+    };
+    let newest = match answered {
+        Some(m) => m,
+        None => match newest_message(conn, thread)? {
+            Some(m) => m,
+            None => return Ok(None),
+        },
     };
     let json: Option<String> = conn
         .query_row(
@@ -179,15 +207,16 @@ pub fn current_ideas(
     Ok(json.and_then(|j| serde_json::from_str(&j).ok()))
 }
 
+/// Saves chips written from the conversation up to `covers` (the last
+/// email they read).
 pub fn store_ideas(
     conn: &Connection,
     thread: ThreadId,
     forward: bool,
+    covers: MessageId,
     ideas: &[String],
 ) -> Result<()> {
-    let Some(newest) = newest_message(conn, thread)? else {
-        return Ok(());
-    };
+    let newest = covers;
     conn.execute(
         "INSERT INTO ai_reply_ideas (account_id, thread_id, forward, newest_message_id, ideas, created_at)
          SELECT account_id, id, ?2, ?3, ?4, ?5 FROM threads WHERE id = ?1

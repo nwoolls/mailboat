@@ -18,7 +18,6 @@ import { AccountDot } from "../../../shared/ui/AccountDot";
 import { ClearIcon } from "../../../shared/ui/icons";
 import type { MenuAnchor } from "../../../shared/ui/Menu";
 import { LabelPicker } from "../../mailbox/ui/LabelPicker";
-import { pickerName } from "../../mailbox/model/labelPicker";
 import {
   emptyForm,
   formFromRule,
@@ -291,7 +290,7 @@ export function RuleEditor({
                 className="flex h-6 items-center gap-1 rounded bg-selection pr-1 pl-2 text-xs"
                 style={(label && labelChipColors(label)) ?? undefined}
               >
-                {label ? pickerName(label) : "…"}
+                {label?.name ?? "…"}
                 <button
                   type="button"
                   aria-label={`Remove label ${label?.name ?? ""}`}

@@ -11,7 +11,7 @@ mail, never a real mailbox.
 | `TrailerToybox` | Inbox Zero: bubble wrap, the pond, ASCII art, screensavers, the Toybox settings, the sky | `src/trailers/Themed.tsx` |
 | `TrailerGmail` | Gmail features: label colors, rules, the vacation responder, invitations, Send again, outside recipients | `src/trailers/Themed.tsx` |
 | `TrailerFast` | Search, swipes, shortcuts, the keyboard settings, the command palette, appearance | `src/trailers/Themed.tsx` |
-| `TrailerRelease` | What's new in a release (now 0.4): inbox categories, templates, the shipment card, the encrypted cache, reading with the keyboard, replies that stay in view | `src/trailers/Release.tsx` |
+| `TrailerRelease` | What's new in a release (now 0.5): saved searches, each email's own menu, images in a message, Intel Macs, the person card, more on the shipment card | `src/trailers/Release.tsx` |
 
 Render one from this folder (`video/`) with
 `bunx remotionb render src/index.ts Trailer out/trailer.mp4` (about ten
@@ -263,17 +263,19 @@ the six features in `src/trailers/Release.tsx`.
 
 | Bar | Shot | Source | Caption |
 |---|---|---|---|
-| 1–2 | The Inbox with its category tabs | `categories-dark.png` | New in 0.4 / What's new in (the app's name) |
-| 3 | The tabs stepped through on beats 2 and 4 | loop `inbox-categories.mp4` at 1.7x | Inbox categories / Gmail's tabs, beside the Inbox |
-| 4 | Fill in with two changes typed, then Insert on beat 3 | loop `templates.mp4` from 7.2 s at 1.6x | Templates / Emails you write often, ready to fill in |
-| 5 | The shipment card at the top of a shipping email | `shipment-dark.png`, close on the card | Shipment cards / Track a package from its email |
-| 6 | A padlock over the dimmed Inbox, shut on beat 2 (`Padlock`) | `inbox-dark.png` | Encrypted cache / The mail on your computer, encrypted |
-| 7 | → then ↑ ↑ ↑ in Lisbon, a key on each beat, with keycaps for the first three (the last would come in as they fade) | loop `reader-keyboard.mp4` from 0.52 s at 1.44x | Read with the keyboard / ↑ and ↓ through a conversation |
-| 8 | A reply growing a line a beat, staying at the bottom | loop `reply-stays.mp4` from 2.6 s at 1.6x | Replies / A reply stays in view as it grows |
+| 1–2 | The unified Inbox, with the sidebar's saved searches | `inbox-dark.png` | New in 0.5 / What's new in (the app's name) |
+| 3 | Saved searches opened one after another, then Fernhill edited in place | loop `saved-searches.mp4` from 1.4 s at 1.5x | Saved searches / A search, kept in the sidebar |
+| 4 | An email's header showing its buttons, then its ⋯ menu | loop `email-menu.mp4` from 1.3 s at 1.3x | Each email / Reply, print or translate just one |
+| 5 | A picture pasted into a reply, then made Small | loop `compose-image.mp4` from 2.2 s at 1.4x | Images / Paste a picture into the message |
+| 6 | A chip over the dimmed Inbox, then "Apple silicon" and "Intel" under it, the second on beat 2 (`Chip`) | `inbox-dark.png` | Intel Macs / One download, for every Mac |
+| 7 | The person card under the sender's name | `person-card-light.png`, close on the card | People / A card for everyone on an email |
+| 8 | The shipment card, with the store, the day and "From 2 emails" | `shipment-light.png`, close on the card | Shipment cards / The store and the day, in one card |
 
-The keyboard loop presses a key every 0.93 s from 0.98 s; at 1.44x that is
-one a beat. The new loops come from `gallery.sh` (`loop_templates`,
-`loop_reader_keyboard` and `loop_reply`, light for the last two).
+The new loops come from `gallery.sh` (`loop_saved_searches`,
+`loop_email_menu` and `loop_compose_image`, dark). 0.4's trailer showed
+inbox categories, templates, the shipment card, the encrypted cache,
+reading with the keyboard and replies that stay in view; its code is in
+git history.
 
 ## When a screen changes
 

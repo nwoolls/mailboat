@@ -9,7 +9,9 @@ mod error;
 mod events;
 mod files;
 mod jump_list;
+mod keep_running;
 mod links;
+mod login_item;
 mod mail_handler;
 mod mcp;
 mod menu;
@@ -17,6 +19,7 @@ mod mode;
 mod navigation;
 mod notifications;
 mod print;
+mod quick_look;
 mod spelling;
 mod startup;
 mod state;
@@ -71,6 +74,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::threads_set_starred,
             commands::threads_set_trashed,
             commands::threads_set_spam,
+            commands::threads_set_muted,
             commands::label_create,
             commands::label_rename,
             commands::label_set_color,
@@ -93,6 +97,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::attachment_reveal,
             commands::email_image_save,
             commands::email_image_copy,
+            commands::email_image_open,
             commands::email_link_open,
             commands::email_link_copy,
             commands::download_reveal,
@@ -151,6 +156,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::image_cache_size,
             commands::image_cache_clear,
             commands::account_set_color,
+            commands::account_set_writing_style,
             commands::notification_settings_open,
             commands::invite_card,
             commands::invite_answer,
@@ -167,6 +173,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::view_request_take,
             commands::mail_app_default,
             commands::mail_app_make_default,
+            commands::open_at_login,
+            commands::open_at_login_set,
+            commands::open_at_login_settings,
             commands::menu_bar_set,
             commands::menu_bar_update,
             ai::ai_status,
@@ -244,6 +253,9 @@ pub fn run() {
     export_bindings(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(BINDINGS_PATH));
 
     let mode = mode::Mode::from_args(std::env::args().skip(1));
+    // Before GTK starts: an AppImage's own theme would freeze the look.
+    #[cfg(target_os = "linux")]
+    theme::linux::take_appimage_theme();
     // Before any web view is made, which reads it once.
     spelling::check_while_typing();
     // Before any window: the app's ID, which the taskbar icon's menu is
@@ -251,17 +263,24 @@ pub fn run() {
     #[cfg(windows)]
     jump_list::take_app_id(mode);
     let app = tauri::Builder::default();
-    // Windows starts a second copy for a mailto: link clicked while the app
-    // is open: it hands the link over and quits (must be the first
-    // plugin). Not on the Mac, where macOS hands links to the running
-    // copy itself and a dev build may run next to the installed one. A
-    // clean start runs next to the normal copy, so it doesn't hand over.
-    #[cfg(windows)]
+    // Windows and Linux start a second copy for a mailto: link clicked
+    // while the app is open, and Linux for every click on the app's
+    // launcher: it hands its link over (or just brings the window forward)
+    // and quits (must be the first plugin). Not on the Mac, where macOS
+    // hands links to the running copy itself and a dev build may run next
+    // to the installed one. A clean start runs next to the normal copy, so
+    // it doesn't hand over.
+    #[cfg(any(windows, target_os = "linux"))]
     let app = if mode.is_normal() {
         app.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             let args: Vec<String> = argv.into_iter().skip(1).collect();
+            // A folder from the taskbar icon's menu (Windows) brings the
+            // window forward itself; with no mailto: link either, the
+            // launcher clicked again (Linux) just brings it forward.
             jump_list::open_args(app, &args);
-            mail_handler::open_args(app, args);
+            if !mail_handler::open_args(app, args) {
+                keep_running::show_window(app);
+            }
         }))
     } else {
         app
@@ -286,26 +305,32 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(mail_handler::MailtoQueue::default())
         .manage(jump_list::ViewRequest::default())
-        .manage(menu::MenuItems::default())
+        .manage(menu::MenuBar::default())
         .manage(ai::AiState::new())
+        .manage(login_item::Offered(mode.is_normal()))
+        // macOS: closing the window keeps the app running (keep_running.rs).
+        .on_window_event(keep_running::on_window_event)
         .register_uri_scheme_protocol(mail_core::mail::links::SCHEME, |ctx, request| {
             links::handle(ctx.app_handle(), &request)
         })
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
-            // Windows passes a mailto: link or a folder from the taskbar
-            // icon's menu that launched the app as arguments, and the menu
-            // is written again (it follows the app after an update).
+            mail_handler::events_ready();
+            // Windows and Linux pass a mailto: link that launched the app as
+            // an argument; Windows also a folder from the taskbar icon's menu,
+            // and the menu is written again (it follows the app after an
+            // update).
             #[cfg(windows)]
-            {
-                jump_list::open_args(app.handle(), std::env::args().skip(1));
-                mail_handler::open_args(app.handle(), std::env::args().skip(1));
-                jump_list::write(app.handle(), mode);
-            }
+            jump_list::open_args(app.handle(), std::env::args().skip(1));
+            #[cfg(any(windows, target_os = "linux"))]
+            mail_handler::open_args(app.handle(), std::env::args().skip(1));
+            #[cfg(windows)]
+            jump_list::write(app.handle(), mode);
             menu::install(app.handle())?;
             trackpad::watch(app.handle());
             tooltips::follow_desktop();
+            keep_running::watch_full_screen_exit(app.handle());
             notifications::install(app.handle());
             // Before the mail database and its folders are read or changed
             // (plugins registered above may already have read their own
@@ -466,6 +491,11 @@ pub fn run() {
             // Before the window first paints, so it opens in the chosen theme.
             let saved = mail_core::settings::load(&db.conn()).unwrap_or_default();
             theme::apply(app.handle(), saved.theme);
+            #[cfg(target_os = "linux")]
+            {
+                theme::linux::watch();
+                theme::linux::take_button_layout(app.handle());
+            }
             // Summaries the person chose not to keep: forget what an exit that
             // never ran (a crash, a power cut) left behind, before sync, the
             // window or the AI queue can read or write one.
@@ -502,11 +532,31 @@ pub fn run() {
                     mail_handler::open(app, url.as_str());
                 }
             }
+            // The Dock icon clicked with the window closed (keep_running.rs).
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows,
+                ..
+            } = event
+            {
+                if has_visible_windows {
+                    keep_running::keep_shown();
+                } else {
+                    keep_running::show_window(app);
+                }
+            }
             if let tauri::RunEvent::Exit = event {
                 ai::forget_unkept_summaries(app);
-                // Decrypted copies given to other apps (`mail_core::sealed`).
+                // Decrypted copies given to other apps (`mail_core::sealed`),
+                // after closing Quick Look, which may show one (this runs on
+                // the main thread).
+                #[cfg(target_os = "macos")]
+                quick_look::close_on_main_thread();
                 if let Some(state) = app.try_state::<AppState>() {
-                    mail_core::sealed::empty_dir(&state.opened_dir);
+                    // Kept shut: nothing is written while the app quits.
+                    let emptying = state.opened.start_emptying();
+                    emptying.empty();
+                    std::mem::forget(emptying);
                 }
             }
             if let tauri::RunEvent::Ready = event {
@@ -716,7 +766,11 @@ mod tests {
             brand::SHORT_NAME,
             "tauri.conf.json mainBinaryName"
         );
-        for file in ["tauri.conf.json", "tauri.windows.conf.json"] {
+        for file in [
+            "tauri.conf.json",
+            "tauri.windows.conf.json",
+            "tauri.linux.conf.json",
+        ] {
             for window in read(file)["app"]["windows"].as_array().unwrap() {
                 assert_eq!(window["title"], brand::NAME, "{file} window title");
             }
