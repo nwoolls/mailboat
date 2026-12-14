@@ -410,6 +410,11 @@ Updated as each piece is done.
   recertified every year (a new assessment, `docs/CASA.md`). A new
   permission, or a change to the consent screen's configuration, needs a new
   verification request, and an approved permission doesn't extend to new ones.
+  The approval email names those two cases and no others. The consent screen
+  stores a link to the privacy policy, not its text, so changing the policy at
+  the same address (for example, when a feature changes what leaves the
+  computer) needs no new request. The policy must still match what the app
+  does.
 - [ ] Rotate the client secret, now that the review is over (the console's
   "Add secret", then disable the old one). Check first what builds that carry
   the old secret do once it is disabled.
