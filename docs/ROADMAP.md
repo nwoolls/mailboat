@@ -12479,6 +12479,16 @@ within Mimestream and can't sync with Gmail.
       saying that closing the window keeps the app running on the Mac is
       gone: Mac apps do that as a rule, so Settings doesn't need to say it.
 
+- [ ] Reread Settings → Privacy *(owner, 2026-12-14)*, once every other
+      0.6.0 item that changes the page has landed. The page has to stay
+      accurate and useful, but some of its rows are very specific. Weigh
+      accuracy, usefulness, length and how easily a person reads it: drop
+      detail nobody needs to decide on a setting, and keep every fact the
+      code backs. Run the page's text through the `declauding` and
+      `unslop` passes. The page still says only what the code does, and
+      its tests (`src/features/settings/model/privacy.ts`) and the
+      settings test in `crates/core/src/settings.rs` still pass.
+
 - [ ] Release docs for 0.6.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
       feature's pull request adds what it needs here:
@@ -12569,6 +12579,10 @@ within Mimestream and can't sync with Gmail.
       (`"…\uninstall.exe" /S`) in the `installer.nsh` hook would make it
       silent; silent mode keeps the app's data, since data is deleted only
       when asked (`/DELETEAPPDATA`). Needs a check in the Windows VM.
+      *(Built 2026-12-14, branch `winget-quiet-uninstall`: the install
+      hook writes `QuietUninstallString` next to Tauri's `UninstallString`,
+      under the same key, which Tauri's uninstaller deletes whole. Waiting
+      on the check in the Windows VM.)*
 
 - [x] New mail can miss its notification when a later step of the same
       sync fails *(found 2026-12-11 in the review of branch `mute`)*: an
