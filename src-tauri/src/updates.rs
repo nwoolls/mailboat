@@ -22,6 +22,7 @@
 //! refuse an update whose signature wasn't made for the version announced.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use mail_core::settings::UpdateChannel;
@@ -137,11 +138,100 @@ fn channel(app: &AppHandle) -> UpdateChannel {
     settings.map(|s| s.update_channel).unwrap_or_default()
 }
 
+/// The update the last look found, and on which channel, so Install uses it
+/// instead of fetching the manifest a second time: each fetch counts as a
+/// check in the download numbers, and Install nearly always follows a look
+/// that found something (the notice, or "Check for updates").
+///
+/// Kept simple on purpose (owner, 2026-12-14): the last look to answer wins,
+/// even if it started before another. Whatever is kept is a signed release
+/// that was current when it was fetched, so the worst an overlap can do is
+/// install a version that the next daily look then updates.
+struct Found<T> {
+    channel: UpdateChannel,
+    update: T,
+}
+
+/// What Install may use. `failed` is set when an install fails and only the
+/// next install clears it: a look that answers in between can't, so the
+/// retry always fetches afresh rather than retrying what may have failed.
+struct Kept<T> {
+    found: Option<Found<T>>,
+    failed: bool,
+}
+
+impl<T> Kept<T> {
+    const fn new() -> Self {
+        Self {
+            found: None,
+            failed: false,
+        }
+    }
+}
+
+static FOUND: Mutex<Kept<Update>> = Mutex::new(Kept::new());
+
+/// A look's answer: kept, or, when it found nothing (a release taken back),
+/// what was kept is cleared.
+fn remember<T>(slot: &Mutex<Kept<T>>, channel: UpdateChannel, update: Option<T>) {
+    slot.lock().unwrap().found = update.map(|update| Found { channel, update });
+}
+
+/// The kept update, if it was found on the channel now chosen and the last
+/// install didn't fail. Taken, not copied.
+fn take_found<T>(slot: &Mutex<Kept<T>>, channel: UpdateChannel) -> Option<T> {
+    let mut slot = slot.lock().unwrap();
+    let found = slot.found.take();
+    if std::mem::take(&mut slot.failed) {
+        return None;
+    }
+    match found {
+        Some(found) if found.channel == channel => Some(found.update),
+        _ => None,
+    }
+}
+
+/// Install: the kept update for this channel, or else what a fetch finds now
+/// (nothing kept, the channel changed, a later look found nothing, or the
+/// last install failed). A failed download or install marks the next one to
+/// fetch afresh, whatever looks answer in between.
+async fn install_from<T, F, Fut, D, DFut>(
+    slot: &Mutex<Kept<T>>,
+    channel: UpdateChannel,
+    fetch: F,
+    download: D,
+) -> Result<(), CoreError>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<Option<T>, CoreError>>,
+    D: FnOnce(T) -> DFut,
+    DFut: std::future::Future<Output = Result<(), CoreError>>,
+{
+    let update = match take_found(slot, channel) {
+        Some(update) => update,
+        None => fetch()
+            .await?
+            .ok_or_else(|| CoreError::Other("The app is already up to date.".into()))?,
+    };
+    let result = download(update).await;
+    if result.is_err() {
+        slot.lock().unwrap().failed = true;
+    }
+    result
+}
+
 async fn look(app: &AppHandle) -> Result<Option<Update>, CoreError> {
     ensure_enabled(app)?;
+    let channel = channel(app);
+    let update = fetch(app, channel).await?;
+    remember(&FOUND, channel, update.clone());
+    Ok(update)
+}
+
+async fn fetch(app: &AppHandle, channel: UpdateChannel) -> Result<Option<Update>, CoreError> {
     let mut builder = app.updater_builder().timeout(REQUEST_TIMEOUT);
     // Stable uses the address in `tauri.conf.json`.
-    if channel(app) == UpdateChannel::Beta {
+    if channel == UpdateChannel::Beta {
         let url = stable_endpoint()
             .and_then(|stable| beta_endpoint(&stable))
             .and_then(|beta| beta.parse().ok())
@@ -202,20 +292,28 @@ pub async fn update_install(app: AppHandle) -> CmdResult<()> {
     if is_demo(&app) {
         return Err(demo_install(&app).await.into());
     }
-    let Some(update) = look(&app).await? else {
-        return Err(CoreError::Other("The app is already up to date.".into()).into());
-    };
-    let mut downloaded: u64 = 0;
-    update
-        .download_and_install(
-            |chunk, total| {
-                downloaded += chunk as u64;
-                let _ = UpdateProgressEvent { downloaded, total }.emit(&app);
-            },
-            || {},
-        )
-        .await
-        .map_err(friendly)?;
+    ensure_enabled(&app)?;
+    let channel = channel(&app);
+    let app_ref = &app;
+    install_from(
+        &FOUND,
+        channel,
+        || fetch(app_ref, channel),
+        |update: Update| async move {
+            let mut downloaded: u64 = 0;
+            update
+                .download_and_install(
+                    |chunk, total| {
+                        downloaded += chunk as u64;
+                        let _ = UpdateProgressEvent { downloaded, total }.emit(app_ref);
+                    },
+                    || {},
+                )
+                .await
+                .map_err(friendly)
+        },
+    )
+    .await?;
     // The new version is in place. On Windows the installer has already
     // ended this process; on the Mac it is started here.
     relaunch(&app).await
@@ -457,6 +555,123 @@ mod tests {
         assert_ne!(beta, stable);
         assert!(beta.ends_with("/beta/latest.json"));
         beta.parse::<tauri::Url>().expect("a valid address");
+    }
+
+    use std::sync::atomic::AtomicUsize;
+
+    type Slot = Mutex<Kept<&'static str>>;
+
+    /// An install with a fake fetch that finds `online` and a fake download
+    /// that fails when `fails`; says which version it got and counts fetches.
+    fn install(
+        slot: &Slot,
+        channel: UpdateChannel,
+        online: Option<&'static str>,
+        fetches: &AtomicUsize,
+        fails: bool,
+        during: impl FnOnce(),
+    ) -> Result<&'static str, CoreError> {
+        let mut got = None;
+        let result = tauri::async_runtime::block_on(install_from(
+            slot,
+            channel,
+            || async {
+                fetches.fetch_add(1, Ordering::SeqCst);
+                Ok(online)
+            },
+            |update| {
+                got = Some(update);
+                during();
+                async move {
+                    if fails {
+                        Err(CoreError::Other("The update failed.".into()))
+                    } else {
+                        Ok(())
+                    }
+                }
+            },
+        ));
+        result.map(|()| got.unwrap())
+    }
+
+    fn ok(
+        slot: &Slot,
+        channel: UpdateChannel,
+        online: Option<&'static str>,
+        fetches: &AtomicUsize,
+    ) -> Option<&'static str> {
+        install(slot, channel, online, fetches, false, || {}).ok()
+    }
+
+    #[test]
+    fn install_uses_what_the_last_look_found_without_fetching() {
+        let slot = Mutex::new(Kept::new());
+        let fetches = AtomicUsize::new(0);
+        remember(&slot, UpdateChannel::Stable, Some("1.2.0"));
+        assert_eq!(
+            ok(&slot, UpdateChannel::Stable, Some("1.3.0"), &fetches),
+            Some("1.2.0")
+        );
+        assert_eq!(fetches.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn install_fetches_when_nothing_was_found_or_the_channel_changed() {
+        let slot = Mutex::new(Kept::new());
+        let fetches = AtomicUsize::new(0);
+        assert_eq!(
+            ok(&slot, UpdateChannel::Stable, Some("1.2.0"), &fetches),
+            Some("1.2.0")
+        );
+        remember(&slot, UpdateChannel::Beta, Some("1.3.0-beta.1"));
+        assert_eq!(
+            ok(&slot, UpdateChannel::Stable, Some("1.2.0"), &fetches),
+            Some("1.2.0")
+        );
+        // A later look found nothing.
+        remember(&slot, UpdateChannel::Stable, Some("1.2.0"));
+        remember(&slot, UpdateChannel::Stable, None);
+        assert_eq!(
+            ok(&slot, UpdateChannel::Stable, Some("1.2.0"), &fetches),
+            Some("1.2.0")
+        );
+        assert_eq!(fetches.load(Ordering::SeqCst), 3);
+        // Nothing online: up to date, as before.
+        let err = install(&slot, UpdateChannel::Stable, None, &fetches, false, || {}).unwrap_err();
+        assert_eq!(err.to_string(), "The app is already up to date.");
+    }
+
+    #[test]
+    fn a_retry_after_a_failed_install_fetches_even_if_a_look_ended_during_it() {
+        let slot = Mutex::new(Kept::new());
+        let fetches = AtomicUsize::new(0);
+        remember(&slot, UpdateChannel::Stable, Some("1.2.0"));
+        // A look stores the same update while the download runs, which fails.
+        let failed = install(&slot, UpdateChannel::Stable, None, &fetches, true, || {
+            remember(&slot, UpdateChannel::Stable, Some("1.2.0"));
+        });
+        assert!(failed.is_err());
+        // And another look answers before the retry.
+        remember(&slot, UpdateChannel::Stable, Some("1.2.0"));
+        // The retry fetches.
+        assert_eq!(
+            ok(&slot, UpdateChannel::Stable, Some("1.2.1"), &fetches),
+            Some("1.2.1")
+        );
+        assert_eq!(fetches.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_newer_look_replaces_what_was_found() {
+        let slot = Mutex::new(Kept::new());
+        let fetches = AtomicUsize::new(0);
+        remember(&slot, UpdateChannel::Stable, Some("1.2.0"));
+        remember(&slot, UpdateChannel::Stable, Some("1.3.0"));
+        assert_eq!(
+            ok(&slot, UpdateChannel::Stable, None, &fetches),
+            Some("1.3.0")
+        );
+        assert_eq!(fetches.load(Ordering::SeqCst), 0);
     }
 
     #[test]

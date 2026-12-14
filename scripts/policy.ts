@@ -659,9 +659,9 @@ export const BEHAVIORS: Behavior[] = [
     code: [
       {
         file: UPDATES_RS,
-        item: "async fn look(",
+        item: "async fn fetch(",
         exact:
-          'async fn look(app:&AppHandle)->Result<Option<Update>,CoreError>{ensure_enabled(app)?;let mut builder=app.updater_builder().timeout(REQUEST_TIMEOUT);if channel(app)==UpdateChannel::Beta{let url=stable_endpoint().and_then(|stable|beta_endpoint(&stable)).and_then(|beta|beta.parse().ok()).ok_or_else(||CoreError::Other("The update failed.".into()))?;builder=builder.endpoints(vec![url]).map_err(friendly)?;}let updater=builder.build().map_err(friendly)?;updater.check().await.map_err(friendly)}',
+          'async fn fetch(app:&AppHandle,channel:UpdateChannel)->Result<Option<Update>,CoreError>{let mut builder=app.updater_builder().timeout(REQUEST_TIMEOUT);if channel==UpdateChannel::Beta{let url=stable_endpoint().and_then(|stable|beta_endpoint(&stable)).and_then(|beta|beta.parse().ok()).ok_or_else(||CoreError::Other("The update failed.".into()))?;builder=builder.endpoints(vec![url]).map_err(friendly)?;}let updater=builder.build().map_err(friendly)?;updater.check().await.map_err(friendly)}',
       },
       {
         file: UPDATES_RS,
