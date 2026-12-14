@@ -5,6 +5,8 @@
 // so nothing new runs in the release (owner, 2026-11-15). `make-sbom.ts`
 // runs it; this file is the logic, tested in `sbom.test.ts`.
 
+import { GSTREAMER_PLUGIN, gstreamerArch } from "./tauriBundled";
+
 /** A CycloneDX component: one crate or package. */
 export type Component = {
   type: "library" | "application";
@@ -22,6 +24,8 @@ export type Component = {
   hashes?: { alg: "SHA-256" | "SHA-512"; content: string }[];
   /** How a component differs from the published one it comes from. */
   pedigree?: { notes: string };
+  /** Facts about it no other field holds (where it ships, whether it runs). */
+  properties?: { name: string; value: string }[];
 };
 
 /** A license as a CycloneDX licenses list: an SPDX expression when it is one. */
@@ -371,11 +375,39 @@ export function downloadBom(o: {
     name: o.name,
     version: o.version,
     target: o.target,
-    components: [...rust, ...o.js],
+    components: [...rust, ...bundledComponents(o.target), ...o.js],
     timestamp: o.timestamp,
     serial: o.serial,
   });
   return { rust, document };
+}
+
+/**
+ * What the bundler adds to a download that no lockfile lists
+ * (`tauriBundled.ts`): Tauri's GStreamer plugin in the Linux `.deb` and
+ * `.rpm`. None for the Mac and Windows.
+ */
+export function bundledComponents(target: string): Component[] {
+  const arch = gstreamerArch(target);
+  if (!arch) return [];
+  const p = GSTREAMER_PLUGIN;
+  const purl = `pkg:github/tauri-apps/tauri-gstreamer-plugin@${p.release}?file=libgsttauriasset-${arch}.so`;
+  return [
+    {
+      type: "library",
+      "bom-ref": purl,
+      name: p.name,
+      version: p.version,
+      purl,
+      scope: "required",
+      licenses: [{ expression: p.license }],
+      hashes: [{ alg: "SHA-256", content: p.sha256[arch] }],
+      properties: [
+        { name: "bundle:packages", value: "deb, rpm" },
+        { name: "bundle:loaded", value: "no: the app doesn't turn on the asset protocol" },
+      ],
+    },
+  ];
 }
 
 /** The whole document: the app, then its components sorted by package URL. */

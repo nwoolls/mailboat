@@ -280,6 +280,7 @@ function Intro({ notices }: { notices: Notices }) {
       <div className="my-3.5 flex flex-wrap gap-2">
         <Stat value={c.rust} label="Rust crates" />
         <Stat value={c.javascript} label="JavaScript packages" />
+        {c.library > 0 && <Stat value={c.library} label="prebuilt libraries" />}
         <Stat value={c.texts} label="distinct license texts" />
       </div>
       <p className="selectable mb-2.5 max-w-[60ch] text-content/75">{notices.intro}</p>

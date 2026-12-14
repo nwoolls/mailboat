@@ -412,14 +412,15 @@ pub fn copy_image(bytes: &[u8]) -> Result<(), String> {
 
 /// Puts plain text on the clipboard. With `keep_out_of_history` (a sign-in
 /// code), it is marked as sensitive: Windows leaves it out of its clipboard
-/// history, and clipboard managers that honor the mark leave it out or hide
-/// it. Clipboard sync is left on, so a code can still be pasted on a phone.
+/// history, and clipboard managers that honor the mark (the Mac's
+/// `org.nspasteboard.ConcealedType`, KDE's `x-kde-passwordManagerHint` on
+/// Linux) leave it out or hide it. Clipboard sync is left on, so a code can still be pasted on a phone.
 pub fn copy_text(text: &str, keep_out_of_history: bool) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     return mac::copy_text(text, keep_out_of_history);
     // Windows' clipboard keeps the text after `arboard::Clipboard` is
     // dropped. On Linux it wouldn't (the text lasts only while it's
-    // served), which is why Linux isn't here yet.
+    // served), so Linux uses GTK's clipboard below.
     // Another app holding the clipboard open makes `set_text` fail; arboard
     // retries for a moment before giving up.
     // `exclude_from_history` only: `exclude_from_cloud` would stop the
@@ -436,7 +437,49 @@ pub fn copy_text(text: &str, keep_out_of_history: bool) -> Result<(), String> {
             }
         })
         .map_err(|_| "couldn't put the text on the clipboard".to_string());
-    #[cfg(not(any(target_os = "macos", windows)))]
+    // Linux: GTK's clipboard serves the text for as long as the app runs,
+    // and hands it to the desktop's clipboard manager, if one asks, when the
+    // app quits (`store`). GTK can only be used on its main thread; the copy
+    // commands are synchronous, which Tauri runs there. A sign-in code also
+    // carries KDE's mark for a secret (`x-kde-passwordManagerHint`:
+    // `secret`, as KeePassXC sets it), which KDE's clipboard manager and
+    // others that honor it leave out of their history.
+    #[cfg(target_os = "linux")]
+    {
+        use gtk::{TargetEntry, TargetFlags};
+        if !gtk::is_initialized_main_thread() {
+            return Err("couldn't put the text on the clipboard".into());
+        }
+        let clipboard = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+        if keep_out_of_history {
+            const TEXT: u32 = 0;
+            const SECRET: u32 = 1;
+            let target = |name: &str, info: u32| TargetEntry::new(name, TargetFlags::empty(), info);
+            let targets = [
+                target("UTF8_STRING", TEXT),
+                target("text/plain;charset=utf-8", TEXT),
+                target("STRING", TEXT),
+                target("TEXT", TEXT),
+                target("x-kde-passwordManagerHint", SECRET),
+            ];
+            let text = text.to_owned();
+            let set = clipboard.set_with_data(&targets, move |_, data, info| {
+                if info == SECRET {
+                    data.set(&data.target(), 8, b"secret");
+                } else {
+                    data.set_text(&text);
+                }
+            });
+            if !set {
+                return Err("couldn't put the text on the clipboard".into());
+            }
+        } else {
+            clipboard.set_text(text);
+        }
+        clipboard.store();
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
     {
         let _ = (text, keep_out_of_history);
         Err("copying isn't available on this system yet".into())
