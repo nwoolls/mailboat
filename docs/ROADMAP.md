@@ -12418,11 +12418,11 @@ within Mimestream and can't sync with Gmail.
       found and on which channel, and Install uses that. Install fetches
       the manifest itself whenever nothing is kept for the channel chosen
       now: no check found one, the channel changed, or a later check found
-      nothing. A failed install clears what is kept, so the next try always
-      fetches. When two checks overlap, the last to answer wins, even if it
-      started first; what is kept is still a signed release, so the worst
-      case is installing a version the next daily check updates (kept
-      simple on purpose, owner, 2026-12-14).
+      nothing. After a failed install the next try always fetches, even
+      if a check answered in between. When two checks overlap, the last
+      to answer wins, even if it started first; what is kept is still a
+      signed release, so the worst case is installing a version the next
+      daily check updates (kept simple on purpose, owner, 2026-12-14).
 
 ### Bugs
 
