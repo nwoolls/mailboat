@@ -220,24 +220,25 @@ export function PrivacySection({
             label={r.where}
             description={
               <>
-                <span className="block">{r.gets}</span>
-                <span className="block">{r.when}</span>
+                <span className="block">{r.when ? `${r.gets} ${r.when}` : r.gets}</span>
                 <span className="mt-1 block text-content/70">{r.now}</span>
               </>
             }
           >
-            <Button
-              label={`${r.where}: change in ${r.sectionLabel}`}
-              onClick={() => onSelect(r.section)}
-            >
-              Change in {r.sectionLabel}
-            </Button>
+            {r.change && (
+              <Button
+                label={`${r.where}: change in ${r.change.label}`}
+                onClick={() => r.change && onSelect(r.change.section)}
+              >
+                Change in {r.change.label}
+              </Button>
+            )}
           </Row>
         ))}
       </Group>
       <Group title="Stays on this computer">
         {staysOnThisComputer(settings).map((line) => (
-          <Row key={line} label={line} />
+          <Row key={line.title} label={line.title} description={line.text} />
         ))}
       </Group>
     </>

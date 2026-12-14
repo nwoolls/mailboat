@@ -4,8 +4,8 @@ import type { SettingsSectionId } from "./sections";
 /**
  * What Settings → Privacy lists: everything that leaves this computer, and
  * the setting that decides it, read from the real settings so the page can't
- * drift from what the app does. Read-only; each row names the section where
- * the choice is made.
+ * drift from what the app does. Read-only; a row with a choice names the
+ * section where it is made.
  */
 export type PrivacyRow = {
   id: "google" | "mailServers" | "images" | "updates" | "cloudAi" | "aiApps";
@@ -16,9 +16,9 @@ export type PrivacyRow = {
   when: string;
   /** The current choice, in words. */
   now: string;
-  /** Where to change it, and the name of that section. */
-  section: SettingsSectionId;
-  sectionLabel: string;
+  /** Where to change it, and the name of that section; none when nothing
+   * changes it (mail always goes through Google). */
+  change: { section: SettingsSectionId; label: string } | null;
 };
 
 /**
@@ -74,6 +74,9 @@ export function leavesRows(
     correspondents: "Images load for people you've written to",
     block: "Images are blocked until you allow a sender",
   }[settings.remoteImages];
+  // A reply, forward or reopened draft, and an image's right-click menu,
+  // ask the same hosts for the same images (`quote_preview`, `draft_rule`,
+  // `email_image`), so the row covers them without naming each.
   let imagesWhen: string;
   if (block) {
     imagesWhen = prefetch
@@ -81,18 +84,9 @@ export function leavesRows(
       : "Only when you open an email from a sender you've allowed.";
   } else {
     imagesWhen = prefetch
-      ? "As recent mail arrives (the last two weeks), so opening it normally makes no request. Older mail, and an image that failed to download, load when you open the email."
+      ? "As recent mail arrives (the last two weeks), so opening it usually makes no request. Older mail loads its images when you open it."
       : "When you open an email.";
   }
-  // The quote under a reply or forward, and a reopened draft, follow the
-  // rule of the email they come from (`quote_preview`, `draft_rule`); a
-  // reopened draft whose email isn't here waits for Show here
-  // (`DraftImages.tsx`), whatever the setting.
-  // The menu over an email's image fetches a web image again
-  // (`email_image` in commands.rs); an inline or downloaded one is already
-  // in the email.
-  imagesWhen +=
-    " A reply, forward or reopened draft loads the images of the email it comes from as that email would. A reopened draft whose email isn't on this computer loads them only when you choose Show here. Saving, copying or opening an image from its right-click menu downloads it again if it wasn't downloaded already.";
 
   const uses = cloudUses(settings.ai);
   const exists = new Set(accountIds);
@@ -103,22 +97,21 @@ export function leavesRows(
     {
       id: "google",
       where: "Google",
-      gets: "Your mail, drafts, contacts and meeting invitations, and your search words, typed or saved, when a search goes past the mail stored here.",
-      when: "Whenever it syncs, when you act on mail, and when a list or search reaches older mail.",
-      now: "Always. It is your mail.",
-      section: "accounts",
-      sectionLabel: "Accounts",
+      gets: "Your mail and drafts, contacts and meeting invitations, and your search words, typed or saved, when a search reaches past the mail stored here.",
+      when: "When the app syncs, when you act on mail, and when a list or search reaches older mail.",
+      now: "Always, for every account you add.",
+      change: null,
     },
     {
       id: "mailServers",
       where: "Mail servers you add",
-      gets: "Each email you send from an address set up with its own mail server, and the user name and password that address signs in with. The copy in Sent goes to Google; one Google can't take at once waits in the mail cache and is tried again after each sync, up to 50 times.",
+      gets: "Mail you send from those addresses, and the user name and password each one signs in with.",
       when:
         mailServers === null
-          ? "When you send from an address set up with its own mail server, and when you press Test connection."
+          ? "When you send from an address with its own mail server. Test connection only signs in."
           : mailServers
-            ? "When you send from one of those addresses, and when you press Test connection."
-            : "Only when you press Test connection while adding an address.",
+            ? "When you send from one of them. Test connection only signs in."
+            : "Only the sign-in, when you press Test connection while adding an address.",
       now:
         mailServers === null
           ? "The addresses set up with their own mail server couldn't be read."
@@ -127,50 +120,47 @@ export function leavesRows(
               ? "1 address sends through its own mail server."
               : `${mailServers} addresses send through their own mail servers.`
             : "No address sends through its own mail server.",
-      section: "accounts",
-      sectionLabel: "Accounts",
+      change: { section: "accounts", label: "Accounts" },
     },
     {
       id: "images",
-      where: "The sender's image host",
+      where: "Senders' image hosts",
       gets: "A request for each remote image, which tells the sender the email arrived.",
       when: imagesWhen,
-      now: `${imagesNow}. A choice you saved for a sender wins, except in Spam, which is always blocked. In Trash, only allowed senders load. Downloaded images are kept up to ${settings.imageCacheMb} MB, then the least recently shown are removed and load again when you open the email.`,
-      section: "viewing",
-      sectionLabel: "Viewing",
+      now: `${imagesNow}. A choice you saved for a sender wins, except in Spam, which never loads images. Trash loads them only for senders you've allowed.`,
+      change: { section: "viewing", label: "Viewing" },
     },
     {
       id: "updates",
-      where: "The update server, then GitHub",
-      gets: "A request for a small file when it checks: no mail, and not the app's version. Installing an update downloads it from GitHub, which tells GitHub your kind of computer.",
+      where: "The update server and GitHub",
+      gets: "A request for a small file, with no mail and not the app's version. Installing an update downloads it from GitHub.",
       when: settings.autoCheckUpdates
         ? "At launch and about once a day, and when you press Check for updates or install."
         : "When you press Check for updates or install an update.",
       now:
         (settings.autoCheckUpdates ? "Checking automatically" : "Not checking automatically") +
         (settings.updateChannel === "beta" ? ", on the Beta channel." : "."),
-      section: "general",
-      sectionLabel: "General",
+      change: { section: "general", label: "General" },
     },
     {
       id: "cloudAi",
       where: "Claude or ChatGPT",
-      gets: "What it is asked about: a conversation to summarize or answer (up to the email you reply to), or the text, instructions and selection you give it, so the provider may keep it or train on it.",
-      when: uses.length ? "Only for what is set to it." : "Never.",
+      // `ai::tasks::write` sends the account's writing style with each
+      // writing request; summaries send only the conversation.
+      gets: "What you ask it to work on: a conversation to summarize or answer, or your draft, instructions and writing style when it helps you write. The provider may keep it or train on it.",
+      when: "",
       now: uses.length ? `Used for ${uses.join("; ")}.` : "Nothing is set to a cloud provider.",
-      section: "ai",
-      sectionLabel: "AI",
+      change: { section: "ai", label: "AI" },
     },
     {
       id: "aiApps",
       where: "AI apps you allow",
       gets: "The mail they search and read, over a connection on this computer.",
-      when: read.size ? "When the app asks." : "Never.",
+      when: "",
       now: read.size
         ? `Can read ${read.size} of ${exists.size} accounts, and save drafts for ${drafts.size}.`
         : "Off for every account.",
-      section: "ai",
-      sectionLabel: "AI",
+      change: { section: "ai", label: "AI" },
     },
   ];
 }
@@ -190,33 +180,68 @@ export function notificationsLine(
     case "nothing":
       return "New-mail notifications say there is new mail, but not who sent it or what it says.";
     default:
-      return "New-mail notifications show the sender, the subject and any sign-in code, on screen and in the system's list of notifications. Settings → Notifications can show less.";
+      return "New-mail notifications show the sender, the subject and any sign-in code, and stay in the system's list of notifications. Settings → Notifications can show less.";
   }
 }
 
-/** What never leaves the computer, for the second half of the page, with this computer's notifications line. */
+/** One line of what stays on the computer: a short title, then the detail. */
+export type StaysLine = { title: string; text: string };
+
+/** What never leaves the computer, read from the settings that change it. */
 export function staysOnThisComputer(
-  settings: Pick<AppSettings_Serialize, "notificationContent" | "newMailNotifications">,
-): readonly string[] {
+  settings: Pick<
+    AppSettings_Serialize,
+    "notificationContent" | "newMailNotifications" | "imageCacheMb" | "ai"
+  >,
+): readonly StaysLine[] {
+  // Settings saved without the field get the default, which keeps them.
+  const keep = settings.ai.keepSummaries ?? true;
   return [
-    ...STAYS_ON_THIS_COMPUTER.slice(0, -1),
-    notificationsLine(settings),
-    STAYS_ON_THIS_COMPUTER.at(-1)!,
+    // `mail_core::db::cache` and `mail_core::sealed`; the opened copies are
+    // `sealed::OpenedCopies`, emptied at quit and at the next start.
+    {
+      title: "Mail cache",
+      text: `Your mail, with its attachments and up to ${settings.imageCacheMb} MB of downloaded images, encrypted with a key kept in the system keychain. An attachment or image you open in another app gets a temporary unencrypted copy.`,
+    },
+    {
+      title: "Passwords and sign-ins",
+      text: "Sign-in tokens, and the passwords of mail servers you add, kept in the system keychain, never in a file.",
+    },
+    // `mail::shipment`: found when an email opens; Track package and View
+    // order open the carrier's or store's page only when clicked.
+    {
+      title: "Search, codes and tracking numbers",
+      text: "Search, and finding sign-in codes and package tracking numbers, work on the mail stored here. A tracking number or order goes to its carrier, store or tracking site only when you click Track package or View order, which open that page in your browser.",
+    },
+    // `code_copy`: arboard's `exclude_from_history` on Windows (not
+    // `exclude_from_cloud`), `org.nspasteboard.ConcealedType` on the Mac,
+    // `x-kde-passwordManagerHint` on Linux.
+    {
+      title: "Copied sign-in codes",
+      text: "A sign-in code you copy with its Copy button is marked as sensitive, so Windows clipboard history and clipboard managers that honor the mark leave it out or hide it. Clipboard sync to your other devices can still send it.",
+    },
+    {
+      title: "Apple Intelligence",
+      text: "Summaries and writing help from Apple Intelligence.",
+    },
+    {
+      title: "Saved AI summaries",
+      text: keep
+        ? "Kept with their conversation."
+        : "Only until you quit, since Keep saved summaries is off.",
+    },
+    // Templates are shared by all accounts, and per-sender image and
+    // color choices are kept by address; suggestions removed are kept until
+    // restored; a saved search for one account and a writing style go
+    // with the account (`saved_searches`, `accounts.writing_style`).
+    {
+      title: "Templates, searches and choices",
+      text: "Templates, saved searches, writing styles, addresses you removed from compose suggestions, and the image and color choices you made for senders. Delete all data removes all of them. Removing an account deletes its saved searches and writing style, and keeps the rest.",
+    },
+    { title: "Notifications", text: notificationsLine(settings) },
+    {
+      title: "No account, analytics or crash reports",
+      text: "There's no account with us, and the app sends no analytics or crash reports.",
+    },
   ];
 }
-
-/** What never leaves the computer, whatever the settings. */
-export const STAYS_ON_THIS_COMPUTER: readonly string[] = [
-  "Your mail cache, with the attachments and images it keeps, encrypted with a key kept in the system keychain. An attachment or an email's image you open in another app gets an unencrypted copy, deleted when the app quits or starts again once no other app has it open.",
-  "Sign-in tokens, and the passwords of mail servers you add, kept in the system keychain and never in a file. A password is sent only to its own mail server.",
-  "Searching the mail stored here, and finding the sign-in codes and package tracking numbers in it. A package's number or order goes to its carrier, its store or the tracking site its email links to only when you click Track package or View order, which open that page in your browser.",
-  "A sign-in code copied with its Copy button is marked as sensitive, so Windows leaves it out of its clipboard history, and clipboard managers that honor the mark leave it out or hide it. The mark doesn't turn off clipboard sync to your other devices, though on Windows the code goes only when sync is automatic, since manual sync sends what you pick from the history.",
-  "Summaries and writing help from Apple Intelligence.",
-  "Saved summaries stay until they are written again, cleared, or removed with their conversation or by an update, or until you quit if you turn off Keep saved summaries.",
-  "Addresses you removed from compose suggestions, for all your accounts, until you restore them or delete all data. Removing an account keeps them.",
-  "Your templates, for all your accounts, until you delete them or delete all data. Removing an account keeps them.",
-  "Your saved searches, until you delete them or delete all data; one saved for a single account is deleted with that account.",
-  "Each account's writing style, until you change it, remove the account or delete all data. It goes out only with that account's requests for writing help, when Claude or ChatGPT writes.",
-  "The image and color choices you make for a sender, for all your accounts, until you delete all data. Removing an account keeps them.",
-  "No account with us, no analytics and no crash reports.",
-];

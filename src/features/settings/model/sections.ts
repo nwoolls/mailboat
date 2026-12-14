@@ -88,7 +88,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     id: "privacy",
     label: "Privacy",
-    description: "Everything that leaves this computer, and the setting that decides it.",
+    description: "Everything that leaves this computer, and what stays on it.",
   },
   {
     id: "advanced",
