@@ -49,9 +49,10 @@ describe("what leaves the computer", () => {
   it("says nothing goes to a cloud model when everything runs on the Mac", () => {
     const r = row(settings(), "cloudAi");
     // Writing help reads the conversation being answered, not only the
-    // text given, and sends the account's writing style.
+    // text given, and sends the account's writing style; the style is
+    // tied to writing help, not to summaries.
     expect(r.gets).toContain("a conversation to summarize or answer");
-    expect(r.gets).toContain("with the account's writing style");
+    expect(r.gets).toContain("your draft, instructions and writing style when it helps you write");
     expect(r.gets).toContain("may keep it or train on it");
     expect(r.now).toBe("Nothing is set to a cloud provider.");
   });
@@ -156,19 +157,21 @@ describe("what leaves the computer", () => {
 
   it("counts the addresses sent through their own mail server", () => {
     const none = leavesRows(settings(), ids(1)).find((r) => r.id === "mailServers")!;
-    expect(none.when).toBe("Only when you press Test connection while adding an address.");
+    expect(none.when).toBe(
+      "Only the sign-in, when you press Test connection while adding an address.",
+    );
     expect(none.now).toBe("No address sends through its own mail server.");
     const at = (n: number) =>
       leavesRows(settings(), ids(1), n).find((r) => r.id === "mailServers")!;
     expect(at(1).now).toBe("1 address sends through its own mail server.");
     expect(at(2).now).toBe("2 addresses send through their own mail servers.");
-    expect(at(2).when).toBe("When you send from one of them, or press Test connection.");
+    expect(at(2).when).toBe("When you send from one of them. Test connection only signs in.");
     expect(at(2).gets).toContain("the user name and password each one signs in with");
     // Unknown (the list couldn't be read): no claim that there are none.
     const unknown = leavesRows(settings(), ids(1), null).find((r) => r.id === "mailServers")!;
     expect(unknown.now).toBe("The addresses set up with their own mail server couldn't be read.");
     expect(unknown.when).toBe(
-      "When you send from an address with its own mail server, or press Test connection.",
+      "When you send from an address with its own mail server. Test connection only signs in.",
     );
   });
 
@@ -201,20 +204,18 @@ describe("what stays on the computer", () => {
     expect(cache).toContain("up to 1000 MB of downloaded images");
     expect(cache).toContain("encrypted with a key kept in the system keychain");
     expect(cache).toContain(
-      "An attachment or image you open in another app gets an unencrypted copy, deleted when the app quits or next starts.",
+      "An attachment or image you open in another app gets a temporary unencrypted copy.",
     );
   });
 
   it("says how long saved summaries stay, by the Keep saved summaries switch", () => {
     const on = settings();
-    expect(stays()).toContain(
-      "Saved AI summaries, until you clear them or their conversation is removed.",
-    );
+    expect(stays()).toContain("Saved AI summaries, kept with their conversation.");
     expect(stays({ ai: { ...on.ai, keepSummaries: false } })).toContain(
-      "Saved AI summaries, until you quit, since Keep saved summaries is off.",
+      "Saved AI summaries, only until you quit, since Keep saved summaries is off.",
     );
     expect(stays({ ai: { ...on.ai, keepSummaries: true } })).toContain(
-      "Saved AI summaries, until you clear them or their conversation is removed.",
+      "Saved AI summaries, kept with their conversation.",
     );
   });
 

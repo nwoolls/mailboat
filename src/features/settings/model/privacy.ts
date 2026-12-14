@@ -109,10 +109,10 @@ export function leavesRows(
       gets: "Mail you send from those addresses, and the user name and password each one signs in with.",
       when:
         mailServers === null
-          ? "When you send from an address with its own mail server, or press Test connection."
+          ? "When you send from an address with its own mail server. Test connection only signs in."
           : mailServers
-            ? "When you send from one of them, or press Test connection."
-            : "Only when you press Test connection while adding an address.",
+            ? "When you send from one of them. Test connection only signs in."
+            : "Only the sign-in, when you press Test connection while adding an address.",
       now:
         mailServers === null
           ? "The addresses set up with their own mail server couldn't be read."
@@ -150,8 +150,8 @@ export function leavesRows(
       id: "cloudAi",
       where: "Claude or ChatGPT",
       // `ai::tasks::write` sends the account's writing style with each
-      // writing request.
-      gets: "What you ask about: a conversation to summarize or answer, or the text you want help writing, with the account's writing style. The provider may keep it or train on it.",
+      // writing request; summaries send only the conversation.
+      gets: "What you ask it to work on: a conversation to summarize or answer, or your draft, instructions and writing style when it helps you write. The provider may keep it or train on it.",
       when: "",
       now: uses.length ? `Used for ${uses.join("; ")}.` : "Nothing is set to a cloud provider.",
       section: "ai",
@@ -202,7 +202,7 @@ export function staysOnThisComputer(
   return [
     // `mail_core::db::cache` and `mail_core::sealed`; the opened copies are
     // `sealed::OpenedCopies`, emptied at quit and at the next start.
-    `Your mail cache, with its attachments and up to ${settings.imageCacheMb} MB of downloaded images, encrypted with a key kept in the system keychain. An attachment or image you open in another app gets an unencrypted copy, deleted when the app quits or next starts.`,
+    `Your mail cache, with its attachments and up to ${settings.imageCacheMb} MB of downloaded images, encrypted with a key kept in the system keychain. An attachment or image you open in another app gets a temporary unencrypted copy.`,
     "Sign-in tokens, and the passwords of mail servers you add, kept in the system keychain, never in a file.",
     // `mail::shipment`: found when an email opens; Track package and View
     // order open the carrier's or store's page only when clicked.
@@ -213,10 +213,10 @@ export function staysOnThisComputer(
     "A sign-in code you copy with its Copy button is marked as sensitive, so Windows clipboard history and clipboard managers that honor the mark leave it out or hide it. Clipboard sync to your other devices can still send it.",
     "Summaries and writing help from Apple Intelligence.",
     keep
-      ? "Saved AI summaries, until you clear them or their conversation is removed."
-      : "Saved AI summaries, until you quit, since Keep saved summaries is off.",
-    // Templates and per-sender image and color choices are kept by
-    // address for all accounts; suggestions removed are kept until
+      ? "Saved AI summaries, kept with their conversation."
+      : "Saved AI summaries, only until you quit, since Keep saved summaries is off.",
+    // Templates are shared by all accounts, and per-sender image and
+    // color choices are kept by address; suggestions removed are kept until
     // restored; a saved search for one account and a writing style go
     // with the account (`saved_searches`, `accounts.writing_style`).
     "Templates, saved searches, writing styles, addresses you removed from compose suggestions, and the image and color choices you made for senders. Delete all data removes all of them. Removing an account deletes its saved searches and writing style, and keeps the rest.",

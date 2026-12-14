@@ -12512,8 +12512,8 @@ within Mimestream and can't sync with Gmail.
       goes or stays. Each row is now what goes and when in one paragraph,
       then the current setting. Cut: how replies, forwards, reopened drafts
       and an image's right-click menu load images (the same requests the
-      images row covers), the Sent copy's retries, when an opened copy may
-      wait for another app, how Windows clipboard sync picks what it sends,
+      images row covers), the Sent copy's retries, when an opened copy is
+      deleted, when saved summaries are removed, how Windows clipboard sync picks what it sends,
       and that an update download tells GitHub the kind of computer. The
       six "kept until" lines are one. The writing style moved to the
       Claude or ChatGPT row, since it goes out with writing requests. The
@@ -12541,8 +12541,7 @@ within Mimestream and can't sync with Gmail.
         and the privacy policy's sentence on unencrypted copies of opened
         attachments extended to images opened this way, and the policy's
         line on when images load saying that the menu's Save, Copy and
-        Open download an image again if it wasn't downloaded already, as
-        Settings → Privacy already says.
+        Open download an image again if it wasn't downloaded already.
       - [ ] Writing style: a FEATURES.md line under the writing assistant
         (a style for each account in Settings → AI → Writing), and a few
         words on the AI card if one fits. The privacy policy stays as it
