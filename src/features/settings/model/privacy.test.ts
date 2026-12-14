@@ -139,7 +139,9 @@ describe("what leaves the computer", () => {
 
   it("says a search can reach Google and that installing tells GitHub the kind of computer", () => {
     expect(row(settings(), "google").gets).toContain("your search words");
-    expect(row(settings(), "updates").gets).toContain("Installing an update also tells GitHub");
+    expect(row(settings(), "updates").gets).toContain(
+      "Installing an update downloads it from GitHub",
+    );
     expect(row(settings({ autoCheckUpdates: false }), "updates").when).toBe(
       "When you press Check for updates or install an update.",
     );

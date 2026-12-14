@@ -118,7 +118,7 @@ export function leavesRows(
     {
       id: "updates",
       where: "The update server, then GitHub",
-      gets: "A request for a small file: no mail, and not the app's version. Installing an update also tells GitHub your kind of computer.",
+      gets: "A request for a small file when it checks: no mail, and not the app's version. Installing an update downloads it from GitHub, which tells GitHub your kind of computer.",
       when: settings.autoCheckUpdates
         ? "At launch and about once a day, and when you press Check for updates or install."
         : "When you press Check for updates or install an update.",

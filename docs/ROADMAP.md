@@ -12416,9 +12416,11 @@ within Mimestream and can't sync with Gmail.
       numbers, which estimate copies in use from those checks. Now the
       check (the automatic one or "Check for updates") remembers what it
       found and on which channel, and Install uses that. Install fetches
-      the manifest again only when the channel changed since that check,
-      or the last install failed. A check that finds nothing forgets
-      what it found before.
+      the manifest itself whenever nothing is kept for the channel chosen
+      now: no check found one, the channel changed, a later check found
+      nothing, or the last install failed. Checks can overlap, so an older
+      one never overwrites a newer one's answer, and a check still running
+      when Install starts can't store its answer afterwards.
 
 ### Bugs
 

@@ -2,4 +2,4 @@
 "desktop": patch
 ---
 
-Installing an update no longer checks for it a second time first.
+Installing an update usually no longer checks for it a second time first.
