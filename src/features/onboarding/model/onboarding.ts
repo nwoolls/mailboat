@@ -247,7 +247,10 @@ export function clientFileFromPaste(clientId: string, clientSecret: string): str
 /** An error's message without Rust's category prefix ("invalid input: …"). */
 export function plainError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
-  return message.replace(/^(invalid input|sign-in required|configuration error): /, "");
+  return message.replace(
+    /^(invalid input|sign-in required|configuration error|network error|keychain error|not found): /,
+    "",
+  );
 }
 
 /**

@@ -112,7 +112,7 @@ export function leavesRows(
     {
       id: "mailServers",
       where: "Mail servers you add",
-      gets: "Each email you send from an address set up with its own mail server, and the user name and password that address signs in with. The copy in Sent goes to Google; one Google can't take at once waits in the mail cache and is tried again after each sync.",
+      gets: "Each email you send from an address set up with its own mail server, and the user name and password that address signs in with. The copy in Sent goes to Google; one Google can't take at once waits in the mail cache and is tried again after each sync, up to 50 times.",
       when:
         mailServers === null
           ? "When you send from an address set up with its own mail server, and when you press Test connection."

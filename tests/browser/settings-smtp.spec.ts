@@ -39,6 +39,23 @@ test("an address with its own mail server is tested, then saved", async ({ page 
   const edit = page.getByRole("dialog", { name: "Edit address" });
   await expect(edit.getByLabel("Server")).toHaveValue("smtp.studio.example");
   await expect(edit.getByLabel("Password")).toHaveValue("");
+  // Another server needs the password again: the note says so, and Save
+  // goes to the field without saving.
+  await edit.getByLabel("Server").fill("mail.studio.example");
+  const password = edit.getByLabel("Password");
+  await expect(password).toHaveAccessibleDescription(
+    "The server or user name changed, so enter the password again.",
+  );
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(password).toBeFocused();
+  await expect(edit.getByRole("alert")).toHaveCount(0);
+  await edit.getByRole("button", { name: "Test connection" }).click();
+  await expect(edit.getByRole("status")).toHaveCount(0);
+  await edit.getByLabel("Server").fill("smtp.studio.example");
+  await expect(password).toHaveAccessibleDescription(
+    "Kept in the system keychain. Use an app password if your provider has them.",
+  );
+
   await edit.getByLabel("Port").fill("2525");
   await edit.getByRole("button", { name: "Save" }).click();
   await expect(edit).toHaveCount(0);

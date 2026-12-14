@@ -302,6 +302,7 @@ function SmtpAddressDialog({
               <input
                 ref={password}
                 type="password"
+                aria-describedby="smtp-password-note"
                 value={form.password}
                 autoComplete="off"
                 placeholder={saved && !passwordAgain ? "Unchanged" : ""}
@@ -310,7 +311,7 @@ function SmtpAddressDialog({
               />
             </Field>
           </div>
-          <span className="-mt-1 text-xs text-content/45">
+          <span id="smtp-password-note" className="-mt-1 text-xs text-content/45">
             {passwordAgain
               ? "The server or user name changed, so enter the password again."
               : "Kept in the system keychain. Use an app password if your provider has them."}

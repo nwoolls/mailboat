@@ -614,7 +614,8 @@ mod tests {
         edit.port = 2465;
         let edited = save(&db, &secrets, &edit).unwrap();
         assert_eq!(edited.port, 2465);
-        assert_eq!(password(&secrets, &saved).unwrap(), "pa55word");
+        assert_eq!(edited.password_ref, saved.password_ref);
+        assert_eq!(password(&secrets, &edited).unwrap(), "pa55word");
     }
 
     #[test]

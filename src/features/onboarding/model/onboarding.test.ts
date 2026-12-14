@@ -198,6 +198,9 @@ describe("messages", () => {
     expect(plainError(new Error("invalid input: This is a Web client."))).toBe(
       "This is a Web client.",
     );
+    expect(plainError(new Error("network error: The server stopped answering."))).toBe(
+      "The server stopped answering.",
+    );
     expect(plainError("plain")).toBe("plain");
   });
 
