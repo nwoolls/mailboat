@@ -678,6 +678,17 @@
       ]
     }
   ],
+  "mailServers": [
+    {
+      "account": "alex@rivera.example",
+      "email": "hello@alexrivera.example",
+      "name": "Alex Rivera",
+      "host": "smtp.mailhost.example",
+      "port": 465,
+      "security": "tls",
+      "username": "hello@alexrivera.example"
+    }
+  ],
   "savedSearches": [
     { "name": "Travel in Inbox", "query": "in:inbox label:Travel" },
     { "name": "From Maya", "query": "from:maya" },

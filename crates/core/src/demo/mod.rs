@@ -94,6 +94,55 @@ pub fn client_with_session(
     .with_pacer(QuotaPacer::unlimited())
 }
 
+/// Adds the demo's addresses with their own mail server, unless an earlier
+/// run of the demo already did. Their passwords go to a store that is
+/// thrown away: the demo never signs in to a mail server.
+fn seed_mail_servers(
+    db: &crate::db::Db,
+    added: &[(crate::model::AccountId, String)],
+    servers: &[data::DemoMailServer],
+) -> Result<()> {
+    let existing = crate::smtp::list(&db.conn())?;
+    if !existing.is_empty() {
+        return Ok(());
+    }
+    // Every entry's account first, so a wrong one saves none of them (a
+    // later start would otherwise skip the rest, finding one saved).
+    let owners = servers
+        .iter()
+        .map(|s| {
+            added
+                .iter()
+                .find(|(_, e)| *e == s.account)
+                .map(|(id, _)| *id)
+                .ok_or_else(|| {
+                    crate::CoreError::Config(format!(
+                        "No demo account {} for a mail server",
+                        s.account
+                    ))
+                })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let passwords = crate::auth::tokens::MemoryStore::default();
+    for (s, account) in servers.iter().zip(owners) {
+        let input = crate::smtp::SmtpIdentityInput {
+            id: None,
+            account_id: account,
+            email: s.email.clone(),
+            name: s.name.clone(),
+            reply_to: None,
+            host: s.host.clone(),
+            port: s.port,
+            security: s.security,
+            username: s.username.clone(),
+            password: Some("demo".into()),
+            is_default: s.is_default,
+        };
+        crate::smtp::save(db, &passwords, &input)?;
+    }
+    Ok(())
+}
+
 /// Gets a fresh database ready for the demo: adds its accounts (with
 /// every permission, in their colors), syncs each once so the window
 /// opens full, and stores the conversations' summaries.
@@ -195,6 +244,8 @@ pub async fn prepare(
         })
         .collect::<Result<Vec<_>>>()?;
     crate::saved_searches::seed(&conn, &folders)?;
+    drop(conn);
+    seed_mail_servers(db, &added, &data.mail_servers)?;
     Ok(added)
 }
 
