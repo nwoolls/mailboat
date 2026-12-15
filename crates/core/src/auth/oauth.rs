@@ -242,7 +242,25 @@ pub async fn refresh(
         .request_async(&send_with(http))
         .await
         .map(convert)
-        .map_err(token_error)
+        .map_err(refresh_error)
+}
+
+/// A refresh adds one case to `token_error`. Google is reported to answer
+/// `unauthorized_client` when the saved refresh token was issued to a
+/// different OAuth client, as after the client file is replaced with
+/// another project's (the code can also mean a client that may not use the
+/// refresh grant, which a Desktop client always may). Signing in again with
+/// the current client fixes the first case, so it counts as a sign-out
+/// (`Auth`), which shows "Sign in again", rather than a setup error that
+/// retries forever. During a code exchange the same code means the client
+/// itself can't sign in, and stays `Config`.
+fn refresh_error(e: RequestTokenError<HttpError, oauth2::basic::BasicErrorResponse>) -> CoreError {
+    if let RequestTokenError::ServerResponse(resp) = &e {
+        if *resp.error() == BasicErrorResponseType::UnauthorizedClient {
+            return CoreError::Auth("Google refused the refresh (unauthorized_client)".into());
+        }
+    }
+    token_error(e)
 }
 
 /// Where a refresh token is given up when its account is removed. Always

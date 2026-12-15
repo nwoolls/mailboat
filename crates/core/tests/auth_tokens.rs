@@ -63,6 +63,27 @@ async fn revoked_refresh_token_is_an_auth_error() {
     ));
 }
 
+/// A refresh token from another OAuth client (the client file was swapped
+/// for another project's) asks to sign in again rather than failing as a
+/// setup error.
+#[tokio::test]
+async fn refresh_token_from_another_client_is_an_auth_error() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(401).set_body_json(serde_json::json!({
+            "error": "unauthorized_client", "error_description": "Unauthorized"
+        })))
+        .mount(&server)
+        .await;
+    let secrets = Arc::new(MemoryStore::default());
+    secrets.set(&refresh_token_key("sub-1"), "r1").unwrap();
+    let tokens = AccountTokens::new(http(), config(&server), secrets, "sub-1");
+    let e = tokens.access_token().await.unwrap_err();
+    assert!(matches!(e, CoreError::Auth(_)), "{e:?}");
+    assert!(e.to_string().contains("unauthorized_client"), "{e}");
+}
+
 #[tokio::test]
 async fn missing_keychain_entry_is_an_auth_error() {
     let server = MockServer::start().await;
@@ -101,6 +122,30 @@ async fn code_exchange_sends_pkce_verifier_and_secret() {
     .await
     .unwrap();
     assert_eq!(t.refresh_token.as_deref(), Some("r"));
+}
+
+/// In a code exchange, `unauthorized_client` means the client itself can't
+/// sign in, which signing in again won't fix: it stays a setup error.
+#[tokio::test]
+async fn unauthorized_client_in_a_code_exchange_is_a_setup_error() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(401).set_body_json(serde_json::json!({
+            "error": "unauthorized_client", "error_description": "Unauthorized"
+        })))
+        .mount(&server)
+        .await;
+    let e = mail_core::auth::oauth::exchange_code(
+        &http(),
+        &config(&server),
+        "code",
+        oauth2::PkceCodeVerifier::new("ver".into()),
+        "http://127.0.0.1:1",
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(e, CoreError::Config(_)), "{e:?}");
 }
 
 /// Counts keychain reads, to prove the refresh token is read once per run.
