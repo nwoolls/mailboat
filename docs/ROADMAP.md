@@ -12979,6 +12979,17 @@ within Mimestream and can't sync with Gmail.
       it isn't known whether this fixes the report; the release asks the
       reporter to try it.)*
 
+- [ ] Changing a search shows "No matches" before its results *(found
+      recording the release trailer in demo mode, 2026-12-14; the owner
+      put it in 0.6.0)*. When the search in the box changes, typed or
+      written by the search form, the list empties and shows "No matches"
+      for about a second, then the new results arrive. In demo mode: open
+      the search form, put Maya's address in From, then paste a word in
+      Subject. Seen even when the word is pasted, so it isn't a partial
+      word matching nothing. Keep the old results (or show the search as
+      running) until the new search has answered, and show "No matches"
+      only once it has.
+
 ## Later / unscheduled
 
 - [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply
