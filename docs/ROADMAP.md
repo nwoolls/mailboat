@@ -12504,18 +12504,18 @@ within Mimestream and can't sync with Gmail.
 - [ ] Release docs for 0.6.0: one draft pull request, merged after the
       release (`docs/DEVELOPMENT.md` → Releasing → Release docs). Each
       feature's pull request adds what it needs here:
-      - [ ] Keep running and Open at login: a FEATURES.md line for
+      - [x] Keep running and Open at login: a FEATURES.md line for
         Open at login (Settings → General → System), and that on the Mac
         closing the window keeps the app running until Quit, and a
         sentence on the website's cards if one fits. Nothing in the
         privacy policy changes: nothing new leaves the computer, and the
         login item is kept by the system.
-      - [ ] Mute: a FEATURES.md line (Mute and Unmute, the M key, the
+      - [x] Mute: a FEATURES.md line (Mute and Unmute, the M key, the
         `Mailboat: Muted` label, and that it works only while the app is
         open), and a sentence on the website's cards if one fits. Nothing
         in the privacy policy changes: no new permission, host or setting,
         and the state is a label in the person's own Gmail.
-      - [ ] Quick Look for email images (named Open in Preview until
+      - [x] Quick Look for email images (named Open in Preview until
         2026-12-12): a FEATURES.md line saying that an image's right-click
         menu in an email shows the image in Quick Look, and that Quick
         Look's Open with Preview button leads to printing; and FEATURES.md's
@@ -12523,7 +12523,8 @@ within Mimestream and can't sync with Gmail.
         attachments extended to images opened this way, and the policy's
         line on when images load saying that the menu's Save, Copy and
         Open download an image again if it wasn't downloaded already.
-      - [ ] Writing style: a FEATURES.md line under the writing assistant
+        *(That last line was left out of the policy: owner, 2026-12-14.)*
+      - [x] Writing style: a FEATURES.md line under the writing assistant
         (a style for each account in Settings → AI → Writing), and a few
         words on the AI card if one fits. The privacy policy stays as it
         is: a style is a setting the person types, and it goes only inside
@@ -12540,14 +12541,14 @@ within Mimestream and can't sync with Gmail.
         next to Homebrew's, once microsoft/winget-pkgs#505049 is merged,
         and in the same release-notes line. The privacy policy doesn't
         change.
-      - [ ] Linux: the website's download buttons for the `.deb`, `.rpm`
+      - [x] Linux: the website's download buttons for the `.deb`, `.rpm`
         and AppImage (x86-64 and Arm), its platform line and the feature
         cards; the README's "Windows? Linux?"; FEATURES.md where it names
         the systems; and in the privacy policy, "full-disk encryption on
         Linux" beside FileVault and BitLocker in the paragraph on the
         encrypted cache. The keychain sentence already names the Linux
         keyring, in the Linux pull request (`BEHAVIORS` pins it).
-      - [ ] Send through your own mail server: a FEATURES.md line
+      - [x] Send through your own mail server: a FEATURES.md line
         (Settings → Accounts → "Send through your own mail server", the
         From list, Test connection, and the copy in Gmail's Sent), a
         sentence on the website's cards if one fits, and in the privacy
@@ -12561,7 +12562,8 @@ within Mimestream and can't sync with Gmail.
         server or user name, and the password field is left blank, it uses
         the saved password. If Gmail can't take the copy for Sent at once,
         it is tried again after each sync, and given up after 50 tries. The feature's pull request already updates Settings →
-        Privacy to say this.
+        Privacy to say this. *(The blank password and the 50 tries were
+        left out of the policy: owner, 2026-12-14.)*
 
 - [x] The sync log says how long ago new mail arrived *(issue #433;
       owner, 2026-12-10)*. When a sync picks up new mail, its log line

@@ -430,6 +430,12 @@ section {
   font-size: 13px;
   color: var(--faint);
 }
+.fine code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--muted, inherit);
+  user-select: all;
+}
 
 .hero-shot {
   position: relative;

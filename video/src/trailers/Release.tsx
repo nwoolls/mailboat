@@ -1,104 +1,190 @@
 /**
- * The trailer for a release: what's new in it, one feature a bar, between
- * the shared opening and end card, on the same track as the others. The end
- * card's icon folds from a sheet of paper.
+ * The trailer for a release: what's new in it, between the shared opening
+ * and end card, on the same track as the others. The end card's icon folds
+ * from a sheet of paper.
  *
- * 0.5: saved searches, each email's own menu, images in the message being
- * written, Intel Macs, the person card and more on the shipment card. The
- * pictures and loops are the feature gallery's (docs/images/, 1x). Intel
- * Macs have no screen of their own, so a chip is drawn over the Inbox, with
- * the two kinds of Mac the one download runs on.
+ * Slower than the other trailers (owner, 2026-12-14: at one bar a feature
+ * they felt rushed, with no time to read): each feature holds two bars, and
+ * the one that moves holds four, in two views. It runs 17 bars, about 44
+ * seconds, so the end card opens the track's next 8-bar phrase (its bar 17).
+ *
+ * 0.6: Linux, Mute, the search form, your own mail server and a writing
+ * style for each account. The pictures and the loop are the feature
+ * gallery's (docs/images/, 1x). Linux has no screen of its own, so a card is
+ * drawn over the Inbox with its three packages.
  */
 import { Easing, interpolate, spring, useVideoConfig } from "remotion";
 import brand from "../../../brand.json";
-import { clamp, FONT, TrailerFrame, WIN } from "../kit/TrailerKit";
-import type { Shot, TrailerSpec } from "../kit/TrailerKit";
-import { at, beats } from "../trailer/beats";
-import { themed } from "./Themed";
+import { makeGrid } from "../kit/grid";
+import { clamp, closing, FONT, opening, TrailerFrame, view, WIN } from "../kit/TrailerKit";
+import type { Caption, Move, Pose, Shot, Source, Theme, TrailerSpec } from "../kit/TrailerKit";
 import inboxDark from "../../../docs/images/features/inbox-dark.png";
-import personLight from "../../../docs/images/features/person-card-light.png";
-import shipmentLight from "../../../docs/images/features/shipment-light.png";
-import savedLoop from "../../../docs/images/loops/saved-searches.mp4";
-import emailMenuLoop from "../../../docs/images/loops/email-menu.mp4";
-import imageLoop from "../../../docs/images/loops/compose-image.mp4";
+import muteDark from "../../../docs/images/features/mute-dark.png";
+import mailServerLight from "../../../docs/images/features/mail-server-light.png";
+import writingStyleLight from "../../../docs/images/features/writing-style-light.png";
+import searchLoop from "../../../docs/images/loops/search-options.mp4";
 
-export const VERSION = "0.5";
-const INTEL = "Intel Macs";
-/** When the second kind of Mac lands beside the first: on the hit that opens bar 6's hold. */
-const LAND = at(6, 2);
+export const VERSION = "0.6";
 
-export const RELEASE = themed(
-  [
-    {
-      // From Maya, then Fernhill and Edit, as the bar goes (the loop's clicks are 1.6 s apart).
-      source: { video: savedLoop, from: 1.4, rate: 1.5 },
-      theme: "dark",
-      fx: 420,
-      fy: 250,
-      s: 1.3,
-      y: 40,
-      eyebrow: "Saved searches",
-      title: "A search, kept in the sidebar",
-    },
-    {
-      // The header's buttons showing, then the menu opening early enough to read.
-      source: { video: emailMenuLoop, from: 1.3, rate: 1.3 },
-      theme: "dark",
-      fx: 1180,
-      fy: 560,
-      s: 1.45,
-      eyebrow: "Each email",
-      title: "Reply, print or translate just one",
-    },
-    {
-      // The picture pasted into the reply.
-      source: { video: imageLoop, from: 2.2, rate: 1.4 },
-      theme: "dark",
-      fx: 1000,
-      fy: 380,
-      s: 1.2,
-      eyebrow: "Images",
-      title: "Paste a picture into the message",
-    },
-    {
-      source: { still: inboxDark },
-      theme: "dark",
-      fx: WIN.w / 2,
-      fy: WIN.h / 2,
-      s: 0.95,
-      eyebrow: INTEL,
-      title: "One download, for every Mac",
-    },
-    {
-      // The card under the sender's name (window pixels).
-      source: { still: personLight },
-      theme: "light",
-      fx: 840,
-      fy: 540,
-      s: 1.6,
-      eyebrow: "People",
-      title: "A card for everyone on an email",
-    },
-    {
-      // The card at the top of the shipping email (window pixels).
-      source: { still: shipmentLight },
-      theme: "light",
-      fx: 1040,
-      fy: 250,
-      s: 1.5,
-      y: 60,
-      eyebrow: "Shipment cards",
-      title: "The store and the day, in one card",
-    },
-  ],
+/** The release trailer's own clock: the shared track, 17 bars from its bar 3. */
+export const releaseGrid = makeGrid({ bpm: 92.98, firstDownbeat: 0.666, startBar: 3, bars: 17 });
+const { at, beats } = releaseGrid;
+
+const LINUX = "Linux";
+const FIRST = 3;
+const END = 15;
+
+/**
+ * One view of a feature: where the camera looks (window pixels), how close,
+ * and its caption. `from` restarts the feature's loop at that second, under
+ * the camera's cut, to skip a moment not worth showing.
+ */
+type View = {
+  fx: number;
+  fy: number;
+  s: number;
+  y?: number;
+  from?: number;
+  eyebrow: string;
+  title: string;
+};
+/** A feature: what the window shows, and its views, two bars each. */
+type Feature = { source: Source; theme: Theme; views: [View, ...View[]] };
+
+const FEATURES: Feature[] = [
   {
-    opening: { eyebrow: `New in ${VERSION}`, title: `What's new in ${brand.name}` },
-    openingSource: { still: inboxDark },
-    mark: "fold",
+    source: { still: inboxDark },
+    theme: "dark",
+    views: [{ fx: WIN.w / 2, fy: WIN.h / 2, s: 0.95, eyebrow: LINUX, title: "Now on Linux, too" }],
   },
-);
+  {
+    // The muted line over the conversation, and the crossed-out bell on its row.
+    source: { still: muteDark },
+    theme: "dark",
+    views: [
+      {
+        fx: 860,
+        fy: 260,
+        s: 1.25,
+        eyebrow: "Mute a conversation",
+        title: "Its new replies skip the Inbox",
+      },
+    ],
+  },
+  {
+    // The loop at its own speed: the form opens and From takes Maya's
+    // address; then, from the moment its results are in, Subject is filled
+    // and Search closes the form. (In between, the list shows "No matches"
+    // while the new search runs.)
+    source: { video: searchLoop, from: 1.2 },
+    theme: "dark",
+    views: [
+      {
+        fx: 713,
+        fy: 230,
+        s: 1.35,
+        eyebrow: "Search options",
+        title: "Gmail's search form, in the app",
+      },
+      {
+        fx: 713,
+        fy: 150,
+        s: 1.25,
+        y: 80,
+        from: 8.7,
+        eyebrow: "Search options",
+        title: "It writes the search for you",
+      },
+    ],
+  },
+  {
+    // The address's form, open from Edit.
+    source: { still: mailServerLight },
+    theme: "light",
+    views: [
+      {
+        fx: 711,
+        fy: 400,
+        s: 1.4,
+        eyebrow: "Your own mail server",
+        title: "Send from your own domain's address",
+      },
+    ],
+  },
+  {
+    // The two accounts' boxes.
+    source: { still: writingStyleLight },
+    theme: "light",
+    views: [
+      {
+        fx: 824,
+        fy: 590,
+        s: 1.35,
+        eyebrow: "Writing style",
+        title: "A writing style for each account",
+      },
+    ],
+  },
+];
 
-/** A pill naming a kind of Mac, springing up from below. */
+function build(): TrailerSpec {
+  const shots: Shot[] = [{ start: 0, theme: "dark", source: { still: inboxDark }, name: "inbox" }];
+  const moves: Move[] = [...opening(releaseGrid, at(FIRST))];
+  const captions: Caption[] = [
+    {
+      from: at(1, 3),
+      to: at(FIRST),
+      eyebrow: `New in ${VERSION}`,
+      title: `What's new in ${brand.name}`,
+    },
+  ];
+  let bar = FIRST;
+  let turn = 0;
+  for (const f of FEATURES) {
+    shots.push({ start: at(bar), theme: f.theme, source: f.source, name: f.views[0].eyebrow });
+    for (const v of f.views) {
+      if (v.from !== undefined && "video" in f.source) {
+        shots.push({
+          start: at(bar),
+          theme: f.theme,
+          source: { ...f.source, from: v.from },
+          name: v.eyebrow,
+        });
+      }
+      // The window turns one way, then the other, from one view to the next.
+      const side = turn++ % 2 === 0 ? 1 : -1;
+      const cut: Partial<Pose> = {
+        fx: v.fx,
+        fy: v.fy,
+        s: v.s * 0.85,
+        rx: 12,
+        ry: 20 * side,
+        rz: 0,
+        x: 300,
+        y: v.y ?? 40,
+        z: 0,
+      };
+      const land: Partial<Pose> = { s: v.s, rx: 6, ry: 10 * side };
+      moves.push(...view(releaseGrid, bar, 2, cut, land, { s: v.s * 1.05, ry: 6 * side }));
+      captions.push({ from: at(bar, 1.5), to: at(bar + 2), eyebrow: v.eyebrow, title: v.title });
+      bar += 2;
+    }
+  }
+  moves.push(closing(releaseGrid, END));
+  return {
+    grid: releaseGrid,
+    shots,
+    moves,
+    captions,
+    // The light half opens with the mail server, the first light picture.
+    flip: at(11),
+    endBar: END,
+    tagline: "All your Gmail accounts, in one calm inbox.",
+    mark: "fold",
+  };
+}
+
+/** A pill naming a package, springing up from below. */
 function Pill({ label, frame, from }: { label: string; frame: number; from: number }) {
   const { fps } = useVideoConfig();
   const rise = spring({ frame: frame - from, fps, config: { damping: 13, stiffness: 170 } });
@@ -124,26 +210,30 @@ function Pill({ label, frame, from }: { label: string; frame: number; from: numb
   );
 }
 
-/** A chip over the dimmed Inbox, then the two kinds of Mac under it, the second on `LAND`. */
-function Chip({ frame }: { frame: number }) {
+/**
+ * A terminal over the dimmed Inbox, its cursor blinking, then the three
+ * packages under it, one a beat from bar 4, and the two kinds of processor.
+ */
+function LinuxCard({ frame }: { frame: number }) {
   const { fps } = useVideoConfig();
-  const veil = interpolate(frame, [at(6), at(6) + beats(1)], [0, 0.62], {
+  const veil = interpolate(frame, [at(3), at(3) + beats(1)], [0, 0.62], {
     ...clamp,
     easing: Easing.out(Easing.quad),
   });
-  const rise = spring({ frame: frame - at(6), fps, config: { damping: 16, stiffness: 120 } });
-  const glow = interpolate(frame - LAND, [0, 3, 50], [0, 1, 0.2], clamp);
-  const pins = [0, 1, 2, 3, 4];
+  const rise = spring({ frame: frame - at(3), fps, config: { damping: 16, stiffness: 120 } });
+  const glow = interpolate(frame - at(4), [0, 3, 50], [0, 1, 0.2], clamp);
+  const cursor = Math.floor((frame - at(3)) / beats(0.5)) % 2 === 0 ? 1 : 0;
+  const fine = interpolate(frame, [at(4, 4), at(4, 4) + beats(0.5)], [0, 1], clamp);
   return (
     <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
       <div style={{ position: "absolute", inset: 0, background: `rgb(8 7 14 / ${veil})` }} />
       <svg
-        viewBox="0 0 240 240"
-        width={230}
-        height={230}
+        viewBox="0 0 260 200"
+        width={260}
+        height={200}
         style={{
           position: "absolute",
-          left: WIN.w / 2 - 115,
+          left: WIN.w / 2 - 130,
           top: WIN.h / 2 - 230,
           opacity: Math.min(1, rise * 1.3),
           transform: `translateY(${(1 - rise) * 60}px) scale(${0.8 + rise * 0.2})`,
@@ -151,52 +241,70 @@ function Chip({ frame }: { frame: number }) {
           overflow: "visible",
         }}
       >
-        {/* The pins, on all four sides. */}
-        {pins.map((i) => {
-          const p = 56 + i * 32;
-          return (
-            <g key={i} stroke="#e9eef7" strokeWidth={10} strokeLinecap="round">
-              <line x1={p} y1={14} x2={p} y2={40} />
-              <line x1={p} y1={200} x2={p} y2={226} />
-              <line x1={14} y1={p} x2={40} y2={p} />
-              <line x1={200} y1={p} x2={226} y2={p} />
-            </g>
-          );
-        })}
-        <rect x={40} y={40} width={160} height={160} rx={28} fill="#0a84ff" />
+        <rect x={10} y={10} width={240} height={180} rx={26} fill="#0a84ff" />
         <rect
-          x={40}
-          y={40}
-          width={160}
-          height={160}
-          rx={28}
+          x={10}
+          y={10}
+          width={240}
+          height={180}
+          rx={26}
           fill="none"
           stroke="rgb(255 255 255 / 0.25)"
           strokeWidth={3}
         />
-        <rect x={78} y={78} width={84} height={84} rx={14} fill="#06325f" />
+        <rect x={30} y={48} width={200} height={124} rx={12} fill="#06325f" />
+        {[0, 1, 2].map((i) => (
+          <circle key={i} cx={36 + i * 18} cy={29} r={5.5} fill="rgb(255 255 255 / 0.55)" />
+        ))}
+        <path
+          d="M58 86 L84 110 L58 134"
+          fill="none"
+          stroke="#e9eef7"
+          strokeWidth={11}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <rect x={100} y={128} width={50} height={11} rx={5.5} fill="#e9eef7" opacity={cursor} />
       </svg>
       <div
         style={{
           position: "absolute",
           left: 0,
           right: 0,
-          top: WIN.h / 2 + 40,
+          top: WIN.h / 2 + 20,
           display: "flex",
           justifyContent: "center",
           gap: 26,
         }}
       >
-        <Pill label="Apple silicon" frame={frame} from={at(6, 1)} />
-        <Pill label="Intel" frame={frame} from={LAND} />
+        <Pill label=".deb" frame={frame} from={at(4, 1)} />
+        <Pill label=".rpm" frame={frame} from={at(4, 2)} />
+        <Pill label="AppImage" frame={frame} from={at(4, 3)} />
+      </div>
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          top: WIN.h / 2 + 130,
+          textAlign: "center",
+          color: "rgb(242 245 251 / 0.75)",
+          fontFamily: FONT,
+          fontSize: 30,
+          fontWeight: 500,
+          opacity: fine,
+        }}
+      >
+        For x86-64 and Arm
       </div>
     </div>
   );
 }
 
 const SPEC: TrailerSpec = {
-  ...RELEASE,
-  overlay: (shot: Shot, frame: number) => (shot.name === INTEL ? <Chip frame={frame} /> : null),
+  ...build(),
+  overlay: (shot: Shot, frame: number) =>
+    shot.name === LINUX ? <LinuxCard frame={frame} /> : null,
 };
 
 export function ReleaseTrailer({ music }: { music: string | null }) {

@@ -102,6 +102,7 @@ python3 scripts/screenshots/social.py docs/images/hero-dark.png docs/images/soci
 | `social.py` | Puts the new dark main picture into GitHub's social preview |
 | `click.swift` | A real click with a click count, which WebKit needs to fire `click` (`pclick` in `gallery.sh`) |
 | `find_button.py` | Finds the writing assistant's Replace button by its color, in the right-hand strip of the window |
+| `find_dots.py` | Finds the accounts' color dots in Settings → AI, so the writing-style boxes and the AI apps rows are found wherever the page's scroll lands (it changes as rows load) |
 | `backdrop.swift`, `windows.swift`, `mouse.swift`, `scroll.swift`, `drag.swift`, `swipe.swift`, `frame.swift`, `render.mjs` | Small helpers: a picture behind the window, window positions, the pointer, scrolling, a hand-like drag, a trackpad swipe, a frame of a video wallpaper, an SVG to PNG |
 | `hover.swift` | Glides the pointer with real mouse-moved events, so the page sees a hover (`mouse` only warps it): an email's header buttons, the person card (`hover` in `gallery.sh`) |
 | `pictures/` | Made-up pictures the gallery puts into the app: `leaf-bag.svg`, pasted into a reply for `compose_image` |

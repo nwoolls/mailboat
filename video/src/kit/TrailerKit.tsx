@@ -530,7 +530,7 @@ function Movie({ spec }: { spec: TrailerSpec }) {
 
 /* --------------------------------------------------------------- end card */
 
-const SMALL = `Free and open source, for Mac and Windows · get${brand.shortName}.app`;
+const SMALL = `Free and open source, for Mac, Windows and Linux · get${brand.shortName}.app`;
 
 function EndCard({ spec }: { spec: TrailerSpec }) {
   const frame = useCurrentFrame();

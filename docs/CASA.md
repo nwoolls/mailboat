@@ -1,9 +1,9 @@
 # The yearly security assessment (CASA)
 
 How to get through Google's security assessment for Mailboat's own OAuth
-client, written after the first one (2026-11 to 2026-12) so the next one
-doesn't start from scratch. It is about the assessment, not about any one
-lab. Google's verification itself is in `docs/GOOGLE-VERIFICATION.md`; the
+client, written after the first one (2026-11 to 2026-12; it passed on
+2026-12-09) so the next one doesn't start from scratch. It is about the
+assessment, not about any one lab. Google's verification itself is in `docs/GOOGLE-VERIFICATION.md`; the
 work behind each round is in `docs/ROADMAP.md`.
 
 ## What Google requires

@@ -402,8 +402,9 @@ Updated as each piece is done.
   `docs/CASA.md`.
 - [x] The security assessment's letter of validation. The self-assessment
   went to the lab on 2026-11-25 (`docs/ROADMAP.md` → CASA assessment, after
-  0.3.0). The lab approved it and sent the letter to Google, and the reply to
-  Google's email went out on 2026-12-09.
+  0.3.0). The lab approved it (the assessment passed on 2026-12-09) and sent
+  the letter to Google, and the reply to Google's email went out on
+  2026-12-09.
 - [x] Google's final decision on the permissions: approved (2026-12-13), for
   `gmail.modify`, `gmail.settings.basic`, `contacts.readonly`,
   `contacts.other.readonly` and `calendar.events.owned`. The app must be
