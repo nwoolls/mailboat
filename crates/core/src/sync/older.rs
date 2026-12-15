@@ -153,19 +153,22 @@ pub async fn load_older(
     // (from the box or saved), under the key its list reads.
     // Keyed by the text without its `account:` terms, as the list reads
     // them; text that is only those terms, or that the cache answers
-    // itself (`local_search::parse`), is listed without hits.
+    // itself (`local_search::parse`), is listed without hits, unless it
+    // still needs them (`local_search::records_gmail_hits`).
     let hits_for = |text: &str| {
         let rest = crate::db::local_search::split_accounts(text).1;
-        (!rest.trim().is_empty() && crate::db::local_search::parse(&rest).is_none())
+        crate::db::local_search::records_gmail_hits(&rest)
             .then(|| crate::db::query::search_key(&rest, with_spam_trash))
     };
     let hit_key = match (view, &saved_text) {
-        (MailView::Search { text, .. }, _) => hits_for(text),
-        (_, Some(text)) if crate::db::local_search::parse(text).is_none() => hits_for(text),
+        (MailView::Search { text, .. }, _) | (_, Some(text)) => hits_for(text),
         _ => None,
     };
 
     let mut wanted: Vec<String> = Vec::new();
+    // Matches recorded on conversations already cached, which change what a
+    // list or a saved search's count shows without anything fetched.
+    let mut hits_on_cached = false;
     while wanted.len() < want {
         if let Some(id) = cursor.pending.pop_front() {
             if !cached.contains(&id) {
@@ -173,7 +176,7 @@ pub async fn load_older(
             } else if let Some(key) = &hit_key {
                 // Already cached, but maybe matched on what the cache
                 // can't search (the body): remember Gmail found it.
-                record_hit(&db.conn(), account, key, &id)?;
+                hits_on_cached |= record_hit(&db.conn(), account, key, &id)?;
             }
             continue;
         }
@@ -197,6 +200,9 @@ pub async fn load_older(
                 // next time. Cached threads are skipped, so that's cheap,
                 // and the IDs picked so far will be found again.
                 *cursor = OlderCursor::default();
+                if hits_on_cached {
+                    on_chunk();
+                }
                 return Err(e);
             }
         };
@@ -217,6 +223,10 @@ pub async fn load_older(
                     cursor.pending.push_front(id.clone());
                 }
                 cursor.exhausted = false;
+                // Matches already recorded still change what shows.
+                if n == 0 && hits_on_cached {
+                    on_chunk();
+                }
                 return Err(e);
             }
         };
@@ -233,6 +243,9 @@ pub async fn load_older(
         }
         on_chunk();
     }
+    if hits_on_cached && wanted.is_empty() {
+        on_chunk();
+    }
     // Everything listed was checked and there are no more pages.
     if cursor.pending.is_empty() && cursor.started && cursor.page_token.is_none() {
         cursor.exhausted = true;
@@ -241,16 +254,17 @@ pub async fn load_older(
 }
 
 /// Notes that Gmail's search for `key` matched this thread (by Gmail ID).
+/// Whether that's new (it wasn't noted already).
 fn record_hit(
     conn: &Connection,
     account: AccountId,
     key: &str,
     gmail_thread_id: &str,
-) -> Result<()> {
-    conn.execute(
+) -> Result<bool> {
+    let added = conn.execute(
         "INSERT OR IGNORE INTO search_hits (account_id, query, thread_id)
          SELECT ?1, ?2, id FROM threads WHERE account_id = ?1 AND gmail_thread_id = ?3",
         rusqlite::params![account, key, gmail_thread_id],
     )?;
-    Ok(())
+    Ok(added > 0)
 }

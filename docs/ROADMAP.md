@@ -12562,6 +12562,11 @@ within Mimestream and can't sync with Gmail.
         the saved password. If Gmail can't take the copy for Sent at once,
         it is tried again after each sync, and given up after 50 tries. The feature's pull request already updates Settings →
         Privacy to say this.
+      - [ ] Searches the cache answers: FEATURES.md's saved-search
+        sentence lists `subject:`, `to:`, `cc:` and `bcc:` beside `in:`,
+        `is:`, `label:` and `from:`, and its search sentence (if it names
+        operators) says that words next to them keep their meaning. The
+        privacy policy doesn't change: nothing new leaves the computer.
 
 - [x] The sync log says how long ago new mail arrived *(issue #433;
       owner, 2026-12-10)*. When a sync picks up new mail, its log line
@@ -13002,6 +13007,24 @@ within Mimestream and can't sync with Gmail.
       in the box at once, so when Gmail's results arrive the list doesn't
       take the keyboard. Keep it waiting until rows arrive, Gmail has
       nothing more, or the search fails.
+
+- [x] The cache can't answer `subject:`, `to:`, or words next to an
+      operator *(found looking into the "No matches" item above,
+      2026-12-14; the owner put it in 0.6.0)*. A search such as
+      `from:maya subject:launch` went to the full-text search as the words
+      "from", "maya", "subject" and "launch", so it found nothing until
+      Gmail answered, and nothing offline. *(Done 2026-12-14, branch
+      `search-cache-terms`: the cache answers `subject:` (a piece of the
+      subject), `to:` (an address or name on the To, Cc or Bcc line, as
+      Gmail's does), `cc:` and `bcc:`, in the search box and in saved
+      searches, as it does `from:`. In the search box, words next to the
+      cache's terms are looked for in the cache's text while the terms
+      keep their meaning, ranked by the words, and Gmail's matches for the
+      whole text still count for the words. Gmail's matches also count for
+      `to:` and `bcc:`, since an email cached before Bcc was kept doesn't
+      have its Bcc yet; the other terms must still hold. `to:me`, `has:`, dates, `OR`, `AROUND`, groups and words
+      written with `-` or `+` still go to Gmail as before. An AI app's
+      search matches Bcc too (owner, 2026-12-14).)*
 
 ## Later / unscheduled
 

@@ -1,16 +1,18 @@
 //! The part of Gmail's search language the cache can answer itself, for
 //! saved searches (`crate::saved_searches`) and for search-box text made
-//! only of it (`query::box_search_clauses`): `in:`, `is:`, `label:` and
-//! `from:`, each optionally negated with `-`, plus the app's own
-//! `account:`, which Gmail never sees (`split_accounts`). A search made only of these
-//! opens from the cache at once and works offline (and, saved, has an
-//! unread count); a
-//! search with anything else (words, `OR`, groups, `has:`, dates) is left
-//! to Gmail and the cache's full-text search, as the search box does
-//! (`MailView::Search`).
+//! only of it (`query::box_search_clauses`): `in:`, `is:`, `label:`,
+//! `from:`, `to:`, `cc:`, `bcc:` and `subject:`, each optionally negated
+//! with `-`, plus the app's own `account:`, which Gmail never sees
+//! (`split_accounts`). A search made only of these opens from the cache at
+//! once and works offline (and, saved, has an unread count). In the search
+//! box, words may go with them (`split_words`): the cache checks the terms
+//! and looks for the words in its full-text index. A search with anything
+//! else (`OR`, groups, `has:`, dates) is left to Gmail and the cache's
+//! full-text search (`MailView::Search`).
 //!
 //! Terms are checked against the conversation as the app's own views are:
-//! a label on any of its emails (`thread_labels`), a sender of any of them.
+//! a label on any of its emails (`thread_labels`), a sender, subject or
+//! recipient of any of them.
 //! The search box, when it leaves Spam and Trash out, counts only the
 //! emails outside them (`clauses_on`).
 //! Gmail checks each email on its own, which differs only for a
@@ -45,6 +47,15 @@ pub enum TermKind {
     From(String),
     /// `from:me`: emails the account sent.
     FromMe,
+    /// `subject:`, a piece of the subject, in lower case.
+    Subject(String),
+    /// `to:`, a piece of a recipient's address or name, in lower case: on
+    /// the To, Cc or Bcc line, as Gmail's `to:` reads them all.
+    To(String),
+    /// `cc:`, the same on the Cc line only.
+    Cc(String),
+    /// `bcc:`, the same on the Bcc line, which only emails you sent have.
+    Bcc(String),
     /// `account:`, the app's own term (Gmail has none, as each of its
     /// searches covers one account): the accounts whose address holds this
     /// piece, in lower case. Written more than once, it means any of them,
@@ -97,12 +108,87 @@ pub fn parse(text: &str) -> Option<Vec<Term>> {
             }
             "from" if lower == "me" => TermKind::FromMe,
             "from" => TermKind::From(lower),
+            "subject" => TermKind::Subject(lower),
+            // `to:me` means the account, which Gmail knows best.
+            "to" | "cc" | "bcc" if lower == "me" => return None,
+            "to" => TermKind::To(lower),
+            "cc" => TermKind::Cc(lower),
+            "bcc" => TermKind::Bcc(lower),
+            // The form reads `account:` without brackets (`accountTerms`).
+            "account" if lower.contains(['(', ')', '{', '}']) => return None,
             "account" => TermKind::Account(lower),
             _ => return None,
         };
         terms.push(Term { negated, kind });
     }
     (!terms.is_empty()).then_some(terms)
+}
+
+/// Search-box text made of terms the cache answers and words, such as
+/// `from:maya subject:launch notes`: the terms and the words (quoted
+/// phrases kept as typed). `None` when it has no words or no terms (`parse`
+/// and the full-text search take those), or anything only Gmail can
+/// answer: another operator, `OR`, `AROUND`, a group, an unclosed quote,
+/// a word written with `-` or `+`. A word with a colon is an operator when
+/// what comes before the colon is a name (a letter, then letters, digits or
+/// `_`, as `rfc822msgid:`), so `10:30` stays a word. Run on the text without
+/// its `account:` terms.
+pub fn split_words(text: &str) -> Option<(Vec<Term>, String)> {
+    let mut terms = Vec::new();
+    let mut words = Vec::new();
+    for token in tokens(text)? {
+        if matches!(token.as_str(), "OR" | "AND" | "AROUND") || groups(&token) {
+            return None;
+        }
+        let bare = token.strip_prefix('-').unwrap_or(&token);
+        let is_term = !bare.starts_with('"')
+            && bare.split_once(':').is_some_and(|(key, _)| {
+                key.starts_with(|c: char| c.is_ascii_alphabetic())
+                    && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            });
+        if is_term {
+            terms.extend(parse(&token)?);
+        } else if token.starts_with(['-', '+']) {
+            return None;
+        } else {
+            words.push(token);
+        }
+    }
+    (!terms.is_empty() && !words.is_empty()).then(|| (terms, words.join(" ")))
+}
+
+/// Whether a word holds a bracket outside quotes: a group, which only Gmail
+/// reads. One inside quotes is part of a phrase or a quoted value.
+fn groups(token: &str) -> bool {
+    let mut quoted = false;
+    token.chars().any(|c| {
+        if c == '"' {
+            quoted = !quoted;
+        }
+        !quoted && matches!(c, '(' | ')' | '{' | '}')
+    })
+}
+
+/// Whether Gmail's match can stand in for this term: `to:` or `bcc:`, which
+/// look at Bcc, and an email cached before Bcc was kept has it as not known
+/// yet (`bcc_json` NULL), so only Gmail can say it matches. Recipients
+/// never change, so Gmail's match for them doesn't go stale. Not written
+/// with `-`: Gmail's matches can't say an unknown Bcc leaves someone out.
+pub fn gmail_vouches_for(term: &Term) -> bool {
+    !term.negated && matches!(term.kind, TermKind::To(_) | TermKind::Bcc(_))
+}
+
+/// Whether Gmail's matches count for text the cache answers (`parse`):
+/// when one of its terms needs them (`gmail_vouches_for`).
+pub fn needs_gmail_hits(terms: &[Term]) -> bool {
+    terms.iter().any(gmail_vouches_for)
+}
+
+/// Whether Gmail's matches are recorded for, and counted in, text without
+/// its `account:` terms: text only Gmail can answer, or text the cache
+/// answers that still needs them (`needs_gmail_hits`).
+pub fn records_gmail_hits(rest: &str) -> bool {
+    !rest.trim().is_empty() && parse(rest).is_none_or(|terms| needs_gmail_hits(&terms))
 }
 
 /// Takes the `account:` terms out of a search the cache can't answer
@@ -129,7 +215,8 @@ pub fn split_accounts(text: &str) -> (Vec<Term>, String) {
             .split_once(':')
             .filter(|(key, _)| key.eq_ignore_ascii_case("account"))
             .and_then(|(_, value)| unquote(value))
-            .filter(|value| !value.is_empty())
+            // Without brackets, as `parse` and the form read it.
+            .filter(|value| !value.is_empty() && !value.contains(['(', ')', '{', '}']))
             .filter(|_| !operator(i.checked_sub(1)) && !operator(Some(i + 1)));
         match value {
             Some(value) => terms.push(Term {
@@ -300,13 +387,14 @@ fn tokens(text: &str) -> Option<Vec<String>> {
 }
 
 /// A value, without the quotes around it. `None` for quotes anywhere else,
-/// or for a group (`(…)`, `{…}`), which only Gmail reads.
+/// or for a group (`(…)`, `{…}`), which only Gmail reads; brackets inside
+/// quotes are part of the value.
 fn unquote(value: &str) -> Option<String> {
-    let inner = match value.strip_prefix('"') {
-        Some(rest) => rest.strip_suffix('"')?,
-        None => value,
+    let (inner, quoted) = match value.strip_prefix('"') {
+        Some(rest) => (rest.strip_suffix('"')?, true),
+        None => (value, false),
     };
-    if inner.contains(['"', '(', ')', '{', '}']) {
+    if inner.contains('"') || (!quoted && inner.contains(['(', ')', '{', '}'])) {
         return None;
     }
     Some(inner.trim_matches(is_space).to_string())
@@ -530,6 +618,21 @@ pub(crate) fn clauses_on(
                             OR instr(casefold(COALESCE(m.from_name, '')), ?) > 0){and_only})"
                 )
             }
+            TermKind::Subject(text) => {
+                values.push(Value::Text(text.clone()));
+                format!(
+                    "EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id
+                       AND instr(casefold(m.subject), ?) > 0{and_only})"
+                )
+            }
+            TermKind::To(text) => recipients(
+                &["to_json", "cc_json", "bcc_json"],
+                text,
+                &and_only,
+                &mut values,
+            ),
+            TermKind::Cc(text) => recipients(&["cc_json"], text, &and_only, &mut values),
+            TermKind::Bcc(text) => recipients(&["bcc_json"], text, &and_only, &mut values),
             // The account's own address or one of its "Send mail as"
             // addresses (`send_as`, which holds the main one too once
             // compose has read them), as Gmail's `from:me` counts mail sent
@@ -549,6 +652,29 @@ pub(crate) fn clauses_on(
         });
     }
     Ok((clauses, values))
+}
+
+/// An email of the conversation `t` with a recipient on one of `columns`
+/// (the address lists in `messages`) whose address or name holds `text`,
+/// folded as `from:` is.
+fn recipients(columns: &[&str], text: &str, and_only: &str, values: &mut Vec<Value>) -> String {
+    let lists = columns
+        .iter()
+        .map(|column| {
+            values.push(Value::Text(text.to_string()));
+            values.push(Value::Text(text.to_string()));
+            format!(
+                "EXISTS (SELECT 1 FROM json_each(m.{column}) j
+                   WHERE instr(casefold(COALESCE(json_extract(j.value, '$.email'), '')), ?) > 0
+                      OR instr(casefold(COALESCE(json_extract(j.value, '$.name'), '')), ?) > 0)"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    format!(
+        "EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id{and_only}
+           AND ({lists}))"
+    )
 }
 
 /// IDs of the user labels, in any account, whose name `label:` would match.
@@ -632,6 +758,10 @@ mod tests {
 
     #[test]
     fn takes_account_terms_out_of_a_search_for_gmail() {
+        // Brackets keep an `account:` term in the text, as the form reads it.
+        assert!(split_accounts(r#"account:"team (old)" bcc:sam"#)
+            .0
+            .is_empty());
         let (terms, rest) = split_accounts("invoice account:work \"board deck\" -Account:home");
         assert_eq!(
             terms
@@ -721,9 +851,76 @@ mod tests {
             "-in:anywhere",
             "in:archive",
             "is:snoozed",
+            "to:me",
+            "subject:",
+            "from:(maya)",
+            r#"account:"team (old)""#,
         ] {
             assert_eq!(parse(text), None, "{text:?}");
         }
+    }
+
+    #[test]
+    fn reads_subject_and_recipient_terms() {
+        assert_eq!(
+            kinds(r#"subject:"Launch Plan" to:Priya -cc:jordan bcc:x.example"#),
+            Some(vec![
+                (false, TermKind::Subject("launch plan".into())),
+                (false, TermKind::To("priya".into())),
+                (true, TermKind::Cc("jordan".into())),
+                (false, TermKind::Bcc("x.example".into())),
+            ])
+        );
+    }
+
+    #[test]
+    fn splits_terms_from_words() {
+        let (terms, words) = split_words(r#"from:maya subject:launch notes "next week""#).unwrap();
+        assert_eq!(
+            terms.into_iter().map(|t| t.kind).collect::<Vec<_>>(),
+            vec![
+                TermKind::From("maya".into()),
+                TermKind::Subject("launch".into())
+            ]
+        );
+        assert_eq!(words, r#"notes "next week""#);
+        // A word that only looks like a term is a word.
+        assert_eq!(split_words("from:maya 10:30").unwrap().1, "10:30");
+        // Brackets inside quotes are text, not a group.
+        let (terms, words) = split_words(r#"subject:"Launch (draft)" "v2 (final)""#).unwrap();
+        assert_eq!(terms[0].kind, TermKind::Subject("launch (draft)".into()));
+        assert_eq!(words, r#""v2 (final)""#);
+        for text in [
+            "from:maya subject:launch",
+            "invoice notes",
+            "from:maya has:attachment notes",
+            "from:maya notes OR plans",
+            "from:maya (notes plans)",
+            "from:maya -notes",
+            "from:maya +notes",
+            r#"from:maya "notes"#,
+            "to:me notes",
+            "subject:launch kickoff AROUND 5 rollout",
+            "subject:launch rfc822msgid:123@x.example",
+            "subject:launch notes)",
+        ] {
+            assert_eq!(split_words(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn gmails_matches_count_where_the_cache_cant_be_sure() {
+        // Only Gmail can answer these.
+        assert!(records_gmail_hits("invoice"));
+        assert!(records_gmail_hits("from:maya notes"));
+        // Bcc may not be known yet for an older email.
+        assert!(records_gmail_hits("to:jordan"));
+        assert!(records_gmail_hits("bcc:jordan in:sent"));
+        // The cache is sure of the rest.
+        assert!(!records_gmail_hits("from:maya subject:launch"));
+        assert!(!records_gmail_hits("cc:jordan"));
+        assert!(!records_gmail_hits("-to:jordan"));
+        assert!(!records_gmail_hits("  "));
     }
 
     #[test]
