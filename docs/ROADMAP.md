@@ -13053,6 +13053,21 @@ within Mimestream and can't sync with Gmail.
       written with `-` or `+` still go to Gmail as before. An AI app's
       search matches Bcc too (owner, 2026-12-14).)*
 
+- [x] Switching to another Google Cloud project's OAuth client leaves
+      each account failing to sync instead of asking to sign in again
+      *(owner, 2026-12-15, ahead of people moving to the app's own
+      verified client)*. A refresh token works only with the client that
+      issued it, so after the client file is replaced, Google refuses each
+      account's refresh with `unauthorized_client`. The app took that as a
+      setup error, showed a plain sync error and retried every five
+      minutes; only Settings → Accounts → Sign in again got it going.
+      *(Done 2026-12-15, branch `client-switch`: a refresh refused with
+      `unauthorized_client` now counts as a sign-out, so the account shows
+      the usual "Sign in again" notice, and signing in with the new client
+      keeps the account and its cache. In a code exchange the same answer
+      still means the client itself is set up wrong. A Rust test covers
+      it.)*
+
 ## Later / unscheduled
 
 - [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply

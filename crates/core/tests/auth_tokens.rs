@@ -63,6 +63,27 @@ async fn revoked_refresh_token_is_an_auth_error() {
     ));
 }
 
+/// A refresh token from another OAuth client (the client file was swapped
+/// for another project's) asks to sign in again rather than failing as a
+/// setup error, and the account's token is read again after that sign-in.
+#[tokio::test]
+async fn refresh_token_from_another_client_is_an_auth_error() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(401).set_body_json(serde_json::json!({
+            "error": "unauthorized_client", "error_description": "Unauthorized"
+        })))
+        .mount(&server)
+        .await;
+    let secrets = Arc::new(MemoryStore::default());
+    secrets.set(&refresh_token_key("sub-1"), "r1").unwrap();
+    let tokens = AccountTokens::new(http(), config(&server), secrets, "sub-1");
+    let e = tokens.access_token().await.unwrap_err();
+    assert!(matches!(e, CoreError::Auth(_)), "{e:?}");
+    assert!(e.to_string().contains("unauthorized_client"), "{e}");
+}
+
 #[tokio::test]
 async fn missing_keychain_entry_is_an_auth_error() {
     let server = MockServer::start().await;
