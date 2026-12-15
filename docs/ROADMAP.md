@@ -13187,6 +13187,46 @@ within Mimestream and can't sync with Gmail.
       *(2026-11-17, later the same day: the owner chose the link for 0.3.0
       after all, and the notes in the app stay here for later. The link is
       "What's new link in the update notice" in 0.3.0)*
+      *(ideas to weigh when this is picked up, owner, 2026-12-15)*:
+      - Required: the update notice's What's new button shows what's new
+        in the version it offers, as it does now.
+      - What's new is more than the changelog: a page per version, like
+        the one VS Code shows after an update, with headings, the
+        release's new screenshots, more than a sentence for a bigger
+        feature, and loops where they help. It could be a view in the
+        app, a page per version on the website, or GitHub Pages; still to
+        decide. A view in the app fits a little less well, because a
+        release's pictures and website changes are finished only after it
+        is published (its release docs pull request), but either could
+        work.
+      - On the first start after an update (not after a fresh install),
+        the app shows what's new in the version it now runs, as VS Code
+        does. A setting turns this off; it is on by default.
+
+      Questions for then:
+      - Telling an update from a fresh install: the app would keep the
+        last version it ran in its settings (it keeps none today), and no
+        stored version means a fresh install. Installs from before the
+        change have none either, so the first version with it either shows
+        nothing on its first start or treats an existing cache as an
+        update.
+      - Skipped versions: someone who updates across several versions
+        should see each of them, or one page covering the range.
+      - Betas: whether a beta shows it on start, and which page, since a
+        beta's features are documented only at the stable release.
+      - The page has to exist when the update reaches people. Today the
+        release docs pull request merges after the release, so either the
+        version's page goes up before the update manifest does, or the app
+        falls back to the release notes until it is there.
+      - Privacy: opening a page from the website at start is a request
+        the person didn't ask for. The policy's "Update checks" and
+        Settings → Privacy would need a line, and the new setting a row on
+        the Privacy page (the settings test requires one). A page shipped
+        inside the app makes no request, but can't carry pictures finished
+        after the release.
+      - Where it opens: the browser, or a window of the app, which would
+        need its content security policy and capabilities widened to load
+        the site.
 
 - [ ] The read envelope's flap opening and closing *(owner, 2026-11-14,
       while reviewing icons: "can read / unread open / close the
