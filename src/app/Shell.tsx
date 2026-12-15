@@ -118,7 +118,7 @@ import {
 import { LabelPicker } from "../features/mailbox/ui/LabelPicker";
 import { ShortcutsHelp } from "../features/mailbox/ui/ShortcutsHelp";
 import { GO_TO_MS, goToView } from "../features/mailbox/model/shortcuts";
-import { useOlderMail } from "../features/mailbox/ui/useOlderMail";
+import { useOlderMail, useRetryWhenSignedBackIn } from "../features/mailbox/ui/useOlderMail";
 import { type ActionDone, useThreadAction } from "../features/mailbox/ui/useThreadAction";
 import { anchorBelow, Menu, type MenuAnchor, MenuItem, MenuSeparator } from "../shared/ui/Menu";
 import { MoreIcon } from "../shared/ui/icons";
@@ -612,6 +612,7 @@ export function Shell() {
     : gmailToCome
       ? { ...older, status: "loading" as const }
       : older;
+  useRetryWhenSignedBackIn(shownOlder);
   const footer = shownOlder.status !== "idle";
   const settledEmpty = readHere && threads.length === 0 && !footer ? selection.view : null;
   const [lastEmpty, setLastEmpty] = useState<MailView | null>(null);

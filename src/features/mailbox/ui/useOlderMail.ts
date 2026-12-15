@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { commands } from "../../../platform/tauri/bindings";
+import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
+import { type AccountFilter, commands } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { keys } from "../../../shared/lib/queries";
+import { signInReturns } from "../model/signInReturns";
 import { type Selection, selectionKey } from "../model/views";
 
 export type OlderStatus = "idle" | "loading" | "error";
@@ -37,7 +38,15 @@ export function useOlderMail(selection: Selection, paged: Selection = selection)
   const key = selectionKey(olderSelection(paged));
   const [exhausted, setExhausted] = useState<ReadonlySet<string>>(() => new Set());
   const mutation = useMutation({
-    mutationFn: async ({ shown, asked }: { shown: Selection; asked: Selection }) => {
+    mutationFn: async ({
+      shown,
+      asked,
+    }: {
+      shown: Selection;
+      asked: Selection;
+      /** Sign-in returns of its accounts when sent (`signInReturns`). */
+      returns: number;
+    }) => {
       const a = olderSelection(asked);
       const result = await unwrap(commands.threadsLoadOlder(a.accounts, a.view));
       if (result.failed > 0) {
@@ -60,6 +69,11 @@ export function useOlderMail(selection: Selection, paged: Selection = selection)
       await qc.invalidateQueries({ queryKey: keys.threads(shown) });
     },
   });
+  const ask = () => ({
+    shown: selection,
+    asked: paged,
+    returns: signInReturns.count(olderSelection(paged).accounts),
+  });
   const forThis =
     mutation.variables !== undefined &&
     selectionKey(olderSelection(mutation.variables.asked)) === key;
@@ -76,7 +90,34 @@ export function useOlderMail(selection: Selection, paged: Selection = selection)
     /** Any view's load is running (one at a time). */
     busy: mutation.isPending,
     status,
-    load: () => mutation.mutate({ shown: selection, asked: paged }),
-    retry: () => mutation.mutate({ shown: selection, asked: paged }),
+    /** The accounts Gmail is asked for this view's older mail. */
+    accounts: olderSelection(paged).accounts,
+    /** Sign-in returns of its accounts when this view's request was sent. */
+    returns: forThis ? mutation.variables.returns : 0,
+    load: () => mutation.mutate(ask()),
+    retry: () => mutation.mutate(ask()),
   };
+}
+
+/**
+ * Asks again, once, when the list shows "Try again" for a request sent
+ * before an account it covers came back after Google signed it out (a token
+ * it ended, or a change of OAuth client): the footer stayed until it was
+ * clicked, though the account worked again. Only sign-outs: other failures
+ * still wait for the click. `older` is what the list shows, so a view that
+ * shows no "Try again" isn't asked for. The new request keeps the new
+ * count, so each return asks once.
+ */
+export function useRetryWhenSignedBackIn(older: {
+  status: OlderStatus;
+  accounts: AccountFilter;
+  returns: number;
+  retry: () => void;
+}) {
+  useSyncExternalStore(signInReturns.subscribe, signInReturns.version);
+  const back = older.status === "error" && signInReturns.count(older.accounts) > older.returns;
+  const retry = useEffectEvent(() => older.retry());
+  useEffect(() => {
+    if (back) retry();
+  }, [back]);
 }
