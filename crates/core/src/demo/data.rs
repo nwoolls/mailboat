@@ -40,7 +40,8 @@ pub struct DemoData {
 /// An address with its own mail server in the demo's file, on the account
 /// with `account` as its address. Its server is made up, so the demo can
 /// show the address in Settings and the From list but never send through
-/// it (`no_mail_server_in_demo` refuses sending, saving and testing).
+/// it: `no_mail_server_in_demo` refuses saving and testing, and sending
+/// fails before connecting, since no password for it is kept.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DemoMailServer {

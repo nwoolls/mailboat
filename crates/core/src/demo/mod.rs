@@ -106,15 +106,25 @@ fn seed_mail_servers(
     if !existing.is_empty() {
         return Ok(());
     }
+    // Every entry's account first, so a wrong one saves none of them (a
+    // later start would otherwise skip the rest, finding one saved).
+    let owners = servers
+        .iter()
+        .map(|s| {
+            added
+                .iter()
+                .find(|(_, e)| *e == s.account)
+                .map(|(id, _)| *id)
+                .ok_or_else(|| {
+                    crate::CoreError::Config(format!(
+                        "No demo account {} for a mail server",
+                        s.account
+                    ))
+                })
+        })
+        .collect::<Result<Vec<_>>>()?;
     let passwords = crate::auth::tokens::MemoryStore::default();
-    for s in servers {
-        let account = added
-            .iter()
-            .find(|(_, e)| *e == s.account)
-            .map(|(id, _)| *id)
-            .ok_or_else(|| {
-                crate::CoreError::Config(format!("No demo account {} for a mail server", s.account))
-            })?;
+    for (s, account) in servers.iter().zip(owners) {
         let input = crate::smtp::SmtpIdentityInput {
             id: None,
             account_id: account,
