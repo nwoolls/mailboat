@@ -12988,6 +12988,21 @@ within Mimestream and can't sync with Gmail.
       running) until the new search has answered, and show "No matches"
       only once it has.
 
+- [x] The cache can't answer `subject:`, `to:`, or words next to an
+      operator *(found looking into the "No matches" item above,
+      2026-12-14; the owner put it in 0.6.0)*. A search such as
+      `from:maya subject:launch` went to the full-text search as the words
+      "from", "maya", "subject" and "launch", so it found nothing until
+      Gmail answered, and nothing offline. *(Done 2026-12-14, branch
+      `search-cache-terms`: the cache answers `subject:` (a piece of the
+      subject), `to:` (an address or name on the To, Cc or Bcc line, as
+      Gmail's does), `cc:` and `bcc:`, in the search box and in saved
+      searches, as it does `from:`. In the search box, words next to the
+      cache's terms are looked for in the cache's text while the terms
+      keep their meaning, ranked by the words, and Gmail's matches for the
+      whole text still join them. `to:me`, `has:`, dates, `OR`, groups and
+      words written with `-` or `+` still go to Gmail as before.)*
+
 ## Later / unscheduled
 
 - [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply

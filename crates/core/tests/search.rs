@@ -3,7 +3,7 @@
 //! their subject or people come before those matched only in the text.
 
 use mail_core::db::store::{self, IncomingMessage, IncomingThread};
-use mail_core::db::{accounts, query, Db};
+use mail_core::db::{accounts, local_search, query, Db};
 use mail_core::model::*;
 
 fn add_account(db: &Db) -> Account {
@@ -744,8 +744,7 @@ fn the_box_answers_the_caches_own_terms_from_the_cache() {
     // With an `account:` term too, which is taken out first.
     assert_eq!(desktop("account:rivera in:trash"), ["Old draft"]);
     assert!(desktop("account:northwind in:trash").is_empty());
-    // A word is looked for as before (mixed with these terms too: only
-    // text made of them alone is the cache's).
+    // A word alone is looked for as before.
     assert_eq!(desktop("trash"), ["Words only"]);
     // An AI app's search (Spam and Trash off) never takes in the Trash.
     assert!(list(&db, AccountFilter::All, boxed("in:trash")).is_empty());
@@ -922,4 +921,174 @@ fn from_me_counts_the_accounts_own_send_as_addresses() {
         ),
         ["Alias", "Main address"]
     );
+}
+
+fn person(name: &str, email: &str) -> Address {
+    Address {
+        name: Some(name.into()),
+        email: email.into(),
+    }
+}
+
+/// One email from Maya, with its subject, recipients, text and label.
+#[allow(clippy::too_many_arguments)]
+fn add_sent(
+    db: &Db,
+    account: AccountId,
+    id: &str,
+    subject: &str,
+    to: Vec<Address>,
+    cc: Vec<Address>,
+    bcc: Vec<Address>,
+    snippet: &str,
+    label: &str,
+    date: i64,
+) {
+    store::upsert_thread(
+        &mut db.conn(),
+        account,
+        &IncomingThread {
+            gmail_thread_id: id.into(),
+            messages: vec![IncomingMessage {
+                gmail_message_id: id.into(),
+                label_ids: vec![label.into()],
+                internal_date: date,
+                snippet: snippet.into(),
+                subject: subject.into(),
+                from: Some(person("Maya Chen", "maya@x.example")),
+                to,
+                cc,
+                bcc,
+                ..Default::default()
+            }],
+        },
+    )
+    .unwrap();
+}
+
+fn recipients_db() -> (Db, AccountId) {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_named_account(&db, "sub-a", "alex@rivera.example");
+    add_sent(
+        &db,
+        a,
+        "t1",
+        "Launch plan",
+        vec![person("Priya Raman", "priya@x.example")],
+        vec![person("Jordan Park", "jordan@x.example")],
+        vec![],
+        "Notes for next week.",
+        "INBOX",
+        1_000,
+    );
+    add_sent(
+        &db,
+        a,
+        "t2",
+        "Budget",
+        vec![person("Jordan Park", "jordan@x.example")],
+        vec![],
+        vec![person("Sam Okafor", "sam@x.example")],
+        "Launch notes attached.",
+        "SENT",
+        2_000,
+    );
+    add_sent(
+        &db,
+        a,
+        "t3",
+        "Launch recap",
+        vec![person("Priya Raman", "priya@x.example")],
+        vec![],
+        vec![],
+        "Thanks, all.",
+        "TRASH",
+        3_000,
+    );
+    (db, a)
+}
+
+/// `subject:`, `to:`, `cc:` and `bcc:` are answered by the cache, as
+/// `from:` is: a piece of the subject, or of a recipient's address or name
+/// (`to:` on any of the three lines, as Gmail's does).
+#[test]
+fn the_cache_answers_subject_and_recipient_terms() {
+    let (db, _) = recipients_db();
+    let found = |text: &str| list(&db, AccountFilter::All, boxed(text));
+    assert_eq!(found("subject:launch"), ["Launch plan"]);
+    assert_eq!(found(r#"subject:"launch plan""#), ["Launch plan"]);
+    assert!(
+        found("subject:notes").is_empty(),
+        "the text isn't the subject"
+    );
+    assert_eq!(found("to:priya"), ["Launch plan"]);
+    assert_eq!(found("to:jordan"), ["Budget", "Launch plan"]);
+    assert_eq!(found("to:sam@x.example"), ["Budget"]);
+    assert_eq!(found("cc:jordan"), ["Launch plan"]);
+    assert_eq!(found("bcc:okafor"), ["Budget"]);
+    assert_eq!(found("to:jordan -cc:jordan"), ["Budget"]);
+    // Recipients' fields aren't words to match: "name" and "email" are
+    // the JSON's keys, not anyone's.
+    assert!(found("to:email").is_empty());
+    // The Trash counts only when the search takes it in: the desktop's
+    // does for text that names it, an AI app's never.
+    assert!(found("subject:recap").is_empty());
+    assert_eq!(
+        list(
+            &db,
+            AccountFilter::All,
+            local_search::search_box_view(boxed("subject:recap in:trash"))
+        ),
+        ["Launch recap"]
+    );
+    assert!(local_search::parse("subject:launch").is_some());
+}
+
+/// Words next to the cache's terms are looked for in the cache's text, and
+/// the terms keep their meaning: `from:maya subject:launch notes` finds
+/// Maya's emails about the launch that mention notes, without Gmail.
+#[test]
+fn words_next_to_the_caches_terms_are_answered_by_the_cache() {
+    let (db, a) = recipients_db();
+    let found = |text: &str| list(&db, AccountFilter::All, boxed(text));
+    assert_eq!(found("from:maya subject:launch notes"), ["Launch plan"]);
+    assert_eq!(found("subject:launch next week"), ["Launch plan"]);
+    assert_eq!(found(r#"to:jordan "launch notes""#), ["Budget"]);
+    assert_eq!(found("from:maya launch"), ["Budget", "Launch plan"]);
+    // The last word may be half typed, as with words alone.
+    assert_eq!(found("to:priya not"), ["Launch plan"]);
+    assert!(found("from:priya notes").is_empty());
+    // The trashed recap is left out, as words alone leave it.
+    assert!(found("to:priya thanks").is_empty());
+    assert_eq!(
+        list(
+            &db,
+            AccountFilter::All,
+            MailView::Search {
+                text: "to:priya thanks".into(),
+                with_spam_trash: true,
+            }
+        ),
+        ["Launch recap"]
+    );
+    // What Gmail's own search found for the whole text counts too (an
+    // email whose text isn't in the cache).
+    db.conn()
+        .execute(
+            "INSERT INTO search_hits (account_id, query, thread_id)
+             SELECT ?1, ?2, thread_id FROM messages WHERE subject = 'Budget'",
+            rusqlite::params![a, query::search_key("subject:budget forecast", false)],
+        )
+        .unwrap();
+    assert_eq!(found("subject:budget forecast"), ["Budget"]);
+}
+
+/// Text with terms and words is ranked by its words: a subject match on
+/// them comes before one only in the text.
+#[test]
+fn terms_with_words_rank_by_the_words() {
+    let (db, _) = recipients_db();
+    let page = search_page(&db, "from:maya launch", None, 10);
+    assert_eq!(subjects(&page), ["Launch plan", "Budget"]);
+    assert!(page.next_cursor.is_none());
 }
