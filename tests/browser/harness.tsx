@@ -76,7 +76,8 @@
  *                                 A search for `from:maya subject:launch`
  *                                 finds nothing until Gmail is searched for
  *                                 it; `window.__holdGmailSearch()` holds
- *                                 that until `__releaseGmailSearch()`
+ *                                 Gmail's answer to any search until
+ *                                 `__releaseGmailSearch()`
  *   &categories=1                 (shell) Inbox categories on, every one
  *                                 shown, the demo's Inbox sorted into them;
  *                                 `=primary-empty` or `=inbox-empty` with
@@ -907,18 +908,20 @@ const answer = (cmd: string, args: unknown): unknown => {
         record(`threads_load_older ${view.kind}:${view.query ?? ""}`);
       if (fails && view && fails.includes(view.label ?? view.kind))
         return { added: 0, exhausted: false, failed: 1 };
-      // Gmail's search for `GMAIL_ONLY` finds Maya's conversations;
-      // `window.__holdGmailSearch()` holds its answer until the test calls
-      // `window.__releaseGmailSearch()`.
-      if (view?.kind === "search" && (view as { text?: string }).text === GMAIL_ONLY) {
+      // Gmail's search for `GMAIL_ONLY` finds Maya's conversations, and
+      // for any other text nothing. `window.__holdGmailSearch()` holds a
+      // search's answer until the test calls `window.__releaseGmailSearch()`.
+      if (view?.kind === "search") {
         const g = window as unknown as { __gmailHeld?: (() => void)[]; __gmailFound?: boolean };
-        const found = () => {
+        const gmailAnswer = () => {
+          if ((view as { text?: string }).text !== GMAIL_ONLY)
+            return { added: 0, exhausted: true, failed: 0 };
           g.__gmailFound = true;
           return { added: 2, exhausted: true, failed: 0 };
         };
         const held = g.__gmailHeld;
-        if (held) return new Promise((done) => held.push(() => done(found())));
-        return found();
+        if (held) return new Promise((done) => held.push(() => done(gmailAnswer())));
+        return gmailAnswer();
       }
       return { added: 0, exhausted: true, failed: 0 };
     }
@@ -1677,7 +1680,9 @@ function inRowsView(args: unknown): boolean {
 const { Harness } = await import("./HarnessApp");
 // `&staleTime=app`: data stays fresh 30 s, as in the app (src/app/App.tsx);
 // a view opened again within that isn't read again. Not the default here,
-// where every view is read again.
+// where every view is read again. `&network=app`: offline, queries and
+// mutations run as in the app (src/app/queryClient.ts) instead of pausing.
+const appNetwork = new URLSearchParams(location.search).get("network") === "app";
 const client = new QueryClient({
   defaultOptions: {
     queries: {
@@ -1685,7 +1690,9 @@ const client = new QueryClient({
       ...(new URLSearchParams(location.search).get("staleTime") === "app"
         ? { staleTime: 30_000, refetchOnWindowFocus: false }
         : {}),
+      ...(appNetwork ? { networkMode: "offlineFirst" as const } : {}),
     },
+    ...(appNetwork ? { mutations: { networkMode: "always" as const } } : {}),
   },
 });
 // Marks every list out of date, as the app does after an action moves mail.

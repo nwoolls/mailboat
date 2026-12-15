@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { commands, events } from "../platform/tauri/bindings";
 import type {
@@ -35,7 +36,7 @@ import {
   categoryTabId,
   INBOX_TABPANEL_ID,
 } from "../features/mailbox/ui/CategoryTabs";
-import { useQueryClient } from "@tanstack/react-query";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { IS_TAURI, isNotFound, unwrap } from "../platform/tauri/ipc";
 import { indexAccounts, syncAttention } from "../features/accounts/model/accounts";
 import { Sidebar } from "../features/accounts/ui/Sidebar";
@@ -590,8 +591,16 @@ export function Shell() {
   // often finds nothing here, and Gmail is asked only once the text stops
   // changing. Until Gmail has answered, an empty list says Gmail is being
   // searched, not "No matches": that flashed for about a second each time
-  // the search changed (2026-12-14).
+  // the search changed (2026-12-14). Offline, Gmail can't be asked, so the
+  // list says what the cache found. While the next search's own answer is
+  // on its way, the last one's empty page stands in, and the line stays
+  // rather than blinking off with each letter typed.
+  const online = useSyncExternalStore(
+    (changed) => onlineManager.subscribe(changed),
+    () => onlineManager.isOnline(),
+  );
   const gmailToCome =
+    online &&
     typed &&
     !emptyDraft &&
     threads.length === 0 &&

@@ -12992,7 +12992,16 @@ within Mimestream and can't sync with Gmail.
       usually finds nothing, and Gmail is asked only once the text has
       stopped changing for 700 ms. The empty list now says "Searching
       Gmail…" until Gmail has answered, and "No matches" only after.
+      Offline, where Gmail can't be asked, it says "No matches" at once.
       `tests/browser/search-gmail.spec.ts`.)*
+
+- [ ] Return in the search box gives up when the cache finds nothing,
+      though Gmail is still searching *(found in review, 2026-12-15; from
+      before the "No matches" fix above)*. Return takes the keyboard to the
+      results once they're in; with no local results it leaves the focus
+      in the box at once, so when Gmail's results arrive the list doesn't
+      take the keyboard. Keep it waiting until rows arrive, Gmail has
+      nothing more, or the search fails.
 
 ## Later / unscheduled
 
