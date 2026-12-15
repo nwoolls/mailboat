@@ -6727,6 +6727,33 @@ the way, and one bug in the app caused flaky failures; all three are in
         ([run](https://github.com/nwoolls/mailboat/actions/runs/47727329219/job/146328561599)):
         the same failure (the menu wasn't there after the hover, line 419).
         The branch was made before this fix reached `main`.
+      - 2026-12-15, CI on `main` after #486 (the 0.6.0-beta.4 version
+        commit: no app or test code), browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/49479351258/job/152318821556)):
+        the click on the first email's ⋯ timed out (`locator.click`,
+        line 469, 30 s), with the same call log: "not stable" three times,
+        then the email's date intercepting the pointer, then "not visible"
+        until the timeout.
+      - Fixed 2026-12-15 (branch `flaky-menu-hover`), in the test. Unlike
+        the 2026-12-06 failure, the reader stayed at its top until the
+        click, and the click scrolled it. The test clicked ⋯ straight after
+        the hover, while the buttons were still fading in, so Playwright
+        retried, and each retry scrolls the target into view with another
+        alignment; the fourth aligns it with the reader's top. When the
+        fade ended just before that fourth try, the click scrolled the
+        reader 65 px (the trace shows the button at the reader's top edge),
+        the header left the pointer, and its buttons hid. The test now
+        opens the menu with the file's `emailMenu` helper, which centers
+        the header, waits for the reader to stand still, hovers, and waits
+        until the buttons are shown and done moving before clicking. Two
+        other tests in the file that hovered and clicked straight away
+        ("a button acts on its own email…" and "a reply that has to wait on
+        Gmail…") now use `emailButton` the same way. With the fade made to
+        end just before the fourth try and the page stalled for 500 ms on
+        the reader's first scroll (a slow runner), the old test failed 3 of
+        3 with CI's call log and the new one passed 6 of 6. With the fix
+        the file passed 136 of 136 (4 repeats, 4 workers) and 34 of 34 on the
+        slowed page.
 
 - [x] `email-actions.spec.ts`: "opened from the Trash, Reply answers the
       deleted email shown, not one folded away" (line 480).
