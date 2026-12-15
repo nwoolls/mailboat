@@ -333,6 +333,12 @@ Plan 2, in full, without its checkpoint (dropped 2026-11-14: see Stage B).
 
 ### Stage B (once Google approves Mailboat's own client)
 
+*Update 2026-12-15: Google approved the client, and the owner went ahead.
+The requirements are in `docs/PAID.md` and ship in 1.0.0. Where they
+differ from this plan, `docs/PAID.md` is newer: one route for all of an
+app's accounts (not both), a 14-day trial with no card, and up to 3
+devices.*
+
 *Update 2026-11-14: the owner dropped Stage A's checkpoint (Plan 2 →
 Checkpoint). Stage B no longer waits on how the free release is taken up,
 only on Google's decision on the verification; if Google approves, the

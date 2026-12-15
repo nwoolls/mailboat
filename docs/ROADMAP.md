@@ -4005,7 +4005,8 @@ steps are those of Plan 1 there.*
 *Waits on Google's decision on the verification, not on a checkpoint
 (owner, 2026-11-14; it was "only if the Milestone 17 checkpoint says
 yes"). If Google approves, the owner decides from there.* *(Google
-approved it on 2026-12-13.)*
+approved it on 2026-12-13. The owner went ahead on 2026-12-15: it ships
+in 1.0.0.)*
 
 - [x] Google verification for Mailboat's own OAuth client: domain verified
       in Search Console, consent screen (name, logo, home page, privacy
@@ -4019,19 +4020,56 @@ approved it on 2026-12-13.)*
       *(Approved 2026-12-13, for every sensitive and restricted permission; recertified
       every year, see `docs/GOOGLE-VERIFICATION.md` → Status. The owner
       decides the rest of this milestone)*
-- [ ] The client's ID and secret only in official builds, added when
-      building; never in the public code
-- [ ] Polar store and license keys (up to 2 devices), with a sandbox
-      purchase first; price decided then (it buys setup-free sign-in,
-      not features, so it may be below Plan 1's price)
-- [ ] First launch offers both: "Use your own Google credentials
-      (free)" or "Subscribe: no setup". Users can switch either way by
-      signing each account in again
+*Requirements agreed with the owner on 2026-12-15, with the reasons and
+the choices not made, in `docs/PAID.md`. It ships in 1.0.0. Where they
+differ from Plan 3 in `docs/RELEASE.md` (a trial with a card, 2 devices,
+accounts on both routes in one app), `docs/PAID.md` is newer.*
+
+- [ ] First start asks which route, on one very simple screen that isn't
+      pushy: free (create, secure and maintain your own Google Cloud
+      project; Google signs accounts out every 7 days) or paid (no
+      setup). New installs only; existing users hear of it in What's new
+      and Settings
+- [ ] Change route at any time in the app, both ways, for every account
+      at once (no mixing); revoke the old client's tokens with Google on
+      a switch; builds on 0.6.0's sign-in-again for a token from another
+      client
+- [ ] The client's ID and secret only in official builds (betas too),
+      added when building and obfuscated in the binary; never in the
+      public code or a readable file, never where the free route keeps
+      its credentials. The official app uses the paid client only with a
+      valid license. A careful design first, recorded in the decisions
+      table
+- [ ] Rotate the secret every 6 months (at once if it leaks): new secret,
+      a release with it, 30 days, then disable the old one. The client ID
+      is never replaced. A build with a disabled secret shows "Update to
+      keep signing in" instead of a generic error
+- [ ] Polar store: monthly and yearly (yearly discounted), license keys
+      for up to 3 devices, any number of accounts, a 14-day trial with no
+      card, and 100% discount codes for free licenses (owner, friends,
+      testers). A sandbox purchase first, which also confirms a fully
+      discounted subscription keeps its key; price decided then
+- [ ] License in the app: key in the keychain, checked with Polar's
+      public API about once a day, 7 days' grace offline; Settings shows
+      the plan, "Deactivate this device" and a link to Polar's customer
+      portal
+- [ ] An ended subscription (canceled anywhere, failed payment, trial
+      over), after the grace: stop using the paid client, keep mail
+      readable, pause sync and sending, and a calm banner offering
+      "Renew" or "Use your own Google credentials"
+- [ ] The free route makes no new network request (no Polar), pinned in
+      `BEHAVIORS`; the policy, Settings → Privacy and the content
+      security policy name Polar for the paid route only
+- [ ] Website: today's message stays (free with your own Google Cloud
+      project, same drawbacks); the paid option beside it, not the
+      headline. Terms of sale and a refund policy before anyone pays
 - [ ] Wind-down promise on the website before anyone pays: notice,
       refunds for unused time, and subscribers can switch to their own
       credentials and carry on
 - [ ] Revisit a company (LLC) once there's revenue: it would hide the
-      owner's name and limit personal liability
+      owner's name and limit personal liability *(owner, 2026-12-15:
+      still waits for revenue; a short check with an accountant or
+      lawyer about liability before the first sale)*
 - [ ] Promotion if wanted: options and costs in `docs/RELEASE.md` →
       Promotion
 
@@ -13084,6 +13122,89 @@ within Mimestream and can't sync with Gmail.
       The owner tried it with a switch of OAuth client: "Try again" stays
       until every account is signed back in, which is fine.)*
 
+## 1.0.0
+
+*Opened by the owner on 2026-12-15. 1.0.0 is the release that adds the
+paid option (Milestone 18, requirements in `docs/PAID.md`): taking money is
+when people expect stability, so it is the first major version, with one
+`major` changeset and betas as `1.0.0-beta.N`. Done when: each item below
+is built, the owner has tried it, the release docs are ready, and the
+owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
+
+- [ ] The paid option: every open item in Milestone 18
+- [ ] What's new in an available update *(owner idea, 2026-11-08; maybe for
+      the Polish Spike, not likely)*: when the update notice says a version
+      is available, let the person read what changed in it before installing.
+      The Tauri updater supports release notes: its manifest (`latest.json`)
+      can carry them, and the plugin hands them back with the update
+      (`Update::body`). The app leaves them out on purpose: only the
+      download is signed, not the manifest, so a tampered manifest could put
+      any text in the window (`updates.rs` and `releaseFiles.ts` say so), and
+      the release notes themselves come from `CHANGELOG.md` and go on the
+      GitHub release. To decide: a "What's new" link in the notice that opens
+      that version's release page in the browser (simplest: nothing is shown
+      in the window, and the address follows from the version), notes signed
+      the way the download is and checked against the public key before the
+      app shows them as plain text (never HTML), or both.
+      *(moved from "Later / unscheduled" into 0.3.0, owner, 2026-11-14)*
+      *(parked, moved from 0.3.0 to "Later / unscheduled", owner,
+      2026-11-17: the owner wants the notes shown in the app, signed like
+      the download and checked against the app's key before they show as
+      plain text, with no link to GitHub, since casual users shouldn't need
+      to know about it; and not half-done. That is three pull requests (the
+      release workflow signs the notes and puts them in `latest.json`, the
+      app checks them, a "What's new" view with a mockup first) and two
+      betas to prove it end to end)*
+      *(2026-11-17, later the same day: the owner chose the link for 0.3.0
+      after all, and the notes in the app stay here for later. The link is
+      "What's new link in the update notice" in 0.3.0)*
+      *(ideas to weigh when this is picked up, owner, 2026-12-15)*:
+      - Required: the update notice's What's new button shows what's new
+        in the version it offers, as it does now.
+      - What's new is more than the changelog: a page per version, like
+        the one VS Code shows after an update, with headings, the
+        release's new screenshots, more than a sentence for a bigger
+        feature, and loops where they help. It could be a view in the
+        app, a page per version on the website, or GitHub Pages; still to
+        decide. A view in the app fits a little less well, because a
+        release's pictures and website changes are finished only after it
+        is published (its release docs pull request), but either could
+        work.
+      - On the first start after an update (not after a fresh install),
+        the app shows what's new in the version it now runs, as VS Code
+        does. A setting turns this off; it is on by default.
+
+      Questions for then:
+      - Telling an update from a fresh install: the app would keep the
+        last version it ran in its settings (it keeps none today), and no
+        stored version means a fresh install. Installs from before the
+        change have none either, so the first version with it either shows
+        nothing on its first start or treats an existing cache as an
+        update.
+      - Skipped versions: someone who updates across several versions
+        should see each of them, or one page covering the range.
+      - Betas: whether a beta shows it on start, and which page, since a
+        beta's features are documented only at the stable release.
+      - The page has to exist when the update reaches people. Today the
+        release docs pull request merges after the release, so either the
+        version's page goes up before the update manifest does, or the app
+        falls back to the release notes until it is there.
+      - Privacy: opening a page from the website at start is a request
+        the person didn't ask for. The policy's "Update checks" and
+        Settings → Privacy would need a line, and the new setting a row on
+        the Privacy page (the settings test requires one). A page shipped
+        inside the app makes no request, but can't carry pictures finished
+        after the release.
+      - Where it opens: the browser, or a window of the app, which would
+        need its content security policy and capabilities widened to load
+        the site.
+      *(moved from "Later / unscheduled" into 1.0.0, owner, 2026-12-15:
+      it is how people already on the free route hear about the paid
+      option, instead of a prompt to subscribe)*
+
+- [ ] Release docs: website, policy, `docs/FEATURES.md` and pictures for
+      1.0.0, in one draft pull request merged after the release
+
 ## Later / unscheduled
 
 - [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply
@@ -13161,72 +13282,7 @@ within Mimestream and can't sync with Gmail.
   0.5.0 as "Sign-in codes kept out of clipboard history", without the
   sync half (owner, 2026-12-06)*
 
-- [ ] What's new in an available update *(owner idea, 2026-11-08; maybe for
-      the Polish Spike, not likely)*: when the update notice says a version
-      is available, let the person read what changed in it before installing.
-      The Tauri updater supports release notes: its manifest (`latest.json`)
-      can carry them, and the plugin hands them back with the update
-      (`Update::body`). The app leaves them out on purpose: only the
-      download is signed, not the manifest, so a tampered manifest could put
-      any text in the window (`updates.rs` and `releaseFiles.ts` say so), and
-      the release notes themselves come from `CHANGELOG.md` and go on the
-      GitHub release. To decide: a "What's new" link in the notice that opens
-      that version's release page in the browser (simplest: nothing is shown
-      in the window, and the address follows from the version), notes signed
-      the way the download is and checked against the public key before the
-      app shows them as plain text (never HTML), or both.
-      *(moved from "Later / unscheduled" into 0.3.0, owner, 2026-11-14)*
-      *(parked, moved from 0.3.0 to "Later / unscheduled", owner,
-      2026-11-17: the owner wants the notes shown in the app, signed like
-      the download and checked against the app's key before they show as
-      plain text, with no link to GitHub, since casual users shouldn't need
-      to know about it; and not half-done. That is three pull requests (the
-      release workflow signs the notes and puts them in `latest.json`, the
-      app checks them, a "What's new" view with a mockup first) and two
-      betas to prove it end to end)*
-      *(2026-11-17, later the same day: the owner chose the link for 0.3.0
-      after all, and the notes in the app stay here for later. The link is
-      "What's new link in the update notice" in 0.3.0)*
-      *(ideas to weigh when this is picked up, owner, 2026-12-15)*:
-      - Required: the update notice's What's new button shows what's new
-        in the version it offers, as it does now.
-      - What's new is more than the changelog: a page per version, like
-        the one VS Code shows after an update, with headings, the
-        release's new screenshots, more than a sentence for a bigger
-        feature, and loops where they help. It could be a view in the
-        app, a page per version on the website, or GitHub Pages; still to
-        decide. A view in the app fits a little less well, because a
-        release's pictures and website changes are finished only after it
-        is published (its release docs pull request), but either could
-        work.
-      - On the first start after an update (not after a fresh install),
-        the app shows what's new in the version it now runs, as VS Code
-        does. A setting turns this off; it is on by default.
-
-      Questions for then:
-      - Telling an update from a fresh install: the app would keep the
-        last version it ran in its settings (it keeps none today), and no
-        stored version means a fresh install. Installs from before the
-        change have none either, so the first version with it either shows
-        nothing on its first start or treats an existing cache as an
-        update.
-      - Skipped versions: someone who updates across several versions
-        should see each of them, or one page covering the range.
-      - Betas: whether a beta shows it on start, and which page, since a
-        beta's features are documented only at the stable release.
-      - The page has to exist when the update reaches people. Today the
-        release docs pull request merges after the release, so either the
-        version's page goes up before the update manifest does, or the app
-        falls back to the release notes until it is there.
-      - Privacy: opening a page from the website at start is a request
-        the person didn't ask for. The policy's "Update checks" and
-        Settings → Privacy would need a line, and the new setting a row on
-        the Privacy page (the settings test requires one). A page shipped
-        inside the app makes no request, but can't carry pictures finished
-        after the release.
-      - Where it opens: the browser, or a window of the app, which would
-        need its content security policy and capabilities widened to load
-        the site.
+- What's new in an available update: *moved to 1.0.0 (owner, 2026-12-15)*
 
 - [ ] The read envelope's flap opening and closing *(owner, 2026-11-14,
       while reviewing icons: "can read / unread open / close the
