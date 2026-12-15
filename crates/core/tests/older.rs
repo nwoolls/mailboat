@@ -428,6 +428,50 @@ async fn matches_on_cached_conversations_say_the_mail_changed() {
     .await
     .unwrap();
     assert_eq!(added, 0);
+    assert_eq!(told.load(std::sync::atomic::Ordering::Relaxed), 1);
+    // Walked again, nothing new is noted, and nothing is said.
+    let mut cursor = OlderCursor::default();
+    load_older(&db, &gmail, a, &view, 25, &mut cursor, &|| {
+        told.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    })
+    .await
+    .unwrap();
+    assert_eq!(told.into_inner(), 1);
+}
+
+/// A match already noted is said even when the next page fails.
+#[tokio::test]
+async fn matches_noted_before_a_failure_still_say_the_mail_changed() {
+    let server = MockServer::start().await;
+    Mock::given(path("/gmail/v1/users/me/threads"))
+        .and(query_param("q", "to:jordan"))
+        .and(query_param("pageToken", "p2"))
+        .respond_with(ResponseTemplate::new(400))
+        .mount(&server)
+        .await;
+    Mock::given(path("/gmail/v1/users/me/threads"))
+        .and(query_param("q", "to:jordan"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "threads": [{ "id": "t1" }],
+            "nextPageToken": "p2"
+        })))
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    cache(&db, a, "thread_t1.json");
+    let view = MailView::Search {
+        text: "to:jordan".into(),
+        with_spam_trash: false,
+    };
+    let (gmail, _) = client(&server.uri());
+    let mut cursor = OlderCursor::default();
+    let told = std::sync::atomic::AtomicUsize::new(0);
+    let result = load_older(&db, &gmail, a, &view, 25, &mut cursor, &|| {
+        told.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    })
+    .await;
+    assert!(result.is_err());
     assert_eq!(told.into_inner(), 1);
 }
 

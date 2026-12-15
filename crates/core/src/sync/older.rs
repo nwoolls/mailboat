@@ -176,8 +176,7 @@ pub async fn load_older(
             } else if let Some(key) = &hit_key {
                 // Already cached, but maybe matched on what the cache
                 // can't search (the body): remember Gmail found it.
-                record_hit(&db.conn(), account, key, &id)?;
-                hits_on_cached = true;
+                hits_on_cached |= record_hit(&db.conn(), account, key, &id)?;
             }
             continue;
         }
@@ -201,6 +200,9 @@ pub async fn load_older(
                 // next time. Cached threads are skipped, so that's cheap,
                 // and the IDs picked so far will be found again.
                 *cursor = OlderCursor::default();
+                if hits_on_cached {
+                    on_chunk();
+                }
                 return Err(e);
             }
         };
@@ -221,6 +223,10 @@ pub async fn load_older(
                     cursor.pending.push_front(id.clone());
                 }
                 cursor.exhausted = false;
+                // Matches already recorded still change what shows.
+                if n == 0 && hits_on_cached {
+                    on_chunk();
+                }
                 return Err(e);
             }
         };
@@ -248,16 +254,17 @@ pub async fn load_older(
 }
 
 /// Notes that Gmail's search for `key` matched this thread (by Gmail ID).
+/// Whether that's new (it wasn't noted already).
 fn record_hit(
     conn: &Connection,
     account: AccountId,
     key: &str,
     gmail_thread_id: &str,
-) -> Result<()> {
-    conn.execute(
+) -> Result<bool> {
+    let added = conn.execute(
         "INSERT OR IGNORE INTO search_hits (account_id, query, thread_id)
          SELECT ?1, ?2, id FROM threads WHERE account_id = ?1 AND gmail_thread_id = ?3",
         rusqlite::params![account, key, gmail_thread_id],
     )?;
-    Ok(())
+    Ok(added > 0)
 }
