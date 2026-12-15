@@ -1,9 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { type AccountFilter, type AccountId, commands } from "../../../platform/tauri/bindings";
+import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
+import { type AccountFilter, commands } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
-import { keys, useSyncStates } from "../../../shared/lib/queries";
-import { askAgainAfterSignIn, signedBackIn } from "../model/signedBackIn";
+import { keys } from "../../../shared/lib/queries";
+import { signInReturns } from "../model/signInReturns";
 import { type Selection, selectionKey } from "../model/views";
 
 export type OlderStatus = "idle" | "loading" | "error";
@@ -38,7 +38,15 @@ export function useOlderMail(selection: Selection, paged: Selection = selection)
   const key = selectionKey(olderSelection(paged));
   const [exhausted, setExhausted] = useState<ReadonlySet<string>>(() => new Set());
   const mutation = useMutation({
-    mutationFn: async ({ shown, asked }: { shown: Selection; asked: Selection }) => {
+    mutationFn: async ({
+      shown,
+      asked,
+    }: {
+      shown: Selection;
+      asked: Selection;
+      /** Sign-in returns of its accounts when sent (`signInReturns`). */
+      returns: number;
+    }) => {
       const a = olderSelection(asked);
       const result = await unwrap(commands.threadsLoadOlder(a.accounts, a.view));
       if (result.failed > 0) {
@@ -61,6 +69,11 @@ export function useOlderMail(selection: Selection, paged: Selection = selection)
       await qc.invalidateQueries({ queryKey: keys.threads(shown) });
     },
   });
+  const ask = () => ({
+    shown: selection,
+    asked: paged,
+    returns: signInReturns.count(olderSelection(paged).accounts),
+  });
   const forThis =
     mutation.variables !== undefined &&
     selectionKey(olderSelection(mutation.variables.asked)) === key;
@@ -79,54 +92,32 @@ export function useOlderMail(selection: Selection, paged: Selection = selection)
     status,
     /** The accounts Gmail is asked for this view's older mail. */
     accounts: olderSelection(paged).accounts,
-    /** When this view's last request was sent (ms), 0 for none. */
-    askedAt: forThis ? mutation.submittedAt : 0,
-    load: () => mutation.mutate({ shown: selection, asked: paged }),
-    retry: () => mutation.mutate({ shown: selection, asked: paged }),
+    /** Sign-in returns of its accounts when this view's request was sent. */
+    returns: forThis ? mutation.variables.returns : 0,
+    load: () => mutation.mutate(ask()),
+    retry: () => mutation.mutate(ask()),
   };
 }
 
 /**
  * Asks again, once, when the list shows "Try again" for a request sent
- * before an account it covers was signed back in: after a sign-out (a token
- * Google ended, or a change of OAuth client) the footer stayed until it was
+ * before an account it covers came back after Google signed it out (a token
+ * it ended, or a change of OAuth client): the footer stayed until it was
  * clicked, though the account worked again. Only sign-outs: other failures
  * still wait for the click. `older` is what the list shows, so a view that
- * shows no "Try again" isn't asked for.
- *
- * Sign-outs and returns are followed all the time, whatever the list shows:
- * an account can come back while the request is still on its way, or while
- * another view is open, and the failed request is asked again once its
- * "Try again" shows. A request sent after the return is newer than it, so
- * each return asks at most once.
+ * shows no "Try again" isn't asked for. The new request keeps the new
+ * count, so each return asks once.
  */
 export function useRetryWhenSignedBackIn(older: {
   status: OlderStatus;
   accounts: AccountFilter;
-  askedAt: number;
+  returns: number;
   retry: () => void;
 }) {
-  const states = useSyncStates().data;
-  const signedOut = useRef<ReadonlySet<AccountId>>(new Set());
-  const backAt = useRef<ReadonlyMap<AccountId, number>>(new Map());
-  // The request last asked again: an effect run twice (StrictMode) before
-  // the new request is in doesn't ask a second time.
-  const retried = useRef(0);
-  const retryIfBack = useEffectEvent((status: OlderStatus, askedAt: number) => {
-    if (status !== "error" || retried.current === askedAt) return;
-    if (!askAgainAfterSignIn(backAt.current, older.accounts, askedAt)) return;
-    retried.current = askedAt;
-    older.retry();
-  });
+  useSyncExternalStore(signInReturns.subscribe, signInReturns.version);
+  const back = older.status === "error" && signInReturns.count(older.accounts) > older.returns;
+  const retry = useEffectEvent(() => older.retry());
   useEffect(() => {
-    if (states) {
-      const r = signedBackIn(signedOut.current, states);
-      signedOut.current = r.signedOut;
-      if (r.back.length > 0) {
-        const now = Date.now();
-        backAt.current = new Map([...backAt.current, ...r.back.map((id) => [id, now] as const)]);
-      }
-    }
-    retryIfBack(older.status, older.askedAt);
-  }, [states, older.status, older.askedAt]);
+    if (back) retry();
+  }, [back]);
 }

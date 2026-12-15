@@ -120,3 +120,20 @@ test("an account back while another view is open asks again on coming back", asy
   await expect(tryAgain).toBeHidden();
   expect(await askedOlder(page)).toBe(before + 1);
 });
+
+test("a return counts even when the next sync starts before the screen is drawn", async ({
+  page,
+}) => {
+  await page.evaluate(() => (window as unknown as W).__syncStatus("authError"));
+  await frames(page);
+  await page.evaluate(() => {
+    (window as unknown as W).__olderFailsIn = [];
+  });
+  // The pass that worked, and the next one starting, in the same moment.
+  await page.evaluate(async () => {
+    const w = window as unknown as W;
+    await Promise.all([w.__syncStatus("idle"), w.__syncStatus("syncing")]);
+  });
+  await expect(page.getByRole("button", { name: "Try again" })).toBeHidden();
+  await expect(page.getByText("All caught up")).toBeVisible();
+});
