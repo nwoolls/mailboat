@@ -153,15 +153,15 @@ pub async fn load_older(
     // (from the box or saved), under the key its list reads.
     // Keyed by the text without its `account:` terms, as the list reads
     // them; text that is only those terms, or that the cache answers
-    // itself (`local_search::parse`), is listed without hits.
+    // itself (`local_search::parse`), is listed without hits, unless it
+    // still needs them (`local_search::records_gmail_hits`).
     let hits_for = |text: &str| {
         let rest = crate::db::local_search::split_accounts(text).1;
-        (!rest.trim().is_empty() && crate::db::local_search::parse(&rest).is_none())
+        crate::db::local_search::records_gmail_hits(&rest)
             .then(|| crate::db::query::search_key(&rest, with_spam_trash))
     };
     let hit_key = match (view, &saved_text) {
-        (MailView::Search { text, .. }, _) => hits_for(text),
-        (_, Some(text)) if crate::db::local_search::parse(text).is_none() => hits_for(text),
+        (MailView::Search { text, .. }, _) | (_, Some(text)) => hits_for(text),
         _ => None,
     };
 

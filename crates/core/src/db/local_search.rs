@@ -11,7 +11,8 @@
 //! full-text search (`MailView::Search`).
 //!
 //! Terms are checked against the conversation as the app's own views are:
-//! a label on any of its emails (`thread_labels`), a sender of any of them.
+//! a label on any of its emails (`thread_labels`), a sender, subject or
+//! recipient of any of them.
 //! The search box, when it leaves Spam and Trash out, counts only the
 //! emails outside them (`clauses_on`).
 //! Gmail checks each email on its own, which differs only for a
@@ -125,19 +126,23 @@ pub fn parse(text: &str) -> Option<Vec<Term>> {
 /// `from:maya subject:launch notes`: the terms and the words (quoted
 /// phrases kept as typed). `None` when it has no words or no terms (`parse`
 /// and the full-text search take those), or anything only Gmail can
-/// answer: another operator, `OR`, a group, an unclosed quote, a word
-/// written with `-` or `+`. Run on the text without its `account:` terms.
+/// answer: another operator, `OR`, `AROUND`, a group, an unclosed quote,
+/// a word written with `-` or `+`. A word with a colon is an operator when
+/// what comes before the colon is a name (a letter, then letters, digits or
+/// `_`, as `rfc822msgid:`), so `10:30` stays a word. Run on the text without
+/// its `account:` terms.
 pub fn split_words(text: &str) -> Option<(Vec<Term>, String)> {
     let mut terms = Vec::new();
     let mut words = Vec::new();
     for token in tokens(text)? {
-        if token == "OR" || token == "AND" || token.contains(['(', ')', '{', '}']) {
+        if matches!(token.as_str(), "OR" | "AND" | "AROUND") || groups(&token) {
             return None;
         }
         let bare = token.strip_prefix('-').unwrap_or(&token);
         let is_term = !bare.starts_with('"')
             && bare.split_once(':').is_some_and(|(key, _)| {
-                !key.is_empty() && key.chars().all(|c| c.is_ascii_alphabetic() || c == '_')
+                key.starts_with(|c: char| c.is_ascii_alphabetic())
+                    && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
             });
         if is_term {
             terms.extend(parse(&token)?);
@@ -148,6 +153,36 @@ pub fn split_words(text: &str) -> Option<(Vec<Term>, String)> {
         }
     }
     (!terms.is_empty() && !words.is_empty()).then(|| (terms, words.join(" ")))
+}
+
+/// Whether a word holds a bracket outside quotes: a group, which only Gmail
+/// reads. One inside quotes is part of a phrase or a quoted value.
+fn groups(token: &str) -> bool {
+    let mut quoted = false;
+    token.chars().any(|c| {
+        if c == '"' {
+            quoted = !quoted;
+        }
+        !quoted && matches!(c, '(' | ')' | '{' | '}')
+    })
+}
+
+/// Whether Gmail's matches for text the cache answers (`parse`) still
+/// count: when it has `to:` or `bcc:`, which look at Bcc, and an email
+/// cached before Bcc was kept has it as not known yet (`bcc_json` NULL), so
+/// only Gmail can say the email matches. Recipients never change, so
+/// Gmail's matches for them don't go stale as a label's would.
+pub fn needs_gmail_hits(terms: &[Term]) -> bool {
+    terms
+        .iter()
+        .any(|t| !t.negated && matches!(t.kind, TermKind::To(_) | TermKind::Bcc(_)))
+}
+
+/// Whether Gmail's matches are recorded for, and counted in, text without
+/// its `account:` terms: text only Gmail can answer, or text the cache
+/// answers that still needs them (`needs_gmail_hits`).
+pub fn records_gmail_hits(rest: &str) -> bool {
+    !rest.trim().is_empty() && parse(rest).is_none_or(|terms| needs_gmail_hits(&terms))
 }
 
 /// Takes the `account:` terms out of a search the cache can't answer
@@ -345,13 +380,14 @@ fn tokens(text: &str) -> Option<Vec<String>> {
 }
 
 /// A value, without the quotes around it. `None` for quotes anywhere else,
-/// or for a group (`(…)`, `{…}`), which only Gmail reads.
+/// or for a group (`(…)`, `{…}`), which only Gmail reads; brackets inside
+/// quotes are part of the value.
 fn unquote(value: &str) -> Option<String> {
-    let inner = match value.strip_prefix('"') {
-        Some(rest) => rest.strip_suffix('"')?,
-        None => value,
+    let (inner, quoted) = match value.strip_prefix('"') {
+        Some(rest) => (rest.strip_suffix('"')?, true),
+        None => (value, false),
     };
-    if inner.contains(['"', '(', ')', '{', '}']) {
+    if inner.contains('"') || (!quoted && inner.contains(['(', ')', '{', '}'])) {
         return None;
     }
     Some(inner.trim_matches(is_space).to_string())
@@ -806,6 +842,7 @@ mod tests {
             "is:snoozed",
             "to:me",
             "subject:",
+            "from:(maya)",
         ] {
             assert_eq!(parse(text), None, "{text:?}");
         }
@@ -837,6 +874,10 @@ mod tests {
         assert_eq!(words, r#"notes "next week""#);
         // A word that only looks like a term is a word.
         assert_eq!(split_words("from:maya 10:30").unwrap().1, "10:30");
+        // Brackets inside quotes are text, not a group.
+        let (terms, words) = split_words(r#"subject:"Launch (draft)" "v2 (final)""#).unwrap();
+        assert_eq!(terms[0].kind, TermKind::Subject("launch (draft)".into()));
+        assert_eq!(words, r#""v2 (final)""#);
         for text in [
             "from:maya subject:launch",
             "invoice notes",
@@ -847,9 +888,27 @@ mod tests {
             "from:maya +notes",
             r#"from:maya "notes"#,
             "to:me notes",
+            "subject:launch kickoff AROUND 5 rollout",
+            "subject:launch rfc822msgid:123@x.example",
+            "subject:launch notes)",
         ] {
             assert_eq!(split_words(text), None, "{text:?}");
         }
+    }
+
+    #[test]
+    fn gmails_matches_count_where_the_cache_cant_be_sure() {
+        // Only Gmail can answer these.
+        assert!(records_gmail_hits("invoice"));
+        assert!(records_gmail_hits("from:maya notes"));
+        // Bcc may not be known yet for an older email.
+        assert!(records_gmail_hits("to:jordan"));
+        assert!(records_gmail_hits("bcc:jordan in:sent"));
+        // The cache is sure of the rest.
+        assert!(!records_gmail_hits("from:maya subject:launch"));
+        assert!(!records_gmail_hits("cc:jordan"));
+        assert!(!records_gmail_hits("-to:jordan"));
+        assert!(!records_gmail_hits("  "));
     }
 
     #[test]

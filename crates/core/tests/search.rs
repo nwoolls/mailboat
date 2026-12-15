@@ -701,7 +701,8 @@ fn naming_trash_never_takes_it_in_for_an_ai_app() {
 }
 
 /// Text made only of terms the cache answers (`in:`, `is:`, `label:`,
-/// `from:`) is answered by the cache, as a saved search's is: offline,
+/// `from:`, and the subject and recipient terms tested below) is answered
+/// by the cache, as a saved search's is: offline,
 /// with nothing from Gmail, it finds what those terms mean rather than
 /// emails holding the words ("in", "trash").
 #[test]
@@ -816,6 +817,10 @@ fn a_trashed_reply_alone_never_matches_the_caches_terms() {
                     internal_date: 2_000,
                     subject: "Plans".into(),
                     from: from("Jordan Park", "jordan@x.example"),
+                    to: vec![Address {
+                        name: Some("Sam Okafor".into()),
+                        email: "sam@x.example".into(),
+                    }],
                     ..Default::default()
                 },
             ],
@@ -829,6 +834,8 @@ fn a_trashed_reply_alone_never_matches_the_caches_terms() {
         "is:unread",
         "is:starred",
         "label:projects",
+        "cc:sam",
+        "to:sam",
     ] {
         assert!(hidden(text).is_empty(), "{text} matched a trashed reply");
     }
@@ -1042,6 +1049,51 @@ fn the_cache_answers_subject_and_recipient_terms() {
         ["Launch recap"]
     );
     assert!(local_search::parse("subject:launch").is_some());
+    assert_eq!(found(r#"subject:"Launch plan" to:priya"#), ["Launch plan"]);
+}
+
+/// An email cached before Bcc was kept has it as not known yet: what
+/// Gmail found for `to:` or `bcc:` counts, in the box, in a saved search's
+/// list and in its count, as the cache can't tell.
+#[test]
+fn gmails_matches_count_for_a_bcc_not_known_yet() {
+    let (db, a) = recipients_db();
+    db.conn()
+        .execute(
+            "UPDATE messages SET bcc_json = NULL WHERE subject = 'Budget'",
+            [],
+        )
+        .unwrap();
+    let found = |text: &str| list(&db, AccountFilter::All, boxed(text));
+    let saved = |text: &str| {
+        list(
+            &db,
+            AccountFilter::All,
+            MailView::SavedSearchDraft { query: text.into() },
+        )
+    };
+    let count = |text: &str| {
+        query::saved_search_count(&db.conn(), &AccountFilter::All, text, false).unwrap()
+    };
+    assert!(found("bcc:sam").is_empty());
+    assert_eq!(count("to:sam"), Some(0));
+    for text in ["bcc:sam", "to:sam"] {
+        db.conn()
+            .execute(
+                "INSERT INTO search_hits (account_id, query, thread_id)
+                 SELECT ?1, ?2, thread_id FROM messages WHERE subject = 'Budget'",
+                rusqlite::params![a, query::search_key(text, false)],
+            )
+            .unwrap();
+        assert_eq!(found(text), ["Budget"], "{text}");
+        assert_eq!(saved(text), ["Budget"], "{text}");
+        assert_eq!(count(text), Some(1), "{text}");
+    }
+    // The cache's own matches still count beside them.
+    assert_eq!(found("to:jordan"), ["Budget", "Launch plan"]);
+    // A saved search with only the cache's terms gets a count.
+    assert_eq!(count("subject:launch"), Some(1));
+    assert_eq!(count("cc:jordan"), Some(1));
 }
 
 /// Words next to the cache's terms are looked for in the cache's text, and
@@ -1057,6 +1109,8 @@ fn words_next_to_the_caches_terms_are_answered_by_the_cache() {
     assert_eq!(found("from:maya launch"), ["Budget", "Launch plan"]);
     // The last word may be half typed, as with words alone.
     assert_eq!(found("to:priya not"), ["Launch plan"]);
+    // An empty phrase leaves the terms as they are.
+    assert_eq!(found(r#"subject:launch """#), ["Launch plan"]);
     assert!(found("from:priya notes").is_empty());
     // The trashed recap is left out, as words alone leave it.
     assert!(found("to:priya thanks").is_empty());
@@ -1091,4 +1145,13 @@ fn terms_with_words_rank_by_the_words() {
     let page = search_page(&db, "from:maya launch", None, 10);
     assert_eq!(subjects(&page), ["Launch plan", "Budget"]);
     assert!(page.next_cursor.is_none());
+    // A page at a time, by the same order.
+    let first = search_page(&db, "from:maya launch", None, 1);
+    assert_eq!(subjects(&first), ["Launch plan"]);
+    let cursor = first.next_cursor.unwrap();
+    assert!(cursor.rank.is_some());
+    assert_eq!(
+        subjects(&search_page(&db, "from:maya launch", Some(cursor), 1)),
+        ["Budget"]
+    );
 }

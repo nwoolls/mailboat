@@ -12562,6 +12562,11 @@ within Mimestream and can't sync with Gmail.
         the saved password. If Gmail can't take the copy for Sent at once,
         it is tried again after each sync, and given up after 50 tries. The feature's pull request already updates Settings →
         Privacy to say this.
+      - [ ] Searches the cache answers: FEATURES.md's saved-search
+        sentence lists `subject:`, `to:`, `cc:` and `bcc:` beside `in:`,
+        `is:`, `label:` and `from:`, and its search sentence (if it names
+        operators) says that words next to them keep their meaning. The
+        privacy policy doesn't change: nothing new leaves the computer.
 
 - [x] The sync log says how long ago new mail arrived *(issue #433;
       owner, 2026-12-10)*. When a sync picks up new mail, its log line
@@ -13000,8 +13005,11 @@ within Mimestream and can't sync with Gmail.
       searches, as it does `from:`. In the search box, words next to the
       cache's terms are looked for in the cache's text while the terms
       keep their meaning, ranked by the words, and Gmail's matches for the
-      whole text still join them. `to:me`, `has:`, dates, `OR`, groups and
-      words written with `-` or `+` still go to Gmail as before.)*
+      whole text still join them. Gmail's matches also count for `to:` and
+      `bcc:`, since an email cached before Bcc was kept doesn't have its
+      Bcc yet. `to:me`, `has:`, dates, `OR`, `AROUND`, groups and words
+      written with `-` or `+` still go to Gmail as before. An AI app's
+      search matches Bcc too (owner, 2026-12-14).)*
 
 ## Later / unscheduled
 
