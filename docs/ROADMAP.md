@@ -13057,16 +13057,18 @@ within Mimestream and can't sync with Gmail.
       each account failing to sync instead of asking to sign in again
       *(owner, 2026-12-15, ahead of people moving to the app's own
       verified client)*. A refresh token works only with the client that
-      issued it, so after the client file is replaced, Google refuses each
-      account's refresh with `unauthorized_client`. The app took that as a
+      issued it, so after the client file is replaced (and the app
+      restarted, as it reads the file at launch), Google refuses each
+      account's refresh, reportedly with `unauthorized_client`. The app took that as a
       setup error, showed a plain sync error and retried every five
       minutes; only Settings → Accounts → Sign in again got it going.
       *(Done 2026-12-15, branch `client-switch`: a refresh refused with
       `unauthorized_client` now counts as a sign-out, so the account shows
       the usual "Sign in again" notice, and signing in with the new client
       keeps the account and its cache. In a code exchange the same answer
-      still means the client itself is set up wrong. A Rust test covers
-      it.)*
+      still means the client itself is set up wrong. Not yet tried against
+      Google: the owner's own switch will show it. Rust tests cover both
+      paths.)*
 
 ## Later / unscheduled
 
