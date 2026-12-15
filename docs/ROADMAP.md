@@ -13080,7 +13080,9 @@ within Mimestream and can't sync with Gmail.
       the request was on its way or another view was open. An account
       counts as back only after a sync pass works, as for the sign-out
       notice. Other failures still wait for the click (owner: only this
-      case). Browser tests cover these cases and fail without the fix.)*
+      case). Browser tests cover these cases and fail without the fix.
+      The owner tried it with a switch of OAuth client: "Try again" stays
+      until every account is signed back in, which is fine.)*
 
 ## Later / unscheduled
 
