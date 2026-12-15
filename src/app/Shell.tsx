@@ -581,7 +581,29 @@ export function Shell() {
   // doesn't count, so an empty view doesn't blink.
   const readHere =
     !threadsQuery.isPending && (threadsQuery.isFetchedAfterMount || !threadsQuery.isFetching);
-  const footer = older.status !== "idle";
+  // A search typed in the box (or a saved search's text being edited).
+  const typed = selection.view.kind === "search" || editingSearch !== null;
+  // Not while a saved search's text is being edited with the box emptied:
+  // there's no text to ask Gmail for yet.
+  const emptyDraft = editingSearch !== null && !search.trim();
+  // A typed search the cache can't answer on its own (`subject:`, say)
+  // often finds nothing here, and Gmail is asked only once the text stops
+  // changing. Until Gmail has answered, an empty list says Gmail is being
+  // searched, not "No matches": that flashed for about a second each time
+  // the search changed (2026-12-14).
+  const gmailToCome =
+    typed &&
+    !emptyDraft &&
+    threads.length === 0 &&
+    !threadsQuery.isPending &&
+    !threadsQuery.hasNextPage &&
+    older.available;
+  const shownOlder = emptyDraft
+    ? { ...older, status: "idle" as const, retry: () => {} }
+    : gmailToCome
+      ? { ...older, status: "loading" as const }
+      : older;
+  const footer = shownOlder.status !== "idle";
   const settledEmpty = readHere && threads.length === 0 && !footer ? selection.view : null;
   const [lastEmpty, setLastEmpty] = useState<MailView | null>(null);
   const nextEmpty = readHere ? settledEmpty : threads.length > 0 || footer ? null : lastEmpty;
@@ -854,11 +876,7 @@ export function Shell() {
   // A search asks Gmail only once its text has stopped changing, not for
   // every half-typed word (local results still show as you type).
   const settledSearch = useSettled(search.trim(), SEARCH_SETTLE_MS);
-  const typed = selection.view.kind === "search" || editingSearch !== null;
   const searchReady = !typed || settledSearch === search.trim();
-  // Not while a saved search's text is being edited with the box emptied:
-  // there's no text to ask Gmail for yet.
-  const emptyDraft = editingSearch !== null && !search.trim();
   const fromGmail = !hasNextPage && settled && older.available && searchReady && !emptyDraft;
   const { load: loadOlder } = older;
   const loadMore = useCallback(
@@ -2492,8 +2510,8 @@ export function Shell() {
                     (countsPending && threads.length === 0)
                   }
                   // With the edit box emptied there's no text to ask Gmail
-                  // for: no Try again either.
-                  older={emptyDraft ? { ...older, status: "idle", retry: () => {} } : older}
+                  // for: no Try again either (`shownOlder`).
+                  older={shownOlder}
                   empty={
                     <EmptyState
                       state={emptyState}

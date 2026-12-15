@@ -12977,7 +12977,7 @@ within Mimestream and can't sync with Gmail.
       it isn't known whether this fixes the report; the release asks the
       reporter to try it.)*
 
-- [ ] Changing a search shows "No matches" before its results *(found
+- [x] Changing a search shows "No matches" before its results *(found
       recording the release trailer in demo mode, 2026-12-14; the owner
       put it in 0.6.0)*. When the search in the box changes, typed or
       written by the search form, the list empties and shows "No matches"
@@ -12987,6 +12987,12 @@ within Mimestream and can't sync with Gmail.
       word matching nothing. Keep the old results (or show the search as
       running) until the new search has answered, and show "No matches"
       only once it has.
+      *(Fixed 2026-12-14: a search with a term the cache can't answer on
+      its own, such as `subject:`, is matched here as plain words, so it
+      usually finds nothing, and Gmail is asked only once the text has
+      stopped changing for 700 ms. The empty list now says "Searching
+      Gmail…" until Gmail has answered, and "No matches" only after.
+      `tests/browser/search-gmail.spec.ts`.)*
 
 ## Later / unscheduled
 

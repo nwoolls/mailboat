@@ -73,6 +73,10 @@
  *                                 view and search),
  *                                 `&accounts=0` for none; removing the
  *                                 account (`account_remove`) empties the list
+ *                                 A search for `from:maya subject:launch`
+ *                                 finds nothing until Gmail is searched for
+ *                                 it; `window.__holdGmailSearch()` holds
+ *                                 that until `__releaseGmailSearch()`
  *   &categories=1                 (shell) Inbox categories on, every one
  *                                 shown, the demo's Inbox sorted into them;
  *                                 `=primary-empty` or `=inbox-empty` with
@@ -158,6 +162,8 @@ const longBody = (text: string) => {
   return Array.from({ length: 60 }, (_, i) => paragraphs[i % paragraphs.length]).join("");
 };
 const harnessMode = new URLSearchParams(location.search).get("mode");
+/** (shell) A search only Gmail can answer: the cache finds nothing for it. */
+const GMAIL_ONLY = "from:maya subject:launch";
 // `&labels=1` (with `?mode=shell&rows=1`): the account has user labels, one
 // hidden and one set not to show on conversations, and the first rows carry
 // some of them.
@@ -675,6 +681,18 @@ const answer = (cmd: string, args: unknown): unknown => {
         // exactly `from:maya` only Maya's conversations (search-keys.spec).
         if (v.kind === "search" && harnessMode === "shell" && v.text === "no-results")
           return { threads: [], nextCursor: null };
+        // One for `from:maya subject:launch` finds nothing in the cache
+        // (`subject:` is Gmail's to answer), then Maya's conversations
+        // once Gmail has been searched for it (`threads_load_older`).
+        if (v.kind === "search" && harnessMode === "shell" && v.text === GMAIL_ONLY)
+          return {
+            threads: (window as unknown as { __gmailFound?: boolean }).__gmailFound
+              ? inbox().filter((t) =>
+                  t.senders.some((s: { name?: string | null }) => s.name?.startsWith("Maya")),
+                )
+              : [],
+            nextCursor: null,
+          };
         if (v.kind === "search" && harnessMode === "shell" && v.text === "from:maya")
           return {
             threads: inbox().filter((t) =>
@@ -889,6 +907,19 @@ const answer = (cmd: string, args: unknown): unknown => {
         record(`threads_load_older ${view.kind}:${view.query ?? ""}`);
       if (fails && view && fails.includes(view.label ?? view.kind))
         return { added: 0, exhausted: false, failed: 1 };
+      // Gmail's search for `GMAIL_ONLY` finds Maya's conversations;
+      // `window.__holdGmailSearch()` holds its answer until the test calls
+      // `window.__releaseGmailSearch()`.
+      if (view?.kind === "search" && (view as { text?: string }).text === GMAIL_ONLY) {
+        const g = window as unknown as { __gmailHeld?: (() => void)[]; __gmailFound?: boolean };
+        const found = () => {
+          g.__gmailFound = true;
+          return { added: 2, exhausted: true, failed: 0 };
+        };
+        const held = g.__gmailHeld;
+        if (held) return new Promise((done) => held.push(() => done(found())));
+        return found();
+      }
       return { added: 0, exhausted: true, failed: 0 };
     }
     case "text_copy":
@@ -1724,6 +1755,21 @@ const client = new QueryClient({
   g.__releaseLists = () => {
     const held = g.__listsHeld ?? [];
     g.__listsHeld = undefined;
+    for (const done of held) done();
+  };
+}
+{
+  const g = window as unknown as {
+    __gmailHeld?: (() => void)[];
+    __holdGmailSearch: () => void;
+    __releaseGmailSearch: () => void;
+  };
+  g.__holdGmailSearch = () => {
+    g.__gmailHeld ??= [];
+  };
+  g.__releaseGmailSearch = () => {
+    const held = g.__gmailHeld ?? [];
+    g.__gmailHeld = undefined;
     for (const done of held) done();
   };
 }
