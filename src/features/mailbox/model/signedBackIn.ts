@@ -24,3 +24,19 @@ export function signedBackIn(
 export function covers(filter: AccountFilter, account: AccountId): boolean {
   return filter.kind === "all" || filter.ids.includes(account);
 }
+
+/**
+ * Whether a failed request for older mail is worth asking again: it was
+ * sent (`askedAt`, ms) before an account it covers was signed back in
+ * (`backAt`, ms per account), so it may have failed only because that
+ * account was signed out. A request sent after the return already had the
+ * account back.
+ */
+export function askAgainAfterSignIn(
+  backAt: ReadonlyMap<AccountId, number>,
+  accounts: AccountFilter,
+  askedAt: number,
+): boolean {
+  for (const [id, at] of backAt) if (at > askedAt && covers(accounts, id)) return true;
+  return false;
+}

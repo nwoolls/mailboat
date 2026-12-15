@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { type AccountFilter, type AccountId, commands } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { keys, useSyncStates } from "../../../shared/lib/queries";
-import { covers, signedBackIn } from "../model/signedBackIn";
+import { askAgainAfterSignIn, signedBackIn } from "../model/signedBackIn";
 import { type Selection, selectionKey } from "../model/views";
 
 export type OlderStatus = "idle" | "loading" | "error";
@@ -79,36 +79,54 @@ export function useOlderMail(selection: Selection, paged: Selection = selection)
     status,
     /** The accounts Gmail is asked for this view's older mail. */
     accounts: olderSelection(paged).accounts,
+    /** When this view's last request was sent (ms), 0 for none. */
+    askedAt: forThis ? mutation.submittedAt : 0,
     load: () => mutation.mutate({ shown: selection, asked: paged }),
     retry: () => mutation.mutate({ shown: selection, asked: paged }),
   };
 }
 
 /**
- * Asks again, once, when an account the view covers is signed back in
- * after Google signed it out, if the view is showing "Try again": after a
- * sign-out (a token Google ended, or a change of OAuth client) the footer
- * stayed until it was clicked, though the account worked again. Only
- * sign-outs: other failures still wait for the click. `older` is what the
- * list shows, so a view that shows no "Try again" isn't asked for.
+ * Asks again, once, when the list shows "Try again" for a request sent
+ * before an account it covers was signed back in: after a sign-out (a token
+ * Google ended, or a change of OAuth client) the footer stayed until it was
+ * clicked, though the account worked again. Only sign-outs: other failures
+ * still wait for the click. `older` is what the list shows, so a view that
+ * shows no "Try again" isn't asked for.
+ *
+ * Sign-outs and returns are followed all the time, whatever the list shows:
+ * an account can come back while the request is still on its way, or while
+ * another view is open, and the failed request is asked again once its
+ * "Try again" shows. A request sent after the return is newer than it, so
+ * each return asks at most once.
  */
 export function useRetryWhenSignedBackIn(older: {
   status: OlderStatus;
   accounts: AccountFilter;
+  askedAt: number;
   retry: () => void;
 }) {
   const states = useSyncStates().data;
   const signedOut = useRef<ReadonlySet<AccountId>>(new Set());
-  const retryFor = useEffectEvent((back: AccountId[]) => {
-    if (older.status === "error" && back.some((id) => covers(older.accounts, id))) older.retry();
+  const backAt = useRef<ReadonlyMap<AccountId, number>>(new Map());
+  // The request last asked again: an effect run twice (StrictMode) before
+  // the new request is in doesn't ask a second time.
+  const retried = useRef(0);
+  const retryIfBack = useEffectEvent((status: OlderStatus, askedAt: number) => {
+    if (status !== "error" || retried.current === askedAt) return;
+    if (!askAgainAfterSignIn(backAt.current, older.accounts, askedAt)) return;
+    retried.current = askedAt;
+    older.retry();
   });
   useEffect(() => {
-    // An answer still on its way may fail for an account that's back by
-    // now: the account is kept as signed out until that answer is in (this
-    // runs again when the status changes), so it can still ask again then.
-    if (!states || older.status === "loading") return;
-    const r = signedBackIn(signedOut.current, states);
-    signedOut.current = r.signedOut;
-    if (r.back.length > 0) retryFor(r.back);
-  }, [states, older.status]);
+    if (states) {
+      const r = signedBackIn(signedOut.current, states);
+      signedOut.current = r.signedOut;
+      if (r.back.length > 0) {
+        const now = Date.now();
+        backAt.current = new Map([...backAt.current, ...r.back.map((id) => [id, now] as const)]);
+      }
+    }
+    retryIfBack(older.status, older.askedAt);
+  }, [states, older.status, older.askedAt]);
 }

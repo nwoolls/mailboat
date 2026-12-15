@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { AccountSyncState, SyncStatus } from "../../../platform/tauri/bindings";
-import { covers, signedBackIn } from "./signedBackIn";
+import type { AccountFilter, AccountSyncState, SyncStatus } from "../../../platform/tauri/bindings";
+import { askAgainAfterSignIn, covers, signedBackIn } from "./signedBackIn";
 
 const state = (accountId: number, status: SyncStatus): AccountSyncState => ({
   accountId,
@@ -48,5 +48,35 @@ describe("covers", () => {
     expect(covers({ kind: "all" }, 3)).toBe(true);
     expect(covers({ kind: "only", ids: [1, 2] }, 2)).toBe(true);
     expect(covers({ kind: "only", ids: [1, 2] }, 3)).toBe(false);
+  });
+});
+
+describe("askAgainAfterSignIn", () => {
+  const all = { kind: "all" } as const;
+  it("a request sent before the account came back", () => {
+    expect(askAgainAfterSignIn(new Map([[1, 200]]), all, 100)).toBe(true);
+  });
+  it("not one sent after, nor at the same moment", () => {
+    expect(askAgainAfterSignIn(new Map([[1, 200]]), all, 300)).toBe(false);
+    expect(askAgainAfterSignIn(new Map([[1, 200]]), all, 200)).toBe(false);
+  });
+  it("only for an account the list covers", () => {
+    const only2: AccountFilter = { kind: "only", ids: [2] };
+    expect(askAgainAfterSignIn(new Map([[1, 200]]), only2, 100)).toBe(false);
+    expect(
+      askAgainAfterSignIn(
+        new Map([
+          [1, 200],
+          [2, 50],
+          [3, 300],
+        ]),
+        only2,
+        100,
+      ),
+    ).toBe(false);
+    expect(askAgainAfterSignIn(new Map([[2, 200]]), only2, 100)).toBe(true);
+  });
+  it("nobody came back", () => {
+    expect(askAgainAfterSignIn(new Map(), all, 100)).toBe(false);
   });
 });

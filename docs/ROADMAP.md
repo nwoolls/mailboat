@@ -13074,12 +13074,13 @@ within Mimestream and can't sync with Gmail.
       OAuth client), an empty Inbox that couldn't load older mail shows
       "Try again", and it stays after the accounts are signed back in,
       until it's clicked *(owner, 2026-12-15)*. *(Done 2026-12-15, branch
-      `older-retry-signin`: when an account the list covers syncs again
-      after a sign-out, the list asks Gmail again once by itself. An
-      account counts as back only after a sync pass works, as for the
-      sign-out notice. Other failures still wait for the click (owner:
-      only this case). A browser test covers it and fails without the
-      fix.)*
+      `older-retry-signin`: when "Try again" shows for a request sent
+      before an account the list covers was signed back in, the list asks
+      Gmail again once by itself, also when the account came back while
+      the request was on its way or another view was open. An account
+      counts as back only after a sync pass works, as for the sign-out
+      notice. Other failures still wait for the click (owner: only this
+      case). Browser tests cover these cases and fail without the fix.)*
 
 ## Later / unscheduled
 

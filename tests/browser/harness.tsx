@@ -1586,6 +1586,13 @@ mockIPC(
         return new Promise((done) => held.push(() => done(answer(cmd, args))));
       }
     }
+    // `window.__olderHeld = []`: each request for older mail waits until
+    // the test calls one of the functions it pushes there; the answer is
+    // made then, so `__olderFailsIn` at that moment decides it.
+    if (cmd === "threads_load_older") {
+      const held = (window as unknown as { __olderHeld?: (() => void)[] }).__olderHeld;
+      if (held) return new Promise((done) => held.push(() => done(answer(cmd, args))));
+    }
     if (cmd === "threads_list" && w.__listDelay) {
       const delay = w.__listDelay;
       w.__listDelay = 0;
