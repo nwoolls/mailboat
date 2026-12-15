@@ -166,6 +166,9 @@ pub async fn load_older(
     };
 
     let mut wanted: Vec<String> = Vec::new();
+    // Matches recorded on conversations already cached, which change what a
+    // list or a saved search's count shows without anything fetched.
+    let mut hits_on_cached = false;
     while wanted.len() < want {
         if let Some(id) = cursor.pending.pop_front() {
             if !cached.contains(&id) {
@@ -174,6 +177,7 @@ pub async fn load_older(
                 // Already cached, but maybe matched on what the cache
                 // can't search (the body): remember Gmail found it.
                 record_hit(&db.conn(), account, key, &id)?;
+                hits_on_cached = true;
             }
             continue;
         }
@@ -231,6 +235,9 @@ pub async fn load_older(
                 added += 1;
             }
         }
+        on_chunk();
+    }
+    if hits_on_cached && wanted.is_empty() {
         on_chunk();
     }
     // Everything listed was checked and there are no more pages.

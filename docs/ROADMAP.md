@@ -13005,9 +13005,9 @@ within Mimestream and can't sync with Gmail.
       searches, as it does `from:`. In the search box, words next to the
       cache's terms are looked for in the cache's text while the terms
       keep their meaning, ranked by the words, and Gmail's matches for the
-      whole text still join them. Gmail's matches also count for `to:` and
-      `bcc:`, since an email cached before Bcc was kept doesn't have its
-      Bcc yet. `to:me`, `has:`, dates, `OR`, `AROUND`, groups and words
+      whole text still count for the words. Gmail's matches also count for
+      `to:` and `bcc:`, since an email cached before Bcc was kept doesn't
+      have its Bcc yet; the other terms must still hold. `to:me`, `has:`, dates, `OR`, `AROUND`, groups and words
       written with `-` or `+` still go to Gmail as before. An AI app's
       search matches Bcc too (owner, 2026-12-14).)*
 

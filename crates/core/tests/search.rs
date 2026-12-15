@@ -821,6 +821,10 @@ fn a_trashed_reply_alone_never_matches_the_caches_terms() {
                         name: Some("Sam Okafor".into()),
                         email: "sam@x.example".into(),
                     }],
+                    cc: vec![Address {
+                        name: Some("Priya Raman".into()),
+                        email: "priya@x.example".into(),
+                    }],
                     ..Default::default()
                 },
             ],
@@ -834,7 +838,7 @@ fn a_trashed_reply_alone_never_matches_the_caches_terms() {
         "is:unread",
         "is:starred",
         "label:projects",
-        "cc:sam",
+        "cc:priya",
         "to:sam",
     ] {
         assert!(hidden(text).is_empty(), "{text} matched a trashed reply");
@@ -852,7 +856,14 @@ fn a_trashed_reply_alone_never_matches_the_caches_terms() {
             },
         )
     };
-    for text in ["in:trash", "from:jordan", "is:unread", "label:projects"] {
+    for text in [
+        "in:trash",
+        "from:jordan",
+        "is:unread",
+        "label:projects",
+        "cc:priya",
+        "to:sam",
+    ] {
         assert_eq!(shown(text), ["Plans"], "{text}");
     }
 }
@@ -1091,6 +1102,19 @@ fn gmails_matches_count_for_a_bcc_not_known_yet() {
     }
     // The cache's own matches still count beside them.
     assert_eq!(found("to:jordan"), ["Budget", "Launch plan"]);
+    // Gmail's match stands in for `to:` only: the other terms must hold
+    // now, so a match recorded before the email left the Inbox (Budget
+    // is in Sent) doesn't count.
+    db.conn()
+        .execute(
+            "INSERT INTO search_hits (account_id, query, thread_id)
+             SELECT ?1, ?2, thread_id FROM messages WHERE subject = 'Budget'",
+            rusqlite::params![a, query::search_key("to:sam in:inbox", false)],
+        )
+        .unwrap();
+    assert!(found("to:sam in:inbox").is_empty());
+    assert!(saved("to:sam in:inbox").is_empty());
+    assert_eq!(count("to:sam in:inbox"), Some(0));
     // A saved search with only the cache's terms gets a count.
     assert_eq!(count("subject:launch"), Some(1));
     assert_eq!(count("cc:jordan"), Some(1));
@@ -1154,4 +1178,59 @@ fn terms_with_words_rank_by_the_words() {
         subjects(&search_page(&db, "from:maya launch", Some(cursor), 1)),
         ["Budget"]
     );
+}
+
+/// A saved search's `account:` terms hold whatever Gmail found: a match
+/// recorded for the same text over every account never brings in an
+/// account the search leaves out.
+#[test]
+fn gmails_matches_never_bring_in_an_account_left_out() {
+    let db = Db::open_in_memory().unwrap();
+    let home = add_named_account(&db, "sub-home", "alex@rivera.example");
+    let work = add_named_account(&db, "sub-work", "alex@northwind.example");
+    for (account, id) in [(home, "t1"), (work, "t2")] {
+        add_sent(
+            &db,
+            account,
+            id,
+            if account == home {
+                "Home budget"
+            } else {
+                "Work budget"
+            },
+            vec![],
+            vec![],
+            vec![],
+            "Figures.",
+            "SENT",
+            1_000,
+        );
+    }
+    db.conn()
+        .execute("UPDATE messages SET bcc_json = NULL", [])
+        .unwrap();
+    // Gmail found the work email for `bcc:sam` over every account.
+    db.conn()
+        .execute(
+            "INSERT INTO search_hits (account_id, query, thread_id)
+             SELECT ?1, ?2, thread_id FROM messages WHERE subject = 'Work budget'",
+            rusqlite::params![work, query::search_key("bcc:sam", false)],
+        )
+        .unwrap();
+    let saved = |text: &str| {
+        list(
+            &db,
+            AccountFilter::All,
+            MailView::SavedSearchDraft { query: text.into() },
+        )
+    };
+    let count = |text: &str| {
+        query::saved_search_count(&db.conn(), &AccountFilter::All, text, false).unwrap()
+    };
+    assert_eq!(saved("bcc:sam"), ["Work budget"]);
+    for text in ["account:rivera bcc:sam", "-account:northwind bcc:sam"] {
+        assert!(saved(text).is_empty(), "{text}");
+        assert_eq!(count(text), Some(0), "{text}");
+    }
+    assert_eq!(saved("account:northwind bcc:sam"), ["Work budget"]);
 }

@@ -399,6 +399,38 @@ async fn a_to_search_records_gmails_hits() {
     assert_eq!(hits, 2);
 }
 
+/// Gmail's matches for conversations already cached change what the list
+/// and a saved search's count show, so the app is told, as when a chunk is
+/// fetched.
+#[tokio::test]
+async fn matches_on_cached_conversations_say_the_mail_changed() {
+    let server = MockServer::start().await;
+    Mock::given(path("/gmail/v1/users/me/threads"))
+        .and(query_param("q", "to:jordan"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "threads": [{ "id": "t1" }]
+        })))
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    cache(&db, a, "thread_t1.json");
+    let view = MailView::Search {
+        text: "to:jordan".into(),
+        with_spam_trash: false,
+    };
+    let (gmail, _) = client(&server.uri());
+    let mut cursor = OlderCursor::default();
+    let told = std::sync::atomic::AtomicUsize::new(0);
+    let added = load_older(&db, &gmail, a, &view, 25, &mut cursor, &|| {
+        told.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    })
+    .await
+    .unwrap();
+    assert_eq!(added, 0);
+    assert_eq!(told.into_inner(), 1);
+}
+
 #[tokio::test]
 async fn searching_spam_and_trash_asks_gmail_for_them() {
     let server = MockServer::start().await;

@@ -114,6 +114,8 @@ pub fn parse(text: &str) -> Option<Vec<Term>> {
             "to" => TermKind::To(lower),
             "cc" => TermKind::Cc(lower),
             "bcc" => TermKind::Bcc(lower),
+            // The form reads `account:` without brackets (`accountTerms`).
+            "account" if lower.contains(['(', ')', '{', '}']) => return None,
             "account" => TermKind::Account(lower),
             _ => return None,
         };
@@ -167,15 +169,19 @@ fn groups(token: &str) -> bool {
     })
 }
 
-/// Whether Gmail's matches for text the cache answers (`parse`) still
-/// count: when it has `to:` or `bcc:`, which look at Bcc, and an email
-/// cached before Bcc was kept has it as not known yet (`bcc_json` NULL), so
-/// only Gmail can say the email matches. Recipients never change, so
-/// Gmail's matches for them don't go stale as a label's would.
+/// Whether Gmail's match can stand in for this term: `to:` or `bcc:`, which
+/// look at Bcc, and an email cached before Bcc was kept has it as not known
+/// yet (`bcc_json` NULL), so only Gmail can say it matches. Recipients
+/// never change, so Gmail's match for them doesn't go stale. Not written
+/// with `-`: Gmail's matches can't say an unknown Bcc leaves someone out.
+pub fn gmail_vouches_for(term: &Term) -> bool {
+    !term.negated && matches!(term.kind, TermKind::To(_) | TermKind::Bcc(_))
+}
+
+/// Whether Gmail's matches count for text the cache answers (`parse`):
+/// when one of its terms needs them (`gmail_vouches_for`).
 pub fn needs_gmail_hits(terms: &[Term]) -> bool {
-    terms
-        .iter()
-        .any(|t| !t.negated && matches!(t.kind, TermKind::To(_) | TermKind::Bcc(_)))
+    terms.iter().any(gmail_vouches_for)
 }
 
 /// Whether Gmail's matches are recorded for, and counted in, text without
@@ -209,7 +215,8 @@ pub fn split_accounts(text: &str) -> (Vec<Term>, String) {
             .split_once(':')
             .filter(|(key, _)| key.eq_ignore_ascii_case("account"))
             .and_then(|(_, value)| unquote(value))
-            .filter(|value| !value.is_empty())
+            // Without brackets, as `parse` and the form read it.
+            .filter(|value| !value.is_empty() && !value.contains(['(', ')', '{', '}']))
             .filter(|_| !operator(i.checked_sub(1)) && !operator(Some(i + 1)));
         match value {
             Some(value) => terms.push(Term {
@@ -751,6 +758,10 @@ mod tests {
 
     #[test]
     fn takes_account_terms_out_of_a_search_for_gmail() {
+        // Brackets keep an `account:` term in the text, as the form reads it.
+        assert!(split_accounts(r#"account:"team (old)" bcc:sam"#)
+            .0
+            .is_empty());
         let (terms, rest) = split_accounts("invoice account:work \"board deck\" -Account:home");
         assert_eq!(
             terms
@@ -843,6 +854,7 @@ mod tests {
             "to:me",
             "subject:",
             "from:(maya)",
+            r#"account:"team (old)""#,
         ] {
             assert_eq!(parse(text), None, "{text:?}");
         }
