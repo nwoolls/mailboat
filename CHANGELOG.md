@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0-beta.6
+
+### Accounts
+
+- After you sign back in to an account Google signed out, an empty list that couldn't load older mail tries again by itself.
+
 ## 0.6.0-beta.5
 
 ### Accounts
