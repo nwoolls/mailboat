@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0-beta.4
+
+### Search
+
+- Searches with `subject:`, `to:`, `cc:` or `bcc:` find matching mail already on your computer at once, offline too, and a saved search made only of such terms shows a count. Words typed next to a search's terms, such as `from:maya notes`, no longer turn the terms into plain words.
+- A changed search no longer shows "No matches" for a moment before its results: the list says it's searching Gmail until Gmail answers.
+
 ## 0.6.0-beta.3
 
 ### New
