@@ -31,6 +31,31 @@ pub struct DemoData {
     /// Saved searches, saved as if the owner had made them.
     #[serde(default)]
     pub saved_searches: Vec<DemoSavedSearch>,
+    /// Addresses sent through their own mail server, as if the owner had
+    /// added them. The demo never connects to one.
+    #[serde(default)]
+    pub mail_servers: Vec<DemoMailServer>,
+}
+
+/// An address with its own mail server in the demo's file, on the account
+/// with `account` as its address. Its server is made up, so the demo can
+/// show the address in Settings and the From list but never send through
+/// it: `no_mail_server_in_demo` refuses saving and testing, and sending
+/// fails before connecting, since no password for it is kept.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DemoMailServer {
+    pub account: String,
+    pub email: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    pub host: String,
+    pub port: u16,
+    /// `"tls"` or `"starttls"`.
+    pub security: crate::smtp::Security,
+    pub username: String,
+    #[serde(default)]
+    pub is_default: bool,
 }
 
 /// A saved search in the demo's file: every account's, or the one with
