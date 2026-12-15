@@ -276,9 +276,8 @@ test("each button grows where it stands, so a quick click lands on it", async ({
 test("a button acts on its own email, and ⋯ opens the email's menu, kept while it's open", async ({
   page,
 }) => {
-  const { card, header, date, id } = await closedEmail(page);
-  await header.hover();
-  await card.getByRole("button", { name: /^Forward: / }).click();
+  const { card, date, id } = await closedEmail(page);
+  await (await emailButton(page, card, /^Forward: /)).click();
   expect(await order(page)).toContain(`email:forward:${id}`);
 
   const more = card.getByRole("button", { name: /^More actions for / });
@@ -465,10 +464,7 @@ test("an email's open menu closes when a sync takes the email away", async ({ pa
   await shell(page);
   const card = cards(page).first();
   const id = Number(await card.getAttribute("data-message-id"));
-  await card.locator("[data-email-header]").hover();
-  await card.getByRole("button", { name: /^More actions for / }).click();
-  const menu = page.getByRole("menu", { name: "This email" });
-  await expect(menu).toBeVisible();
+  const menu = await emailMenu(page, card);
   await drop(page, [id]);
   await expect(menu).toHaveCount(0);
 });
@@ -482,8 +478,7 @@ test("a reply that has to wait on Gmail doesn't replace one asked for after it",
     () => ((window as unknown as { __holdReplySource: boolean }).__holdReplySource = true),
   );
   const first = cards(page).first();
-  await first.locator("[data-email-header]").hover();
-  await first.getByRole("button", { name: /^Reply: / }).click();
+  await (await emailButton(page, first, /^Reply: /)).click();
   // The reply asks for its email only once its conversation has answered;
   // a Forward asked before that takes the reply's place before it asks, so
   // the hold would catch the forward's email instead (found in CI).
