@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { commands } from "../../../platform/tauri/bindings";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { type AccountFilter, type AccountId, commands } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
-import { keys } from "../../../shared/lib/queries";
+import { keys, useSyncStates } from "../../../shared/lib/queries";
+import { covers, signedBackIn } from "../model/signedBackIn";
 import { type Selection, selectionKey } from "../model/views";
 
 export type OlderStatus = "idle" | "loading" | "error";
@@ -76,7 +77,38 @@ export function useOlderMail(selection: Selection, paged: Selection = selection)
     /** Any view's load is running (one at a time). */
     busy: mutation.isPending,
     status,
+    /** The accounts Gmail is asked for this view's older mail. */
+    accounts: olderSelection(paged).accounts,
     load: () => mutation.mutate({ shown: selection, asked: paged }),
     retry: () => mutation.mutate({ shown: selection, asked: paged }),
   };
+}
+
+/**
+ * Asks again, once, when an account the view covers is signed back in
+ * after Google signed it out, if the view is showing "Try again": after a
+ * sign-out (a token Google ended, or a change of OAuth client) the footer
+ * stayed until it was clicked, though the account worked again. Only
+ * sign-outs: other failures still wait for the click. `older` is what the
+ * list shows, so a view that shows no "Try again" isn't asked for.
+ */
+export function useRetryWhenSignedBackIn(older: {
+  status: OlderStatus;
+  accounts: AccountFilter;
+  retry: () => void;
+}) {
+  const states = useSyncStates().data;
+  const signedOut = useRef<ReadonlySet<AccountId>>(new Set());
+  const retryFor = useEffectEvent((back: AccountId[]) => {
+    if (older.status === "error" && back.some((id) => covers(older.accounts, id))) older.retry();
+  });
+  useEffect(() => {
+    // An answer still on its way may fail for an account that's back by
+    // now: the account is kept as signed out until that answer is in (this
+    // runs again when the status changes), so it can still ask again then.
+    if (!states || older.status === "loading") return;
+    const r = signedBackIn(signedOut.current, states);
+    signedOut.current = r.signedOut;
+    if (r.back.length > 0) retryFor(r.back);
+  }, [states, older.status]);
 }

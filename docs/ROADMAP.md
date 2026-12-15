@@ -13070,6 +13070,17 @@ within Mimestream and can't sync with Gmail.
       Google: the owner's own switch will show it. Rust tests cover both
       paths.)*
 
+- [x] After Google signs accounts out (a token it ended, or a switch of
+      OAuth client), an empty Inbox that couldn't load older mail shows
+      "Try again", and it stays after the accounts are signed back in,
+      until it's clicked *(owner, 2026-12-15)*. *(Done 2026-12-15, branch
+      `older-retry-signin`: when an account the list covers syncs again
+      after a sign-out, the list asks Gmail again once by itself. An
+      account counts as back only after a sync pass works, as for the
+      sign-out notice. Other failures still wait for the click (owner:
+      only this case). A browser test covers it and fails without the
+      fix.)*
+
 ## Later / unscheduled
 
 - [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply

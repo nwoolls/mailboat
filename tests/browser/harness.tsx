@@ -365,6 +365,8 @@ function record(name: string) {
 /** `&summary=live`: the AI summary and mail events behave as in the app. */
 const summaryLive = new URLSearchParams(location.search).get("summary") === "live";
 const mailtoLate = new URLSearchParams(location.search).get("mailto") === "late";
+/** `&syncEvents`: the test sends sync status events (`window.__syncStatus`). */
+const syncEvents = new URLSearchParams(location.search).has("syncEvents");
 
 /**
  * `&codes`: the demo's sign-in code email shows its code in the list, and
@@ -404,6 +406,22 @@ if (summaryLive)
  */
 (window as unknown as { __mailMoved: () => Promise<void> }).__mailMoved = () =>
   emit("mail-changed-event", { accountId: 1, draftsOnly: false });
+
+/**
+ * The account's sync status changes, as Rust reports it
+ * (`&syncEvents`, then `window.__syncStatus("authError")`): Google signing
+ * it out, and a sync pass working again after sign-in.
+ */
+(window as unknown as { __syncStatus: (status: string) => Promise<void> }).__syncStatus = (
+  status,
+) =>
+  emit("sync-status-event", {
+    accountId: 1,
+    status,
+    errorKind: status === "authError" ? "auth" : null,
+    errorMessage: null,
+    lastSyncAt: Date.now(),
+  });
 
 type FakeImageRule = { policy: string; sender: { email: string; name: string | null } | null };
 
@@ -1575,7 +1593,7 @@ mockIPC(
     }
     return answer(cmd, args);
   },
-  { shouldMockEvents: summaryLive || withCodes || mailtoLate },
+  { shouldMockEvents: summaryLive || withCodes || mailtoLate || syncEvents },
 );
 
 // Settings → List for the list mode, saved before the app first reads it.
