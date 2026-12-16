@@ -37,6 +37,25 @@ Most shots are of one demo conversation, "Lisbon in May?" (called Lisbon
 here): Maya Chen planning a trip, five emails long, with a summary and an
 attachment.
 
+## Mockups before rendering
+
+Every new trailer, and every change to a trailer's shots or captions, starts
+with mockups the owner approves before anything is rendered (owner,
+2026-12-15). A full render takes about ten minutes a trailer, and wording
+is cheaper to change on a still.
+
+1. Plan the cards: one card per view (each feature's view, the opening's
+   caption and anything drawn over the window, such as the release
+   trailer's Linux card). For each, write down the picture or loop and the
+   moment of it shown, where the camera closes in, the eyebrow and the
+   title, and how many bars it holds.
+2. Make a still of each card as it will look once it has landed, with
+   `bunx remotionb still src/index.ts <Composition> <out.png> --frame=<n>`
+   (a frame late in the view, after the caption is in), and put them on one
+   page in order with each card's wording and length beside it.
+3. Show the page to the owner and change the wording, the framing or the
+   order until they approve each card. Then render.
+
 ## The parts of a trailer
 
 `src/kit/TrailerKit.tsx` holds what they share: the window, the camera, the
