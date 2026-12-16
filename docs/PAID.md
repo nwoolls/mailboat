@@ -108,6 +108,16 @@ people already using the free route.
   `docs/ARCHITECTURE.md`.
 - The official app uses the paid client only while it holds a valid
   license.
+- The license check also covers the paid client's credentials copied into
+  the free route: someone who pulls the ID and secret out of a build and
+  puts them in the credentials file or the environment variables is not on
+  the free route. The official app compares the client ID it is given
+  there with the paid client's, refuses it when setting up the free route
+  with a message that it belongs to the paid option, and treats an account
+  already signed in that way as paid, so it needs a license like any other
+  (owner, 2026-12-15). A copy built from the public code can leave this
+  check out, but it then carries the copied secret itself, which rotation
+  makes stop working.
 - Beta builds carry the paid client too. They are public downloads like
   stable ones, so this exposes nothing more, and testers need it.
 - A copy built from the public code has no paid client and offers only the

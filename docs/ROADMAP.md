@@ -4038,8 +4038,10 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       added when building and obfuscated in the binary; never in the
       public code or a readable file, never where the free route keeps
       its credentials. The official app uses the paid client only with a
-      valid license. A careful design first, recorded in the decisions
-      table
+      valid license, including when its ID and secret are put in the free
+      route's credentials file or environment variables (compare the
+      client ID; owner, 2026-12-15). A careful design first, recorded in
+      the decisions table
 - [ ] Rotate the secret every 6 months (at once if it leaks): new secret,
       a release with it, 30 days, then disable the old one. The client ID
       is never replaced. A build with a disabled secret shows "Update to
