@@ -180,6 +180,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::open_at_login_settings,
             commands::menu_bar_set,
             commands::menu_bar_update,
+            license::license_status,
+            license::license_activate,
+            license::license_deactivate,
             ai::ai_status,
             ai::ai_codex_check,
             ai::ai_codex_accept,
@@ -228,7 +231,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ai::AiTextEvent,
             ai::AiLineSummaryEvent,
             updates::UpdateAvailableEvent,
-            updates::UpdateProgressEvent
+            updates::UpdateProgressEvent,
+            license::LicenseChangedEvent
         ])
         // IDs and millisecond timestamps stay far below 2^53, so plain JS
         // numbers are exact.
@@ -519,7 +523,7 @@ pub fn run() {
             ai::run_line_queue(app.handle().clone());
             watch_other_copies(app.handle().clone(), db.clone());
             if mode.is_normal() {
-                license::watch(db.clone(), secrets_for_license.clone());
+                license::watch(app.handle().clone(), db.clone(), secrets_for_license.clone());
             }
             badge::watch(app.handle().clone(), db.clone());
             // After the plugin restored it: fully on a connected display.

@@ -570,6 +570,18 @@ export const commands = {
 	menuBarSet: (menus: MenuSpec[]) => typedError<null, AppError>(__TAURI_INVOKE("menu_bar_set", { menus })),
 	/**  New names and on/off states for the menu bar's commands. */
 	menuBarUpdate: (items: MenuItemState[]) => typedError<null, AppError>(__TAURI_INVOKE("menu_bar_update", { items })),
+	licenseStatus: () => typedError<LicenseInfo, AppError>(__TAURI_INVOKE("license_status")),
+	/**
+	 *  Activates `key` on this computer. Polar's refusal comes back as a
+	 *  "license" error that never repeats the key.
+	 */
+	licenseActivate: (key: string) => typedError<LicenseInfo, AppError>(__TAURI_INVOKE("license_activate", { key })),
+	/**
+	 *  Frees this computer's place on the license with Polar, then forgets the
+	 *  license here. If Polar can't be reached, the license stays and the
+	 *  error says so.
+	 */
+	licenseDeactivate: () => typedError<LicenseInfo, AppError>(__TAURI_INVOKE("license_deactivate")),
 	/**  Whether each provider can be used now. */
 	aiStatus: () => typedError<ProviderStatus[], AppError>(__TAURI_INVOKE("ai_status")),
 	/**  Checks Codex's switches against the review (about 20ms, offline). */
@@ -700,6 +712,7 @@ export const events = {
 	aiTextEvent: makeEvent<AiTextEvent>("ai-text-event"),
 	emailMenuEvent: makeEvent<EmailMenuEvent>("email-menu-event"),
 	identitiesChangedEvent: makeEvent<IdentitiesChangedEvent>("identities-changed-event"),
+	licenseChangedEvent: makeEvent<LicenseChangedEvent>("license-changed-event"),
 	mailChangedEvent: makeEvent<MailChangedEvent>("mail-changed-event"),
 	mailtoEvent: makeEvent<MailtoEvent>("mailto-event"),
 	menuCommandEvent: makeEvent<MenuCommandEvent>("menu-command-event"),
@@ -1478,6 +1491,51 @@ export type LabelUnread = {
 	gmailLabelId: string,
 	unread: number,
 };
+
+/**
+ *  The license changed: activated, removed, or a check's answer. Re-read
+ *  it with `license_status`.
+ */
+export type LicenseChangedEvent = null;
+
+/**  Where this computer's license stands, for the screens. */
+export type LicenseInfo = {
+	/**
+	 *  Whether this copy of the app has the paid option at all. When it
+	 *  doesn't, the screens show nothing about it.
+	 */
+	available: boolean,
+	state: LicenseState,
+	/**
+	 *  Until when the paid client is used (milliseconds since 1970), while
+	 *  the state is active, unverified or refused.
+	 */
+	until: number | null,
+	/**  The key as Polar shows it, partly hidden. */
+	displayKey: string | null,
+	/**  When Polar was last asked (milliseconds since 1970). */
+	checkedAt: number | null,
+};
+
+export type LicenseState = 
+/**  No license on this computer. */
+"none" | 
+/**  Polar's last answer was yes. */
+"active" | 
+/**
+ *  Polar couldn't be reached since its last yes; the paid client is
+ *  still used until `until`.
+ */
+"unverified" | 
+/**
+ *  Polar stopped accepting the key or this computer; the paid client is
+ *  still used until `until`.
+ */
+"refused" | 
+/**  7 days after Polar's last yes, Polar couldn't be reached since. */
+"ended" | 
+/**  7 days after Polar's last yes, and Polar said no. */
+"endedRefused";
 
 export type ListCursor = {
 	lastMessageAt: number,
