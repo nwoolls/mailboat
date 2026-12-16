@@ -1,0 +1,162 @@
+//! Polar's public license-key API (`/v1/customer-portal/license-keys/…`):
+//! no account or token of ours, only the license key and the store's
+//! organization ID. Polar answers a key it accepts with 200 and one it
+//! doesn't (revoked, disabled, expired, an ended subscription, or this
+//! device's activation removed) with 404, so the app needs no other state.
+//!
+//! What Polar receives: the license key, the organization ID, the device's
+//! label (`device_label`) and, after activating, the activation's ID. Nothing
+//! about the person's mail or Google accounts.
+//!
+//! Requests go through `auth::pinned`, so a certificate authority added to
+//! the computer can't answer in Polar's place. Errors never carry the key.
+
+use serde::Deserialize;
+
+use super::Endpoint;
+use crate::error::{CoreError, Result};
+use crate::gmail::client::net_error;
+
+/// What Polar said about a key on this device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    /// The key is valid, and so is this device's activation.
+    Granted { display_key: String },
+    /// Polar doesn't accept the key or this device's activation any more.
+    Refused,
+}
+
+/// A device that Polar has just counted against the license.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Activated {
+    pub activation_id: String,
+    pub display_key: String,
+}
+
+#[derive(Deserialize)]
+struct Validated {
+    display_key: String,
+}
+
+#[derive(Deserialize)]
+struct Activation {
+    id: String,
+    license_key: Validated,
+}
+
+fn url(endpoint: &Endpoint, action: &str) -> String {
+    format!(
+        "{}/v1/customer-portal/license-keys/{action}",
+        endpoint.api.trim_end_matches('/')
+    )
+}
+
+fn unexpected(status: u16) -> CoreError {
+    CoreError::Api {
+        status,
+        message: "Polar didn't answer as expected".into(),
+    }
+}
+
+/// Asks Polar whether `key` is still valid on this device.
+pub async fn validate(
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+    key: &str,
+    activation_id: &str,
+) -> Result<Answer> {
+    let response = http
+        .post(url(endpoint, "validate"))
+        .json(&serde_json::json!({
+            "key": key,
+            "organization_id": endpoint.organization_id,
+            "activation_id": activation_id,
+        }))
+        .send()
+        .await
+        .map_err(net_error)?;
+    match response.status().as_u16() {
+        200 => {
+            let body: Validated = response.json().await.map_err(|_| unexpected(200))?;
+            Ok(Answer::Granted {
+                display_key: body.display_key,
+            })
+        }
+        404 => Ok(Answer::Refused),
+        status => Err(unexpected(status)),
+    }
+}
+
+/// Counts this device against the license. Polar refuses with 403 when the
+/// key is no longer active or every device it allows is taken, and with 404
+/// when it doesn't know the key.
+pub async fn activate(
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+    key: &str,
+    label: &str,
+) -> Result<Activated> {
+    let response = http
+        .post(url(endpoint, "activate"))
+        .json(&serde_json::json!({
+            "key": key,
+            "organization_id": endpoint.organization_id,
+            "label": label,
+        }))
+        .send()
+        .await
+        .map_err(net_error)?;
+    match response.status().as_u16() {
+        200 => {
+            let body: Activation = response.json().await.map_err(|_| unexpected(200))?;
+            Ok(Activated {
+                activation_id: body.id,
+                display_key: body.license_key.display_key,
+            })
+        }
+        403 => Err(CoreError::License(
+            "This license can't be used on this computer. It may already be in use on as \
+             many computers as it allows, or it may no longer be active."
+                .into(),
+        )),
+        404 => Err(CoreError::License(
+            "This license key wasn't recognized. Check that it was copied in full.".into(),
+        )),
+        status => Err(unexpected(status)),
+    }
+}
+
+/// Frees this device's place on the license. An activation Polar no longer
+/// knows (removed in its customer portal) counts as freed.
+pub async fn deactivate(
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+    key: &str,
+    activation_id: &str,
+) -> Result<()> {
+    let response = http
+        .post(url(endpoint, "deactivate"))
+        .json(&serde_json::json!({
+            "key": key,
+            "organization_id": endpoint.organization_id,
+            "activation_id": activation_id,
+        }))
+        .send()
+        .await
+        .map_err(net_error)?;
+    match response.status().as_u16() {
+        204 | 404 => Ok(()),
+        status => Err(unexpected(status)),
+    }
+}
+
+/// The name Polar shows for this device in its customer portal, where the
+/// person can remove a device: the kind of computer, nothing that names
+/// the person or the machine.
+pub fn device_label() -> &'static str {
+    match std::env::consts::OS {
+        "macos" => "Mac",
+        "windows" => "Windows PC",
+        _ => "Linux computer",
+    }
+}

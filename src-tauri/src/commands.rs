@@ -202,7 +202,8 @@ pub async fn account_add(
             state.secrets.clone(),
             &signed_in.user.sub,
         )
-        .with_scope_hook(hook),
+        .with_scope_hook(hook)
+        .with_license(state.license_gate()),
     );
     account_tokens
         .seed(signed_in.access_token, signed_in.expires_in)
@@ -346,6 +347,7 @@ async fn delete_everything(
             &state.images.dir,
         )?;
     }
+    crate::license::forget(&state.db, state.secrets.as_ref()).await?;
     erase::erase_all(&mut state.db.conn())?;
     // A cache set aside after its key was lost goes too.
     tauri::Manager::state::<crate::startup::Startup>(app).forget_reset()?;

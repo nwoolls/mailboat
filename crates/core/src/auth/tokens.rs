@@ -193,10 +193,17 @@ pub struct AccountTokens {
     /// Told the permissions Google reports with each new access token, so
     /// they can be recorded (see `accounts::set_granted_scopes`).
     on_scopes: Option<ScopeHook>,
+    /// Says whether the paid client may be used now (`license`). Asked
+    /// before each refresh with the paid client; without one, the paid
+    /// client is never used.
+    license: Option<LicenseGate>,
 }
 
 /// Receives the permissions an account's token carries.
 pub type ScopeHook = Arc<dyn Fn(&[String]) + Send + Sync>;
+
+/// Whether this device's license allows the paid client now.
+pub type LicenseGate = Arc<dyn Fn() -> bool + Send + Sync>;
 
 impl AccountTokens {
     pub fn new(
@@ -213,7 +220,14 @@ impl AccountTokens {
             cached: tokio::sync::Mutex::new(None),
             refresh_token: std::sync::Mutex::new(None),
             on_scopes: None,
+            license: None,
         }
+    }
+
+    /// Lets the paid client be used while `gate` says so.
+    pub fn with_license(mut self, gate: LicenseGate) -> Self {
+        self.license = Some(gate);
+        self
     }
 
     /// Calls `hook` with the permissions of each new access token.
@@ -253,6 +267,11 @@ impl TokenSource for AccountTokens {
                 return Ok(token.value.clone());
             }
         }
+        if super::paid::is_paid(&self.config) && !self.license.as_ref().is_some_and(|gate| gate()) {
+            return Err(CoreError::License(
+                "The paid option's license has ended on this computer.".into(),
+            ));
+        }
         let refresh_token = self.refresh_token()?;
         let fresh = match oauth::refresh(&self.http, &self.config, &refresh_token).await {
             Ok(fresh) => fresh,
@@ -281,5 +300,52 @@ impl TokenSource for AccountTokens {
 
     async fn invalidate(&self) {
         *self.cached.lock().await = None;
+    }
+}
+
+#[cfg(test)]
+mod license_tests {
+    use super::*;
+
+    fn tokens(name: &str, gate: Option<bool>) -> AccountTokens {
+        let mut config =
+            OAuthClientConfig::google("456-own.apps.googleusercontent.com".into(), "s".into());
+        config.name = name.into();
+        // Nothing listens there: a refresh that gets past the gate fails
+        // on the way to it, never with a license error.
+        config.token_uri = "https://127.0.0.1:9/token".into();
+        let secrets = Arc::new(MemoryStore::default());
+        secrets.set(&refresh_token_key("sub"), "rt").unwrap();
+        let t = AccountTokens::new(reqwest::Client::new(), config, secrets, "sub");
+        match gate {
+            Some(allowed) => t.with_license(Arc::new(move || allowed)),
+            None => t,
+        }
+    }
+
+    #[tokio::test]
+    async fn the_paid_client_refreshes_only_while_the_license_allows() {
+        let paid = super::super::paid::PAID_CLIENT;
+        for gate in [None, Some(false)] {
+            let err = tokens(paid, gate).access_token().await.unwrap_err();
+            assert_eq!(err.kind(), "license", "gate {gate:?}");
+        }
+        let err = tokens(paid, Some(true)).access_token().await.unwrap_err();
+        assert_ne!(err.kind(), "license");
+    }
+
+    #[tokio::test]
+    async fn other_clients_never_ask_the_license() {
+        let err = tokens("default", None).access_token().await.unwrap_err();
+        assert_ne!(err.kind(), "license");
+        let asked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = asked.clone();
+        let t = tokens("default", None).with_license(Arc::new(move || {
+            seen.store(true, std::sync::atomic::Ordering::SeqCst);
+            false
+        }));
+        let err = t.access_token().await.unwrap_err();
+        assert_ne!(err.kind(), "license");
+        assert!(!asked.load(std::sync::atomic::Ordering::SeqCst));
     }
 }

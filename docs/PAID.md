@@ -74,7 +74,11 @@ people already using the free route.
 - The license key is kept in the keychain, like Google's tokens.
 - The app checks the license with Polar's public license API (no server of
   ours) about once a day. When it can't reach Polar, it keeps working on
-  the paid client for 7 days from the last successful check.
+  the paid client for 7 days from the last successful check. *(Built
+  2026-12-16 in `mail_core::license`. The 7 days run from Polar's last
+  yes, whatever came after it, so an ended subscription takes the same
+  path as a week offline. A clock set back doesn't stretch
+  them: the app keeps the latest time it has seen.)*
 - A 14-day free trial, with no card asked for. Polar supports trials
   without a card; when one ends without a payment method, the
   subscription moves to "trial ended" and the key stops validating, which
@@ -92,7 +96,10 @@ people already using the free route.
   payment, or a trial that ran out) takes the same path once the 7 days
   are over: the app stops using the paid client for every account.
 - Mail already downloaded stays readable and searchable. Syncing and
-  sending pause. A calm banner says what happened and offers "Renew" or
+  sending through Gmail pause; an account set to send through its own mail
+  server (SMTP) still sends that way, since that doesn't use the paid
+  client, except a forward whose attachment must first be fetched from
+  Gmail (owner, 2026-12-16). A calm banner says what happened and offers "Renew" or
   "Use your own Google credentials". Nothing is deleted.
 - The paid client's refresh token still works with Google after a
   subscription ends, so the app itself has to stop using it.
@@ -106,8 +113,12 @@ people already using the free route.
 - The app has no analytics. Polar's dashboard is the only view of trials
   and subscriptions, and that is enough.
 - For the paid route, the privacy policy, Settings → Privacy and the
-  content security policy name Polar and what it receives (the license
-  key and a device identifier, to be confirmed against Polar's API).
+  content security policy name Polar and what it receives: the license
+  key, the store's organization ID, the activation ID Polar gave back, and
+  a label that says only the kind of computer ("Mac", "Windows PC",
+  "Linux computer"), which Polar's customer portal shows when someone
+  removes a device. No identifier of the computer or personal detail is
+  sent (owner, 2026-12-16).
 
 ### The paid client's credentials
 
@@ -222,8 +233,6 @@ people already using the free route.
 
 - The price (decided with the sandbox purchase; kept out of the
   repository).
-- Which device identifier the license activation sends, and what the
-  privacy policy says about it.
 - Whether a fully discounted "forever" subscription issues a license key
   like a paid one (sandbox).
 - What's new's own open questions (its roadmap item lists them).

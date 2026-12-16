@@ -124,41 +124,15 @@ fn client(
     Ok(client)
 }
 
-/// The HTTP client a token request for `config` goes through. The paid
-/// client's secret goes only to a server whose certificate comes from a
-/// certificate authority built into the app (Mozilla's list, through
-/// `webpki-root-certs`), not one the operating system trusts: someone who
-/// adds their own authority to the computer, to read the app's traffic
-/// through a proxy, can't read the secret on its way to Google. A network
-/// that inspects TLS (some company networks do) stops the paid route's
-/// sign-in for the same reason (owner, 2026-12-15). Every other client
-/// keeps the app's shared client, which trusts the operating system.
+/// The HTTP client a token request for `config` goes through: the paid
+/// client's secret goes only through `auth::pinned`, which trusts the
+/// certificate authorities built into the app. Every other client keeps the
+/// app's shared client, which trusts the operating system.
 fn token_http(http: &reqwest::Client, config: &OAuthClientConfig) -> Result<reqwest::Client> {
     if !paid::is_paid(config) {
         return Ok(http.clone());
     }
-    let roots = webpki_root_certs::TLS_SERVER_ROOT_CERTS
-        .iter()
-        .map(|der| reqwest::Certificate::from_der(der))
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(|_| {
-            CoreError::Other("couldn't read the built-in certificate authorities".into())
-        })?;
-    pinned_http(roots)
-}
-
-/// An HTTP client that trusts only `roots` and follows no redirect: a
-/// redirect would send the request's body, secret included, to wherever it
-/// points (the `oauth2` crate asks for this too).
-fn pinned_http(roots: Vec<reqwest::Certificate>) -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .user_agent(format!("{}/{}", crate::brand::NAME, crate::brand::VERSION))
-        .timeout(Duration::from_secs(60))
-        .https_only(true)
-        .redirect(reqwest::redirect::Policy::none())
-        .tls_certs_only(roots)
-        .build()
-        .map_err(|_| CoreError::Other("couldn't set up the paid client's connection".into()))
+    super::pinned::client()
 }
 
 /// Google's consent page URL for this sign-in.
@@ -864,7 +838,11 @@ mod tests {
     #[tokio::test]
     async fn the_paid_clients_connection_follows_no_redirect() {
         let server = token_server().await;
-        let http = pinned_http(vec![reqwest::Certificate::from_der(&server.ca).unwrap()]).unwrap();
+        let http =
+            super::super::pinned::with_roots(vec![
+                reqwest::Certificate::from_der(&server.ca).unwrap()
+            ])
+            .unwrap();
         let url = |path: &str| format!("https://localhost:{}/{path}", server.port);
         let answer = http.post(url("token")).body("x").send().await.unwrap();
         assert_eq!(answer.status(), 200, "the test's authority is trusted");

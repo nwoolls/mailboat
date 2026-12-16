@@ -1,0 +1,497 @@
+//! The paid option's license (docs/PAID.md → The license): a Polar license
+//! key, kept in the keychain, activated on this device and checked with
+//! Polar about once a day. The paid client is used while Polar's last yes
+//! is less than 7 days old (`GRACE`): through a day without a connection,
+//! and through the days after Polar starts saying no (a subscription that
+//! ended, a trial that ran out, this device removed), which then takes the
+//! same path once the 7 days are over.
+//!
+//! Only a build with the paid client and a Polar organization has an
+//! `Endpoint`, and nothing here contacts Polar before someone activates a
+//! key: the free route makes no request it didn't make before.
+
+pub mod polar;
+
+use rusqlite::{params, Connection, OptionalExtension};
+
+use crate::auth::tokens::SecretStore;
+use crate::db::{now_millis, Db};
+use crate::error::{CoreError, Result};
+
+const DAY: i64 = 24 * 60 * 60 * 1000;
+
+/// How long the paid client stays in use after Polar's last yes.
+pub const GRACE: i64 = 7 * DAY;
+/// How often Polar is asked.
+pub const CHECK_EVERY: i64 = DAY;
+/// How soon to ask again after Polar couldn't be reached.
+pub const RETRY_EVERY: i64 = 60 * 60 * 1000;
+
+/// The keychain entry that holds the license key.
+pub const KEY_SECRET: &str = "polar-license-key";
+
+/// Polar, as this build talks to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Endpoint {
+    /// The API's address: Polar's own, or its sandbox for a test build.
+    pub api: String,
+    /// The store's organization in Polar.
+    pub organization_id: String,
+}
+
+/// Polar's production API.
+pub const POLAR_API: &str = "https://api.polar.sh";
+
+impl Endpoint {
+    /// The build's, set while building: `PAID_POLAR_ORGANIZATION`, and
+    /// `PAID_POLAR_API` for Polar's sandbox (`https://sandbox-api.polar.sh`).
+    /// None in a build without the paid client, or without an organization.
+    /// It can't be changed when the app runs: a license from a store of
+    /// someone's own would otherwise pass.
+    pub fn built_in() -> Option<Endpoint> {
+        Self::from_parts(
+            crate::auth::paid::available(),
+            option_env!("PAID_POLAR_API"),
+            option_env!("PAID_POLAR_ORGANIZATION"),
+        )
+    }
+
+    fn from_parts(
+        paid_client: bool,
+        api: Option<&str>,
+        organization: Option<&str>,
+    ) -> Option<Endpoint> {
+        if !paid_client {
+            return None;
+        }
+        let organization = organization.map(str::trim).filter(|o| !o.is_empty())?;
+        let api = api
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            .unwrap_or(POLAR_API);
+        api.starts_with("https://").then(|| Endpoint {
+            api: api.to_string(),
+            organization_id: organization.to_string(),
+        })
+    }
+}
+
+/// Polar's last answer, as recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LastAnswer {
+    Granted,
+    Refused,
+    Unreachable,
+}
+
+impl LastAnswer {
+    fn as_str(self) -> &'static str {
+        match self {
+            LastAnswer::Granted => "granted",
+            LastAnswer::Refused => "refused",
+            LastAnswer::Unreachable => "unreachable",
+        }
+    }
+
+    fn parse(s: &str) -> LastAnswer {
+        match s {
+            "granted" => LastAnswer::Granted,
+            "refused" => LastAnswer::Refused,
+            _ => LastAnswer::Unreachable,
+        }
+    }
+}
+
+/// This device's license, as the database keeps it (the key itself is in
+/// the keychain). Times are milliseconds since 1970.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Record {
+    /// The Polar store it was activated with (`Endpoint`): a build with
+    /// another one, or none, doesn't honor it or send its key anywhere.
+    pub api: String,
+    pub organization_id: String,
+    pub activation_id: String,
+    /// The key as Polar shows it, partly hidden, for Settings.
+    pub display_key: String,
+    /// When Polar last said yes.
+    pub granted_at: i64,
+    /// When Polar was last asked, and what came of it.
+    pub checked_at: i64,
+    pub answer: LastAnswer,
+    /// The latest time the app has seen, so setting the computer's clock
+    /// back doesn't stretch the 7 days.
+    pub seen_at: i64,
+}
+
+impl Record {
+    fn belongs_to(&self, endpoint: &Endpoint) -> bool {
+        self.api == endpoint.api && self.organization_id == endpoint.organization_id
+    }
+}
+
+/// Where the license stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    /// No license on this device.
+    None,
+    /// Polar's last answer was yes. Usable until `until`.
+    Active { until: i64 },
+    /// Polar couldn't be reached since its last yes. Usable until `until`.
+    Unverified { until: i64 },
+    /// Polar stopped accepting the key or this device. Usable until `until`.
+    Refused { until: i64 },
+    /// 7 days have passed since Polar's last yes: the paid client isn't
+    /// used. `refused` says whether Polar said no, or couldn't be reached.
+    Ended { refused: bool },
+}
+
+impl Status {
+    /// Whether the paid client may be used.
+    pub fn allows_paid_client(self) -> bool {
+        matches!(
+            self,
+            Status::Active { .. } | Status::Unverified { .. } | Status::Refused { .. }
+        )
+    }
+}
+
+/// Where `record` stands at `now`.
+pub fn status(record: Option<&Record>, now: i64) -> Status {
+    let Some(r) = record else {
+        return Status::None;
+    };
+    let now = now.max(r.seen_at);
+    let until = r.granted_at.saturating_add(GRACE);
+    if now >= until {
+        return Status::Ended {
+            refused: r.answer == LastAnswer::Refused,
+        };
+    }
+    match r.answer {
+        LastAnswer::Granted => Status::Active { until },
+        LastAnswer::Unreachable => Status::Unverified { until },
+        LastAnswer::Refused => Status::Refused { until },
+    }
+}
+
+/// Whether Polar should be asked again at `now`.
+pub fn check_due(record: &Record, now: i64) -> bool {
+    let every = match record.answer {
+        LastAnswer::Unreachable => RETRY_EVERY,
+        LastAnswer::Granted | LastAnswer::Refused => CHECK_EVERY,
+    };
+    // A clock set back past the last check counts as due.
+    now < record.checked_at || now - record.checked_at >= every
+}
+
+pub fn record(conn: &Connection) -> Result<Option<Record>> {
+    Ok(conn
+        .query_row(
+            "SELECT api, organization_id, activation_id, display_key, granted_at, checked_at,
+                    answer, seen_at
+             FROM license WHERE id = 1",
+            [],
+            |row| {
+                Ok(Record {
+                    api: row.get(0)?,
+                    organization_id: row.get(1)?,
+                    activation_id: row.get(2)?,
+                    display_key: row.get(3)?,
+                    granted_at: row.get(4)?,
+                    checked_at: row.get(5)?,
+                    answer: LastAnswer::parse(&row.get::<_, String>(6)?),
+                    seen_at: row.get(7)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// The record for `endpoint`, if this device has one there.
+fn record_for(conn: &Connection, endpoint: &Endpoint) -> Result<Option<Record>> {
+    Ok(record(conn)?.filter(|r| r.belongs_to(endpoint)))
+}
+
+fn save(conn: &Connection, r: &Record) -> Result<()> {
+    conn.execute(
+        "INSERT INTO license (id, api, organization_id, activation_id, display_key, granted_at,
+           checked_at, answer, seen_at)
+         VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT (id) DO UPDATE SET api = ?1, organization_id = ?2, activation_id = ?3,
+           display_key = ?4, granted_at = ?5, checked_at = ?6, answer = ?7, seen_at = ?8",
+        params![
+            r.api,
+            r.organization_id,
+            r.activation_id,
+            r.display_key,
+            r.granted_at,
+            r.checked_at,
+            r.answer.as_str(),
+            r.seen_at
+        ],
+    )?;
+    Ok(())
+}
+
+/// Where this device's license stands now with `endpoint` (none: no
+/// license, as in a build without one).
+pub fn current(db: &Db, endpoint: Option<&Endpoint>) -> Result<Status> {
+    let Some(endpoint) = endpoint else {
+        return Ok(Status::None);
+    };
+    let record = record_for(&db.conn(), endpoint)?;
+    Ok(status(record.as_ref(), now_millis()))
+}
+
+/// Whether the paid client may be used now, asked before each refresh with
+/// it. Never without an `endpoint`, or with a license from another one. It
+/// also records the time it sees, so a clock set back after the 7 days
+/// doesn't bring the license back. Any failure to tell counts as no.
+pub fn allows_paid_client(db: &Db, endpoint: Option<&Endpoint>) -> bool {
+    let Some(endpoint) = endpoint else {
+        return false;
+    };
+    let now = now_millis();
+    let conn = db.conn();
+    let Ok(Some(r)) = record_for(&conn, endpoint) else {
+        return false;
+    };
+    if now > r.seen_at
+        && conn
+            .execute("UPDATE license SET seen_at = ?1 WHERE id = 1", params![now])
+            .is_err()
+    {
+        return false;
+    }
+    status(Some(&r), now).allows_paid_client()
+}
+
+fn key(secrets: &dyn SecretStore) -> Result<String> {
+    secrets
+        .get(KEY_SECRET)?
+        .ok_or_else(|| CoreError::License("No license key is saved on this computer.".into()))
+}
+
+/// One change to the license at a time in this copy of the app: an
+/// activation, a check, a deactivation or Delete all data waits for the one
+/// before it, so none acts on a license another has just replaced or
+/// removed. (Two copies on one database is a developer's setup only.)
+static CHANGING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Activates `key` on this device: Polar counts the device against the
+/// license, then the key goes in the keychain and the activation in the
+/// database. A license already here stays until the new one is saved; then
+/// its place on Polar is freed (if that fails, it can be removed in Polar's
+/// customer portal). The same key again is checked, not counted twice,
+/// unless Polar refuses it (this device removed in the portal, say): then
+/// it's activated again. If saving fails after Polar counted the device,
+/// the place is given back.
+pub async fn activate(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+    key: &str,
+) -> Result<Status> {
+    let key = key.trim();
+    if key.is_empty() {
+        return Err(CoreError::Invalid("Enter a license key.".into()));
+    }
+    let _one = CHANGING.lock().await;
+    let old = record_for(&db.conn(), endpoint)?;
+    let old_key = secrets.get(KEY_SECRET)?;
+    if old.is_some() && old_key.as_deref() == Some(key) {
+        let status = check_now(db, secrets, http, endpoint).await?;
+        let refused =
+            record_for(&db.conn(), endpoint)?.is_some_and(|r| r.answer == LastAnswer::Refused);
+        if !refused {
+            return Ok(status);
+        }
+    }
+    let activated = polar::activate(http, endpoint, key, polar::device_label()).await?;
+    let now = now_millis();
+    let saved = save_activation(
+        db,
+        secrets,
+        endpoint,
+        key,
+        old_key.as_deref(),
+        activated,
+        now,
+    );
+    let new = match saved {
+        Ok(new) => new,
+        Err((e, activation_id)) => {
+            let _ = polar::deactivate(http, endpoint, key, &activation_id).await;
+            return Err(e);
+        }
+    };
+    if let (Some(old), Some(old_key)) = (old, old_key) {
+        if old.activation_id != new.activation_id {
+            let _ = polar::deactivate(http, endpoint, &old_key, &old.activation_id).await;
+        }
+    }
+    Ok(status(Some(&new), new.seen_at))
+}
+
+/// Saves a new activation: the key in the keychain, then the record. On a
+/// failure the keychain gets back `old_key`, and the activation's ID comes
+/// back with the error so its place can be freed.
+fn save_activation(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    endpoint: &Endpoint,
+    key: &str,
+    old_key: Option<&str>,
+    activated: polar::Activated,
+    now: i64,
+) -> std::result::Result<Record, (CoreError, String)> {
+    let seen = match record(&db.conn()) {
+        Ok(r) => r.map_or(now, |r| r.seen_at.max(now)),
+        Err(e) => return Err((e, activated.activation_id)),
+    };
+    let new = Record {
+        api: endpoint.api.clone(),
+        organization_id: endpoint.organization_id.clone(),
+        activation_id: activated.activation_id,
+        display_key: activated.display_key,
+        granted_at: seen,
+        checked_at: now,
+        answer: LastAnswer::Granted,
+        seen_at: seen,
+    };
+    if let Err(e) = secrets.set(KEY_SECRET, key) {
+        return Err((e, new.activation_id));
+    }
+    let written = save(&db.conn(), &new);
+    if let Err(e) = written {
+        let _ = match old_key {
+            Some(k) => secrets.set(KEY_SECRET, k),
+            None => secrets.delete(KEY_SECRET),
+        };
+        return Err((e, new.activation_id));
+    }
+    Ok(new)
+}
+
+/// Asks Polar about this device's license and records the answer. Without
+/// a license with `endpoint` it asks nothing. An answer Polar couldn't give
+/// (no connection, an error on its side) is recorded as unreachable, not as
+/// a no. The answer is recorded only for the activation it was about.
+pub async fn check(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+) -> Result<Status> {
+    let _one = CHANGING.lock().await;
+    check_now(db, secrets, http, endpoint).await
+}
+
+async fn check_now(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+) -> Result<Status> {
+    let saved = record_for(&db.conn(), endpoint)?;
+    let Some(r) = saved else {
+        return Ok(Status::None);
+    };
+    let key = key(secrets)?;
+    let answer = polar::validate(http, endpoint, &key, &r.activation_id).await;
+    let now = now_millis();
+    let (answer, granted) = match answer {
+        Ok(polar::Answer::Granted { display_key }) => (LastAnswer::Granted, Some(display_key)),
+        Ok(polar::Answer::Refused) => (LastAnswer::Refused, None),
+        Err(_) => (LastAnswer::Unreachable, None),
+    };
+    // A yes counts from the latest time seen, so a clock set back neither
+    // stretches the 7 days nor cuts them short.
+    let conn = db.conn();
+    conn.execute(
+        "UPDATE license SET
+           checked_at = ?2,
+           answer = ?3,
+           seen_at = MAX(seen_at, ?2),
+           granted_at = CASE WHEN ?4 IS NULL THEN granted_at ELSE MAX(seen_at, ?2) END,
+           display_key = COALESCE(?4, display_key)
+         WHERE id = 1 AND activation_id = ?1",
+        params![r.activation_id, now, answer.as_str(), granted],
+    )?;
+    let after = record_for(&conn, endpoint)?;
+    Ok(status(after.as_ref(), now))
+}
+
+/// Checks only when one is due (`check_due`). The app looks every few
+/// minutes.
+pub async fn check_if_due(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+) -> Result<Status> {
+    let due = record_for(&db.conn(), endpoint)?.is_some_and(|r| check_due(&r, now_millis()));
+    if due {
+        check(db, secrets, http, endpoint).await
+    } else {
+        current(db, Some(endpoint))
+    }
+}
+
+/// Frees this device's place on the license with Polar, then forgets the
+/// key and the activation. If Polar can't be reached, nothing is forgotten,
+/// so the place isn't left taken without a way to free it from here. A
+/// license from another Polar store is only forgotten: its key isn't sent
+/// to this one.
+pub async fn deactivate(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+) -> Result<()> {
+    let _one = CHANGING.lock().await;
+    deactivate_now(db, secrets, http, endpoint).await
+}
+
+async fn deactivate_now(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+) -> Result<()> {
+    let saved = record_for(&db.conn(), endpoint)?;
+    if let (Some(r), Some(key)) = (saved, secrets.get(KEY_SECRET)?) {
+        polar::deactivate(http, endpoint, &key, &r.activation_id).await?;
+    }
+    forget(db, secrets)
+}
+
+/// Delete all data: frees this device's place with Polar when `polar` is
+/// given and can be reached, then forgets the license either way.
+pub async fn erase(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    polar: Option<(&reqwest::Client, &Endpoint)>,
+) -> Result<()> {
+    let _one = CHANGING.lock().await;
+    if let Some((http, endpoint)) = polar {
+        let _ = deactivate_now(db, secrets, http, endpoint).await;
+    }
+    forget(db, secrets)
+}
+
+/// Forgets the license here without telling Polar.
+pub fn forget(db: &Db, secrets: &dyn SecretStore) -> Result<()> {
+    secrets.delete(KEY_SECRET)?;
+    db.conn().execute("DELETE FROM license", [])?;
+    Ok(())
+}
+
+/// Whether this device has a license recorded, from any Polar store.
+pub fn has_record(db: &Db) -> Result<bool> {
+    Ok(record(&db.conn())?.is_some())
+}
+
+#[cfg(test)]
+mod tests;

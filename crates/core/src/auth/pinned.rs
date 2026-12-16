@@ -1,0 +1,39 @@
+//! The HTTP client for the paid option's requests: the paid client's token
+//! requests (`auth::oauth`) and the license checks (`license`). It trusts
+//! only certificate authorities built into the app (Mozilla's list, through
+//! `webpki-root-certs`), not the ones the operating system trusts. Someone
+//! who adds their own authority to the computer, to read the app's traffic
+//! through a proxy, can't read the paid client's secret on its way to
+//! Google, or answer a license check in Polar's place. A network that
+//! inspects TLS (some company networks do) stops the paid route for the
+//! same reason (owner, 2026-12-15).
+
+use std::time::Duration;
+
+use crate::error::{CoreError, Result};
+
+/// The client, trusting Mozilla's list only.
+pub fn client() -> Result<reqwest::Client> {
+    let roots = webpki_root_certs::TLS_SERVER_ROOT_CERTS
+        .iter()
+        .map(|der| reqwest::Certificate::from_der(der))
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|_| {
+            CoreError::Other("couldn't read the built-in certificate authorities".into())
+        })?;
+    with_roots(roots)
+}
+
+/// A client that trusts only `roots` and follows no redirect: a redirect
+/// would send the request's body (the client secret, a license key) to
+/// wherever it points (the `oauth2` crate asks for this too).
+pub(crate) fn with_roots(roots: Vec<reqwest::Certificate>) -> Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .user_agent(format!("{}/{}", crate::brand::NAME, crate::brand::VERSION))
+        .timeout(Duration::from_secs(60))
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .tls_certs_only(roots)
+        .build()
+        .map_err(|_| CoreError::Other("couldn't set up the paid option's connection".into()))
+}
