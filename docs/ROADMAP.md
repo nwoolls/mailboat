@@ -4025,6 +4025,10 @@ the choices not made, in `docs/PAID.md`. It ships in 1.0.0. Where they
 differ from Plan 3 in `docs/RELEASE.md` (a trial with a card, 2 devices,
 accounts on both routes in one app), `docs/PAID.md` is newer.*
 
+- [ ] A build without the paid client looks and works as before: no
+      route choice, no paid Settings, no Polar, no new text; every paid
+      pull request keeps this until its channel's secrets are set (owner,
+      2026-12-15)
 - [ ] First start asks which route, on one very simple screen that isn't
       pushy: free (create, secure and maintain your own Google Cloud
       project; Google signs accounts out every 7 days) or paid (no

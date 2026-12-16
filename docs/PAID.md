@@ -22,6 +22,18 @@ people already using the free route.
 
 ## Requirements
 
+### A build without the paid client
+
+- While a build carries no paid client (`auth::paid::available()` is
+  false), the app looks and works exactly as it did before the paid
+  option: no route choice at first start, no paid section in Settings,
+  no license checks or other requests to Polar, and no new text. This
+  covers copies built from the public code, CI, and every beta or
+  release made while the paid secrets for its channel aren't set, so
+  betas and releases can ship during the paid work without changing for
+  anyone. A local build with the secrets set is how the paid route is
+  tried before then (owner, 2026-12-15).
+
 ### Choosing a route
 
 - On first start, the app asks which route to use, on one very simple
