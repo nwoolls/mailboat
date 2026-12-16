@@ -107,7 +107,8 @@ people already using the free route.
   design of its own, recorded in the decisions table in
   `docs/ARCHITECTURE.md`. *(Decided 2026-12-15: `crates/core/build.rs`
   scrambles both with a key made for each build, from the release
-  environment's `PAID_GOOGLE_CLIENT_ID` and `PAID_GOOGLE_CLIENT_SECRET`;
+  environment's secrets, the stable pair for a stable tag and the beta
+  pair otherwise (`scripts/paid-client.sh`);
   `auth::paid` unscrambles them only when needed, and the secret is wiped
   from memory when its config is dropped.)*
 - The paid route's sign-in and token requests trust only a built-in list of
@@ -127,21 +128,28 @@ people already using the free route.
   (owner, 2026-12-15). A copy built from the public code can leave this
   check out, but it then carries the copied secret itself, which rotation
   makes stop working.
-- Beta builds carry the paid client too. They are public downloads like
-  stable ones, so this exposes nothing more, and testers need it.
+- Beta builds carry a beta client of their own: a second OAuth client in
+  the same verified Google Cloud project, so it shares the approved consent
+  screen. Its secret is rotated with every beta. Rotating it signs no one
+  out, and it stops older betas from signing in on the paid route. The stable
+  client goes only into stable releases, so its secret is first public in
+  1.0.0. Until the paid route is complete, neither pair is set, so betas
+  offer only the free route, and the owner tries the paid route in local
+  builds (owner, 2026-12-15; this replaces "betas carry the paid client").
 - A copy built from the public code has no paid client and offers only the
   free route, cleanly.
 
 ### Rotating the secret
 
-- The secret is rotated every 6 months, and at once if it leaks.
+- The stable client's secret is rotated every 6 months, and at once if it
+  leaks. The beta client's secret is rotated with every beta.
 - Google lets a client hold a second secret while the first still works,
   and refresh tokens belong to the client ID, not the secret. So a
   rotation is: add a new secret, ship a release that carries it, wait 30
   days, then disable the old one (disable first; delete later). Paying
   users on a current build are never signed out.
-- The client ID itself is never replaced, because that would sign every
-  paying user out.
+- The stable client's ID itself is never replaced, because that would sign
+  every paying user out.
 - A build whose secret was disabled gets `invalid_client` from Google. The
   app shows its own message for this ("Update to keep signing in", with
   the update button) instead of a generic sign-in error.
@@ -177,6 +185,7 @@ people already using the free route.
 | Decision | Chosen | Not chosen, and why |
 |---|---|---|
 | Where the secret lives | In the official app, obfuscated, used only with a valid license; rotation as the backstop | A server of ours doing the token exchange: every paid user's refresh token would pass through it, which breaks "only Google and your computer", likely changes the CASA assessment, and adds a service that must stay up |
+| Which client betas carry | A beta client in the same verified project, its secret rotated every beta | The stable client: its secret would be public from the first paid beta, and rotating it per beta would mean rotating the stable secret, which paying users depend on, with every beta |
 | Offline grace | 7 days from the last check | 30 days (a lapsed or shared key works for a month); paid-through date only (strict, needs a check near renewal) |
 | When a subscription ends | Pause sync and sending, keep mail, offer Renew or own credentials | Sign accounts out: cleaner, but the cache feels lost until they choose |
 | Rotation overlap | 30 days | 7 days (more slow updaters hit the message); 90 days (a leaked secret works for a season) |

@@ -4034,7 +4034,9 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       at once (no mixing); revoke the old client's tokens with Google on
       a switch; builds on 0.6.0's sign-in-again for a token from another
       client
-- [ ] The client's ID and secret only in official builds (betas too),
+- [ ] The client's ID and secret only in official builds (betas carry a
+      separate beta client, its secret rotated every beta; owner,
+      2026-12-15),
       added when building and obfuscated in the binary; never in the
       public code or a readable file, never where the free route keeps
       its credentials. The official app uses the paid client only with a
@@ -4043,7 +4045,8 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       client ID; owner, 2026-12-15). A careful design first, recorded in
       the decisions table
       *(2026-12-15: built in, scrambled per build, and refused on the
-      free route, with the release workflow passing the secrets
+      free route, with the release workflow passing the stable or the beta
+      pair by the tag (`scripts/paid-client.sh`)
       (`auth::paid`; see the decisions table in `docs/ARCHITECTURE.md`). Left: using it only with a valid
       license, in the license pull request)*
 - [ ] The paid route's sign-in and token requests trust only built-in

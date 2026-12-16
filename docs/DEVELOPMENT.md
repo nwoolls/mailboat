@@ -663,19 +663,31 @@ the app and uninstaller inside it are all signed. Each build makes about eight
 signatures per installer.
 
 Every build job (macOS, Windows and Linux) also gets the paid option's Google
-client from two more environment secrets, `PAID_GOOGLE_CLIENT_ID` and
-`PAID_GOOGLE_CLIENT_SECRET` (`docs/PAID.md`). `crates/core/build.rs` scrambles
-them into the app with a key made for each build, so neither is in the program
-as plain text. Without them, a build offers only the free route, as a copy
-built from the public code does. The Linux build job joins the `release`
-environment only to get these two secrets. Set them only once the paid option is ready to
-ship, since any build made with them carries the secret, and set them again
-when the secret is rotated:
+clients (`docs/PAID.md`) from four more environment secrets: the stable
+client's `PAID_GOOGLE_CLIENT_ID` and `PAID_GOOGLE_CLIENT_SECRET`, and the beta
+client's `BETA_PAID_GOOGLE_CLIENT_ID` and `BETA_PAID_GOOGLE_CLIENT_SECRET`.
+Each build step sources `scripts/paid-client.sh`, which picks the stable pair
+for a stable version tag (`v1.0.0`) and the beta pair for every other run (a
+beta tag, a build started by hand), never falling back to the other pair.
+`crates/core/build.rs` scrambles the pair into the app with a key made for
+each build, so neither value is in the program as plain text. Without a pair,
+a build offers only the free route, as a copy built from the public code does.
+The Linux build job joins the `release` environment only to get these
+secrets. Set a pair only once the paid option is ready for that channel, since
+any build made with it carries the secret, and set it again when the secret is
+rotated (the beta secret with every beta):
 
 ```sh
-gh secret set PAID_GOOGLE_CLIENT_ID --env release ...       # prompts
-gh secret set PAID_GOOGLE_CLIENT_SECRET --env release ...   # prompts
+gh secret set PAID_GOOGLE_CLIENT_ID --env release ...            # prompts
+gh secret set PAID_GOOGLE_CLIENT_SECRET --env release ...        # prompts
+gh secret set BETA_PAID_GOOGLE_CLIENT_ID --env release ...       # prompts
+gh secret set BETA_PAID_GOOGLE_CLIENT_SECRET --env release ...   # prompts
 ```
+
+To try the paid route on your own machine, build with the pair set in the
+environment (`PAID_GOOGLE_CLIENT_ID=… PAID_GOOGLE_CLIENT_SECRET=… bun tauri
+dev`). The build folder (`target/`) then holds the scrambled secret, so keep it
+on your machine.
 
 ## Updates
 
