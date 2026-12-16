@@ -4025,6 +4025,10 @@ the choices not made, in `docs/PAID.md`. It ships in 1.0.0. Where they
 differ from Plan 3 in `docs/RELEASE.md` (a trial with a card, 2 devices,
 accounts on both routes in one app), `docs/PAID.md` is newer.*
 
+- [ ] A build without the paid client looks and works as before: no
+      route choice, no paid Settings, no Polar, no new text; every paid
+      pull request keeps this until its channel's secrets are set (owner,
+      2026-12-15)
 - [ ] First start asks which route, on one very simple screen that isn't
       pushy: free (create, secure and maintain your own Google Cloud
       project; Google signs accounts out every 7 days) or paid (no
@@ -4034,17 +4038,33 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       at once (no mixing); revoke the old client's tokens with Google on
       a switch; builds on 0.6.0's sign-in-again for a token from another
       client
-- [ ] The client's ID and secret only in official builds (betas too),
-      added when building and obfuscated in the binary; never in the
-      public code or a readable file, never where the free route keeps
-      its credentials. The official app uses the paid client only with a
-      valid license, including when its ID and secret are put in the free
-      route's credentials file or environment variables (compare the
-      client ID; owner, 2026-12-15). A careful design first, recorded in
-      the decisions table
-- [ ] Rotate the secret every 6 months (at once if it leaks): new secret,
-      a release with it, 30 days, then disable the old one. The client ID
-      is never replaced. A build with a disabled secret shows "Update to
+- [ ] The client's ID and secret only in official builds (betas carry a
+      separate beta client, its secret rotated whenever wanted; owner,
+      2026-12-15), added when building and obfuscated in the binary;
+      never in the public code or a readable file, never where the free
+      route keeps its credentials. The official app uses the paid client
+      only with a valid license, including when its ID and secret are put
+      in the free route's credentials file or environment variables
+      (compare the client ID's project; owner, 2026-12-15). A careful
+      design first, recorded in the decisions table
+      *(2026-12-15: built in, scrambled per build, and refused on the
+      free route; the release workflow gives a pushed stable tag the
+      stable client and every other run the beta client
+      (`scripts/paid-client.sh`), and CI checks the build path
+      (`scripts/check-paid-build.sh`); see `auth::paid` and the decisions
+      table in `docs/ARCHITECTURE.md`. Left: using it only with a valid
+      license, in the license pull request; then check that an optimized
+      release build carries the scrambled client, since the compiler
+      leaves the secret out while nothing calls `paid::client()`, before
+      either channel's secret is set)*
+- [ ] The paid route's sign-in and token requests trust only built-in
+      certificate authorities, so a proxy certificate added to the
+      computer can't read the secret (owner, 2026-12-15; on a company
+      network that inspects TLS, paid sign-in fails)
+- [ ] Rotate the stable client's secret every 6 months (at once if it
+      leaks): new secret, a release with it, 30 days, then disable the old
+      one. The stable client's ID is never replaced. The beta client's
+      secret is rotated whenever wanted. A build with a disabled secret shows "Update to
       keep signing in" instead of a generic error
 - [ ] Polar store: monthly and yearly (yearly discounted), license keys
       for up to 3 devices, any number of accounts, a 14-day trial with no

@@ -22,6 +22,18 @@ people already using the free route.
 
 ## Requirements
 
+### A build without the paid client
+
+- While a build carries no paid client (`auth::paid::available()` is
+  false), the app looks and works exactly as it did before the paid
+  option: no route choice at first start, no paid section in Settings,
+  no license checks or other requests to Polar, and no new text. This
+  covers copies built from the public code, CI, and every beta or
+  release made while the paid secrets for its channel aren't set, so
+  betas and releases can ship during the paid work without changing for
+  anyone. A local build with the secrets set is how the paid route is
+  tried before then (owner, 2026-12-15).
+
 ### Choosing a route
 
 - On first start, the app asks which route to use, on one very simple
@@ -105,34 +117,57 @@ people already using the free route.
 - They are made as hard to pull out of the binary as is reasonable
   (obfuscated, not stored as one plain string). This needs a careful
   design of its own, recorded in the decisions table in
-  `docs/ARCHITECTURE.md`.
+  `docs/ARCHITECTURE.md`. *(Decided 2026-12-15: `crates/core/build.rs`
+  scrambles both with a key made for each build, from the client's JSON
+  in the release environment's secrets: the stable client's for a pushed
+  stable tag, the beta client's otherwise (`scripts/paid-client.sh`).
+  `auth::paid` unscrambles them only when needed, and a config's own copy
+  of the secret is wiped when the config is dropped; the OAuth library's
+  copies are not.)*
+- The paid route's sign-in and token requests trust only a built-in list of
+  certificate authorities, not the operating system's, so a proxy
+  certificate someone adds to their own computer can't read the secret on
+  its way to Google. On a company network that inspects TLS, paid sign-in
+  fails (owner, 2026-12-15).
 - The official app uses the paid client only while it holds a valid
   license.
 - The license check also covers the paid client's credentials copied into
   the free route: someone who pulls the ID and secret out of a build and
   puts them in the credentials file or the environment variables is not on
   the free route. The official app compares the client ID it is given
-  there with the paid client's, refuses it when setting up the free route
+  there with the paid client's Google Cloud project (the number a client
+  ID starts with), so it covers the stable and the beta client alike,
+  refuses it when setting up the free route
   with a message that it belongs to the paid option, and treats an account
   already signed in that way as paid, so it needs a license like any other
   (owner, 2026-12-15). A copy built from the public code can leave this
   check out, but it then carries the copied secret itself, which rotation
   makes stop working.
-- Beta builds carry the paid client too. They are public downloads like
-  stable ones, so this exposes nothing more, and testers need it.
+- Beta builds carry a beta client of their own: a second OAuth client in
+  the same verified Google Cloud project, so it shares the approved consent
+  screen. Its secret can be rotated as often as wanted, up to every beta,
+  with no schedule; being able to do that is why betas have a separate
+  client.
+  Rotating it signs no one out, and turning an old secret off stops the
+  betas that carry it from signing in on the paid route. The stable
+  client goes only into stable releases, so its secret is first public in
+  1.0.0. Until the paid route is complete, neither secret is set, so betas
+  offer only the free route, and the owner tries the paid route in local
+  builds (owner, 2026-12-15; this replaces "betas carry the paid client").
 - A copy built from the public code has no paid client and offers only the
   free route, cleanly.
 
 ### Rotating the secret
 
-- The secret is rotated every 6 months, and at once if it leaks.
+- The stable client's secret is rotated every 6 months, and at once if it
+  leaks. The beta client's secret is rotated whenever wanted (see above).
 - Google lets a client hold a second secret while the first still works,
   and refresh tokens belong to the client ID, not the secret. So a
   rotation is: add a new secret, ship a release that carries it, wait 30
   days, then disable the old one (disable first; delete later). Paying
   users on a current build are never signed out.
-- The client ID itself is never replaced, because that would sign every
-  paying user out.
+- The stable client's ID itself is never replaced, because that would sign
+  every paying user out.
 - A build whose secret was disabled gets `invalid_client` from Google. The
   app shows its own message for this ("Update to keep signing in", with
   the update button) instead of a generic sign-in error.
@@ -168,6 +203,7 @@ people already using the free route.
 | Decision | Chosen | Not chosen, and why |
 |---|---|---|
 | Where the secret lives | In the official app, obfuscated, used only with a valid license; rotation as the backstop | A server of ours doing the token exchange: every paid user's refresh token would pass through it, which breaks "only Google and your computer", likely changes the CASA assessment, and adds a service that must stay up |
+| Which client betas carry | A beta client in the same verified project, its secret rotated whenever wanted, up to every beta | The stable client: its secret would be public from the first paid beta, and rotating it per beta would mean rotating the stable secret, which paying users depend on, with every beta |
 | Offline grace | 7 days from the last check | 30 days (a lapsed or shared key works for a month); paid-through date only (strict, needs a check near renewal) |
 | When a subscription ends | Pause sync and sending, keep mail, offer Renew or own credentials | Sign accounts out: cleaner, but the cache feels lost until they choose |
 | Rotation overlap | 30 days | 7 days (more slow updaters hit the message); 90 days (a leaked secret works for a season) |
@@ -183,7 +219,6 @@ people already using the free route.
 
 - The price (decided with the sandbox purchase; kept out of the
   repository).
-- How the secret is obfuscated in the binary.
 - Which device identifier the license activation sends, and what the
   privacy policy says about it.
 - Whether a fully discounted "forever" subscription issues a license key
