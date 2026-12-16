@@ -1,5 +1,10 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::Notify;
 use wiremock::matchers::{body_partial_json, method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 use super::*;
 use crate::auth::tokens::MemoryStore;
@@ -14,6 +19,39 @@ fn endpoint(server: &MockServer) -> Endpoint {
         organization_id: ORG.into(),
     }
 }
+
+/// Answers with `then` after `delay`, and tells `arrived` as soon as the
+/// request comes in, so a test can act while Polar is answering.
+struct Held {
+    arrived: Arc<Notify>,
+    then: serde_json::Value,
+    delay: Duration,
+}
+
+impl Respond for Held {
+    fn respond(&self, _: &Request) -> ResponseTemplate {
+        self.arrived.notify_one();
+        ResponseTemplate::new(200)
+            .set_body_json(self.then.clone())
+            .set_delay(self.delay)
+    }
+}
+
+fn held(then: serde_json::Value) -> (Held, Arc<Notify>) {
+    let arrived = Arc::new(Notify::new());
+    let h = Held {
+        arrived: arrived.clone(),
+        then,
+        delay: Duration::from_millis(300),
+    };
+    (h, arrived)
+}
+
+fn activated_body(id: &str) -> serde_json::Value {
+    serde_json::json!({ "id": id, "license_key": granted_body() })
+}
+
+const NEW_ACTIVATION: &str = "22222222-2222-4222-8222-222222222222";
 
 fn granted_body() -> serde_json::Value {
     serde_json::json!({ "id": "k", "display_key": "****-1111", "status": "granted" })
@@ -205,6 +243,24 @@ async fn a_refused_activation_saves_nothing_and_never_shows_the_key() {
     }
 }
 
+/// Frees a place, noting whether the new license was already saved when
+/// the request came in.
+struct FreedAfterSave {
+    db: Arc<Db>,
+    secrets: Arc<MemoryStore>,
+    saved_first: Arc<AtomicBool>,
+}
+
+impl Respond for FreedAfterSave {
+    fn respond(&self, _: &Request) -> ResponseTemplate {
+        let r = record(&self.db.conn()).unwrap();
+        let saved = r.is_some_and(|r| r.activation_id == NEW_ACTIVATION)
+            && self.secrets.get(KEY_SECRET).unwrap().as_deref() == Some("MADEUP-NEW");
+        self.saved_first.store(saved, Ordering::SeqCst);
+        ResponseTemplate::new(204)
+    }
+}
+
 #[tokio::test]
 async fn activating_another_key_frees_the_old_place_once_the_new_one_is_saved() {
     let server = MockServer::start().await;
@@ -214,33 +270,39 @@ async fn activating_another_key_frees_the_old_place_once_the_new_one_is_saved() 
         .and(body_partial_json(
             serde_json::json!({ "key": "MADEUP-NEW" }),
         ))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "id": "22222222-2222-4222-8222-222222222222",
-            "license_key": granted_body(),
-        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(activated_body(NEW_ACTIVATION)))
         .expect(1)
         .mount(&server)
         .await;
-    // The old place is freed with the old key.
+    let (db, secrets) = licensed(&e, DAY, LastAnswer::Granted);
+    let (db, secrets) = (Arc::new(db), Arc::new(secrets));
+    let saved_first = Arc::new(AtomicBool::new(false));
+    // The old place is freed with the old key, after the new one is saved.
     Mock::given(method("POST"))
         .and(path("/v1/customer-portal/license-keys/deactivate"))
         .and(body_partial_json(
             serde_json::json!({ "key": KEY, "activation_id": ACTIVATION }),
         ))
-        .respond_with(ResponseTemplate::new(204))
+        .respond_with(FreedAfterSave {
+            db: db.clone(),
+            secrets: secrets.clone(),
+            saved_first: saved_first.clone(),
+        })
         .expect(1)
         .mount(&server)
         .await;
-    let (db, secrets) = licensed(&e, DAY, LastAnswer::Granted);
-    activate(&db, &secrets, &reqwest::Client::new(), &e, "MADEUP-NEW")
-        .await
-        .unwrap();
+    activate(
+        &db,
+        secrets.as_ref(),
+        &reqwest::Client::new(),
+        &e,
+        "MADEUP-NEW",
+    )
+    .await
+    .unwrap();
+    assert!(saved_first.load(Ordering::SeqCst));
     let r = record(&db.conn()).unwrap().unwrap();
-    assert_eq!(r.activation_id, "22222222-2222-4222-8222-222222222222");
-    assert_eq!(
-        secrets.get(KEY_SECRET).unwrap().as_deref(),
-        Some("MADEUP-NEW")
-    );
+    assert_eq!(r.activation_id, NEW_ACTIVATION);
 }
 
 #[tokio::test]
@@ -525,21 +587,19 @@ async fn deactivating_without_a_license_forgets_any_key_and_asks_nothing() {
 async fn an_answer_about_a_license_forgotten_or_replaced_meanwhile_is_dropped() {
     let server = MockServer::start().await;
     let e = endpoint(&server);
+    let (responder, arrived) = held(granted_body());
     Mock::given(method("POST"))
         .and(path("/v1/customer-portal/license-keys/validate"))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_json(granted_body())
-                .set_delay(std::time::Duration::from_millis(300)),
-        )
+        .respond_with(responder)
         .mount(&server)
         .await;
     let http = reqwest::Client::new();
 
-    // Delete all data while Polar answers: the license stays gone.
+    // Another copy deletes all data while Polar answers: the license stays
+    // gone.
     let (db, secrets) = licensed(&e, DAY, LastAnswer::Granted);
     let (s, ()) = tokio::join!(check(&db, &secrets, &http, &e), async {
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        arrived.notified().await;
         forget(&db, &secrets).unwrap();
     });
     assert_eq!(s.unwrap(), Status::None);
@@ -551,7 +611,7 @@ async fn an_answer_about_a_license_forgotten_or_replaced_meanwhile_is_dropped() 
     newer.activation_id = "22222222-2222-4222-8222-222222222222".into();
     newer.answer = LastAnswer::Refused;
     let (s, ()) = tokio::join!(check(&db, &secrets, &http, &e), async {
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        arrived.notified().await;
         save(&db.conn(), &newer).unwrap();
     });
     assert!(matches!(s.unwrap(), Status::Refused { .. }));
@@ -626,6 +686,109 @@ async fn a_license_from_another_polar_store_is_neither_honored_nor_sent_there() 
     );
     // Removing it here only forgets it.
     deactivate(&db, &secrets, &http, &e).await.unwrap();
+    assert_eq!(record(&db.conn()).unwrap(), None);
+    assert_eq!(secrets.get(KEY_SECRET).unwrap(), None);
+}
+
+#[tokio::test]
+async fn the_same_key_refused_is_activated_again() {
+    // This device was removed in Polar's portal: its activation is refused.
+    let server = MockServer::start().await;
+    let e = endpoint(&server);
+    Mock::given(method("POST"))
+        .and(path("/v1/customer-portal/license-keys/validate"))
+        .respond_with(ResponseTemplate::new(404))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/customer-portal/license-keys/activate"))
+        .and(body_partial_json(serde_json::json!({ "key": KEY })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(activated_body(NEW_ACTIVATION)))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/customer-portal/license-keys/deactivate"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    let (db, secrets) = licensed(&e, 2 * DAY, LastAnswer::Granted);
+    let s = activate(&db, &secrets, &reqwest::Client::new(), &e, KEY)
+        .await
+        .unwrap();
+    assert!(matches!(s, Status::Active { .. }), "{s:?}");
+    let r = record(&db.conn()).unwrap().unwrap();
+    assert_eq!(r.activation_id, NEW_ACTIVATION);
+    assert_eq!(r.answer, LastAnswer::Granted);
+}
+
+#[tokio::test]
+async fn a_record_that_cant_be_read_or_saved_gives_the_new_place_back() {
+    let server = MockServer::start().await;
+    let e = endpoint(&server);
+    let (responder, arrived) = held(activated_body(NEW_ACTIVATION));
+    Mock::given(method("POST"))
+        .and(path("/v1/customer-portal/license-keys/activate"))
+        .respond_with(responder)
+        .mount(&server)
+        .await;
+    // Only the new place is freed, with the new key; the old one is kept.
+    Mock::given(method("POST"))
+        .and(path("/v1/customer-portal/license-keys/deactivate"))
+        .and(body_partial_json(
+            serde_json::json!({ "key": "MADEUP-NEW", "activation_id": NEW_ACTIVATION }),
+        ))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let http = reqwest::Client::new();
+
+    // The database stops being readable while Polar says yes.
+    let (db, secrets) = licensed(&e, DAY, LastAnswer::Granted);
+    let (activated, ()) = tokio::join!(activate(&db, &secrets, &http, &e, "MADEUP-NEW"), async {
+        arrived.notified().await;
+        db.conn().execute("DROP TABLE license", []).unwrap();
+    });
+    activated.unwrap_err();
+    assert_eq!(secrets.get(KEY_SECRET).unwrap().as_deref(), Some(KEY));
+
+    // The record can't be saved: the old key goes back.
+    let (db, secrets) = licensed(&e, DAY, LastAnswer::Granted);
+    let before = record(&db.conn()).unwrap();
+    db.conn()
+        .execute_batch(
+            "CREATE TRIGGER no_update BEFORE UPDATE ON license
+             BEGIN SELECT RAISE(ABORT, 'read-only'); END;",
+        )
+        .unwrap();
+    activate(&db, &secrets, &http, &e, "MADEUP-NEW")
+        .await
+        .unwrap_err();
+    assert_eq!(record(&db.conn()).unwrap(), before);
+    assert_eq!(secrets.get(KEY_SECRET).unwrap().as_deref(), Some(KEY));
+}
+
+#[tokio::test]
+async fn deleting_all_data_waits_for_an_activation_under_way() {
+    let server = MockServer::start().await;
+    let e = endpoint(&server);
+    let (responder, arrived) = held(activated_body(NEW_ACTIVATION));
+    Mock::given(method("POST"))
+        .and(path("/v1/customer-portal/license-keys/activate"))
+        .respond_with(responder)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let secrets = MemoryStore::default();
+    let http = reqwest::Client::new();
+    let (activated, erased) = tokio::join!(activate(&db, &secrets, &http, &e, KEY), async {
+        arrived.notified().await;
+        erase(&db, &secrets, None).await
+    });
+    activated.unwrap();
+    erased.unwrap();
     assert_eq!(record(&db.conn()).unwrap(), None);
     assert_eq!(secrets.get(KEY_SECRET).unwrap(), None);
 }

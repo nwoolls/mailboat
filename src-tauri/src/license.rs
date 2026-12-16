@@ -36,17 +36,18 @@ pub fn watch(db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
 }
 
 /// "Delete all data": gives up this device's place on the license if Polar
-/// can be reached, then forgets the license either way. Without a license
-/// on this computer (always, in a build without the paid option) it does
-/// nothing, and doesn't touch the keychain.
+/// can be reached, then forgets the license either way. A build without the
+/// paid option, which never saves a license, doesn't touch the keychain;
+/// one with it also removes a key left without its record (after the cache
+/// was started over).
 pub async fn forget(db: &Db, secrets: &dyn SecretStore) -> mail_core::error::Result<()> {
-    if !license::has_record(db)? {
+    let endpoint = Endpoint::built_in();
+    if endpoint.is_none() && !license::has_record(db)? {
         return Ok(());
     }
-    if let (Some(endpoint), Ok(http)) = (Endpoint::built_in(), pinned::client()) {
-        let _ = license::deactivate(db, secrets, &http, &endpoint).await;
-    }
-    license::forget(db, secrets)
+    let http = pinned::client().ok();
+    let polar = endpoint.as_ref().zip(http.as_ref()).map(|(e, h)| (h, e));
+    license::erase(db, secrets, polar).await
 }
 
 /// Whether this device's license allows the paid client now (see

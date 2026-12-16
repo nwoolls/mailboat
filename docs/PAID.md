@@ -98,7 +98,8 @@ people already using the free route.
 - Mail already downloaded stays readable and searchable. Syncing and
   sending through Gmail pause; an account set to send through its own mail
   server (SMTP) still sends that way, since that doesn't use the paid
-  client (owner, 2026-12-16). A calm banner says what happened and offers "Renew" or
+  client, except a forward whose attachment must first be fetched from
+  Gmail (owner, 2026-12-16). A calm banner says what happened and offers "Renew" or
   "Use your own Google credentials". Nothing is deleted.
 - The paid client's refresh token still works with Google after a
   subscription ends, so the app itself has to stop using it.

@@ -4090,8 +4090,8 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       the keychain and the activation in the database, checks with Polar
       once a day (an hour after a check that couldn't reach it), and keeps
       the paid client in use until 7 days after Polar's last yes, whatever
-      came after it. Polar is asked only after a key is activated, through the
-      same built-in authorities as the paid client's token requests. The
+      came after it. Polar is first asked when a key is entered to activate
+      it, through the same built-in authorities as the paid client's token requests. The
       organization is set while building (`PAID_POLAR_ORGANIZATION`). Left:
       Settings and the key's entry, the release workflow passing the
       organization, and a run against the sandbox)*
@@ -4100,8 +4100,10 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       readable, pause sync and sending, and a calm banner offering
       "Renew" or "Use your own Google credentials"
       *(2026-12-16: after the 7 days, a refresh with the paid client stops
-      with a license error, so sync and sending stop for those accounts and
-      their mail stays. Left: the banner, and showing those accounts as
+      with a license error, so sync and sending through Gmail stop for those
+      accounts and their mail stays. Sending through an account's own mail
+      server goes on, except a forward whose attachment must first be
+      fetched from Gmail. Left: the banner, and showing those accounts as
       paused rather than failing)*
 - [ ] The free route makes no new network request (no Polar), pinned in
       `BEHAVIORS`; the policy, Settings → Privacy and the content

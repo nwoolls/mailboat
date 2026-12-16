@@ -272,12 +272,20 @@ fn key(secrets: &dyn SecretStore) -> Result<String> {
         .ok_or_else(|| CoreError::License("No license key is saved on this computer.".into()))
 }
 
+/// One change to the license at a time in this copy of the app: an
+/// activation, a check, a deactivation or Delete all data waits for the one
+/// before it, so none acts on a license another has just replaced or
+/// removed. (Two copies on one database is a developer's setup only.)
+static CHANGING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Activates `key` on this device: Polar counts the device against the
 /// license, then the key goes in the keychain and the activation in the
 /// database. A license already here stays until the new one is saved; then
 /// its place on Polar is freed (if that fails, it can be removed in Polar's
-/// customer portal). The same key again is checked, not counted twice. If
-/// saving fails after Polar counted the device, the place is given back.
+/// customer portal). The same key again is checked, not counted twice,
+/// unless Polar refuses it (this device removed in the portal, say): then
+/// it's activated again. If saving fails after Polar counted the device,
+/// the place is given back.
 pub async fn activate(
     db: &Db,
     secrets: &dyn SecretStore,
@@ -289,14 +297,59 @@ pub async fn activate(
     if key.is_empty() {
         return Err(CoreError::Invalid("Enter a license key.".into()));
     }
+    let _one = CHANGING.lock().await;
     let old = record_for(&db.conn(), endpoint)?;
     let old_key = secrets.get(KEY_SECRET)?;
     if old.is_some() && old_key.as_deref() == Some(key) {
-        return check(db, secrets, http, endpoint).await;
+        let status = check_now(db, secrets, http, endpoint).await?;
+        let refused =
+            record_for(&db.conn(), endpoint)?.is_some_and(|r| r.answer == LastAnswer::Refused);
+        if !refused {
+            return Ok(status);
+        }
     }
     let activated = polar::activate(http, endpoint, key, polar::device_label()).await?;
     let now = now_millis();
-    let seen = record(&db.conn())?.map_or(now, |r| r.seen_at.max(now));
+    let saved = save_activation(
+        db,
+        secrets,
+        endpoint,
+        key,
+        old_key.as_deref(),
+        activated,
+        now,
+    );
+    let new = match saved {
+        Ok(new) => new,
+        Err((e, activation_id)) => {
+            let _ = polar::deactivate(http, endpoint, key, &activation_id).await;
+            return Err(e);
+        }
+    };
+    if let (Some(old), Some(old_key)) = (old, old_key) {
+        if old.activation_id != new.activation_id {
+            let _ = polar::deactivate(http, endpoint, &old_key, &old.activation_id).await;
+        }
+    }
+    Ok(status(Some(&new), new.seen_at))
+}
+
+/// Saves a new activation: the key in the keychain, then the record. On a
+/// failure the keychain gets back `old_key`, and the activation's ID comes
+/// back with the error so its place can be freed.
+fn save_activation(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    endpoint: &Endpoint,
+    key: &str,
+    old_key: Option<&str>,
+    activated: polar::Activated,
+    now: i64,
+) -> std::result::Result<Record, (CoreError, String)> {
+    let seen = match record(&db.conn()) {
+        Ok(r) => r.map_or(now, |r| r.seen_at.max(now)),
+        Err(e) => return Err((e, activated.activation_id)),
+    };
     let new = Record {
         api: endpoint.api.clone(),
         organization_id: endpoint.organization_id.clone(),
@@ -307,31 +360,35 @@ pub async fn activate(
         answer: LastAnswer::Granted,
         seen_at: seen,
     };
-    let saved = secrets.set(KEY_SECRET, key).and_then(|()| {
-        save(&db.conn(), &new).inspect_err(|_| {
-            // The old key goes back with the old row, which is untouched.
-            let _ = match &old_key {
-                Some(k) => secrets.set(KEY_SECRET, k),
-                None => secrets.delete(KEY_SECRET),
-            };
-        })
-    });
-    if let Err(e) = saved {
-        let _ = polar::deactivate(http, endpoint, key, &new.activation_id).await;
-        return Err(e);
+    if let Err(e) = secrets.set(KEY_SECRET, key) {
+        return Err((e, new.activation_id));
     }
-    if let (Some(old), Some(old_key)) = (old, old_key) {
-        let _ = polar::deactivate(http, endpoint, &old_key, &old.activation_id).await;
+    let written = save(&db.conn(), &new);
+    if let Err(e) = written {
+        let _ = match old_key {
+            Some(k) => secrets.set(KEY_SECRET, k),
+            None => secrets.delete(KEY_SECRET),
+        };
+        return Err((e, new.activation_id));
     }
-    Ok(status(Some(&new), seen))
+    Ok(new)
 }
 
 /// Asks Polar about this device's license and records the answer. Without
 /// a license with `endpoint` it asks nothing. An answer Polar couldn't give
 /// (no connection, an error on its side) is recorded as unreachable, not as
-/// a no. The answer is recorded only for the activation it was about: a
-/// license forgotten or replaced while Polar answered stays so.
+/// a no. The answer is recorded only for the activation it was about.
 pub async fn check(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+) -> Result<Status> {
+    let _one = CHANGING.lock().await;
+    check_now(db, secrets, http, endpoint).await
+}
+
+async fn check_now(
     db: &Db,
     secrets: &dyn SecretStore,
     http: &reqwest::Client,
@@ -393,9 +450,33 @@ pub async fn deactivate(
     http: &reqwest::Client,
     endpoint: &Endpoint,
 ) -> Result<()> {
+    let _one = CHANGING.lock().await;
+    deactivate_now(db, secrets, http, endpoint).await
+}
+
+async fn deactivate_now(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+) -> Result<()> {
     let saved = record_for(&db.conn(), endpoint)?;
     if let (Some(r), Some(key)) = (saved, secrets.get(KEY_SECRET)?) {
         polar::deactivate(http, endpoint, &key, &r.activation_id).await?;
+    }
+    forget(db, secrets)
+}
+
+/// Delete all data: frees this device's place with Polar when `polar` is
+/// given and can be reached, then forgets the license either way.
+pub async fn erase(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    polar: Option<(&reqwest::Client, &Endpoint)>,
+) -> Result<()> {
+    let _one = CHANGING.lock().await;
+    if let Some((http, endpoint)) = polar {
+        let _ = deactivate_now(db, secrets, http, endpoint).await;
     }
     forget(db, secrets)
 }
