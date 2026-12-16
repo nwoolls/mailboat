@@ -4097,7 +4097,13 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       organization. 2026-12-16: run against Polar's sandbox
       (`crates/core/tests/license_live.rs`): activating, checking, the same
       key again, removing, a fourth computer and an unknown key all behave
-      as the code expects)*
+      as the code expects. The commands the screens will call are built:
+      `license_status`, `license_activate` and `license_deactivate`, and
+      `LicenseChangedEvent` when a check's answer or the 7 days running out
+      changes what they show (`src-tauri/src/license.rs`); a build without
+      the paid option reports it unavailable. Left with the screens: a link
+      to Polar's customer portal, and syncing accounts again once a key is
+      activated)*
 - [ ] An ended subscription (canceled anywhere, failed payment, trial
       over), after the grace: stop using the paid client, keep mail
       readable, pause sync and sending, and a calm banner offering

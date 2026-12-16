@@ -208,11 +208,13 @@ pub fn record(conn: &Connection) -> Result<Option<Record>> {
 }
 
 /// The record for `endpoint`, if this device has one there.
-fn record_for(conn: &Connection, endpoint: &Endpoint) -> Result<Option<Record>> {
+pub fn record_for(conn: &Connection, endpoint: &Endpoint) -> Result<Option<Record>> {
     Ok(record(conn)?.filter(|r| r.belongs_to(endpoint)))
 }
 
-fn save(conn: &Connection, r: &Record) -> Result<()> {
+/// Writes `r` as this device's license. The license's own functions are
+/// the way to change it; this is for them and for tests.
+pub fn save(conn: &Connection, r: &Record) -> Result<()> {
     conn.execute(
         "INSERT INTO license (id, api, organization_id, activation_id, display_key, granted_at,
            checked_at, answer, seen_at)
@@ -431,9 +433,12 @@ pub async fn check_if_due(
     http: &reqwest::Client,
     endpoint: &Endpoint,
 ) -> Result<Status> {
+    // Decided under the lock: a license activated meanwhile was just
+    // checked, and isn't asked about again.
+    let _one = CHANGING.lock().await;
     let due = record_for(&db.conn(), endpoint)?.is_some_and(|r| check_due(&r, now_millis()));
     if due {
-        check(db, secrets, http, endpoint).await
+        check_now(db, secrets, http, endpoint).await
     } else {
         current(db, Some(endpoint))
     }
