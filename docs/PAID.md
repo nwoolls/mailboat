@@ -1,0 +1,202 @@
+# The paid option
+
+The requirements for the paid option, agreed with the owner on
+2026-12-15, and the reasons behind them. The work is tracked in
+`docs/ROADMAP.md` → Milestone 18 and ships in 1.0.0. The plan it carries
+out is Plan 3, Stage B, in `docs/RELEASE.md`; where this file and that plan
+differ, this file is newer.
+
+## The paid option in short
+
+Mailboat stays free. Anyone who creates, secures and maintains their own
+Google Cloud project can use the whole app at no cost, as today, with the
+same drawbacks: Google signs their accounts out every 7 days, because a
+project they make themselves stays in Testing.
+
+The paid option is a subscription that signs in with Mailboat's own
+Google Cloud project, which Google has verified. It buys no setup and no
+weekly sign-out. It adds no features: everything else is the same app.
+
+Nothing about it may read as pushing people to pay, least of all the
+people already using the free route.
+
+## Requirements
+
+### Choosing a route
+
+- On first start, the app asks which route to use, on one very simple
+  screen that says what each involves:
+  - Free: you create, secure and maintain your own Google Cloud project,
+    and Google signs your accounts out every 7 days.
+  - Paid: sign in with Google, no setup, for a subscription.
+- The screen is for new installs. People already on the free route are
+  not stopped by it after an update; they hear about the paid option in
+  What's new (see "What's new" below) and find it in Settings.
+- The route can be changed at any time from inside the app, both ways:
+  free to paid, and paid (canceled or not) back to free.
+- One route per app: every account uses the free route or every account
+  uses the paid one. Mixing them would let one app hold both, but the
+  cases for it are narrow and it is harder to explain.
+
+### Switching clients
+
+- Moving between the two OAuth clients is smooth. It builds on 0.6.0,
+  where an account whose sign-in belongs to another client is asked to
+  sign in again rather than failing.
+- When someone switches route, the app revokes the old client's tokens
+  with Google, so the person's Google account no longer lists the old
+  client as having access. This is a request to Google, a host the app
+  already uses.
+
+### The license
+
+- Polar sells the subscription, monthly or yearly, with a discount for
+  yearly. Polar is the merchant of record, so it handles sales tax. The
+  price is decided with the sandbox purchase and is not written in this
+  repository.
+- A license covers up to 3 devices. Settings shows the plan, a "Deactivate
+  this device" button that frees a slot, and a link to Polar's customer
+  portal to manage the subscription.
+- Any number of Google accounts on a licensed device. A cap couldn't be
+  enforced without a server, and Google's quota is per user anyway.
+- The license key is kept in the keychain, like Google's tokens.
+- The app checks the license with Polar's public license API (no server of
+  ours) about once a day. When it can't reach Polar, it keeps working on
+  the paid client for 7 days from the last successful check.
+- A 14-day free trial, with no card asked for. Polar supports trials
+  without a card; when one ends without a payment method, the
+  subscription moves to "trial ended" and the key stops validating, which
+  is the same path as an expired subscription.
+- Free licenses for the owner, friends and testers are 100% discount
+  codes on the normal checkout ("forever" for a subscription), so they get
+  the same kind of key as everyone else and the app needs no special path.
+  Codes can be limited to one use, a number of uses, or a date. To confirm
+  in the sandbox: a fully discounted subscription issues and keeps a
+  license key like a paid one.
+
+### When a subscription ends
+
+- An ended subscription (canceled in the app or on Polar's site, a failed
+  payment, or a trial that ran out) takes the same path once the 7 days
+  are over: the app stops using the paid client for every account.
+- Mail already downloaded stays readable and searchable. Syncing and
+  sending pause. A calm banner says what happened and offers "Renew" or
+  "Use your own Google credentials". Nothing is deleted.
+- The paid client's refresh token still works with Google after a
+  subscription ends, so the app itself has to stop using it.
+
+### Privacy
+
+- The free route makes no network request it doesn't make today. Polar is
+  contacted only after someone chooses the paid route (to start a trial,
+  check out, or check a key). A policy pin (`BEHAVIORS` in
+  `scripts/policy.ts`) backs this.
+- The app has no analytics. Polar's dashboard is the only view of trials
+  and subscriptions, and that is enough.
+- For the paid route, the privacy policy, Settings → Privacy and the
+  content security policy name Polar and what it receives (the license
+  key and a device identifier, to be confirmed against Polar's API).
+
+### The paid client's credentials
+
+- The client's ID and secret go into official builds only, added while
+  building, and never into the public code or a file someone could read.
+  They are never stored where the free route keeps its credentials file.
+- They are made as hard to pull out of the binary as is reasonable
+  (obfuscated, not stored as one plain string). This needs a careful
+  design of its own, recorded in the decisions table in
+  `docs/ARCHITECTURE.md`.
+- The official app uses the paid client only while it holds a valid
+  license.
+- The license check also covers the paid client's credentials copied into
+  the free route: someone who pulls the ID and secret out of a build and
+  puts them in the credentials file or the environment variables is not on
+  the free route. The official app compares the client ID it is given
+  there with the paid client's, refuses it when setting up the free route
+  with a message that it belongs to the paid option, and treats an account
+  already signed in that way as paid, so it needs a license like any other
+  (owner, 2026-12-15). A copy built from the public code can leave this
+  check out, but it then carries the copied secret itself, which rotation
+  makes stop working.
+- Beta builds carry the paid client too. They are public downloads like
+  stable ones, so this exposes nothing more, and testers need it.
+- A copy built from the public code has no paid client and offers only the
+  free route, cleanly.
+
+### Rotating the secret
+
+- The secret is rotated every 6 months, and at once if it leaks.
+- Google lets a client hold a second secret while the first still works,
+  and refresh tokens belong to the client ID, not the secret. So a
+  rotation is: add a new secret, ship a release that carries it, wait 30
+  days, then disable the old one (disable first; delete later). Paying
+  users on a current build are never signed out.
+- The client ID itself is never replaced, because that would sign every
+  paying user out.
+- A build whose secret was disabled gets `invalid_client` from Google. The
+  app shows its own message for this ("Update to keep signing in", with
+  the update button) instead of a generic sign-in error.
+
+### The website and legal
+
+- The website keeps today's message: Mailboat is free if you set up your
+  own Google Cloud project, with the same drawbacks as always. The paid
+  option sits beside it as a way to skip the setup, not as the headline.
+- Before anyone pays: terms of sale, a refund policy, and the wind-down
+  promise (notice, refunds for unused time, and subscribers can switch to
+  their own credentials and carry on).
+- Editing the privacy policy and terms at the same addresses needs no new
+  Google verification; changing the consent screen's links, name, logo or
+  home page, or adding a permission, does.
+- The LLC waits until there's revenue, as planned. A short check with an
+  accountant or lawyer about personal liability before the first sale is
+  worth doing.
+
+### What's new
+
+- The in-app What's new (moved from "Later / unscheduled" into 1.0.0) is
+  how existing users learn about the paid option: a page for the version
+  they updated to, not a prompt to subscribe.
+
+### The version
+
+- The release that ships the paid option is 1.0.0: one `major` changeset,
+  betas as `1.0.0-beta.N`.
+
+## Decisions and why
+
+| Decision | Chosen | Not chosen, and why |
+|---|---|---|
+| Where the secret lives | In the official app, obfuscated, used only with a valid license; rotation as the backstop | A server of ours doing the token exchange: every paid user's refresh token would pass through it, which breaks "only Google and your computer", likely changes the CASA assessment, and adds a service that must stay up |
+| Offline grace | 7 days from the last check | 30 days (a lapsed or shared key works for a month); paid-through date only (strict, needs a check near renewal) |
+| When a subscription ends | Pause sync and sending, keep mail, offer Renew or own credentials | Sign accounts out: cleaner, but the cache feels lost until they choose |
+| Rotation overlap | 30 days | 7 days (more slow updaters hit the message); 90 days (a leaked secret works for a season) |
+| Rotation schedule | Every 6 months | Every 3 months (a rotation every other release); yearly with CASA (copies last longer) |
+| Old tokens on a switch | Revoke with Google | Forget locally only: the old client stays listed in the person's Google account |
+| Trial | 14 days, no card | A card up front converts by habit, which is the pushy pattern to avoid |
+| Devices per license | 3 | 2: tighter against sharing, more "out of activations" emails |
+| Free licenses | 100% discount codes | Keys granted by hand: depends on Polar allowing it, and a second path |
+| Accounts per app | All on one route | Mixed: flexible, but narrow uses and harder to explain |
+| Version | 1.0.0 | Another 0.x minor: taking money is when people expect stability |
+
+## Open questions
+
+- The price (decided with the sandbox purchase; kept out of the
+  repository).
+- How the secret is obfuscated in the binary.
+- Which device identifier the license activation sends, and what the
+  privacy policy says about it.
+- Whether a fully discounted "forever" subscription issues a license key
+  like a paid one (sandbox).
+- What's new's own open questions (its roadmap item lists them).
+
+## Sources
+
+- Google, [Setting up OAuth 2.0](https://support.google.com/cloud/answer/6158849):
+  client secret rotation.
+- Polar, [Trials](https://polar.sh/docs/features/trials): trials without a
+  card and the "trial ended" state.
+- Polar, [License keys](https://polar.sh/docs/features/benefits/license-keys):
+  validation, activations, revoked when a subscription ends.
+- Polar, [Discounts](https://polar.sh/docs/features/discounts): the
+  "forever" duration.

@@ -304,7 +304,8 @@ async fn searching_gmail_shows_what_it_matched_in_the_search_view() {
     assert!(cursor.exhausted);
 }
 
-/// A search the cache answers (`in:`, `is:`, `label:`, `from:` alone)
+/// A search the cache answers (`in:`, `is:`, `label:`, `from:`, `subject:`
+/// and `cc:` alone)
 /// checks what Gmail sends against the cache and records no hits: a cached
 /// conversation Gmail matched shows only once the cache agrees, as for a
 /// saved search; the next sync brings a change made in Gmail meanwhile.
@@ -355,6 +356,123 @@ async fn a_search_the_cache_answers_records_no_hits() {
     .unwrap();
     let subjects: Vec<&str> = page.threads.iter().map(|t| t.subject.as_str()).collect();
     assert_eq!(subjects, ["Invoice #42"], "t2 only");
+}
+
+/// A `to:` search is answered by the cache, but Gmail's matches are still
+/// recorded for it: an email cached before Bcc was kept can match only on
+/// a Bcc line the cache doesn't know yet.
+#[tokio::test]
+async fn a_to_search_records_gmails_hits() {
+    let server = MockServer::start().await;
+    Mock::given(path("/gmail/v1/users/me/threads"))
+        .and(query_param("q", "to:jordan"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "threads": [{ "id": "t2" }, { "id": "t1" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/batch/gmail/v1"))
+        .respond_with(batch())
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    cache(&db, a, "thread_t1.json");
+    let view = MailView::Search {
+        text: "to:jordan".into(),
+        with_spam_trash: false,
+    };
+    let (gmail, _) = client(&server.uri());
+    let mut cursor = OlderCursor::default();
+    load_older(&db, &gmail, a, &view, 25, &mut cursor, &|| {})
+        .await
+        .unwrap();
+    let hits: i64 = db
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM search_hits WHERE query = ?1",
+            [mail_core::db::query::search_key("to:jordan", false)],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(hits, 2);
+}
+
+/// Gmail's matches for conversations already cached change what the list
+/// and a saved search's count show, so the app is told, as when a chunk is
+/// fetched.
+#[tokio::test]
+async fn matches_on_cached_conversations_say_the_mail_changed() {
+    let server = MockServer::start().await;
+    Mock::given(path("/gmail/v1/users/me/threads"))
+        .and(query_param("q", "to:jordan"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "threads": [{ "id": "t1" }]
+        })))
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    cache(&db, a, "thread_t1.json");
+    let view = MailView::Search {
+        text: "to:jordan".into(),
+        with_spam_trash: false,
+    };
+    let (gmail, _) = client(&server.uri());
+    let mut cursor = OlderCursor::default();
+    let told = std::sync::atomic::AtomicUsize::new(0);
+    let added = load_older(&db, &gmail, a, &view, 25, &mut cursor, &|| {
+        told.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    })
+    .await
+    .unwrap();
+    assert_eq!(added, 0);
+    assert_eq!(told.load(std::sync::atomic::Ordering::Relaxed), 1);
+    // Walked again, nothing new is noted, and nothing is said.
+    let mut cursor = OlderCursor::default();
+    load_older(&db, &gmail, a, &view, 25, &mut cursor, &|| {
+        told.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    })
+    .await
+    .unwrap();
+    assert_eq!(told.into_inner(), 1);
+}
+
+/// A match already noted is said even when the next page fails.
+#[tokio::test]
+async fn matches_noted_before_a_failure_still_say_the_mail_changed() {
+    let server = MockServer::start().await;
+    Mock::given(path("/gmail/v1/users/me/threads"))
+        .and(query_param("q", "to:jordan"))
+        .and(query_param("pageToken", "p2"))
+        .respond_with(ResponseTemplate::new(400))
+        .mount(&server)
+        .await;
+    Mock::given(path("/gmail/v1/users/me/threads"))
+        .and(query_param("q", "to:jordan"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "threads": [{ "id": "t1" }],
+            "nextPageToken": "p2"
+        })))
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    cache(&db, a, "thread_t1.json");
+    let view = MailView::Search {
+        text: "to:jordan".into(),
+        with_spam_trash: false,
+    };
+    let (gmail, _) = client(&server.uri());
+    let mut cursor = OlderCursor::default();
+    let told = std::sync::atomic::AtomicUsize::new(0);
+    let result = load_older(&db, &gmail, a, &view, 25, &mut cursor, &|| {
+        told.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    })
+    .await;
+    assert!(result.is_err());
+    assert_eq!(told.into_inner(), 1);
 }
 
 #[tokio::test]

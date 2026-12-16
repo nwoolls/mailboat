@@ -387,6 +387,23 @@ async fn prepare_adds_the_accounts_synced_with_their_summaries() {
     let db = Db::open_in_memory().unwrap();
     let added = demo::prepare(&db, &http(), &google, &data).await.unwrap();
     assert_eq!(added.len(), data.accounts.len());
+    // Its addresses with their own mail server, on their account, from the
+    // first start of the demo.
+    let servers = mail_core::smtp::list(&db.conn()).unwrap();
+    assert_eq!(servers.len(), data.mail_servers.len());
+    assert!(!servers.is_empty());
+    for want in &data.mail_servers {
+        let (owner, _) = added.iter().find(|(_, e)| *e == want.account).unwrap();
+        let got = servers.iter().find(|s| s.email == want.email).unwrap();
+        assert_eq!(got.account_id, *owner);
+        assert_eq!(
+            (got.host.as_str(), got.port),
+            (want.host.as_str(), want.port)
+        );
+        assert_eq!(got.security, want.security);
+        assert_eq!(got.username, want.username);
+    }
+    let server_ids: Vec<i64> = servers.iter().map(|s| s.id).collect();
     let all = accounts::list(&db.conn()).unwrap();
     assert!(all.iter().all(|a| a.missing_permissions.is_empty()));
     assert_eq!(all[0].color, data.accounts[0].color.clone().unwrap());
@@ -436,6 +453,14 @@ async fn prepare_adds_the_accounts_synced_with_their_summaries() {
     }
     assert!(folders.iter().any(|f| f.account.is_some()));
     assert!(folders.iter().any(|f| !f.local));
+
+    // Preparing again kept the same addresses with their own mail server.
+    let again: Vec<i64> = mail_core::smtp::list(&db.conn())
+        .unwrap()
+        .iter()
+        .map(|s| s.id)
+        .collect();
+    assert_eq!(again, server_ids);
 }
 
 /// The accounts start with rules, and a vacation reply that is on but not
@@ -705,4 +730,23 @@ async fn the_demo_shipment_card_joins_its_order_email() {
         assert_eq!(card.store.as_deref(), Some("Paperleaf"), "{subject}");
         assert!(card.expected.is_some(), "{subject}");
     }
+}
+
+#[tokio::test]
+async fn muting_in_the_demo_labels_and_archives_the_conversation() {
+    let (google, data) = start().await;
+    let db = Db::open_in_memory().unwrap();
+    let added = demo::prepare(&db, &http(), &google, &data).await.unwrap();
+    let thread = subject_in(&inbox(&db), "Lunch?").id;
+    let gmail_for = |account: AccountId| -> mail_core::Result<GmailClient> {
+        let (_, email) = added.iter().find(|(id, _)| *id == account).unwrap();
+        Ok(demo::client(http(), &google, email))
+    };
+    let applied = mail_core::actions::set_muted(&db, gmail_for, &[thread], true).await;
+    let applied = applied.unwrap();
+    assert!(applied.refused.is_empty(), "{:?}", applied.error);
+    assert_eq!(applied.changed, vec![thread]);
+    let summary = mail_core::db::query::thread_summary(&db.conn(), thread).unwrap();
+    assert!(summary.muted && !summary.in_inbox);
+    assert!(inbox(&db).iter().all(|t| t.id != thread));
 }

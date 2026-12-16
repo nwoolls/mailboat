@@ -4005,7 +4005,8 @@ steps are those of Plan 1 there.*
 *Waits on Google's decision on the verification, not on a checkpoint
 (owner, 2026-11-14; it was "only if the Milestone 17 checkpoint says
 yes"). If Google approves, the owner decides from there.* *(Google
-approved it on 2026-12-13.)*
+approved it on 2026-12-13. The owner went ahead on 2026-12-15: it ships
+in 1.0.0.)*
 
 - [x] Google verification for Mailboat's own OAuth client: domain verified
       in Search Console, consent screen (name, logo, home page, privacy
@@ -4019,19 +4020,58 @@ approved it on 2026-12-13.)*
       *(Approved 2026-12-13, for every sensitive and restricted permission; recertified
       every year, see `docs/GOOGLE-VERIFICATION.md` → Status. The owner
       decides the rest of this milestone)*
-- [ ] The client's ID and secret only in official builds, added when
-      building; never in the public code
-- [ ] Polar store and license keys (up to 2 devices), with a sandbox
-      purchase first; price decided then (it buys setup-free sign-in,
-      not features, so it may be below Plan 1's price)
-- [ ] First launch offers both: "Use your own Google credentials
-      (free)" or "Subscribe: no setup". Users can switch either way by
-      signing each account in again
+*Requirements agreed with the owner on 2026-12-15, with the reasons and
+the choices not made, in `docs/PAID.md`. It ships in 1.0.0. Where they
+differ from Plan 3 in `docs/RELEASE.md` (a trial with a card, 2 devices,
+accounts on both routes in one app), `docs/PAID.md` is newer.*
+
+- [ ] First start asks which route, on one very simple screen that isn't
+      pushy: free (create, secure and maintain your own Google Cloud
+      project; Google signs accounts out every 7 days) or paid (no
+      setup). New installs only; existing users hear of it in What's new
+      and Settings
+- [ ] Change route at any time in the app, both ways, for every account
+      at once (no mixing); revoke the old client's tokens with Google on
+      a switch; builds on 0.6.0's sign-in-again for a token from another
+      client
+- [ ] The client's ID and secret only in official builds (betas too),
+      added when building and obfuscated in the binary; never in the
+      public code or a readable file, never where the free route keeps
+      its credentials. The official app uses the paid client only with a
+      valid license, including when its ID and secret are put in the free
+      route's credentials file or environment variables (compare the
+      client ID; owner, 2026-12-15). A careful design first, recorded in
+      the decisions table
+- [ ] Rotate the secret every 6 months (at once if it leaks): new secret,
+      a release with it, 30 days, then disable the old one. The client ID
+      is never replaced. A build with a disabled secret shows "Update to
+      keep signing in" instead of a generic error
+- [ ] Polar store: monthly and yearly (yearly discounted), license keys
+      for up to 3 devices, any number of accounts, a 14-day trial with no
+      card, and 100% discount codes for free licenses (owner, friends,
+      testers). A sandbox purchase first, which also confirms a fully
+      discounted subscription keeps its key; price decided then
+- [ ] License in the app: key in the keychain, checked with Polar's
+      public API about once a day, 7 days' grace offline; Settings shows
+      the plan, "Deactivate this device" and a link to Polar's customer
+      portal
+- [ ] An ended subscription (canceled anywhere, failed payment, trial
+      over), after the grace: stop using the paid client, keep mail
+      readable, pause sync and sending, and a calm banner offering
+      "Renew" or "Use your own Google credentials"
+- [ ] The free route makes no new network request (no Polar), pinned in
+      `BEHAVIORS`; the policy, Settings → Privacy and the content
+      security policy name Polar for the paid route only
+- [ ] Website: today's message stays (free with your own Google Cloud
+      project, same drawbacks); the paid option beside it, not the
+      headline. Terms of sale and a refund policy before anyone pays
 - [ ] Wind-down promise on the website before anyone pays: notice,
       refunds for unused time, and subscribers can switch to their own
       credentials and carry on
 - [ ] Revisit a company (LLC) once there's revenue: it would hide the
-      owner's name and limit personal liability
+      owner's name and limit personal liability *(owner, 2026-12-15:
+      still waits for revenue; a short check with an accountant or
+      lawyer about liability before the first sale)*
 - [ ] Promotion if wanted: options and costs in `docs/RELEASE.md` →
       Promotion
 
@@ -6727,6 +6767,33 @@ the way, and one bug in the app caused flaky failures; all three are in
         ([run](https://github.com/nwoolls/mailboat/actions/runs/47727329219/job/146328561599)):
         the same failure (the menu wasn't there after the hover, line 419).
         The branch was made before this fix reached `main`.
+      - 2026-12-15, CI on `main` after #486 (the 0.6.0-beta.4 version
+        commit: no app or test code), browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/49479351258/job/152318821556)):
+        the click on the first email's ⋯ timed out (`locator.click`,
+        line 469, 30 s), with the same call log: "not stable" three times,
+        then the email's date intercepting the pointer, then "not visible"
+        until the timeout.
+      - Fixed 2026-12-15 (branch `flaky-menu-hover`), in the test. Unlike
+        the 2026-12-06 failure, the reader stayed at its top until the
+        click, and the click scrolled it. The test clicked ⋯ straight after
+        the hover, while the buttons were still fading in, so Playwright
+        retried, and each retry scrolls the target into view with another
+        alignment; the fourth aligns it with the reader's top. When the
+        fade ended just before that fourth try, the click scrolled the
+        reader 65 px (the trace shows the button at the reader's top edge),
+        the header left the pointer, and its buttons hid. The test now
+        opens the menu with the file's `emailMenu` helper, which centers
+        the header, waits for the reader to stand still, hovers, and waits
+        until the buttons are shown and done moving before clicking. Two
+        other tests in the file that hovered and clicked straight away
+        ("a button acts on its own email…" and "a reply that has to wait on
+        Gmail…") now use `emailButton` the same way. With the fade made to
+        end just before the fourth try and the page stalled for 500 ms on
+        the reader's first scroll (a slow runner), the old test failed 3 of
+        3 with CI's call log and the new one passed 6 of 6. With the fix
+        the file passed 136 of 136 (4 repeats, 4 workers) and 34 of 34 on the
+        slowed page.
 
 - [x] `email-actions.spec.ts`: "opened from the Trash, Reply answers the
       deleted email shown, not one folded away" (line 480).
@@ -6925,6 +6992,26 @@ the way, and one bug in the app caused flaky failures; all three are in
         does. Holding the conversation's load until after `u` made the old
         test fail the same way every time. With the fix, the file passed
         10 runs of each test with 4 workers, and once on the slowed page.
+
+- [x] `settings-toybox.spec.ts`: "choosing another screensaver stops the
+      last one where it is, without starting over" (line 72).
+      - 2026-12-15, CI on #494 (the 0.6.0 version, no app code), browser
+        tests part 3 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/49672749814/job/153001313110)):
+        the Koi pond tile's picture 700 ms after choosing Flock wasn't the
+        one before (`toBe`, line 85); the second was fully transparent.
+        This is the canvas loss of the 2026-12-07 entry above ("a scene
+        left before its picture's moment"), whose fix said the file's
+        other pixel checks could meet it.
+      - Fixed 2026-12-15 (branch `changeset-release/0.6.0`), in the test,
+        as that entry's was: it counts the tile's paints instead of
+        comparing pixels, and waits by the page's frames, not a set time.
+        It reads the tile's visibility once instead of with a retrying
+        check: the old one would wait out a replay out of sight, so it
+        passed even when choosing restarted the koi. With a restart forced
+        (the scene's effect re-run when it becomes still) the new test
+        fails 4 of 4; with the app as it is it passed 12 of 12 (4
+        workers), the file 33 of 33, and 1 of 1 on the slowed page.
 
 ## Bug backlog
 
@@ -12564,6 +12651,11 @@ within Mimestream and can't sync with Gmail.
         it is tried again after each sync, and given up after 50 tries. The feature's pull request already updates Settings →
         Privacy to say this. *(The blank password and the 50 tries were
         left out of the policy: owner, 2026-12-14.)*
+      - [x] Searches the cache answers: FEATURES.md's saved-search
+        sentence lists `subject:`, `to:`, `cc:` and `bcc:` beside `in:`,
+        `is:`, `label:` and `from:`, and its search sentence (if it names
+        operators) says that words next to them keep their meaning. The
+        privacy policy doesn't change: nothing new leaves the computer.
 
 - [x] The sync log says how long ago new mail arrived *(issue #433;
       owner, 2026-12-10)*. When a sync picks up new mail, its log line
@@ -12979,7 +13071,7 @@ within Mimestream and can't sync with Gmail.
       it isn't known whether this fixes the report; the release asks the
       reporter to try it.)*
 
-- [ ] Changing a search shows "No matches" before its results *(found
+- [x] Changing a search shows "No matches" before its results *(found
       recording the release trailer in demo mode, 2026-12-14; the owner
       put it in 0.6.0)*. When the search in the box changes, typed or
       written by the search form, the list empties and shows "No matches"
@@ -12989,6 +13081,153 @@ within Mimestream and can't sync with Gmail.
       word matching nothing. Keep the old results (or show the search as
       running) until the new search has answered, and show "No matches"
       only once it has.
+      *(Fixed 2026-12-14: a search with a term the cache can't answer on
+      its own, such as `subject:`, is matched here as plain words, so it
+      usually finds nothing, and Gmail is asked only once the text has
+      stopped changing for 700 ms. The empty list now says "Searching
+      Gmail…" until Gmail has answered, and "No matches" only after.
+      Offline, where Gmail can't be asked, it says "No matches" at once.
+      `tests/browser/search-gmail.spec.ts`.)*
+
+- [ ] Return in the search box gives up when the cache finds nothing,
+      though Gmail is still searching *(found in review, 2026-12-15; from
+      before the "No matches" fix above)*. Return takes the keyboard to the
+      results once they're in; with no local results it leaves the focus
+      in the box at once, so when Gmail's results arrive the list doesn't
+      take the keyboard. Keep it waiting until rows arrive, Gmail has
+      nothing more, or the search fails.
+
+- [x] The cache can't answer `subject:`, `to:`, or words next to an
+      operator *(found looking into the "No matches" item above,
+      2026-12-14; the owner put it in 0.6.0)*. A search such as
+      `from:maya subject:launch` went to the full-text search as the words
+      "from", "maya", "subject" and "launch", so it found nothing until
+      Gmail answered, and nothing offline. *(Done 2026-12-14, branch
+      `search-cache-terms`: the cache answers `subject:` (a piece of the
+      subject), `to:` (an address or name on the To, Cc or Bcc line, as
+      Gmail's does), `cc:` and `bcc:`, in the search box and in saved
+      searches, as it does `from:`. In the search box, words next to the
+      cache's terms are looked for in the cache's text while the terms
+      keep their meaning, ranked by the words, and Gmail's matches for the
+      whole text still count for the words. Gmail's matches also count for
+      `to:` and `bcc:`, since an email cached before Bcc was kept doesn't
+      have its Bcc yet; the other terms must still hold. `to:me`, `has:`, dates, `OR`, `AROUND`, groups and words
+      written with `-` or `+` still go to Gmail as before. An AI app's
+      search matches Bcc too (owner, 2026-12-14).)*
+
+- [x] Switching to another Google Cloud project's OAuth client leaves
+      each account failing to sync instead of asking to sign in again
+      *(owner, 2026-12-15, ahead of people moving to the app's own
+      verified client)*. A refresh token works only with the client that
+      issued it, so after the client file is replaced (and the app
+      restarted, as it reads the file at launch), Google refuses each
+      account's refresh, reportedly with `unauthorized_client`. The app took that as a
+      setup error, showed a plain sync error and retried every five
+      minutes; only Settings → Accounts → Sign in again got it going.
+      *(Done 2026-12-15, branch `client-switch`: a refresh refused with
+      `unauthorized_client` now counts as a sign-out, so the account shows
+      the usual "Sign in again" notice, and signing in with the new client
+      keeps the account and its cache. In a code exchange the same answer
+      still means the client itself is set up wrong. Not yet tried against
+      Google: the owner's own switch will show it. Rust tests cover both
+      paths.)*
+
+- [x] After Google signs accounts out (a token it ended, or a switch of
+      OAuth client), an empty Inbox that couldn't load older mail shows
+      "Try again", and it stays after the accounts are signed back in,
+      until it's clicked *(owner, 2026-12-15)*. *(Done 2026-12-15, branch
+      `older-retry-signin`: when "Try again" shows for a request sent
+      before an account the list covers was signed back in, the list asks
+      Gmail again once by itself, also when the account came back while
+      the request was on its way or another view was open. An account
+      counts as back only after a sync pass works, as for the sign-out
+      notice. Other failures still wait for the click (owner: only this
+      case). Browser tests cover these cases and fail without the fix.
+      The owner tried it with a switch of OAuth client: "Try again" stays
+      until every account is signed back in, which is fine.)*
+
+## 1.0.0
+
+*Opened by the owner on 2026-12-15. 1.0.0 is the release that adds the
+paid option (Milestone 18, requirements in `docs/PAID.md`): taking money is
+when people expect stability, so it is the first major version, with one
+`major` changeset and betas as `1.0.0-beta.N`. Done when: each item below
+is built, the owner has tried it, the release docs are ready, and the
+owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
+
+- [ ] The paid option: every open item in Milestone 18
+- [ ] What's new in an available update *(owner idea, 2026-11-08; maybe for
+      the Polish Spike, not likely)*: when the update notice says a version
+      is available, let the person read what changed in it before installing.
+      The Tauri updater supports release notes: its manifest (`latest.json`)
+      can carry them, and the plugin hands them back with the update
+      (`Update::body`). The app leaves them out on purpose: only the
+      download is signed, not the manifest, so a tampered manifest could put
+      any text in the window (`updates.rs` and `releaseFiles.ts` say so), and
+      the release notes themselves come from `CHANGELOG.md` and go on the
+      GitHub release. To decide: a "What's new" link in the notice that opens
+      that version's release page in the browser (simplest: nothing is shown
+      in the window, and the address follows from the version), notes signed
+      the way the download is and checked against the public key before the
+      app shows them as plain text (never HTML), or both.
+      *(moved from "Later / unscheduled" into 0.3.0, owner, 2026-11-14)*
+      *(parked, moved from 0.3.0 to "Later / unscheduled", owner,
+      2026-11-17: the owner wants the notes shown in the app, signed like
+      the download and checked against the app's key before they show as
+      plain text, with no link to GitHub, since casual users shouldn't need
+      to know about it; and not half-done. That is three pull requests (the
+      release workflow signs the notes and puts them in `latest.json`, the
+      app checks them, a "What's new" view with a mockup first) and two
+      betas to prove it end to end)*
+      *(2026-11-17, later the same day: the owner chose the link for 0.3.0
+      after all, and the notes in the app stay here for later. The link is
+      "What's new link in the update notice" in 0.3.0)*
+      *(ideas to weigh when this is picked up, owner, 2026-12-15)*:
+      - Required: the update notice's What's new button shows what's new
+        in the version it offers, as it does now.
+      - What's new is more than the changelog: a page per version, like
+        the one VS Code shows after an update, with headings, the
+        release's new screenshots, more than a sentence for a bigger
+        feature, and loops where they help. It could be a view in the
+        app, a page per version on the website, or GitHub Pages; still to
+        decide. A view in the app fits a little less well, because a
+        release's pictures and website changes are finished only after it
+        is published (its release docs pull request), but either could
+        work.
+      - On the first start after an update (not after a fresh install),
+        the app shows what's new in the version it now runs, as VS Code
+        does. A setting turns this off; it is on by default.
+
+      Questions for then:
+      - Telling an update from a fresh install: the app would keep the
+        last version it ran in its settings (it keeps none today), and no
+        stored version means a fresh install. Installs from before the
+        change have none either, so the first version with it either shows
+        nothing on its first start or treats an existing cache as an
+        update.
+      - Skipped versions: someone who updates across several versions
+        should see each of them, or one page covering the range.
+      - Betas: whether a beta shows it on start, and which page, since a
+        beta's features are documented only at the stable release.
+      - The page has to exist when the update reaches people. Today the
+        release docs pull request merges after the release, so either the
+        version's page goes up before the update manifest does, or the app
+        falls back to the release notes until it is there.
+      - Privacy: opening a page from the website at start is a request
+        the person didn't ask for. The policy's "Update checks" and
+        Settings → Privacy would need a line, and the new setting a row on
+        the Privacy page (the settings test requires one). A page shipped
+        inside the app makes no request, but can't carry pictures finished
+        after the release.
+      - Where it opens: the browser, or a window of the app, which would
+        need its content security policy and capabilities widened to load
+        the site.
+      *(moved from "Later / unscheduled" into 1.0.0, owner, 2026-12-15:
+      it is how people already on the free route hear about the paid
+      option, instead of a prompt to subscribe)*
+
+- [ ] Release docs: website, policy, `docs/FEATURES.md` and pictures for
+      1.0.0, in one draft pull request merged after the release
 
 ## Later / unscheduled
 
@@ -13067,32 +13306,7 @@ within Mimestream and can't sync with Gmail.
   0.5.0 as "Sign-in codes kept out of clipboard history", without the
   sync half (owner, 2026-12-06)*
 
-- [ ] What's new in an available update *(owner idea, 2026-11-08; maybe for
-      the Polish Spike, not likely)*: when the update notice says a version
-      is available, let the person read what changed in it before installing.
-      The Tauri updater supports release notes: its manifest (`latest.json`)
-      can carry them, and the plugin hands them back with the update
-      (`Update::body`). The app leaves them out on purpose: only the
-      download is signed, not the manifest, so a tampered manifest could put
-      any text in the window (`updates.rs` and `releaseFiles.ts` say so), and
-      the release notes themselves come from `CHANGELOG.md` and go on the
-      GitHub release. To decide: a "What's new" link in the notice that opens
-      that version's release page in the browser (simplest: nothing is shown
-      in the window, and the address follows from the version), notes signed
-      the way the download is and checked against the public key before the
-      app shows them as plain text (never HTML), or both.
-      *(moved from "Later / unscheduled" into 0.3.0, owner, 2026-11-14)*
-      *(parked, moved from 0.3.0 to "Later / unscheduled", owner,
-      2026-11-17: the owner wants the notes shown in the app, signed like
-      the download and checked against the app's key before they show as
-      plain text, with no link to GitHub, since casual users shouldn't need
-      to know about it; and not half-done. That is three pull requests (the
-      release workflow signs the notes and puts them in `latest.json`, the
-      app checks them, a "What's new" view with a mockup first) and two
-      betas to prove it end to end)*
-      *(2026-11-17, later the same day: the owner chose the link for 0.3.0
-      after all, and the notes in the app stay here for later. The link is
-      "What's new link in the update notice" in 0.3.0)*
+- What's new in an available update: *moved to 1.0.0 (owner, 2026-12-15)*
 
 - [ ] The read envelope's flap opening and closing *(owner, 2026-11-14,
       while reviewing icons: "can read / unread open / close the

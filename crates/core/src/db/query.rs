@@ -372,10 +372,14 @@ fn list(
             with_spam_trash,
         } => {
             let rest = local_search::split_accounts(text).1;
-            // Text the cache answers itself has no words to rank by.
+            // Text the cache answers itself has no words to rank by; text
+            // with terms and words ranks by its words.
             match local_search::parse(&rest) {
                 Some(_) => None,
-                None => search_rank(&rest, *with_spam_trash),
+                None => match local_search::split_words(&rest) {
+                    Some((_, words)) => search_rank(&words, *with_spam_trash),
+                    None => search_rank(&rest, *with_spam_trash),
+                },
             }
         }
         _ => None,
@@ -481,11 +485,31 @@ fn search_clauses(
     // them can match: a conversation isn't found by words in its
     // trashed reply (code review R4-01).
     //
-    // Gmail's hits don't say which email matched, and a hit stays
-    // after an email moves to Trash, so without Spam and Trash a
-    // hit counts only for conversations with nothing there; mixed
-    // ones must match on their visible emails (code review R5-03).
-    let (hits, outside) = if with_spam_trash {
+    let (hits, outside) = hits_clause(with_spam_trash);
+    match fts_query(text) {
+        Some(fts) => {
+            clauses.push(format!(
+                "(t.id IN (SELECT m.thread_id FROM messages_fts f JOIN messages m ON m.id = f.rowid
+                           WHERE messages_fts MATCH ?{outside}) OR {hits})"
+            ));
+            values.push(Value::Text(fts));
+        }
+        None => clauses.push(hits),
+    }
+    values.push(Value::Text(search_key(text, with_spam_trash)));
+}
+
+/// The condition for what Gmail's own search found for a text (its one
+/// `?` is the text's `search_key`), and the condition that keeps a cache
+/// match to emails outside Spam and Trash when the search leaves them out
+/// (empty otherwise), to follow a full-text match on the message `m`.
+///
+/// Gmail's hits don't say which email matched, and a hit stays after an
+/// email moves to Trash, so without Spam and Trash a hit counts only for
+/// conversations with nothing there; mixed ones must match on their
+/// visible emails (code review R5-03).
+fn hits_clause(with_spam_trash: bool) -> (String, String) {
+    if with_spam_trash {
         (
             "t.id IN (SELECT h.thread_id FROM search_hits h WHERE h.query = ?)".to_string(),
             String::new(),
@@ -499,18 +523,43 @@ fn search_clauses(
             ),
             format!(" AND {OUTSIDE_SPAM_TRASH}"),
         )
-    };
-    match fts_query(text) {
-        Some(fts) => {
-            clauses.push(format!(
-                "(t.id IN (SELECT m.thread_id FROM messages_fts f JOIN messages m ON m.id = f.rowid
-                           WHERE messages_fts MATCH ?{outside}) OR {hits})"
-            ));
-            values.push(Value::Text(fts));
-        }
-        None => clauses.push(hits),
     }
-    values.push(Value::Text(search_key(text, with_spam_trash)));
+}
+
+/// The conditions of search-box text made of terms the cache answers and
+/// words (`local_search::split_words`): a conversation the terms hold for
+/// whose emails have the words, where Gmail's own search for the whole
+/// text can vouch for the words (`terms_and_hits`). As in `search_clauses`,
+/// without Spam and Trash the terms and the words count only on the emails
+/// outside them. Words that make no full-text query (an empty `""`) leave
+/// the terms alone.
+fn mixed_search_clauses(
+    conn: &Connection,
+    text: &str,
+    with_spam_trash: bool,
+    clauses: &mut Vec<String>,
+    values: &mut Vec<Value>,
+) -> Result<bool> {
+    let Some((terms, words)) = local_search::split_words(text) else {
+        return Ok(false);
+    };
+    let only = if with_spam_trash {
+        None
+    } else {
+        clauses.push(IN_ALL_MAIL.into());
+        Some(OUTSIDE_SPAM_TRASH)
+    };
+    terms_and_hits(
+        conn,
+        &terms,
+        only,
+        Some(&words),
+        text,
+        with_spam_trash,
+        clauses,
+        values,
+    )?;
+    Ok(true)
 }
 
 /// The conditions of the search box's text: its `account:` terms, the
@@ -548,12 +597,63 @@ fn box_search_clauses(
             clauses.push(IN_ALL_MAIL.into());
             Some(OUTSIDE_SPAM_TRASH)
         };
-        let (more, more_values) = local_search::clauses_on(conn, &terms, only)?;
-        clauses.extend(more);
-        values.extend(more_values);
-    } else {
+        terms_and_hits(
+            conn,
+            &terms,
+            only,
+            None,
+            &rest,
+            with_spam_trash,
+            clauses,
+            values,
+        )?;
+    } else if !mixed_search_clauses(conn, &rest, with_spam_trash, clauses, values)? {
         search_clauses(&rest, with_spam_trash, clauses, values);
     }
+    Ok(())
+}
+
+/// Adds the conditions of the cache's `terms` (checked on the emails that
+/// meet `only`, when given) and of `words` in its full-text index. Gmail's
+/// matches for `rest` (the text without its `account:` terms) stand in only
+/// for what the cache can't be sure of: the words, which may be in text it
+/// doesn't hold, and `to:` or `bcc:` (`local_search::gmail_vouches_for`),
+/// as an email cached before Bcc was kept has it as not known yet. Every
+/// other term holds either way, so a match Gmail recorded before a label
+/// changed, or for an account the search leaves out, doesn't count.
+#[allow(clippy::too_many_arguments)]
+fn terms_and_hits(
+    conn: &Connection,
+    terms: &[local_search::Term],
+    only: Option<&str>,
+    words: Option<&str>,
+    rest: &str,
+    with_spam_trash: bool,
+    clauses: &mut Vec<String>,
+    values: &mut Vec<Value>,
+) -> Result<()> {
+    let (open, fixed): (Vec<_>, Vec<_>) = terms
+        .iter()
+        .cloned()
+        .partition(local_search::gmail_vouches_for);
+    let (more, more_values) = local_search::clauses_on(conn, &fixed, only)?;
+    clauses.extend(more);
+    values.extend(more_values);
+    let (mut open_sql, mut open_values) = local_search::clauses_on(conn, &open, only)?;
+    let (hits, outside) = hits_clause(with_spam_trash);
+    if let Some(fts) = words.and_then(fts_query) {
+        open_sql.push(format!(
+            "t.id IN (SELECT m.thread_id FROM messages_fts f JOIN messages m ON m.id = f.rowid
+                      WHERE messages_fts MATCH ?{outside})"
+        ));
+        open_values.push(Value::Text(fts));
+    }
+    if open_sql.is_empty() {
+        return Ok(());
+    }
+    clauses.push(format!("(({}) OR {hits})", open_sql.join(" AND ")));
+    values.extend(open_values);
+    values.push(Value::Text(search_key(rest, with_spam_trash)));
     Ok(())
 }
 
@@ -571,9 +671,20 @@ fn saved_clauses(
             if !local_search::takes_spam_trash(&terms) {
                 clauses.push(IN_ALL_MAIL.into());
             }
-            let (more, more_values) = local_search::clauses(conn, &terms)?;
-            clauses.extend(more);
-            values.extend(more_values);
+            // Keyed as `sync::older` records them: the text without its
+            // `account:` terms, with Spam and Trash as the text takes them.
+            let rest = local_search::split_accounts(text).1;
+            let with_spam_trash = local_search::takes_spam_trash(&terms);
+            terms_and_hits(
+                conn,
+                &terms,
+                None,
+                None,
+                &rest,
+                with_spam_trash,
+                clauses,
+                values,
+            )?;
         }
         None => box_search_clauses(
             conn,
@@ -1087,9 +1198,19 @@ pub fn saved_search_count(
     if unread_only {
         clauses.push("t.unread_count > 0".into());
     }
-    let (more, more_values) = local_search::clauses(conn, &terms)?;
-    clauses.extend(more);
-    values.extend(more_values);
+    // Gmail's matches count as they do in the list (`saved_clauses`).
+    let rest = local_search::split_accounts(text).1;
+    let with_spam_trash = local_search::takes_spam_trash(&terms);
+    terms_and_hits(
+        conn,
+        &terms,
+        None,
+        None,
+        &rest,
+        with_spam_trash,
+        &mut clauses,
+        &mut values,
+    )?;
     // `in:anywhere` over every account adds no condition at all.
     let where_sql = if clauses.is_empty() {
         String::new()

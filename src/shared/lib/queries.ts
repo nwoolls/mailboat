@@ -38,6 +38,7 @@ import { replyTarget } from "../../features/compose/model/replyTarget";
 import { selectedInMessage } from "../../features/reader/ui/MessageFrame";
 import { upsertSyncState } from "../../features/accounts/model/accounts";
 import { mailChanges } from "../../features/mailbox/model/accountQueue";
+import { signInReturns } from "../../features/mailbox/model/signInReturns";
 import { type Selection, selectionKey, toListQuery } from "../../features/mailbox/model/views";
 import { keepReadRows, type ListData, withKept } from "../../features/mailbox/model/unreadList";
 
@@ -1133,6 +1134,12 @@ export function useMailEvents() {
     if (!IS_TAURI) return;
     const unlisteners = [
       events.syncStatusEvent.listen((e) => {
+        // Every event as it arrives, so a return isn't missed when the
+        // next status replaces it before the screen is drawn.
+        const before = qc
+          .getQueryData<AccountSyncState[]>(keys.syncStates)
+          ?.find((s) => s.accountId === e.payload.accountId)?.status;
+        signInReturns.see(before, e.payload);
         qc.setQueryData<AccountSyncState[]>(keys.syncStates, (list) =>
           upsertSyncState(list ?? [], e.payload),
         );
