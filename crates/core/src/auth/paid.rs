@@ -52,15 +52,16 @@ pub fn is_paid_client_id(client_id: &str) -> bool {
 
 fn unscramble(p: &Scrambled) -> Option<OAuthClientConfig> {
     let seed = scramble::seed(p.seed);
-    let id = String::from_utf8(scramble::apply(p.id, seed, scramble::ID_SALT)).ok()?;
-    let secret = String::from_utf8(scramble::apply(p.secret, seed, scramble::SECRET_SALT)).ok()?;
+    let id = String::from_utf8(scramble::apply(p.id, seed, scramble::ID_STREAM)).ok()?;
+    let secret =
+        String::from_utf8(scramble::apply(p.secret, seed, scramble::SECRET_STREAM)).ok()?;
     let mut config = OAuthClientConfig::google(id, secret);
     config.name = PAID_CLIENT.into();
     Some(config)
 }
 
 fn matches_project(p: &Scrambled, client_id: &str) -> bool {
-    let mut id = scramble::apply(p.id, scramble::seed(p.seed), scramble::ID_SALT);
+    let mut id = scramble::apply(p.id, scramble::seed(p.seed), scramble::ID_STREAM);
     let given = client_id.trim().as_bytes();
     let same = match (project_number(&id), project_number(given)) {
         (Some(paid), Some(given)) => paid == given,
@@ -92,8 +93,8 @@ mod tests {
         let seed = scramble::seed(parts);
         Scrambled {
             seed: parts,
-            id: scramble::apply(ID.as_bytes(), seed, scramble::ID_SALT).leak(),
-            secret: scramble::apply(SECRET.as_bytes(), seed, scramble::SECRET_SALT).leak(),
+            id: scramble::apply(ID.as_bytes(), seed, scramble::ID_STREAM).leak(),
+            secret: scramble::apply(SECRET.as_bytes(), seed, scramble::SECRET_STREAM).leak(),
         }
     }
 
@@ -130,8 +131,8 @@ mod tests {
     #[test]
     fn the_id_and_the_secret_use_different_key_streams() {
         let seed = scramble::seed([5, 6]);
-        let a = scramble::apply(&[0; 16], seed, scramble::ID_SALT);
-        let b = scramble::apply(&[0; 16], seed, scramble::SECRET_SALT);
+        let a = scramble::apply(&[0; 16], seed, scramble::ID_STREAM);
+        let b = scramble::apply(&[0; 16], seed, scramble::SECRET_STREAM);
         assert_ne!(a, b);
     }
 

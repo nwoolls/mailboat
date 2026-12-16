@@ -70,8 +70,8 @@ fn paid_client() {
             }
             let parts = [random_u64(1), random_u64(2)];
             let seed = scramble::seed(parts);
-            let id = scramble::apply(id.as_bytes(), seed, scramble::ID_SALT);
-            let secret = scramble::apply(secret.as_bytes(), seed, scramble::SECRET_SALT);
+            let id = scramble::apply(id.as_bytes(), seed, scramble::ID_STREAM);
+            let secret = scramble::apply(secret.as_bytes(), seed, scramble::SECRET_STREAM);
             format!(
                 "pub(crate) const PAID: Option<Scrambled> = Some(Scrambled {{\n    \
                  seed: [{}, {}],\n    id: &{:?},\n    secret: &{:?},\n}});\n",

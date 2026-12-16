@@ -8,9 +8,9 @@
 //! work. Rotating the secret (`docs/PAID.md`) is the real backstop.
 
 /// The key stream: splitmix64, seeded per build. Each value gets its own
-/// `salt`, so the ID and the secret never share a stream.
-fn stream(seed: u64, salt: u64) -> impl Iterator<Item = u8> {
-    let mut state = seed ^ salt.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+/// `label`, so the ID and the secret never share a stream.
+fn stream(seed: u64, label: u64) -> impl Iterator<Item = u8> {
+    let mut state = seed ^ label.wrapping_mul(0x9E37_79B9_7F4A_7C15);
     std::iter::from_fn(move || {
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = state;
@@ -28,13 +28,15 @@ pub fn seed(parts: [u64; 2]) -> u64 {
 }
 
 /// Scrambling and unscrambling are the same operation.
-pub fn apply(bytes: &[u8], seed: u64, salt: u64) -> Vec<u8> {
+pub fn apply(bytes: &[u8], seed: u64, label: u64) -> Vec<u8> {
     bytes
         .iter()
-        .zip(stream(seed, salt))
+        .zip(stream(seed, label))
         .map(|(b, k)| b ^ k)
         .collect()
 }
 
-pub const ID_SALT: u64 = 0x6964;
-pub const SECRET_SALT: u64 = 0x7365_6372_6574;
+/// Labels that keep the ID's and the secret's key streams apart. They are
+/// not secret: the per-build seed is what varies.
+pub const ID_STREAM: u64 = 0x6964;
+pub const SECRET_STREAM: u64 = 0x7365_6372_6574;
