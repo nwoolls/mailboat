@@ -4042,6 +4042,14 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       route's credentials file or environment variables (compare the
       client ID; owner, 2026-12-15). A careful design first, recorded in
       the decisions table
+      *(2026-12-15: built in, scrambled per build, and refused on the
+      free route, with the release workflow passing the secrets
+      (`auth::paid`; see the decisions table in `docs/ARCHITECTURE.md`). Left: using it only with a valid
+      license, in the license pull request)*
+- [ ] The paid route's sign-in and token requests trust only built-in
+      certificate authorities, so a proxy certificate added to the
+      computer can't read the secret (owner, 2026-12-15; on a company
+      network that inspects TLS, paid sign-in fails)
 - [ ] Rotate the secret every 6 months (at once if it leaks): new secret,
       a release with it, 30 days, then disable the old one. The client ID
       is never replaced. A build with a disabled secret shows "Update to

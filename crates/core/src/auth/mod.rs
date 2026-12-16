@@ -2,6 +2,8 @@
 
 pub mod config;
 pub mod oauth;
+pub mod paid;
+mod scramble;
 pub mod tokens;
 
 pub use config::OAuthClientConfig;

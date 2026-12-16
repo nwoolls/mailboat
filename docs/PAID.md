@@ -105,7 +105,16 @@ people already using the free route.
 - They are made as hard to pull out of the binary as is reasonable
   (obfuscated, not stored as one plain string). This needs a careful
   design of its own, recorded in the decisions table in
-  `docs/ARCHITECTURE.md`.
+  `docs/ARCHITECTURE.md`. *(Decided 2026-12-15: `crates/core/build.rs`
+  scrambles both with a key made for each build, from the release
+  environment's `PAID_GOOGLE_CLIENT_ID` and `PAID_GOOGLE_CLIENT_SECRET`;
+  `auth::paid` unscrambles them only when needed, and the secret is wiped
+  from memory when its config is dropped.)*
+- The paid route's sign-in and token requests trust only a built-in list of
+  certificate authorities, not the operating system's, so a proxy
+  certificate someone adds to their own computer can't read the secret on
+  its way to Google. On a company network that inspects TLS, paid sign-in
+  fails (owner, 2026-12-15).
 - The official app uses the paid client only while it holds a valid
   license.
 - The license check also covers the paid client's credentials copied into
@@ -183,7 +192,6 @@ people already using the free route.
 
 - The price (decided with the sandbox purchase; kept out of the
   repository).
-- How the secret is obfuscated in the binary.
 - Which device identifier the license activation sends, and what the
   privacy policy says about it.
 - Whether a fully discounted "forever" subscription issues a license key

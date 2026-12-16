@@ -1,6 +1,8 @@
-//! Loads the Google OAuth client. Credentials are never compiled in or
-//! committed: they come from env vars or from the JSON file Google Cloud
-//! Console downloads, saved in the app's config directory.
+//! Loads the Google OAuth client for the free route. Its credentials are
+//! never compiled in or committed: they come from env vars or from the JSON
+//! file Google Cloud Console downloads, saved in the app's config directory.
+//! The paid route's client is in `auth::paid`, and the free route refuses
+//! its ID.
 
 use std::path::{Path, PathBuf};
 
@@ -24,6 +26,14 @@ pub struct OAuthClientConfig {
     /// The Google Cloud project it belongs to, when the file names it:
     /// lets the app open Google Cloud pages on the right project.
     pub project_id: Option<String>,
+}
+
+// Wipe the secret from memory when the config goes, so a decoded paid
+// secret doesn't linger after its request.
+impl Drop for OAuthClientConfig {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.client_secret);
+    }
 }
 
 // Never print the secret.
@@ -59,6 +69,14 @@ pub struct CheckedClient {
     /// The Google Cloud project it belongs to, when the file names it.
     pub project_id: Option<String>,
 }
+
+/// Said when the paid client's credentials are given to the free route.
+const PAID_ID: &str = concat!(
+    "These credentials belong to ",
+    env!("BRAND_NAME"),
+    "'s paid option, so they can't be used as your own. Create a Google Cloud \
+     project of your own, or choose the paid option."
+);
 
 /// Google's downloaded files are a few hundred bytes; anything far bigger
 /// is something else.
@@ -108,6 +126,9 @@ pub fn check(text: &str) -> std::result::Result<CheckedClient, String> {
             "\"{client_id}\" doesn't look like a Google client ID (they end in \
              .apps.googleusercontent.com)."
         ));
+    }
+    if super::paid::is_paid_client_id(client_id) {
+        return Err(PAID_ID.into());
     }
     if field("client_secret").is_none() {
         return Err(
@@ -221,16 +242,22 @@ impl OAuthClientConfig {
         }
     }
 
-    /// Env vars win over the file, which makes local overrides easy.
+    /// Env vars win over the file, which makes local overrides easy. Either
+    /// way, the paid client's ID is refused: it isn't the free route.
     pub fn load(config_dir: &Path) -> Result<Self> {
         let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
-        if let (Some(id), Some(secret)) = (
+        let config = if let (Some(id), Some(secret)) = (
             env(concat!(env!("BRAND_ENV_PREFIX"), "_GOOGLE_CLIENT_ID")),
             env(concat!(env!("BRAND_ENV_PREFIX"), "_GOOGLE_CLIENT_SECRET")),
         ) {
-            return Ok(Self::google(id, secret));
+            Self::google(id, secret)
+        } else {
+            Self::from_file(&config_dir.join(CLIENT_FILE_NAME))?
+        };
+        if super::paid::is_paid_client_id(&config.client_id) {
+            return Err(CoreError::Config(PAID_ID.into()));
         }
-        Self::from_file(&config_dir.join(CLIENT_FILE_NAME))
+        Ok(config)
     }
 
     pub fn from_file(path: &Path) -> Result<Self> {
@@ -419,5 +446,25 @@ mod tests {
         let err =
             OAuthClientConfig::from_file(Path::new("/nope/google-oauth-client.json")).unwrap_err();
         assert!(err.to_string().contains("/nope/google-oauth-client.json"));
+    }
+
+    /// Only in a build that carries the paid client (an official build, or
+    /// one built with made-up values to try this): its ID is refused on the
+    /// free route, from a file given in setup, a saved file or env vars.
+    #[test]
+    fn the_free_route_refuses_the_paid_client() {
+        let Some(paid) = super::super::paid::client() else {
+            return;
+        };
+        let json = format!(
+            r#"{{"installed":{{"client_id":"{}","client_secret":"x"}}}}"#,
+            paid.client_id
+        );
+        assert_eq!(check(&json).unwrap_err(), PAID_ID);
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(client_file_path(dir.path()), &json).unwrap();
+        let err = OAuthClientConfig::load(dir.path()).unwrap_err();
+        assert!(err.to_string().contains("paid option"), "{err}");
     }
 }

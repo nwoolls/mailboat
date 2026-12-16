@@ -662,6 +662,21 @@ certificate profile, as in the signed Windows installer section). Afterwards
 the app and uninstaller inside it are all signed. Each build makes about eight
 signatures per installer.
 
+Every build job (macOS, Windows and Linux) also gets the paid option's Google
+client from two more environment secrets, `PAID_GOOGLE_CLIENT_ID` and
+`PAID_GOOGLE_CLIENT_SECRET` (`docs/PAID.md`). `crates/core/build.rs` scrambles
+them into the app with a key made for each build, so neither is in the program
+as plain text. Without them, a build offers only the free route, as a copy
+built from the public code does. The Linux build job joins the `release`
+environment only to get these two secrets. Set them only once the paid option is ready to
+ship, since any build made with them carries the secret, and set them again
+when the secret is rotated:
+
+```sh
+gh secret set PAID_GOOGLE_CLIENT_ID --env release ...       # prompts
+gh secret set PAID_GOOGLE_CLIENT_SECRET --env release ...   # prompts
+```
+
 ## Updates
 
 The app updates itself through Tauri's updater plugin, in Rust only
