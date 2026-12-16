@@ -336,9 +336,16 @@ mod license_tests {
 
     #[tokio::test]
     async fn other_clients_never_ask_the_license() {
-        for gate in [None, Some(false)] {
-            let err = tokens("default", gate).access_token().await.unwrap_err();
-            assert_ne!(err.kind(), "license", "gate {gate:?}");
-        }
+        let err = tokens("default", None).access_token().await.unwrap_err();
+        assert_ne!(err.kind(), "license");
+        let asked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = asked.clone();
+        let t = tokens("default", None).with_license(Arc::new(move || {
+            seen.store(true, std::sync::atomic::Ordering::SeqCst);
+            false
+        }));
+        let err = t.access_token().await.unwrap_err();
+        assert_ne!(err.kind(), "license");
+        assert!(!asked.load(std::sync::atomic::Ordering::SeqCst));
     }
 }

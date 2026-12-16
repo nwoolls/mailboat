@@ -96,7 +96,9 @@ people already using the free route.
   payment, or a trial that ran out) takes the same path once the 7 days
   are over: the app stops using the paid client for every account.
 - Mail already downloaded stays readable and searchable. Syncing and
-  sending pause. A calm banner says what happened and offers "Renew" or
+  sending through Gmail pause; an account set to send through its own mail
+  server (SMTP) still sends that way, since that doesn't use the paid
+  client (owner, 2026-12-16). A calm banner says what happened and offers "Renew" or
   "Use your own Google credentials". Nothing is deleted.
 - The paid client's refresh token still works with Google after a
   subscription ends, so the app itself has to stop using it.

@@ -217,7 +217,7 @@ impl AppState {
     /// before each refresh with it.
     pub fn license_gate(&self) -> mail_core::auth::tokens::LicenseGate {
         let db = self.db.clone();
-        Arc::new(move || mail_core::license::allows_paid_client(&db))
+        Arc::new(move || crate::license::allows_paid_client(&db))
     }
 
     /// Installs fresh credentials for an account (after signing in).

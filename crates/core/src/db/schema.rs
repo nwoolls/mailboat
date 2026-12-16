@@ -704,6 +704,8 @@ ALTER TABLE messages ADD COLUMN bcc_json TEXT;
 pub const MIGRATION_V36: &str = r#"
 CREATE TABLE IF NOT EXISTS license (
   id INTEGER PRIMARY KEY CHECK (id = 1),
+  api TEXT NOT NULL,
+  organization_id TEXT NOT NULL,
   activation_id TEXT NOT NULL,
   display_key TEXT NOT NULL,
   granted_at INTEGER NOT NULL,
