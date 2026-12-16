@@ -113,8 +113,12 @@ people already using the free route.
 - The app has no analytics. Polar's dashboard is the only view of trials
   and subscriptions, and that is enough.
 - For the paid route, the privacy policy, Settings → Privacy and the
-  content security policy name Polar and what it receives (the license
-  key and a device identifier, to be confirmed against Polar's API).
+  content security policy name Polar and what it receives: the license
+  key, the store's organization ID, the activation ID Polar gave back, and
+  a label that says only the kind of computer ("Mac", "Windows PC",
+  "Linux computer"), which Polar's customer portal shows when someone
+  removes a device. No identifier of the computer or personal detail is
+  sent (owner, 2026-12-16).
 
 ### The paid client's credentials
 
@@ -229,13 +233,6 @@ people already using the free route.
 
 - The price (decided with the sandbox purchase; kept out of the
   repository).
-- Which device identifier the license activation sends, and what the
-  privacy policy says about it. *(Proposed 2026-12-16, for the owner to
-  confirm: no identifier of the computer. The activation's label, which
-  Polar's customer portal shows when someone removes a device, says only
-  the kind of computer ("Mac", "Windows PC", "Linux computer"), and the
-  app keeps the activation ID Polar gives back. Polar receives the key,
-  the store's organization ID, that label and the activation ID.)*
 - Whether a fully discounted "forever" subscription issues a license key
   like a paid one (sandbox).
 - What's new's own open questions (its roadmap item lists them).
