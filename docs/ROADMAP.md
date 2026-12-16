@@ -6991,6 +6991,26 @@ the way, and one bug in the app caused flaky failures; all three are in
         test fail the same way every time. With the fix, the file passed
         10 runs of each test with 4 workers, and once on the slowed page.
 
+- [x] `settings-toybox.spec.ts`: "choosing another screensaver stops the
+      last one where it is, without starting over" (line 72).
+      - 2026-12-15, CI on #494 (the 0.6.0 version, no app code), browser
+        tests part 3 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/49672749814/job/153001313110)):
+        the Koi pond tile's picture 700 ms after choosing Flock wasn't the
+        one before (`toBe`, line 85); the second was fully transparent.
+        This is the canvas loss of the 2026-12-07 entry above ("a scene
+        left before its picture's moment"), whose fix said the file's
+        other pixel checks could meet it.
+      - Fixed 2026-12-15 (branch `changeset-release/0.6.0`), in the test,
+        as that entry's was: it counts the tile's paints instead of
+        comparing pixels, and waits by the page's frames, not a set time.
+        It reads the tile's visibility once instead of with a retrying
+        check: the old one would wait out a replay out of sight, so it
+        passed even when choosing restarted the koi. With a restart forced
+        (the scene's effect re-run when it becomes still) the new test
+        fails 4 of 4; with the app as it is it passed 12 of 12 (4
+        workers), the file 33 of 33, and 1 of 1 on the slowed page.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
