@@ -9,7 +9,7 @@
 //! The commands the license screens call live here too. In a build without
 //! the paid option they report it unavailable and change nothing.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mail_core::auth::pinned;
@@ -55,7 +55,9 @@ pub enum LicenseState {
     /// Polar stopped accepting the key or this computer; the paid client is
     /// still used until `until`.
     Refused,
-    /// 7 days after Polar's last yes, Polar couldn't be reached since.
+    /// 7 days after Polar's last yes, without a no from Polar: it couldn't
+    /// be reached, or wasn't asked (a computer that slept through the
+    /// days).
     Ended,
     /// 7 days after Polar's last yes, and Polar said no.
     EndedRefused,
@@ -87,11 +89,13 @@ fn describe(available: bool, status: Status, record: Option<&license::Record>) -
 }
 
 /// Where the license stands now with `endpoint` (none: a build without the
-/// paid option).
+/// paid option). Reading it records the time, as asking before a refresh
+/// does, so a clock set back after the 7 days doesn't bring it back.
 fn info_with(db: &Db, endpoint: Option<&Endpoint>) -> mail_core::Result<LicenseInfo> {
     let Some(endpoint) = endpoint else {
         return Ok(describe(false, Status::None, None));
     };
+    license::allows_paid_client(db, Some(endpoint));
     let record = license::record_for(&db.conn(), endpoint)?;
     let status = license::status(record.as_ref(), now_millis());
     Ok(describe(true, status, record.as_ref()))
@@ -105,6 +109,51 @@ fn unavailable() -> CoreError {
     CoreError::Config("This copy of the app doesn't include the paid option.".into())
 }
 
+/// What the window was last told about the license, shared by the commands
+/// and the watcher, so neither repeats nor misses a change the other made.
+static TOLD: Mutex<Option<LicenseInfo>> = Mutex::new(None);
+
+/// Whether to tell the window about `now`: always after a command (`force`),
+/// otherwise when it differs from what the window was last told. Remembers
+/// `now` either way.
+fn should_tell(told: &Mutex<Option<LicenseInfo>>, now: &LicenseInfo, force: bool) -> bool {
+    let mut told = told.lock().unwrap();
+    let tell = force || changed(told.as_ref(), Some(now));
+    *told = Some(now.clone());
+    tell
+}
+
+/// Reads the license and tells the window if it should re-read it.
+fn publish(app: &AppHandle, db: &Db, force: bool) {
+    if let Ok(now) = info(db) {
+        if should_tell(&TOLD, &now, force) {
+            let _ = LicenseChangedEvent.emit(app);
+        }
+    }
+}
+
+async fn activate_with(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    endpoint: Option<&Endpoint>,
+    key: &str,
+) -> mail_core::Result<()> {
+    let endpoint = endpoint.ok_or_else(unavailable)?;
+    let http = pinned::client()?;
+    license::activate(db, secrets, &http, endpoint, key).await?;
+    Ok(())
+}
+
+async fn deactivate_with(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    endpoint: Option<&Endpoint>,
+) -> mail_core::Result<()> {
+    let endpoint = endpoint.ok_or_else(unavailable)?;
+    let http = pinned::client()?;
+    license::deactivate(db, secrets, &http, endpoint).await
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn license_status(state: State<'_, AppState>) -> CmdResult<LicenseInfo> {
@@ -112,7 +161,9 @@ pub fn license_status(state: State<'_, AppState>) -> CmdResult<LicenseInfo> {
 }
 
 /// Activates `key` on this computer. Polar's refusal comes back as a
-/// "license" error that never repeats the key.
+/// "license" error that never repeats the key. The window is told to
+/// re-read the license even then: entering the license's own key again
+/// records Polar's answer before trying again.
 #[tauri::command]
 #[specta::specta]
 pub async fn license_activate(
@@ -120,10 +171,12 @@ pub async fn license_activate(
     state: State<'_, AppState>,
     key: String,
 ) -> CmdResult<LicenseInfo> {
-    let endpoint = Endpoint::built_in().ok_or_else(unavailable)?;
-    let http = pinned::client()?;
-    license::activate(&state.db, state.secrets.as_ref(), &http, &endpoint, &key).await?;
-    let _ = LicenseChangedEvent.emit(&app);
+    let endpoint = Endpoint::built_in();
+    let done = activate_with(&state.db, state.secrets.as_ref(), endpoint.as_ref(), &key).await;
+    if endpoint.is_some() {
+        publish(&app, &state.db, true);
+    }
+    done?;
     Ok(info(&state.db)?)
 }
 
@@ -136,10 +189,12 @@ pub async fn license_deactivate(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CmdResult<LicenseInfo> {
-    let endpoint = Endpoint::built_in().ok_or_else(unavailable)?;
-    let http = pinned::client()?;
-    license::deactivate(&state.db, state.secrets.as_ref(), &http, &endpoint).await?;
-    let _ = LicenseChangedEvent.emit(&app);
+    let endpoint = Endpoint::built_in();
+    let done = deactivate_with(&state.db, state.secrets.as_ref(), endpoint.as_ref()).await;
+    if endpoint.is_some() {
+        publish(&app, &state.db, true);
+    }
+    done?;
     Ok(info(&state.db)?)
 }
 
@@ -150,7 +205,6 @@ pub fn watch(app: AppHandle, db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
     tauri::async_runtime::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(5 * 60));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let mut last = info(&db).ok();
         loop {
             tick.tick().await;
             if matches!(license::has_record(&db), Ok(true)) {
@@ -162,11 +216,7 @@ pub fn watch(app: AppHandle, db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
                 }
             }
             // Also tells when the 7 days run out with no check at all.
-            let now = info(&db).ok();
-            if now.is_some() && changed(last.as_ref(), now.as_ref()) {
-                let _ = LicenseChangedEvent.emit(&app);
-            }
-            last = now;
+            publish(&app, &db, false);
         }
     });
 }
@@ -298,6 +348,72 @@ mod tests {
         assert_eq!(i.display_key, None);
     }
 
+    /// A keychain that fails the test if it's touched.
+    struct Untouchable;
+
+    impl SecretStore for Untouchable {
+        fn get(&self, _: &str) -> mail_core::Result<Option<String>> {
+            panic!("the keychain was read")
+        }
+        fn set(&self, _: &str, _: &str) -> mail_core::Result<()> {
+            panic!("the keychain was written")
+        }
+        fn delete(&self, _: &str) -> mail_core::Result<()> {
+            panic!("the keychain was written")
+        }
+    }
+
+    #[tokio::test]
+    async fn without_the_paid_option_the_commands_change_nothing() {
+        let db = Db::open_in_memory().unwrap();
+        let err = activate_with(&db, &Untouchable, None, "MADEUP-KEY")
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind(), "config");
+        assert!(!err.to_string().contains("MADEUP-KEY"));
+        let err = deactivate_with(&db, &Untouchable, None).await.unwrap_err();
+        assert_eq!(err.kind(), "config");
+        assert!(!license::has_record(&db).unwrap());
+    }
+
+    #[test]
+    fn reading_the_license_records_the_time() {
+        let db = Db::open_in_memory().unwrap();
+        let e = endpoint();
+        // Ended a day ago, with no check or refresh since.
+        save(&db, &record(8 * DAY, LastAnswer::Refused));
+        assert_eq!(
+            info_with(&db, Some(&e)).unwrap().state,
+            LicenseState::EndedRefused
+        );
+        let r = license::record_for(&db.conn(), &e).unwrap().unwrap();
+        assert!(r.seen_at >= now_millis() - 60_000);
+    }
+
+    #[test]
+    fn the_window_is_told_each_change_once_and_always_after_a_command() {
+        let told = Mutex::new(None);
+        let a = LicenseInfo {
+            available: true,
+            state: LicenseState::Active,
+            until: Some(10),
+            display_key: Some("****-1111".into()),
+            checked_at: Some(1),
+        };
+        assert!(should_tell(&told, &a, false));
+        assert!(!should_tell(&told, &a, false));
+        // A command always tells, and what it told counts for the watcher.
+        let ended = LicenseInfo {
+            state: LicenseState::EndedRefused,
+            until: None,
+            ..a.clone()
+        };
+        assert!(should_tell(&told, &ended, true));
+        assert!(!should_tell(&told, &ended, false));
+        assert!(should_tell(&told, &a, true));
+        assert!(should_tell(&told, &ended, false));
+    }
+
     #[test]
     fn only_a_change_the_screens_show_is_told() {
         let a = LicenseInfo {
@@ -324,5 +440,16 @@ mod tests {
         };
         assert!(changed(Some(&a), Some(&ended)));
         assert!(changed(None, Some(&a)));
+        // Each of the three alone.
+        let other_key = LicenseInfo {
+            display_key: Some("****-2222".into()),
+            ..a.clone()
+        };
+        assert!(changed(Some(&a), Some(&other_key)));
+        let refused = LicenseInfo {
+            state: LicenseState::Refused,
+            ..a.clone()
+        };
+        assert!(changed(Some(&a), Some(&refused)));
     }
 }

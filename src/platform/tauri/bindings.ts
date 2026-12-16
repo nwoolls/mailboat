@@ -573,7 +573,9 @@ export const commands = {
 	licenseStatus: () => typedError<LicenseInfo, AppError>(__TAURI_INVOKE("license_status")),
 	/**
 	 *  Activates `key` on this computer. Polar's refusal comes back as a
-	 *  "license" error that never repeats the key.
+	 *  "license" error that never repeats the key. The window is told to
+	 *  re-read the license even then: entering the license's own key again
+	 *  records Polar's answer before trying again.
 	 */
 	licenseActivate: (key: string) => typedError<LicenseInfo, AppError>(__TAURI_INVOKE("license_activate", { key })),
 	/**
@@ -1532,7 +1534,11 @@ export type LicenseState =
  *  still used until `until`.
  */
 "refused" | 
-/**  7 days after Polar's last yes, Polar couldn't be reached since. */
+/**
+ *  7 days after Polar's last yes, without a no from Polar: it couldn't
+ *  be reached, or wasn't asked (a computer that slept through the
+ *  days).
+ */
 "ended" | 
 /**  7 days after Polar's last yes, and Polar said no. */
 "endedRefused";

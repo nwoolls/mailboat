@@ -792,3 +792,40 @@ async fn deleting_all_data_waits_for_an_activation_under_way() {
     assert_eq!(record(&db.conn()).unwrap(), None);
     assert_eq!(secrets.get(KEY_SECRET).unwrap(), None);
 }
+
+#[tokio::test]
+async fn a_check_that_waited_for_an_activation_doesnt_ask_about_the_new_license() {
+    let server = MockServer::start().await;
+    let e = endpoint(&server);
+    let (responder, arrived) = held(activated_body(NEW_ACTIVATION));
+    Mock::given(method("POST"))
+        .and(path("/v1/customer-portal/license-keys/activate"))
+        .respond_with(responder)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/customer-portal/license-keys/deactivate"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/customer-portal/license-keys/validate"))
+        .respond_with(ResponseTemplate::new(503))
+        .expect(0)
+        .mount(&server)
+        .await;
+    // The old license is due for a check when the new key is entered.
+    let (db, secrets) = licensed(&e, DAY, LastAnswer::Granted);
+    let http = reqwest::Client::new();
+    let (activated, checked) =
+        tokio::join!(activate(&db, &secrets, &http, &e, "MADEUP-NEW"), async {
+            arrived.notified().await;
+            check_if_due(&db, &secrets, &http, &e).await
+        });
+    activated.unwrap();
+    assert!(matches!(checked.unwrap(), Status::Active { .. }));
+    assert_eq!(
+        record(&db.conn()).unwrap().unwrap().answer,
+        LastAnswer::Granted
+    );
+}

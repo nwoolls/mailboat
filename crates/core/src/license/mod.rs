@@ -433,9 +433,12 @@ pub async fn check_if_due(
     http: &reqwest::Client,
     endpoint: &Endpoint,
 ) -> Result<Status> {
+    // Decided under the lock: a license activated meanwhile was just
+    // checked, and isn't asked about again.
+    let _one = CHANGING.lock().await;
     let due = record_for(&db.conn(), endpoint)?.is_some_and(|r| check_due(&r, now_millis()));
     if due {
-        check(db, secrets, http, endpoint).await
+        check_now(db, secrets, http, endpoint).await
     } else {
         current(db, Some(endpoint))
     }
