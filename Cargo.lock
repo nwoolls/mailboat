@@ -2859,6 +2859,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "url",
+ "webpki-root-certs",
  "windows-sys 0.101.0",
  "wiremock",
  "zeroize",

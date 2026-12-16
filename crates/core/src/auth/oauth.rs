@@ -20,6 +20,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 use super::config::OAuthClientConfig;
+use super::paid;
 use crate::error::{CoreError, Result};
 use crate::gmail::client::net_error;
 
@@ -101,18 +102,55 @@ type GoogleClient = oauth2::Client<
     oauth2::EndpointSet,
 >;
 
-fn client(config: &OAuthClientConfig, redirect_uri: Option<&str>) -> Result<GoogleClient> {
+/// The secret is set only for token requests: the consent page's address
+/// doesn't carry it, so building that address doesn't copy it.
+fn client(
+    config: &OAuthClientConfig,
+    redirect_uri: Option<&str>,
+    with_secret: bool,
+) -> Result<GoogleClient> {
     let mut client = BasicClient::new(ClientId::new(config.client_id.clone()))
-        .set_client_secret(ClientSecret::new(config.client_secret.clone()))
         // Google's installed-app flow sends the client credentials in the
         // request body, not an Authorization header.
         .set_auth_type(oauth2::AuthType::RequestBody)
         .set_auth_uri(AuthUrl::new(config.auth_uri.clone()).map_err(invalid_url)?)
         .set_token_uri(TokenUrl::new(config.token_uri.clone()).map_err(invalid_url)?);
+    if with_secret {
+        client = client.set_client_secret(ClientSecret::new(config.client_secret.clone()));
+    }
     if let Some(uri) = redirect_uri {
         client = client.set_redirect_uri(RedirectUrl::new(uri.to_string()).map_err(invalid_url)?);
     }
     Ok(client)
+}
+
+/// The HTTP client a token request for `config` goes through. The paid
+/// client's secret goes only to a server whose certificate comes from a
+/// certificate authority built into the app (Mozilla's list, through
+/// `webpki-root-certs`), not one the operating system trusts: someone who
+/// adds their own authority to the computer, to read the app's traffic
+/// through a proxy, can't read the secret on its way to Google. A network
+/// that inspects TLS (some company networks do) stops the paid route's
+/// sign-in for the same reason (owner, 2026-12-15). Every other client
+/// keeps the app's shared client, which trusts the operating system.
+fn token_http(http: &reqwest::Client, config: &OAuthClientConfig) -> Result<reqwest::Client> {
+    if !paid::is_paid(config) {
+        return Ok(http.clone());
+    }
+    let roots = webpki_root_certs::TLS_SERVER_ROOT_CERTS
+        .iter()
+        .map(|der| reqwest::Certificate::from_der(der))
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|_| {
+            CoreError::Other("couldn't read the built-in certificate authorities".into())
+        })?;
+    reqwest::Client::builder()
+        .user_agent(format!("{}/{}", crate::brand::NAME, crate::brand::VERSION))
+        .timeout(Duration::from_secs(60))
+        .https_only(true)
+        .tls_certs_only(roots)
+        .build()
+        .map_err(|_| CoreError::Other("couldn't set up the paid client's connection".into()))
 }
 
 /// Google's consent page URL for this sign-in.
@@ -124,7 +162,7 @@ pub fn authorization_url(
     login_hint: Option<&str>,
 ) -> Result<String> {
     let state = state.clone();
-    let client = client(config, Some(redirect_uri))?;
+    let client = client(config, Some(redirect_uri), false)?;
     let mut request = client
         .authorize_url(move || state)
         .add_scopes(SCOPES.iter().map(|s| Scope::new((*s).to_string())))
@@ -223,10 +261,12 @@ pub async fn exchange_code(
     verifier: PkceCodeVerifier,
     redirect_uri: &str,
 ) -> Result<TokenResponse> {
-    client(config, Some(redirect_uri))?
+    let http = token_http(http, config)?;
+    let send = send_with(&http);
+    client(config, Some(redirect_uri), true)?
         .exchange_code(AuthorizationCode::new(code.to_string()))
         .set_pkce_verifier(verifier)
-        .request_async(&send_with(http))
+        .request_async(&send)
         .await
         .map(convert)
         .map_err(token_error)
@@ -237,9 +277,11 @@ pub async fn refresh(
     config: &OAuthClientConfig,
     refresh_token: &str,
 ) -> Result<TokenResponse> {
-    client(config, None)?
+    let http = token_http(http, config)?;
+    let send = send_with(&http);
+    client(config, None, true)?
         .exchange_refresh_token(&RefreshToken::new(refresh_token.to_string()))
-        .request_async(&send_with(http))
+        .request_async(&send)
         .await
         .map(convert)
         .map_err(refresh_error)
@@ -646,5 +688,133 @@ mod tests {
             .unwrap();
         assert!(page.text().await.unwrap().contains("signed in"));
         assert_eq!(wait.await.unwrap().unwrap(), "the-code");
+    }
+
+    /// A token endpoint over real TLS, with a certificate from an authority
+    /// made for the test. It answers every request with a token and keeps
+    /// what it read, decrypted.
+    struct TokenServer {
+        port: u16,
+        ca: Vec<u8>,
+        read: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    }
+
+    async fn token_server() -> TokenServer {
+        use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
+        use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+        let mut ca_params = CertificateParams::new(Vec::<String>::new()).unwrap();
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca = CertifiedIssuer::self_signed(ca_params, KeyPair::generate().unwrap()).unwrap();
+        let leaf_key = KeyPair::generate().unwrap();
+        let leaf = CertificateParams::new(vec!["localhost".to_string()])
+            .unwrap()
+            .signed_by(&leaf_key, &ca)
+            .unwrap();
+        let config = rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![leaf.der().clone()],
+            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(leaf_key.serialize_der())),
+        )
+        .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(std::sync::Arc::new(config));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let read = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let record = read.clone();
+        tokio::spawn(async move {
+            while let Ok((tcp, _)) = listener.accept().await {
+                let Ok(mut tls) = acceptor.accept(tcp).await else {
+                    continue;
+                };
+                // The whole request: headers, then the body's length.
+                let mut request = Vec::new();
+                let mut buf = [0u8; 4096];
+                loop {
+                    let n = tls.read(&mut buf).await.unwrap_or(0);
+                    request.extend_from_slice(&buf[..n]);
+                    let text = String::from_utf8_lossy(&request).to_string();
+                    let complete = text.split_once("\r\n\r\n").is_some_and(|(head, body)| {
+                        let length = head
+                            .lines()
+                            .find_map(|l| {
+                                l.to_ascii_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                            })
+                            .unwrap_or(0);
+                        body.len() >= length
+                    });
+                    if n == 0 || complete {
+                        break;
+                    }
+                }
+                record.lock().unwrap().extend_from_slice(&request);
+                let body = r#"{"access_token":"at","expires_in":3600,"token_type":"Bearer"}"#;
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = tls.write_all(response.as_bytes()).await;
+                let _ = tls.shutdown().await;
+            }
+        });
+        TokenServer {
+            port,
+            ca: ca.der().to_vec(),
+            read,
+        }
+    }
+
+    /// Someone adds their own certificate authority to the computer, to read
+    /// the app's traffic through a proxy. The app's shared client trusts it,
+    /// as the operating system does (here, an authority merged into the
+    /// client's trust). The paid client's token requests don't, so its
+    /// secret never reaches that server; every other client's still do.
+    #[tokio::test]
+    async fn the_paid_clients_token_requests_ignore_authorities_added_to_the_computer() {
+        let server = token_server().await;
+        let http = reqwest::Client::builder()
+            .tls_certs_merge([reqwest::Certificate::from_der(&server.ca).unwrap()])
+            .build()
+            .unwrap();
+        let config = |secret: &str| {
+            let mut c = OAuthClientConfig::google("cid".into(), secret.into());
+            c.token_uri = format!("https://localhost:{}/token", server.port);
+            c
+        };
+
+        let own = config("own-secret");
+        let tokens = refresh(&http, &own, "rt").await.unwrap();
+        assert_eq!(tokens.access_token, "at");
+        let read = String::from_utf8_lossy(&server.read.lock().unwrap()).to_string();
+        assert!(
+            read.contains("own-secret"),
+            "the stand-in reads what it's sent"
+        );
+
+        let mut paid_config = config("paid-secret");
+        paid_config.name = paid::PAID_CLIENT.into();
+        let err = refresh(&http, &paid_config, "rt").await.unwrap_err();
+        assert_eq!(err.kind(), "network");
+        let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
+        drop(challenge);
+        let err = exchange_code(
+            &http,
+            &paid_config,
+            "code",
+            verifier,
+            "http://127.0.0.1:5555",
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.kind(), "network");
+        let read = String::from_utf8_lossy(&server.read.lock().unwrap()).to_string();
+        assert!(!read.contains("paid-secret"), "the paid secret was sent");
     }
 }

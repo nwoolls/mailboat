@@ -128,7 +128,10 @@ people already using the free route.
   certificate authorities, not the operating system's, so a proxy
   certificate someone adds to their own computer can't read the secret on
   its way to Google. On a company network that inspects TLS, paid sign-in
-  fails (owner, 2026-12-15).
+  fails (owner, 2026-12-15). *(Done 2026-12-15: Mozilla's list of
+  authorities, bundled through `webpki-root-certs`, for the
+  token requests that carry the secret: the sign-in's code exchange and
+  each refresh.)*
 - The official app uses the paid client only while it holds a valid
   license.
 - The license check also covers the paid client's credentials copied into

@@ -50,6 +50,13 @@ pub fn is_paid_client_id(client_id: &str) -> bool {
     PAID.as_ref().is_some_and(|p| matches_project(p, client_id))
 }
 
+/// Whether `config` is the paid client: the one `client()` gives, or one
+/// in its Google Cloud project however it got here. Its token requests
+/// trust only built-in certificate authorities (`auth::oauth`).
+pub fn is_paid(config: &OAuthClientConfig) -> bool {
+    config.name == PAID_CLIENT || is_paid_client_id(&config.client_id)
+}
+
 fn unscramble(p: &Scrambled) -> Option<OAuthClientConfig> {
     let seed = scramble::seed(p.seed);
     let id = String::from_utf8(scramble::apply(p.id, seed, scramble::ID_STREAM)).ok()?;
@@ -126,6 +133,15 @@ mod tests {
     #[test]
     fn different_seeds_scramble_differently() {
         assert_ne!(scrambled([1, 2]).secret, scrambled([3, 4]).secret);
+    }
+
+    #[test]
+    fn only_the_paid_client_counts_as_paid() {
+        let mut config =
+            OAuthClientConfig::google("123-own.apps.googleusercontent.com".into(), "s".into());
+        assert!(!is_paid(&config));
+        config.name = PAID_CLIENT.into();
+        assert!(is_paid(&config));
     }
 
     #[test]
