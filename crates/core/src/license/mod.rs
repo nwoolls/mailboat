@@ -239,7 +239,8 @@ pub async fn activate(
     if key.is_empty() {
         return Err(CoreError::Invalid("Enter a license key.".into()));
     }
-    if record(&db.conn())?.is_some() {
+    let had_license = record(&db.conn())?.is_some();
+    if had_license {
         deactivate(db, secrets, http, endpoint).await?;
     }
     let activated = polar::activate(http, endpoint, key, polar::device_label()).await?;
@@ -266,7 +267,8 @@ pub async fn check(
     http: &reqwest::Client,
     endpoint: &Endpoint,
 ) -> Result<Status> {
-    let Some(mut r) = record(&db.conn())? else {
+    let saved = record(&db.conn())?;
+    let Some(mut r) = saved else {
         return Ok(Status::None);
     };
     let key = key(secrets)?;
@@ -311,7 +313,8 @@ pub async fn deactivate(
     http: &reqwest::Client,
     endpoint: &Endpoint,
 ) -> Result<()> {
-    let Some(r) = record(&db.conn())? else {
+    let saved = record(&db.conn())?;
+    let Some(r) = saved else {
         return forget(db, secrets);
     };
     if let Some(key) = secrets.get(KEY_SECRET)? {

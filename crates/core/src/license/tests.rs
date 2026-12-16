@@ -389,3 +389,20 @@ fn deleting_all_data_forgets_the_license() {
     assert_eq!(record(&db.conn()).unwrap(), None);
     assert_eq!(secrets.get(KEY_SECRET).unwrap(), None);
 }
+
+#[tokio::test]
+async fn deactivating_without_a_license_forgets_any_key_and_asks_nothing() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let secrets = MemoryStore::default();
+    secrets.set(KEY_SECRET, KEY).unwrap();
+    deactivate(&db, &secrets, &reqwest::Client::new(), &endpoint(&server))
+        .await
+        .unwrap();
+    assert_eq!(secrets.get(KEY_SECRET).unwrap(), None);
+}
