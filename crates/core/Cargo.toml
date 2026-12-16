@@ -39,6 +39,11 @@ cssparser = "0.38"
 # (ai::format); the most used Rust Markdown parser.
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 oauth2 = { version = "5", default-features = false }
+# The certificate authorities the paid client's token requests trust
+# (`auth::oauth`): Mozilla's list, built into the app, so a certificate
+# added to the computer can't read the client secret. From the rustls
+# project; already in the lockfile through rustls-platform-verifier.
+webpki-root-certs = "1"
 mail-builder = { version = "2", default-features = false }
 icalendar = { version = "0.17", default-features = false, features = ["parser"] }
 jiff = "1.0"

@@ -54,7 +54,11 @@ confidence-threshold = 0.9
 # Linux only, at build time: target-lexicon is how system-deps (which finds
 # GTK and WebKitGTK when gtk's build scripts run) reads the target. LLVM's
 # exception only adds permissions to Apache-2.0, and none of it ships.
-exceptions = [{ allow = ["Apache-2.0 WITH LLVM-exception"], crate = "target-lexicon" }]
+exceptions = [
+  { allow = ["Apache-2.0 WITH LLVM-exception"], crate = "target-lexicon" },
+  # Mozilla's certificate authorities, as data (`auth::oauth`).
+  { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
+]
 
 [bans]
 multiple-versions = "allow"

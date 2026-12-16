@@ -4057,10 +4057,17 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       release build carries the scrambled client, since the compiler
       leaves the secret out while nothing calls `paid::client()`, before
       either channel's secret is set)*
-- [ ] The paid route's sign-in and token requests trust only built-in
+- [x] The paid route's sign-in and token requests trust only built-in
       certificate authorities, so a proxy certificate added to the
       computer can't read the secret (owner, 2026-12-15; on a company
       network that inspects TLS, paid sign-in fails)
+      *(2026-12-15: the paid client's token requests go through their own
+      HTTP client, which trusts only Mozilla's list of authorities built
+      into the app (`webpki-root-certs`); see `token_http` in
+      `auth::oauth`. Building the consent page's address no longer copies
+      the secret. Left: on a network that inspects TLS, the paid route
+      shows a network error; a message that says why comes
+      with the paid route's other error messages)*
 - [ ] Rotate the stable client's secret every 6 months (at once if it
       leaks): new secret, a release with it, 30 days, then disable the old
       one. The stable client's ID is never replaced. The beta client's
