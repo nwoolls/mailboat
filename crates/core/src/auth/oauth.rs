@@ -793,14 +793,17 @@ mod tests {
 
     /// Someone adds their own certificate authority to the computer, to read
     /// the app's traffic through a proxy. The app's shared client trusts it,
-    /// as the operating system does (here, an authority merged into the
-    /// client's trust). The paid client's token requests don't, so its
-    /// secret never reaches that server; every other client's still do.
+    /// as the operating system does. Here the shared client trusts only the
+    /// test's authority: merging it into the system's trust instead goes
+    /// through Windows' own checks, which refuse the test's certificate.
+    /// The paid client's token requests ignore the shared client's trust,
+    /// so its secret never reaches that server; every other client's still
+    /// do.
     #[tokio::test]
     async fn the_paid_clients_token_requests_ignore_authorities_added_to_the_computer() {
         let server = token_server().await;
         let http = reqwest::Client::builder()
-            .tls_certs_merge([reqwest::Certificate::from_der(&server.ca).unwrap()])
+            .tls_certs_only([reqwest::Certificate::from_der(&server.ca).unwrap()])
             .build()
             .unwrap();
         let config = |secret: &str| {
