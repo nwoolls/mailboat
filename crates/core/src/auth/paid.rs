@@ -123,7 +123,7 @@ mod tests {
     }
 
     #[test]
-    fn each_build_scrambles_differently() {
+    fn different_seeds_scramble_differently() {
         assert_ne!(scrambled([1, 2]).secret, scrambled([3, 4]).secret);
     }
 
@@ -151,8 +151,9 @@ mod tests {
 
     /// What the build was asked to carry, checked against what it carries.
     /// `scripts/check-paid-build.sh` (run in CI) sets `PAID_CLIENT_EXPECTED`
-    /// to `absent`, or to `present` with the made-up client's ID in
-    /// `PAID_CLIENT_EXPECTED_ID`; an ordinary test run sets neither.
+    /// to `absent`, or to `present` with the made-up client's ID and secret
+    /// in `PAID_CLIENT_EXPECTED_ID` and `PAID_CLIENT_EXPECTED_SECRET`; an
+    /// ordinary test run sets neither.
     #[test]
     fn the_build_carries_the_client_it_was_given() {
         match std::env::var("PAID_CLIENT_EXPECTED").as_deref() {
@@ -162,7 +163,9 @@ mod tests {
                 let config = client().expect("the paid client decodes");
                 assert_eq!(config.client_id, id);
                 assert_eq!(config.name, PAID_CLIENT);
-                assert!(!config.client_secret.is_empty());
+                // Compared without printing either value on failure.
+                let secret = std::env::var("PAID_CLIENT_EXPECTED_SECRET").unwrap();
+                assert!(config.client_secret == secret, "the decoded secret differs");
                 assert!(is_paid_client_id(&id));
             }
             Ok("absent") => {

@@ -591,8 +591,9 @@ for x86-64 and Arm) on its Ubuntu 22.04 runners, so a release doesn't depend
 on one laptop. Linux packages aren't code-signed (Linux has no common
 system for it); like every download they are covered by the checksums and
 the build provenance, and each carries an update signature. They are built
-without the signing secrets (the build step has only the paid Google
-client's file, which every download carries anyway, scrambled), with the AppImage's tools checked against recorded
+without the signing secrets (when the channel's paid Google client is set,
+the build step gets the client's file; every download of that build carries
+the client anyway, in scrambled form), with the AppImage's tools checked against recorded
 digests first (`scripts/appimage-tools.sh`, which also runs in the test
 builds and `scripts/linux.sh build`), the AppImage's runtime pinned the
 same way (`LDAI_RUNTIME_FILE`) and checked in the finished AppImage
@@ -601,9 +602,9 @@ the files it expects. When
 the Tauri CLI is updated, that script stops until its tools' names and
 digests are brought up to date. Each AppImage also gets a bill of materials
 of its own, for the system libraries it carries
-(`scripts/make-appimage-sbom.ts`). A tag run then
+(`scripts/make-appimage-sbom.ts`). A pushed tag's run then
 turns the results into a draft GitHub release (see "Releasing" below); a run
-started by hand only keeps the builds as artifacts for a week.
+started by hand, even on a tag, only keeps the builds as artifacts for a week.
 
 It is started by a version tag (see "Releasing" below), or by hand: Actions →
 Release → Run workflow, on `main`, which only makes the builds. It then waits
@@ -686,11 +687,15 @@ gh secret set PAID_GOOGLE_CLIENT_JSON --env release ... < client_secret_….json
 gh secret set BETA_PAID_GOOGLE_CLIENT_JSON --env release ... < client_secret_….json
 ```
 
-To build the paid client into a copy on your own machine, point
-`PAID_GOOGLE_CLIENT_FILE` at the client's JSON (`PAID_GOOGLE_CLIENT_FILE=…/client_secret_….json
-bun tauri dev`). Only the path goes through the environment: Cargo records a
-build script's watched variables in plain text under `target/`, but records a
-watched file only by its modification time. Nothing in the app uses the paid client yet; trying
+To build the paid client into a copy on your own machine, copy the client's
+JSON to a path that doesn't contain its client ID and point
+`PAID_GOOGLE_CLIENT_FILE` at it (`PAID_GOOGLE_CLIENT_FILE=~/paid-client.json
+bun tauri dev`). Google names the file it downloads after the client ID
+(`client_secret_<ID>.json`), and Cargo records the path in plain text under
+`target/`, so the build stops on a path that contains the ID. Only the path
+goes through the environment: Cargo records a build script's watched
+variables in plain text under `target/`, but records a watched file only by
+its modification time. Nothing in the app uses the paid client yet; trying
 the paid route this way comes with the license work. CI checks this build
 path with a made-up client (`scripts/check-paid-build.sh`).
 
@@ -977,8 +982,10 @@ Within a minute of publishing, "Check for updates" finds it; install it to
 try the real path (download, signature check, restart) without a development
 build. Betas after that arrive through the updater.
 
-A run started by hand ("Run workflow") makes the same builds as artifacts and
-publishes nothing, to try the builds without a tag.
+A run started by hand ("Run workflow") keeps the builds as artifacts and
+publishes nothing, so the builds can be tried without a tag. Its builds carry the beta
+paid client (or none, while its secret isn't set), even when started on a
+stable tag.
 
 **One-time setup** (repository settings, not in the code)
 - Environment `release` must allow tags `v*` as well as `main`: `gh api -X POST

@@ -57,6 +57,17 @@ fn paid_client() {
         Some(path) => {
             println!("cargo:rerun-if-changed={path}");
             let (id, secret) = read_client_file(Path::new(&path));
+            // Cargo records the path in plain text under `target/`, and
+            // Google names the file it downloads after the client ID
+            // (`client_secret_<ID>.json`).
+            let id_part = id.split('.').next().unwrap_or(&id);
+            if path.contains(id_part) {
+                panic!(
+                    "PAID_GOOGLE_CLIENT_FILE: the file's path contains the client ID, \
+                     which Cargo would record under target/. Copy the file to a path \
+                     without it (docs/DEVELOPMENT.md)."
+                );
+            }
             let parts = [random_u64(1), random_u64(2)];
             let seed = scramble::seed(parts);
             let id = scramble::apply(id.as_bytes(), seed, scramble::ID_SALT);

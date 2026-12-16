@@ -4053,14 +4053,18 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       (`scripts/paid-client.sh`), and CI checks the build path
       (`scripts/check-paid-build.sh`); see `auth::paid` and the decisions
       table in `docs/ARCHITECTURE.md`. Left: using it only with a valid
-      license, in the license pull request)*
+      license, in the license pull request; then check that an optimized
+      release build carries the scrambled client, since the compiler
+      leaves the secret out while nothing calls `paid::client()`, before
+      either channel's secret is set)*
 - [ ] The paid route's sign-in and token requests trust only built-in
       certificate authorities, so a proxy certificate added to the
       computer can't read the secret (owner, 2026-12-15; on a company
       network that inspects TLS, paid sign-in fails)
-- [ ] Rotate the secret every 6 months (at once if it leaks): new secret,
-      a release with it, 30 days, then disable the old one. The client ID
-      is never replaced. A build with a disabled secret shows "Update to
+- [ ] Rotate the stable client's secret every 6 months (at once if it
+      leaks): new secret, a release with it, 30 days, then disable the old
+      one. The stable client's ID is never replaced. The beta client's
+      secret is rotated whenever wanted. A build with a disabled secret shows "Update to
       keep signing in" instead of a generic error
 - [ ] Polar store: monthly and yearly (yearly discounted), license keys
       for up to 3 devices, any number of accounts, a 14-day trial with no
