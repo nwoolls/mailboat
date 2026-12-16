@@ -4056,7 +4056,11 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       license, in the license pull request; then check that an optimized
       release build carries the scrambled client, since the compiler
       leaves the secret out while nothing calls `paid::client()`, before
-      either channel's secret is set)*
+      either channel's secret is set)* *(2026-12-16: an account signed in
+      with the paid client refreshes only while the license allows it
+      (`AccountTokens::with_license`). An optimized release build with a
+      made-up client carried both scrambled values and neither plain one,
+      checked once by hand. Left: the route choice that signs in with the paid client)*
 - [x] The paid route's sign-in and token requests trust only built-in
       certificate authorities, so a proxy certificate added to the
       computer can't read the secret (owner, 2026-12-15; on a company
@@ -4082,10 +4086,23 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       public API about once a day, 7 days' grace offline; Settings shows
       the plan, "Deactivate this device" and a link to Polar's customer
       portal
+      *(2026-12-16: `mail_core::license` activates a key, keeps the key in
+      the keychain and the activation in the database, checks with Polar
+      once a day (an hour after a check that couldn't reach it), and keeps
+      the paid client in use until 7 days after Polar's last yes, whatever
+      came after it. Polar is asked only after a key is activated, through the
+      same built-in authorities as the paid client's token requests. The
+      organization is set while building (`PAID_POLAR_ORGANIZATION`). Left:
+      Settings and the key's entry, the release workflow passing the
+      organization, and a run against the sandbox)*
 - [ ] An ended subscription (canceled anywhere, failed payment, trial
       over), after the grace: stop using the paid client, keep mail
       readable, pause sync and sending, and a calm banner offering
       "Renew" or "Use your own Google credentials"
+      *(2026-12-16: after the 7 days, a refresh with the paid client stops
+      with a license error, so sync and sending stop for those accounts and
+      their mail stays. Left: the banner, and showing those accounts as
+      paused rather than failing)*
 - [ ] The free route makes no new network request (no Polar), pinned in
       `BEHAVIORS`; the policy, Settings → Privacy and the content
       security policy name Polar for the paid route only

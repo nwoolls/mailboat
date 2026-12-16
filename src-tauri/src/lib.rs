@@ -10,6 +10,7 @@ mod events;
 mod files;
 mod jump_list;
 mod keep_running;
+mod license;
 mod links;
 mod login_item;
 mod mail_handler;
@@ -502,6 +503,7 @@ pub fn run() {
             // window or the AI queue can read or write one.
             let _ = mail_core::ai::summaries::forget_unless_kept(&db.conn());
             state.resume_all_accounts()?;
+            let secrets_for_license = state.secrets.clone();
             app.manage(state);
             app.manage(updates::UpdatesEnabled(
                 mode.is_normal() && !cfg!(debug_assertions),
@@ -516,6 +518,9 @@ pub fn run() {
             }
             ai::run_line_queue(app.handle().clone());
             watch_other_copies(app.handle().clone(), db.clone());
+            if mode.is_normal() {
+                license::watch(db.clone(), secrets_for_license.clone());
+            }
             badge::watch(app.handle().clone(), db.clone());
             // After the plugin restored it: fully on a connected display.
             if let Some(window) = app.get_webview_window("main") {

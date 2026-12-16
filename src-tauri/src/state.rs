@@ -184,16 +184,40 @@ impl AppState {
             return Ok(self.keep_client(account, client));
         }
         let sub = accounts::google_sub(&self.db.conn(), account)?;
+        let client = accounts::get(&self.db.conn(), account)?.oauth_client;
         let tokens = Arc::new(
             AccountTokens::new(
                 self.http.clone(),
-                self.oauth_config()?,
+                self.oauth_config_for(&client)?,
                 self.secrets.clone(),
                 &sub,
             )
-            .with_scope_hook(self.scope_hook(account)),
+            .with_scope_hook(self.scope_hook(account))
+            .with_license(self.license_gate()),
         );
         Ok(self.set_tokens(account, tokens))
+    }
+
+    /// The OAuth client an account signed in with: the paid client, built
+    /// into official builds, or the free route's.
+    pub fn oauth_config_for(&self, client: &str) -> Result<OAuthClientConfig> {
+        if client == mail_core::auth::paid::PAID_CLIENT {
+            return mail_core::auth::paid::client().ok_or_else(|| {
+                mail_core::error::CoreError::Config(
+                    "This copy of the app doesn't include the paid option, so this account \
+                     can't sync here."
+                        .into(),
+                )
+            });
+        }
+        self.oauth_config()
+    }
+
+    /// Whether this device's license allows the paid client now, asked
+    /// before each refresh with it.
+    pub fn license_gate(&self) -> mail_core::auth::tokens::LicenseGate {
+        let db = self.db.clone();
+        Arc::new(move || mail_core::license::allows_paid_client(&db))
     }
 
     /// Installs fresh credentials for an account (after signing in).

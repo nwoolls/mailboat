@@ -43,6 +43,10 @@ pub enum CoreError {
     /// be sent again on its own. The message says so, for people.
     #[error("{0}")]
     MaybeSent(String),
+    /// The paid option can't be used: no license on this computer, or it
+    /// ended (`license`). The message is the app's own, for people.
+    #[error("{0}")]
+    License(String),
     #[error("{0}")]
     Other(String),
 }
@@ -64,6 +68,7 @@ impl CoreError {
             CoreError::MissingMailPermission(_) => "missing_mail_permission",
             CoreError::Ai(_) => "ai",
             CoreError::MaybeSent(_) => "maybe_sent",
+            CoreError::License(_) => "license",
             CoreError::Other(_) => "other",
         }
     }

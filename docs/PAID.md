@@ -74,7 +74,11 @@ people already using the free route.
 - The license key is kept in the keychain, like Google's tokens.
 - The app checks the license with Polar's public license API (no server of
   ours) about once a day. When it can't reach Polar, it keeps working on
-  the paid client for 7 days from the last successful check.
+  the paid client for 7 days from the last successful check. *(Built
+  2026-12-16 in `mail_core::license`. The 7 days run from Polar's last
+  yes, whatever came after it, so an ended subscription takes the same
+  path as a week offline. A clock set back doesn't stretch
+  them: the app keeps the latest time it has seen.)*
 - A 14-day free trial, with no card asked for. Polar supports trials
   without a card; when one ends without a payment method, the
   subscription moves to "trial ended" and the key stops validating, which
@@ -223,7 +227,12 @@ people already using the free route.
 - The price (decided with the sandbox purchase; kept out of the
   repository).
 - Which device identifier the license activation sends, and what the
-  privacy policy says about it.
+  privacy policy says about it. *(Proposed 2026-12-16, for the owner to
+  confirm: no identifier of the computer. The activation's label, which
+  Polar's customer portal shows when someone removes a device, says only
+  the kind of computer ("Mac", "Windows PC", "Linux computer"), and the
+  app keeps the activation ID Polar gives back. Polar receives the key,
+  the store's organization ID, that label and the activation ID.)*
 - Whether a fully discounted "forever" subscription issues a license key
   like a paid one (sandbox).
 - What's new's own open questions (its roadmap item lists them).

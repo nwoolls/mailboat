@@ -697,3 +697,18 @@ CREATE TABLE IF NOT EXISTS smtp_sent_copies (
 pub const MIGRATION_V35: &str = r#"
 ALTER TABLE messages ADD COLUMN bcc_json TEXT;
 "#;
+
+/// The paid option's license on this device (`license`): one row at most.
+/// The key itself is in the keychain, never here. Times are milliseconds
+/// since 1970.
+pub const MIGRATION_V36: &str = r#"
+CREATE TABLE IF NOT EXISTS license (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  activation_id TEXT NOT NULL,
+  display_key TEXT NOT NULL,
+  granted_at INTEGER NOT NULL,
+  checked_at INTEGER NOT NULL,
+  answer TEXT NOT NULL CHECK (answer IN ('granted', 'refused', 'unreachable')),
+  seen_at INTEGER NOT NULL
+);
+"#;

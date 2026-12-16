@@ -695,9 +695,26 @@ bun tauri dev`). Google names the file it downloads after the client ID
 `target/`, so the build stops on a path that contains the ID. Only the path
 goes through the environment: Cargo records a build script's watched
 variables in plain text under `target/`, but records a watched file only by
-its modification time. Nothing in the app uses the paid client yet; trying
-the paid route this way comes with the license work. CI checks this build
-path with a made-up client (`scripts/check-paid-build.sh`).
+its modification time. CI checks this build path with a made-up client
+(`scripts/check-paid-build.sh`).
+
+The license (`mail_core::license`) is checked with the Polar organization the
+build names: `PAID_POLAR_ORGANIZATION` (its ID), and `PAID_POLAR_API` for
+Polar's sandbox (`https://sandbox-api.polar.sh`; Polar's own API when unset).
+Both are read while building, never when the app runs, so a copy can't be
+pointed at a Polar store someone set up themselves. A build without an organization checks
+no license, and so never uses the paid client. To try the paid route against
+the sandbox:
+
+```sh
+PAID_GOOGLE_CLIENT_FILE=~/paid-client.json \
+PAID_POLAR_ORGANIZATION=<the sandbox organization's ID> \
+PAID_POLAR_API=https://sandbox-api.polar.sh \
+bun tauri dev
+```
+
+There is no way to enter a key in the app yet; that comes with the route
+choice and Settings.
 
 ## Updates
 
