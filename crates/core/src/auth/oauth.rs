@@ -144,10 +144,18 @@ fn token_http(http: &reqwest::Client, config: &OAuthClientConfig) -> Result<reqw
         .map_err(|_| {
             CoreError::Other("couldn't read the built-in certificate authorities".into())
         })?;
+    pinned_http(roots)
+}
+
+/// An HTTP client that trusts only `roots` and follows no redirect: a
+/// redirect would send the request's body, secret included, to wherever it
+/// points (the `oauth2` crate asks for this too).
+fn pinned_http(roots: Vec<reqwest::Certificate>) -> Result<reqwest::Client> {
     reqwest::Client::builder()
         .user_agent(format!("{}/{}", crate::brand::NAME, crate::brand::VERSION))
         .timeout(Duration::from_secs(60))
         .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
         .tls_certs_only(roots)
         .build()
         .map_err(|_| CoreError::Other("couldn't set up the paid client's connection".into()))
@@ -691,12 +699,14 @@ mod tests {
     }
 
     /// A token endpoint over real TLS, with a certificate from an authority
-    /// made for the test. It answers every request with a token and keeps
-    /// what it read, decrypted.
+    /// made for the test. It answers `/redirect` with a 307 to `/token`, and
+    /// every other request with a token. It keeps what it read, decrypted,
+    /// and counts the connections whose TLS handshake failed.
     struct TokenServer {
         port: u16,
         ca: Vec<u8>,
         read: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+        refused: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     }
 
     async fn token_server() -> TokenServer {
@@ -726,9 +736,12 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let read = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let record = read.clone();
+        let refused = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = refused.clone();
         tokio::spawn(async move {
             while let Ok((tcp, _)) = listener.accept().await {
                 let Ok(mut tls) = acceptor.accept(tcp).await else {
+                    count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     continue;
                 };
                 // The whole request: headers, then the body's length.
@@ -754,12 +767,18 @@ mod tests {
                     }
                 }
                 record.lock().unwrap().extend_from_slice(&request);
-                let body = r#"{"access_token":"at","expires_in":3600,"token_type":"Bearer"}"#;
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                let response = if request.starts_with(b"POST /redirect ") {
+                    "HTTP/1.1 307 Temporary Redirect\r\nLocation: /token\r\n\
+                     Content-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_string()
+                } else {
+                    let body = r#"{"access_token":"at","expires_in":3600,"token_type":"Bearer"}"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
                      Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
+                        body.len()
+                    )
+                };
                 let _ = tls.write_all(response.as_bytes()).await;
                 let _ = tls.shutdown().await;
             }
@@ -768,6 +787,7 @@ mod tests {
             port,
             ca: ca.der().to_vec(),
             read,
+            refused,
         }
     }
 
@@ -816,5 +836,36 @@ mod tests {
         assert_eq!(err.kind(), "network");
         let read = String::from_utf8_lossy(&server.read.lock().unwrap()).to_string();
         assert!(!read.contains("paid-secret"), "the paid secret was sent");
+        // Both reached the stand-in and stopped at its certificate. The
+        // stand-in counts a refusal on its own task, which may run after the
+        // request has returned, so wait for the count (capped).
+        let refused = || server.refused.load(std::sync::atomic::Ordering::SeqCst);
+        for _ in 0..500 {
+            if refused() >= 2 {
+                break;
+            }
+            tokio::task::yield_now().await;
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert_eq!(
+            refused(),
+            2,
+            "both paid requests stopped at the certificate"
+        );
+    }
+
+    /// A redirect would send the request's body, secret included, wherever
+    /// it points, so the paid client's connection follows none. Checked
+    /// with the test's authority as the only one trusted, where a redirect
+    /// to `/token` would otherwise succeed.
+    #[tokio::test]
+    async fn the_paid_clients_connection_follows_no_redirect() {
+        let server = token_server().await;
+        let http = pinned_http(vec![reqwest::Certificate::from_der(&server.ca).unwrap()]).unwrap();
+        let url = |path: &str| format!("https://localhost:{}/{path}", server.port);
+        let answer = http.post(url("token")).body("x").send().await.unwrap();
+        assert_eq!(answer.status(), 200, "the test's authority is trusted");
+        let answer = http.post(url("redirect")).body("x").send().await.unwrap();
+        assert_eq!(answer.status(), 307, "the redirect was followed");
     }
 }
