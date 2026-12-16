@@ -12,9 +12,11 @@ There are trailers too, about 28 seconds each with music:
 [the main one](https://getmailboat.app/video/trailer.mp4) (the inbox, summaries, the keyboard, Write
 with AI, sign-in codes, the command palette), and one each for
 [Gmail features](https://getmailboat.app/video/trailer-gmail.mp4), [Inbox Zero](https://getmailboat.app/video/trailer-toybox.mp4)
-and [speed](https://getmailboat.app/video/trailer-fast.mp4). [What's new in 0.5](https://getmailboat.app/video/trailer-release.mp4)
-shows the newest release: saved searches, each email's own menu, the person
-card, images in a message, more on the shipment card, and Intel Macs.
+and [speed](https://getmailboat.app/video/trailer-fast.mp4).
+
+[What's new in 0.6](https://getmailboat.app/video/trailer-release.mp4)
+(44 seconds, slower than the others) shows the newest release: Linux, Mute,
+the search form, your own mail server, and a writing style for each account.
 
 ## Gmail features that IMAP clients can't do
 
@@ -94,6 +96,13 @@ Apple Intelligence runs on your Mac and is the default. You can use your own Cha
 *Animated:* [GIF](images/loops/write-with-ai.gif) · [MP4](images/loops/write-with-ai.mp4)
 
 Say how to reply, or tap a reply idea, and the assistant drafts it from the conversation, a word at a time. Refine it, then Insert or Replace. It reads the conversation you're answering, and nothing is sent until you press Send.
+
+Each account can have its own writing style, in Settings → AI → Writing: a few words such as "Friendly and professional" for work and "Friendly and casual" for personal mail, which the assistant follows when it writes an email from that account.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/writing-style-dark.png">
+  <img src="images/features/writing-style-light.png" alt="Settings → AI → Writing style, with a box for each account, one set to Friendly and Casual and the other to Friendly, Professional and Brief, and phrases to add under each" width="800">
+</picture>
 
 ### Summaries
 
@@ -276,7 +285,24 @@ Rest the pointer on an email's header and its date gives way to Reply, Reply all
   <img src="images/features/person-card-light.png" alt="A card under the sender's name in an email: her initial, name and address, a New message button and a search button" width="800">
 </picture>
 
-Rest the pointer on a sender's name, or on anyone in an email's Details (or click them there, or press Enter), for a card with their name and address as the email gives them. Copy the address, start a new message to them, or search their emails. The card shows only what the email says.
+Rest the pointer on a sender's name, or on anyone in an email's Details (or click them there, or press Enter), for a card with their name and address as the email gives them. Copy the address, start a new message to them, or search their emails. The card shows only what the email says. An email you sent shows its Bcc in Details too.
+
+### Images in an email
+
+**Right-click an image in an email to see it in Quick Look.**
+
+On the Mac, right-clicking an image in an email offers Quick Look, above Save Image and Copy Image. Quick Look shows the image in the system's Quick Look panel, and its Open with Preview button opens it in Preview, where you can print it.
+
+### Mute
+
+**Mute a conversation, and its new replies skip the Inbox.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/mute-dark.png">
+  <img src="images/features/mute-light.png" alt="A muted conversation open from All Mail, with a line above it saying new replies skip the Inbox and don't notify, and an Unmute button" width="800">
+</picture>
+
+Mute (in the conversation's ⋯ menu, ⌘K, the Message menu, or the M key) archives the conversation and labels it `Mailboat: Muted` in Gmail. While Mailboat is open, new replies to it are archived as they arrive and don't notify, and when it opens it catches up on replies that came while it was closed. As in Gmail, a reply sent to you alone, or one that adds you to To or Cc, still comes back to the Inbox. Unmute, or remove the label in Gmail, to undo it. Gmail's own apps don't know about it, so its phone app still notifies.
 
 ### Search
 
@@ -287,7 +313,20 @@ Rest the pointer on a sender's name, or on anyone in an email's Details (or clic
   <img src="images/features/search-light.png" alt="Search results for a sender, listed from every account" width="800">
 </picture>
 
-Instant local search across all accounts, with Gmail's own operators (from:, has:attachment and the rest) merged in as the answer arrives. Return (or ↓, once the recent searches are put away) goes to the results with the first one highlighted, or to the open conversation when it's among them; with no results it stays in the box. Esc puts away the recent searches when they show, then clears the search, then goes back to the list, and `/` selects the text so typing replaces it. Words in quotes match as a phrase, and conversations whose subject or people match are listed first.
+Instant local search across all accounts, with Gmail's own operators (from:, has:attachment and the rest) merged in as the answer arrives. Your computer answers `from:`, `to:`, `cc:`, `bcc:` and `subject:` itself, with or without other words beside them, so those searches work offline too. Return (or ↓, once the recent searches are put away) goes to the results with the first one highlighted, or to the open conversation when it's among them; with no results it stays in the box. Esc puts away the recent searches when they show, then clears the search, then goes back to the list, and `/` selects the text so typing replaces it. Words in quotes match as a phrase, and conversations whose subject or people match are listed first.
+
+### Search options
+
+**Gmail's search form, for when you don't know the search words.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/search-options-dark.png">
+  <img src="images/features/search-options-light.png" alt="The search form under the search box, with both accounts chosen, a sender in From, a word in Subject and Has an attachment ticked, and the search they wrote in the box above" width="800">
+</picture>
+
+*Animated:* [GIF](images/loops/search-options.gif) · [MP4](images/loops/search-options.mp4)
+
+The button at the right end of the search box, ⌘/ (Ctrl+/ on Windows and Linux) or ⌘K opens a form like Gmail's: From, To, Subject, Has the words, Doesn't have, Size, Date within, Search in and Has an attachment, with the accounts to search as chips at the top. Each field writes its part of the search into the box as you fill it in, and typing in the box fills in the fields, so you can use either. From and To suggest people from your mail. The accounts are written as `account:`, Mailboat's own search word, which a saved search keeps too, so one can cover two of your three accounts. Search, or Save search… to keep it in the sidebar.
 
 ### Saved searches
 
@@ -300,7 +339,7 @@ Instant local search across all accounts, with Gmail's own operators (from:, has
 
 *Animated:* [GIF](images/loops/saved-searches.gif) · [MP4](images/loops/saved-searches.mp4)
 
-Save a search such as `in:inbox label:Waiting` from its results (Save search in the list's heading), from ⌘K or from the + beside Saved searches, and it opens like a folder. Unlike a label's view, `in:inbox label:Waiting` lets a conversation go once it's archived. A search the cache can answer (`in:`, `is:`, `label:` and `from:` terms, without `OR` or brackets) opens at once from your computer, works offline and can show a count, and asks Gmail only for older matches as you scroll past the cached ones; any other search asks Gmail, and its row shows a cloud. A saved search covers every account or just one. Its menu (right-click or ⋮) edits the search in place as the results change, renames it, picks its count (unread, all or none), moves it, or deletes it, with Undo. Saved searches are kept on your computer until you delete them or delete all data; one saved for a single account goes when you remove that account.
+Save a search such as `in:inbox label:Waiting` from its results (Save search in the list's heading), from ⌘K or from the + beside Saved searches, and it opens like a folder. Unlike a label's view, `in:inbox label:Waiting` lets a conversation go once it's archived. A search the cache can answer (`in:`, `is:`, `label:`, `from:`, `to:`, `cc:`, `bcc:` and `subject:` terms, without `OR` or brackets) opens at once from your computer, works offline and can show a count, and asks Gmail only for older matches as you scroll past the cached ones; any other search asks Gmail, and its row shows a cloud. A saved search covers every account or just one. Its menu (right-click or ⋮) edits the search in place as the results change, renames it, picks its count (unread, all or none), moves it, or deletes it, with Undo. Saved searches are kept on your computer until you delete them or delete all data; one saved for a single account goes when you remove that account.
 
 ## Writing and sending
 
@@ -336,6 +375,17 @@ Drop a PNG, JPEG, GIF or WebP into the text, or paste one copied on its own (a s
 
 A reply you're writing stays at the bottom of the conversation as it grows, until you scroll up or click or press a key on an email above it. Scroll back down to the end and it stays there again.
 
+### Your own mail server
+
+**Send from your own domain's address, through its own mail server.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/mail-server-dark.png">
+  <img src="images/features/mail-server-light.png" alt="The form for an address sent through its own mail server: the address and name, Reply-To, the server and port, TLS or STARTTLS, the user name and password, Test connection, Cancel and Save" width="800">
+</picture>
+
+Gmail is ending "Send mail as" for addresses at other providers. Settings → Accounts → "Send through your own mail server" adds such an address to a Gmail account: its From name, an optional Reply-To, the server, port and encryption (TLS from the start or STARTTLS), and the user name and password, which go in your system's keychain. Test connection signs in and sends nothing. The address shows in the From list, and can be the account's default. An email sent from it goes through that server, and a copy is put in the Gmail account's Sent, in its conversation, so Gmail still keeps everything. If Gmail can't take the copy at once, Mailboat keeps it and tries again.
+
 ### Send again
 
 **Send an email again, attachments included.**
@@ -362,7 +412,7 @@ On a Google Workspace account, a recipient is marked as you write, with a note a
 
 **Print a whole conversation.**
 
-Print… (⌘P, or Ctrl+P on Windows) prints every email in the conversation, oldest first, each under its sender, recipients and date, in its original colors on white, with its attachments named.
+Print… (⌘P, or Ctrl+P on Windows and Linux) prints every email in the conversation, oldest first, each under its sender, recipients and date, in its original colors on white, with its attachments named.
 
 ### Suggestions you can tidy
 
@@ -383,7 +433,7 @@ Each thing that leaves the computer (Google, image hosts, updates, the AI you ch
 
 ### Encrypted cache
 
-The mail database, and the attachments and images Mailboat downloads, are encrypted on your computer, with a key kept in your system's keychain. An attachment you open in another app gets an unencrypted copy, which Mailboat tries to delete when it quits and each time it starts; on Windows, a copy another app still has open stays until that app lets go of it and Mailboat next quits or starts. Attachments you save to Downloads aren't encrypted.
+The mail database, and the attachments and images Mailboat downloads, are encrypted on your computer, with a key kept in your system's keychain. An attachment you open in another app or in Quick Look, or an email's image you open in Quick Look, gets an unencrypted copy, which Mailboat tries to delete when it quits and each time it starts; on Windows, a copy another app still has open stays until that app lets go of it and Mailboat next quits or starts. Attachments you save to Downloads aren't encrypted.
 
 ### Notifications
 
@@ -429,7 +479,7 @@ command palette (28 seconds, with music)
 
 *Up close, slowed down:* [GIF](images/loops/swipe-archive-closeup.gif) · [MP4](images/loops/swipe-archive-closeup.mp4). The button grows out of the row as one shape, parts from it like liquid glass and springs, then fills until it lights up.
 
-Two fingers to the left on a conversation archives it from the Inbox (anywhere else it moves it to Trash), and a toast offers Undo, with its key, ⌘Z (Ctrl+Z on Windows), shown in the button; z works as well. What each swipe does is yours to choose in Settings, List, where rows can also be compact, default or roomy, with no, one or two lines of preview.
+Two fingers to the left on a conversation archives it from the Inbox (anywhere else it moves it to Trash), and a toast offers Undo, with its key, ⌘Z (Ctrl+Z on Windows and Linux), shown in the button; z works as well. What each swipe does is yours to choose in Settings, List, where rows can also be compact, default or roomy, with no, one or two lines of preview.
 
 ### Keyboard shortcuts
 
@@ -468,15 +518,21 @@ Press → or Enter on an open conversation, then ↑ and ↓ move between its em
   <img src="images/features/appearance-light.png" alt="Settings, Appearance: theme, accent color, text size and a choice of app icons" width="800">
 </picture>
 
-Light, dark or follow macOS; seven accent colors; four text sizes; seventeen app icons for the Dock; and a transparency control for how much of what's behind the window shows through.
+Light, dark or follow the system; seven accent colors; four text sizes; seventeen app icons for the Dock; and a transparency control for how much of what's behind the window shows through.
 
 In the light theme an open email sits on white, which nearly every email is made for, with a little of the wallpaper showing as the transparency control allows. In dark mode an email's colors are adjusted to match. Settings, Viewing, Email colors set to Original shows formatted emails on white as their senders made them, in either theme; plain text still follows the theme. A sender you switch to original or adapted colors in the reader keeps that choice.
+
+### Keeps running
+
+**Close the window and new mail still arrives.**
+
+On the Mac, closing the window keeps Mailboat running in the Dock, as Apple Mail does, so it keeps syncing and notifying until you quit (⌘Q). Click the Dock icon, a notification or an email link to bring the window back. Settings → General → System has Open at login (macOS 13 and later, and Windows), which the system keeps, so you can change it there too, and the default email reader.
 
 ### Updates
 
 **Updates that tell you what's new.**
 
-By default the app checks for a new version at launch and about once a day (Settings, General can turn that off), and it never installs one by itself. The update notice links to the version's release notes. Settings, General can switch to the Beta channel, for test versions first. The Mac app is one download for Intel and Apple silicon Macs; Intel Macs are supported until Apple stops their security updates.
+By default the app checks for a new version at launch and about once a day (Settings, General can turn that off), and it never installs one by itself. The update notice links to the version's release notes. Settings, General can switch to the Beta channel, for test versions first. The Mac app is one download for Intel and Apple silicon Macs; Intel Macs are supported until Apple stops their security updates. Linux has a `.deb`, an `.rpm` and an AppImage, each for x86-64 and Arm, and all three update themselves.
 
 ### Open-source licenses
 

@@ -1,8 +1,8 @@
 # Trailers
 
 How the trailers are put together, and how to make them again when the app's
-screens change. They are 1920x1080 at 60 fps, about 28 seconds each, cut to a
-music track's beats. Every picture in them is demo mode: made-up people and
+screens change. They are 1920x1080 at 60 fps, cut to a music track's beats:
+about 28 seconds each, and the release trailer about 44. Every picture in them is demo mode: made-up people and
 mail, never a real mailbox.
 
 | Composition | What it shows | Code |
@@ -11,7 +11,7 @@ mail, never a real mailbox.
 | `TrailerToybox` | Inbox Zero: bubble wrap, the pond, ASCII art, screensavers, the Toybox settings, the sky | `src/trailers/Themed.tsx` |
 | `TrailerGmail` | Gmail features: label colors, rules, the vacation responder, invitations, Send again, outside recipients | `src/trailers/Themed.tsx` |
 | `TrailerFast` | Search, swipes, shortcuts, the keyboard settings, the command palette, appearance | `src/trailers/Themed.tsx` |
-| `TrailerRelease` | What's new in a release (now 0.5): saved searches, each email's own menu, images in a message, Intel Macs, the person card, more on the shipment card | `src/trailers/Release.tsx` |
+| `TrailerRelease` | What's new in a release (now 0.6): Linux, Mute, the search form, your own mail server, a writing style for each account | `src/trailers/Release.tsx` |
 
 Render one from this folder (`video/`) with
 `bunx remotionb render src/index.ts Trailer out/trailer.mp4` (about ten
@@ -36,6 +36,25 @@ video's length from the file and fails until those match it, to the second.
 Most shots are of one demo conversation, "Lisbon in May?" (called Lisbon
 here): Maya Chen planning a trip, five emails long, with a summary and an
 attachment.
+
+## Mockups before rendering
+
+Every new trailer, and every change to a trailer's shots or captions, starts
+with mockups the owner approves before anything is rendered (owner,
+2026-12-15). A full render takes about ten minutes a trailer, and wording
+is cheaper to change on a still.
+
+1. Plan the cards: one card per view (each feature's view, the opening's
+   caption and anything drawn over the window, such as the release
+   trailer's Linux card). For each, write down the picture or loop and the
+   moment of it shown, where the camera closes in, the eyebrow and the
+   title, and how many bars it holds.
+2. Make a still of each card as it will look once it has landed, with
+   `bunx remotionb still src/index.ts <Composition> <out.png> --frame=<n>`
+   (a frame late in the view, after the caption is in), and put them on one
+   page in order with each card's wording and length beside it.
+3. Show the page to the owner and change the wording, the framing or the
+   order until they approve each card. Then render.
 
 ## The parts of a trailer
 
@@ -256,26 +275,31 @@ that the captions' counts (scenes, color schemes) still match the app.
 
 ## Shots of the release trailer
 
-`TrailerRelease` uses the themed trailers' layout (`themed()` with options)
-for the features of one release, a caption on the opening that names the
-version, and the folding end card. For a new release, change `VERSION` and
-the six features in `src/trailers/Release.tsx`.
+`TrailerRelease` runs slower than the others (owner, 2026-12-14: at one bar
+a feature, the earlier ones left no time to read). Each view holds two bars,
+and a feature that moves gets two views. It runs 17 bars of the track from
+its bar 3, about 44 seconds, so the end card opens the track's next 8-bar
+phrase. It keeps the shared opening, a caption on it that names the version,
+and the folding end card. The window turns one way, then the other, from one
+view to the next, and the light half starts with the first light picture
+(`flip`). For a new release, change `VERSION` and `FEATURES` in
+`src/trailers/Release.tsx`; with more or fewer views, change the grid's
+`bars`, `END` and `flip` to match.
 
-| Bar | Shot | Source | Caption |
-|---|---|---|---|
-| 1–2 | The unified Inbox, with the sidebar's saved searches | `inbox-dark.png` | New in 0.5 / What's new in (the app's name) |
-| 3 | Saved searches opened one after another, then Fernhill edited in place | loop `saved-searches.mp4` from 1.4 s at 1.5x | Saved searches / A search, kept in the sidebar |
-| 4 | An email's header showing its buttons, then its ⋯ menu | loop `email-menu.mp4` from 1.3 s at 1.3x | Each email / Reply, print or translate just one |
-| 5 | A picture pasted into a reply, then made Small | loop `compose-image.mp4` from 2.2 s at 1.4x | Images / Paste a picture into the message |
-| 6 | A chip over the dimmed Inbox, then "Apple silicon" and "Intel" under it, the second on beat 2 (`Chip`) | `inbox-dark.png` | Intel Macs / One download, for every Mac |
-| 7 | The person card under the sender's name | `person-card-light.png`, close on the card | People / A card for everyone on an email |
-| 8 | The shipment card, with the store, the day and "From 2 emails" | `shipment-light.png`, close on the card | Shipment cards / The store and the day, in one card |
+| Bars | Shot | Source | Close on | Caption |
+|---|---|---|---|---|
+| 1–2 | The unified Inbox | `inbox-dark.png` | | New in 0.6 / What's new in (the app's name) |
+| 3–4 | A terminal over the dimmed Inbox, then ".deb", ".rpm" and "AppImage" under it, one a beat from bar 4, and "For x86-64 and Arm" (`LinuxCard`) | `inbox-dark.png` | | Linux / Now on Linux, too |
+| 5–6 | A muted conversation, with its line over the email | `mute-dark.png` | 860,260 | Mute a conversation / Its new replies skip the Inbox |
+| 7–8 | The search form opens, and From takes Maya's address | loop `search-options.mp4` from 1.2 s | 713,230 | Search options / Gmail's search form, in the app |
+| 9–10 | Subject filled, then Search closes the form on the results | the same loop from 8.7 s (skips the "No matches" the list shows while the new search runs) | 713,150 | Search options / It writes the search for you |
+| 11–12 | The form for an address sent through its own mail server | `mail-server-light.png` | 711,400 | Your own mail server / Send from your own domain's address |
+| 13–14 | Settings → AI, a writing style in each account's box | `writing-style-light.png` | 824,590 | Writing style / A writing style for each account |
 
-The new loops come from `gallery.sh` (`loop_saved_searches`,
-`loop_email_menu` and `loop_compose_image`, dark). 0.4's trailer showed
-inbox categories, templates, the shipment card, the encrypted cache,
-reading with the keyboard and replies that stay in view; its code is in
-git history.
+The pictures and the loop come from `gallery.sh` (`mute`, `mail_server`,
+`writing_style` and `loop_search_options`). 0.5's trailer showed saved
+searches, each email's own menu, images in a message, Intel Macs, the person
+card and more on the shipment card; its code is in git history.
 
 ## When a screen changes
 

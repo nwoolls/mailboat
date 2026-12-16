@@ -6,7 +6,7 @@
     <title>Mailboat: all your Gmail accounts, in one calm inbox</title>
     <meta
       name="description"
-      content="A fast, keyboard-first Gmail client for macOS and Windows that talks to Gmail's API directly. Free and open source."
+      content="A fast, keyboard-first Gmail client for macOS, Windows and Linux that talks to Gmail's API directly. Free and open source."
     />
     <meta name="color-scheme" content="light dark" />
     <meta property="og:type" content="website" />
@@ -14,7 +14,7 @@
     <meta property="og:title" content="Mailboat: all your Gmail accounts, in one calm inbox" />
     <meta
       property="og:description"
-      content="A fast, keyboard-first Gmail client for macOS and Windows that talks to Gmail's API directly. Free and open source."
+      content="A fast, keyboard-first Gmail client for macOS, Windows and Linux that talks to Gmail's API directly. Free and open source."
     />
     <meta property="og:image" content="https://getmailboat.app/images/trailer.webp" />
     <meta property="og:image:width" content="1280" />
@@ -143,7 +143,7 @@
 
     <main id="main">
       <div class="hero wrap">
-        <p class="chip" data-reveal>v0.6 · macOS and Windows · free and open source</p>
+        <p class="chip" data-reveal>v0.6 · macOS, Windows and Linux · free and open source</p>
         <h1 data-reveal="1">All your Gmail accounts, in one calm inbox.</h1>
         <p class="lede" data-reveal="2">
           A fast, keyboard-first Gmail client that talks to Gmail's API directly. Your mail stays on
@@ -163,8 +163,8 @@
           >
         </div>
         <p class="fine" data-reveal="4">
-          Intel and Apple silicon Macs · 64-bit Windows · the app walks you through setup, about ten
-          minutes
+          Intel and Apple silicon Macs · 64-bit Windows · Linux · the app walks you through setup,
+          about ten minutes
         </p>
         <p class="fine more-downloads" data-reveal="4">
           <a
@@ -175,6 +175,38 @@
           <a href="https://github.com/nwoolls/mailboat/releases/latest"
             >All downloads and checksums</a
           >
+        </p>
+        <p class="fine more-downloads" data-reveal="4">
+          Linux:
+          <a href="https://github.com/nwoolls/mailboat/releases/latest/download/Mailboat_amd64.deb"
+            >.deb</a
+          >
+          ·
+          <a href="https://github.com/nwoolls/mailboat/releases/latest/download/Mailboat-x86_64.rpm"
+            >.rpm</a
+          >
+          ·
+          <a
+            href="https://github.com/nwoolls/mailboat/releases/latest/download/Mailboat_amd64.AppImage"
+            >AppImage</a
+          >
+          · Linux on Arm:
+          <a href="https://github.com/nwoolls/mailboat/releases/latest/download/Mailboat_arm64.deb"
+            >.deb</a
+          >
+          ·
+          <a
+            href="https://github.com/nwoolls/mailboat/releases/latest/download/Mailboat-aarch64.rpm"
+            >.rpm</a
+          >
+          ·
+          <a
+            href="https://github.com/nwoolls/mailboat/releases/latest/download/Mailboat_aarch64.AppImage"
+            >AppImage</a
+          >
+        </p>
+        <p class="fine more-downloads" data-reveal="4">
+          With Homebrew: <code>brew install nwoolls/tap/mailboat</code>
         </p>
 
         <p class="trailer-row" data-reveal="4">
@@ -358,7 +390,8 @@
             <p>
               Say how to reply, or tap a reply idea, and the assistant drafts it from the
               conversation. Refine it, then insert or replace. Nothing is sent until you press Send.
-              It can also translate an email, or what you're writing, into another language.
+              It can also translate an email, or what you're writing, into another language. Give
+              each account its own writing style, like friendly and professional for work.
             </p>
             <p>
               Apple Intelligence runs on your Mac. You can use your own Claude or ChatGPT
@@ -518,8 +551,9 @@
             <div class="feature-text">
               <h3>Search</h3>
               <p>
-                Search every account at once, with Gmail's operators like from: and has:attachment.
-                Matches on your computer show first, and Gmail's results join them as they arrive.
+                Search every account at once, with Gmail's operators like from: and has:attachment,
+                or with a form like Gmail's. Matches on your computer show first, and Gmail's
+                results join them as they arrive.
               </p>
             </div>
           </article>
@@ -595,9 +629,9 @@
       <section class="wrap group">
         <div class="section-head" data-reveal>
           <p class="eyebrow">Writing and sending</p>
-          <h2>Start from a template, send it again, see who's outside.</h2>
+          <h2>Start from a template, send from your own domain, see who's outside.</h2>
         </div>
-        <div class="feature-grid n3">
+        <div class="feature-grid n4">
           <article class="feature" data-reveal="1">
             <picture>
               <source
@@ -624,6 +658,30 @@
           <article class="feature" data-reveal="2">
             <picture>
               <source
+                srcset="images/cards/mail-server-dark.webp"
+                media="(prefers-color-scheme: dark)"
+              />
+              <img
+                src="images/cards/mail-server-light.webp"
+                data-zoom="images/full/mail-server"
+                width="800"
+                height="450"
+                loading="lazy"
+                alt="The form for an address sent through its own mail server, with the server, port, encryption, user name and password"
+              />
+            </picture>
+            <div class="feature-text">
+              <h3>Your own mail server</h3>
+              <p>
+                Send from your own domain's address through its own mail server, from the Gmail
+                account it belongs with. A copy goes in Gmail's Sent, so Gmail still keeps
+                everything.
+              </p>
+            </div>
+          </article>
+          <article class="feature" data-reveal="1">
+            <picture>
+              <source
                 srcset="images/cards/send-again-dark.webp"
                 media="(prefers-color-scheme: dark)"
               />
@@ -645,7 +703,7 @@
               </p>
             </div>
           </article>
-          <article class="feature" data-reveal="3">
+          <article class="feature" data-reveal="2">
             <picture>
               <source
                 srcset="images/cards/outside-dark.webp"
@@ -829,7 +887,7 @@
               <p>
                 New-mail notifications show everything, only the sender, or just “New email”, for
                 when others can see your screen. With several accounts, each names the one it came
-                to.
+                to. Mute a conversation, and its new replies skip the Inbox and don't notify you.
               </p>
             </div>
           </article>
@@ -994,6 +1052,38 @@
           <a href="https://github.com/nwoolls/mailboat/releases/latest"
             >All downloads and checksums</a
           >
+        </p>
+        <p class="fine more-downloads" data-reveal="2">
+          Linux:
+          <a href="https://github.com/nwoolls/mailboat/releases/latest/download/Mailboat_amd64.deb"
+            >.deb</a
+          >
+          ·
+          <a href="https://github.com/nwoolls/mailboat/releases/latest/download/Mailboat-x86_64.rpm"
+            >.rpm</a
+          >
+          ·
+          <a
+            href="https://github.com/nwoolls/mailboat/releases/latest/download/Mailboat_amd64.AppImage"
+            >AppImage</a
+          >
+          · Linux on Arm:
+          <a href="https://github.com/nwoolls/mailboat/releases/latest/download/Mailboat_arm64.deb"
+            >.deb</a
+          >
+          ·
+          <a
+            href="https://github.com/nwoolls/mailboat/releases/latest/download/Mailboat-aarch64.rpm"
+            >.rpm</a
+          >
+          ·
+          <a
+            href="https://github.com/nwoolls/mailboat/releases/latest/download/Mailboat_aarch64.AppImage"
+            >AppImage</a
+          >
+        </p>
+        <p class="fine more-downloads" data-reveal="2">
+          With Homebrew: <code>brew install nwoolls/tap/mailboat</code>
         </p>
       </section>
     </main>

@@ -65,6 +65,58 @@ set_theme() { local i; for i in 1 2; do settings appearance; click "$theme_x" 26
 # Opening conversations must not change the unread counts shown in the sidebar.
 keep_unread() { settings viewing; click 1108 368 1; leave_settings; }
 
+# 0.6.0. Search options: the form under the search box, filled in, writing
+# its search into the box. Tab takes From's suggestion (Maya's address) and
+# moves on; the suggestions cover Subject until then.
+search_options_fill() {
+  pclick 916 20 1.5; ev 'keystroke "maya"'; sleep 1.2; ev "key code 48"; sleep 0.6
+  pclick 774 168 0.6; ev 'keystroke "Lisbon"'; sleep 0.8; pclick 587 372 1.8
+}
+search_options_close() { esc; esc; pclick 888 20 0.8; esc; }   # the form, then the search
+feature_search_options() { main_view; search_options_fill; shoot search-options; search_options_close; }
+# Mute: Trellis's notification, found by search (the Inbox's rows move when
+# the sign-in code arrives), muted with m, then shown in All Mail with the
+# crossed-out bell and the muted line. Unmuted and moved back to the Inbox
+# after, so the next theme's pictures find it where it was.
+feature_mute() {
+  main_view; sclick 800 60 1; ev 'keystroke "from:trellis"'; sleep 2.5
+  pclick 700 110 2; key m "" 3; esc; esc; pclick 888 20 0.8; esc
+  pclick 62 262 2; pclick 700 392 2.4; shoot mute
+  pclick 1370 143 1.5; pclick 1131 20 1.5; main_view
+}
+# The demo's address with its own mail server (`mailServers` in
+# demo/mail.json), its form open from Edit, then Cancel.
+feature_mail_server() { settings accounts; pclick 873 660 1.8; shoot mail-server; pclick 837 636 1; leave_settings; }
+# A writing style for each account: each box emptied, then phrases added
+# with a click (personal: Friendly, Casual; work: Friendly, Professional, Brief).
+# The page's height changes as its rows load, so the boxes are found by
+# their accounts' dots (find_dots.py), scrolling until both are in view.
+# Prints the dots' "blue orange" pair for the kind asked: "tall" (the
+# writing-style boxes) or "short" (the AI apps rows), or nothing.
+dot_pair() {
+  screencapture -x -R 640,300,1424,820 "$OUT/dots.png"
+  python3 "$here/find_dots.py" "$OUT/dots.png" | while read -r b o; do
+    if [ "$1" = tall ] && [ $((o - b)) -gt 90 ]; then echo "$b $o"; break; fi
+    if [ "$1" = short ] && [ $((o - b)) -le 90 ]; then echo "$b $o"; break; fi
+  done
+}
+clear_box() { pclick 824 "$1" 0.5; key a command 0.3; ev "key code 51"; sleep 0.4; }
+feature_writing_style() {
+  settings ai; sleep 2.5; scrolldown 600
+  local pos="" i
+  for i in 1 2 3 4 5 6 7 8; do
+    pos="$(dot_pair tall)"
+    if [ -n "$pos" ] && [ "${pos#* }" -le 705 ]; then break; fi
+    pos=""; "$OUT/bin/scroll" 1500 800 -100; sleep 0.8
+  done
+  [ -n "$pos" ] || { echo "writing style: the boxes aren't in view: stopping"; exit 1; }
+  local a="${pos% *}" b="${pos#* }"
+  clear_box $((a + 43)); clear_box $((b + 43))
+  pclick 603 $((a + 91)) 0.8; pclick 766 $((a + 91)) 0.8
+  pclick 603 $((b + 91)) 0.8; pclick 686 $((b + 91)) 0.8; pclick 824 $((b + 91)) 1.2
+  shoot writing-style; leave_settings
+}
+
 # ---- features -------------------------------------------------------------
 feature_rules() {   # the rule editor, over the list of rules
   settings rules; click 994 306 1.8; shoot rules; esc; leave_settings
@@ -80,7 +132,23 @@ toybox_scroll() { scrolldown 1600; sleep 1.5; "$OUT/bin/scroll" 1500 800 250; sl
 feature_vacation() { settings vacation; shoot vacation; leave_settings; }
 feature_signatures() { settings signatures; shoot signatures; leave_settings; }
 feature_ai() { settings ai; shoot ai; leave_settings; }
-feature_ai_apps() { settings ai; scrolldown 700; shoot ai-apps; leave_settings; }   # keep the command path (it has a local path) below the fold
+# Settings → AI down to AI apps, its account rows where they were before the
+# writing style came above them (the first dot at 589), so the command
+# below (it has a local path) stays under the fold.
+feature_ai_apps() {
+  settings ai; sleep 2.5; scrolldown 800
+  local pos="" i
+  for i in $(seq 1 20); do
+    pos="$(dot_pair short)"
+    if [ -n "$pos" ] && [ "${pos% *}" -lt 540 ]; then
+      pos=""; "$OUT/bin/scroll" 1500 800 50; sleep 0.8; continue
+    fi
+    if [ -n "$pos" ] && [ "${pos% *}" -le 610 ]; then break; fi
+    pos=""; "$OUT/bin/scroll" 1500 800 -50; sleep 0.8
+  done
+  [ -n "$pos" ] || { echo "AI apps: the account rows aren't in view: stopping"; exit 1; }
+  shoot ai-apps; leave_settings
+}
 feature_toybox() { settings toybox; click 950 626 1; shoot toybox; leave_settings; }   # Bubble wrap chosen
 feature_appearance() { settings appearance; shoot appearance; leave_settings; }
 feature_keyboard() { settings keyboard; shoot keyboard; leave_settings; }
@@ -356,6 +424,22 @@ saved_steps() {
   pclick 1380 60 1.4; key " is:starred" "" 2.2              # Edit, narrowed to the starred one
   pclick 1217 60 1.2                                         # Cancel
 }
+# Search options, as a loop: the form opens, From is typed a letter at a time
+# and takes its suggestion, then Subject, each writing its part into the box
+# above; then the search runs. Subject is pasted, so it's searched for once:
+# typed, each partial word ("L", "Li") is searched for and matches nothing.
+# The clipboard is put back afterwards.
+# Has an attachment is left out: the list shows no matches while Gmail
+# answers that part.
+slow_type() { local t="$1" i; for ((i = 0; i < ${#t}; i++)); do ev "keystroke \"${t:i:1}\""; sleep 0.14; done; }
+search_options_steps() {
+  pclick 916 20 1.6; slow_type maya; sleep 1.2; ev "key code 48"; sleep 1.4
+  local clip; clip="$(pbpaste)"; printf Lisbon | pbcopy
+  pclick 774 168 0.8; key v command 2.2
+  printf %s "$clip" | pbcopy
+  pclick 933 429 3
+}
+feature_loop_search_options() { main_view; record search-options 14 search_options_steps; search_options_close; }
 feature_loop_saved_searches() { main_view; record saved-searches 16 saved_steps; esc; }
 email_menu_steps() { hover 1050 490 1.4; pclick 1389 485 2.2; esc; hover 1000 700 0.8; }
 feature_loop_email_menu() { open_lisbon; "$OUT/bin/mouse" $((640 + 1000)) $((300 + 700)); record email-menu 10 email_menu_steps; }
@@ -373,6 +457,7 @@ features=("$@")
 # which every other feature dismisses. Take them on their own (README).
 [ ${#features[@]} -gt 0 ] || features=( inbox categories conversation invitation shipment palette shortcuts search
   saved_searches email_menu person_card compose_image licenses
+  search_options mail_server writing_style mute
   rules vacation signatures ai ai_apps appearance keyboard list privacy notifications outside labels templates send_again
   toybox screensaver_settings bubbles sky screensaver screensaver_ascii
   write_with_ai )   # last: its discard click does not always work, and a draft would stay open

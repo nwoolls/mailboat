@@ -3,7 +3,7 @@ import { DURATION_SECONDS, SwipeArchive } from "./SwipeArchive";
 import { Trailer } from "./trailer/Trailer";
 import { grid, MUSIC } from "./trailer/beats";
 import { FastTrailer, GmailTrailer, ToyboxTrailer } from "./trailers/Themed";
-import { ReleaseTrailer } from "./trailers/Release";
+import { ReleaseTrailer, releaseGrid } from "./trailers/Release";
 
 const FPS = 60;
 const size = { width: 1920, height: 1080, fps: FPS, durationInFrames: DURATION_SECONDS * FPS };
@@ -34,7 +34,12 @@ export function Root() {
       <Composition id="TrailerGmail" component={GmailTrailer} {...trailer} />
       <Composition id="TrailerFast" component={FastTrailer} {...trailer} />
       {/* The trailer for a release (video/src/trailers/Release.tsx). */}
-      <Composition id="TrailerRelease" component={ReleaseTrailer} {...trailer} />
+      <Composition
+        id="TrailerRelease"
+        component={ReleaseTrailer}
+        {...trailer}
+        durationInFrames={releaseGrid.durationInFrames}
+      />
     </>
   );
 }

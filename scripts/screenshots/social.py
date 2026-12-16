@@ -1,7 +1,7 @@
 """Puts a new dark main picture into GitHub's social preview.
 
 The preview (docs/images/social-preview.png, 1280x640) is the app icon, the
-name, the tagline and "Free and open source · macOS and Windows" on a dark
+name, the tagline and "Free and open source · macOS, Windows and Linux" on a dark
 background, with the dark main picture (hero-dark.png) as a card at the
 right edge. That left half was laid out by hand once and doesn't change, so
 this keeps it and pastes the new main picture where the old one was: at

@@ -106,14 +106,15 @@
 
     <main id="main" class="doc">
       <h1>Privacy policy</h1>
-      <p class="updated">Last updated 9 December 2026</p>
+      <p class="updated">Last updated 14 December 2026</p>
 
       <div class="summary">
         <p>
           <strong>In short:</strong> Mailboat runs on your computer and talks to Google directly.
           There is no Mailboat account, no Mailboat server receives your mail, and the app has no
           tracking or analytics. Your mail, contacts and calendar answers stay between your computer
-          and Google, except when you choose to send something to an AI provider or an AI app.
+          and Google, except when you choose to send something to an AI provider or an AI app, or to
+          send mail through a mail server you add.
         </p>
       </div>
 
@@ -162,7 +163,8 @@
         <li>
           Sign-in tokens are kept in your system's keychain (macOS Keychain, Windows Credential
           Manager, or your Linux desktop's keyring), never in a file. You sign in in your browser,
-          so Mailboat never sees your password.
+          so Mailboat never sees your password. The passwords of mail servers you add are kept in
+          the keychain too.
         </li>
         <li>
           Everything Mailboat asks Google for goes over HTTPS. Email is cleaned and shown with
@@ -189,16 +191,17 @@
         <li>
           Mailboat encrypts its cache: the mail database and the attachments and images it keeps,
           with a key it makes and keeps in your system's keychain. When you open an attachment in
-          another app, or in Quick Look, that app gets an unencrypted copy, which Mailboat tries to
-          delete when it quits and each time it starts; on Windows, a copy another app still has
-          open stays until that app lets go of it and Mailboat next quits or starts. Attachments,
-          images and original messages you save to Downloads aren't encrypted. After an update from
-          a version that didn't encrypt, the old database stays unencrypted until Mailboat can
-          encrypt it, and the old attachments and images stay until it can delete them: for example
-          not while that earlier version is still open, or while the keychain is locked. What the
-          old files held can also stay in the disk's free space and in backups until it's
-          overwritten, so your computer's disk encryption (FileVault on macOS; BitLocker or Device
-          encryption on Windows) still helps.
+          another app, or an attachment or an email's image in Quick Look, Mailboat makes an
+          unencrypted copy for it, which Mailboat tries to delete when it quits and each time it
+          starts; on Windows, a copy another app still has open stays until that app lets go of it
+          and Mailboat next quits or starts. Attachments, images and original messages you save to
+          Downloads aren't encrypted. After an update from a version that didn't encrypt, the old
+          database stays unencrypted until Mailboat can encrypt it, and the old attachments and
+          images stay until it can delete them: for example not while that earlier version is still
+          open, or while the keychain is locked. What the old files held can also stay in the disk's
+          free space and in backups until it's overwritten, so your computer's disk encryption
+          (FileVault on macOS; BitLocker or Device encryption on Windows; full-disk encryption on
+          Linux) still helps.
         </li>
         <li>
           No Mailboat server receives your mail or your Google data. The one request that reaches
@@ -212,6 +215,12 @@
       <h2>When data leaves your computer</h2>
       <ul>
         <li><strong>Google</strong>, for everything above.</li>
+        <li>
+          <strong>Mail servers you add.</strong> If you add an address that sends through its own
+          mail server, an email you send from it goes to that server, which you sign in to with the
+          user name and password you gave it, and a copy is put in your Gmail account's Sent. Test
+          connection signs in to the server with what you typed, and sends nothing.
+        </li>
         <li>
           <strong>AI features.</strong> Apple Intelligence runs on your Mac. Nothing goes to Claude
           or ChatGPT unless you choose one in Settings → AI. If you choose one for a feature, the
