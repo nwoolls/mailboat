@@ -72,17 +72,27 @@ test("a still picture is never seen moving: it shows only once it has its frame"
 test("choosing another screensaver stops the last one where it is, without starting over", async ({
   page,
 }) => {
+  // Counted in paints, not pixels (`countPaints`, below): WebKit can empty
+  // a still canvas on a loaded runner (docs/ROADMAP.md → Flaky tests).
+  await countPaints(page);
   await page.goto(open);
   await page.getByRole("radio", { name: "Koi pond" }).click();
-  await page.waitForTimeout(2500);
+  const start = await paints(page, "Koi pond");
+  await expect.poll(() => paints(page, "Koi pond")).toBeGreaterThan(start + 30);
   await page.getByRole("radio", { name: "Flock" }).click();
-  await page.waitForTimeout(150);
+  await expect(page.getByRole("radio", { name: "Flock" })).toHaveAttribute("aria-checked", "true");
   const koi = page.getByRole("radio", { name: "Koi pond" }).locator("canvas");
-  // Shown at once (not hidden to play out again), and holding still.
-  await expect(koi).toHaveCSS("visibility", "visible");
-  const before = await tilePixels(page, "Koi pond");
-  await page.waitForTimeout(700);
-  expect(await tilePixels(page, "Koi pond")).toBe(before);
+  // A frame in flight may still paint; then it is shown at once, not
+  // hidden to play out again (read once: a retrying check would wait the
+  // replay out), and over the next many frames (the flock playing on) it
+  // paints none.
+  const shown = () => koi.evaluate((c) => getComputedStyle(c).visibility);
+  await frames(page, 2);
+  expect(await shown()).toBe("visible");
+  const stopped = await paints(page, "Koi pond");
+  await frames(page, 60);
+  expect(await paints(page, "Koi pond")).toBe(stopped);
+  expect(await shown()).toBe("visible");
 });
 
 test("changing the colors recolors every picture, the still ones too", async ({ page }) => {
