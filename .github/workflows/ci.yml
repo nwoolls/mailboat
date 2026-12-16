@@ -170,6 +170,12 @@ jobs:
       # out of date (it doesn't depend on the platform).
       - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web' && runner.os != 'Windows'
         run: cargo test --workspace
+      # The paid client's build path, with a made-up client: carried, refused
+      # on the free route, never left in plain text, and absent without one
+      # (docs/PAID.md). On Linux only: the build script is the same on every
+      # system.
+      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web' && runner.os == 'Linux'
+        run: scripts/check-paid-build.sh
       # The release's software bill of materials, made as the release makes
       # it: a dependency that ships without a license fails here, on the pull
       # request that adds it, not on release day. Not kept (the version is a

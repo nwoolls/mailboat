@@ -94,6 +94,9 @@ jobs:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: scripts/import-apple-certificate.sh
+      - name: Pick the paid client
+        id: paid
+        run: scripts/paid-client.sh pick
       - name: Build, sign and notarize
         env:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
@@ -102,14 +105,13 @@ jobs:
           # The updater's key: Tauri signs the update payload with it, last.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # The paid option's Google clients (docs/PAID.md). Sourcing
-          # scripts/paid-client.sh picks one by the tag, and
-          # crates/core/build.rs scrambles it into the app; unset, the app
-          # offers only the free route.
-          STABLE_PAID_GOOGLE_CLIENT_ID: ${{ secrets.PAID_GOOGLE_CLIENT_ID }}
-          STABLE_PAID_GOOGLE_CLIENT_SECRET: ${{ secrets.PAID_GOOGLE_CLIENT_SECRET }}
-          BETA_PAID_GOOGLE_CLIENT_ID: ${{ secrets.BETA_PAID_GOOGLE_CLIENT_ID }}
-          BETA_PAID_GOOGLE_CLIENT_SECRET: ${{ secrets.BETA_PAID_GOOGLE_CLIENT_SECRET }}
+          # The paid option's Google client for the channel the "Pick the paid
+          # client" step chose (docs/PAID.md), and only that one: an unset
+          # secret gives an empty value, never the other channel's.
+          # scripts/paid-client.sh writes it to a file for
+          # crates/core/build.rs, which scrambles it into the app; empty, the
+          # app offers only the free route.
+          PAID_CLIENT_JSON: ${{ steps.paid.outputs.channel == 'stable' && secrets.PAID_GOOGLE_CLIENT_JSON || steps.paid.outputs.channel == 'beta' && secrets.BETA_PAID_GOOGLE_CLIENT_JSON || '' }}
         run: |
           # Tauri reads the notarization key from a file.
           key_file="$RUNNER_TEMP/notarization-key.p8"
@@ -118,7 +120,7 @@ jobs:
           # Tauri reads the path, not the key itself: don't leave the key in
           # the environment of the build.
           unset APPLE_API_KEY_CONTENT
-          source scripts/paid-client.sh
+          source scripts/paid-client.sh write
           bun tauri build --ci --target universal-apple-darwin --bundles app,dmg --config src-tauri/tauri.updater-artifacts.conf.json --config src-tauri/tauri.notices.conf.json
       # The third-party notices in the app are the ones made for this target
       # (scripts/make-notices.ts).
@@ -285,6 +287,9 @@ jobs:
         # signing service's token right after login caches it (for about an
         # hour), so the per-file signing calls during the long build find it.
         run: az account get-access-token --resource https://codesigning.azure.net --output none
+      - name: Pick the paid client
+        id: paid
+        run: scripts/paid-client.sh pick
       - name: Build and sign the installer
         env:
           WINDOWS_TARGET: ${{ matrix.target }}
@@ -296,16 +301,15 @@ jobs:
           UPDATER_ARTIFACTS: "1"
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # The paid option's Google clients (docs/PAID.md). Sourcing
-          # scripts/paid-client.sh picks one by the tag, and
-          # crates/core/build.rs scrambles it into the app; unset, the app
-          # offers only the free route.
-          STABLE_PAID_GOOGLE_CLIENT_ID: ${{ secrets.PAID_GOOGLE_CLIENT_ID }}
-          STABLE_PAID_GOOGLE_CLIENT_SECRET: ${{ secrets.PAID_GOOGLE_CLIENT_SECRET }}
-          BETA_PAID_GOOGLE_CLIENT_ID: ${{ secrets.BETA_PAID_GOOGLE_CLIENT_ID }}
-          BETA_PAID_GOOGLE_CLIENT_SECRET: ${{ secrets.BETA_PAID_GOOGLE_CLIENT_SECRET }}
+          # The paid option's Google client for the channel the "Pick the paid
+          # client" step chose (docs/PAID.md), and only that one: an unset
+          # secret gives an empty value, never the other channel's.
+          # scripts/paid-client.sh writes it to a file for
+          # crates/core/build.rs, which scrambles it into the app; empty, the
+          # app offers only the free route.
+          PAID_CLIENT_JSON: ${{ steps.paid.outputs.channel == 'stable' && secrets.PAID_GOOGLE_CLIENT_JSON || steps.paid.outputs.channel == 'beta' && secrets.BETA_PAID_GOOGLE_CLIENT_JSON || '' }}
         run: |
-          source scripts/paid-client.sh
+          source scripts/paid-client.sh write
           scripts/windows.sh build
       # The third-party notices the installer takes, made for this target
       # (scripts/make-notices.ts).
@@ -349,8 +353,10 @@ jobs:
         if: always()
         run: az logout || true
 
-  # Linux is built without any secret: the AppImage's tools run here, so
-  # they never see the updater key. They are checked against recorded
+  # Linux is built without the signing secrets: the AppImage's tools run
+  # here, so they never see the updater key. The one secret this job gets
+  # is the paid Google client, which every download carries anyway,
+  # scrambled; the build step has its file while it runs. They are checked against recorded
   # digests (scripts/appimage-tools.sh) so Tauri doesn't fetch its own. A
   # job of its own then signs what was built (linux-sign).
   linux:
@@ -391,18 +397,20 @@ jobs:
       # No build cache here: a release is built from scratch. The AppImage's
       # runtime is the pinned one (appimagetool would download its own), and
       # the packages take the third-party notices (scripts/make-notices.ts).
+      - name: Pick the paid client
+        id: paid
+        run: scripts/paid-client.sh pick
       - name: Build
         env:
-          # The paid option's Google clients (docs/PAID.md). Sourcing
-          # scripts/paid-client.sh picks one by the tag, and
-          # crates/core/build.rs scrambles it into the app; unset, the app
-          # offers only the free route.
-          STABLE_PAID_GOOGLE_CLIENT_ID: ${{ secrets.PAID_GOOGLE_CLIENT_ID }}
-          STABLE_PAID_GOOGLE_CLIENT_SECRET: ${{ secrets.PAID_GOOGLE_CLIENT_SECRET }}
-          BETA_PAID_GOOGLE_CLIENT_ID: ${{ secrets.BETA_PAID_GOOGLE_CLIENT_ID }}
-          BETA_PAID_GOOGLE_CLIENT_SECRET: ${{ secrets.BETA_PAID_GOOGLE_CLIENT_SECRET }}
+          # The paid option's Google client for the channel the "Pick the paid
+          # client" step chose (docs/PAID.md), and only that one: an unset
+          # secret gives an empty value, never the other channel's.
+          # scripts/paid-client.sh writes it to a file for
+          # crates/core/build.rs, which scrambles it into the app; empty, the
+          # app offers only the free route.
+          PAID_CLIENT_JSON: ${{ steps.paid.outputs.channel == 'stable' && secrets.PAID_GOOGLE_CLIENT_JSON || steps.paid.outputs.channel == 'beta' && secrets.BETA_PAID_GOOGLE_CLIENT_JSON || '' }}
         run: |
-          source scripts/paid-client.sh
+          source scripts/paid-client.sh write
           LDAI_RUNTIME_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/tauri/appimage-runtime" bun tauri build --ci --bundles deb,rpm,appimage --config src-tauri/tauri.notices.conf.json
       # The third-party notices the packages take, made for this target.
       - name: Check the bundled third-party notices
@@ -549,7 +557,9 @@ jobs:
 
   publish:
     name: Publish (a draft release)
-    if: github.ref_type == 'tag'
+    # A pushed tag only: a run started by hand only builds, even on a tag,
+    # and its builds carry the beta paid client (scripts/paid-client.sh).
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [macos, windows, linux-sign, sbom]
     runs-on: ubuntu-latest
     # Its own environment: an approval of its own, to publish what the builds

@@ -28,8 +28,9 @@ pub struct OAuthClientConfig {
     pub project_id: Option<String>,
 }
 
-// Wipe the secret from memory when the config goes, so a decoded paid
-// secret doesn't linger after its request.
+// Wipe this config's copy of the secret when it goes. Only this copy:
+// oauth2's client and the request body it sends hold copies of their own,
+// which this doesn't reach.
 impl Drop for OAuthClientConfig {
     fn drop(&mut self) {
         zeroize::Zeroize::zeroize(&mut self.client_secret);
@@ -246,10 +247,21 @@ impl OAuthClientConfig {
     /// way, the paid client's ID is refused: it isn't the free route.
     pub fn load(config_dir: &Path) -> Result<Self> {
         let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
-        let config = if let (Some(id), Some(secret)) = (
+        Self::load_with(
             env(concat!(env!("BRAND_ENV_PREFIX"), "_GOOGLE_CLIENT_ID")),
             env(concat!(env!("BRAND_ENV_PREFIX"), "_GOOGLE_CLIENT_SECRET")),
-        ) {
+            config_dir,
+        )
+    }
+
+    /// `load`, with the env vars' values passed in (tests can't safely set
+    /// env vars while other tests run).
+    fn load_with(
+        env_id: Option<String>,
+        env_secret: Option<String>,
+        config_dir: &Path,
+    ) -> Result<Self> {
+        let config = if let (Some(id), Some(secret)) = (env_id, env_secret) {
             Self::google(id, secret)
         } else {
             Self::from_file(&config_dir.join(CLIENT_FILE_NAME))?
@@ -449,22 +461,33 @@ mod tests {
     }
 
     /// Only in a build that carries the paid client (an official build, or
-    /// one built with made-up values to try this): its ID is refused on the
-    /// free route, from a file given in setup, a saved file or env vars.
+    /// `scripts/check-paid-build.sh` in CI, with made-up values): a paid
+    /// client's ID is refused on the free route, from a file given in setup,
+    /// a saved file or the env vars, and so is another client in its
+    /// project (the other channel's).
     #[test]
-    fn the_free_route_refuses_the_paid_client() {
+    fn the_free_route_refuses_the_paid_clients() {
         let Some(paid) = super::super::paid::client() else {
             return;
         };
-        let json = format!(
-            r#"{{"installed":{{"client_id":"{}","client_secret":"x"}}}}"#,
-            paid.client_id
-        );
-        assert_eq!(check(&json).unwrap_err(), PAID_ID);
+        let (number, _) = paid.client_id.split_once('-').unwrap();
+        let other = format!("{number}-other.apps.googleusercontent.com");
+        for id in [paid.client_id.as_str(), other.as_str()] {
+            let json = format!(r#"{{"installed":{{"client_id":"{id}","client_secret":"x"}}}}"#);
+            assert_eq!(check(&json).unwrap_err(), PAID_ID);
 
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(client_file_path(dir.path()), &json).unwrap();
-        let err = OAuthClientConfig::load(dir.path()).unwrap_err();
-        assert!(err.to_string().contains("paid option"), "{err}");
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(client_file_path(dir.path()), &json).unwrap();
+            let from_file = OAuthClientConfig::load_with(None, None, dir.path()).unwrap_err();
+            assert!(from_file.to_string().contains("paid option"), "{from_file}");
+
+            let from_env =
+                OAuthClientConfig::load_with(Some(id.into()), Some("x".into()), dir.path())
+                    .unwrap_err();
+            assert!(from_env.to_string().contains("paid option"), "{from_env}");
+        }
+        // A client of another project still works on the free route.
+        let own = r#"{"installed":{"client_id":"5550100-own.apps.googleusercontent.com","client_secret":"x"}}"#;
+        assert!(check(own).is_ok());
     }
 }

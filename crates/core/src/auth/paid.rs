@@ -37,11 +37,17 @@ pub fn client() -> Option<OAuthClientConfig> {
     PAID.as_ref().and_then(unscramble)
 }
 
-/// Whether `client_id` is the paid client's: someone who copies the paid
+/// Whether `client_id` belongs to the paid option: someone who copies a paid
 /// client's ID and secret into the free route's credentials file or
 /// environment variables is not on the free route.
+///
+/// It matches every client in the paid client's Google Cloud project, not
+/// only this build's. The stable and the beta clients share that project, so
+/// a stable build also refuses the beta client and a beta build the stable
+/// one, without either build carrying the other's ID. A Google client ID
+/// starts with its project's number (`123456789012-….apps.googleusercontent.com`).
 pub fn is_paid_client_id(client_id: &str) -> bool {
-    PAID.as_ref().is_some_and(|p| matches_id(p, client_id))
+    PAID.as_ref().is_some_and(|p| matches_project(p, client_id))
 }
 
 fn unscramble(p: &Scrambled) -> Option<OAuthClientConfig> {
@@ -53,11 +59,24 @@ fn unscramble(p: &Scrambled) -> Option<OAuthClientConfig> {
     Some(config)
 }
 
-fn matches_id(p: &Scrambled, client_id: &str) -> bool {
+fn matches_project(p: &Scrambled, client_id: &str) -> bool {
     let mut id = scramble::apply(p.id, scramble::seed(p.seed), scramble::ID_SALT);
-    let same = id == client_id.trim().as_bytes();
+    let given = client_id.trim().as_bytes();
+    let same = match (project_number(&id), project_number(given)) {
+        (Some(paid), Some(given)) => paid == given,
+        // A paid ID without a project number (never expected): the exact ID.
+        (None, _) => id == given,
+        (Some(_), None) => false,
+    };
     id.zeroize();
     same
+}
+
+/// The digits before the first `-` of a Google client ID.
+fn project_number(id: &[u8]) -> Option<&[u8]> {
+    let end = id.iter().position(|&b| b == b'-')?;
+    let digits = &id[..end];
+    (!digits.is_empty() && digits.iter().all(u8::is_ascii_digit)).then_some(digits)
 }
 
 #[cfg(test)]
@@ -117,21 +136,42 @@ mod tests {
     }
 
     #[test]
-    fn recognizes_the_paid_client_id_and_nothing_else() {
+    fn recognizes_every_client_in_the_paid_project_and_nothing_else() {
         let p = scrambled([9, 10]);
-        assert!(matches_id(&p, ID));
-        assert!(matches_id(&p, &format!("  {ID}\n")));
-        assert!(!matches_id(&p, "123-own.apps.googleusercontent.com"));
-        assert!(!matches_id(&p, ""));
+        assert!(matches_project(&p, ID));
+        assert!(matches_project(&p, &format!("  {ID}\n")));
+        // Another client in the same project: the other channel's.
+        assert!(matches_project(&p, "123-beta.apps.googleusercontent.com"));
+        // Another project, even one whose number starts the same way.
+        assert!(!matches_project(&p, "1234-own.apps.googleusercontent.com"));
+        assert!(!matches_project(&p, "12-own.apps.googleusercontent.com"));
+        assert!(!matches_project(&p, "own.apps.googleusercontent.com"));
+        assert!(!matches_project(&p, ""));
     }
 
+    /// What the build was asked to carry, checked against what it carries.
+    /// `scripts/check-paid-build.sh` (run in CI) sets `PAID_CLIENT_EXPECTED`
+    /// to `absent`, or to `present` with the made-up client's ID in
+    /// `PAID_CLIENT_EXPECTED_ID`; an ordinary test run sets neither.
     #[test]
-    fn a_build_without_the_paid_client_has_none() {
-        // CI and copies built from the public code set no paid client.
-        if PAID.is_none() {
-            assert!(!available());
-            assert!(client().is_none());
-            assert!(!is_paid_client_id(ID));
+    fn the_build_carries_the_client_it_was_given() {
+        match std::env::var("PAID_CLIENT_EXPECTED").as_deref() {
+            Ok("present") => {
+                let id = std::env::var("PAID_CLIENT_EXPECTED_ID").unwrap();
+                assert!(available());
+                let config = client().expect("the paid client decodes");
+                assert_eq!(config.client_id, id);
+                assert_eq!(config.name, PAID_CLIENT);
+                assert!(!config.client_secret.is_empty());
+                assert!(is_paid_client_id(&id));
+            }
+            Ok("absent") => {
+                assert!(!available());
+                assert!(client().is_none());
+                assert!(!is_paid_client_id(ID));
+            }
+            Ok(other) => panic!("PAID_CLIENT_EXPECTED is {other:?}"),
+            Err(_) => {}
         }
     }
 }

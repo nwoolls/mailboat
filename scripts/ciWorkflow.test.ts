@@ -143,6 +143,7 @@ const EXPECTED: Record<string, { job: Rule; steps: Record<string, Rule> }> = {
       "cargo fmt --all --check": rustOnly,
       "cargo clippy --workspace --all-targets -- -D warnings": rustOnly,
       "cargo test --workspace": rustUnlessOs("Windows"),
+      "scripts/check-paid-build.sh": rustOnOs("Linux"),
       'bun scripts/make-sbom.ts --version 0.0.0 --out "$RUNNER_TEMP/sbom"': rustUnlessOs("Windows"),
       "bun scripts/make-notices.ts --check": rustUnlessOs("Windows"),
       "cargo test --workspace --exclude desktop --no-fail-fast": rustOnOs("Windows"),

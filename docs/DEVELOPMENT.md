@@ -591,7 +591,8 @@ for x86-64 and Arm) on its Ubuntu 22.04 runners, so a release doesn't depend
 on one laptop. Linux packages aren't code-signed (Linux has no common
 system for it); like every download they are covered by the checksums and
 the build provenance, and each carries an update signature. They are built
-without any secret, with the AppImage's tools checked against recorded
+without the signing secrets (the build step has only the paid Google
+client's file, which every download carries anyway, scrambled), with the AppImage's tools checked against recorded
 digests first (`scripts/appimage-tools.sh`, which also runs in the test
 builds and `scripts/linux.sh build`), the AppImage's runtime pinned the
 same way (`LDAI_RUNTIME_FILE`) and checked in the finished AppImage
@@ -662,32 +663,36 @@ certificate profile, as in the signed Windows installer section). Afterwards
 the app and uninstaller inside it are all signed. Each build makes about eight
 signatures per installer.
 
-Every build job (macOS, Windows and Linux) also gets the paid option's Google
-clients (`docs/PAID.md`) from four more environment secrets: the stable
-client's `PAID_GOOGLE_CLIENT_ID` and `PAID_GOOGLE_CLIENT_SECRET`, and the beta
-client's `BETA_PAID_GOOGLE_CLIENT_ID` and `BETA_PAID_GOOGLE_CLIENT_SECRET`.
-Each build step sources `scripts/paid-client.sh`, which picks the stable pair
-for a stable version tag (`v1.0.0`) and the beta pair for every other run (a
-beta tag, a build started by hand), never falling back to the other pair.
-`crates/core/build.rs` scrambles the pair into the app with a key made for
-each build, so neither value is in the program as plain text. Without a pair,
-a build offers only the free route, as a copy built from the public code does.
-The Linux build job joins the `release` environment only to get these
-secrets. Set a pair only once the paid option is ready for that channel, since
-any build made with it carries the secret, and set it again when the secret is
-rotated (the beta secret with every beta):
+Every build job (macOS, Windows and Linux) can also carry the paid option's
+Google client (`docs/PAID.md`), from one of two more environment secrets:
+`PAID_GOOGLE_CLIENT_JSON` (the stable client) and `BETA_PAID_GOOGLE_CLIENT_JSON`
+(the beta client), each the JSON file Google Cloud downloads for the client,
+as it is. A step of its own, with no secrets, runs `scripts/paid-client.sh
+pick`: only a pushed stable version tag (`v1.0.0`) gets the stable client, and
+every other run gets the beta client, a run started by hand included, even on
+a stable tag (such a run also makes no draft release). The build step then gets
+only that channel's secret, writes it to a file only the runner's user can
+read, and points `PAID_GOOGLE_CLIENT_FILE` at it; the file is deleted when the
+step ends. `crates/core/build.rs` scrambles the client into the app with a key
+made for each build, so neither value is in the program as plain text. Without
+the channel's secret, a build offers only the free route, as a copy built from
+the public code does, and never falls back to the other channel's. The Linux
+build job joins the `release` environment only to get these secrets. Set a
+channel's secret only once the paid option is ready for it, since any build
+made with it carries the client, and set it again when its secret is rotated:
 
 ```sh
-gh secret set PAID_GOOGLE_CLIENT_ID --env release ...            # prompts
-gh secret set PAID_GOOGLE_CLIENT_SECRET --env release ...        # prompts
-gh secret set BETA_PAID_GOOGLE_CLIENT_ID --env release ...       # prompts
-gh secret set BETA_PAID_GOOGLE_CLIENT_SECRET --env release ...   # prompts
+gh secret set PAID_GOOGLE_CLIENT_JSON --env release ... < client_secret_….json
+gh secret set BETA_PAID_GOOGLE_CLIENT_JSON --env release ... < client_secret_….json
 ```
 
-To try the paid route on your own machine, build with the pair set in the
-environment (`PAID_GOOGLE_CLIENT_ID=… PAID_GOOGLE_CLIENT_SECRET=… bun tauri
-dev`). The build folder (`target/`) then holds the scrambled secret, so keep it
-on your machine.
+To build the paid client into a copy on your own machine, point
+`PAID_GOOGLE_CLIENT_FILE` at the client's JSON (`PAID_GOOGLE_CLIENT_FILE=…/client_secret_….json
+bun tauri dev`). Only the path goes through the environment: Cargo records a
+build script's watched variables in plain text under `target/`, but records a
+watched file only by its modification time. Nothing in the app uses the paid client yet; trying
+the paid route this way comes with the license work. CI checks this build
+path with a made-up client (`scripts/check-paid-build.sh`).
 
 ## Updates
 
