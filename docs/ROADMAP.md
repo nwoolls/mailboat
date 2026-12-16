@@ -4093,8 +4093,11 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       came after it. Polar is first asked when a key is entered to activate
       it, through the same built-in authorities as the paid client's token requests. The
       organization is set while building (`PAID_POLAR_ORGANIZATION`). Left:
-      Settings and the key's entry, the release workflow passing the
-      organization, and a run against the sandbox)*
+      Settings and the key's entry, and the release workflow passing the
+      organization. 2026-12-16: run against Polar's sandbox
+      (`crates/core/tests/license_live.rs`): activating, checking, the same
+      key again, removing, a fourth computer and an unknown key all behave
+      as the code expects)*
 - [ ] An ended subscription (canceled anywhere, failed payment, trial
       over), after the grace: stop using the paid client, keep mail
       readable, pause sync and sending, and a calm banner offering

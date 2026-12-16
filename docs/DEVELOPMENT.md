@@ -716,7 +716,11 @@ bun tauri dev
 ```
 
 There is no way to enter a key in the app yet; that comes with the route
-choice and Settings.
+choice and Settings. Meanwhile `crates/core/tests/license_live.rs` runs the
+license code against the sandbox with a real sandbox key, by hand (its
+first lines say how). It reads the key from the clipboard, so the key is
+never typed into a command or printed, and it removes every activation it
+makes.
 
 ## Updates
 

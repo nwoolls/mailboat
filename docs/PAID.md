@@ -86,9 +86,13 @@ people already using the free route.
 - Free licenses for the owner, friends and testers are 100% discount
   codes on the normal checkout ("forever" for a subscription), so they get
   the same kind of key as everyone else and the app needs no special path.
-  Codes can be limited to one use, a number of uses, or a date. To confirm
-  in the sandbox: a fully discounted subscription issues and keeps a
-  license key like a paid one.
+  Codes can be limited to one use, a number of uses, or a date. In the
+  sandbox (2026-12-16), a 100% "forever" code on the monthly plan issued a
+  license key at checkout, during the trial and with no card asked for, and
+  the app's license code activated and checked it. Still to see: that the
+  key keeps validating once the trial turns into the $0 subscription.
+  For the real store, limit such a code (one use per customer and a total
+  cap), or send each person a checkout link instead of a code.
 
 ### When a subscription ends
 
@@ -233,8 +237,8 @@ people already using the free route.
 
 - The price (decided with the sandbox purchase; kept out of the
   repository).
-- Whether a fully discounted "forever" subscription issues a license key
-  like a paid one (sandbox).
+- Whether a fully discounted "forever" subscription keeps its license key
+  once the trial ends (the sandbox's trial ends 2026-12-30). It issues one.
 - What's new's own open questions (its roadmap item lists them).
 
 ## Sources
