@@ -128,17 +128,17 @@ async fn take_sign_in_lock<'a>(state: &'a AppState) -> tokio::sync::MutexGuard<'
 
 /// Opens Google sign-in in the browser and adds (or re-authorizes) the
 /// account that signs in. Signing in again with a connected account
-/// refreshes it instead of creating a duplicate. `paid` asks for the paid
-/// client for a new account (the first-launch screens); an account signing
-/// in again keeps its own client, and once any account is on the paid
-/// client, new ones are too. A second call cancels a first one that is
-/// still waiting for the browser.
+/// refreshes it instead of creating a duplicate. `paid` is the route the
+/// first-launch screens chose for the first account (null elsewhere); an
+/// account signing in again keeps its own client, and once any account is
+/// on the paid client, new ones are too. A second call cancels a first one
+/// that is still waiting for the browser.
 #[tauri::command]
 #[specta::specta]
 pub async fn account_add(
     state: State<'_, AppState>,
     login_hint: Option<String>,
-    paid: bool,
+    paid: Option<bool>,
 ) -> CmdResult<Account> {
     // The app can't tell when the browser tab is closed, so the user can
     // cancel (`account_add_cancel`), and starting again replaces a sign-in
@@ -247,14 +247,15 @@ pub async fn account_add(
 }
 
 /// Whether a sign-in uses the paid client. An account signing in again
-/// keeps its own. A new one joins the route the other accounts are on;
-/// with no accounts, it takes the paid route when asked to (`paid`, from
-/// onboarding) or when this computer has a license, even one that ended
-/// (`licensed_here`), so removing the last account doesn't lose the route.
+/// keeps its own. A new one joins the route the other accounts are on.
+/// With no accounts, the route onboarding chose (`chosen`) decides, even
+/// against a license here; without a choice (adding an account after the
+/// last one was removed), a license on this computer, even one that ended
+/// (`licensed_here`), keeps the paid route.
 fn signs_in_paid(
     all: &[Account],
     login_hint: Option<&str>,
-    paid: bool,
+    chosen: Option<bool>,
     licensed_here: bool,
 ) -> bool {
     let is_paid = |a: &Account| a.oauth_client == mail_core::auth::paid::PAID_CLIENT;
@@ -265,7 +266,7 @@ fn signs_in_paid(
     match known {
         Some(known) => is_paid(known),
         None if !all.is_empty() => all.iter().any(is_paid),
-        None => paid || licensed_here,
+        None => chosen.unwrap_or(licensed_here),
     }
 }
 
@@ -2616,34 +2617,46 @@ mod tests {
     #[test]
     fn a_new_account_follows_the_route_and_one_signing_in_again_keeps_its_client() {
         let paid = mail_core::auth::paid::PAID_CLIENT;
-        // The first account: as the first-launch screens ask, or as the
-        // license on this computer says once the last account was removed.
-        assert!(signs_in_paid(&[], None, true, false));
-        assert!(signs_in_paid(&[], None, false, true));
-        assert!(!signs_in_paid(&[], None, false, false));
+        // The first account: as the first-launch screens chose, even
+        // against a license here (it was activated, then the own route
+        // chosen); without a choice, as the license on this computer says.
+        assert!(signs_in_paid(&[], None, Some(true), false));
+        assert!(!signs_in_paid(&[], None, Some(false), true));
+        assert!(signs_in_paid(&[], None, None, true));
+        assert!(!signs_in_paid(&[], None, None, false));
         // Once one account is on the paid route, new ones are too.
         let on_paid = [account("maya@x.example", paid)];
-        assert!(signs_in_paid(&on_paid, None, false, false));
-        assert!(signs_in_paid(&on_paid, Some("new@x.example"), false, false));
-        // Signing in again keeps the account's own client, either way, and
-        // finds the account whatever the hint's case.
+        assert!(signs_in_paid(&on_paid, None, None, false));
         assert!(signs_in_paid(
             &on_paid,
-            Some("maya@x.example"),
-            false,
+            Some("new@x.example"),
+            Some(false),
             false
         ));
+        // Signing in again keeps the account's own client, either way, and
+        // finds the account whatever the hint's case.
+        assert!(signs_in_paid(&on_paid, Some("maya@x.example"), None, false));
         assert!(signs_in_paid(
             &on_paid,
             Some("Maya@X.example"),
-            false,
+            Some(false),
             false
         ));
         let own = [account("maya@x.example", "default")];
-        assert!(!signs_in_paid(&own, Some("maya@x.example"), true, true));
-        assert!(!signs_in_paid(&own, Some("MAYA@x.example"), true, true));
-        // The other accounts decide for a new one, whatever was asked.
-        assert!(!signs_in_paid(&own, None, true, true));
-        assert!(!signs_in_paid(&own, Some("new@x.example"), true, false));
+        assert!(!signs_in_paid(
+            &own,
+            Some("maya@x.example"),
+            Some(true),
+            true
+        ));
+        assert!(!signs_in_paid(&own, Some("MAYA@x.example"), None, true));
+        // The other accounts decide for a new one, whatever was chosen.
+        assert!(!signs_in_paid(&own, None, Some(true), true));
+        assert!(!signs_in_paid(
+            &own,
+            Some("new@x.example"),
+            Some(true),
+            false
+        ));
     }
 }

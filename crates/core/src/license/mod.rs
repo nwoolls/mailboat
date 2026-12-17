@@ -128,9 +128,12 @@ pub fn key_in(text: &str) -> Option<&str> {
     keys.all(|other| other == key).then_some(key)
 }
 
-/// `word` without the punctuation around it.
+/// `word` without what wraps it: the quotes or brackets in front, and any
+/// punctuation after (a key ends in its UUID's last digit). Only those in
+/// front, since a store's prefix may itself start with punctuation.
 fn bare(word: &str) -> &str {
-    word.trim_matches(|c: char| !c.is_ascii_alphanumeric())
+    word.trim_start_matches(['"', '\'', '`', '(', '[', '{', '<', '\u{201C}', '\u{2018}'])
+        .trim_end_matches(|c: char| !c.is_ascii_alphanumeric())
 }
 
 /// A UUID, alone or after a prefix and a hyphen.

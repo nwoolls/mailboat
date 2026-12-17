@@ -58,6 +58,14 @@ export function RouteStage({
   // window, focusing it as the screen opened scrolled to the bottom.
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => first.current?.focus({ preventScroll: true }), []);
+  // Below the cards, the explanation can open out of sight in a short
+  // window: it's brought into view as it opens.
+  const explained = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!involved) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    explained.current?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
+  }, [involved]);
   return (
     <div className="@container flex h-full flex-col items-center overflow-y-auto px-6 pt-8 pb-10">
       <img
@@ -129,18 +137,18 @@ export function RouteStage({
         </Card>
       </div>
 
-      {involved && (
-        <p
-          id="route-involved"
-          // Below the cards, it can open out of sight in a short window.
-          ref={(el) => el?.scrollIntoView({ block: "nearest", behavior: "smooth" })}
-          className="onb-rise mt-4 max-w-[40rem] text-center text-[13px] leading-relaxed text-content/65"
-        >
-          In Google Cloud’s console you create a project, turn on the APIs {APP_NAME} uses, set up
-          its sign-in screen, add each Gmail address as a test user, and download the credentials.{" "}
-          {APP_NAME} walks you through each step, with pictures.
-        </p>
-      )}
+      {/* Kept in the page while closed, so the link's aria-controls always
+          names it. */}
+      <p
+        id="route-involved"
+        ref={explained}
+        hidden={!involved}
+        className="onb-rise mt-4 max-w-[40rem] text-center text-[13px] leading-relaxed text-content/65"
+      >
+        In Google Cloud’s console you create a project, turn on the APIs {APP_NAME} uses, set up its
+        sign-in screen, add each Gmail address as a test user, and download the credentials.{" "}
+        {APP_NAME} walks you through each step, with pictures.
+      </p>
 
       <p
         className="onb-rise mt-6 max-w-[36rem] text-center text-[12px] text-content/55"

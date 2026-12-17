@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { commands } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
-import { keys } from "../../../shared/lib/queries";
+import { keys, SIGN_IN } from "../../../shared/lib/queries";
 import { signInErrorMessage } from "../model/signIn";
 
 export type SignIn = ReturnType<typeof useSignIn>;
@@ -10,7 +10,8 @@ export type SignIn = ReturnType<typeof useSignIn>;
 export function useSignIn() {
   const qc = useQueryClient();
   const mutation = useMutation({
-    mutationFn: ({ hint, paid }: { hint: string | null; paid: boolean }) =>
+    mutationKey: SIGN_IN,
+    mutationFn: ({ hint, paid }: { hint: string | null; paid: boolean | null }) =>
       unwrap(commands.accountAdd(hint, paid)),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: keys.accounts });
@@ -27,11 +28,11 @@ export function useSignIn() {
   });
   return {
     /**
-     * Signs in `loginHint`'s account again, or a new one. `paid` asks for
-     * the paid route for a new account (the first-launch screens); the app
-     * otherwise keeps each account's route.
+     * Signs in `loginHint`'s account again, or a new one. `paid` is the
+     * route the first-launch screens chose for the first account; left out
+     * elsewhere, where the accounts (or a license here) decide.
      */
-    start: (loginHint: string | null = null, paid = false) =>
+    start: (loginHint: string | null = null, paid: boolean | null = null) =>
       mutation.mutate({ hint: loginHint, paid }),
     cancel: () => void commands.accountAddCancel(),
     pending: mutation.isPending,

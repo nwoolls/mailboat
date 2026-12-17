@@ -841,6 +841,14 @@ fn the_key_is_found_in_a_pasted_line() {
     // A prefix with other punctuation in it, as a store may set.
     let store = "DEMO_STORE.2-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37";
     assert_eq!(key_in(&format!("Key: {store}")), Some(store));
+    // A prefix that starts with punctuation keeps it, alone or in a line.
+    let leading = "_DEMO-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37";
+    assert_eq!(key_in(leading), Some(leading));
+    assert_eq!(key_in(&format!("Key: {leading}.")), Some(leading));
+    assert_eq!(
+        key_in(&format!("(\u{201C}{leading}\u{201D})")),
+        Some(leading)
+    );
     // Without a prefix, as Polar issues them when a store sets none.
     assert_eq!(
         key_in("key 1c285b2d-6ce6-4d2a-9c55-0e8d2a6b1f37 here"),

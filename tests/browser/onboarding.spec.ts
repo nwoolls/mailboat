@@ -228,10 +228,26 @@ test("the trial opens Polar's checkout and waits for the key", async ({ page }) 
 
 test("I have a license key goes to the key without the checkout's note", async ({ page }) => {
   await open(page, "stage=route&paid");
+  // After a trial was started and Back pressed, too.
+  await page.getByRole("button", { name: "Start free trial" }).click();
+  await expect(page.getByRole("status")).toContainText("checkout is open");
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("button", { name: "I have a license key" }).click();
   await expect(page.getByRole("heading", { name: "Paste your license key" })).toBeVisible();
   await expect(page.getByText(/checkout is open/)).toHaveCount(0);
-  expect(await order(page)).toEqual([]);
+  expect(await order(page)).toEqual(["license_open:checkout"]);
+});
+
+test("if the browser can't open the checkout, the key screen doesn't say it's open", async ({
+  page,
+}) => {
+  await open(page, "stage=route&paid&browser=0");
+  await page.getByRole("button", { name: "Start free trial" }).click();
+  await expect(page.getByRole("heading", { name: "Paste your license key" })).toBeVisible();
+  await expect.poll(() => order(page)).toEqual(["license_open:checkout"]);
+  // Its own link to the checkout is there to try again.
+  await expect(page.getByRole("button", { name: "Open Polar’s checkout" })).toBeVisible();
+  await expect(page.getByText(/checkout is open/)).toHaveCount(0);
 });
 
 test("without a checkout, the paid card only takes a key", async ({ page }) => {
@@ -271,7 +287,7 @@ test("a key is checked with Polar, then Gmail accounts sign in the app's own way
   await page.getByRole("button", { name: "Add a Gmail account" }).click();
   await expect(page.getByText("What Google will show you")).toHaveCount(0);
   await page.getByRole("button", { name: "Sign in with Google" }).click();
-  await expect.poll(() => order(page)).toEqual(["account_add:paid"]);
+  await expect.poll(() => order(page)).toEqual(["account_add:true"]);
 });
 
 test("a paid route saved without a license comes back to the key, then goes on", async ({
@@ -288,7 +304,7 @@ test("a paid route saved without a license comes back to the key, then goes on",
 test("the own route's sign-in doesn't ask for the paid client", async ({ page }) => {
   await open(page, "stage=accounts&configured=1&paid&route=own");
   await page.getByRole("button", { name: "Sign in with Google" }).click();
-  await expect.poll(() => order(page)).toEqual(["account_add:own"]);
+  await expect.poll(() => order(page)).toEqual(["account_add:false"]);
 });
 
 test("Back sits at the foot of the rail on both routes, and leads to the choice", async ({
@@ -304,13 +320,28 @@ test("Back sits at the foot of the rail on both routes, and leads to the choice"
       name: "Back",
       exact: true,
     });
-    // Below the steps, as Settings has its Back.
-    const steps = await page.getByRole("navigation", { name: "Setup" }).locator("ol").boundingBox();
-    const box = await back.boundingBox();
+    // At the foot of the rail, as Settings has its Back: below the steps,
+    // and within the rail's bottom padding.
+    const rail = page.getByRole("navigation", { name: "Setup" });
+    const steps = await rail.locator("ol").boundingBox();
+    const [box, foot] = [await back.boundingBox(), await rail.boundingBox()];
     expect(box!.y).toBeGreaterThan(steps!.y + steps!.height);
+    expect(foot!.y + foot!.height - (box!.y + box!.height)).toBeLessThan(20);
     await back.click();
     await expect(page.getByText("Nothing to set up or maintain")).toBeVisible();
   }
+});
+
+test("Back waits for a sign-in still open in the browser", async ({ page }) => {
+  await open(page, "stage=accounts&configured=1&paid&route=own&signIn=held");
+  await page.getByRole("button", { name: "Sign in with Google" }).click();
+  await expect.poll(() => order(page)).toEqual(["account_add:false"]);
+  const back = page.getByRole("button", { name: "Back", exact: true });
+  await expect(back).toBeDisabled();
+  await page.evaluate(() =>
+    (window as unknown as { __releaseSignIn: () => void }).__releaseSignIn(),
+  );
+  await expect(back).toBeEnabled();
 });
 
 test("the route screen opens at its top, even in a short window", async ({ page }) => {

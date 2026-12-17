@@ -28,13 +28,13 @@ export const commands = {
 	/**
 	 *  Opens Google sign-in in the browser and adds (or re-authorizes) the
 	 *  account that signs in. Signing in again with a connected account
-	 *  refreshes it instead of creating a duplicate. `paid` asks for the paid
-	 *  client for a new account (the first-launch screens); an account signing
-	 *  in again keeps its own client, and once any account is on the paid
-	 *  client, new ones are too. A second call cancels a first one that is
-	 *  still waiting for the browser.
+	 *  refreshes it instead of creating a duplicate. `paid` is the route the
+	 *  first-launch screens chose for the first account (null elsewhere); an
+	 *  account signing in again keeps its own client, and once any account is
+	 *  on the paid client, new ones are too. A second call cancels a first one
+	 *  that is still waiting for the browser.
 	 */
-	accountAdd: (loginHint: string | null, paid: boolean) => typedError<Account, AppError>(__TAURI_INVOKE("account_add", { loginHint, paid })),
+	accountAdd: (loginHint: string | null, paid: boolean | null) => typedError<Account, AppError>(__TAURI_INVOKE("account_add", { loginHint, paid })),
 	/**  Stops waiting for a browser sign-in started by `account_add`. */
 	accountAddCancel: () => __TAURI_INVOKE<void>("account_add_cancel"),
 	/**

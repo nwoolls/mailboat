@@ -180,6 +180,8 @@ describe("shownStage", () => {
     expect(shownStage("accounts", at({ route: "paid", paidAvailable: false }))).toBe("google");
     expect(shownStage("accounts", at({ route: "own" }))).toBe("google");
     expect(shownStage("accounts", at({ route: "own", configured: true }))).toBe("accounts");
+    // Without the paid option and no route ever chosen, as before it.
+    expect(shownStage("accounts", at({ paidAvailable: false }))).toBe("accounts");
     // Once an account is in, the stage stays: it shows that account.
     expect(shownStage("accounts", at({ route: "paid", accounts: 1 }))).toBe("accounts");
   });

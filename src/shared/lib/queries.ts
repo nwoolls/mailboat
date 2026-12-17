@@ -169,6 +169,8 @@ export function useLicense() {
 /** Activates a license key on this computer; its answer is the license as it now stands. */
 /** The key of a license activation, to tell elsewhere that one is running. */
 export const ACTIVATE_LICENSE = ["licenseActivate"] as const;
+/** A browser sign-in (`useSignIn`), so a screen can wait for it to end. */
+export const SIGN_IN = ["accountAdd"] as const;
 
 export function useActivateLicense() {
   const qc = useQueryClient();

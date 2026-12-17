@@ -75,8 +75,10 @@
  *                                 any other is accepted. `&checkout=0`: a
  *                                 build without the checkout's address.
  *                                 Sign-ins are recorded in `__order`
- *                                 (`account_add:paid` or `account_add:own`)
+ *                                 (`account_add:true` for paid, `false` for own, `null` unchosen)
  *     &route=paid|own             the route already chosen
+ *     &signIn=held                the sign-in waits for `__releaseSignIn()`
+ *     &browser=0                  Polar's pages can't be opened
  *   ?mode=shell                   the whole window (`Shell`) with one account
  *                                 (`&rows=1`: the demo's Inbox listed in every
  *                                 view and search),
@@ -514,10 +516,20 @@ const answer = (cmd: string, args: unknown): unknown => {
       return harnessLicense;
     }
     case "account_add":
-      record(`account_add:${(args as { paid: boolean }).paid ? "paid" : "own"}`);
+      record(`account_add:${String((args as { paid: boolean | null }).paid)}`);
+      // `&signIn=held`: the browser sign-in stays open until the test calls
+      // `window.__releaseSignIn()`.
+      if (onboardingParams.get("signIn") === "held")
+        return new Promise((done) => {
+          (window as unknown as { __releaseSignIn?: () => void }).__releaseSignIn = () =>
+            done(null);
+        });
       return null;
     case "license_open":
       record(`license_open:${String((args as { page: string }).page)}`);
+      // `&browser=0`: the browser can't be opened.
+      if (onboardingParams.get("browser") === "0")
+        return Promise.reject({ kind: "other", message: "could not open the browser" });
       return null;
     case "oauth_setup":
       return {

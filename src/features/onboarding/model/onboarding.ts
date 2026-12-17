@@ -193,7 +193,9 @@ export function shownStage(stage: Stage, flow: Flow & { accounts: number }): Sta
   if (!flow.paidAvailable && (stage === "route" || stage === "key")) return "google";
   if (stage === "accounts" && flow.accounts === 0) {
     if (paid && !flow.licensed) return "key";
-    if (!paid && !flow.configured) return "google";
+    // Only where a route can be chosen (or once was): a build without the
+    // paid option shows its stages as it always has.
+    if (!paid && !flow.configured && (flow.paidAvailable || flow.route)) return "google";
   }
   return stage;
 }

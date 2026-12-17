@@ -1,9 +1,9 @@
 import { useIsMutating } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { type Account, commands, type OAuthSetup } from "../../../platform/tauri/bindings";
 import { IS_TAURI, unwrap } from "../../../platform/tauri/ipc";
 import { APP_NAME } from "../../../shared/lib/brand";
-import { ACTIVATE_LICENSE, useLicense } from "../../../shared/lib/queries";
+import { ACTIVATE_LICENSE, SIGN_IN, useLicense } from "../../../shared/lib/queries";
 import { BackIcon, CheckIcon } from "../../../shared/ui/icons";
 import { isLicensed } from "../../license/model/license";
 import {
@@ -52,7 +52,11 @@ export function Onboarding({
 }) {
   const progress = onboarding.use();
   const licenseQuery = useLicense();
+  // Back would change the route under a key still being checked, or a
+  // sign-in still open in the browser, so it waits for them.
   const activating = useIsMutating({ mutationKey: ACTIVATE_LICENSE });
+  const signingIn = useIsMutating({ mutationKey: SIGN_IN });
+  const busy = activating + signingIn > 0;
   const license = licenseQuery.data;
   const configured = setup?.configured ?? false;
   const paidAvailable = license?.available ?? false;
@@ -61,10 +65,12 @@ export function Onboarding({
   const projectId = setup?.projectId ?? progress.projectId;
   // Whether the last move went back, so the stage slides in from the left.
   const [back, setBack] = useState(false);
-  // Whether the paid route was chosen by starting a trial (Polar's checkout
-  // opened), for the key screen's note; not saved, since it's only true
-  // right after the click.
+  // Whether the paid route was chosen by starting a trial and Polar's
+  // checkout opened, for the key screen's note; not saved, since it's only
+  // true right after the click. Each choice counts, so a browser that
+  // answers late can't bring the note back after another choice.
   const [trial, setTrial] = useState(false);
+  const choices = useRef(0);
   const flow = (route: Route | null): Flow => ({
     configured,
     paidAvailable,
@@ -119,14 +125,22 @@ export function Onboarding({
             <div className="panel h-full overflow-hidden">
               <RouteStage
                 onChoose={(chosen) => {
+                  choices.current += 1;
                   setTrial(false);
                   choose(chosen);
                 }}
                 onTrial={
                   license?.checkout
                     ? () => {
-                        void unwrap(commands.licenseOpen("checkout")).catch(() => {});
-                        setTrial(true);
+                        const choice = ++choices.current;
+                        setTrial(false);
+                        // The note only once the browser has the checkout;
+                        // if it couldn't open, the key screen's own link
+                        // to the checkout is there to try again.
+                        void unwrap(commands.licenseOpen("checkout")).then(
+                          () => setTrial(choice === choices.current),
+                          () => {},
+                        );
                         choose("paid");
                       }
                     : null
@@ -192,7 +206,7 @@ export function Onboarding({
               title="Back to choosing how to connect"
               // Not while a key is being checked: its answer decides the
               // route.
-              disabled={activating > 0}
+              disabled={busy}
               className="flex h-7 w-full items-center gap-2 rounded-md pl-2 text-left text-[13px] text-content/75 transition-colors duration-[120ms] enabled:hover:bg-selection enabled:hover:text-content disabled:opacity-45"
             >
               <span className="flex w-4 shrink-0 justify-center text-content/55">
