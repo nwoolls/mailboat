@@ -4,7 +4,7 @@ import { type Account, commands, type OAuthSetup } from "../../../platform/tauri
 import { IS_TAURI, unwrap } from "../../../platform/tauri/ipc";
 import { APP_NAME } from "../../../shared/lib/brand";
 import { ACTIVATE_LICENSE, useLicense } from "../../../shared/lib/queries";
-import { CheckIcon } from "../../../shared/ui/icons";
+import { BackIcon, CheckIcon } from "../../../shared/ui/icons";
 import { isLicensed } from "../../license/model/license";
 import {
   type Flow,
@@ -61,6 +61,10 @@ export function Onboarding({
   const projectId = setup?.projectId ?? progress.projectId;
   // Whether the last move went back, so the stage slides in from the left.
   const [back, setBack] = useState(false);
+  // Whether the paid route was chosen by starting a trial (Polar's checkout
+  // opened), for the key screen's note; not saved, since it's only true
+  // right after the click.
+  const [trial, setTrial] = useState(false);
   const flow = (route: Route | null): Flow => ({
     configured,
     paidAvailable,
@@ -114,11 +118,15 @@ export function Onboarding({
           {stage === "route" && (
             <div className="panel h-full overflow-hidden">
               <RouteStage
-                onChoose={choose}
+                onChoose={(chosen) => {
+                  setTrial(false);
+                  choose(chosen);
+                }}
                 onTrial={
                   license?.checkout
                     ? () => {
                         void unwrap(commands.licenseOpen("checkout")).catch(() => {});
+                        setTrial(true);
                         choose("paid");
                       }
                     : null
@@ -173,6 +181,27 @@ export function Onboarding({
             );
           })}
         </ol>
+        {/* Back to the choice of route, at the rail's foot as Settings has
+            its Back, on both routes alike. Only until an account is in:
+            from then on the accounts decide the route. */}
+        {paidAvailable && accounts.length === 0 && (
+          <div className="mt-auto flex shrink-0 items-center px-3 pt-2 pb-3">
+            <button
+              type="button"
+              onClick={() => go("route")}
+              title="Back to choosing how to connect"
+              // Not while a key is being checked: its answer decides the
+              // route.
+              disabled={activating > 0}
+              className="flex h-7 w-full items-center gap-2 rounded-md pl-2 text-left text-[13px] text-content/75 transition-colors duration-[120ms] enabled:hover:bg-selection enabled:hover:text-content disabled:opacity-45"
+            >
+              <span className="flex w-4 shrink-0 justify-center text-content/55">
+                <BackIcon size={15} />
+              </span>
+              Back
+            </button>
+          </div>
+        )}
       </nav>
       <main className="flex min-w-0 flex-1 flex-col">
         <div data-tauri-drag-region className="h-11 shrink-0" />
@@ -182,23 +211,10 @@ export function Onboarding({
             data-back={back || undefined}
             className="onb-stage mx-auto max-w-[44rem] pt-6"
           >
-            {/* Each route's first step leads back to the choice, in the
-                same place on both. */}
-            {paidAvailable && at === 0 && (
-              <button
-                type="button"
-                onClick={() => go("route")}
-                // Not while a key is being checked: its answer decides
-                // the route.
-                disabled={activating > 0}
-                className="-ml-2 mb-3 rounded-md px-2 py-1 text-[13px] text-accent hover:bg-selection-subtle disabled:opacity-45"
-              >
-                ‹ Back
-              </button>
-            )}
             {stage === "key" && (
               <KeyStage
                 license={license}
+                trial={trial}
                 onNext={next}
                 // A license now decides the route, as it does for signing
                 // in; the key screen stays for "You're all set".

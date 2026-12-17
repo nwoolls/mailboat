@@ -1,34 +1,46 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { APP_NAME } from "../../../shared/lib/brand";
+import { AdvancedIcon, CheckIcon, PrivacyIcon } from "../../../shared/ui/icons";
+import { BUILT_IN_ICON } from "../../settings/model/appIcon";
+import { previewFor } from "../../settings/ui/AppIconPicker";
 import type { Route } from "../model/onboarding";
 
-/** What each route involves, point by point; each row compares directly. */
-const POINTS: { paid: string; own: string }[] = [
+/**
+ * What each route involves, point by point; each row compares directly, and
+ * `wins` says which side the row favors (a tick there, a dot on the other).
+ */
+const POINTS: { paid: string; own: string; wins: Route }[] = [
   {
     paid: "Nothing to set up or maintain",
     own: "You maintain a Google Cloud project",
+    wins: "paid",
   },
-  { paid: "Stays signed in", own: "Signed out by Google every 7 days" },
+  { paid: "Stays signed in", own: "Signed out by Google every 7 days", wins: "paid" },
   {
     paid: "Any Gmail address, right away",
     own: "Each address added as a test user",
+    wins: "paid",
   },
   {
     paid: "Free for 14 days, then a subscription",
     own: "Free, with no subscription",
+    wins: "own",
   },
-  { paid: "Up to 3 computers", own: "Any number of computers" },
+  { paid: "Up to 3 computers", own: "Any number of computers", wins: "own" },
 ];
 
-const BUTTON =
-  "inline-flex h-9 items-center rounded-lg px-4 text-[14px] font-medium ring-1 ring-stroke hover:bg-selection-subtle";
+const BUTTON = "flex h-9 w-full items-center justify-center rounded-lg text-[14px] font-medium";
+const PRIMARY = `${BUTTON} bg-accent text-white hover:brightness-110`;
+const SECONDARY = `${BUTTON} ring-1 ring-stroke hover:bg-selection-subtle`;
+const LINK = "text-[13px] text-accent hover:underline";
 
 /**
  * The route, chosen once after the welcome in a build with the paid option
  * (docs/PAID.md → Choosing a route): the app's own sign-in, verified by
  * Google, as a subscription, or the user's own Google Cloud project. Two
- * cards of equal weight whose points line up row by row, so the tradeoff
- * reads at a glance and neither is pushed.
+ * cards whose points line up row by row, so the tradeoff reads at a
+ * glance. The paid card is lit and its button filled, the quiet way to
+ * show it's the easy one; the other card says plainly what it wins.
  */
 export function RouteStage({
   onChoose,
@@ -42,9 +54,19 @@ export function RouteStage({
   onTrial: (() => void) | null;
 }) {
   const [involved, setInvolved] = useState(false);
+  // The first button takes focus without scrolling to it: in a short
+  // window, focusing it as the screen opened scrolled to the bottom.
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => first.current?.focus({ preventScroll: true }), []);
   return (
-    <div className="@container flex h-full flex-col items-center overflow-y-auto px-6 pt-6 pb-10">
-      <h1 className="onb-rise text-center text-[24px] font-semibold tracking-tight">
+    <div className="@container flex h-full flex-col items-center overflow-y-auto px-6 pt-8 pb-10">
+      <img
+        src={previewFor(BUILT_IN_ICON)}
+        alt=""
+        draggable={false}
+        className="onb-rise size-14 shrink-0 drop-shadow-lg"
+      />
+      <h1 className="onb-rise mt-4 text-center text-[24px] font-semibold tracking-tight">
         How should {APP_NAME} reach your Gmail?
       </h1>
       <p
@@ -62,42 +84,44 @@ export function RouteStage({
         style={{ animationDelay: "120ms" }}
       >
         <Card
+          lit
+          icon={<PrivacyIcon size={18} />}
           title="Sign in with Google"
           subtitle={`Uses ${APP_NAME}’s sign-in, verified by Google.`}
-          points={POINTS.map((p) => p.paid)}
+          time="No setup"
+          points={POINTS.map((p) => ({ text: p.paid, wins: p.wins === "paid" }))}
         >
           {onTrial ? (
             <>
-              <button type="button" autoFocus className={BUTTON} onClick={onTrial}>
+              <button type="button" ref={first} className={PRIMARY} onClick={onTrial}>
                 Start free trial
               </button>
-              <button
-                type="button"
-                className="text-[13px] text-accent hover:underline"
-                onClick={() => onChoose("paid")}
-              >
+              <button type="button" className={LINK} onClick={() => onChoose("paid")}>
                 I have a license key
               </button>
             </>
           ) : (
-            <button type="button" autoFocus className={BUTTON} onClick={() => onChoose("paid")}>
+            <button type="button" ref={first} className={PRIMARY} onClick={() => onChoose("paid")}>
               Enter a license key
             </button>
           )}
         </Card>
         <Card
           className="mt-4 @[34rem]:mt-0"
+          icon={<AdvancedIcon size={18} />}
           title="Use your own Google credentials"
           subtitle="Uses credentials from your own Google Cloud project."
-          points={POINTS.map((p) => p.own)}
+          time="About 10 minutes to set up"
+          points={POINTS.map((p) => ({ text: p.own, wins: p.wins === "own" }))}
         >
-          <button type="button" className={BUTTON} onClick={() => onChoose("own")}>
+          <button type="button" className={SECONDARY} onClick={() => onChoose("own")}>
             Set up my own project
           </button>
           <button
             type="button"
             aria-expanded={involved}
-            className="text-[13px] text-accent hover:underline"
+            aria-controls="route-involved"
+            className={LINK}
             onClick={() => setInvolved((v) => !v)}
           >
             What’s involved
@@ -106,7 +130,12 @@ export function RouteStage({
       </div>
 
       {involved && (
-        <p className="onb-rise mt-4 max-w-[40rem] text-center text-[13px] leading-relaxed text-content/65">
+        <p
+          id="route-involved"
+          // Below the cards, it can open out of sight in a short window.
+          ref={(el) => el?.scrollIntoView({ block: "nearest", behavior: "smooth" })}
+          className="onb-rise mt-4 max-w-[40rem] text-center text-[13px] leading-relaxed text-content/65"
+        >
           In Google Cloud’s console you create a project, turn on the APIs {APP_NAME} uses, set up
           its sign-in screen, add each Gmail address as a test user, and download the credentials.{" "}
           {APP_NAME} walks you through each step, with pictures.
@@ -125,41 +154,79 @@ export function RouteStage({
 }
 
 /**
- * One route's card: its title, subtitle, points and buttons each take a
- * row of the grid both cards share (8 rows: the 5 points' own subgrid
- * inside), so the two line up.
+ * One route's card: its header, time, points and buttons each take a row
+ * of the grid both cards share (8 rows: the 5 points' own subgrid inside),
+ * so the two line up. A lit card has the accent's edge, wash and glow.
  */
 function Card({
+  lit = false,
+  icon,
   title,
   subtitle,
+  time,
   points,
   className = "",
   children,
 }: {
+  lit?: boolean;
+  icon: React.ReactNode;
   title: string;
   subtitle: string;
-  points: string[];
+  time: string;
+  points: { text: string; wins: boolean }[];
   className?: string;
   children: React.ReactNode;
 }) {
   return (
     <section
-      className={`row-span-8 grid grid-rows-subgrid rounded-2xl bg-background-raised p-6 ring-1 ring-stroke ${className}`}
+      className={`row-span-8 grid grid-rows-subgrid rounded-2xl p-6 ring-1 ${
+        lit
+          ? "bg-linear-to-b from-accent/10 via-accent/[0.03] to-background-raised shadow-[0_18px_40px_-14px_color-mix(in_srgb,var(--color-accent)_40%,transparent)] ring-accent/60"
+          : "bg-background-raised ring-stroke"
+      } ${className}`}
     >
-      <h2 className="text-[16px] font-semibold">{title}</h2>
-      <p className="mt-1.5 text-[13px] text-content/60">{subtitle}</p>
+      <div className="flex items-start gap-3 self-start">
+        <span
+          aria-hidden
+          className={`flex size-9 shrink-0 items-center justify-center rounded-[10px] ${
+            lit ? "bg-accent/15 text-accent" : "bg-selection text-content/70"
+          }`}
+        >
+          {icon}
+        </span>
+        <div className="min-w-0">
+          <h2 className="text-[16px] font-semibold">{title}</h2>
+          <p className="mt-0.5 text-[13px] text-content/60">{subtitle}</p>
+        </div>
+      </div>
+      <p
+        className={`mt-4 justify-self-start rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+          lit ? "bg-accent/15 text-accent" : "bg-selection text-content/65"
+        }`}
+      >
+        {time}
+      </p>
       <ul className="row-span-5 mt-4 grid grid-rows-subgrid text-[13px] text-content/85">
         {points.map((point) => (
           <li
-            key={point}
+            key={point.text}
             className="flex min-h-[34px] items-center gap-2.5 border-t border-stroke py-1.5"
           >
-            <span aria-hidden className="size-[5px] shrink-0 rounded-full bg-content/40" />
-            {point}
+            <span
+              aria-hidden
+              className={`flex w-4 shrink-0 justify-center ${lit ? "text-accent" : "text-content/55"}`}
+            >
+              {point.wins ? (
+                <CheckIcon size={15} strokeWidth={2.2} />
+              ) : (
+                <span className="size-[5px] rounded-full bg-current opacity-70" />
+              )}
+            </span>
+            {point.text}
           </li>
         ))}
       </ul>
-      <div className="mt-5 flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2">{children}</div>
+      <div className="mt-5 flex flex-col items-center gap-2.5">{children}</div>
     </section>
   );
 }

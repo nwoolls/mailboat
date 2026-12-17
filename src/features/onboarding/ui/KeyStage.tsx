@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { commands, type LicenseInfo, type PolarPage } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { useActivateLicense } from "../../../shared/lib/queries";
+import { ExternalIcon } from "../../../shared/ui/icons";
 import { activationError } from "../../license/model/license";
 
 const openPolar = (page: PolarPage) => void unwrap(commands.licenseOpen(page)).catch(() => {});
@@ -13,10 +14,13 @@ const openPolar = (page: PolarPage) => void unwrap(commands.licenseOpen(page)).c
  */
 export function KeyStage({
   license,
+  trial = false,
   onNext,
   onActivated,
 }: {
   license: LicenseInfo | undefined;
+  /** Polar's checkout was just opened for a trial, so the screen says so. */
+  trial?: boolean;
   onNext: () => void;
   /** A key was accepted. */
   onActivated: () => void;
@@ -25,16 +29,19 @@ export function KeyStage({
   // since; after a no (`refused`), the field is back for another key.
   if (license?.state === "active" || license?.state === "unverified")
     return <Accepted onNext={onNext} />;
-  return <Entry license={license} onActivated={onActivated} />;
+  return <Entry license={license} trial={trial} onActivated={onActivated} />;
 }
 
 function Entry({
   license,
+  trial,
   onActivated,
 }: {
   license: LicenseInfo | undefined;
+  trial: boolean;
   onActivated: () => void;
 }) {
+  const checkoutOpen = trial && !!license?.checkout;
   const [key, setKey] = useState("");
   const field = useRef<HTMLInputElement>(null);
   const activate = useActivateLicense();
@@ -49,19 +56,45 @@ function Entry({
 
   return (
     <form onSubmit={submit} className="flex max-w-[30rem] flex-col">
-      <h1 className="text-[22px] font-semibold tracking-tight">Paste your license key</h1>
-      <p className="mt-1 text-content/60">
-        When you start a trial or subscribe, Polar emails you a license key.{" "}
-        {license?.checkout && (
-          <button
-            type="button"
-            className="text-accent hover:underline"
-            onClick={() => openPolar("checkout")}
-          >
-            Open Polar’s checkout
-          </button>
-        )}
-      </p>
+      {checkoutOpen && (
+        <div
+          role="status"
+          className="mb-7 flex gap-3 rounded-xl bg-accent/10 px-4 py-3.5 text-[13px] leading-relaxed ring-1 ring-accent/35"
+        >
+          <ExternalIcon size={18} className="mt-px shrink-0 text-accent" />
+          <p>
+            <span className="font-semibold">Polar’s checkout is open in your browser.</span>
+            <br />
+            <span className="text-content/70">
+              Start the trial there, and Polar emails you a license key.
+            </span>{" "}
+            <button
+              type="button"
+              className="text-accent hover:underline"
+              onClick={() => openPolar("checkout")}
+            >
+              Open it again
+            </button>
+          </p>
+        </div>
+      )}
+      <h1 className="text-[22px] font-semibold tracking-tight">
+        {checkoutOpen ? "Then paste your license key" : "Paste your license key"}
+      </h1>
+      {!checkoutOpen && (
+        <p className="mt-1 text-content/60">
+          When you start a trial or subscribe, Polar emails you a license key.{" "}
+          {license?.checkout && (
+            <button
+              type="button"
+              className="text-accent hover:underline"
+              onClick={() => openPolar("checkout")}
+            >
+              Open Polar’s checkout
+            </button>
+          )}
+        </p>
+      )}
 
       <label htmlFor="license-key" className="mt-8 text-[12px] font-medium text-content/70">
         License key

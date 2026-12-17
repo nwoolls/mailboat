@@ -185,17 +185,17 @@ test("each point stays level with the other card's, at any window width", async 
     await open(page, "stage=route&paid");
     const cards = page.locator("section");
     await expect(cards).toHaveCount(2);
-    const rows = async (card: number) =>
-      cards
-        .nth(card)
-        .locator("li")
-        .evaluateAll((items) =>
-          items.map((li) => {
-            const r = li.getBoundingClientRect();
-            return { top: r.top, height: r.height, fits: li.scrollWidth <= li.clientWidth };
-          }),
-        );
-    const [paid, own] = [await rows(0), await rows(1)];
+    // Both cards in one call, so in one frame: the cards rise in as the
+    // screen opens, and two calls a frame apart read two positions.
+    const [paid = [], own = []] = await cards.evaluateAll((sections) =>
+      sections.map((card) =>
+        [...card.querySelectorAll("li")].map((li) => {
+          const r = li.getBoundingClientRect();
+          return { top: r.top, height: r.height, fits: li.scrollWidth <= li.clientWidth };
+        }),
+      ),
+    );
+    expect(paid, `${width}px`).toHaveLength(5);
     expect(paid.every((r) => r.fits) && own.every((r) => r.fits), `${width}px`).toBe(true);
     const side = await cards.evaluateAll((s) => s.map((c) => c.getBoundingClientRect().left));
     // One column only where two don't fit.
@@ -220,6 +220,18 @@ test("the trial opens Polar's checkout and waits for the key", async ({ page }) 
   await page.getByRole("button", { name: "Start free trial" }).click();
   await expect(page.getByLabel("License key")).toBeFocused();
   expect(await order(page)).toEqual(["license_open:checkout"]);
+  // The key screen says the checkout is open, and can open it again.
+  await expect(page.getByRole("status")).toContainText("Polar’s checkout is open");
+  await page.getByRole("button", { name: "Open it again" }).click();
+  expect(await order(page)).toEqual(["license_open:checkout", "license_open:checkout"]);
+});
+
+test("I have a license key goes to the key without the checkout's note", async ({ page }) => {
+  await open(page, "stage=route&paid");
+  await page.getByRole("button", { name: "I have a license key" }).click();
+  await expect(page.getByRole("heading", { name: "Paste your license key" })).toBeVisible();
+  await expect(page.getByText(/checkout is open/)).toHaveCount(0);
+  expect(await order(page)).toEqual([]);
 });
 
 test("without a checkout, the paid card only takes a key", async ({ page }) => {
@@ -279,27 +291,44 @@ test("the own route's sign-in doesn't ask for the paid client", async ({ page })
   await expect.poll(() => order(page)).toEqual(["account_add:own"]);
 });
 
-test("each route's first step leads back to the choice, from the same place", async ({ page }) => {
-  const backFrom = async (query: string, heading: string) => {
+test("Back sits at the foot of the rail on both routes, and leads to the choice", async ({
+  page,
+}) => {
+  for (const [query, heading] of [
+    ["stage=google&paid&route=own", "Set up your Google Cloud project"],
+    ["stage=key&paid&route=paid", "Paste your license key"],
+  ] as const) {
     await open(page, query);
     await expect(page.getByRole("heading", { name: heading })).toBeVisible();
-    const back = page.getByRole("button", { name: "‹ Back" });
-    // Measured once the stage has slid in.
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () => document.getAnimations().filter((a) => a.playState === "running").length,
-        ),
-      )
-      .toBe(0);
+    const back = page.getByRole("navigation", { name: "Setup" }).getByRole("button", {
+      name: "Back",
+      exact: true,
+    });
+    // Below the steps, as Settings has its Back.
+    const steps = await page.getByRole("navigation", { name: "Setup" }).locator("ol").boundingBox();
     const box = await back.boundingBox();
+    expect(box!.y).toBeGreaterThan(steps!.y + steps!.height);
     await back.click();
     await expect(page.getByText("Nothing to set up or maintain")).toBeVisible();
-    return box!;
-  };
-  const own = await backFrom("stage=google&paid&route=own", "Set up your Google Cloud project");
-  const paid = await backFrom("stage=key&paid&route=paid", "Paste your license key");
-  expect([paid.x, paid.y]).toEqual([own.x, own.y]);
+  }
+});
+
+test("the route screen opens at its top, even in a short window", async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 420 });
+  await open(page, "stage=route&paid");
+  await expect(page.getByRole("button", { name: "Start free trial" })).toBeFocused();
+  await expect(page.getByRole("heading", { name: /reach your Gmail/ })).toBeInViewport();
+});
+
+test("What’s involved brings its text into view, even in a short window", async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 420 });
+  await open(page, "stage=route&paid");
+  // As someone would see it: the link just in view at the window's bottom
+  // edge. (Playwright's click would scroll it to the middle first.)
+  const involved = page.getByRole("button", { name: "What’s involved" });
+  await involved.evaluate((el) => el.scrollIntoView({ block: "end" }));
+  await involved.dispatchEvent("click");
+  await expect(page.getByText(/In Google Cloud’s console/)).toBeInViewport({ ratio: 1 });
 });
 
 test("without the paid option, Google Cloud has no way back", async ({ page }) => {
@@ -307,5 +336,5 @@ test("without the paid option, Google Cloud has no way back", async ({ page }) =
   await expect(
     page.getByRole("heading", { name: "Set up your Google Cloud project" }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "‹ Back" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Back", exact: true })).toHaveCount(0);
 });
