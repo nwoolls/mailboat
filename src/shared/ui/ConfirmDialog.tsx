@@ -56,7 +56,11 @@ export function ConfirmDialog({
         {title}
       </h2>
       <div className="selectable space-y-2 text-content/70">{children}</div>
-      {error && <p className="selectable mt-3 text-xs text-danger">{error}</p>}
+      {error && (
+        <p role="alert" className="selectable mt-3 text-xs text-danger">
+          {error}
+        </p>
+      )}
       <div className="mt-5 flex justify-end gap-2">
         {!hideCancel && (
           <button

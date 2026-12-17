@@ -313,13 +313,17 @@ pub async fn license_deactivate(
     }
     let endpoint = Endpoint::built_in();
     let done = deactivate_with(&state.db, state.secrets.as_ref(), endpoint.as_ref()).await;
+    if done.is_ok() {
+        // The paid accounts' access tokens kept in memory would otherwise
+        // work for up to an hour; without them, their next request stops.
+        // Before the window hears of it, so it never shows a removal that
+        // hasn't taken effect.
+        state.forget_paid_access_tokens().await;
+    }
     if endpoint.is_some() {
         publish(&app, &state.db, true);
     }
     done?;
-    // The paid accounts' access tokens kept in memory would otherwise
-    // work for up to an hour; without them, sync and sending stop now.
-    state.forget_access_tokens().await;
     Ok(info(&state.db)?)
 }
 
@@ -483,6 +487,8 @@ mod tests {
         assert_eq!(i.state, LicenseState::Active);
         assert_eq!(i.until, Some(r.granted_at + license::GRACE));
         assert_eq!(i.display_key.as_deref(), Some("****-1111"));
+        assert_eq!(i.email.as_deref(), Some("maya@x.example"));
+        assert_eq!(i.device_limit, Some(3));
         assert_eq!(i.checked_at, Some(r.checked_at));
 
         for (answer, state) in [

@@ -288,7 +288,7 @@ test("a key is checked with Polar, then Gmail accounts sign in the app's own way
   await expect(page.getByText("What Google will show you")).toHaveCount(0);
   await page.getByRole("button", { name: "Sign in with Google" }).click();
   // The accepted key asks for a sync first, for accounts it unpaused.
-  await expect.poll(() => order(page)).toEqual(["sync_now", "account_add:true"]);
+  await expect.poll(() => order(page)).toEqual(["sync_now:null", "account_add:true"]);
 });
 
 test("a paid route saved without a license comes back to the key, then goes on", async ({

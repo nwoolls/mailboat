@@ -90,7 +90,7 @@ test("a refused license takes a new key, which wakes the sync", async ({ page })
   await page.getByRole("button", { name: "Activate" }).click();
   await expect(page.getByText("Checked with Polar today.")).toBeVisible();
   await expect(field).toHaveCount(0);
-  await expect.poll(() => order(page)).toContain("sync_now");
+  await expect.poll(() => order(page)).toContain("sync_now:null");
 });
 
 test("removing this computer asks first, and says when Polar can't be reached", async ({
@@ -119,4 +119,20 @@ test("a removed computer stays on the page, ready for a key", async ({ page }) =
   await expect(page.getByText("billing@x.example")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Enter a key" })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Remove this/ })).toHaveCount(0);
+});
+
+test("a key being typed stays when a check says the old license still works", async ({ page }) => {
+  await openSubscription(page, "&license=refused");
+  await page.getByRole("button", { name: "Enter a key" }).click();
+  await page.getByLabel("License key").fill("MADE-UP-KEY");
+  await page.evaluate(async () => {
+    const w = window as unknown as {
+      __setLicenseState: (state: string) => void;
+      __invalidateAll: () => Promise<void>;
+    };
+    w.__setLicenseState("unverified");
+    await w.__invalidateAll();
+  });
+  await expect(page.getByText("Can’t reach Polar right now.", { exact: false })).toBeVisible();
+  await expect(page.getByLabel("License key")).toHaveValue("MADE-UP-KEY");
 });

@@ -4127,8 +4127,9 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       and removing this computer; also the email address the license was
       bought with and how many computers it covers, from Polar's answer.
       The plan, price and renewal date stay on Polar's portal (no server
-      of ours to read them). Removing this computer also drops the access
-      tokens kept in memory, so sync and sending stop at once. Activating a key syncs every account
+      of ours to read them). Removing this computer also drops the paid
+      accounts' access tokens kept in memory, so their next Gmail request
+      stops (one already sent finishes). Activating a key syncs every account
       again at once. Left: the release workflow passing the organization
       and both addresses)*
 - [ ] An ended subscription (canceled anywhere, failed payment, trial

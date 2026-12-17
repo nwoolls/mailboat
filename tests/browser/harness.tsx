@@ -512,6 +512,14 @@ let harnessLicense = {
   portal: true,
 };
 
+// `window.__setLicenseState(state)`: a check changed the license's state
+// (then `window.__invalidateAll()`).
+(window as unknown as { __setLicenseState: (state: string) => void }).__setLicenseState = (
+  state,
+) => {
+  harnessLicense = { ...harnessLicense, state };
+};
+
 const answer = (cmd: string, args: unknown): unknown => {
   switch (cmd) {
     case "license_status":
@@ -564,7 +572,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       };
       return harnessLicense;
     case "sync_now":
-      record("sync_now");
+      record(`sync_now:${JSON.stringify((args as { accountIds: unknown }).accountIds)}`);
       return null;
     case "account_add":
       record(`account_add:${String((args as { paid: boolean | null }).paid)}`);

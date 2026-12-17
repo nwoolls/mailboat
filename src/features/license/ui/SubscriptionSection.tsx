@@ -52,8 +52,9 @@ function LicenseGroup({ info }: { info: LicenseInfo }) {
   const [now] = useState(() => Date.now());
   const status = licenseStatus(info, now);
   const [entering, setEntering] = useState(false);
-  // Entering a key that's accepted closes the field: the state says so.
-  const keyField = entering && status.needsKey;
+  // Once open, the field stays until the key is accepted or canceled, even
+  // if a check meanwhile says the old license still works.
+  const keyField = entering;
   return (
     <Group title="Your license">
       <Row
