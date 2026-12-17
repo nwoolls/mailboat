@@ -13246,10 +13246,12 @@ Releasing).*
       confirmed first. The app uses the best kind the list offers: the
       one-click request, sent from this computer (HTTPS only, public hosts
       only, no proxy, no redirect followed, no cookies); an email to the list's
-      `mailto:` address, sent from the account the mail came to, which lands
-      in Sent; or the list's page, opened in the browser. Only when a DKIM
+      `mailto:` address, sent from the account the mail came to (through
+      Gmail, or the mail server set up for that address), which lands in
+      Sent; or the list's page, opened in the browser. Only when a DKIM
       signature that Gmail passed covers the list headers (as RFC 8058 asks
-      for one-click), never in Spam or Trash. One-click and email are
+      for one-click), never in Spam or Trash. `List-Id` names the list only
+      when signed too; otherwise the sender's address does. One-click and email are
       remembered per list and account on this computer, so the email then
       says "Unsubscribed"; a page isn't, since the app can't tell whether
       it was finished. Sync asks for the list headers with the others, at no

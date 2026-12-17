@@ -54,7 +54,8 @@ describe("unsubscribe", () => {
   });
 
   it("dates the list left", () => {
-    expect(unsubscribedHint(Date.UTC(2026, 11, 17, 12), "en-US")).toBe(
+    // Noon on that day where the test runs, so every time zone reads it so.
+    expect(unsubscribedHint(new Date(2026, 11, 17, 12).getTime(), "en-US")).toBe(
       "You unsubscribed from this list on Dec 17, 2026.",
     );
   });

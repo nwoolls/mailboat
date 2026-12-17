@@ -58,7 +58,8 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 /// `messages.list_json` (NULL there: not asked yet).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListHeaders {
-    /// `List-Id`'s identifier, lower case, without its angle brackets.
+    /// `List-Id`'s identifier, lower case, without its angle brackets; only
+    /// when a signature Gmail passed covers it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub list_id: Option<String>,
     /// The first web address (`https:`, or `http:` for a page to open).
@@ -73,8 +74,8 @@ pub struct ListHeaders {
     /// A signature Gmail passed covers `List-Unsubscribe`.
     #[serde(default)]
     pub signed: bool,
-    /// It covers `List-Unsubscribe-Post` too (RFC 8058's condition for
-    /// one-click).
+    /// The same signature covers `List-Unsubscribe-Post` too (RFC 8058's
+    /// condition for one-click).
     #[serde(default)]
     pub post_signed: bool,
 }
@@ -86,19 +87,28 @@ impl ListHeaders {
         let (web, mailto) = parse::header(part, "List-Unsubscribe")
             .map(addresses)
             .unwrap_or_default();
-        let signed = signed_headers(part);
-        // A header added above a signed one isn't covered by the
-        // signature, but would be the one read: a second copy of either
-        // counts as unsigned.
-        let covered = |name: &str| count(part, name) == 1 && signed.iter().any(|h| h == name);
+        let passes = signed_headers(part);
+        // Each header must be signed by one signature Gmail passed. A
+        // header added above a signed one isn't covered by the signature,
+        // but would be the one read: a second copy counts as unsigned.
+        let covered = |names: &[&str]| {
+            names.iter().all(|name| count(part, name) == 1)
+                && passes
+                    .iter()
+                    .any(|signed| names.iter().all(|name| signed.iter().any(|h| h == name)))
+        };
         Self {
-            list_id: parse::header(part, "List-Id").and_then(list_id),
+            // Unsigned, it could name another list: the sender's address
+            // stands for the list instead (`key`).
+            list_id: parse::header(part, "List-Id")
+                .filter(|_| covered(&["list-id"]))
+                .and_then(list_id),
             web,
             mailto,
             one_click: parse::header(part, "List-Unsubscribe-Post")
                 .is_some_and(|v| v.trim().eq_ignore_ascii_case("List-Unsubscribe=One-Click")),
-            signed: covered("list-unsubscribe"),
-            post_signed: covered("list-unsubscribe-post"),
+            signed: covered(&["list-unsubscribe"]),
+            post_signed: covered(&["list-unsubscribe", "list-unsubscribe-post"]),
         }
     }
 
@@ -378,7 +388,20 @@ pub async fn run(
         UnsubscribeKind::Email => {
             let mailto = headers.mailto.as_deref().unwrap_or_default();
             let account = crate::db::accounts::get(&db.conn(), found.account)?;
-            compose::send(db, gmail, secrets, &unsubscribe_email(&account, mailto)?).await?;
+            // The server's or the composer's own words could quote the
+            // list's address, which carries its token: say it plainly.
+            compose::send(db, gmail, secrets, &unsubscribe_email(&account, mailto)?)
+                .await
+                .map_err(|e| match e {
+                    CoreError::Invalid(_) => {
+                        CoreError::Invalid("The list’s unsubscribe address isn’t valid.".into())
+                    }
+                    CoreError::Api { status, .. } => CoreError::Api {
+                        status,
+                        message: "the mail server refused the unsubscribe email".into(),
+                    },
+                    other => other,
+                })?;
         }
         UnsubscribeKind::Website => {
             return Ok(Outcome::Website(headers.web.unwrap_or_default()));
@@ -426,23 +449,40 @@ fn unsubscribe_email(account: &crate::model::Account, mailto: &str) -> Result<Ou
     })
 }
 
-/// The first usable web and `mailto:` addresses in `List-Unsubscribe`:
-/// `<…>` entries, comma-separated. A web address must name a public host,
-/// and a `mailto:` address valid recipients.
+/// The first usable web and `mailto:` addresses in `List-Unsubscribe`
+/// (RFC 2369): `<…>` entries, comma-separated, with (comments) between
+/// them skipped. Anything else ends the list there. A web address must
+/// name a public host, and a `mailto:` address valid recipients.
 fn addresses(value: &str) -> (Option<String>, Option<String>) {
+    let mut entries = Vec::new();
+    let mut inside: Option<String> = None;
+    let mut depth = 0usize;
+    let mut expecting = true;
+    for c in value.chars() {
+        if let Some(entry) = inside.as_mut() {
+            if c == '>' {
+                entries.extend(inside.take());
+                expecting = false;
+            } else {
+                entry.push(c);
+            }
+            continue;
+        }
+        match c {
+            '(' => depth += 1,
+            ')' if depth > 0 => depth -= 1,
+            _ if depth > 0 => {}
+            '<' if expecting => inside = Some(String::new()),
+            ',' => expecting = true,
+            c if c.is_whitespace() => {}
+            _ => break,
+        }
+    }
     let mut web = None;
     let mut mailto = None;
-    let mut rest = value;
-    while let Some(start) = rest.find('<') {
-        let Some(len) = rest[start + 1..].find('>') else {
-            break;
-        };
+    for entry in entries {
         // Folded headers can leave spaces inside the brackets.
-        let entry: String = rest[start + 1..start + 1 + len]
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .collect();
-        rest = &rest[start + 1 + len + 1..];
+        let entry: String = entry.chars().filter(|c| !c.is_whitespace()).collect();
         if entry.is_empty() || entry.len() > MAX_ADDRESS {
             continue;
         }
@@ -461,12 +501,18 @@ fn addresses(value: &str) -> (Option<String>, Option<String>) {
 }
 
 /// A `mailto:` address and its recipients, if there is at least one and
-/// every one is a valid address.
+/// each entry is exactly one valid address (nothing dropped on the way).
 fn mailto_recipients(mailto: &str) -> Option<(crate::mail::mailto::Mailto, Vec<Address>)> {
     let link = crate::mail::mailto::parse(mailto)?;
-    let to = parse::parse_address_list(&link.to.join(", "));
-    (!to.is_empty() && to.iter().all(|a| compose::mime::valid_email(&a.email)))
-        .then_some((link, to))
+    let mut to = Vec::new();
+    for entry in &link.to {
+        let parsed = parse::parse_address_list(entry);
+        match parsed.as_slice() {
+            [one] if compose::mime::valid_email(&one.email) => to.push(one.clone()),
+            _ => return None,
+        }
+    }
+    (!to.is_empty()).then_some((link, to))
 }
 
 /// A web address on a public host: never the reader's own computer or
@@ -499,13 +545,14 @@ fn count(part: &MessagePart, name: &str) -> usize {
         .count()
 }
 
-/// The headers (lower case) that a DKIM signature Gmail passed covers: the
-/// `h=` of each `DKIM-Signature` that Gmail's `Authentication-Results`
-/// says `dkim=pass` for. Gmail puts its `Authentication-Results` above
-/// every header that came with the email, so only the first one counts: a
-/// sender can write any below it. A pass names its signature by the start
-/// of its `b=` (`header.b`), else by domain and selector.
-fn signed_headers(part: &MessagePart) -> Vec<String> {
+/// For each DKIM signature Gmail passed, the headers (lower case) it
+/// covers: the `h=` of the `DKIM-Signature` that Gmail's
+/// `Authentication-Results` names in a `dkim=pass`. Gmail puts its
+/// `Authentication-Results` above every header that came with the email,
+/// so only the first one counts: a sender can write any below it. A pass
+/// names its signature by the start of its `b=` (`header.b`); one that
+/// doesn't, or names it ambiguously, counts for nothing.
+fn signed_headers(part: &MessagePart) -> Vec<Vec<String>> {
     let Some(first) = part
         .headers
         .iter()
@@ -513,12 +560,11 @@ fn signed_headers(part: &MessagePart) -> Vec<String> {
     else {
         return Vec::new();
     };
-    let mut results = first.value.split(';');
-    if !results
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .eq_ignore_ascii_case("mx.google.com")
+    let mut results = result_parts(&first.value).into_iter();
+    let server = results.next().unwrap_or_default();
+    if !words(&server)
+        .first()
+        .is_some_and(|w| w.eq_ignore_ascii_case("mx.google.com"))
     {
         return Vec::new();
     }
@@ -528,83 +574,162 @@ fn signed_headers(part: &MessagePart) -> Vec<String> {
         .filter(|h| h.name.eq_ignore_ascii_case("DKIM-Signature"))
         .map(|h| Signature::read(&h.value))
         .collect();
-    let mut covered = Vec::new();
-    for pass in results.filter_map(Pass::read) {
-        // Anyone can add a signature that fails but starts like the one
-        // that passed: when several match, only what all of them cover
-        // counts.
-        let mut matching = signatures.iter().filter(|sig| pass.names(sig));
-        let Some(first) = matching.next() else {
-            continue;
-        };
-        let mut common = first.headers.clone();
-        for other in matching {
-            common.retain(|h| other.headers.contains(h));
-        }
-        covered.extend(common);
-    }
-    covered
+    results
+        .filter_map(|r| Pass::read(&r))
+        .filter_map(|pass| {
+            // Anyone can add a signature that fails but starts like the one
+            // that passed: when several match, only what all of them cover
+            // counts.
+            let mut matching = signatures.iter().filter(|sig| pass.names(sig));
+            let mut common = matching.next()?.headers.clone();
+            for other in matching {
+                common.retain(|h| other.headers.contains(h));
+            }
+            Some(common)
+        })
+        .collect()
 }
 
-/// One `dkim=pass` in `Authentication-Results` (RFC 8601).
+/// An `Authentication-Results` value (RFC 8601) split at its top-level
+/// `;`, unfolded, with (comments) taken out. A quoted string is kept
+/// whole, whatever it holds.
+fn result_parts(value: &str) -> Vec<String> {
+    let mut parts = vec![String::new()];
+    let (mut depth, mut quoted, mut escaped) = (0usize, false, false);
+    for c in value.chars() {
+        let last = parts.len() - 1;
+        if escaped {
+            escaped = false;
+            if depth == 0 {
+                parts[last].push(c);
+            }
+            continue;
+        }
+        match c {
+            '\\' if quoted || depth > 0 => {
+                escaped = true;
+                if depth == 0 {
+                    parts[last].push(c);
+                }
+            }
+            '"' if depth == 0 => {
+                quoted = !quoted;
+                parts[last].push(c);
+            }
+            '(' if !quoted => depth += 1,
+            ')' if !quoted && depth > 0 => depth -= 1,
+            _ if depth > 0 => {}
+            ';' if !quoted => parts.push(String::new()),
+            c if c.is_whitespace() => parts[last].push(' '),
+            c => parts[last].push(c),
+        }
+    }
+    parts.into_iter().map(|p| p.trim().to_string()).collect()
+}
+
+/// A result's words, a quoted string being one, with any spaces around
+/// `=` closed up: `dkim = pass` is `dkim=pass`.
+fn words(result: &str) -> Vec<String> {
+    let mut raw = vec![String::new()];
+    let (mut quoted, mut escaped) = (false, false);
+    for c in result.chars() {
+        let last = raw.len() - 1;
+        if escaped {
+            escaped = false;
+        } else if c == '\\' && quoted {
+            escaped = true;
+        } else if c == '"' {
+            quoted = !quoted;
+        } else if c == ' ' && !quoted {
+            raw.push(String::new());
+            continue;
+        }
+        raw[last].push(c);
+    }
+    let mut out: Vec<String> = Vec::new();
+    for word in raw.into_iter().filter(|w| !w.is_empty()) {
+        match out.last_mut() {
+            Some(prev) if prev.ends_with('=') || word.starts_with('=') => prev.push_str(&word),
+            _ => out.push(word),
+        }
+    }
+    out
+}
+
+/// One `dkim=pass` in `Authentication-Results`.
 struct Pass {
-    /// `header.b`: the start of the signature's `b=`.
-    b: Option<String>,
-    /// `header.d`, or the domain of `header.i`, lower case.
+    /// `header.b`: the start of the signature's `b=`, lower case.
+    b: String,
+    /// `header.d`, `header.i` and `header.s`, when given, lower case.
     domain: Option<String>,
-    /// `header.s`.
+    identity: Option<String>,
     selector: Option<String>,
 }
 
 impl Pass {
+    /// `None` for any other result, or one that names its signature
+    /// ambiguously: no `header.b`, a property twice, or a quoted value.
     fn read(result: &str) -> Option<Self> {
-        let mut words = result.split_whitespace();
-        if !words.next()?.eq_ignore_ascii_case("dkim=pass") {
+        let words = words(result);
+        let (first, props) = words.split_first()?;
+        if !first.eq_ignore_ascii_case("dkim=pass") {
             return None;
         }
-        let mut pass = Pass {
-            b: None,
-            domain: None,
-            selector: None,
-        };
-        for word in words {
-            let Some((key, value)) = word.split_once('=') else {
+        let mut b = None;
+        let (mut domain, mut identity, mut selector) = (None, None, None);
+        for prop in props {
+            let Some((key, value)) = prop.split_once('=') else {
                 continue;
             };
-            match key.to_ascii_lowercase().as_str() {
-                "header.b" => pass.b = Some(value.to_string()),
-                "header.d" => pass.domain = Some(value.to_ascii_lowercase()),
-                "header.i" if pass.domain.is_none() => {
-                    pass.domain = value.rsplit_once('@').map(|(_, d)| d.to_ascii_lowercase());
-                }
-                "header.s" => pass.selector = Some(value.to_string()),
-                _ => {}
+            let slot = match key.to_ascii_lowercase().as_str() {
+                "header.b" => &mut b,
+                "header.d" => &mut domain,
+                "header.i" => &mut identity,
+                "header.s" => &mut selector,
+                _ => continue,
+            };
+            if slot.is_some() || value.is_empty() || value.starts_with('"') {
+                return None;
             }
+            *slot = Some(value.to_ascii_lowercase());
         }
-        Some(pass)
+        Some(Pass {
+            b: b?,
+            domain,
+            identity,
+            selector,
+        })
     }
 
-    /// Whether this pass is for that signature.
+    /// Whether this pass is for that signature: its `b=` starts with
+    /// `header.b`, and every other property given agrees with it.
     fn names(&self, sig: &Signature) -> bool {
-        match &self.b {
-            Some(b) => !b.is_empty() && sig.b.starts_with(b.as_str()),
-            None => {
-                self.domain.is_some()
-                    && self.domain == sig.domain
-                    && self.selector.is_some()
-                    && self.selector == sig.selector
-            }
-        }
+        sig.b.to_ascii_lowercase().starts_with(&self.b)
+            && self
+                .domain
+                .as_ref()
+                .is_none_or(|d| sig.domain.as_ref() == Some(d))
+            && self
+                .selector
+                .as_ref()
+                .is_none_or(|s| sig.selector.as_ref() == Some(s))
+            && self
+                .identity
+                .as_ref()
+                .is_none_or(|i| sig.identity().as_ref() == Some(i))
     }
 }
 
-/// The parts of a `DKIM-Signature` (RFC 6376) that say what it signed.
+/// The parts of a `DKIM-Signature` (RFC 6376) that say what it signed,
+/// lower case except `b=`.
 struct Signature {
     domain: Option<String>,
+    /// `i=`, if given.
+    agent: Option<String>,
     selector: Option<String>,
     /// `b=`, without the folding.
     b: String,
-    /// `h=`, lower case.
+    /// `h=`.
     headers: Vec<String>,
 }
 
@@ -612,6 +737,7 @@ impl Signature {
     fn read(value: &str) -> Self {
         let mut sig = Signature {
             domain: None,
+            agent: None,
             selector: None,
             b: String::new(),
             headers: Vec::new(),
@@ -623,7 +749,8 @@ impl Signature {
             let value: String = value.chars().filter(|c| !c.is_whitespace()).collect();
             match key.trim() {
                 "d" => sig.domain = Some(value.to_ascii_lowercase()),
-                "s" => sig.selector = Some(value),
+                "i" => sig.agent = Some(value.to_ascii_lowercase()),
+                "s" => sig.selector = Some(value.to_ascii_lowercase()),
                 "b" => sig.b = value,
                 "h" => {
                     sig.headers = value
@@ -636,6 +763,14 @@ impl Signature {
             }
         }
         sig
+    }
+
+    /// The identity it signs for: `i=`, else `@` and its domain (RFC 6376
+    /// §3.5), which is what `header.i` reports.
+    fn identity(&self) -> Option<String> {
+        self.agent
+            .clone()
+            .or_else(|| self.domain.as_ref().map(|d| format!("@{d}")))
     }
 }
 
@@ -671,7 +806,7 @@ mod tests {
     /// The signature `GMAIL_PASS` passed, covering both list headers.
     const SIGNED: (&str, &str) = (
         "DKIM-Signature",
-        "v=1; a=rsa-sha256; d=news.x.example; s=s1;\r\n h=from:subject:list-unsubscribe:\r\n list-unsubscribe-post; bh=abc=;\r\n b=Q1w2E3r4 T5y6U7i8=",
+        "v=1; a=rsa-sha256; d=news.x.example; s=s1;\r\n h=from:subject:list-id:list-unsubscribe:\r\n list-unsubscribe-post; bh=abc=;\r\n b=Q1w2E3r4 T5y6U7i8=",
     );
 
     #[test]
@@ -758,6 +893,13 @@ mod tests {
         assert_eq!(addresses(&long), (None, None));
         // Unclosed or empty brackets end quietly.
         assert_eq!(addresses("<> <https://x.example/u"), (None, None));
+        // An address inside a comment isn't one of the list's.
+        let (web, _) = addresses("(see <https://other.x.example/u>) <https://x.example/u>");
+        assert_eq!(web.as_deref(), Some("https://x.example/u"));
+        // Anything but entries ends the list.
+        assert_eq!(addresses("junk <https://x.example/u>"), (None, None));
+        // Every recipient must be usable, none dropped.
+        assert_eq!(addresses("<mailto:leave@x.example,nobody>").1, None);
         // A `mailto:` that can't be sent to gives way to the next.
         let (web, mailto) = addresses(
             "<mailto:not an address>, <mailto:>, <mailto:leave@x.example>, <https://x.example/u>",
@@ -767,8 +909,9 @@ mod tests {
         assert_eq!(addresses("<mailto:a@b@x.example>").1, None);
     }
 
+    /// Every header some passing signature covers.
     fn signed(headers: &[(&str, &str)]) -> Vec<String> {
-        signed_headers(&part(headers))
+        signed_headers(&part(headers)).concat()
     }
 
     #[test]
@@ -834,20 +977,107 @@ mod tests {
             read(&[GMAIL_PASS, other_headers, lookalike, list, post]).kind(),
             None
         );
-        // A pass with no header.b names its signature by domain and selector.
+        // A pass with no header.b can't say which signature it was for.
         let by_name = (
             "Authentication-Results",
-            "mx.google.com; dkim=pass header.i=@News.X.example header.s=s1",
+            "mx.google.com; dkim=pass header.i=@news.x.example header.s=s1",
         );
-        assert_eq!(
-            read(&[by_name, SIGNED, list, post]).kind(),
-            Some(UnsubscribeKind::OneClick)
-        );
+        assert_eq!(read(&[by_name, SIGNED, list, post]).kind(), None);
+        // Every property given must agree with the signature.
         let wrong_selector = (
             "Authentication-Results",
-            "mx.google.com; dkim=pass header.i=@news.x.example header.s=s2",
+            "mx.google.com; dkim=pass header.i=@news.x.example header.s=s2 header.b=Q1w2E3r4",
         );
         assert_eq!(read(&[wrong_selector, SIGNED, list, post]).kind(), None);
+        let twice = (
+            "Authentication-Results",
+            "mx.google.com; dkim=pass header.b=Q1w2E3r4 header.b=Zz",
+        );
+        assert_eq!(read(&[twice, SIGNED, list, post]).kind(), None);
+    }
+
+    #[test]
+    fn header_i_is_the_signatures_identity_not_its_domain() {
+        let list = ("List-Unsubscribe", "<mailto:leave@news.x.example>");
+        let read = |headers: &[(&str, &str)]| ListHeaders::from_part(&part(headers));
+        let with_agent = (
+            "DKIM-Signature",
+            "v=1; d=x.example; i=@news.x.example; s=s1; h=from:list-unsubscribe; b=Q1w2E3r4T5",
+        );
+        let pass = |i: &str| {
+            format!("mx.google.com; dkim=pass header.i={i} header.s=s1 header.b=Q1w2E3r4")
+        };
+        let same = pass("@news.x.example");
+        let other = pass("@x.example");
+        assert!(read(&[("Authentication-Results", &same), with_agent, list]).signed);
+        assert!(!read(&[("Authentication-Results", &other), with_agent, list]).signed);
+    }
+
+    #[test]
+    fn one_click_needs_both_headers_under_one_signature() {
+        let list = (
+            "List-Unsubscribe",
+            "<https://news.x.example/u>, <mailto:leave@news.x.example>",
+        );
+        let post = ("List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
+        let results = (
+            "Authentication-Results",
+            "mx.google.com; dkim=pass header.b=Aaaa1111; dkim=pass header.b=Bbbb2222",
+        );
+        let first = (
+            "DKIM-Signature",
+            "v=1; d=news.x.example; s=a; h=from:list-unsubscribe; b=Aaaa1111xx",
+        );
+        let second = (
+            "DKIM-Signature",
+            "v=1; d=news.x.example; s=b; h=from:list-unsubscribe-post; b=Bbbb2222xx",
+        );
+        let h = ListHeaders::from_part(&part(&[results, first, second, list, post]));
+        assert_eq!(h.kind(), Some(UnsubscribeKind::Email));
+    }
+
+    #[test]
+    fn comments_and_quoted_text_dont_make_a_result() {
+        let list = ("List-Unsubscribe", "<mailto:leave@news.x.example>");
+        let read = |results: &str| {
+            ListHeaders::from_part(&part(&[("Authentication-Results", results), SIGNED, list]))
+                .signed
+        };
+        // A pass only inside a comment, or inside a quoted address.
+        assert!(!read(
+            "mx.google.com; spf=pass (; dkim=pass header.b=Q1w2E3r4)"
+        ));
+        assert!(!read(
+            "mx.google.com; spf=pass smtp.mailfrom=\"a;dkim=pass header.b=Q1w2E3r4\"@x.example"
+        ));
+        // A comment before a real pass, and spaces around `=`, are fine.
+        assert!(read(
+            "mx.google.com; (checked) dkim = pass header.b = Q1w2E3r4 (good); spf=pass"
+        ));
+        // A quoted identifier isn't trusted.
+        assert!(!read("mx.google.com; dkim=pass header.b=\"Q1w2E3r4\""));
+    }
+
+    #[test]
+    fn an_unsigned_list_id_doesnt_name_the_list() {
+        let list = ("List-Unsubscribe", "<mailto:leave@news.x.example>");
+        let id = ("List-Id", "<weekly.news.x.example>");
+        let read = |headers: &[(&str, &str)]| ListHeaders::from_part(&part(headers));
+        // A signature that doesn't cover List-Id: the sender stands for
+        // the list.
+        let without_id = (
+            "DKIM-Signature",
+            "v=1; d=news.x.example; s=s1; h=from:list-unsubscribe; b=Q1w2E3r4T5",
+        );
+        let unsigned = read(&[GMAIL_PASS, without_id, list, id]);
+        assert_eq!(unsigned.list_id, None);
+        assert_eq!(unsigned.key("News@News.x.example"), "news@news.x.example");
+        let with_id = (
+            "DKIM-Signature",
+            "v=1; d=news.x.example; s=s1; h=from:list-id:list-unsubscribe; b=Q1w2E3r4T5",
+        );
+        let signed = read(&[GMAIL_PASS, with_id, list, id]);
+        assert_eq!(signed.list_id.as_deref(), Some("weekly.news.x.example"));
     }
 
     #[test]
