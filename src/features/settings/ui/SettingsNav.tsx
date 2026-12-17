@@ -13,16 +13,18 @@ import {
   PrivacyIcon,
   RulesIcon,
   SignatureIcon,
+  SubscriptionIcon,
   TemplateIcon,
   ToyboxIcon,
   VacationIcon,
   ViewingIcon,
 } from "../../../shared/ui/icons";
-import { SETTINGS_SECTIONS, type SettingsSectionId } from "../model/sections";
+import { shownSections, type SettingsSectionId } from "../model/sections";
 
 const ICONS: Record<SettingsSectionId, (props: IconProps) => React.ReactNode> = {
   general: GeneralIcon,
   accounts: AccountsIcon,
+  subscription: SubscriptionIcon,
   privacy: PrivacyIcon,
   notifications: NotificationIcon,
   appearance: AppearanceIcon,
@@ -45,11 +47,14 @@ const ICONS: Record<SettingsSectionId, (props: IconProps) => React.ReactNode> = 
  */
 export function SettingsNav({
   section,
+  subscription,
   width,
   onSelect,
   onClose,
 }: {
   section: SettingsSectionId;
+  /** Whether the paid route's Subscription section is listed. */
+  subscription: boolean;
   width: number;
   onSelect: (section: SettingsSectionId) => void;
   onClose: () => void;
@@ -60,7 +65,7 @@ export function SettingsNav({
         <div className="mt-2 mb-1 flex h-7 items-center pl-2 text-[11px] font-medium tracking-wide text-muted">
           Settings
         </div>
-        {SETTINGS_SECTIONS.map((s) => (
+        {shownSections(subscription).map((s) => (
           <NavRow
             key={s.id}
             label={s.label}

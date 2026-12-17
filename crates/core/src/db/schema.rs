@@ -714,3 +714,11 @@ CREATE TABLE IF NOT EXISTS license (
   seen_at INTEGER NOT NULL
 );
 "#;
+
+/// What Settings → Subscription shows of the license, from Polar's last
+/// yes: the email address it was bought with, and how many computers it
+/// covers (NULL: not known, or no limit).
+pub const MIGRATION_V37: &str = r#"
+ALTER TABLE license ADD COLUMN email TEXT;
+ALTER TABLE license ADD COLUMN device_limit INTEGER;
+"#;

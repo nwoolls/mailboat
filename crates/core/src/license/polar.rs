@@ -6,7 +6,9 @@
 //!
 //! What Polar receives: the license key, the organization ID, the device's
 //! label (`device_label`) and, after activating, the activation's ID. Nothing
-//! about the person's mail or Google accounts.
+//! about the person's mail or Google accounts. Of Polar's answer the app
+//! keeps only the key as Polar shows it, the email address the license was
+//! bought with, and how many computers it covers, for Settings.
 //!
 //! Requests go through `auth::pinned`, so a certificate authority added to
 //! the computer can't answer in Polar's place. Errors never carry the key.
@@ -26,11 +28,22 @@ pub const CANT_USE_HERE: &str = "This license can't be used on this computer. It
 pub const NOT_RECOGNIZED: &str =
     "This license key wasn't recognized. Check that it was copied in full.";
 
+/// What Settings shows of a key Polar accepted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Granted {
+    /// The key as Polar shows it, partly hidden.
+    pub display_key: String,
+    /// The email address the license was bought with, if Polar gave one.
+    pub email: Option<String>,
+    /// How many computers the license covers; none when it has no limit.
+    pub device_limit: Option<i64>,
+}
+
 /// What Polar said about a key on this device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
     /// The key is valid, and so is this device's activation.
-    Granted { display_key: String },
+    Granted(Granted),
     /// Polar doesn't accept the key or this device's activation any more.
     Refused,
 }
@@ -39,12 +52,38 @@ pub enum Answer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Activated {
     pub activation_id: String,
-    pub display_key: String,
+    pub key: Granted,
 }
 
+/// The parts of Polar's license key the app reads; the rest of the
+/// answer is dropped unread.
 #[derive(Deserialize)]
 struct Validated {
     display_key: String,
+    #[serde(default)]
+    limit_activations: Option<i64>,
+    #[serde(default)]
+    customer: Option<Customer>,
+}
+
+#[derive(Deserialize)]
+struct Customer {
+    #[serde(default)]
+    email: Option<String>,
+}
+
+impl From<Validated> for Granted {
+    fn from(v: Validated) -> Self {
+        Granted {
+            display_key: v.display_key,
+            email: v
+                .customer
+                .and_then(|c| c.email)
+                .map(|e| e.trim().to_string())
+                .filter(|e| !e.is_empty()),
+            device_limit: v.limit_activations.filter(|n| *n > 0),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -87,9 +126,7 @@ pub async fn validate(
     match response.status().as_u16() {
         200 => {
             let body: Validated = response.json().await.map_err(|_| unexpected(200))?;
-            Ok(Answer::Granted {
-                display_key: body.display_key,
-            })
+            Ok(Answer::Granted(body.into()))
         }
         404 => Ok(Answer::Refused),
         status => Err(unexpected(status)),
@@ -120,7 +157,7 @@ pub async fn activate(
             let body: Activation = response.json().await.map_err(|_| unexpected(200))?;
             Ok(Activated {
                 activation_id: body.id,
-                display_key: body.license_key.display_key,
+                key: body.license_key.into(),
             })
         }
         403 => Err(CoreError::License(CANT_USE_HERE.into())),

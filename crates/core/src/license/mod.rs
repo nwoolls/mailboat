@@ -218,6 +218,10 @@ pub struct Record {
     pub activation_id: String,
     /// The key as Polar shows it, partly hidden, for Settings.
     pub display_key: String,
+    /// The email address the license was bought with, for Settings.
+    pub email: Option<String>,
+    /// How many computers the license covers, for Settings.
+    pub device_limit: Option<i64>,
     /// When Polar last said yes.
     pub granted_at: i64,
     /// When Polar was last asked, and what came of it.
@@ -293,7 +297,7 @@ pub fn record(conn: &Connection) -> Result<Option<Record>> {
     Ok(conn
         .query_row(
             "SELECT api, organization_id, activation_id, display_key, granted_at, checked_at,
-                    answer, seen_at
+                    answer, seen_at, email, device_limit
              FROM license WHERE id = 1",
             [],
             |row| {
@@ -306,6 +310,8 @@ pub fn record(conn: &Connection) -> Result<Option<Record>> {
                     checked_at: row.get(5)?,
                     answer: LastAnswer::parse(&row.get::<_, String>(6)?),
                     seen_at: row.get(7)?,
+                    email: row.get(8)?,
+                    device_limit: row.get(9)?,
                 })
             },
         )
@@ -322,10 +328,11 @@ pub fn record_for(conn: &Connection, endpoint: &Endpoint) -> Result<Option<Recor
 pub fn save(conn: &Connection, r: &Record) -> Result<()> {
     conn.execute(
         "INSERT INTO license (id, api, organization_id, activation_id, display_key, granted_at,
-           checked_at, answer, seen_at)
-         VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+           checked_at, answer, seen_at, email, device_limit)
+         VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT (id) DO UPDATE SET api = ?1, organization_id = ?2, activation_id = ?3,
-           display_key = ?4, granted_at = ?5, checked_at = ?6, answer = ?7, seen_at = ?8",
+           display_key = ?4, granted_at = ?5, checked_at = ?6, answer = ?7, seen_at = ?8,
+           email = ?9, device_limit = ?10",
         params![
             r.api,
             r.organization_id,
@@ -334,7 +341,9 @@ pub fn save(conn: &Connection, r: &Record) -> Result<()> {
             r.granted_at,
             r.checked_at,
             r.answer.as_str(),
-            r.seen_at
+            r.seen_at,
+            r.email,
+            r.device_limit
         ],
     )?;
     Ok(())
@@ -391,8 +400,10 @@ static CHANGING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// its place on Polar is freed (if that fails, it can be removed in Polar's
 /// customer portal). The same key again is checked, not counted twice,
 /// unless Polar refuses it (this device removed in the portal, say): then
-/// it's activated again. If saving fails after Polar counted the device,
-/// the place is given back.
+/// it's activated again, and unless Polar couldn't be reached and the
+/// license no longer allows the paid client: then it fails as a network
+/// error, as a new key would. If saving fails after Polar counted the
+/// device, the place is given back.
 pub async fn activate(
     db: &Db,
     secrets: &dyn SecretStore,
@@ -409,9 +420,11 @@ pub async fn activate(
     let old_key = secrets.get(KEY_SECRET)?;
     if old.is_some() && old_key.as_deref() == Some(key) {
         let status = check_now(db, secrets, http, endpoint).await?;
-        let refused =
-            record_for(&db.conn(), endpoint)?.is_some_and(|r| r.answer == LastAnswer::Refused);
-        if !refused {
+        let answer = record_for(&db.conn(), endpoint)?.map(|r| r.answer);
+        if answer == Some(LastAnswer::Unreachable) && !status.allows_paid_client() {
+            return Err(CoreError::Network("Polar couldn't be reached".into()));
+        }
+        if answer != Some(LastAnswer::Refused) {
             return Ok(status);
         }
     }
@@ -461,7 +474,9 @@ fn save_activation(
         api: endpoint.api.clone(),
         organization_id: endpoint.organization_id.clone(),
         activation_id: activated.activation_id,
-        display_key: activated.display_key,
+        display_key: activated.key.display_key,
+        email: activated.key.email,
+        device_limit: activated.key.device_limit,
         granted_at: seen,
         checked_at: now,
         answer: LastAnswer::Granted,
@@ -509,7 +524,7 @@ async fn check_now(
     let answer = polar::validate(http, endpoint, &key, &r.activation_id).await;
     let now = now_millis();
     let (answer, granted) = match answer {
-        Ok(polar::Answer::Granted { display_key }) => (LastAnswer::Granted, Some(display_key)),
+        Ok(polar::Answer::Granted(g)) => (LastAnswer::Granted, Some(g)),
         Ok(polar::Answer::Refused) => (LastAnswer::Refused, None),
         Err(_) => (LastAnswer::Unreachable, None),
     };
@@ -522,9 +537,18 @@ async fn check_now(
            answer = ?3,
            seen_at = MAX(seen_at, ?2),
            granted_at = CASE WHEN ?4 IS NULL THEN granted_at ELSE MAX(seen_at, ?2) END,
-           display_key = COALESCE(?4, display_key)
+           display_key = COALESCE(?4, display_key),
+           email = CASE WHEN ?4 IS NULL THEN email ELSE ?5 END,
+           device_limit = CASE WHEN ?4 IS NULL THEN device_limit ELSE ?6 END
          WHERE id = 1 AND activation_id = ?1",
-        params![r.activation_id, now, answer.as_str(), granted],
+        params![
+            r.activation_id,
+            now,
+            answer.as_str(),
+            granted.as_ref().map(|g| &g.display_key),
+            granted.as_ref().and_then(|g| g.email.as_ref()),
+            granted.as_ref().and_then(|g| g.device_limit)
+        ],
     )?;
     let after = record_for(&conn, endpoint)?;
     Ok(status(after.as_ref(), now))

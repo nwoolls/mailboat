@@ -228,6 +228,26 @@ impl AppState {
         Arc::new(move || crate::license::allows_paid_client(&db))
     }
 
+    /// Drops the paid accounts' access tokens kept in memory, so their next
+    /// request asks the license again (after removing this computer from
+    /// it). Free-route accounts keep theirs. A request already sent to Gmail
+    /// isn't stopped.
+    pub async fn forget_paid_access_tokens(&self) {
+        let all = accounts::list(&self.db.conn()).unwrap_or_default();
+        let paid: Vec<AccountId> = all
+            .into_iter()
+            .filter(|a| a.oauth_client == mail_core::auth::paid::PAID_CLIENT)
+            .map(|a| a.id)
+            .collect();
+        let clients: Vec<GmailClient> = {
+            let map = self.clients.lock().unwrap();
+            paid.iter().filter_map(|id| map.get(id).cloned()).collect()
+        };
+        for client in clients {
+            client.forget_access_token().await;
+        }
+    }
+
     /// Installs fresh credentials for an account (after signing in).
     pub fn set_tokens(&self, account: AccountId, tokens: Arc<AccountTokens>) -> GmailClient {
         self.keep_client(account, GmailClient::new(self.http.clone(), tokens))

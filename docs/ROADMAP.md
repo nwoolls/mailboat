@@ -4095,8 +4095,8 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       discounted subscription keeps its key; price decided then
 - [ ] License in the app: key in the keychain, checked with Polar's
       public API about once a day, 7 days' grace offline; Settings shows
-      the plan, "Deactivate this device" and a link to Polar's customer
-      portal
+      the license, "Remove this Mac" and a link to Polar's customer
+      portal, which shows the plan
       *(2026-12-16: `mail_core::license` activates a key, keeps the key in
       the keychain and the activation in the database, checks with Polar
       once a day (an hour after a check that couldn't reach it), and keeps
@@ -4120,7 +4120,18 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       (`PAID_POLAR_CHECKOUT`, `PAID_POLAR_PORTAL`), never one from the
       window. Left: Settings, the release workflow passing the
       organization and both addresses, and syncing accounts again once a
-      key is activated)*
+      key is activated)* *(2026-12-17: Settings → Subscription, listed
+      only on the paid route (a license on this computer, or an account
+      signed in with the paid client): the license's state, its key,
+      entering a key when it's ending or ended, Polar's customer portal,
+      and removing this computer; also the email address the license was
+      bought with and how many computers it covers, from Polar's answer.
+      The plan, price and renewal date stay on Polar's portal (no server
+      of ours to read them). Removing this computer also drops the paid
+      accounts' access tokens kept in memory, so their next Gmail request
+      stops (one already sent finishes). Activating a key syncs every account
+      again at once. Left: the release workflow passing the organization
+      and both addresses)*
 - [ ] An ended subscription (canceled anywhere, failed payment, trial
       over), after the grace: stop using the paid client, keep mail
       readable, pause sync and sending, and a calm banner offering
@@ -4134,6 +4145,9 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
 - [ ] The free route makes no new network request (no Polar), pinned in
       `BEHAVIORS`; the policy, Settings → Privacy and the content
       security policy name Polar for the paid route only
+      *(2026-12-17: they must also say what's kept from Polar's answer,
+      on the computer only: the key as Polar shows it, the email address
+      the license was bought with, and how many computers it covers)*
 - [ ] Website: today's message stays (free with your own Google Cloud
       project, same drawbacks); the paid option beside it, not the
       headline. Terms of sale and a refund policy before anyone pays
