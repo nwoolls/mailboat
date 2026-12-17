@@ -243,6 +243,7 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         (34, schema::MIGRATION_V34),
         (35, schema::MIGRATION_V35),
         (36, schema::MIGRATION_V36),
+        (37, schema::MIGRATION_V37),
     ];
     for (version, sql) in steps {
         if current < *version {
@@ -280,6 +281,13 @@ pub(crate) fn undo_added_columns(conn: &Connection) {
     if !applied(35) {
         conn.execute_batch("ALTER TABLE messages DROP COLUMN bcc_json")
             .unwrap();
+    }
+    if !applied(37) {
+        conn.execute_batch(
+            "ALTER TABLE license DROP COLUMN email;
+             ALTER TABLE license DROP COLUMN device_limit;",
+        )
+        .unwrap();
     }
 }
 
@@ -367,7 +375,7 @@ mod tests {
         let versions: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(versions, 36);
+        assert_eq!(versions, 37);
         // Migration 22's columns, with Gmail's defaults.
         conn.execute("INSERT INTO accounts (id, google_sub, email, color, oauth_client, created_at) VALUES (1, 's', 'a@example.com', '#5b8def', 'default', 0)", []).unwrap();
         conn.execute("INSERT INTO labels (account_id, gmail_label_id, name, kind) VALUES (1, 'L', 'L', 'user')", []).unwrap();

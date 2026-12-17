@@ -88,7 +88,11 @@ people already using the free route.
   Subscription, listed only on the paid route: the license's state, its
   key, a key to enter when it's ending or ended, Polar's customer portal,
   and "Remove this Mac" (or "this computer"), which needs Polar to answer.
-  Polar's portal shows the plan, so the app doesn't repeat it.)*
+  Also the email address the license was bought with, and how many
+  computers it covers, from Polar's answer. The plan's name, price and
+  renewal date aren't in that answer, and reading them needs a server of
+  ours, so Polar's portal shows them; see the decisions table in
+  `docs/ARCHITECTURE.md`.)*
 - Any number of Google accounts on a licensed device. A cap couldn't be
   enforced without a server, and Google's quota is per user anyway.
 - The license key is kept in the keychain, like Google's tokens.
@@ -142,7 +146,11 @@ people already using the free route.
   a label that says only the kind of computer ("Mac", "Windows PC",
   "Linux computer"), which Polar's customer portal shows when someone
   removes a device. No identifier of the computer or personal detail is
-  sent (owner, 2026-12-16).
+  sent (owner, 2026-12-16). Of Polar's answer the app keeps, on the
+  computer only, the key as Polar shows it, the email address the license
+  was bought with, and how many computers it covers, for Settings →
+  Subscription (owner, 2026-12-17); the policy and Settings → Privacy
+  say so too.
 
 ### The paid client's credentials
 

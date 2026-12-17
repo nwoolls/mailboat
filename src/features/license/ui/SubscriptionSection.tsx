@@ -5,7 +5,7 @@ import { IS_MAC } from "../../../shared/lib/platform";
 import { useActivateLicense, useDeactivateLicense, useLicense } from "../../../shared/lib/queries";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { Button, Group, Row } from "../../settings/ui/controls";
-import { activationError, licenseStatus } from "../model/license";
+import { activationError, covers, licenseStatus } from "../model/license";
 
 const openPolar = (page: PolarPage) => void unwrap(commands.licenseOpen(page)).catch(() => {});
 
@@ -36,7 +36,7 @@ export function SubscriptionSection() {
           </Row>
         </Group>
       )}
-      {info.state !== "none" && <ComputerGroup />}
+      {info.state !== "none" && <ComputerGroup limit={info.deviceLimit} />}
     </>
   );
 }
@@ -66,6 +66,9 @@ function LicenseGroup({ info }: { info: LicenseInfo }) {
           </>
         )}
       </Row>
+      {info.email && (
+        <Row label="Licensed to" description={<span className="selectable">{info.email}</span>} />
+      )}
       {info.displayKey && (
         <Row
           label="License key"
@@ -141,7 +144,7 @@ function KeyRow({ onDone }: { onDone: () => void }) {
   );
 }
 
-function ComputerGroup() {
+function ComputerGroup({ limit }: { limit: number | null }) {
   const [confirming, setConfirming] = useState(false);
   const remove = useDeactivateLicense();
   const This = THIS.charAt(0).toUpperCase() + THIS.slice(1);
@@ -149,7 +152,7 @@ function ComputerGroup() {
     <Group title={This}>
       <Row
         label={`Remove ${THIS}`}
-        description={`Your license covers up to 3 computers. Removing ${THIS} frees its place; Gmail sync and sending pause here until you enter a key again.`}
+        description={`${covers(limit)}Removing ${THIS} frees its place; Gmail sync and sending pause here until you enter a key again.`}
       >
         <Button danger onClick={() => setConfirming(true)}>
           Remove {THIS}

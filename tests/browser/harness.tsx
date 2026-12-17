@@ -498,6 +498,8 @@ let harnessLicense = {
       ? Date.now() + 3 * DAY
       : (null as number | null),
   displayKey: shellLicense && shellLicense !== "none" ? "****-1F37" : (null as string | null),
+  email: shellLicense && shellLicense !== "none" ? "billing@x.example" : (null as string | null),
+  deviceLimit: shellLicense && shellLicense !== "none" ? 3 : (null as number | null),
   checkedAt: shellLicense && shellLicense !== "none" ? Date.now() : (null as number | null),
   checkout: onboardingParams.get("checkout") !== "0",
   portal: true,
@@ -526,6 +528,8 @@ const answer = (cmd: string, args: unknown): unknown => {
         state: "active",
         until: Date.now() + 7 * 86_400_000,
         displayKey: "****-0001",
+        email: "billing@x.example",
+        deviceLimit: 3,
         checkedAt: Date.now(),
       };
       return harnessLicense;
@@ -539,6 +543,8 @@ const answer = (cmd: string, args: unknown): unknown => {
         state: "none",
         until: null,
         displayKey: null,
+        email: null,
+        deviceLimit: null,
         checkedAt: null,
       };
       return harnessLicense;

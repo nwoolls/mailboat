@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { LicenseInfo, LicenseState } from "../../../platform/tauri/bindings";
 import { IpcError } from "../../../platform/tauri/ipc";
-import { activationError, isLicensed, licenseStatus, showsSubscription } from "./license";
+import { activationError, covers, isLicensed, licenseStatus, showsSubscription } from "./license";
 
 const info = (state: LicenseState): LicenseInfo => ({
   available: true,
   state,
   until: null,
   displayKey: null,
+  email: null,
+  deviceLimit: null,
   checkedAt: null,
   checkout: true,
   portal: true,
@@ -57,6 +59,8 @@ describe("licenseStatus", () => {
     state: "active",
     until: new Date(2026, 11, 24).getTime(),
     displayKey: "MADEUP-…1F37",
+    email: null,
+    deviceLimit: null,
     checkedAt: new Date(2026, 11, 17, 9, 0).getTime(),
     checkout: true,
     portal: true,
@@ -110,6 +114,8 @@ describe("showsSubscription", () => {
     state: "none",
     until: null,
     displayKey: null,
+    email: null,
+    deviceLimit: null,
     checkedAt: null,
     checkout: true,
     portal: true,
@@ -122,5 +128,13 @@ describe("showsSubscription", () => {
     expect(showsSubscription(license({}), [{ oauthClient: "paid" }])).toBe(true);
     expect(showsSubscription(license({ available: false, state: "active" }), [])).toBe(false);
     expect(showsSubscription(undefined, [{ oauthClient: "paid" }])).toBe(false);
+  });
+});
+
+describe("covers", () => {
+  it("says the limit Polar gave, and nothing without one", () => {
+    expect(covers(3)).toBe("Your license covers up to 3 computers. ");
+    expect(covers(1)).toBe("Your license covers 1 computer. ");
+    expect(covers(null)).toBe("");
   });
 });

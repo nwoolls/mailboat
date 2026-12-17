@@ -107,3 +107,9 @@ export function showsSubscription(
   if (!info?.available) return false;
   return info.state !== "none" || accounts.some((a) => a.oauthClient === "paid");
 }
+
+/** How many computers the license covers, as Polar says, in words. */
+export function covers(limit: number | null): string {
+  if (limit === null) return "";
+  return `Your license covers ${limit === 1 ? "1 computer" : `up to ${limit} computers`}. `;
+}

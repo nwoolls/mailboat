@@ -22,10 +22,14 @@ test("Subscription isn't listed off the paid route", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Subscription" })).toHaveCount(0);
 });
 
-test("an active license shows its key and Polar's page", async ({ page }) => {
+test("an active license shows who it's for, its key, its limit and Polar's page", async ({
+  page,
+}) => {
   await openSubscription(page, "&license=active");
   await expect(page.getByText("Checked with Polar today.")).toBeVisible();
+  await expect(page.getByText("billing@x.example")).toBeVisible();
   await expect(page.getByText("****-1F37")).toBeVisible();
+  await expect(page.getByText(/^Your license covers up to 3 computers\./)).toBeVisible();
   await expect(page.getByRole("button", { name: "Enter a key" })).toHaveCount(0);
   await page.getByRole("button", { name: "Open Polar" }).click();
   await expect.poll(() => order(page)).toContain("license_open:portal");
@@ -73,6 +77,7 @@ test("a removed computer stays on the page, ready for a key", async ({ page }) =
     .click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByText("No license on this computer")).toBeVisible();
+  await expect(page.getByText("billing@x.example")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Enter a key" })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Remove this/ })).toHaveCount(0);
 });
