@@ -13225,7 +13225,7 @@ Done when: each item below is built, the owner has tried it, the release
 docs are ready, and the owner has published 0.7.0 (`docs/DEVELOPMENT.md` →
 Releasing).*
 
-### Held for Google, now unblocked
+### Held for Google's verification
 
 - [ ] One-click unsubscribe. Mailing lists carry a `List-Unsubscribe`
       header, and many also carry `List-Unsubscribe-Post` for one-click
