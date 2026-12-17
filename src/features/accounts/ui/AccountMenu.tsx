@@ -39,7 +39,7 @@ export function AccountMenu({
 }) {
   // The account whose removal is being confirmed (the menu closes first).
   const [confirming, setConfirming] = useState<Account | null>(null);
-  const signedOut = state?.status === "authError";
+  const signedOut = state?.status === "authError" || !!target?.account.moving;
 
   return (
     <>

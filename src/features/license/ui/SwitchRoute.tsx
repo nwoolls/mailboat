@@ -75,21 +75,29 @@ export function SwitchRoute({
   // keeps its Sign in button. Closing the dialog, or starting a new pass,
   // ends the old one: a sign-in or list read still under way for it
   // starts nothing more.
+  // Once the dialog is gone (closed, or Settings closed under it), nothing
+  // more opens the browser, and a sign-in it left waiting is canceled.
   const pass = useRef(0);
   const tried = useRef(new Set<number>());
-  useEffect(
-    () => () => {
+  const mounted = useRef(true);
+  const waiting = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       pass.current += 1;
-    },
-    [],
-  );
+      if (waiting.current) void commands.accountAddCancel();
+    };
+  }, []);
   const signInNext = (list: readonly Account[], n: number) => {
-    if (n !== pass.current) return;
+    if (n !== pass.current || !mounted.current) return;
     const next = list.find((a) => a.moving && !tried.current.has(a.id));
     if (!next) return;
     tried.current.add(next.id);
     setCurrent(next.id);
+    waiting.current = true;
     signIn.start(next.email, null, (account) => {
+      waiting.current = false;
       if (!account || n !== pass.current) return;
       void unwrap(commands.accountsList()).then(
         (fresh) => signInNext(fresh, n),
@@ -132,7 +140,7 @@ export function SwitchRoute({
 
   const confirm = () => {
     if (to === "paid") {
-      if (trial && license?.checkout) {
+      if (trial && license?.checkout && !isLicensed(license)) {
         void unwrap(commands.licenseOpen("checkout")).then(
           () => setCheckoutOpen(true),
           () => {},

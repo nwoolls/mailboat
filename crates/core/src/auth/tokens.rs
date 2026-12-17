@@ -42,6 +42,12 @@ pub async fn revoke_refresh_token(
     }
 }
 
+/// Held while a saved refresh token is read and replaced, by a new sign-in
+/// and by a refresh keeping a rotated token, so the refresh's "is it still
+/// the one I used?" and its write can't be split by a sign-in saved in
+/// between. Keychain calls only: never held across an `.await`.
+static SAVED_SIGN_IN: Mutex<()> = Mutex::new(());
+
 /// Saves a new sign-in's refresh token for the Google account `google_sub`.
 /// If that account was moving to another client (`accounts::start_move`),
 /// the token it replaces is the old client's: the move is over, and Google
@@ -64,16 +70,25 @@ pub async fn save_sign_in(
         }
     };
     let Some(id) = moving else {
+        let _saving = SAVED_SIGN_IN.lock().unwrap();
         secrets.set(&key, refresh_token)?;
         return Ok(true);
     };
-    // The move ends before the new token is saved: should saving fail, or
-    // the app stop in between, the saved token is still the old client's
-    // and nothing says to revoke it again later. The other order could
-    // leave the new client's token taken for the old one and revoked.
-    let old = secrets.get(&key)?;
-    crate::db::accounts::finish_move(&db.conn(), id)?;
-    secrets.set(&key, refresh_token)?;
+    // The move ends before the new token is saved, so the new client's
+    // token is never taken for the old one and revoked. Should saving
+    // fail, the move is put back, to be finished by signing in again; only
+    // a stop in between leaves the old token saved and unrevoked.
+    let old = {
+        let _saving = SAVED_SIGN_IN.lock().unwrap();
+        let old = secrets.get(&key)?;
+        let from = crate::db::accounts::moving_from(&db.conn(), id)?;
+        crate::db::accounts::finish_move(&db.conn(), id)?;
+        if let Err(e) = secrets.set(&key, refresh_token) {
+            let _ = crate::db::accounts::set_moving_from(&db.conn(), id, from.as_deref());
+            return Err(e);
+        }
+        old
+    };
     Ok(match old {
         Some(old) if old != refresh_token => oauth::revoke(http, endpoint, &old).await.is_ok(),
         _ => true,
@@ -343,6 +358,7 @@ impl TokenSource for AccountTokens {
         // saved one changed meanwhile: a new sign-in (another client's,
         // after switching route) must never be overwritten by an old one.
         if let Some(rotated) = &fresh.refresh_token {
+            let _saving = SAVED_SIGN_IN.lock().unwrap();
             if self.secrets.get(&self.key)?.as_deref() == Some(refresh_token.as_str()) {
                 self.secrets.set(&self.key, rotated)?;
                 *self.refresh_token.lock().unwrap() = Some(rotated.clone());

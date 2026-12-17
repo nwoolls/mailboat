@@ -217,6 +217,16 @@ pub fn moving_from(conn: &Connection, id: AccountId) -> Result<Option<String>> {
         .flatten())
 }
 
+/// Puts back what `moving_from` was (a save that failed after the move was
+/// ended).
+pub fn set_moving_from(conn: &Connection, id: AccountId, from: Option<&str>) -> Result<()> {
+    conn.execute(
+        "UPDATE accounts SET moving_from = ?2 WHERE id = ?1",
+        params![id, from],
+    )?;
+    Ok(())
+}
+
 /// The account signed in on its new client: the move is over.
 pub fn finish_move(conn: &Connection, id: AccountId) -> Result<()> {
     conn.execute("UPDATE accounts SET moving_from = NULL WHERE id = ?1", [id])?;

@@ -274,21 +274,27 @@ impl AppState {
         (self.accounts_changed)();
     }
 
-    /// After switching route: each account's worker is stopped and waited
-    /// for (nothing it was doing can report after this), its old client's
-    /// access token is dropped (a request already holding that client
-    /// refreshes it with the old client's own saved sign-in, as before the
-    /// switch, and never writes over a newer one), and a new client is
-    /// made from what the database says now, refusing requests while the
-    /// account waits to sign in. Its worker then restarts and reports that.
+    /// After switching route: every account's cached client is dropped at
+    /// once, with its access token (so nothing hands out an old client
+    /// from here on; a request already holding one refreshes with the old
+    /// client's own saved sign-in, as before the switch, and never writes
+    /// over a newer one), then each worker is stopped and waited for
+    /// (nothing it was doing can report after this), then every account
+    /// starts again with a client made from what the database says now,
+    /// refusing requests while it waits to sign in.
     pub async fn restart_moving_accounts(&self) -> Result<()> {
         let all = accounts::list(&self.db.conn())?;
+        let old: Vec<GmailClient> = {
+            let mut map = self.clients.lock().unwrap();
+            all.iter().filter_map(|a| map.remove(&a.id)).collect()
+        };
+        for client in old {
+            client.forget_access_token().await;
+        }
         for account in &all {
             self.supervisor.stop_and_wait(account.id).await;
-            let old = self.clients.lock().unwrap().remove(&account.id);
-            if let Some(old) = old {
-                old.forget_access_token().await;
-            }
+        }
+        for account in &all {
             if let Err(e) = self.start_sync(account.id) {
                 eprintln!(
                     "could not restart sync for account {}: {}",

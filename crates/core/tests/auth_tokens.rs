@@ -572,3 +572,63 @@ async fn a_rotated_token_never_replaces_a_newer_sign_in() {
         Some("new-sign-in")
     );
 }
+
+/// A keychain that won't save the new sign-in leaves the account moving,
+/// with nothing revoked: signing in again finishes it.
+#[tokio::test]
+async fn a_new_sign_in_that_cant_be_saved_keeps_the_move() {
+    use mail_core::auth::tokens::save_sign_in;
+    use mail_core::db::{accounts, Db};
+
+    struct NoSaving(MemoryStore);
+    impl SecretStore for NoSaving {
+        fn get(&self, key: &str) -> mail_core::Result<Option<String>> {
+            self.0.get(key)
+        }
+        fn set(&self, _: &str, _: &str) -> mail_core::Result<()> {
+            Err(CoreError::Keychain("locked".into()))
+        }
+        fn delete(&self, key: &str) -> mail_core::Result<()> {
+            self.0.delete(key)
+        }
+    }
+
+    let db = Db::open_in_memory().unwrap();
+    let account = accounts::upsert(
+        &db.conn(),
+        &accounts::NewAccount {
+            google_sub: "sub-k",
+            email: "jordan@x.example",
+            display_name: None,
+            avatar_url: None,
+            oauth_client: "default",
+        },
+    )
+    .unwrap()
+    .id;
+    let store = MemoryStore::default();
+    store.set(&refresh_token_key("sub-k"), "own-token").unwrap();
+    let secrets = NoSaving(store);
+    accounts::start_move_all(&db.conn(), "paid").unwrap();
+    // Nothing listens there: a revoke attempt would fail the test below.
+    let err = save_sign_in(
+        &db,
+        &secrets,
+        &http(),
+        "http://127.0.0.1:9/revoke",
+        "sub-k",
+        "paid-token",
+    )
+    .await;
+    assert!(err.is_err());
+    assert_eq!(
+        accounts::moving_from(&db.conn(), account)
+            .unwrap()
+            .as_deref(),
+        Some("default")
+    );
+    assert_eq!(
+        secrets.get(&refresh_token_key("sub-k")).unwrap().as_deref(),
+        Some("own-token")
+    );
+}

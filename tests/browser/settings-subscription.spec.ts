@@ -30,15 +30,29 @@ test("Subscription isn't listed without the paid option", async ({ page }) => {
 test("on the free route, Subscription offers the paid one beside the one in use", async ({
   page,
 }) => {
-  // A license here (activated, then the switch never started) doesn't
-  // make it the paid route: the account still signs in the user's way.
-  for (const query of ["&license=none&freeAccounts", "&license=active&freeAccounts"]) {
-    await openSubscription(page, query);
-    await expect(page.getByText("In use")).toBeVisible();
-    await expect(page.getByText("You’re signed in this way now.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Start free trial" })).toBeVisible();
-    await expect(page.getByRole("button", { name: /^Remove this/ })).toHaveCount(0);
-  }
+  await openSubscription(page, "&license=none&freeAccounts");
+  await expect(page.getByText("In use")).toBeVisible();
+  await expect(page.getByText("You’re signed in this way now.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start free trial" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Remove this/ })).toHaveCount(0);
+});
+
+test("a license here before the switch can be used for it, or removed", async ({ page }) => {
+  // A key entered, then the switch never started: the account still signs
+  // in the user's way, and the license is still this computer's.
+  await openSubscription(page, "&license=active&freeAccounts");
+  await expect(page.getByText("In use")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start free trial" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Remove this (Mac|computer)$/ })).toBeVisible();
+  await page.getByRole("button", { name: "Switch with your license" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog.getByRole("heading", { name: "All set" })).toBeVisible();
+  expect(await switchCalls(page)).toEqual([
+    "route_switch:true",
+    "account_add:null",
+    "moved:alex@rivera.example",
+  ]);
 });
 
 test("the two cards stand side by side when there's room, and stack when there isn't", async ({

@@ -18,6 +18,8 @@ export type SyncBadge = { tone: "ok" | "busy" | "warn" | "error"; label: string 
  * waits to sign in after the app switched route, which is why it's out.
  */
 export function syncBadge(state: AccountSyncState | undefined, moving = false): SyncBadge {
+  // Out whatever its last sync said: it can't sync until it signs in.
+  if (moving) return { tone: "error", label: "Sign in to finish switching" };
   switch (state?.status) {
     case undefined:
     case "idle":
@@ -33,9 +35,7 @@ export function syncBadge(state: AccountSyncState | undefined, moving = false): 
             : "Retrying soon",
       };
     case "authError":
-      return moving
-        ? { tone: "error", label: "Sign in to finish switching" }
-        : { tone: "error", label: "Google signed you out · sign in again" };
+      return { tone: "error", label: "Google signed you out · sign in again" };
     case "error":
       return { tone: "error", label: state.errorMessage ?? "Sync error" };
   }

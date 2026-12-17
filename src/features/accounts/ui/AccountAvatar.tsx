@@ -18,7 +18,7 @@ export function AccountAvatar({
   account: Account;
   state: AccountSyncState | undefined;
 }) {
-  const tone = syncBadge(state).tone;
+  const tone = syncBadge(state, account.moving).tone;
   const longSync = useTrueAfter(tone === "busy", SYNC_RING_DELAY_MS);
   return (
     <span

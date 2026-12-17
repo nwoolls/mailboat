@@ -15,7 +15,13 @@ import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { Button, Group, Row } from "../../settings/ui/controls";
 import type { Route } from "../../onboarding/model/onboarding";
 import { LINK, PRIMARY, RouteCards } from "../../onboarding/ui/RouteStage";
-import { activationError, covers, licenseStatus, subscriptionRoute } from "../model/license";
+import {
+  activationError,
+  covers,
+  isLicensed,
+  licenseStatus,
+  subscriptionRoute,
+} from "../model/license";
 import { SwitchRoute } from "./SwitchRoute";
 
 const openPolar = (page: PolarPage) => void unwrap(commands.licenseOpen(page)).catch(() => {});
@@ -81,7 +87,21 @@ export function SubscriptionSection() {
           </Group>
         </>
       ) : (
-        <Pitch checkout={info.checkout} onSwitch={(trial) => setSwitching({ to: "paid", trial })} />
+        <>
+          <Pitch
+            checkout={info.checkout}
+            licensed={isLicensed(info)}
+            onSwitch={(trial) => setSwitching({ to: "paid", trial })}
+          />
+          {/* A license here before the switch (a key entered, then the
+              switch left undone) can still be managed or removed. */}
+          {info.state !== "none" && (
+            <>
+              <LicenseGroup info={info} />
+              <ComputerGroup limit={info.deviceLimit} />
+            </>
+          )}
+        </>
       )}
       {switching && <SwitchRoute {...switching} onClose={() => setSwitching(null)} />}
     </>
@@ -93,7 +113,16 @@ export function SubscriptionSection() {
  * the first launch's cards (side by side when there's room, one under the
  * other when there isn't).
  */
-function Pitch({ checkout, onSwitch }: { checkout: boolean; onSwitch: (trial: boolean) => void }) {
+function Pitch({
+  checkout,
+  licensed,
+  onSwitch,
+}: {
+  checkout: boolean;
+  /** A license here already: the switch uses it. */
+  licensed: boolean;
+  onSwitch: (trial: boolean) => void;
+}) {
   return (
     <>
       <p className="mb-5 text-[13px] leading-relaxed text-content/70">
@@ -102,7 +131,11 @@ function Pitch({ checkout, onSwitch }: { checkout: boolean; onSwitch: (trial: bo
       <RouteCards
         inUse
         paid={
-          checkout ? (
+          licensed ? (
+            <button type="button" className={PRIMARY} onClick={() => onSwitch(false)}>
+              Switch with your license
+            </button>
+          ) : checkout ? (
             <>
               <button type="button" className={PRIMARY} onClick={() => onSwitch(true)}>
                 Start free trial
