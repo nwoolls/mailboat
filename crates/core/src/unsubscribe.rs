@@ -668,7 +668,8 @@ struct Pass {
 
 impl Pass {
     /// `None` for any other result, or one that names its signature
-    /// ambiguously: no `header.b`, a property twice, or a quoted value.
+    /// ambiguously: no `header.b`, or a property twice. A quoted value is
+    /// read without its quotes: Gmail quotes a `header.b` holding a `/`.
     fn read(result: &str) -> Option<Self> {
         let words = words(result);
         let (first, props) = words.split_first()?;
@@ -688,7 +689,8 @@ impl Pass {
                 "header.s" => &mut selector,
                 _ => continue,
             };
-            if slot.is_some() || value.is_empty() || value.starts_with('"') {
+            let value = unquote(value);
+            if slot.is_some() || value.is_empty() {
                 return None;
             }
             *slot = Some(value.to_ascii_lowercase());
@@ -713,11 +715,26 @@ impl Pass {
                 .selector
                 .as_ref()
                 .is_none_or(|s| sig.selector.as_ref() == Some(s))
-            && self
-                .identity
-                .as_ref()
-                .is_none_or(|i| sig.identity().as_ref() == Some(i))
+            && self.identity.as_ref().is_none_or(|i| sig.has_identity(i))
     }
+}
+
+/// A property's value without its quotes and escapes, if quoted.
+fn unquote(value: &str) -> String {
+    let Some(inner) = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')) else {
+        return value.to_string();
+    };
+    let mut out = String::new();
+    let mut escaped = false;
+    for c in inner.chars() {
+        if c == '\\' && !escaped {
+            escaped = true;
+        } else {
+            out.push(c);
+            escaped = false;
+        }
+    }
+    out
 }
 
 /// The parts of a `DKIM-Signature` (RFC 6376) that say what it signed,
@@ -765,12 +782,20 @@ impl Signature {
         sig
     }
 
-    /// The identity it signs for: `i=`, else `@` and its domain (RFC 6376
-    /// §3.5), which is what `header.i` reports.
-    fn identity(&self) -> Option<String> {
-        self.agent
+    /// Whether `header.i` names the identity it signs for: `i=`, else `@`
+    /// and its domain (RFC 6376 §3.5). Gmail reports only the part from
+    /// the `@`, so `@mail.x.example` names `i=shop@mail.x.example`.
+    fn has_identity(&self, reported: &str) -> bool {
+        let Some(identity) = self
+            .agent
             .clone()
             .or_else(|| self.domain.as_ref().map(|d| format!("@{d}")))
+        else {
+            return false;
+        };
+        let domain = |i: &str| i.rfind('@').map(|at| i[at..].to_string());
+        reported == identity
+            || (reported.starts_with('@') && domain(&identity).as_deref() == Some(reported))
     }
 }
 
@@ -1011,6 +1036,60 @@ mod tests {
         let other = pass("@x.example");
         assert!(read(&[("Authentication-Results", &same), with_agent, list]).signed);
         assert!(!read(&[("Authentication-Results", &other), with_agent, list]).signed);
+
+        // Gmail reports only the part from the `@` of an `i=` with a name
+        // before it.
+        let named = (
+            "DKIM-Signature",
+            "v=1; d=x.example; i=shop@news.x.example; s=s1; h=from:list-unsubscribe; b=Q1w2E3r4T5",
+        );
+        assert!(read(&[("Authentication-Results", &same), named, list]).signed);
+        assert!(!read(&[("Authentication-Results", &other), named, list]).signed);
+        let full = pass("shop@news.x.example");
+        assert!(read(&[("Authentication-Results", &full), named, list]).signed);
+        let someone_else = pass("info@news.x.example");
+        assert!(!read(&[("Authentication-Results", &someone_else), named, list]).signed);
+    }
+
+    #[test]
+    fn a_store_email_through_a_sending_service_offers_one_click() {
+        // Two passes, as Gmail writes them for a store that sends through
+        // a service: the store's signature with a named `i=`, and the
+        // service's, whose `header.b` holds a `/` and so is quoted.
+        let results = (
+            "Authentication-Results",
+            "mx.google.com;\r\n       dkim=pass header.i=@mail.x.example header.s=k1 header.b=Ab12Cd34;\r\n       dkim=pass header.i=@send.relay.example header.s=r9 header.b=\"Zz9/Yy8+\";\r\n       spf=pass (example) smtp.mailfrom=bounce@mail.x.example",
+        );
+        let store = (
+            "DKIM-Signature",
+            "v=1; a=rsa-sha256; c=relaxed/relaxed; s=k1; d=mail.x.example;\r\n h=From:To:Subject:Date:List-Unsubscribe:List-Unsubscribe-Post:MIME-Version:\r\n Reply-To:Message-ID:Content-Type; i=shop@mail.x.example;\r\n bh=AAAA=;\r\n b=Ab12Cd34Ef56\r\n   Gh78==",
+        );
+        let service = (
+            "DKIM-Signature",
+            "v=1; a=rsa-sha256; c=relaxed/relaxed; s=r9; d=send.relay.example;\r\n h=From:To:Subject:Date:List-Unsubscribe:List-Unsubscribe-Post:MIME-Version:\r\n Reply-To:Message-ID:Content-Type;\r\n bh=AAAA=;\r\n b=Zz9/Yy8+Xx7\r\n   Ww6==",
+        );
+        let list = (
+            "List-Unsubscribe",
+            "<https://mail.x.example/u?t=abc>, <mailto:leave-123@mail.x.example>",
+        );
+        let post = ("List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
+        for headers in [
+            [results, store, service, list, post],
+            // Only the service's pass, quoted, carries it too.
+            [
+                (
+                    "Authentication-Results",
+                    "mx.google.com; dkim=pass header.i=@send.relay.example header.s=r9 header.b=\"Zz9/Yy8+\"",
+                ),
+                store,
+                service,
+                list,
+                post,
+            ],
+        ] {
+            let h = ListHeaders::from_part(&part(&headers));
+            assert_eq!(h.kind(), Some(UnsubscribeKind::OneClick));
+        }
     }
 
     #[test]
@@ -1054,8 +1133,9 @@ mod tests {
         assert!(read(
             "mx.google.com; (checked) dkim = pass header.b = Q1w2E3r4 (good); spf=pass"
         ));
-        // A quoted identifier isn't trusted.
-        assert!(!read("mx.google.com; dkim=pass header.b=\"Q1w2E3r4\""));
+        // A quoted value counts without its quotes, as Gmail writes a
+        // `header.b` holding a `/`.
+        assert!(read("mx.google.com; dkim=pass header.b=\"Q1w2E3r4\""));
     }
 
     #[test]
