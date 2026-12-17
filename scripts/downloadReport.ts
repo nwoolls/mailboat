@@ -1,15 +1,22 @@
 // The HTML page `bun run downloads report` writes and opens: one file with
 // inline SVG charts, no scripts and nothing fetched, readable in light and
 // dark. The numbers come from scripts/downloadStats.ts.
+//
+// Each kind of count keeps one color everywhere on the page (installs blue,
+// updates orange, update checks aqua), and updates are also drawn dashed or
+// lighter, so the two never depend on color alone. A split by system or
+// processor adds charts per group; it never recolors the kinds.
 import {
   checkRates,
+  type Counts,
   type Kind,
   lastPerDay,
-  PLATFORMS,
   type Point,
   recentAverage,
   series,
   type Snapshot,
+  type Split,
+  SPLITS,
   totals,
 } from "./downloadStats";
 
@@ -18,10 +25,18 @@ const LABELS: Record<Kind, string> = {
   update: "Update downloads",
   check: "Update checks",
 };
-const COLORS: Record<Kind, string> = {
-  install: "--series-1",
-  update: "--series-2",
-  check: "--series-1",
+const COLOR: Record<Kind, string> = {
+  install: "var(--install)",
+  update: "var(--update)",
+  check: "var(--check)",
+};
+/** Updates are dashed in lines, as a second cue beside the color. */
+const DASH: Record<Kind, string> = { install: "", update: ' stroke-dasharray="6 4"', check: "" };
+
+const SPLIT_NAMES: Record<Exclude<Split, "none">, string> = {
+  os: "system",
+  arch: "processor",
+  both: "system and processor",
 };
 
 const esc = (s: string) =>
@@ -36,6 +51,7 @@ const date = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 const shortDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const n1 = (v: number) => v.toFixed(1);
 
 /** A round step for about `count` gridlines up to `max`. */
 export function niceTicks(max: number, count = 4): number[] {
@@ -48,11 +64,37 @@ export function niceTicks(max: number, count = 4): number[] {
   return ticks;
 }
 
-const W = 720;
+/** A tick's label: as many decimals as the step has, and thousands as "k". */
+function tickLabel(v: number, step: number): string {
+  if (v >= 1000 && step >= 100) return `${Number((v / 1000).toFixed(1))}k`;
+  return v.toFixed(step < 1 ? Math.ceil(-Math.log10(step)) : 0);
+}
 
-function lineChart(points: Point[], kinds: Kind[], title: string): string {
-  const H = 240;
-  const pad = { l: 44, r: 28, t: 12, b: 28 };
+function legend(kinds: Kind[]): string {
+  return `<div class="legend">${kinds
+    .map(
+      (k) =>
+        `<span><svg class="key" viewBox="0 0 18 10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" stroke="${COLOR[k]}" stroke-width="2.5" stroke-linecap="round"${DASH[k]}/></svg>${LABELS[k]}</span>`,
+    )
+    .join("")}</div>`;
+}
+
+type LineOpts = { width: number; height: number; top?: number; xLabels?: number };
+
+/**
+ * Lines over time, one per kind, on one scale (`top` shares it between small
+ * multiples). Each line has a faint area under it, a dot and its value at
+ * its end, and a tooltip on every day.
+ */
+function lineSvg(
+  points: Point[],
+  values: { kind: Kind; at: (p: Point) => number }[],
+  o: LineOpts,
+  label: string,
+): string {
+  const W = o.width;
+  const H = o.height;
+  const pad = { l: 40, r: 44, t: 14, b: 26 };
   const t0 = Date.parse(points[0]!.at);
   const t1 = Date.parse(points.at(-1)!.at);
   const x = (iso: string) =>
@@ -60,94 +102,166 @@ function lineChart(points: Point[], kinds: Kind[], title: string): string {
     (t1 === t0
       ? (W - pad.l - pad.r) / 2
       : ((Date.parse(iso) - t0) / (t1 - t0)) * (W - pad.l - pad.r));
-  const ticks = niceTicks(Math.max(...points.flatMap((p) => kinds.map((k) => p[k]))));
+  const ticks = niceTicks(o.top ?? Math.max(...points.flatMap((p) => values.map((v) => v.at(p)))));
   const top = ticks.at(-1)!;
-  const y = (v: number) => H - pad.b - (v / top) * (H - pad.t - pad.b);
-  // Labels keep as many decimals as the step has, so small rates don't all read 0.0.
   const step = ticks[1]! - ticks[0]!;
-  const decimals = step < 1 ? Math.ceil(-Math.log10(step)) : 0;
+  const y = (v: number) => H - pad.b - (v / top) * (H - pad.t - pad.b);
+  const base = y(0);
 
   const grid = ticks
     .map(
       (v) =>
-        `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" class="grid"/>` +
-        `<text x="${pad.l - 8}" y="${y(v) + 4}" text-anchor="end" class="axis">${v.toFixed(decimals)}</text>`,
+        `<line x1="${pad.l}" x2="${W - pad.r}" y1="${n1(y(v))}" y2="${n1(y(v))}" class="${v ? "grid" : "base"}"/>` +
+        `<text x="${pad.l - 8}" y="${n1(y(v) + 4)}" text-anchor="end" class="axis">${tickLabel(v, step)}</text>`,
     )
     .join("");
-  const every = Math.max(1, Math.ceil(points.length / 6));
+  // Counted back from the last day, so the newest day always has its date.
+  const every = Math.max(1, Math.ceil(points.length / (o.xLabels ?? 6)));
   const xLabels = points
-    .filter((_, i) => i % every === 0 || i === points.length - 1)
+    .filter((_, i) => (points.length - 1 - i) % every === 0)
     .map(
       (p) =>
-        `<text x="${x(p.at)}" y="${H - 8}" text-anchor="middle" class="axis">${shortDate(p.at)}</text>`,
+        `<text x="${n1(x(p.at))}" y="${H - 6}" text-anchor="middle" class="axis">${shortDate(p.at)}</text>`,
     )
     .join("");
-  const lines = kinds
-    .map((k) => {
-      const d = points
-        .map((p, i) => `${i ? "L" : "M"}${x(p.at).toFixed(1)},${y(p[k]).toFixed(1)}`)
-        .join("");
-      const dots = points
+
+  // A faint area under the line only when it is alone: two overlapping areas muddy each other.
+  const alone = values.length === 1;
+  const marks = values
+    .map(({ kind, at }) => {
+      const xy = points.map((p) => [x(p.at), y(at(p))] as const);
+      const line = xy.map(([px, py], i) => `${i ? "L" : "M"}${n1(px)},${n1(py)}`).join("");
+      const area = `${line}L${n1(xy.at(-1)![0])},${n1(base)}L${n1(xy[0]![0])},${n1(base)}Z`;
+      const [lx, ly] = xy.at(-1)!;
+      const hits = points
         .map(
-          (p) =>
-            `<g class="pt"><circle cx="${x(p.at)}" cy="${y(p[k])}" r="4" fill="var(${COLORS[k]})" class="dot"/>` +
-            `<circle cx="${x(p.at)}" cy="${y(p[k])}" r="12" class="hit"><title>${shortDate(p.at)}: ${fmt(p[k])} ${LABELS[k].toLowerCase()} a day</title></circle></g>`,
+          (p, i) =>
+            `<g class="pt"><circle cx="${n1(xy[i]![0])}" cy="${n1(xy[i]![1])}" r="4" fill="${COLOR[kind]}" class="dot"/>` +
+            `<circle cx="${n1(xy[i]![0])}" cy="${n1(xy[i]![1])}" r="11" class="hit"><title>${shortDate(p.at)}: ${fmt(at(p))} ${LABELS[kind].toLowerCase()} a day</title></circle></g>`,
         )
         .join("");
-      return `<path d="${d}" fill="none" stroke="var(${COLORS[k]})" stroke-width="2" stroke-linejoin="round"${k === "update" ? ' stroke-dasharray="6 4"' : ""}/>${dots}`;
+      return (
+        (alone ? `<path d="${area}" fill="${COLOR[kind]}" class="area"/>` : "") +
+        `<path d="${line}" fill="none" stroke="${COLOR[kind]}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${DASH[kind]}/>` +
+        `<circle cx="${n1(lx)}" cy="${n1(ly)}" r="4" fill="${COLOR[kind]}" class="end"/>` +
+        hits
+      );
     })
     .join("");
-  const legend =
-    kinds.length > 1
-      ? `<div class="legend">${kinds.map((k) => `<span><svg class="key" viewBox="0 0 16 10"><line x1="0" x2="16" y1="5" y2="5" stroke="var(${COLORS[k]})" stroke-width="2"${k === "update" ? ' stroke-dasharray="6 4"' : ""}/></svg>${LABELS[k]}</span>`).join("")}</div>`
-      : "";
-  return `<figure><figcaption>${esc(title)}</figcaption>${legend}<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">${grid}${xLabels}${lines}</svg></figure>`;
-}
-
-function releaseBars(rows: ReturnType<typeof totals>["releases"], betas: boolean): string {
-  const kinds: Kind[] = ["install", "update"];
-  const shown = rows.filter((r) => (betas || !r.prerelease) && (r.install || r.update));
-  if (!shown.length) return "";
-  const rowH = 34;
-  const pad = { l: betas ? 124 : 80, r: 48, t: 4, b: 4 };
-  const H = pad.t + pad.b + shown.length * rowH;
-  const max = Math.max(...shown.flatMap((r) => kinds.map((k) => r[k])), 1);
-  const w = (v: number) => (v / max) * (W - pad.l - pad.r);
-  const bars = shown
-    .map((r, i) => {
-      const y0 = pad.t + i * rowH;
-      const label = `<text x="${pad.l - 10}" y="${y0 + rowH / 2 + 4}" text-anchor="end" class="axis${r.prerelease ? " pre" : ""}">${esc(r.tag)}</text>`;
-      const pair = kinds
-        .map((k, j) => {
-          const by = y0 + 5 + j * 12;
-          const bw = Math.max(w(r[k]), r[k] ? 2 : 0);
-          return (
-            `<g class="pt"><rect x="${pad.l}" y="${by}" width="${bw}" height="10" rx="2" fill="var(${COLORS[k]})" class="dot"/>` +
-            `<text x="${pad.l + bw + 6}" y="${by + 9}" class="value">${fmt(r[k])}</text>` +
-            `<rect x="${pad.l}" y="${by - 1}" width="${W - pad.l - pad.r}" height="12" class="hit"><title>${esc(r.tag)}: ${fmt(r[k])} ${LABELS[k].toLowerCase()}</title></rect></g>`
-          );
-        })
-        .join("");
-      return label + pair;
-    })
+  const ends = endLabels(
+    values.map(({ at }) => ({ y: y(at(points.at(-1)!)), text: fmt(at(points.at(-1)!)) })),
+    pad.t,
+    base,
+  )
+    .map((e) => `<text x="${n1(W - pad.r + 8)}" y="${n1(e.y + 4)}" class="value">${e.text}</text>`)
     .join("");
-  const legend = `<div class="legend">${kinds.map((k) => `<span><i style="background:var(${COLORS[k]})"></i>${LABELS[k]}</span>`).join("")}</div>`;
-  return `<figure><figcaption>Downloads by release${betas ? " (betas in gray)" : ""}</figcaption>${legend}<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Downloads by release">${bars}</svg></figure>`;
-}
-
-function tile(label: string, value: string, note: string): string {
-  return `<div class="tile"><div class="label">${esc(label)}</div><div class="big">${esc(value)}</div><div class="note">${esc(note)}</div></div>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${grid}${xLabels}${marks}${ends}</svg>`;
 }
 
 /**
- * The parts of the report that test versions' downloads change, with or
- * without them. Update checks count both channels either way: beta testers'
- * copies are in use too.
+ * The values at the lines' ends, moved apart where they would overlap: the
+ * same value once, and the rest at least a line of text apart, within the plot.
  */
-function body(snapshots: Snapshot[], betas: boolean): string {
+export function endLabels(
+  ends: { y: number; text: string }[],
+  top: number,
+  bottom: number,
+  gap = 13,
+): { y: number; text: string }[] {
+  const sorted = ends
+    .filter((e, i) => ends.findIndex((o) => o.text === e.text && Math.abs(o.y - e.y) < 1) === i)
+    .toSorted((a, b) => a.y - b.y)
+    .map((e) => Object.assign({}, e));
+  for (let i = 1; i < sorted.length; i++)
+    sorted[i]!.y = Math.max(sorted[i]!.y, sorted[i - 1]!.y + gap);
+  // Pushed past the bottom: shift the stack back up.
+  const over = (sorted.at(-1)?.y ?? 0) - bottom;
+  if (over > 0) for (const e of sorted) e.y -= over;
+  for (let i = 0; i < sorted.length; i++) sorted[i]!.y = Math.max(sorted[i]!.y, top + i * gap);
+  return sorted;
+}
+
+function figure(title: string, note: string, inner: string): string {
+  return `<figure><figcaption><span class="title">${esc(title)}</span>${note ? `<span class="fnote">${esc(note)}</span>` : ""}</figcaption>${inner}</figure>`;
+}
+
+/** A bar from `x` to the right, square at the baseline and rounded at its end. */
+function bar(x: number, y: number, w: number, h: number, fill: string, cls: string): string {
+  if (w <= 0) return "";
+  const r = Math.min(3, w, h / 2);
+  return `<path d="M${n1(x)},${n1(y)}H${n1(x + w - r)}Q${n1(x + w)},${n1(y)} ${n1(x + w)},${n1(y + r)}V${n1(y + h - r)}Q${n1(x + w)},${n1(y + h)} ${n1(x + w - r)},${n1(y + h)}H${n1(x)}Z" fill="${fill}" class="${cls}"/>`;
+}
+
+/**
+ * A pair of bars per row (installs, then updates), on one scale; rows with a
+ * muted label (`dim`) are test versions.
+ */
+function pairBars(rows: { label: string; dim?: boolean; counts: Counts }[], label: string): string {
+  const kinds: Kind[] = ["install", "update"];
+  const W = 720;
+  const rowH = 30;
+  const barH = 9;
+  const longest = Math.max(...rows.map((r) => r.label.length));
+  const pad = { l: Math.max(64, 14 + longest * 6.6), r: 52, t: 2, b: 2 };
+  const H = pad.t + pad.b + rows.length * rowH;
+  const max = Math.max(...rows.flatMap((r) => kinds.map((k) => r.counts[k])), 1);
+  const w = (v: number) => (v / max) * (W - pad.l - pad.r);
+  const marks = rows
+    .map((r, i) => {
+      const y0 = pad.t + i * rowH;
+      const name = `<text x="${n1(pad.l - 12)}" y="${n1(y0 + rowH / 2 + 4)}" text-anchor="end" class="axis${r.dim ? " pre" : ""}">${esc(r.label)}</text>`;
+      const pair = kinds
+        .map((k, j) => {
+          const by = y0 + (rowH - 2 * barH - 2) / 2 + j * (barH + 2);
+          const v = r.counts[k];
+          const bw = v ? Math.max(w(v), 2) : 0;
+          return (
+            `<g class="pt">${bar(pad.l, by, bw, barH, COLOR[k], "bar")}` +
+            `<text x="${n1(pad.l + bw + 6)}" y="${n1(by + barH - 1)}" class="value small">${fmt(v)}</text>` +
+            `<rect x="${pad.l}" y="${n1(by - 1)}" width="${W - pad.l - pad.r}" height="${barH + 2}" class="hit"><title>${esc(r.label)}: ${fmt(v)} ${LABELS[k].toLowerCase()}</title></rect></g>`
+          );
+        })
+        .join("");
+      return name + pair;
+    })
+    .join("");
+  const axis = `<line x1="${n1(pad.l)}" x2="${n1(pad.l)}" y1="0" y2="${H}" class="base"/>`;
+  return `${legend(kinds)}<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${axis}${marks}</svg>`;
+}
+
+/** A small line of a kind's last 30 days, for a tile. */
+function spark(points: Point[], kind: Kind): string {
+  const recent = points.slice(-30);
+  if (recent.length < 2) return "";
+  const W = 120;
+  const H = 30;
+  const max = Math.max(...recent.map((p) => p[kind]), 1e-9);
+  const xy = recent.map(
+    (p, i) => [(i / (recent.length - 1)) * (W - 4) + 2, H - 3 - (p[kind] / max) * (H - 6)] as const,
+  );
+  const line = xy.map(([px, py], i) => `${i ? "L" : "M"}${n1(px)},${n1(py)}`).join("");
+  const area = `${line}L${n1(xy.at(-1)![0])},${H}L${n1(xy[0]![0])},${H}Z`;
+  const dash = kind === "update" ? ' stroke-dasharray="4 3"' : "";
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path d="${area}" fill="${COLOR[kind]}" class="area"/><path d="${line}" fill="none" stroke="${COLOR[kind]}" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"${dash}/></svg>`;
+}
+
+function tile(kind: Kind, label: string, value: string, note: string, sparkline: string): string {
+  return `<div class="tile" style="--k:${COLOR[kind]}"><div class="label"><i></i>${esc(label)}</div><div class="big">${esc(value)}</div>${sparkline}<div class="note">${esc(note)}</div></div>`;
+}
+
+function table(head: string[], rows: string[]): string {
+  return `<div class="scroll"><table><thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+}
+
+/**
+ * The parts of the report that test versions' downloads and the split
+ * change, for one choice of each. Update checks count both channels either
+ * way: beta testers' copies are in use too.
+ */
+function body(snapshots: Snapshot[], betas: boolean, split: Split): string {
   const latest = snapshots.at(-1)!;
-  const { releases, platforms, all } = totals(latest, betas);
-  const daily = series(lastPerDay(snapshots), betas);
+  const { releases, groups, all } = totals(latest, betas, split);
+  const daily = series(lastPerDay(snapshots), betas, split);
   const rates = checkRates(latest);
   const recent = recentAverage(daily, "check");
   const sinceRelease = rates.reduce((s, r) => s + r.perDay, 0);
@@ -156,104 +270,237 @@ function body(snapshots: Snapshot[], betas: boolean): string {
   const active =
     recent !== null
       ? tile(
+          "check",
           "Copies in use (estimate)",
           fmt(recent),
-          "Update checks a day, over the last 7 days of snapshots",
+          "Update checks a day, last 7 days",
+          spark(daily, "check"),
         )
       : rates.length
         ? tile(
+            "check",
             "Copies in use (estimate)",
             fmt(sinceRelease),
             `Update checks a day since ${rates.map((r) => `${r.tag} (${r.channel})`).join(" and ")} went up`,
+            "",
           )
-        : tile("Copies in use (estimate)", "–", "Not enough data yet");
+        : tile("check", "Copies in use (estimate)", "–", "Not enough data yet", "");
   const tiles =
     `<div class="tiles">${active}` +
-    tile("Installer downloads", fmt(all.install), scope) +
-    tile("Update downloads", fmt(all.update), scope) +
+    tile("install", "Installer downloads", fmt(all.install), scope, spark(daily, "install")) +
+    tile("update", "Update downloads", fmt(all.update), scope, spark(daily, "update")) +
     `</div>`;
 
-  const history =
-    daily.length >= 2
-      ? lineChart(daily, ["check"], "Update checks a day (about the copies in use each day)") +
-        lineChart(daily, ["install", "update"], "Downloads a day")
-      : `<p class="empty">The charts over time need snapshots from at least three different days (${snapshots.length} snapshot${snapshots.length === 1 ? "" : "s"} so far, the first on ${date(snapshots[0]!.at)}). The daily job adds one each day.</p>`;
+  const splitName = split === "none" ? "" : SPLIT_NAMES[split];
+  const shown = [...groups.keys()];
+  const kinds: Kind[] = ["install", "update"];
 
-  const platformRows = PLATFORMS.map((p) => {
-    const c = platforms.get(p)!;
-    return `<tr><td>${p}</td><td>${fmt(c.install)}</td><td>${fmt(c.update)}</td></tr>`;
-  }).join("");
-  const releaseRows = releases
-    .map(
-      (r) =>
-        `<tr${r.prerelease ? ' class="pre"' : ""}><td>${esc(r.tag)}</td><td>${date(r.publishedAt)}</td><td>${fmt(r.install)}</td><td>${fmt(r.update)}</td><td>${r.prerelease ? "–" : fmt(r.check)}</td></tr>`,
-    )
-    .join("");
-  const rateRows = rates
-    .map(
-      (r) =>
-        `<tr><td>${r.channel}</td><td>${esc(r.tag)}</td><td>${date(r.since)}</td><td>${fmt(r.perDay)}</td></tr>`,
-    )
-    .join("");
-  const dailyRows = daily
-    .toReversed()
-    .map(
-      (p) =>
-        `<tr><td>${date(p.at)}</td><td>${fmt(p.check)}</td><td>${fmt(p.install)}</td><td>${fmt(p.update)}</td></tr>`,
-    )
-    .join("");
+  let history: string;
+  if (daily.length < 2) {
+    history = `<p class="empty">The charts over time need snapshots from at least three different days (${snapshots.length} snapshot${snapshots.length === 1 ? "" : "s"} so far, the first on ${date(snapshots[0]!.at)}). The daily job adds one each day.</p>`;
+  } else {
+    const checks = figure(
+      "Update checks a day (about the copies in use each day)",
+      split === "none" ? "" : `Not split by ${splitName}: every copy reads the same update file.`,
+      lineSvg(
+        daily,
+        [{ kind: "check", at: (p) => p.check }],
+        { width: 720, height: 220 },
+        "Update checks a day",
+      ),
+    );
+    let downloads: string;
+    if (split === "none" || !shown.length) {
+      downloads = figure(
+        "Downloads a day",
+        "",
+        legend(kinds) +
+          lineSvg(
+            daily,
+            kinds.map((kind) => ({ kind, at: (p: Point) => p[kind] })),
+            { width: 720, height: 220 },
+            "Downloads a day",
+          ),
+      );
+    } else {
+      const top = Math.max(
+        ...daily.flatMap((p) => shown.flatMap((g) => kinds.map((k) => of(p, g, k)))),
+      );
+      const panels = shown
+        .map(
+          (g) =>
+            `<div class="panel"><div class="ptitle">${esc(g)}</div>${lineSvg(
+              daily,
+              kinds.map((kind) => ({ kind, at: (p: Point) => of(p, g, kind) })),
+              { width: 360, height: 170, top, xLabels: 3 },
+              `${g}: downloads a day`,
+            )}</div>`,
+        )
+        .join("");
+      downloads = figure(
+        `Downloads a day, by ${splitName}`,
+        "Same scale in every panel.",
+        `${legend(kinds)}<div class="panels">${panels}</div>`,
+      );
+    }
+    history = checks + downloads;
+  }
 
-  return `<div class="${betas ? "with-betas" : "stable-only"}">
+  const byGroup =
+    split !== "none" && shown.length
+      ? figure(
+          `Downloads by ${splitName}`,
+          `${scope}.${split === "os" ? "" : " Mac downloads since 0.5.0 are universal, for either kind of Mac."}`,
+          pairBars(
+            shown.map((g) => ({ label: g, counts: groups.get(g)! })),
+            `Downloads by ${splitName}`,
+          ),
+        )
+      : "";
+
+  const releaseRows = releases.filter((r) => (betas || !r.prerelease) && (r.install || r.update));
+  const byRelease = releaseRows.length
+    ? figure(
+        "Downloads by release",
+        betas ? "Betas in gray." : "",
+        pairBars(
+          releaseRows.map((r) => ({ label: r.tag, dim: r.prerelease, counts: r })),
+          "Downloads by release",
+        ),
+      )
+    : "";
+
+  const groupHead =
+    split === "os" ? "System" : split === "arch" ? "Processor" : "System · processor";
+  const tables = [
+    split !== "none" && shown.length
+      ? `<h3>By ${splitName}</h3>` +
+        table(
+          [groupHead, "Installer downloads", "Update downloads"],
+          shown.map((g) => {
+            const c = groups.get(g)!;
+            return `<tr><td>${esc(g)}</td><td>${fmt(c.install)}</td><td>${fmt(c.update)}</td></tr>`;
+          }),
+        )
+      : "",
+    `<h3>Update checks since each channel's current release</h3>` +
+      table(
+        ["Channel", "Release", "Since", "Checks a day"],
+        rates.map(
+          (r) =>
+            `<tr><td>${r.channel}</td><td>${esc(r.tag)}</td><td>${date(r.since)}</td><td>${fmt(r.perDay)}</td></tr>`,
+        ),
+      ),
+    `<h3>By release</h3>` +
+      table(
+        ["Release", "Published", "Installer downloads", "Update downloads", "Update checks"],
+        releases.map(
+          (r) =>
+            `<tr${r.prerelease ? ' class="pre"' : ""}><td>${esc(r.tag)}</td><td>${date(r.publishedAt)}</td><td>${fmt(r.install)}</td><td>${fmt(r.update)}</td><td>${r.prerelease ? "–" : fmt(r.check)}</td></tr>`,
+        ),
+      ),
+    daily.length
+      ? `<h3>By day (a day per snapshot)</h3>` +
+        table(
+          ["Day", "Update checks", "Installer downloads", "Update downloads"],
+          daily
+            .toReversed()
+            .map(
+              (p) =>
+                `<tr><td>${date(p.at)}</td><td>${fmt(p.check)}</td><td>${fmt(p.install)}</td><td>${fmt(p.update)}</td></tr>`,
+            ),
+        )
+      : "",
+  ].join("");
+
+  return `<div class="v ${variant(betas, split)}">
 ${tiles}
 ${history}
-${releaseBars(releases, betas)}
-<h2>By platform</h2>
-<div class="scroll"><table><tr><th>Platform</th><th>Installer downloads</th><th>Update downloads</th></tr>${platformRows}</table></div>
-<h2>Update checks since each channel's current release</h2>
-<div class="scroll"><table><tr><th>Channel</th><th>Release</th><th>Since</th><th>Checks a day</th></tr>${rateRows}</table></div>
-<h2>By release</h2>
-<div class="scroll"><table><tr><th>Release</th><th>Published</th><th>Installer downloads</th><th>Update downloads</th><th>Update checks</th></tr>${releaseRows}</table></div>
-${daily.length ? `<h2>By day (a day per snapshot)</h2><div class="scroll"><table><tr><th>Day</th><th>Update checks</th><th>Installer downloads</th><th>Update downloads</th></tr>${dailyRows}</table></div>` : ""}
+${byGroup}
+${byRelease}
+<details class="tables"><summary>The numbers as tables</summary>${tables}</details>
 </div>`;
 }
 
+/** A group's per-day rate of a kind on one day. */
+const of = (p: Point, g: string, k: Kind) => p.groups?.[g]?.[k] ?? 0;
+
+const variant = (betas: boolean, split: Split) => `v-${betas ? "betas" : "stable"}-${split}`;
+
+/** The CSS that shows the one variant the checkboxes pick. */
+const on = (id: string, yes: boolean) => `:has(#${id}:${yes ? "checked" : "not(:checked)"})`;
+
+function switches(): string {
+  return [false, true]
+    .flatMap((betas) =>
+      SPLITS.map((split) => {
+        const os = split === "os" || split === "both";
+        const arch = split === "arch" || split === "both";
+        return `body${on("betas", betas)}${on("by-os", os)}${on("by-arch", arch)} .${variant(betas, split)}{display:block}`;
+      }),
+    )
+    .join("\n");
+}
+
 /**
- * The whole report for these snapshots (oldest first), as one HTML page. A
- * checkbox shows test versions' downloads; the page holds both versions and
+ * The whole report for these snapshots (oldest first), as one HTML page.
+ * Checkboxes show test versions' downloads and split downloads by system
+ * and processor (all off at first); the page holds every combination and
  * switches with CSS, so it runs no scripts.
  */
 export function renderReport(snapshots: Snapshot[], repo: string, now = new Date()): string {
+  const variants = [false, true].flatMap((betas) =>
+    SPLITS.map((split) => body(snapshots, betas, split)),
+  );
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Download stats</title>
 <style>
-:root{color-scheme:light;--surface:#fff;--text:#191919;--muted:#666;--line:#e6e6e6;--series-1:#257de0;--series-2:#f47230}
-@media (prefers-color-scheme:dark){:root{color-scheme:dark;--surface:#191919;--text:#efefef;--muted:#9c9c9c;--line:#2e2e2e;--series-1:#338ced;--series-2:#e76624}}
-body{margin:0;background:var(--surface);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-main{max-width:760px;margin:0 auto;padding:32px 16px 64px}
-h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:36px 0 8px}
-.sub,.note,.empty,.axis,.legend,footer{color:var(--muted)}.sub{margin:0 0 12px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
-.tile{border:1px solid var(--line);border-radius:8px;padding:12px 14px}.label{font-size:13px}.big{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums}.note{font-size:12px}
-figure{margin:28px 0 0}figcaption{font-weight:600;margin-bottom:4px}svg{width:100%;height:auto;display:block}
-.grid{stroke:var(--line);stroke-width:1}.axis{font-size:11px;fill:var(--muted)}.axis.pre{opacity:.75}.value{font-size:11px;fill:var(--text)}
-.hit{fill:transparent}.pt:hover .dot{stroke:var(--text);stroke-width:1.5}
-.legend{display:flex;gap:16px;font-size:12px;margin-bottom:6px}.legend .key{display:inline-block;width:16px;height:10px;margin-right:6px;vertical-align:-1px}.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
-table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:4px 8px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}th{font-weight:600}
+:root{color-scheme:light;--page:#f9f9f9;--surface:#fff;--text:#191919;--muted:#666;--line:#e7e7e7;--axis:#c2c2c2;--ring:rgba(11,11,11,.10);--install:#257de0;--update:#f47230;--check:#00b894}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--text:#efefef;--muted:#9c9c9c;--line:#303030;--axis:#474747;--ring:rgba(255,255,255,.10);--install:#338ced;--update:#e76624;--check:#00a888}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--text);font:14px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:820px;margin:0 auto;padding:40px 20px 72px}
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px;margin-bottom:24px}
+h1{font-size:22px;letter-spacing:-.01em;margin:0}h3{font-size:13px;margin:20px 0 6px}
+.sub,.note,.empty,.legend,.fnote,footer,summary{color:var(--muted)}.sub{margin:2px 0 0;font-size:13px}
+.controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.controls .lbl{font-size:12px;color:var(--muted);margin:0 2px 0 8px}
+.chip{position:relative;display:inline-flex;align-items:center;gap:7px;padding:4px 12px 4px 10px;border-radius:999px;border:1px solid var(--ring);background:var(--surface);font-size:13px;cursor:pointer;user-select:none;transition:border-color .15s}
+.chip input{position:absolute;opacity:0;pointer-events:none}.chip::before{content:"";width:12px;height:12px;border-radius:4px;border:1.5px solid var(--axis);transition:background .15s,border-color .15s}
+.chip:has(input:checked){border-color:var(--text)}.chip:has(input:checked)::before{background:var(--text);border-color:var(--text);box-shadow:inset 0 0 0 2px var(--surface)}
+.chip:has(input:focus-visible){outline:2px solid var(--install);outline-offset:2px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.tile,figure{background:var(--surface);border:1px solid var(--ring);border-radius:12px}
+.tile{padding:14px 16px 12px;display:flex;flex-direction:column}
+.tile .label{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:8px}.tile .label i{width:8px;height:8px;border-radius:50%;background:var(--k)}
+.big{font-size:32px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin-top:4px}
+.spark{width:100%;height:30px;margin:8px 0 4px}.note{font-size:12px;margin-top:auto}
+figure{margin:16px 0 0;padding:16px 18px 12px}figcaption{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:8px}.title{font-weight:600}.fnote{font-size:12px}
+svg{width:100%;height:auto;display:block;overflow:visible}
+.grid{stroke:var(--line);stroke-width:1}.base{stroke:var(--axis);stroke-width:1}.axis{font-size:11px;fill:var(--muted);font-variant-numeric:tabular-nums}.axis.pre{opacity:.7}
+.value{font-size:12px;font-weight:600;fill:var(--text);font-variant-numeric:tabular-nums}.value.small{font-size:11px;font-weight:500}
+.area{opacity:.1}.end{stroke:var(--surface);stroke-width:2}
+.hit{fill:transparent}.pt circle.dot{opacity:0;stroke:var(--surface);stroke-width:2;transition:opacity .1s}.pt:hover circle.dot{opacity:1}.pt:hover .bar{filter:brightness(1.12)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12px;margin-bottom:8px}.legend .key{display:inline-block;width:18px;height:10px;margin-right:6px;vertical-align:-1px}
+.panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:8px 20px}.ptitle{font-size:12px;font-weight:600;margin:6px 0 2px}
+.empty{background:var(--surface);border:1px dashed var(--axis);border-radius:12px;padding:16px 18px;margin:16px 0 0}
+details.tables{margin-top:16px}summary{cursor:pointer;font-size:13px;padding:6px 0}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:13px}th,td{text-align:right;padding:5px 10px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left;padding-left:0}th{font-weight:600;color:var(--muted);font-size:12px}
 tr.pre td{color:var(--muted)}.scroll{overflow-x:auto}
-.toggle{display:inline-flex;align-items:center;gap:8px;margin:0 0 20px;cursor:pointer;user-select:none}
-.with-betas{display:none}body:has(#betas:checked) .with-betas{display:block}body:has(#betas:checked) .stable-only{display:none}
-footer{font-size:12px;margin-top:40px}footer li{margin-bottom:4px}
+.v{display:none}
+${switches()}
+footer{font-size:12px;margin-top:32px;border-top:1px solid var(--line);padding-top:16px}footer ul{margin:0;padding-left:18px}footer li{margin-bottom:6px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head>
 <body><main>
-<h1>Download stats</h1>
-<p class="sub">${esc(repo)} · ${snapshots.length} snapshot${snapshots.length === 1 ? "" : "s"} since ${date(snapshots[0]!.at)} · made ${now.toLocaleString("en-US")}</p>
-<label class="toggle"><input type="checkbox" id="betas"> Show beta downloads</label>
-${body(snapshots, false)}
-${body(snapshots, true)}
+<header><div><h1>Download stats</h1>
+<p class="sub">${esc(repo)} · ${snapshots.length} snapshot${snapshots.length === 1 ? "" : "s"} since ${date(snapshots[0]!.at)} · made ${now.toLocaleString("en-US")}</p></div>
+<div class="controls"><label class="chip"><input type="checkbox" id="betas">Betas</label><span class="lbl">Split by</span><label class="chip"><input type="checkbox" id="by-os">System</label><label class="chip"><input type="checkbox" id="by-arch">Processor</label></div></header>
+${variants.join("\n")}
 <footer><ul>
 <li>Copies in use: each running copy checks for updates shortly after it starts and then about once a day, so a copy restarted during the day counts more than once, and a copy with automatic checks turned off doesn't count. The Beta channel's checks count whether betas are shown or not.</li>
-<li>Update downloads are the Mac app's update file and the versioned Windows installers; someone can also pick a versioned Windows installer from the release page, which counts there too.</li>
+<li>Update downloads are the Mac app's update file and the versioned Windows installers and Linux packages; someone can also pick a versioned one from the release page, which counts there too.</li>
+<li>The Mac app has been universal since 0.5.0 (before that, Apple silicon only), so its downloads don't say which kind of Mac they went to. Update checks can't be split at all: every copy reads the same <code>latest.json</code>.</li>
 <li>When a new beta goes out, the Beta channel's <code>latest.json</code> is replaced, and the checks the old one got since the last snapshot are lost, so that day reads low.</li>
 <li>Any download counts: tests by hand, bots and the release workflow itself, which is why each beta shows a few. A beta's own <code>latest.json</code> is left out, because only the workflow reads it.</li>
 </ul></footer>

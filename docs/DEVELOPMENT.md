@@ -1177,12 +1177,17 @@ Curating the release notes); older sections stay as they were. Details:
 `bun run downloads report` takes a snapshot of the download counts GitHub
 keeps for every file on a release, writes a report page and opens it:
 update checks a day (an estimate of the copies in use), installer and
-update downloads over time, and totals by release and by platform. It
-fetches only public release data, and needs no sign-in (`GITHUB_TOKEN` or
-`GH_TOKEN` is used if set). Test versions' downloads are left out unless
-"Show beta downloads" at the top of the page is ticked; the Beta
+update downloads over time, and totals by release. It fetches only public
+release data, and needs no sign-in (`GITHUB_TOKEN` or `GH_TOKEN` is used if
+set). Each kind of count has one color on every chart: installs blue,
+updates orange (and dashed), update checks aqua. Three switches at the top
+of the page start off. "Betas" adds test versions' downloads; the Beta
 channel's update checks count either way, since beta testers' copies are in
-use too.
+use too. "System" and "Processor" split the downloads by macOS, Windows and
+Linux, by x64 and Arm, or by both, with a chart per group on one scale and
+totals per group. Update checks can't be split, since every copy reads the
+same `latest.json`, and the Mac app has been universal since 0.5.0, so its
+downloads since then have a group of their own, "Universal".
 
 GitHub keeps only running totals, so the history is the snapshots. Run
 `bun run downloads schedule` once to take one every day at 9:00 (launchd;
@@ -1209,8 +1214,9 @@ The counts, as `scripts/downloadStats.ts` reads them:
 - **Installer downloads** are the version-free names the website's buttons
   link to, and the versioned disk image.
 - **Update downloads** are the Mac app's `.app.tar.gz` and the versioned
-  Windows installers, which the updater fetches. Someone picking a
-  versioned Windows installer from the release page counts here too.
+  Windows installers and Linux packages (AppImage, `.deb`, `.rpm`), which
+  the updater fetches. Someone picking a versioned one from the release
+  page counts here too.
 - Every download counts, including tests by hand, bots and the release
   workflow, so each test version shows a few update downloads that are
   likely the workflow's own.

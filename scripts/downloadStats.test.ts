@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { niceTicks, renderReport } from "./downloadReport";
+import { endLabels, niceTicks, renderReport } from "./downloadReport";
 import {
   BETA_CHANNEL_TAG,
   bunForJob,
@@ -12,6 +12,7 @@ import {
   recentAverage,
   series,
   type Snapshot,
+  type Split,
   totals,
 } from "./downloadStats";
 
@@ -22,42 +23,44 @@ describe("what a release file's count means", () => {
   it("counts latest.json as update checks on stable releases and the Beta channel only", () => {
     expect(classify("latest.json", stable)).toEqual({
       kind: "check",
-      platform: null,
+      os: null,
+      arch: null,
       channel: "stable",
     });
     expect(classify("latest.json", { tag: BETA_CHANNEL_TAG, prerelease: true })).toEqual({
       kind: "check",
-      platform: null,
+      os: null,
+      arch: null,
       channel: "beta",
     });
     // Only the release workflow reads a test version's own copy.
     expect(classify("latest.json", beta)).toBeNull();
   });
 
-  it("tells the website's installers from the updater's files", () => {
-    expect(classify("App_universal.dmg", stable)).toEqual({ kind: "install", platform: "Mac" });
-    expect(classify("App_aarch64.dmg", stable)).toEqual({ kind: "install", platform: "Mac" });
-    expect(classify("App_1.2.0_universal.dmg", stable)).toEqual({
-      kind: "install",
-      platform: "Mac",
-    });
-    expect(classify("App_x64-setup.exe", stable)).toEqual({
-      kind: "install",
-      platform: "Windows (x64)",
-    });
-    expect(classify("App_arm64-setup.exe", stable)).toEqual({
-      kind: "install",
-      platform: "Windows (Arm)",
-    });
-    expect(classify("App.app.tar.gz", stable)).toEqual({ kind: "update", platform: "Mac" });
-    expect(classify("App_1.2.0_x64-setup.exe", stable)).toEqual({
-      kind: "update",
-      platform: "Windows (x64)",
-    });
-    expect(classify("App_1.3.0-beta.1_arm64-setup.exe", beta)).toEqual({
-      kind: "update",
-      platform: "Windows (Arm)",
-    });
+  it("tells the website's installers from the updater's files, with system and processor", () => {
+    const universal = { ...stable, assets: [{ name: "App_1.2.0_universal.dmg" }] };
+    const cases: [string, typeof stable, string, string, string][] = [
+      ["App_universal.dmg", stable, "install", "macOS", "Universal"],
+      ["App_aarch64.dmg", universal, "install", "macOS", "Universal"],
+      ["App_1.2.0_universal.dmg", stable, "install", "macOS", "Universal"],
+      ["App.app.tar.gz", universal, "update", "macOS", "Universal"],
+      // Before the universal build, the Mac app was for Apple silicon only.
+      ["App_aarch64.dmg", stable, "install", "macOS", "Arm"],
+      ["App.app.tar.gz", stable, "update", "macOS", "Arm"],
+      ["App_x64-setup.exe", stable, "install", "Windows", "x64"],
+      ["App_arm64-setup.exe", stable, "install", "Windows", "Arm"],
+      ["App_1.2.0_x64-setup.exe", stable, "update", "Windows", "x64"],
+      ["App_1.3.0-beta.1_arm64-setup.exe", beta, "update", "Windows", "Arm"],
+      ["App_amd64.AppImage", stable, "install", "Linux", "x64"],
+      ["App_1.2.0_aarch64.AppImage", stable, "update", "Linux", "Arm"],
+      ["App_amd64.deb", stable, "install", "Linux", "x64"],
+      ["App_1.2.0_arm64.deb", stable, "update", "Linux", "Arm"],
+      ["App-x86_64.rpm", stable, "install", "Linux", "x64"],
+      ["App-1.2.0-1.aarch64.rpm", stable, "update", "Linux", "Arm"],
+      ["App-1.3.0-beta.1-1.x86_64.rpm", beta, "update", "Linux", "x64"],
+    ];
+    for (const [name, release, kind, os, arch] of cases)
+      expect([name, classify(name, release)]).toEqual([name, { kind, os, arch }]);
   });
 
   it("leaves out signatures, bills of materials and checksums", () => {
@@ -131,7 +134,21 @@ describe("totals", () => {
     expect(t.releases.map((r) => r.tag)).toEqual(["v1.2.0", "v1.1.0"]);
     expect(t.releases[0]).toMatchObject({ install: 7, update: 3, check: 40 });
     expect(t.all).toEqual({ install: 7, update: 3, check: 90 });
-    expect(t.platforms.get("Mac")).toEqual({ install: 7, update: 3, check: 0 });
+    expect(t.groups.size).toBe(0);
+  });
+
+  it("splits downloads by system, processor or both, leaving out groups with none", () => {
+    const s = snap("2026-01-05T00:00:00Z", { checks: 40, dmg: 7, tar: 3 });
+    s.releases[0]!.assets.push(asset(10, "App_x64-setup.exe", 2), asset(11, "App_arm64.deb", 1));
+    const groups = (split: Split) => Object.fromEntries(totals(s, true, split).groups);
+    const c = (install: number, update: number) => ({ install, update, check: 0 });
+    expect(groups("os")).toEqual({ macOS: c(7, 3), Windows: c(2, 0), Linux: c(1, 0) });
+    expect(groups("arch")).toEqual({ x64: c(2, 0), Arm: c(1, 0), Universal: c(7, 3) });
+    expect(Object.keys(groups("both"))).toEqual([
+      "macOS · Universal",
+      "Windows · x64",
+      "Linux · Arm",
+    ]);
   });
 });
 
@@ -188,6 +205,19 @@ describe("history", () => {
       { at: "2026-01-03T00:00:00Z", days: 1, check: 20, install: 3, update: 1 },
       { at: "2026-01-05T00:00:00Z", days: 2, check: 20, install: 0, update: 2 },
     ]);
+  });
+
+  it("splits each day's downloads into the groups, and only with a split", () => {
+    const days = [
+      snap("2026-01-02T00:00:00Z", { checks: 10, dmg: 1, tar: 0 }),
+      snap("2026-01-03T00:00:00Z", { checks: 30, dmg: 4, tar: 2 }),
+    ];
+    expect(series(days)[0]!.groups).toBeUndefined();
+    expect(series(days, true, "os")[0]!.groups).toEqual({
+      macOS: { install: 3, update: 2, check: 0 },
+      Windows: { install: 0, update: 0, check: 0 },
+      Linux: { install: 0, update: 0, check: 0 },
+    });
   });
 
   it("counts a file put up since the last snapshot in full, and a lower total as zero", () => {
@@ -331,17 +361,65 @@ describe("the report", () => {
     expect(three).not.toContain("at least three different days");
   });
 
-  it("holds the page with and without test versions, behind one checkbox", () => {
+  it("holds every choice of betas and split, behind checkboxes that start off", () => {
     const html = renderReport([withTestVersion("2026-01-05T00:00:00Z", 3, 2)], "owner/app");
-    expect(html).toContain('<input type="checkbox" id="betas">');
-    const [, stableOnly, withBetas] = html.split(/<div class="(?:stable-only|with-betas)">/);
-    expect(stableOnly).not.toContain("v1.3.0-beta.1");
-    expect(withBetas).toContain("v1.3.0-beta.1");
+    for (const id of ["betas", "by-os", "by-arch"])
+      expect(html).toContain(`<input type="checkbox" id="${id}">`);
+    const part = (name: string) =>
+      html.split(`<div class="v ${name}">`)[1]!.split('<div class="v ')[0]!;
+    expect(part("v-stable-none")).not.toContain("v1.3.0-beta.1");
+    expect(part("v-betas-none")).toContain("v1.3.0-beta.1");
+    expect(part("v-stable-none")).not.toContain("by system");
+    expect(part("v-stable-os")).toContain("Downloads by system");
+    expect(part("v-betas-both")).toContain("Downloads by system and processor");
     // The Beta channel's checks count either way.
     const rate = /<td>beta<\/td>.*?<\/tr>/;
-    expect(stableOnly!.match(rate)![0]).toBe(withBetas!.match(rate)![0]);
-    expect(html).toMatch(/body:has\(#betas:checked\) \.with-betas\{display:block\}/);
+    expect(part("v-stable-none").match(rate)![0]).toBe(part("v-betas-none").match(rate)![0]);
+    expect(html).toContain(
+      "body:has(#betas:not(:checked)):has(#by-os:not(:checked)):has(#by-arch:not(:checked)) .v-stable-none{display:block}",
+    );
+    expect(html).toContain(
+      "body:has(#betas:checked):has(#by-os:checked):has(#by-arch:checked) .v-betas-both{display:block}",
+    );
     expect(html).not.toContain("<script");
+  });
+
+  it("keeps the kinds' colors the same in every chart", () => {
+    const days = ["2026-01-02", "2026-01-03", "2026-01-04"].map((d, i) =>
+      snap(`${d}T12:00:00Z`, { checks: 10 * (i + 1), dmg: i, tar: i }),
+    );
+    const html = renderReport(days, "owner/app");
+    // Update checks have a color of their own, not the installers'.
+    expect(html).toMatch(/stroke="var\(--check\)"/);
+    const checks = /Update checks a day \(.*?<\/figure>/s.exec(html)![0];
+    expect(checks).not.toContain("var(--install)");
+    expect(checks).not.toContain("var(--update)");
+  });
+
+  it("moves end values apart where they would overlap", () => {
+    const out = endLabels(
+      [
+        { y: 100, text: "3" },
+        { y: 104, text: "4" },
+        { y: 100, text: "3" },
+      ],
+      10,
+      200,
+    );
+    expect(out).toEqual([
+      { y: 100, text: "3" },
+      { y: 113, text: "4" },
+    ]);
+    expect(
+      endLabels(
+        [
+          { y: 200, text: "1" },
+          { y: 199, text: "2" },
+        ],
+        10,
+        200,
+      ).map((e) => e.y),
+    ).toEqual([187, 200]);
   });
 
   it("escapes what comes from GitHub", () => {
