@@ -1,11 +1,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import {
+  type AccountId,
   commands,
   type MessageId,
   type MessageMeta,
   type ThreadId,
   type UnsubscribeKind,
+  type UnsubscribeResult,
 } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { keys, useAccounts, useThread, useUnsubscribeFill } from "../../../shared/lib/queries";
@@ -89,9 +91,6 @@ function Confirm({
   onClose: () => void;
 }) {
   const qc = useQueryClient();
-  const accounts = useAccounts();
-  const address = accounts.data?.find((a) => a.id === message.accountId)?.email ?? null;
-  const list = listName(message.from);
   // What was offered when the dialog opened stays: an email moved to Spam
   // meanwhile doesn't make the dialog vanish (and come back later on its
   // own); the app checks again when confirmed, and says why it can't.
@@ -103,16 +102,49 @@ function Confirm({
   useEffect(() => {
     if (offer === null) onClose();
   }, [offer, onClose]);
+  if (offer === null) return null;
+  return (
+    <UnsubscribeConfirm
+      messageId={message.id}
+      accountId={message.accountId}
+      list={listName(message.from)}
+      offer={offer}
+      onDone={() => void qc.invalidateQueries({ queryKey: keys.thread(threadId) })}
+      onClose={onClose}
+    />
+  );
+}
+
+/**
+ * The confirmation itself, for an email's list (the reader) or a list's
+ * newest email (the Subscriptions view): the same words either way.
+ */
+export function UnsubscribeConfirm({
+  messageId,
+  accountId,
+  list,
+  offer,
+  onDone,
+  onClose,
+}: {
+  messageId: MessageId;
+  accountId: AccountId;
+  list: string;
+  offer: UnsubscribeKind;
+  onDone: (result: UnsubscribeResult) => void;
+  onClose: () => void;
+}) {
+  const accounts = useAccounts();
+  const address = accounts.data?.find((a) => a.id === accountId)?.email ?? null;
   const run = useMutation({
-    mutationFn: () => unwrap(commands.messageUnsubscribe(message.id)),
+    mutationFn: () => unwrap(commands.messageUnsubscribe(messageId)),
     onSuccess: (result) => {
-      void qc.invalidateQueries({ queryKey: keys.thread(threadId) });
+      onDone(result);
       onClose();
-      const toast = result === "unsubscribed" && offer ? unsubscribedToast(offer, list) : null;
+      const toast = result === "unsubscribed" ? unsubscribedToast(offer, list) : null;
       if (toast) showToast({ message: toast });
     },
   });
-  if (offer === null) return null;
   const copy = unsubscribeConfirm(offer, list, address);
   return (
     <ConfirmDialog

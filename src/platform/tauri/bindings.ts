@@ -316,6 +316,18 @@ export const commands = {
 	 */
 	messageUnsubscribe: (messageId: MessageId) => typedError<UnsubscribeResult, AppError>(__TAURI_INVOKE("message_unsubscribe", { messageId })),
 	/**
+	 *  The Subscriptions view: mailing lists with mail in the last 30 days in
+	 *  these accounts, busiest first (`mail_core::subscriptions`).
+	 */
+	subscriptionsList: (accounts: AccountFilter) => typedError<Subscription[], AppError>(__TAURI_INVOKE("subscriptions_list", { accounts })),
+	/**
+	 *  Starts asking Gmail for the list headers of the last 30 days of mail
+	 *  cached before sync kept them, in each of these accounts that has some
+	 *  and isn't already at it, in the background (paced like sync). Returns
+	 *  the fill-ins under way; `SubscriptionsFillEvent` reports their progress.
+	 */
+	subscriptionsFill: (accounts: AccountFilter) => typedError<FillProgress[], AppError>(__TAURI_INVOKE("subscriptions_fill", { accounts })),
+	/**
 	 *  What Send again needs from the first email you sent in a conversation
 	 *  (recipients with Bcc, subject, body, files), fetched with its own
 	 *  account's credentials.
@@ -741,6 +753,7 @@ export const events = {
 	notificationOpenedEvent: makeEvent<NotificationOpenedEvent>("notification-opened-event"),
 	openSettingsEvent: makeEvent<OpenSettingsEvent>("open-settings-event"),
 	signInCodeEvent: makeEvent<SignInCodeEvent>("sign-in-code-event"),
+	subscriptionsFillEvent: makeEvent<SubscriptionsFillEvent>("subscriptions-fill-event"),
 	syncProgressEvent: makeEvent<SyncProgressEvent>("sync-progress-event"),
 	syncStatusEvent: makeEvent<SyncStatusEvent>("sync-status-event"),
 	trackpadEvent: makeEvent<TrackpadEvent>("trackpad-event"),
@@ -1328,6 +1341,21 @@ export type FieldKind =
 "choice" | 
 /**  Filled in by the app, and changeable before inserting. */
 "auto";
+
+/**
+ *  How far `fill` has got in one account: emails asked about of those to
+ *  ask. Done when `done` reaches `total`.
+ */
+export type FillProgress = {
+	accountId: AccountId,
+	done: number,
+	total: number,
+	/**
+	 *  It stopped on an error (the last report): the emails left stay
+	 *  unknown, to ask again the next time the view opens.
+	 */
+	failed: boolean,
+};
 
 /**  An account's From addresses (Gmail "Send mail as") changed. */
 export type IdentitiesChangedEvent = {
@@ -2432,6 +2460,32 @@ export type StartupProblem =
  *  aside, which waits for that copy to close.
  */
 "inUse";
+
+/**  One mailing list in one account. */
+export type Subscription = {
+	accountId: AccountId,
+	/**
+	 *  What the list is remembered by (its `List-Id`, else the sender's
+	 *  address): with the account, the row's identity.
+	 */
+	key: string,
+	/**  The newest email's sender name, else its address. */
+	name: string,
+	/**  The newest email's sender address. */
+	address: string,
+	/**  Emails in the last 30 days. */
+	count: number,
+	/**  How the newest email offers to leave. */
+	kind: UnsubscribeKind,
+	/**  The newest email, which unsubscribing goes through. */
+	messageId: MessageId,
+};
+
+/**
+ *  Progress asking Gmail for the list headers the Subscriptions view
+ *  needs, in one account; the last one has `done` equal to `total`.
+ */
+export type SubscriptionsFillEvent = FillProgress;
 
 export type Summary = {
 	threadId: ThreadId,

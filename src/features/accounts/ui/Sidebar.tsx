@@ -52,7 +52,13 @@ type Props = {
   errorInNotice: boolean;
   /** Edit a saved search's search (in the search box, with its results). */
   onEditSavedSearch: (folder: SavedSearch) => void;
+  /** The accounts the Subscriptions view shows, when it's open. */
+  subscriptions?: AccountFilter | null;
+  onSubscriptions?: (filter: AccountFilter) => void;
 };
+
+/** Matches no row: while Subscriptions shows, no folder is the current one. */
+const NO_FOLDER: Selection = { accounts: { kind: "only", ids: [] }, view: { kind: "allMail" } };
 
 export function Sidebar({
   accounts,
@@ -65,7 +71,10 @@ export function Sidebar({
   signIn,
   errorInNotice,
   onEditSavedSearch,
+  subscriptions = null,
+  onSubscriptions,
 }: Props) {
+  const shown = subscriptions ? NO_FOLDER : selection;
   const labels = useLabels({ kind: "all" }).data ?? [];
   const counts = useUnreadCounts().data ?? [];
   // With Inbox categories on, the Inbox count is Primary's: until the
@@ -120,18 +129,20 @@ export function Sidebar({
           labels={labels}
           countFor={countFor}
           syncStates={syncStates}
-          selection={selection}
+          selection={shown}
           onSelect={onSelect}
           onAccountMenu={openMenu}
           onLabelMenu={(label, anchor) => setLabelMenu({ label, anchor })}
           isOpen={(key) => open.has(key)}
           toggle={toggle}
+          subscriptions={subscriptions}
+          onSubscriptions={onSubscriptions}
           afterUnified={
             <SavedSearchSection
               folders={folders}
               counts={folderCounts}
               accounts={accounts}
-              selection={selection}
+              selection={shown}
               onSelect={onSelect}
               onMenu={(folder, anchor) => setFolderMenu({ folder, anchor })}
               isOpen={(key) => open.has(key)}

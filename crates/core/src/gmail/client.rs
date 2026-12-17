@@ -821,25 +821,54 @@ impl GmailClient {
     /// per requested ID, in order; `None` for threads that no longer exist.
     /// Individual parts that were rate limited are retried with backoff.
     pub async fn batch_thread_metadata(&self, ids: &[String]) -> Result<Vec<Option<Thread>>> {
-        let mut results: Vec<Option<Option<Thread>>> = vec![None; ids.len()];
+        self.batch_get(ids, cost::THREADS_GET, |id| {
+            let mut path = format!("/gmail/v1/users/me/threads/{id}?format=metadata");
+            for h in METADATA_HEADERS {
+                path.push_str("&metadataHeaders=");
+                path.push_str(h);
+            }
+            path
+        })
+        .await
+    }
+
+    /// Fetches many messages' headers by name (`messages.get` with
+    /// `format=metadata`) using batch requests, like
+    /// `batch_thread_metadata`: one entry per ID, `None` for a message that
+    /// no longer exists.
+    pub async fn batch_message_headers(
+        &self,
+        ids: &[String],
+        names: &[&str],
+    ) -> Result<Vec<Option<Message>>> {
+        self.batch_get(ids, cost::MESSAGES_GET_METADATA, |id| {
+            let mut path = format!("/gmail/v1/users/me/messages/{id}?format=metadata");
+            for h in names {
+                path.push_str("&metadataHeaders=");
+                path.push_str(h);
+            }
+            path
+        })
+        .await
+    }
+
+    /// Sends one `GET` per ID (its path from `path`, each costing `units`)
+    /// in batches of `BATCH_SIZE`, retrying the parts that were rate
+    /// limited with backoff.
+    async fn batch_get<T: DeserializeOwned + Clone>(
+        &self,
+        ids: &[String],
+        units: u32,
+        path: impl Fn(&str) -> String,
+    ) -> Result<Vec<Option<T>>> {
+        let mut results: Vec<Option<Option<T>>> = vec![None; ids.len()];
         for chunk_start in (0..ids.len()).step_by(BATCH_SIZE) {
             let chunk_end = (chunk_start + BATCH_SIZE).min(ids.len());
             let mut pending: Vec<usize> = (chunk_start..chunk_end).collect();
             let mut attempt = 0;
             while !pending.is_empty() {
-                let paths: Vec<String> = pending
-                    .iter()
-                    .map(|&i| {
-                        let mut path =
-                            format!("/gmail/v1/users/me/threads/{}?format=metadata", ids[i]);
-                        for h in METADATA_HEADERS {
-                            path.push_str("&metadataHeaders=");
-                            path.push_str(h);
-                        }
-                        path
-                    })
-                    .collect();
-                let parts = self.send_batch(&paths).await?;
+                let paths: Vec<String> = pending.iter().map(|&i| path(&ids[i])).collect();
+                let parts = self.send_batch(&paths, units).await?;
                 let mut retry_later = Vec::new();
                 let mut limited: Option<(u16, String)> = None;
                 for (slot, &index) in pending.iter().enumerate() {
@@ -882,9 +911,9 @@ impl GmailClient {
         Ok(results.into_iter().map(|r| r.flatten()).collect())
     }
 
-    async fn send_batch(&self, paths: &[String]) -> Result<Vec<batch::BatchPart>> {
+    async fn send_batch(&self, paths: &[String], each: u32) -> Result<Vec<batch::BatchPart>> {
         // Google charges each request inside a batch separately.
-        let units = cost::THREADS_GET * paths.len() as u32;
+        let units = each * paths.len() as u32;
         let boundary = format!("batch_boundary_{}", fastrand::u64(..));
         let body = batch::build_request(&boundary, paths);
         let url = format!("{}/batch/gmail/v1", self.base_url);

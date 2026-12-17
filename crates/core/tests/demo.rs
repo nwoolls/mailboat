@@ -841,6 +841,21 @@ async fn the_demo_lists_offer_unsubscribe_and_leaving_works_without_sending() {
         );
     }
     assert_eq!(newest("Lunch?").unsubscribe, Unsubscribe::None);
+    // The Subscriptions view lists the same four.
+    let lists = || {
+        let mut names: Vec<String> = mail_core::subscriptions::list(
+            &db.conn(),
+            &AccountFilter::All,
+            mail_core::db::now_millis(),
+        )
+        .unwrap()
+        .into_iter()
+        .map(|s| s.name)
+        .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(lists().len(), 4, "{:?}", lists());
 
     // One-click pretends in the demo; the list is remembered all the same.
     let planners = newest("Winter planners, 20% off this week");
@@ -872,6 +887,8 @@ async fn the_demo_lists_offer_unsubscribe_and_leaving_works_without_sending() {
     .await
     .unwrap();
     assert_eq!(outcome, Outcome::Unsubscribed);
+    // Both lists left drop out of the view.
+    assert_eq!(lists().len(), 2, "{:?}", lists());
     sync(&db, &gmail, climbers.account_id).await;
     let sent = view(
         &db,

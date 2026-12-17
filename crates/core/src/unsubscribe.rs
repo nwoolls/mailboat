@@ -132,7 +132,7 @@ impl ListHeaders {
 
     /// What "this list" is, to remember leaving it: its `List-Id`, else
     /// the sender's address.
-    fn key(&self, from_email: &str) -> String {
+    pub(crate) fn key(&self, from_email: &str) -> String {
         self.list_id
             .clone()
             .unwrap_or_else(|| from_email.trim().to_lowercase())
@@ -201,7 +201,7 @@ pub fn state(
     Ok(Unsubscribe::Offered { kind })
 }
 
-fn left_at(conn: &Connection, account: AccountId, key: &str) -> Result<Option<i64>> {
+pub(crate) fn left_at(conn: &Connection, account: AccountId, key: &str) -> Result<Option<i64>> {
     Ok(conn
         .query_row(
             "SELECT unsubscribed_at FROM unsubscribed WHERE account_id = ?1 AND list_key = ?2",

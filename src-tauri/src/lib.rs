@@ -41,7 +41,8 @@ use tauri_specta::{collect_commands, collect_events, Builder, Event};
 
 use crate::events::{
     AccountsChangedEvent, IdentitiesChangedEvent, MailChangedEvent, MailtoEvent, MenuCommandEvent,
-    OpenSettingsEvent, SyncProgressEvent, SyncStatusEvent, TauriSyncEvents, ViewRequestEvent,
+    OpenSettingsEvent, SubscriptionsFillEvent, SyncProgressEvent, SyncStatusEvent, TauriSyncEvents,
+    ViewRequestEvent,
 };
 use crate::state::{AppDirs, AppState};
 
@@ -119,6 +120,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::message_bcc,
             commands::message_unsubscribe_fill,
             commands::message_unsubscribe,
+            commands::subscriptions_list,
+            commands::subscriptions_fill,
             commands::send_again_source,
             commands::contacts_hide,
             commands::contacts_unhide,
@@ -221,6 +224,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             SyncStatusEvent,
             SyncProgressEvent,
             MailChangedEvent,
+            SubscriptionsFillEvent,
             IdentitiesChangedEvent,
             OpenSettingsEvent,
             AccountsChangedEvent,
