@@ -13161,13 +13161,7 @@ within Mimestream and can't sync with Gmail.
       Offline, where Gmail can't be asked, it says "No matches" at once.
       `tests/browser/search-gmail.spec.ts`.)*
 
-- [ ] Return in the search box gives up when the cache finds nothing,
-      though Gmail is still searching *(found in review, 2026-12-15; from
-      before the "No matches" fix above)*. Return takes the keyboard to the
-      results once they're in; with no local results it leaves the focus
-      in the box at once, so when Gmail's results arrive the list doesn't
-      take the keyboard. Keep it waiting until rows arrive, Gmail has
-      nothing more, or the search fails.
+- Return in the search box gives up when the cache finds nothing: *moved to 0.7.0 (2026-12-17)*
 
 - [x] The cache can't answer `subject:`, `to:`, or words next to an
       operator *(found looking into the "No matches" item above,
@@ -13220,9 +13214,18 @@ within Mimestream and can't sync with Gmail.
 
 ## 0.7.0
 
-*Opened by the owner on 2026-12-17. Done when: each item below is built,
-the owner has tried it, the release docs are ready, and the owner has
-published 0.7.0 (`docs/DEVELOPMENT.md` → Releasing).*
+*Opened by the owner on 2026-12-17. Google approved the app's verification
+on 2026-12-13 and the CASA assessment passed on 2026-12-09, so the items
+held for them (they contact a new host or change what the privacy policy
+says) can come in now. None asks for a new Google permission: a new
+permission needs a new verification request. The rest are known bugs and
+small items worth their cost. If the paid option (1.0.0) is ready first,
+what is done here ships as 1.0.0 and the rest stays for the next release.
+Done when: each item below is built, the owner has tried it, the release
+docs are ready, and the owner has published 0.7.0 (`docs/DEVELOPMENT.md` →
+Releasing).*
+
+### Held for Google, now unblocked
 
 - [ ] One-click unsubscribe. Mailing lists carry a `List-Unsubscribe`
       header, and many also carry `List-Unsubscribe-Post` for one-click
@@ -13237,6 +13240,164 @@ published 0.7.0 (`docs/DEVELOPMENT.md` → Releasing).*
       request contacts the sender's server, which the privacy policy and
       Settings → Privacy must then say; refuse local and private hosts as
       in "Images from local or private hosts")
+
+- [ ] Keep translations after Mailboat quits *(known limitation, owner,
+      2026-10-26: "for later")*: a translation in an email lives only in
+      memory, so it's gone after a restart, while summaries are saved.
+      The idea: a table (the email's surrogate ID, the selected text, the
+      translation, the provider) shown again when the email opens, and
+      deleted when the card is closed. Stores translated mail text on
+      disk, as summaries already do
+      *(owner, 2026-12-10: left out of 0.6.0. The privacy policy lists what
+      is saved, summaries among it, so saved translations would add a
+      line there, which waits for Google's verification)*
+      *(moved from "Later / unscheduled": the policy can change now, 2026-12-17)*
+
+- [ ] AI apps can label and archive conversations through the MCP server
+      *(moved from AI Spike 2 when it closed, owner, 2026-10-25)*: each
+      its own per-account switch, like drafts, in Settings → AI → AI apps
+      *(moved from "Later / unscheduled": the policy can change now, 2026-12-17)*
+
+- [ ] Fewer hosts contacted before a message is opened: options are
+      remote images for people you've written to by default, prefetching
+      images only for those people or not at all, or both. Prefetch is
+      on today, so the image host is contacted when mail arrives
+      *(moved from Milestone 16 when it closed, 2026-11-11; to plan)*
+      *(moved from "Later / unscheduled": the policy can change now, 2026-12-17)*
+      A design decision for the owner first. A changed default is one the
+      policy states (`CLAIMS`), so the policy changes in this item's own
+      pull request.
+
+- [ ] Task-app integrations: "add to Todoist and archive" *(owner idea,
+      2026-10-29; wanted soon after the first release, the owner would use
+      it often)*: one way the owner keeps an empty inbox is turning an email that
+      needs action into a task in Todoist, then archiving it. A button on
+      an email creates the task and archives the email. With AI on, the
+      task's title and description are derived from the email (shown to
+      the owner first, like all AI output); without AI it takes the
+      subject and a link or snippet, because it must work for people who
+      don't use AI (so not only through the AI-apps server). Settings gets
+      an Integrations page, split by type, Tasks first, so Todoist and
+      other apps can be connected. Ways to connect, simplest first, to
+      weigh when it starts: (1) email-in: many task apps give a private
+      address that makes a task from an email, and the app can send
+      through its existing send path, no new client or keys (it lands in
+      Sent, and only apps with such an address work); (2) the app's own
+      command-line tool where there is one (the person installs it and
+      signs in; fixed arguments, never a shell, as the AI CLIs are run);
+      (3) a small REST client per app, token in the keychain, the most
+      capable (project, priority, due date) and last. Google Keep
+      probably has no public API for ordinary accounts (to check); Google
+      Tasks has one but would add a Google permission. Open: what goes to
+      the AI provider (only if the owner chose it for the feature), undo
+      for the archive
+      It asks for no new Google permission, but it sends part of an email
+      (the subject, a snippet, or a title and description written by AI) to
+      Todoist. That is Google user data going to another app, so the privacy
+      policy's "When data leaves your computer" list and its Limited Use
+      paragraph and the feature card would change in the release docs pull
+      request, and Settings → Privacy with the feature (`AGENTS.md` → Docs
+      to keep current), and Google is
+      reviewing that policy
+      *(planned for 0.3.0 and moved back here the same day, owner,
+      2026-11-14: held until Google answers the verification)*
+      *(moved from "Later / unscheduled": the policy can change now, 2026-12-17)*
+      Start with the cheapest way, the task app's email-in address sent
+      through the existing send path; the command-line tool and REST
+      clients wait until that is in use.
+
+### Bugs
+
+- [ ] Return in the search box gives up when the cache finds nothing,
+      though Gmail is still searching *(found in review, 2026-12-15; from
+      before the "No matches" fix above)*. Return takes the keyboard to the
+      results once they're in; with no local results it leaves the focus
+      in the box at once, so when Gmail's results arrive the list doesn't
+      take the keyboard. Keep it waiting until rows arrive, Gmail has
+      nothing more, or the search fails.
+      *(moved from 0.6.0 → Bugs, unbuilt when 0.6.0 was published, 2026-12-17)*
+
+- [ ] The update notice can show an older version than a newer check
+      found *(review of the Install change, owner, 2026-12-14)*. When the
+      check after launch and a press of "Check for updates" overlap, the
+      one that answers last sets the notice, even if it started first, so
+      the notice (and its What's new link) can name an older version than
+      the one Install then takes. This was already possible before
+      Install reused the check's answer, since Install always fetched the
+      newest. A fix would order the checks' answers in the notice too.
+      *(moved from "Later / unscheduled" → Open bugs, 2026-12-17)*
+
+- [ ] Linux notifications: a service that stays on the bus but never
+      answers holds up every later notification *(found in review of
+      #236, 2026-12-13)*. The app's one worker waits for each answer
+      with no time limit, so a stuck `GetCapabilities` or `Notify` stops
+      new notifications and the take-back Delete all data asks for (its
+      caller gives up after ten seconds; the work stays queued). Bound
+      the calls, and let a new owner of the service's name take over,
+      while still taking back a notification whose answer comes late.
+      *(moved from "Later / unscheduled", 2026-12-17)*
+
+- [ ] Uninstalling on Windows *(found in review of Dependabot's #386,
+      2026-12-07; moved from 0.5.0's release docs, owner, 2026-12-08)*:
+      the uninstaller's "Delete app data" check box deletes the app's
+      folders in `%APPDATA%` and `%LOCALAPPDATA%` (the cache, settings and a saved Google credentials file), and since Tauri 2.13
+      the `/DELETEAPPDATA` flag does the same for an uninstall run
+      without the window. The policy's retention line names only
+      removing the account and Delete all data, so it should say this
+      too; check Settings → Privacy's wording at the same time. The
+      sign-in kept in Windows Credential Manager stays after uninstall
+      (the installer hook doesn't remove it). Try both in the Windows VM
+      with demo data first, and say only what that shows.
+      *(moved from "Later / unscheduled": the policy can change now, 2026-12-17)*
+
+### If there's room
+
+- [ ] Contact photos next to people. The People API returns contacts'
+      photos (`photos` in the read mask, also for "other contacts").
+      Shown in the list and the reader, alongside the "Sender logos" idea
+      above.
+      Permission: existing (`contacts.readonly`,
+      `contacts.other.readonly`). Competitors: Apple Mail (photos from
+      Contacts); others not confirmed. Effort: medium (download and cache
+      the photos; they come from a Google image host, which the privacy
+      policy and Settings → Privacy must then say)
+      *(moved from "Later / unscheduled" → Gmail and Google features, if there's room, 2026-12-17)*
+
+- [ ] Create a calendar event from an email. Gmail's "Create event" fills
+      the title, guests and description from the email. The app already
+      reads and answers invitations through Calendar.
+      Permission: existing (`events.insert` accepts
+      `calendar.events.owned`, and the primary calendar is one you own). Competitors:
+      Superhuman (title, guests and a suggested time from the email).
+      Effort: medium (a small event form; AI could suggest the time if
+      the owner chose a provider for it)
+      *(moved from "Later / unscheduled" → Gmail and Google features, if there's room, 2026-12-17)*
+
+- [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply
+      from the GotEmail and bytemail notes in "Later / unscheduled", and
+      nudges from "Only in Gmail's own app"; owner, 2026-12-10)* *(Moved
+      out of 0.6.0 by the owner on 2026-12-14, before it was built.)*
+      Gmail brings an old conversation back to the top of the Inbox with
+      "Received 3 days ago. Reply?" or "Sent 5 days ago. Follow up?". It
+      works them out on its own servers, and the API has nothing for
+      them: no label, field or setting. The app can work out the same
+      from mail it already has, so nothing is kept and nothing runs on a
+      timer: a nudge is there the next time the person looks, as in Gmail.
+      - Waiting on you (To Reply): the last email is from someone else,
+        addressed to the person, a few days old, and not answered.
+      - Waiting on them: the last email is one the person sent, a few
+        days old, and nobody has replied.
+      - Each is a view (a query on the cache, like a saved search that
+        runs locally), and its conversations' rows can show how long
+        they've waited.
+      Gmail decides which emails deserve a nudge in ways it doesn't
+      publish, so the app uses plain rules, settled with the owner first:
+      the number of days, and what to leave out (mailing lists, receipts,
+      newsletters, automatic replies).
+      *(moved from "Later / unscheduled", if there's room, 2026-12-17)*
+
+- [ ] Release docs: website, policy, `docs/FEATURES.md` and pictures for
+      0.7.0, in one draft pull request merged after the release
 
 ## 1.0.0
 
@@ -13323,36 +13484,9 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
 
 ## Later / unscheduled
 
-- [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply
-      from the GotEmail and bytemail notes in "Later / unscheduled", and
-      nudges from "Only in Gmail's own app"; owner, 2026-12-10)* *(Moved
-      out of 0.6.0 by the owner on 2026-12-14, before it was built.)*
-      Gmail brings an old conversation back to the top of the Inbox with
-      "Received 3 days ago. Reply?" or "Sent 5 days ago. Follow up?". It
-      works them out on its own servers, and the API has nothing for
-      them: no label, field or setting. The app can work out the same
-      from mail it already has, so nothing is kept and nothing runs on a
-      timer: a nudge is there the next time the person looks, as in Gmail.
-      - Waiting on you (To Reply): the last email is from someone else,
-        addressed to the person, a few days old, and not answered.
-      - Waiting on them: the last email is one the person sent, a few
-        days old, and nobody has replied.
-      - Each is a view (a query on the cache, like a saved search that
-        runs locally), and its conversations' rows can show how long
-        they've waited.
-      Gmail decides which emails deserve a nudge in ways it doesn't
-      publish, so the app uses plain rules, settled with the owner first:
-      the number of days, and what to leave out (mailing lists, receipts,
-      newsletters, automatic replies).
+- Waiting on you and waiting on them: *moved to 0.7.0 (2026-12-17)*
 
-- [ ] Linux notifications: a service that stays on the bus but never
-      answers holds up every later notification *(found in review of
-      #236, 2026-12-13)*. The app's one worker waits for each answer
-      with no time limit, so a stuck `GetCapabilities` or `Notify` stops
-      new notifications and the take-back Delete all data asks for (its
-      caller gives up after ten seconds; the work stays queued). Bound
-      the calls, and let a new owner of the service's name take over,
-      while still taking back a notification whose answer comes late.
+- Linux notifications held up by a service that never answers: *moved to 0.7.0 (2026-12-17)*
 
 - [ ] Flatpak (Flathub) and the AUR package, after the first release
       *(moved from 0.6.0's Linux item, 2026-12-13)*.
@@ -13382,17 +13516,7 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       convention, so it's a choice and not the default as on the Mac.
       Mockup first.
 
-- [ ] Uninstalling on Windows *(found in review of Dependabot's #386,
-      2026-12-07; moved from 0.5.0's release docs, owner, 2026-12-08)*:
-      the uninstaller's "Delete app data" check box deletes the app's
-      folders in `%APPDATA%` and `%LOCALAPPDATA%` (the cache, settings and a saved Google credentials file), and since Tauri 2.13
-      the `/DELETEAPPDATA` flag does the same for an uninstall run
-      without the window. The policy's retention line names only
-      removing the account and Delete all data, so it should say this
-      too; check Settings → Privacy's wording at the same time. The
-      sign-in kept in Windows Credential Manager stays after uninstall
-      (the installer hook doesn't remove it). Try both in the Windows VM
-      with demo data first, and say only what that shows.
+- Uninstalling on Windows: *moved to 0.7.0 (2026-12-17)*
 
 - Sign-in codes kept out of clipboard history and sync: *moved to
   0.5.0 as "Sign-in codes kept out of clipboard history", without the
@@ -13458,11 +13582,7 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       narrows: better drawn from the real components than recorded) and
       "Private by default" (the Privacy page, AI providers, AI apps))*
 
-- [ ] Fewer hosts contacted before a message is opened: options are
-      remote images for people you've written to by default, prefetching
-      images only for those people or not at all, or both. Prefetch is
-      on today, so the image host is contacted when mail arrives
-      *(moved from Milestone 16 when it closed, 2026-11-11; to plan)*
+- Fewer hosts contacted before a message is opened: *moved to 0.7.0 (2026-12-17)*
 
 - Encrypting the local cache at rest moved to 0.3.0 → Security
   assessment (CASA), 2026-11-15.
@@ -13515,39 +13635,7 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       each Windows target today). If a package's author asks, fix that
       package's notice then.
 
-- [ ] Task-app integrations: "add to Todoist and archive" *(owner idea,
-      2026-10-29; wanted soon after the first release, the owner would use
-      it often)*: one way the owner keeps an empty inbox is turning an email that
-      needs action into a task in Todoist, then archiving it. A button on
-      an email creates the task and archives the email. With AI on, the
-      task's title and description are derived from the email (shown to
-      the owner first, like all AI output); without AI it takes the
-      subject and a link or snippet, because it must work for people who
-      don't use AI (so not only through the AI-apps server). Settings gets
-      an Integrations page, split by type, Tasks first, so Todoist and
-      other apps can be connected. Ways to connect, simplest first, to
-      weigh when it starts: (1) email-in: many task apps give a private
-      address that makes a task from an email, and the app can send
-      through its existing send path, no new client or keys (it lands in
-      Sent, and only apps with such an address work); (2) the app's own
-      command-line tool where there is one (the person installs it and
-      signs in; fixed arguments, never a shell, as the AI CLIs are run);
-      (3) a small REST client per app, token in the keychain, the most
-      capable (project, priority, due date) and last. Google Keep
-      probably has no public API for ordinary accounts (to check); Google
-      Tasks has one but would add a Google permission. Open: what goes to
-      the AI provider (only if the owner chose it for the feature), undo
-      for the archive
-      It asks for no new Google permission, but it sends part of an email
-      (the subject, a snippet, or a title and description written by AI) to
-      Todoist. That is Google user data going to another app, so the privacy
-      policy's "When data leaves your computer" list and its Limited Use
-      paragraph and the feature card would change in the release docs pull
-      request, and Settings → Privacy with the feature (`AGENTS.md` → Docs
-      to keep current), and Google is
-      reviewing that policy
-      *(planned for 0.3.0 and moved back here the same day, owner,
-      2026-11-14: held until Google answers the verification)*
+- Task-app integrations ("add to Todoist and archive"): *moved to 0.7.0 (2026-12-17)*
 
 - [ ] Settings → Accounts shows which Google Cloud credentials each
       account uses and lets the user replace the file *(moved from
@@ -13563,20 +13651,9 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
   when it closed, 2026-10-27)*: *moved to UX Spike 5 (owner,
   2026-11-13)*
 
-- [ ] Keep translations after Mailboat quits *(known limitation, owner,
-      2026-10-26: "for later")*: a translation in an email lives only in
-      memory, so it's gone after a restart, while summaries are saved.
-      The idea: a table (the email's surrogate ID, the selected text, the
-      translation, the provider) shown again when the email opens, and
-      deleted when the card is closed. Stores translated mail text on
-      disk, as summaries already do
-      *(owner, 2026-12-10: left out of 0.6.0. The privacy policy lists what
-      is saved, summaries among it, so saved translations would add a
-      line there, which waits for Google's verification)*
+- Keep translations after Mailboat quits: *moved to 0.7.0 (2026-12-17)*
 
-- [ ] AI apps can label and archive conversations through the MCP server
-      *(moved from AI Spike 2 when it closed, owner, 2026-10-25)*: each
-      its own per-account switch, like drafts, in Settings → AI → AI apps
+- AI apps can label and archive conversations: *moved to 0.7.0 (2026-12-17)*
 
 - [ ] Replace hand-built Gmail fixtures with scrubbed real recordings
       *(moved here from the Release Spike, 2026-10-25: not needed for
@@ -13775,14 +13852,7 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       itself. No automated test: CI can't assign an app to a desktop or
       switch desktops)*
 
-- [ ] The update notice can show an older version than a newer check
-      found *(review of the Install change, owner, 2026-12-14)*. When the
-      check after launch and a press of "Check for updates" overlap, the
-      one that answers last sets the notice, even if it started first, so
-      the notice (and its What's new link) can name an older version than
-      the one Install then takes. This was already possible before
-      Install reused the check's answer, since Install always fetched the
-      newest. A fix would order the checks' answers in the notice too.
+- The update notice can show an older version than a newer check found: *moved to 0.7.0 (2026-12-17)*
 
 - The Gmail quota costs the pacer charges: *moved to 0.6.0, owner, 2026-12-10*
 
@@ -14357,23 +14427,8 @@ Settings → Privacy, as `AGENTS.md` says.
   0.4.0 (owner, 2026-11-28)*
 - One-click unsubscribe: *moved to 0.7.0 (owner, 2026-12-17)*
 - Act on a single message in a conversation: *moved to 0.5.0 (owner, 2026-11-30)*
-- [ ] Create a calendar event from an email. Gmail's "Create event" fills
-      the title, guests and description from the email. The app already
-      reads and answers invitations through Calendar.
-      Permission: existing (`events.insert` accepts
-      `calendar.events.owned`, and the primary calendar is one you own). Competitors:
-      Superhuman (title, guests and a suggested time from the email).
-      Effort: medium (a small event form; AI could suggest the time if
-      the owner chose a provider for it)
-- [ ] Contact photos next to people. The People API returns contacts'
-      photos (`photos` in the read mask, also for "other contacts").
-      Shown in the list and the reader, alongside the "Sender logos" idea
-      above.
-      Permission: existing (`contacts.readonly`,
-      `contacts.other.readonly`). Competitors: Apple Mail (photos from
-      Contacts); others not confirmed. Effort: medium (download and cache
-      the photos; they come from a Google image host, which the privacy
-      policy and Settings → Privacy must then say)
+- Create a calendar event from an email: *moved to 0.7.0 (2026-12-17)*
+- Contact photos next to people: *moved to 0.7.0 (2026-12-17)*
 - [ ] IMAP, POP and language settings. Gmail's settings API reads and
       changes them (`settings.imap`, `settings.pop`, `settings.language`).
       Few people would need them in a client.
