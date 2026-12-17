@@ -351,7 +351,8 @@ pub fn license_open(state: State<'_, AppState>, page: PolarPage) -> CmdResult<()
 /// computer off the license first. Every account then waits to sign in
 /// on the new route (`account_add` with its address), and its old sign-in
 /// is revoked when it does. Until then it doesn't sync. Nothing changes
-/// when this fails. Returns the accounts, moving.
+/// when the license can't be left or used; see below for a stop after
+/// that. Returns the accounts, moving.
 #[tauri::command]
 #[specta::specta]
 pub async fn route_switch(
@@ -375,10 +376,8 @@ pub async fn route_switch(
             let _ = LicenseChangedEvent.emit(&app);
         }
         // The demo has one made-up client: each account only signs in again.
-        let all = accounts::list(&state.db.conn())?;
-        for account in &all {
-            accounts::mark_moving(&state.db.conn(), account.id)?;
-        }
+        accounts::mark_moving_all(&state.db.conn())?;
+        state.restart_moving_accounts().await?;
         state.notify_accounts_changed();
         return Ok(accounts::list(&state.db.conn())?);
     }
@@ -389,38 +388,24 @@ pub async fn route_switch(
         }
         config.name.clone()
     } else {
-        // The user's own client, set up before anything changes.
+        // The user's own client, set up before anything changes. Polar
+        // treats an activation it no longer knows as freed; any other
+        // answer stops the switch with the license kept.
         let own = state.oauth_config()?;
         if has_license_here(&state.db) {
             let endpoint = Endpoint::built_in();
             let done = deactivate_with(&state.db, state.secrets.as_ref(), endpoint.as_ref()).await;
-            let done = match done {
-                // Polar no longer counts the key (it ended or was revoked):
-                // there's no place to free, so the license is only forgotten.
-                Err(CoreError::License(_)) => license::forget(&state.db, state.secrets.as_ref()),
-                other => other,
-            };
             publish(&app, &state.db, true);
             done?;
         }
         own.name.clone()
     };
-    let all = accounts::list(&state.db.conn())?;
-    for account in &all {
-        accounts::start_move(&state.db.conn(), account.id, &to)?;
-    }
-    // Each account's client is made again, refusing requests until it
-    // signs in; its worker restarts with it and reports that.
-    for account in &all {
-        state.forget_client(account.id);
-        if let Err(e) = state.start_sync(account.id) {
-            eprintln!(
-                "could not restart sync for account {}: {}",
-                account.id.0,
-                e.for_log()
-            );
-        }
-    }
+    // Every account at once (one statement), then their clients and
+    // workers. Should this stop after leaving the license, the accounts
+    // are still on the paid route without one, and switching again
+    // finishes the move.
+    accounts::start_move_all(&state.db.conn(), &to)?;
+    state.restart_moving_accounts().await?;
     state.notify_accounts_changed();
     Ok(accounts::list(&state.db.conn())?)
 }

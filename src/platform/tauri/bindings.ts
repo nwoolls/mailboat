@@ -599,7 +599,8 @@ export const commands = {
 	 *  computer off the license first. Every account then waits to sign in
 	 *  on the new route (`account_add` with its address), and its old sign-in
 	 *  is revoked when it does. Until then it doesn't sync. Nothing changes
-	 *  when this fails. Returns the accounts, moving.
+	 *  when the license can't be left or used; see below for a stop after
+	 *  that. Returns the accounts, moving.
 	 */
 	routeSwitch: (paid: boolean) => typedError<Account[], AppError>(__TAURI_INVOKE("route_switch", { paid })),
 	/**  Whether each provider can be used now. */

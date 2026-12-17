@@ -1,10 +1,16 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { type Account, commands } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { APP_NAME } from "../../../shared/lib/brand";
 import { IS_MAC } from "../../../shared/lib/platform";
-import { keys, useAccounts, useLicense, useOAuthSetup } from "../../../shared/lib/queries";
+import {
+  ACTIVATE_LICENSE,
+  keys,
+  useAccounts,
+  useLicense,
+  useOAuthSetup,
+} from "../../../shared/lib/queries";
 import { CheckIcon } from "../../../shared/ui/icons";
 import { useSignIn } from "../../accounts/ui/useSignIn";
 import type { Route } from "../../onboarding/model/onboarding";
@@ -28,7 +34,8 @@ const QUIET = `${BUTTON} bg-selection hover:bg-selection-strong`;
  * route), in one dialog: what changes, then what the new route needs (a
  * license key for the paid one, the Google Cloud setup for the user's
  * own) when it isn't here yet, then each account signing in on the new
- * route. Nothing changes until that last step starts; from then on the
+ * route. The route stays as it is until that last step starts (a key
+ * accepted or a credentials file saved on the way is kept); from then on the
  * route is the new one, and an account not moved yet waits for its
  * sign-in. `resume` opens on that last step, for a switch left unfinished.
  */
@@ -62,22 +69,44 @@ export function SwitchRoute({
   // The account whose sign-in was started last.
   const [current, setCurrent] = useState<number | null>(null);
 
-  // Signs in the accounts still moving, one after another. One that
-  // signed in as someone else, failed or was canceled waits for its own
-  // Sign in button; the others go on.
-  const moveNext = (list: readonly Account[], skip: number | null) => {
-    const next = list.find((a) => a.moving && a.id !== skip);
+  // Signs in the accounts still moving, one after another, each once per
+  // pass. A sign-in that fails or is canceled stops the pass; one where
+  // someone else signed in goes on to the next account, and that account
+  // keeps its Sign in button. Closing the dialog, or starting a new pass,
+  // ends the old one: a sign-in or list read still under way for it
+  // starts nothing more.
+  const pass = useRef(0);
+  const tried = useRef(new Set<number>());
+  useEffect(
+    () => () => {
+      pass.current += 1;
+    },
+    [],
+  );
+  const signInNext = (list: readonly Account[], n: number) => {
+    if (n !== pass.current) return;
+    const next = list.find((a) => a.moving && !tried.current.has(a.id));
     if (!next) return;
+    tried.current.add(next.id);
     setCurrent(next.id);
     signIn.start(next.email, null, (account) => {
-      if (!account) return;
+      if (!account || n !== pass.current) return;
       void unwrap(commands.accountsList()).then(
-        (fresh) => moveNext(fresh, account.id === next.id ? null : next.id),
+        (fresh) => signInNext(fresh, n),
         () => {},
       );
     });
   };
+  /** A new pass over `list`, in its order. */
+  const begin = (list: readonly Account[]) => {
+    pass.current += 1;
+    tried.current = new Set();
+    signInNext(list, pass.current);
+  };
 
+  // A second press while the switch is being made (a double click, or
+  // the Google setup's own button) is ignored.
+  const starting = useRef(false);
   const switching = useMutation({
     mutationFn: () => unwrap(commands.routeSwitch(to === "paid")),
     onSuccess: (list) => {
@@ -85,10 +114,21 @@ export function SwitchRoute({
       void qc.invalidateQueries({ queryKey: keys.syncStates });
       void qc.invalidateQueries({ queryKey: keys.license });
       setStep("moving");
-      moveNext(list, null);
+      begin(list);
+    },
+    onSettled: () => {
+      starting.current = false;
     },
   });
-  const start = () => switching.mutate();
+  const start = () => {
+    if (starting.current) return;
+    starting.current = true;
+    switching.mutate();
+  };
+  // A key still being checked would decide the license after the dialog
+  // closed, so the dialog stays until Polar answers.
+  const activating = useIsMutating({ mutationKey: ACTIVATE_LICENSE }) > 0;
+  const busy = switching.isPending || activating;
 
   const confirm = () => {
     if (to === "paid") {
@@ -107,6 +147,7 @@ export function SwitchRoute({
   // Leaving: a sign-in still waiting for the browser is canceled, and the
   // accounts not moved yet show Sign in again until they are.
   const close = () => {
+    pass.current += 1;
     if (signIn.pending) signIn.cancel();
     onClose();
   };
@@ -122,7 +163,7 @@ export function SwitchRoute({
       }
       onCancel={(e) => {
         e.preventDefault();
-        if (!switching.isPending) close();
+        if (!busy) close();
       }}
       className={`dialog m-auto max-h-[calc(100vh-4rem)] overflow-y-auto rounded-xl p-6 text-[13px] text-content ${
         wide ? "w-[min(44rem,calc(100vw-4rem))]" : "w-[min(28rem,calc(100vw-4rem))]"
@@ -157,8 +198,8 @@ export function SwitchRoute({
           to={to}
           current={current}
           signIn={signIn}
-          onSignIn={(account) => moveNext([account], null)}
-          onContinue={() => moveNext(accounts, null)}
+          onSignIn={(account) => begin([account, ...accounts.filter((a) => a.id !== account.id)])}
+          onContinue={() => begin(accounts)}
         />
       )}
 
@@ -180,7 +221,7 @@ export function SwitchRoute({
           )
         ) : (
           <>
-            <button type="button" className={QUIET} disabled={switching.isPending} onClick={close}>
+            <button type="button" className={QUIET} disabled={busy} onClick={close}>
               Cancel
             </button>
             {(step === "confirm" || (step === "key" && isLicensed(license))) && (

@@ -753,8 +753,8 @@ export function Shell() {
   const [settings, setSettings] = useState<SettingsSectionId | null>(null);
   const openSettings = useCallback(() => setSettings((open) => open ?? "general"), []);
   const subscription = showsSubscription(useLicense().data);
-  // A section no longer listed (the license removed, with no account on the
-  // paid client) shows General instead.
+  // A section not listed in this build (a saved Subscription, in a build
+  // without the paid option) shows General instead.
   const shownSection = settings === "subscription" && !subscription ? "general" : settings;
   // Settings → Templates, asked for by the composer or ⌘K: the template to
   // open in its editor ("new" for a new one), once.

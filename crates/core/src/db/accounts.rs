@@ -182,28 +182,25 @@ pub fn list(conn: &Connection) -> Result<Vec<Account>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Moves an account to the client `to` (docs/PAID.md → Switching route):
-/// it signs in with `to` from now on, and `moving_from` keeps the client its
+/// Moves every account to the client `to` (docs/PAID.md → Switching
+/// route), in one statement so no account is left on the old route: each
+/// signs in with `to` from now on, and `moving_from` keeps the client its
 /// saved sign-in belongs to until it does. Moving back to that client
 /// before signing in cancels the move: the saved sign-in is `to`'s again.
-pub fn start_move(conn: &Connection, id: AccountId, to: &str) -> Result<()> {
+pub fn start_move_all(conn: &Connection, to: &str) -> Result<()> {
     conn.execute(
         "UPDATE accounts SET
-           moving_from = NULLIF(COALESCE(moving_from, oauth_client), ?2),
-           oauth_client = ?2
-         WHERE id = ?1",
-        params![id, to],
+           moving_from = NULLIF(COALESCE(moving_from, oauth_client), ?1),
+           oauth_client = ?1",
+        [to],
     )?;
     Ok(())
 }
 
-/// Marks an account as waiting to sign in again without changing its
+/// Marks every account as waiting to sign in again without changing its
 /// client: the demo's, which has only one.
-pub fn mark_moving(conn: &Connection, id: AccountId) -> Result<()> {
-    conn.execute(
-        "UPDATE accounts SET moving_from = oauth_client WHERE id = ?1",
-        [id],
-    )?;
+pub fn mark_moving_all(conn: &Connection) -> Result<()> {
+    conn.execute("UPDATE accounts SET moving_from = oauth_client", [])?;
     Ok(())
 }
 

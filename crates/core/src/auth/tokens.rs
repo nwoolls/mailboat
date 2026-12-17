@@ -63,15 +63,17 @@ pub async fn save_sign_in(
             None => None,
         }
     };
-    let old = match moving {
-        Some(_) => secrets.get(&key)?,
-        None => None,
-    };
-    secrets.set(&key, refresh_token)?;
     let Some(id) = moving else {
+        secrets.set(&key, refresh_token)?;
         return Ok(true);
     };
+    // The move ends before the new token is saved: should saving fail, or
+    // the app stop in between, the saved token is still the old client's
+    // and nothing says to revoke it again later. The other order could
+    // leave the new client's token taken for the old one and revoked.
+    let old = secrets.get(&key)?;
     crate::db::accounts::finish_move(&db.conn(), id)?;
+    secrets.set(&key, refresh_token)?;
     Ok(match old {
         Some(old) if old != refresh_token => oauth::revoke(http, endpoint, &old).await.is_ok(),
         _ => true,
@@ -337,10 +339,14 @@ impl TokenSource for AccountTokens {
                 return Err(e);
             }
         };
-        // Google may rotate the refresh token; keep the newest.
+        // Google may rotate the refresh token; keep the newest, unless the
+        // saved one changed meanwhile: a new sign-in (another client's,
+        // after switching route) must never be overwritten by an old one.
         if let Some(rotated) = &fresh.refresh_token {
-            self.secrets.set(&self.key, rotated)?;
-            *self.refresh_token.lock().unwrap() = Some(rotated.clone());
+            if self.secrets.get(&self.key)?.as_deref() == Some(refresh_token.as_str()) {
+                self.secrets.set(&self.key, rotated)?;
+                *self.refresh_token.lock().unwrap() = Some(rotated.clone());
+            }
         }
         if let (Some(hook), Some(scopes)) = (&self.on_scopes, &fresh.scopes) {
             hook(scopes);

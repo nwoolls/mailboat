@@ -462,18 +462,18 @@ async fn a_moving_account_waits_for_its_sign_in_which_revokes_the_old_one() {
     let http = http();
 
     // Moving and back again: the saved sign-in is the own client's still.
-    accounts::start_move(&db.conn(), account, "paid").unwrap();
+    accounts::start_move_all(&db.conn(), "paid").unwrap();
     assert!(accounts::get(&db.conn(), account).unwrap().moving);
-    accounts::start_move(&db.conn(), account, "default").unwrap();
+    accounts::start_move_all(&db.conn(), "default").unwrap();
     let back = accounts::get(&db.conn(), account).unwrap();
     assert!(!back.moving);
     assert_eq!(back.oauth_client, "default");
 
     // Moving for real: the account's client is the new one, and its tokens
     // refuse without asking Google (nothing listens at that address).
-    accounts::start_move(&db.conn(), account, "paid").unwrap();
+    accounts::start_move_all(&db.conn(), "paid").unwrap();
     // A second switch the same way keeps the client the token belongs to.
-    accounts::start_move(&db.conn(), account, "paid").unwrap();
+    accounts::start_move_all(&db.conn(), "paid").unwrap();
     assert_eq!(
         accounts::moving_from(&db.conn(), account)
             .unwrap()
@@ -536,5 +536,39 @@ async fn a_moving_account_waits_for_its_sign_in_which_revokes_the_old_one() {
         save_sign_in(&db, secrets.as_ref(), &http, &endpoint, "sub-new", "t")
             .await
             .unwrap()
+    );
+}
+
+/// A refresh on an old client (a request still holding it as the route
+/// switched) never writes its rotated token over a newer sign-in saved
+/// meanwhile.
+#[tokio::test]
+async fn a_rotated_token_never_replaces_a_newer_sign_in() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "access_token": "a1", "expires_in": 3599, "token_type": "Bearer", "refresh_token": "r2"
+        })))
+        .mount(&server)
+        .await;
+    let secrets = Arc::new(MemoryStore::default());
+    secrets.set(&refresh_token_key("sub-1"), "r1").unwrap();
+    let tokens = AccountTokens::new(http(), config(&server), secrets.clone(), "sub-1");
+    // The first refresh reads r1 and keeps the rotated r2, as before.
+    tokens.access_token().await.unwrap();
+    assert_eq!(
+        secrets.get(&refresh_token_key("sub-1")).unwrap().as_deref(),
+        Some("r2")
+    );
+    // A new sign-in is saved; the old client refreshes again.
+    secrets
+        .set(&refresh_token_key("sub-1"), "new-sign-in")
+        .unwrap();
+    tokens.invalidate().await;
+    tokens.access_token().await.unwrap();
+    assert_eq!(
+        secrets.get(&refresh_token_key("sub-1")).unwrap().as_deref(),
+        Some("new-sign-in")
     );
 }

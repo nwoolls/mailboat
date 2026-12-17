@@ -86,6 +86,22 @@ test("switching to the paid route: confirm, key, then each account signs in", as
   await expect(page.getByRole("button", { name: "Switch…" })).toBeVisible();
 });
 
+test("the switch can't be closed while Polar checks a key", async ({ page }) => {
+  await openSubscription(page, "&license=none&freeAccounts&activate=held");
+  await page.getByRole("button", { name: "I have a license key" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await dialog.getByLabel("License key").fill("MADE-UP-KEY");
+  await dialog.getByRole("button", { name: "Activate" }).click();
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() =>
+    (window as unknown as { __releaseActivate: () => void }).__releaseActivate(),
+  );
+  await expect(dialog.getByRole("heading", { name: "All set" })).toBeVisible();
+});
+
 test("a free trial opens Polar's checkout as the switch goes on", async ({ page }) => {
   await openSubscription(page, "&license=none&freeAccounts");
   await page.getByRole("button", { name: "Start free trial" }).click();
@@ -156,6 +172,8 @@ test("a switch finished later picks up where it was left", async ({ page }) => {
   await expect(dialog.getByText("Waiting for you in the browser")).toBeVisible();
   await dialog.getByRole("button", { name: "Finish later" }).click();
   await expect(dialog).toHaveCount(0);
+  // The browser sign-in still waiting is canceled.
+  expect(await order(page)).toContain("account_add_cancel");
   await expect(page.getByText(/^1 account still needs to sign in once more/)).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
   await dialog.getByRole("button", { name: "Sign in to the next account" }).click();

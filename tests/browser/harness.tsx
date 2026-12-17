@@ -611,6 +611,9 @@ const answer = (cmd: string, args: unknown): unknown => {
         });
       return moved();
     }
+    case "account_add_cancel":
+      record("account_add_cancel");
+      return null;
     case "route_switch": {
       const paid = (args as { paid: boolean }).paid;
       record(`route_switch:${paid}`);

@@ -13,8 +13,11 @@ export function accountInitial(a: Pick<Account, "email" | "displayName">): strin
 
 export type SyncBadge = { tone: "ok" | "busy" | "warn" | "error"; label: string };
 
-/** Short status text for an account's sync state. */
-export function syncBadge(state: AccountSyncState | undefined): SyncBadge {
+/**
+ * Short status text for an account's sync state. `moving`: the account
+ * waits to sign in after the app switched route, which is why it's out.
+ */
+export function syncBadge(state: AccountSyncState | undefined, moving = false): SyncBadge {
   switch (state?.status) {
     case undefined:
     case "idle":
@@ -30,15 +33,21 @@ export function syncBadge(state: AccountSyncState | undefined): SyncBadge {
             : "Retrying soon",
       };
     case "authError":
-      return { tone: "error", label: "Google signed you out · sign in again" };
+      return moving
+        ? { tone: "error", label: "Sign in to finish switching" }
+        : { tone: "error", label: "Google signed you out · sign in again" };
     case "error":
       return { tone: "error", label: state.errorMessage ?? "Sync error" };
   }
 }
 
 /** Hover text for the account avatar: the badge, plus when it last synced. */
-export function syncHint(state: AccountSyncState | undefined, locale?: string): string {
-  const badge = syncBadge(state);
+export function syncHint(
+  state: AccountSyncState | undefined,
+  locale?: string,
+  moving = false,
+): string {
+  const badge = syncBadge(state, moving);
   if (badge.tone !== "ok" || !state?.lastSyncAt) return badge.label;
   const when = new Date(state.lastSyncAt).toLocaleString(locale, {
     month: "short",

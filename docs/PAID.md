@@ -81,16 +81,20 @@ people already using the free route.
   has Switch… for the user's own credentials. A dialog says what
   changes, then asks for what the new route needs that isn't here yet (a
   license key, or the Google Cloud setup), then signs each account in on
-  the new route. Canceling before that last step changes nothing.
+  the new route. Canceling before that last step leaves the route as it
+  was. A key accepted or a credentials file saved on the way is kept,
+  and the dialog can't be closed while Polar is checking a key.
 - The route changes for every account at once, as that last step starts
   (`route_switch`). An account not signed in on the new route yet keeps
   its mail, doesn't sync, and shows "Sign in to finish switching". When
   it signs in, the old client's refresh token is revoked (best effort, as
   when an account is removed).
 - Leaving the paid route takes this computer off the license first. If
-  Polar can't be reached, nothing changes. If Polar no longer counts the
-  key, the license is only forgotten here. The subscription itself
-  carries on until it's canceled on Polar.
+  Polar can't be reached or refuses, nothing changes. Polar treats an
+  activation it no longer knows as already freed. If the app stops after
+  the license is left but before the accounts move, they stay on the paid
+  route without a license, and switching again finishes the move. The
+  subscription itself carries on until it's canceled on Polar.
 
 ### The license
 
@@ -102,7 +106,7 @@ people already using the free route.
   this Mac" ("this computer" elsewhere) button that frees a slot, and a
   link to Polar's customer portal, which shows the plan and manages the
   subscription. *(Built 2026-12-17 as Settings →
-  Subscription, listed only on the paid route: the license's state, its
+  Subscription, which on the paid route shows the license's state, its
   key, a key to enter when it's ending or ended, Polar's customer portal,
   and "Remove this Mac" (or "this computer"), which needs Polar to answer.
   Also the email address the license was bought with, and how many

@@ -155,7 +155,10 @@ pub async fn account_add(
             // in again is all the move needs.
             if account.moving {
                 accounts::finish_move(&state.db.conn(), account.id)?;
-                state.supervisor.sync_now(Some(&[account.id]));
+                state.supervisor.stop_and_wait(account.id).await;
+                state.forget_client(account.id);
+                state.demo_sessions.lock().unwrap().remove(&account.id);
+                state.start_sync(account.id)?;
                 return Ok(accounts::get(&state.db.conn(), account.id)?);
             }
             let session = state

@@ -177,10 +177,18 @@ impl AppState {
         if let Some(google) = &self.demo {
             let all = accounts::list(&self.db.conn())?;
             let email = accounts::get(&self.db.conn(), account)?.email;
-            let session = self
-                .demo_sign_out
-                .filter(|_| all.get(1).is_some_and(|a| a.id == account))
-                .map(|after| Arc::new(mail_core::demo::DemoSession::ending_in(after)));
+            // An account waiting to sign in after switching route is
+            // signed out from the start, as a real one's tokens refuse.
+            let moving = all.iter().any(|a| a.id == account && a.moving);
+            let session = if moving {
+                Some(Arc::new(mail_core::demo::DemoSession::ending_in(
+                    std::time::Duration::ZERO,
+                )))
+            } else {
+                self.demo_sign_out
+                    .filter(|_| all.get(1).is_some_and(|a| a.id == account))
+                    .map(|after| Arc::new(mail_core::demo::DemoSession::ending_in(after)))
+            };
             if let Some(s) = &session {
                 self.demo_sessions
                     .lock()
@@ -266,8 +274,34 @@ impl AppState {
         (self.accounts_changed)();
     }
 
+    /// After switching route: each account's worker is stopped and waited
+    /// for (nothing it was doing can report after this), its old client's
+    /// access token is dropped (a request already holding that client
+    /// refreshes it with the old client's own saved sign-in, as before the
+    /// switch, and never writes over a newer one), and a new client is
+    /// made from what the database says now, refusing requests while the
+    /// account waits to sign in. Its worker then restarts and reports that.
+    pub async fn restart_moving_accounts(&self) -> Result<()> {
+        let all = accounts::list(&self.db.conn())?;
+        for account in &all {
+            self.supervisor.stop_and_wait(account.id).await;
+            let old = self.clients.lock().unwrap().remove(&account.id);
+            if let Some(old) = old {
+                old.forget_access_token().await;
+            }
+            if let Err(e) = self.start_sync(account.id) {
+                eprintln!(
+                    "could not restart sync for account {}: {}",
+                    account.id.0,
+                    e.for_log()
+                );
+            }
+        }
+        Ok(())
+    }
+
     /// Drops an account's Gmail client, so the next one is made from what
-    /// the database says now (its client, and whether it's moving).
+    /// the database says now.
     pub fn forget_client(&self, account: AccountId) {
         self.clients.lock().unwrap().remove(&account);
     }

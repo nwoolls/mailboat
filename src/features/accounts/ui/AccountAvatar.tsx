@@ -23,9 +23,9 @@ export function AccountAvatar({
   return (
     <span
       className="relative flex h-4 w-4 shrink-0"
-      title={syncHint(state)}
+      title={syncHint(state, undefined, account.moving)}
       role="img"
-      aria-label={`${account.email}: ${syncHint(state)}`}
+      aria-label={`${account.email}: ${syncHint(state, undefined, account.moving)}`}
     >
       {/* Keyed by URL so a new picture gets a fresh try after a failure. */}
       <Picture key={account.avatarUrl ?? ""} account={account} />
