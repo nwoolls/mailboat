@@ -54,6 +54,9 @@ pub struct Account {
     /// How the AI writing assistant should write for this account, in the
     /// owner's words (Settings → AI → Writing style); empty is none.
     pub writing_style: String,
+    /// The app switched route and this account hasn't signed in on the new
+    /// one yet: it waits for that sign-in (docs/PAID.md → Switching route).
+    pub moving: bool,
 }
 
 /// Optional Google permissions, by the feature that needs them.

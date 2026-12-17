@@ -722,3 +722,11 @@ pub const MIGRATION_V37: &str = r#"
 ALTER TABLE license ADD COLUMN email TEXT;
 ALTER TABLE license ADD COLUMN device_limit INTEGER;
 "#;
+
+/// An account moving to the other route (docs/PAID.md → Switching route):
+/// the client its saved sign-in belongs to, until it signs in on the new
+/// one (`oauth_client`). That old sign-in is then revoked. Null when the
+/// saved sign-in is `oauth_client`'s.
+pub const MIGRATION_V38: &str = r#"
+ALTER TABLE accounts ADD COLUMN moving_from TEXT;
+"#;

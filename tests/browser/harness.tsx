@@ -487,7 +487,7 @@ function threadsChanged(ids: number[], what: string) {
  * paid route, with its license in that state (`active`, `unverified`,
  * `refused`, `ended`, `endedRefused` or `none`); `&deactivate=offline`:
  * removing this computer can't reach Polar; `&freeAccounts`: the accounts
- * stay on the free route; `&limit=<n>|none`: the computers the license
+ * are on the free route (the user's own client); `&limit=<n>|none`: the computers the license
  * covers (5 by default); `&activate=held`: an accepted key waits for
  * `window.__releaseActivate()`.
  */
@@ -510,6 +510,23 @@ let harnessLicense = {
   checkedAt: shellLicense && shellLicense !== "none" ? Date.now() : (null as number | null),
   checkout: onboardingParams.get("checkout") !== "0",
   portal: true,
+};
+
+// Switching route (`route_switch`): the client the shell's accounts are on
+// (`&freeAccounts`: the user's own), and those waiting to sign in on it.
+// `&switch=offline`: Polar can't be reached to leave the license.
+let shellClient = onboardingParams.has("freeAccounts") ? "default" : "paid";
+const movingIds = new Set<number>();
+const shellAccounts = () => {
+  const list =
+    shellAccountRemoved || onboardingParams.get("accounts") === "0"
+      ? []
+      : onboardingParams.get("accounts") === "2"
+        ? [account, workAccount]
+        : [account];
+  return shellLicense === null
+    ? list
+    : list.map((a) => ({ ...a, oauthClient: shellClient, moving: movingIds.has(a.id) }));
 };
 
 // `window.__setLicenseState(state)`: a check changed the license's state
@@ -574,16 +591,43 @@ const answer = (cmd: string, args: unknown): unknown => {
     case "sync_now":
       record(`sync_now:${JSON.stringify((args as { accountIds: unknown }).accountIds)}`);
       return null;
-    case "account_add":
-      record(`account_add:${String((args as { paid: boolean | null }).paid)}`);
+    case "account_add": {
+      const { paid, loginHint } = args as { paid: boolean | null; loginHint: string | null };
+      record(`account_add:${String(paid)}`);
+      // An account waiting to move signs in on the new route.
+      const moved = () => {
+        const found = shellAccounts().find((a) => a.email === loginHint && a.moving);
+        if (!found) return null;
+        record(`moved:${found.email}`);
+        movingIds.delete(found.id);
+        return { ...found, moving: false };
+      };
       // `&signIn=held`: the browser sign-in stays open until the test calls
       // `window.__releaseSignIn()`.
       if (onboardingParams.get("signIn") === "held")
         return new Promise((done) => {
           (window as unknown as { __releaseSignIn?: () => void }).__releaseSignIn = () =>
-            done(null);
+            done(moved());
         });
-      return null;
+      return moved();
+    }
+    case "route_switch": {
+      const paid = (args as { paid: boolean }).paid;
+      record(`route_switch:${paid}`);
+      if (paid && !["active", "unverified", "refused"].includes(harnessLicense.state))
+        throw {
+          kind: "license",
+          message: "Activate a license key on this computer before signing in this way.",
+        };
+      if (!paid) {
+        if (onboardingParams.get("switch") === "offline")
+          throw { kind: "network", message: "network error: Polar couldn't be reached" };
+        harnessLicense = { ...harnessLicense, state: "none", displayKey: null, email: null };
+      }
+      shellClient = paid ? "paid" : "default";
+      for (const a of shellAccounts()) movingIds.add(a.id);
+      return shellAccounts();
+    }
     case "license_open":
       record(`license_open:${String((args as { page: string }).page)}`);
       // `&browser=0`: the browser can't be opened.
@@ -797,17 +841,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       };
     }
     case "accounts_list":
-      if (harnessMode === "shell") {
-        const list =
-          shellAccountRemoved || onboardingParams.get("accounts") === "0"
-            ? []
-            : onboardingParams.get("accounts") === "2"
-              ? [account, workAccount]
-              : [account];
-        return shellLicense === null || onboardingParams.has("freeAccounts")
-          ? list
-          : list.map((a) => ({ ...a, oauthClient: "paid" }));
-      }
+      if (harnessMode === "shell") return shellAccounts();
       return onboardingAccounts ? [account] : [];
     case "account_remove":
       record("account_remove");

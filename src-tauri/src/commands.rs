@@ -115,7 +115,7 @@ pub fn oauth_client_from_downloads(
 /// browser until it lets go (the cancel is repeated, in case the old sign-in
 /// hadn't started listening for it yet). Held for as long as nothing else may
 /// sign in: a new account, or everything being deleted.
-async fn take_sign_in_lock<'a>(state: &'a AppState) -> tokio::sync::MutexGuard<'a, ()> {
+pub(crate) async fn take_sign_in_lock<'a>(state: &'a AppState) -> tokio::sync::MutexGuard<'a, ()> {
     loop {
         state.sign_in_cancel.notify_waiters();
         if let Ok(guard) =
@@ -151,6 +151,13 @@ pub async fn account_add(
         let all = accounts::list(&state.db.conn())?;
         let known = all.iter().find(|a| Some(&a.email) == login_hint.as_ref());
         if let Some(account) = known {
+            // Switching route: the demo has one made-up client, so signing
+            // in again is all the move needs.
+            if account.moving {
+                accounts::finish_move(&state.db.conn(), account.id)?;
+                state.supervisor.sync_now(Some(&[account.id]));
+                return Ok(accounts::get(&state.db.conn(), account.id)?);
+            }
             let session = state
                 .demo_sessions
                 .lock()
@@ -209,10 +216,18 @@ pub async fn account_add(
         return Err(CoreError::License(SIGN_IN_NEEDS_LICENSE.into()).into());
     }
 
-    state.secrets.set(
-        &tokens::refresh_token_key(&signed_in.user.sub),
+    // An account moving to this client: its old client's sign-in is
+    // revoked once this one is saved (best effort, as when an account is
+    // removed: the access stays listed in the Google Account otherwise).
+    tokens::save_sign_in(
+        &state.db,
+        state.secrets.as_ref(),
+        &state.http,
+        oauth::GOOGLE_REVOKE_URI,
+        &signed_in.user.sub,
         &signed_in.refresh_token,
-    )?;
+    )
+    .await?;
     let account = accounts::upsert(
         &state.db.conn(),
         &accounts::NewAccount {
@@ -270,7 +285,7 @@ fn signs_in_paid(
     }
 }
 
-const SIGN_IN_NEEDS_LICENSE: &str =
+pub(crate) const SIGN_IN_NEEDS_LICENSE: &str =
     "Activate a license key on this computer before signing in this way.";
 
 /// The client a paid sign-in uses: the build's own, and only while this
@@ -2611,6 +2626,7 @@ mod tests {
             oauth_client: client.into(),
             missing_permissions: Vec::new(),
             writing_style: String::new(),
+            moving: false,
         }
     }
 

@@ -432,3 +432,109 @@ async fn removal_goes_ahead_whether_or_not_google_confirms_the_revoke() {
         assert_eq!(secrets.get(&refresh_token_key("sub-w")).unwrap(), None);
     }
 }
+
+/// Switching route (docs/PAID.md → Switching route): an account moves to
+/// the other client, refuses to sync until it signs in there, and the
+/// sign-in that ends the move asks Google to revoke the old client's token,
+/// never the new one. Moving back before signing in cancels the move.
+#[tokio::test]
+async fn a_moving_account_waits_for_its_sign_in_which_revokes_the_old_one() {
+    use mail_core::auth::tokens::{save_sign_in, MOVING};
+    use mail_core::db::{accounts, Db};
+
+    let db = Db::open_in_memory().unwrap();
+    let account = accounts::upsert(
+        &db.conn(),
+        &accounts::NewAccount {
+            google_sub: "sub-m",
+            email: "maya@x.example",
+            display_name: None,
+            avatar_url: None,
+            oauth_client: "default",
+        },
+    )
+    .unwrap()
+    .id;
+    let secrets = Arc::new(MemoryStore::default());
+    secrets
+        .set(&refresh_token_key("sub-m"), "own-refresh-token")
+        .unwrap();
+    let http = http();
+
+    // Moving and back again: the saved sign-in is the own client's still.
+    accounts::start_move(&db.conn(), account, "paid").unwrap();
+    assert!(accounts::get(&db.conn(), account).unwrap().moving);
+    accounts::start_move(&db.conn(), account, "default").unwrap();
+    let back = accounts::get(&db.conn(), account).unwrap();
+    assert!(!back.moving);
+    assert_eq!(back.oauth_client, "default");
+
+    // Moving for real: the account's client is the new one, and its tokens
+    // refuse without asking Google (nothing listens at that address).
+    accounts::start_move(&db.conn(), account, "paid").unwrap();
+    // A second switch the same way keeps the client the token belongs to.
+    accounts::start_move(&db.conn(), account, "paid").unwrap();
+    assert_eq!(
+        accounts::moving_from(&db.conn(), account)
+            .unwrap()
+            .as_deref(),
+        Some("default")
+    );
+    let moved = accounts::get(&db.conn(), account).unwrap();
+    assert_eq!(moved.oauth_client, "paid");
+    let mut config =
+        OAuthClientConfig::google("456-own.apps.googleusercontent.com".into(), "s".into());
+    config.token_uri = "http://127.0.0.1:9/token".into();
+    let tokens = AccountTokens::new(http.clone(), config, secrets.clone(), "sub-m").moving(true);
+    match tokens.access_token().await {
+        Err(CoreError::Auth(message)) => assert_eq!(message, MOVING),
+        other => panic!("expected the moving refusal, got {other:?}"),
+    }
+
+    // Signing in on the new client: the new token is saved, the old one
+    // is revoked, and the move is over.
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/revoke"))
+        .and(body_string_contains("token=own-refresh-token"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let endpoint = format!("{}/revoke", server.uri());
+    let revoked = save_sign_in(
+        &db,
+        secrets.as_ref(),
+        &http,
+        &endpoint,
+        "sub-m",
+        "paid-token",
+    )
+    .await
+    .unwrap();
+    assert!(revoked);
+    assert_eq!(
+        secrets.get(&refresh_token_key("sub-m")).unwrap().as_deref(),
+        Some("paid-token")
+    );
+    assert!(!accounts::get(&db.conn(), account).unwrap().moving);
+
+    // Signing in again later revokes nothing: there's no move (the mock
+    // above allows only the one request).
+    assert!(save_sign_in(
+        &db,
+        secrets.as_ref(),
+        &http,
+        &endpoint,
+        "sub-m",
+        "paid-token-2"
+    )
+    .await
+    .unwrap());
+    // Nor does a new account's first sign-in.
+    assert!(
+        save_sign_in(&db, secrets.as_ref(), &http, &endpoint, "sub-new", "t")
+            .await
+            .unwrap()
+    );
+}

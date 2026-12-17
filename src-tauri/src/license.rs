@@ -345,6 +345,86 @@ pub fn license_open(state: State<'_, AppState>, page: PolarPage) -> CmdResult<()
     Ok(())
 }
 
+/// Switches the app to the other route (docs/PAID.md → Switching route):
+/// `paid` for the app's own sign-in, which needs a license here, or the
+/// user's own Google client, which needs one set up and takes this
+/// computer off the license first. Every account then waits to sign in
+/// on the new route (`account_add` with its address), and its old sign-in
+/// is revoked when it does. Until then it doesn't sync. Nothing changes
+/// when this fails. Returns the accounts, moving.
+#[tauri::command]
+#[specta::specta]
+pub async fn route_switch(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    paid: bool,
+) -> CmdResult<Vec<mail_core::model::Account>> {
+    use mail_core::db::accounts;
+    // No sign-in may finish halfway through: it would land on either route.
+    let _signing_in = crate::commands::take_sign_in_lock(&state).await;
+    if let Some(demo) = &state.demo_license {
+        let licensed = matches!(
+            demo.info().state,
+            LicenseState::Active | LicenseState::Unverified
+        );
+        if paid && !licensed {
+            return Err(CoreError::License(crate::commands::SIGN_IN_NEEDS_LICENSE.into()).into());
+        }
+        if !paid {
+            demo.deactivate().await;
+            let _ = LicenseChangedEvent.emit(&app);
+        }
+        // The demo has one made-up client: each account only signs in again.
+        let all = accounts::list(&state.db.conn())?;
+        for account in &all {
+            accounts::mark_moving(&state.db.conn(), account.id)?;
+        }
+        state.notify_accounts_changed();
+        return Ok(accounts::list(&state.db.conn())?);
+    }
+    let to = if paid {
+        let config = mail_core::auth::paid::client().ok_or_else(unavailable)?;
+        if !allows_paid_client(&state.db) {
+            return Err(CoreError::License(crate::commands::SIGN_IN_NEEDS_LICENSE.into()).into());
+        }
+        config.name.clone()
+    } else {
+        // The user's own client, set up before anything changes.
+        let own = state.oauth_config()?;
+        if has_license_here(&state.db) {
+            let endpoint = Endpoint::built_in();
+            let done = deactivate_with(&state.db, state.secrets.as_ref(), endpoint.as_ref()).await;
+            let done = match done {
+                // Polar no longer counts the key (it ended or was revoked):
+                // there's no place to free, so the license is only forgotten.
+                Err(CoreError::License(_)) => license::forget(&state.db, state.secrets.as_ref()),
+                other => other,
+            };
+            publish(&app, &state.db, true);
+            done?;
+        }
+        own.name.clone()
+    };
+    let all = accounts::list(&state.db.conn())?;
+    for account in &all {
+        accounts::start_move(&state.db.conn(), account.id, &to)?;
+    }
+    // Each account's client is made again, refusing requests until it
+    // signs in; its worker restarts with it and reports that.
+    for account in &all {
+        state.forget_client(account.id);
+        if let Err(e) = state.start_sync(account.id) {
+            eprintln!(
+                "could not restart sync for account {}: {}",
+                account.id.0,
+                e.for_log()
+            );
+        }
+    }
+    state.notify_accounts_changed();
+    Ok(accounts::list(&state.db.conn())?)
+}
+
 pub fn watch(app: AppHandle, db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
     let Some(endpoint) = Endpoint::built_in() else {
         return;

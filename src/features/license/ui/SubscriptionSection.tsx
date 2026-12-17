@@ -3,15 +3,20 @@ import { useRef, useState } from "react";
 import { commands, type LicenseInfo, type PolarPage } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { IS_MAC } from "../../../shared/lib/platform";
+import { APP_NAME } from "../../../shared/lib/brand";
 import {
   ACTIVATE_LICENSE,
+  useAccounts,
   useActivateLicense,
   useDeactivateLicense,
   useLicense,
 } from "../../../shared/lib/queries";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { Button, Group, Row } from "../../settings/ui/controls";
-import { activationError, covers, licenseStatus } from "../model/license";
+import type { Route } from "../../onboarding/model/onboarding";
+import { LINK, PRIMARY, RouteCards } from "../../onboarding/ui/RouteStage";
+import { activationError, covers, licenseStatus, subscriptionRoute } from "../model/license";
+import { SwitchRoute } from "./SwitchRoute";
 
 const openPolar = (page: PolarPage) => void unwrap(commands.licenseOpen(page)).catch(() => {});
 
@@ -22,27 +27,103 @@ const TONE = { ok: "bg-[hsl(145_55%_45%)]", warn: "bg-warn", off: "bg-content/35
 const THIS = IS_MAC ? "this Mac" : "this computer";
 
 /**
- * Settings → Subscription, on the paid route (docs/PAID.md → The license):
+ * Settings → Subscription. On the paid route (docs/PAID.md → The license):
  * the license's state, a key to enter when there's none or it's ending,
- * Polar's page for the plan, and removing this computer from the license.
+ * Polar's page for the plan, removing this computer from the license, and
+ * switching to the user's own credentials. On the free route: the two
+ * routes side by side, as on the first launch, with the way to switch.
  */
 export function SubscriptionSection() {
   const info = useLicense().data;
+  const accounts = useAccounts().data ?? [];
+  // Which switch is open, and how it was asked for.
+  const [switching, setSwitching] = useState<{
+    to: Route;
+    trial?: boolean;
+    resume?: boolean;
+  } | null>(null);
   if (!info) return null;
+  const route = subscriptionRoute(info, accounts);
+  const moving = accounts.filter((a) => a.moving).length;
   return (
     <>
-      <LicenseGroup info={info} />
-      {info.portal && (
-        <Group title="Plan and billing">
+      {moving > 0 && (
+        <Group title="Switching">
           <Row
-            label="Polar"
-            description="Change your plan, payment, or the computers on your license, on Polar."
+            label="Finish switching"
+            description={`${moving === 1 ? "1 account still needs" : `${moving} accounts still need`} to sign in once more. Until then, ${moving === 1 ? "it doesn’t" : "they don’t"} sync.`}
           >
-            <Button onClick={() => openPolar("portal")}>Open Polar</Button>
+            <Button onClick={() => setSwitching({ to: route, resume: true })}>Continue</Button>
           </Row>
         </Group>
       )}
-      {info.state !== "none" && <ComputerGroup limit={info.deviceLimit} />}
+      {route === "paid" ? (
+        <>
+          <LicenseGroup info={info} />
+          {info.portal && (
+            <Group title="Plan and billing">
+              <Row
+                label="Polar"
+                description="Change your plan, payment, or the computers on your license, on Polar."
+              >
+                <Button onClick={() => openPolar("portal")}>Open Polar</Button>
+              </Row>
+            </Group>
+          )}
+          {info.state !== "none" && <ComputerGroup limit={info.deviceLimit} />}
+          <Group title="Sign-in">
+            <Row
+              label="Use your own Google credentials"
+              description="Sign in through a Google Cloud project you set up, for free, instead of a subscription."
+            >
+              <Button onClick={() => setSwitching({ to: "own" })}>Switch…</Button>
+            </Row>
+          </Group>
+        </>
+      ) : (
+        <Pitch checkout={info.checkout} onSwitch={(trial) => setSwitching({ to: "paid", trial })} />
+      )}
+      {switching && <SwitchRoute {...switching} onClose={() => setSwitching(null)} />}
+    </>
+  );
+}
+
+/**
+ * The free route's page: the paid route's case beside the one in use, in
+ * the first launch's cards (side by side when there's room, one under the
+ * other when there isn't).
+ */
+function Pitch({ checkout, onSwitch }: { checkout: boolean; onSwitch: (trial: boolean) => void }) {
+  return (
+    <>
+      <p className="mb-5 text-[13px] leading-relaxed text-content/70">
+        Either way, your mail goes straight from Google to this computer.
+      </p>
+      <RouteCards
+        inUse
+        paid={
+          checkout ? (
+            <>
+              <button type="button" className={PRIMARY} onClick={() => onSwitch(true)}>
+                Start free trial
+              </button>
+              <button type="button" className={LINK} onClick={() => onSwitch(false)}>
+                I have a license key
+              </button>
+            </>
+          ) : (
+            <button type="button" className={PRIMARY} onClick={() => onSwitch(false)}>
+              Enter a license key
+            </button>
+          )
+        }
+        own={<p className="text-[13px] text-content/60">You’re signed in this way now.</p>}
+      />
+      <p className="mt-5 text-[12px] leading-relaxed text-content/55">
+        Switching signs each account in once more, and your mail stays.{" "}
+        {checkout && "The trial needs no card. "}Polar sells the subscription; {APP_NAME} never
+        sends Polar your mail or anything from your Google accounts.
+      </p>
     </>
   );
 }

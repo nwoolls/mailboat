@@ -42,6 +42,42 @@ pub async fn revoke_refresh_token(
     }
 }
 
+/// Saves a new sign-in's refresh token for the Google account `google_sub`.
+/// If that account was moving to another client (`accounts::start_move`),
+/// the token it replaces is the old client's: the move is over, and Google
+/// is asked to revoke the old token (best effort; says whether Google
+/// confirmed) once the new one is saved. Not moving: true, nothing revoked.
+pub async fn save_sign_in(
+    db: &crate::db::Db,
+    secrets: &dyn SecretStore,
+    http: &reqwest::Client,
+    endpoint: &str,
+    google_sub: &str,
+    refresh_token: &str,
+) -> Result<bool> {
+    let key = refresh_token_key(google_sub);
+    let moving = {
+        let conn = db.conn();
+        match crate::db::accounts::find_by_sub(&conn, google_sub)? {
+            Some(id) => crate::db::accounts::moving_from(&conn, id)?.map(|_| id),
+            None => None,
+        }
+    };
+    let old = match moving {
+        Some(_) => secrets.get(&key)?,
+        None => None,
+    };
+    secrets.set(&key, refresh_token)?;
+    let Some(id) = moving else {
+        return Ok(true);
+    };
+    crate::db::accounts::finish_move(&db.conn(), id)?;
+    Ok(match old {
+        Some(old) if old != refresh_token => oauth::revoke(http, endpoint, &old).await.is_ok(),
+        _ => true,
+    })
+}
+
 /// Removes an account, asking Google to revoke its token first when there is
 /// an `endpoint` (none in the demo, whose Google is made up). Says whether
 /// Google confirmed, or there was nothing to revoke. A revoke that fails
@@ -172,6 +208,9 @@ impl SecretStore for MemoryStore {
     }
 }
 
+/// Why an account that is moving to another client can't sync.
+pub const MOVING: &str = "Sign in again to finish switching how the app connects to Gmail.";
+
 /// Refresh this long before Google's stated expiry.
 const EXPIRY_MARGIN: Duration = Duration::from_secs(120);
 
@@ -197,6 +236,10 @@ pub struct AccountTokens {
     /// before each refresh with the paid client; without one, the paid
     /// client is never used.
     license: Option<LicenseGate>,
+    /// The account is moving to another client and hasn't signed in on it
+    /// (`accounts::start_move`): the saved sign-in is the old client's, so
+    /// nothing is asked of Google until it signs in again.
+    moving: bool,
 }
 
 /// Receives the permissions an account's token carries.
@@ -221,7 +264,15 @@ impl AccountTokens {
             refresh_token: std::sync::Mutex::new(None),
             on_scopes: None,
             license: None,
+            moving: false,
         }
+    }
+
+    /// Refuses every request until the account signs in again, while it
+    /// moves to another client.
+    pub fn moving(mut self, moving: bool) -> Self {
+        self.moving = moving;
+        self
     }
 
     /// Lets the paid client be used while `gate` says so.
@@ -261,6 +312,9 @@ impl AccountTokens {
 #[async_trait]
 impl TokenSource for AccountTokens {
     async fn access_token(&self) -> Result<String> {
+        if self.moving {
+            return Err(CoreError::Auth(MOVING.into()));
+        }
         let mut cached = self.cached.lock().await;
         if let Some(token) = cached.as_ref() {
             if token.expires_at > Instant::now() + EXPIRY_MARGIN {

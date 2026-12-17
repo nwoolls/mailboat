@@ -57,7 +57,10 @@ export function SignedOutNotices({
           <li key={a.id} className="px-3 py-2.5">
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1">
-                <div className="text-[12px] font-semibold">Google signed you out</div>
+                <div className="text-[12px] font-semibold">
+                  {/* Waiting to sign in on the route the app switched to. */}
+                  {a.moving ? "Sign in to finish switching" : "Google signed you out"}
+                </div>
                 <div className="selectable truncate text-[12px] text-content/85">{a.email}</div>
               </div>
               <button

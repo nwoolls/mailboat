@@ -75,6 +75,22 @@ people already using the free route.
   with Google, so the person's Google account no longer lists the old
   client as having access. This is a request to Google, a host the app
   already uses.
+- As built: Settings → Subscription is listed on both routes. On the
+  free route it shows the first launch's two cards (side by side when
+  they fit, one under the other when they don't). On the paid route it
+  has Switch… for the user's own credentials. A dialog says what
+  changes, then asks for what the new route needs that isn't here yet (a
+  license key, or the Google Cloud setup), then signs each account in on
+  the new route. Canceling before that last step changes nothing.
+- The route changes for every account at once, as that last step starts
+  (`route_switch`). An account not signed in on the new route yet keeps
+  its mail, doesn't sync, and shows "Sign in to finish switching". When
+  it signs in, the old client's refresh token is revoked (best effort, as
+  when an account is removed).
+- Leaving the paid route takes this computer off the license first. If
+  Polar can't be reached, nothing changes. If Polar no longer counts the
+  key, the license is only forgotten here. The subscription itself
+  carries on until it's canceled on Polar.
 
 ### The license
 

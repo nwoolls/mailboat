@@ -192,16 +192,17 @@ impl AppState {
             return Ok(self.keep_client(account, client));
         }
         let sub = accounts::google_sub(&self.db.conn(), account)?;
-        let client = accounts::get(&self.db.conn(), account)?.oauth_client;
+        let found = accounts::get(&self.db.conn(), account)?;
         let tokens = Arc::new(
             AccountTokens::new(
                 self.http.clone(),
-                self.oauth_config_for(&client)?,
+                self.oauth_config_for(&found.oauth_client)?,
                 self.secrets.clone(),
                 &sub,
             )
             .with_scope_hook(self.scope_hook(account))
-            .with_license(self.license_gate()),
+            .with_license(self.license_gate())
+            .moving(found.moving),
         );
         Ok(self.set_tokens(account, tokens))
     }
@@ -258,6 +259,17 @@ impl AppState {
         let client = client.with_logger(Arc::new(move |line: &str| log.write(account, line)));
         self.clients.lock().unwrap().insert(account, client.clone());
         client
+    }
+
+    /// Tells the window the accounts changed.
+    pub fn notify_accounts_changed(&self) {
+        (self.accounts_changed)();
+    }
+
+    /// Drops an account's Gmail client, so the next one is made from what
+    /// the database says now (its client, and whether it's moving).
+    pub fn forget_client(&self, account: AccountId) {
+        self.clients.lock().unwrap().remove(&account);
     }
 
     pub fn forget_account(&self, account: AccountId) {

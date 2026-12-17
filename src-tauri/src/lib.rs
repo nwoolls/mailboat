@@ -184,6 +184,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             license::license_activate,
             license::license_deactivate,
             license::license_open,
+            license::route_switch,
             ai::ai_status,
             ai::ai_codex_check,
             ai::ai_codex_accept,

@@ -752,7 +752,7 @@ export function Shell() {
   // underneath (hidden), so closing returns to it exactly as it was.
   const [settings, setSettings] = useState<SettingsSectionId | null>(null);
   const openSettings = useCallback(() => setSettings((open) => open ?? "general"), []);
-  const subscription = showsSubscription(useLicense().data, accountList);
+  const subscription = showsSubscription(useLicense().data);
   // A section no longer listed (the license removed, with no account on the
   // paid client) shows General instead.
   const shownSection = settings === "subscription" && !subscription ? "general" : settings;
