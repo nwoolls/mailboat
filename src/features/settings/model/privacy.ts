@@ -132,7 +132,9 @@ export function leavesRows(
     },
     // `mail_core::unsubscribe`: the one-click request goes from this
     // computer; the `mailto:` kind is an email sent through Google (or the
-    // address's own server), and a page opens in the browser.
+    // address's own server), and a page opens in the browser. The row leaves
+    // the page out: the app sends nothing for it, the browser opens a link,
+    // as with any link in an email (owner, 2026-12-17).
     {
       id: "unsubscribe",
       where: "Mailing lists you leave",
