@@ -283,22 +283,25 @@ impl AppState {
     /// starts again with a client made from what the database says now,
     /// refusing requests while it waits to sign in.
     pub async fn restart_moving_accounts(&self) -> Result<()> {
-        let all = accounts::list(&self.db.conn())?;
+        let ids: Vec<AccountId> = accounts::list(&self.db.conn())?
+            .iter()
+            .map(|a| a.id)
+            .collect();
         let old: Vec<GmailClient> = {
             let mut map = self.clients.lock().unwrap();
-            all.iter().filter_map(|a| map.remove(&a.id)).collect()
+            ids.iter().filter_map(|id| map.remove(id)).collect()
         };
         for client in old {
             client.forget_access_token().await;
         }
-        for account in &all {
-            self.supervisor.stop_and_wait(account.id).await;
+        for &id in &ids {
+            self.supervisor.stop_and_wait(id).await;
         }
-        for account in &all {
-            if let Err(e) = self.start_sync(account.id) {
+        for &id in &ids {
+            if let Err(e) = self.start_sync(id) {
                 eprintln!(
                     "could not restart sync for account {}: {}",
-                    account.id.0,
+                    id.0,
                     e.for_log()
                 );
             }
