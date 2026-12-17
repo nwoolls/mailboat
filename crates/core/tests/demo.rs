@@ -788,7 +788,8 @@ async fn a_first_run_demo_starts_empty_and_each_sign_in_adds_the_next_account() 
         )
         .unwrap()
         .threads;
-        assert!(!own.is_empty(), "{} has no mail", expected.email);
+        // Named by its id, not its address, which CodeQL counts as private.
+        assert!(!own.is_empty(), "demo account {id:?} has no mail");
     }
     assert_eq!(
         mail_core::saved_searches::list(&db.conn()).unwrap().len(),
