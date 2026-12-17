@@ -762,8 +762,9 @@ bun run clean-start
    Google's usual sign-in for the verified client, with no warning and no
    test-user step.
 
-**I have a license key** on the route screen goes straight to the key screen,
-and **Back** returns to the route screen.
+**I have a license key** on the route screen goes straight to the key screen.
+On either route, **Back** on the first step (License, or Google Cloud)
+returns to the route screen.
 
 A clean start deletes the database, and with it the activation, but doesn't
 free the computer's place with Polar. Before starting a clean copy again,

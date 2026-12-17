@@ -1,8 +1,9 @@
+import { useIsMutating } from "@tanstack/react-query";
 import { useState } from "react";
 import { type Account, commands, type OAuthSetup } from "../../../platform/tauri/bindings";
 import { IS_TAURI, unwrap } from "../../../platform/tauri/ipc";
 import { APP_NAME } from "../../../shared/lib/brand";
-import { useLicense } from "../../../shared/lib/queries";
+import { ACTIVATE_LICENSE, useLicense } from "../../../shared/lib/queries";
 import { CheckIcon } from "../../../shared/ui/icons";
 import { isLicensed } from "../../license/model/license";
 import {
@@ -35,7 +36,7 @@ const PAID_RAIL: { stage: Stage; label: string }[] = [
 ];
 
 /** The stages shown full-window, without the rail. */
-const FULL: ReadonlySet<Stage> = new Set<Stage>(["welcome", "route", "key"]);
+const FULL: ReadonlySet<Stage> = new Set<Stage>(["welcome", "route"]);
 
 /**
  * The first launch, shown instead of the mail until it's finished: the
@@ -51,6 +52,7 @@ export function Onboarding({
 }) {
   const progress = onboarding.use();
   const licenseQuery = useLicense();
+  const activating = useIsMutating({ mutationKey: ACTIVATE_LICENSE });
   const license = licenseQuery.data;
   const configured = setup?.configured ?? false;
   const paidAvailable = license?.available ?? false;
@@ -124,18 +126,6 @@ export function Onboarding({
               />
             </div>
           )}
-          {stage === "key" && (
-            <div className="panel h-full overflow-hidden">
-              <KeyStage
-                license={license}
-                onBack={() => go("route")}
-                onNext={next}
-                // A license now decides the route, as it does for signing
-                // in; the key screen stays for "You're all set".
-                onActivated={() => updateProgress({ route: "paid", stage: "key" })}
-              />
-            </div>
-          )}
         </div>
       </div>
     );
@@ -192,6 +182,29 @@ export function Onboarding({
             data-back={back || undefined}
             className="onb-stage mx-auto max-w-[44rem] pt-6"
           >
+            {/* Each route's first step leads back to the choice, in the
+                same place on both. */}
+            {paidAvailable && at === 0 && (
+              <button
+                type="button"
+                onClick={() => go("route")}
+                // Not while a key is being checked: its answer decides
+                // the route.
+                disabled={activating > 0}
+                className="-ml-2 mb-3 rounded-md px-2 py-1 text-[13px] text-accent hover:bg-selection-subtle disabled:opacity-45"
+              >
+                ‹ Back
+              </button>
+            )}
+            {stage === "key" && (
+              <KeyStage
+                license={license}
+                onNext={next}
+                // A license now decides the route, as it does for signing
+                // in; the key screen stays for "You're all set".
+                onActivated={() => updateProgress({ route: "paid", stage: "key" })}
+              />
+            )}
             {stage === "google" && (
               <GoogleStage
                 progress={progress}

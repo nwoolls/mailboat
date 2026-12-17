@@ -167,9 +167,13 @@ export function useLicense() {
 }
 
 /** Activates a license key on this computer; its answer is the license as it now stands. */
+/** The key of a license activation, to tell elsewhere that one is running. */
+export const ACTIVATE_LICENSE = ["licenseActivate"] as const;
+
 export function useActivateLicense() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: ACTIVATE_LICENSE,
     mutationFn: (key: string) => unwrap(commands.licenseActivate(key)),
     onSuccess: (info) => qc.setQueryData(keys.license, info),
   });

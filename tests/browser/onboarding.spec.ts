@@ -278,3 +278,34 @@ test("the own route's sign-in doesn't ask for the paid client", async ({ page })
   await page.getByRole("button", { name: "Sign in with Google" }).click();
   await expect.poll(() => order(page)).toEqual(["account_add:own"]);
 });
+
+test("each route's first step leads back to the choice, from the same place", async ({ page }) => {
+  const backFrom = async (query: string, heading: string) => {
+    await open(page, query);
+    await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+    const back = page.getByRole("button", { name: "‹ Back" });
+    // Measured once the stage has slid in.
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.getAnimations().filter((a) => a.playState === "running").length,
+        ),
+      )
+      .toBe(0);
+    const box = await back.boundingBox();
+    await back.click();
+    await expect(page.getByText("Nothing to set up or maintain")).toBeVisible();
+    return box!;
+  };
+  const own = await backFrom("stage=google&paid&route=own", "Set up your Google Cloud project");
+  const paid = await backFrom("stage=key&paid&route=paid", "Paste your license key");
+  expect([paid.x, paid.y]).toEqual([own.x, own.y]);
+});
+
+test("without the paid option, Google Cloud has no way back", async ({ page }) => {
+  await open(page, "stage=google");
+  await expect(
+    page.getByRole("heading", { name: "Set up your Google Cloud project" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "‹ Back" })).toHaveCount(0);
+});
