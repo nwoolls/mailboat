@@ -4120,7 +4120,13 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       (`PAID_POLAR_CHECKOUT`, `PAID_POLAR_PORTAL`), never one from the
       window. Left: Settings, the release workflow passing the
       organization and both addresses, and syncing accounts again once a
-      key is activated)*
+      key is activated)* *(2026-12-17: Settings → Subscription, listed
+      only on the paid route (a license on this computer, or an account
+      signed in with the paid client): the license's state, its key,
+      entering a key when it's ending or ended, Polar's customer portal,
+      and removing this computer. Activating a key syncs every account
+      again at once. Left: the release workflow passing the organization
+      and both addresses)*
 - [ ] An ended subscription (canceled anywhere, failed payment, trial
       over), after the grace: stop using the paid client, keep mail
       readable, pause sync and sending, and a calm banner offering

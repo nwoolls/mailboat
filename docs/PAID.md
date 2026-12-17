@@ -84,7 +84,11 @@ people already using the free route.
   repository.
 - A license covers up to 3 devices. Settings shows the plan, a "Deactivate
   this device" button that frees a slot, and a link to Polar's customer
-  portal to manage the subscription.
+  portal to manage the subscription. *(Built 2026-12-17 as Settings →
+  Subscription, listed only on the paid route: the license's state, its
+  key, a key to enter when it's ending or ended, Polar's customer portal,
+  and "Remove this Mac" (or "this computer"), which needs Polar to answer.
+  Polar's portal shows the plan, so the app doesn't repeat it.)*
 - Any number of Google accounts on a licensed device. A cap couldn't be
   enforced without a server, and Google's quota is per user anyway.
 - The license key is kept in the keychain, like Google's tokens.

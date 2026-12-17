@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LicenseInfo, LicenseState } from "../../../platform/tauri/bindings";
 import { IpcError } from "../../../platform/tauri/ipc";
-import { activationError, isLicensed } from "./license";
+import { activationError, isLicensed, licenseStatus, showsSubscription } from "./license";
 
 const info = (state: LicenseState): LicenseInfo => ({
   available: true,
@@ -47,5 +47,80 @@ describe("activationError", () => {
       message: "invalid input: Enter a license key.",
     });
     expect(activationError(empty)).toBe("Enter a license key.");
+  });
+});
+
+describe("licenseStatus", () => {
+  const now = new Date(2026, 11, 17, 15, 0).getTime();
+  const at = (over: Partial<LicenseInfo>): LicenseInfo => ({
+    available: true,
+    state: "active",
+    until: new Date(2026, 11, 24).getTime(),
+    displayKey: "MADEUP-…1F37",
+    checkedAt: new Date(2026, 11, 17, 9, 0).getTime(),
+    checkout: true,
+    portal: true,
+    ...over,
+  });
+  const dec = (d: number) =>
+    new Date(2026, 11, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+  it("says when Polar last answered an active license", () => {
+    expect(licenseStatus(at({}), now)).toMatchObject({
+      tone: "ok",
+      label: "Active",
+      needsKey: false,
+    });
+    expect(licenseStatus(at({}), now).text).toBe("Checked with Polar today.");
+    const yesterday = new Date(2026, 11, 16, 23, 0).getTime();
+    expect(licenseStatus(at({ checkedAt: yesterday }), now).text).toBe(
+      "Checked with Polar yesterday.",
+    );
+    const earlier = new Date(2026, 11, 14, 8, 0).getTime();
+    expect(licenseStatus(at({ checkedAt: earlier }), now).text).toBe(
+      `Checked with Polar on ${dec(14)}.`,
+    );
+  });
+
+  it("says how long the app keeps working while Polar can't be reached or says no", () => {
+    const offline = licenseStatus(at({ state: "unverified" }), now);
+    expect(offline).toMatchObject({ tone: "warn", label: "Active", needsKey: false });
+    expect(offline.text).toContain(`until ${dec(24)}`);
+    const refused = licenseStatus(at({ state: "refused" }), now);
+    expect(refused).toMatchObject({ tone: "warn", label: "Ending", needsKey: true });
+    expect(refused.text).toContain(`until ${dec(24)}`);
+  });
+
+  it("says Gmail is paused once the license has ended, or there is none", () => {
+    for (const state of ["ended", "endedRefused", "none"] as const) {
+      const s = licenseStatus(at({ state, until: null }), now);
+      expect(s.tone).toBe("off");
+      expect(s.needsKey).toBe(true);
+      expect(s.text).toContain("paused");
+    }
+    expect(licenseStatus(at({ state: "ended", until: null }), now).text).toContain(
+      "couldn’t be reached",
+    );
+  });
+});
+
+describe("showsSubscription", () => {
+  const license = (over: Partial<LicenseInfo>): LicenseInfo => ({
+    available: true,
+    state: "none",
+    until: null,
+    displayKey: null,
+    checkedAt: null,
+    checkout: true,
+    portal: true,
+    ...over,
+  });
+
+  it("shows only on the paid route, in a build with the paid option", () => {
+    expect(showsSubscription(license({}), [{ oauthClient: "default" }])).toBe(false);
+    expect(showsSubscription(license({ state: "active" }), [])).toBe(true);
+    expect(showsSubscription(license({}), [{ oauthClient: "paid" }])).toBe(true);
+    expect(showsSubscription(license({ available: false, state: "active" }), [])).toBe(false);
+    expect(showsSubscription(undefined, [{ oauthClient: "paid" }])).toBe(false);
   });
 });

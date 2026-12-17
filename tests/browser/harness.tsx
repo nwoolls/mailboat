@@ -85,6 +85,9 @@
  *                                 view and search),
  *                                 `&accounts=0` for none; removing the
  *                                 account (`account_remove`) empties the list
+ *     &license=<state>             (shell) the account is on the paid route,
+ *                                 its license in that state (see
+ *                                 `harnessLicense`)
  *                                 A search for `from:maya subject:launch`
  *                                 finds nothing until Gmail is searched for
  *                                 it; `window.__holdGmailSearch()` holds
@@ -478,13 +481,24 @@ function threadsChanged(ids: number[], what: string) {
   return { changed, refused, error: refused.length > 0 ? error : null, labels: [] };
 }
 
-/** `&paid`: the license as the onboarding sees it, changed by activating. */
+/**
+ * `&paid`: the license as the onboarding sees it, changed by activating.
+ * `&license=<state>` (shell): a paid build whose account signed in on the
+ * paid route, with its license in that state (`active`, `unverified`,
+ * `refused`, `ended`, `endedRefused` or `none`); `&deactivate=offline`:
+ * removing this computer can't reach Polar.
+ */
+const shellLicense = onboardingParams.get("license");
+const DAY = 86_400_000;
 let harnessLicense = {
-  available: onboardingParams.has("paid"),
-  state: "none",
-  until: null as number | null,
-  displayKey: null as string | null,
-  checkedAt: null as number | null,
+  available: onboardingParams.has("paid") || shellLicense !== null,
+  state: shellLicense ?? "none",
+  until:
+    shellLicense === "unverified" || shellLicense === "refused"
+      ? Date.now() + 3 * DAY
+      : (null as number | null),
+  displayKey: shellLicense && shellLicense !== "none" ? "****-1F37" : (null as string | null),
+  checkedAt: shellLicense && shellLicense !== "none" ? Date.now() : (null as number | null),
   checkout: onboardingParams.get("checkout") !== "0",
   portal: true,
 };
@@ -516,6 +530,21 @@ const answer = (cmd: string, args: unknown): unknown => {
       };
       return harnessLicense;
     }
+    case "license_deactivate":
+      record("license_deactivate");
+      if (onboardingParams.get("deactivate") === "offline")
+        throw { kind: "network", message: "network error" };
+      harnessLicense = {
+        ...harnessLicense,
+        state: "none",
+        until: null,
+        displayKey: null,
+        checkedAt: null,
+      };
+      return harnessLicense;
+    case "sync_now":
+      record("sync_now");
+      return null;
     case "account_add":
       record(`account_add:${String((args as { paid: boolean | null }).paid)}`);
       // `&signIn=held`: the browser sign-in stays open until the test calls
@@ -739,12 +768,15 @@ const answer = (cmd: string, args: unknown): unknown => {
       };
     }
     case "accounts_list":
-      if (harnessMode === "shell")
-        return shellAccountRemoved || onboardingParams.get("accounts") === "0"
-          ? []
-          : onboardingParams.get("accounts") === "2"
-            ? [account, workAccount]
-            : [account];
+      if (harnessMode === "shell") {
+        const list =
+          shellAccountRemoved || onboardingParams.get("accounts") === "0"
+            ? []
+            : onboardingParams.get("accounts") === "2"
+              ? [account, workAccount]
+              : [account];
+        return shellLicense === null ? list : list.map((a) => ({ ...a, oauthClient: "paid" }));
+      }
       return onboardingAccounts ? [account] : [];
     case "account_remove":
       record("account_remove");
