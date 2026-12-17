@@ -13218,6 +13218,26 @@ within Mimestream and can't sync with Gmail.
       The owner tried it with a switch of OAuth client: "Try again" stays
       until every account is signed back in, which is fine.)*
 
+## 0.7.0
+
+*Opened by the owner on 2026-12-17. Done when: each item below is built,
+the owner has tried it, the release docs are ready, and the owner has
+published 0.7.0 (`docs/DEVELOPMENT.md` → Releasing).*
+
+- [ ] One-click unsubscribe. Mailing lists carry a `List-Unsubscribe`
+      header, and many also carry `List-Unsubscribe-Post` for one-click
+      (RFC 8058). An Unsubscribe button would send that request, or an
+      email for `mailto:` addresses. (Already noted in the bytemail ideas
+      above, never scheduled.)
+      Permission: existing. One-click is an HTTP request to the sender's
+      address, with no Google permission; a `mailto:` address is an email
+      sent with `gmail.modify`. Competitors: Apple Mail, Superhuman, Notion Mail.
+      *(moved to 0.7.0, owner, 2026-12-17)*
+      Effort: medium (read and keep the header during sync; the one-click
+      request contacts the sender's server, which the privacy policy and
+      Settings → Privacy must then say; refuse local and private hosts as
+      in "Images from local or private hosts")
+
 ## 1.0.0
 
 *Opened by the owner on 2026-12-15. 1.0.0 is the release that adds the
@@ -14335,18 +14355,7 @@ Settings → Privacy, as `AGENTS.md` says.
 
 - Inbox category tabs (Promotions, Social, Updates, Forums): *moved to
   0.4.0 (owner, 2026-11-28)*
-- [ ] One-click unsubscribe. Mailing lists carry a `List-Unsubscribe`
-      header, and many also carry `List-Unsubscribe-Post` for one-click
-      (RFC 8058). An Unsubscribe button would send that request, or an
-      email for `mailto:` addresses. (Already noted in the bytemail ideas
-      above, never scheduled.)
-      Permission: existing. One-click is an HTTP request to the sender's
-      address, with no Google permission; a `mailto:` address is an email
-      sent with `gmail.modify`. Competitors: Apple Mail, Superhuman, Notion Mail.
-      Effort: medium (read and keep the header during sync; the one-click
-      request contacts the sender's server, which the privacy policy and
-      Settings → Privacy must then say; refuse local and private hosts as
-      in "Images from local or private hosts")
+- One-click unsubscribe: *moved to 0.7.0 (owner, 2026-12-17)*
 - Act on a single message in a conversation: *moved to 0.5.0 (owner, 2026-11-30)*
 - [ ] Create a calendar event from an email. Gmail's "Create event" fills
       the title, guests and description from the email. The app already
