@@ -1180,14 +1180,15 @@ update checks a day (an estimate of the copies in use), installer and
 update downloads over time, and totals by release. It fetches only public
 release data, and needs no sign-in (`GITHUB_TOKEN` or `GH_TOKEN` is used if
 set). Each kind of count has one color on every chart: installs blue,
-updates orange (dashed in the line charts), update checks aqua. Three switches at the top
-of the page start off. "Betas" adds test versions' downloads; the Beta
-channel's update checks count either way, since beta testers' copies are in
-use too. "System" and "Processor" split the downloads by macOS, Windows and
-Linux, by x64 and Arm, or by both, with a chart per group on one scale and
-totals per group. Update checks can't be split, since every copy reads the
-same `latest.json`, and the Mac app has been universal since 0.5.0, so its
-downloads since then have a group of their own, "Universal".
+updates orange (dashed in the line charts), update checks aqua. The
+page has three switches at the top, all off at first. "Betas" adds test
+versions' downloads; the Beta channel's update checks count either way,
+since beta testers' copies are in use too. "System" and "Processor" split
+the downloads by macOS, Windows and Linux, by x64 and Arm, or by both, with
+a chart per group on one scale and totals per group. Update checks can't be
+split, since every copy reads the same `latest.json`. The Mac app has been
+universal since 0.5.0, so its downloads since then have a group of their
+own, "Universal".
 
 GitHub keeps only running totals, so the history is the snapshots. Run
 `bun run downloads schedule` once to take one every day at 9:00 (launchd;
