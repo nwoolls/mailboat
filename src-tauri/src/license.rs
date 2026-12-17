@@ -38,6 +38,10 @@ pub struct LicenseInfo {
     pub until: Option<i64>,
     /// The key as Polar shows it, partly hidden.
     pub display_key: Option<String>,
+    /// The email address the license was bought with, as Polar last said.
+    pub email: Option<String>,
+    /// How many computers the license covers, as Polar last said.
+    pub device_limit: Option<i64>,
     /// When Polar was last asked (milliseconds since 1970).
     pub checked_at: Option<i64>,
     /// Whether this build can open Polar's checkout, where a trial starts.
@@ -96,6 +100,8 @@ fn describe(available: bool, status: Status, record: Option<&license::Record>) -
         state,
         until,
         display_key: record.map(|r| r.display_key.clone()),
+        email: record.and_then(|r| r.email.clone()),
+        device_limit: record.and_then(|r| r.device_limit),
         checked_at: record.map(|r| r.checked_at),
         checkout: available && license::checkout_page().is_some(),
         portal: available && license::portal_page().is_some(),
@@ -178,6 +184,9 @@ pub struct DemoLicense {
     info: Mutex<LicenseInfo>,
 }
 
+/// The address the demo's license was bought with: the demo's first account.
+const DEMO_EMAIL: &str = "alex@rivera.example";
+
 /// How long the stand-in takes to answer, so the screens show checking.
 const DEMO_ANSWER_TIME: Duration = Duration::from_millis(900);
 
@@ -189,6 +198,8 @@ impl DemoLicense {
                 state: LicenseState::None,
                 until: None,
                 display_key: None,
+                email: None,
+                device_limit: None,
                 checked_at: None,
                 checkout: true,
                 portal: true,
@@ -227,6 +238,8 @@ impl DemoLicense {
         info.state = LicenseState::Active;
         info.until = Some(now + license::GRACE);
         info.display_key = Some(format!("****-{last}"));
+        info.email = Some(DEMO_EMAIL.into());
+        info.device_limit = Some(3);
         info.checked_at = Some(now);
         Ok(())
     }
@@ -237,6 +250,8 @@ impl DemoLicense {
         info.state = LicenseState::None;
         info.until = None;
         info.display_key = None;
+        info.email = None;
+        info.device_limit = None;
         info.checked_at = None;
     }
 }
@@ -298,6 +313,13 @@ pub async fn license_deactivate(
     }
     let endpoint = Endpoint::built_in();
     let done = deactivate_with(&state.db, state.secrets.as_ref(), endpoint.as_ref()).await;
+    if done.is_ok() {
+        // The paid accounts' access tokens kept in memory would otherwise
+        // work for up to an hour; without them, their next request stops.
+        // Before the window hears of it, so it never shows a removal that
+        // hasn't taken effect.
+        state.forget_paid_access_tokens().await;
+    }
     if endpoint.is_some() {
         publish(&app, &state.db, true);
     }
@@ -346,11 +368,21 @@ pub fn watch(app: AppHandle, db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
     });
 }
 
-/// Whether the screens should re-read the license: its state, its key or
-/// how long it lasts changed. A check that only moved `checked_at` doesn't
-/// count.
+/// Whether the screens should re-read the license: its state, its key, how
+/// long it lasts, or what Settings shows of it changed. A check that only
+/// moved `checked_at` doesn't count.
 fn changed(before: Option<&LicenseInfo>, after: Option<&LicenseInfo>) -> bool {
-    let key = |i: Option<&LicenseInfo>| i.map(|i| (i.state, i.until, i.display_key.clone()));
+    let key = |i: Option<&LicenseInfo>| {
+        i.map(|i| {
+            (
+                i.state,
+                i.until,
+                i.display_key.clone(),
+                i.email.clone(),
+                i.device_limit,
+            )
+        })
+    };
     key(before) != key(after)
 }
 
@@ -408,6 +440,8 @@ mod tests {
             organization_id: e.organization_id,
             activation_id: "11111111-1111-4111-8111-111111111111".into(),
             display_key: "****-1111".into(),
+            email: Some("maya@x.example".into()),
+            device_limit: Some(3),
             granted_at: now - ago,
             checked_at: now - ago,
             answer,
@@ -439,6 +473,8 @@ mod tests {
                 state: LicenseState::None,
                 until: None,
                 display_key: None,
+                email: None,
+                device_limit: None,
                 checked_at: None,
                 checkout: false,
                 portal: false,
@@ -451,6 +487,8 @@ mod tests {
         assert_eq!(i.state, LicenseState::Active);
         assert_eq!(i.until, Some(r.granted_at + license::GRACE));
         assert_eq!(i.display_key.as_deref(), Some("****-1111"));
+        assert_eq!(i.email.as_deref(), Some("maya@x.example"));
+        assert_eq!(i.device_limit, Some(3));
         assert_eq!(i.checked_at, Some(r.checked_at));
 
         for (answer, state) in [
@@ -536,6 +574,8 @@ mod tests {
             state: LicenseState::Active,
             until: Some(10),
             display_key: Some("****-1111".into()),
+            email: Some("maya@x.example".into()),
+            device_limit: Some(3),
             checked_at: Some(1),
             checkout: false,
             portal: false,
@@ -561,6 +601,8 @@ mod tests {
             state: LicenseState::Active,
             until: Some(10),
             display_key: Some("****-1111".into()),
+            email: Some("maya@x.example".into()),
+            device_limit: Some(3),
             checked_at: Some(1),
             checkout: false,
             portal: false,
@@ -588,6 +630,16 @@ mod tests {
             ..a.clone()
         };
         assert!(changed(Some(&a), Some(&other_key)));
+        let other_email = LicenseInfo {
+            email: Some("priya@x.example".into()),
+            ..a.clone()
+        };
+        assert!(changed(Some(&a), Some(&other_email)));
+        let more_computers = LicenseInfo {
+            device_limit: Some(5),
+            ..a.clone()
+        };
+        assert!(changed(Some(&a), Some(&more_computers)));
         let refused = LicenseInfo {
             state: LicenseState::Refused,
             ..a.clone()
@@ -631,7 +683,10 @@ mod tests {
         let info = demo.info();
         assert_eq!(info.state, LicenseState::Active);
         assert_eq!(info.display_key.as_deref(), Some("****-1F37"));
+        assert_eq!(info.email.as_deref(), Some(DEMO_EMAIL));
+        assert_eq!(info.device_limit, Some(3));
         demo.deactivate().await;
         assert_eq!(demo.info().state, LicenseState::None);
+        assert_eq!(demo.info().email, None);
     }
 }

@@ -54,7 +54,13 @@ fn activated_body(id: &str) -> serde_json::Value {
 const NEW_ACTIVATION: &str = "22222222-2222-4222-8222-222222222222";
 
 fn granted_body() -> serde_json::Value {
-    serde_json::json!({ "id": "k", "display_key": "****-1111", "status": "granted" })
+    serde_json::json!({
+        "id": "k",
+        "display_key": "****-1111",
+        "status": "granted",
+        "limit_activations": 3,
+        "customer": { "id": "c", "email": "maya@x.example", "name": "Maya Chen" }
+    })
 }
 
 fn rec(granted_at: i64, checked_at: i64, answer: LastAnswer) -> Record {
@@ -63,6 +69,8 @@ fn rec(granted_at: i64, checked_at: i64, answer: LastAnswer) -> Record {
         organization_id: ORG.into(),
         activation_id: ACTIVATION.into(),
         display_key: "****-1111".into(),
+        email: None,
+        device_limit: None,
         granted_at,
         checked_at,
         answer,
@@ -207,6 +215,8 @@ async fn activating_saves_the_key_in_the_keychain_and_the_activation_in_the_data
     let r = record(&db.conn()).unwrap().unwrap();
     assert_eq!(r.activation_id, ACTIVATION);
     assert_eq!(r.display_key, "****-1111");
+    assert_eq!(r.email.as_deref(), Some("maya@x.example"));
+    assert_eq!(r.device_limit, Some(3));
     assert_eq!(r.api, server.uri());
     assert!(allows_paid_client(&db, Some(&endpoint(&server))));
 }
@@ -358,6 +368,31 @@ async fn entering_the_same_key_again_checks_it_without_taking_another_place() {
     );
 }
 
+#[tokio::test]
+async fn the_same_ended_key_while_polar_cant_be_reached_fails_as_a_network_error() {
+    let server = MockServer::start().await;
+    let e = endpoint(&server);
+    Mock::given(method("POST"))
+        .and(path("/v1/customer-portal/license-keys/validate"))
+        .respond_with(ResponseTemplate::new(503))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let (db, secrets) = licensed(&e, GRACE + DAY, LastAnswer::Granted);
+    let s = activate(&db, &secrets, &reqwest::Client::new(), &e, KEY).await;
+    assert!(matches!(s, Err(CoreError::Network(_))), "{s:?}");
+    // The failed check is still recorded.
+    assert_eq!(
+        record(&db.conn()).unwrap().unwrap().answer,
+        LastAnswer::Unreachable
+    );
+
+    // Within the 7 days the license still works, so the same case succeeds.
+    let (db, secrets) = licensed(&e, DAY, LastAnswer::Granted);
+    let s = activate(&db, &secrets, &reqwest::Client::new(), &e, KEY).await;
+    assert!(matches!(s, Ok(Status::Unverified { .. })), "{s:?}");
+}
+
 /// A keychain that can't save.
 struct LockedStore;
 
@@ -496,6 +531,68 @@ async fn without_a_license_polar_is_never_asked() {
         check_if_due(&db, &secrets, &http, &e).await.unwrap(),
         Status::None
     );
+}
+
+#[tokio::test]
+async fn a_yes_updates_what_settings_shows_and_a_no_keeps_it() {
+    // A yes brings the address and the limit Polar gives now.
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/customer-portal/license-keys/validate"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(granted_body()))
+        .mount(&server)
+        .await;
+    let (db, secrets) = licensed(&endpoint(&server), DAY, LastAnswer::Granted);
+    check(&db, &secrets, &reqwest::Client::new(), &endpoint(&server))
+        .await
+        .unwrap();
+    let r = record(&db.conn()).unwrap().unwrap();
+    assert_eq!(r.email.as_deref(), Some("maya@x.example"));
+    assert_eq!(r.device_limit, Some(3));
+
+    // A no, or no answer, leaves them as they were.
+    for status in [404, 503] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(status))
+            .mount(&server)
+            .await;
+        let (db, secrets) = licensed(&endpoint(&server), DAY, LastAnswer::Granted);
+        let mut r = record(&db.conn()).unwrap().unwrap();
+        r.email = Some("maya@x.example".into());
+        r.device_limit = Some(3);
+        save(&db.conn(), &r).unwrap();
+        check(&db, &secrets, &reqwest::Client::new(), &endpoint(&server))
+            .await
+            .unwrap();
+        let r = record(&db.conn()).unwrap().unwrap();
+        assert_eq!(r.email.as_deref(), Some("maya@x.example"), "{status}");
+        assert_eq!(r.device_limit, Some(3), "{status}");
+    }
+
+    // A yes without them (no limit, no address) clears them.
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "k",
+            "display_key": "****-1111",
+            "status": "granted",
+            "limit_activations": null,
+            "customer": { "id": "c", "email": "" }
+        })))
+        .mount(&server)
+        .await;
+    let (db, secrets) = licensed(&endpoint(&server), DAY, LastAnswer::Granted);
+    let mut r = record(&db.conn()).unwrap().unwrap();
+    r.email = Some("maya@x.example".into());
+    r.device_limit = Some(3);
+    save(&db.conn(), &r).unwrap();
+    check(&db, &secrets, &reqwest::Client::new(), &endpoint(&server))
+        .await
+        .unwrap();
+    let r = record(&db.conn()).unwrap().unwrap();
+    assert_eq!(r.email, None);
+    assert_eq!(r.device_limit, None);
 }
 
 #[tokio::test]

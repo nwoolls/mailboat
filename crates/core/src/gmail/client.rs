@@ -119,6 +119,12 @@ pub struct GmailClient {
 }
 
 impl GmailClient {
+    /// Drops the access token kept for this account, so the next request
+    /// gets a new one, or the reason it can't.
+    pub async fn forget_access_token(&self) {
+        self.tokens.invalidate().await;
+    }
+
     pub fn new(http: reqwest::Client, tokens: Arc<dyn TokenSource>) -> Self {
         Self {
             people_base_url: PEOPLE_BASE_URL.into(),

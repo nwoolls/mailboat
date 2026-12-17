@@ -82,9 +82,18 @@ people already using the free route.
   yearly. Polar is the merchant of record, so it handles sales tax. The
   price is decided with the sandbox purchase and is not written in this
   repository.
-- A license covers up to 3 devices. Settings shows the plan, a "Deactivate
-  this device" button that frees a slot, and a link to Polar's customer
-  portal to manage the subscription.
+- A license covers up to 3 devices. Settings shows the license, a "Remove
+  this Mac" ("this computer" elsewhere) button that frees a slot, and a
+  link to Polar's customer portal, which shows the plan and manages the
+  subscription. *(Built 2026-12-17 as Settings →
+  Subscription, listed only on the paid route: the license's state, its
+  key, a key to enter when it's ending or ended, Polar's customer portal,
+  and "Remove this Mac" (or "this computer"), which needs Polar to answer.
+  Also the email address the license was bought with, and how many
+  computers it covers, from Polar's answer. The plan's name, price and
+  renewal date aren't in that answer, and reading them needs a server of
+  ours, so Polar's portal shows them; see the decisions table in
+  `docs/ARCHITECTURE.md`.)*
 - Any number of Google accounts on a licensed device. A cap couldn't be
   enforced without a server, and Google's quota is per user anyway.
 - The license key is kept in the keychain, like Google's tokens.
@@ -138,7 +147,11 @@ people already using the free route.
   a label that says only the kind of computer ("Mac", "Windows PC",
   "Linux computer"), which Polar's customer portal shows when someone
   removes a device. No identifier of the computer or personal detail is
-  sent (owner, 2026-12-16).
+  sent (owner, 2026-12-16). Of Polar's answer the app keeps, on the
+  computer only, the key as Polar shows it, the email address the license
+  was bought with, and how many computers it covers, for Settings →
+  Subscription (owner, 2026-12-17); the policy and Settings → Privacy
+  say so too.
 
 ### The paid client's credentials
 

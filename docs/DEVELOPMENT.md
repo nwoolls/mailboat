@@ -113,7 +113,8 @@ answers by a word in the key: one with `UNKNOWN` isn't recognized, one with
 reach Polar, and any other key is accepted (`MADEUP-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37`,
 say). Each **Sign in with Google** then adds the next of the demo's accounts.
 The other route's card leads to the usual Google Cloud setup, which the demo
-can't finish.
+can't finish. Once a key is in, Settings → Subscription shows the license,
+and **Remove this Mac** gives it up.
 
 The pictures in the README and in [FEATURES.md](FEATURES.md) are taken from
 the demo, with scripts you can run again:

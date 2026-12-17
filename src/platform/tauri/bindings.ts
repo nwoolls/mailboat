@@ -1535,6 +1535,10 @@ export type LicenseInfo = {
 	until: number | null,
 	/**  The key as Polar shows it, partly hidden. */
 	displayKey: string | null,
+	/**  The email address the license was bought with, as Polar last said. */
+	email: string | null,
+	/**  How many computers the license covers, as Polar last said. */
+	deviceLimit: number | null,
 	/**  When Polar was last asked (milliseconds since 1970). */
 	checkedAt: number | null,
 	/**  Whether this build can open Polar's checkout, where a trial starts. */

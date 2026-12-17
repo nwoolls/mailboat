@@ -7,6 +7,7 @@ import { SignaturesSection } from "../../signatures/ui/SignaturesSection";
 import { TemplatesSection } from "../../templates/ui/TemplatesSection";
 import type { TemplateSettingsTarget } from "../../templates/ui/TemplatePicker";
 import { VacationSection } from "../../vacation/ui/VacationSection";
+import { SubscriptionSection } from "../../license/ui/SubscriptionSection";
 import { PageHeader } from "./controls";
 import {
   AccountsSection,
@@ -120,6 +121,7 @@ export function SettingsPage({
               }}
             />
           )}
+          {section === "subscription" && <SubscriptionSection />}
           {section === "notifications" && <NotificationsSection />}
           {section === "list" && <ListSection />}
           {section === "viewing" && <ViewingSection />}

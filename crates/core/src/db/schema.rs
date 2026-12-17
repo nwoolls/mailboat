@@ -715,13 +715,21 @@ CREATE TABLE IF NOT EXISTS license (
 );
 "#;
 
+/// What Settings → Subscription shows of the license, from Polar's last
+/// yes: the email address it was bought with, and how many computers it
+/// covers (NULL: not known, or no limit).
+pub const MIGRATION_V37: &str = r#"
+ALTER TABLE license ADD COLUMN email TEXT;
+ALTER TABLE license ADD COLUMN device_limit INTEGER;
+"#;
+
 /// Unsubscribing from mailing lists (`unsubscribe`). `messages.list_json`
 /// holds what an email's list headers say (`unsubscribe::ListHeaders`);
 /// NULL means "not known yet": synced before sync asked for them, and
 /// filled in when the email opens. `unsubscribed` remembers each list left
 /// from this computer, per account (a list is joined by an address), so
 /// its emails say "Unsubscribed" instead of offering it again.
-pub const MIGRATION_V37: &str = r#"
+pub const MIGRATION_V38: &str = r#"
 ALTER TABLE messages ADD COLUMN list_json TEXT;
 
 CREATE TABLE IF NOT EXISTS unsubscribed (

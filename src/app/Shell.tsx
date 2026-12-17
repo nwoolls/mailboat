@@ -1,3 +1,4 @@
+import { showsSubscription } from "../features/license/model/license";
 import { nextOpened, type Opened } from "../features/mailbox/model/readButton";
 import {
   Fragment,
@@ -224,6 +225,7 @@ import {
   useTemplates,
   useThread,
   useThreads,
+  useLicense,
 } from "../shared/lib/queries";
 import type { SavedSearch } from "../platform/tauri/bindings";
 import {
@@ -753,6 +755,10 @@ export function Shell() {
   // underneath (hidden), so closing returns to it exactly as it was.
   const [settings, setSettings] = useState<SettingsSectionId | null>(null);
   const openSettings = useCallback(() => setSettings((open) => open ?? "general"), []);
+  const subscription = showsSubscription(useLicense().data, accountList);
+  // A section no longer listed (the license removed, with no account on the
+  // paid client) shows General instead.
+  const shownSection = settings === "subscription" && !subscription ? "general" : settings;
   // Settings → Templates, asked for by the composer or ⌘K: the template to
   // open in its editor ("new" for a new one), once.
   const [templateTarget, setTemplateTarget] = useState<TemplateSettingsTarget>({ edit: null });
@@ -2168,7 +2174,7 @@ export function Shell() {
   return (
     <div className="relative flex h-full flex-col bg-glass-sidebar">
       {settings ? (
-        <SettingsTitleBar section={settings} />
+        <SettingsTitleBar section={shownSection ?? "general"} />
       ) : (
         <Toolbar
           search={search}
@@ -2257,7 +2263,8 @@ export function Shell() {
               {settings && (
                 <div className="absolute inset-0 flex">
                   <SettingsNav
-                    section={settings}
+                    section={shownSection ?? "general"}
+                    subscription={subscription}
                     width={sidebarWidth}
                     onSelect={setSettings}
                     onClose={() => setSettings(null)}
@@ -2604,7 +2611,7 @@ export function Shell() {
           {settings && (
             <div className="absolute inset-0 flex">
               <SettingsPage
-                section={settings}
+                section={shownSection ?? "general"}
                 accounts={accountList}
                 syncStates={syncStates}
                 onAccountRemoved={onAccountRemoved}

@@ -7,6 +7,7 @@ import { APP_NAME } from "../../../shared/lib/brand";
 export type SettingsSectionId =
   | "general"
   | "accounts"
+  | "subscription"
   | "notifications"
   | "appearance"
   | "list"
@@ -34,6 +35,11 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     id: "accounts",
     label: "Accounts",
     description: "Your Gmail accounts: their color, sign-in and addresses.",
+  },
+  {
+    id: "subscription",
+    label: "Subscription",
+    description: `Your license for ${APP_NAME}’s own sign-in.`,
   },
   {
     id: "notifications",
@@ -96,6 +102,16 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     description: "For when something goes wrong: the cache and the sync log.",
   },
 ];
+
+/**
+ * The sections the sidebar lists: Subscription only on the paid route
+ * (`showsSubscription`).
+ */
+export function shownSections(subscription: boolean): readonly SettingsSection[] {
+  return subscription
+    ? SETTINGS_SECTIONS
+    : SETTINGS_SECTIONS.filter((s) => s.id !== "subscription");
+}
 
 export function sectionFor(id: SettingsSectionId): SettingsSection {
   return SETTINGS_SECTIONS.find((s) => s.id === id) ?? SETTINGS_SECTIONS[0]!;

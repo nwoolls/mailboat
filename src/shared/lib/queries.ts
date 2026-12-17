@@ -179,6 +179,20 @@ export function useActivateLicense() {
   return useMutation({
     mutationKey: ACTIVATE_LICENSE,
     mutationFn: (key: string) => unwrap(commands.licenseActivate(key)),
+    onSuccess: (info) => {
+      qc.setQueryData(keys.license, info);
+      // Accounts paused without a license sync again now, not at their
+      // next retry.
+      void commands.syncNow(null);
+    },
+  });
+}
+
+/** Frees this computer's place on the license with Polar, then forgets it here. */
+export function useDeactivateLicense() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(commands.licenseDeactivate()),
     onSuccess: (info) => qc.setQueryData(keys.license, info),
   });
 }
