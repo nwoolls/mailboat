@@ -13,11 +13,18 @@
 // - Installers by their version-free names: the website's download buttons.
 //   The versioned disk image is an install from the release page.
 // - Update payloads: the Mac app's tarball and the versioned Windows
-//   installers, which the updater downloads (a person can also pick a
-//   versioned Windows installer from the release page; it counts here).
+//   installers and Linux packages (AppImage, .deb, .rpm), which the updater
+//   downloads (a person can also pick a versioned one from the release page;
+//   it counts here).
 //
 // Everything else (signatures, bills of materials, checksums, the `latest.json`
 // of a test version, which only the release workflow reads) is left out.
+//
+// Each installer and payload also says which system and processor it is for.
+// The Mac app has been one universal build since 0.5.0 (before then, Apple
+// silicon only), so a Mac download doesn't say which kind of Mac it went to.
+// Update checks can't be split that way: every copy reads the same
+// `latest.json`.
 
 /** The Beta channel's release, which only holds the channel's `latest.json`. */
 export const BETA_CHANNEL_TAG = "updates-beta";
@@ -28,31 +35,80 @@ export type Release = { tag: string; prerelease: boolean; publishedAt: string; a
 export type Snapshot = { at: string; latest?: string; releases: Release[] };
 
 export type Kind = "install" | "update" | "check";
-export type Platform = "Mac" | "Windows (x64)" | "Windows (Arm)";
+export type Os = "macOS" | "Windows" | "Linux";
+export type Arch = "x64" | "Arm" | "Universal";
 export const KINDS: readonly Kind[] = ["install", "update", "check"];
-export const PLATFORMS: readonly Platform[] = ["Mac", "Windows (x64)", "Windows (Arm)"];
+export const OSES: readonly Os[] = ["macOS", "Windows", "Linux"];
+export const ARCHES: readonly Arch[] = ["x64", "Arm", "Universal"];
 
-export type Classified = { kind: Kind; platform: Platform | null; channel?: "stable" | "beta" };
+export type Classified = {
+  kind: Kind;
+  os: Os | null;
+  arch: Arch | null;
+  channel?: "stable" | "beta";
+};
 
-/** What a release file's download count means, or null when it doesn't count. */
+/** The Linux and Windows files: how the name ends, and what it is for. */
+const PACKAGES: readonly (readonly [ending: string, os: Os, arch: Arch])[] = [
+  ["_x64-setup.exe", "Windows", "x64"],
+  ["_arm64-setup.exe", "Windows", "Arm"],
+  ["_amd64.AppImage", "Linux", "x64"],
+  ["_aarch64.AppImage", "Linux", "Arm"],
+  ["_amd64.deb", "Linux", "x64"],
+  ["_arm64.deb", "Linux", "Arm"],
+  ["x86_64.rpm", "Linux", "x64"],
+  ["aarch64.rpm", "Linux", "Arm"],
+];
+
+/**
+ * What a release file's download count means, or null when it doesn't count.
+ * The release's other files tell a universal Mac app from an Apple silicon
+ * one (it is universal when the release has a universal disk image).
+ */
 export function classify(
   name: string,
-  release: Pick<Release, "tag" | "prerelease">,
+  release: Pick<Release, "tag" | "prerelease"> & { assets?: Pick<Asset, "name">[] },
 ): Classified | null {
   if (name === "latest.json") {
-    if (release.tag === BETA_CHANNEL_TAG) return { kind: "check", platform: null, channel: "beta" };
-    return release.prerelease ? null : { kind: "check", platform: null, channel: "stable" };
+    const check = { kind: "check", os: null, arch: null } as const;
+    if (release.tag === BETA_CHANNEL_TAG) return { ...check, channel: "beta" };
+    return release.prerelease ? null : { ...check, channel: "stable" };
   }
   if (release.tag === BETA_CHANNEL_TAG) return null;
-  if (name.endsWith(".app.tar.gz")) return { kind: "update", platform: "Mac" };
-  if (name.endsWith(".dmg")) return { kind: "install", platform: "Mac" };
-  const windows = name.match(/_(x64|arm64)-setup\.exe$/);
-  if (windows) {
-    const platform: Platform = windows[1] === "x64" ? "Windows (x64)" : "Windows (Arm)";
-    const version = release.tag.replace(/^v/, "");
-    return { kind: name.includes(`_${version}_`) ? "update" : "install", platform };
+  if (name.endsWith(".app.tar.gz") || name.endsWith(".dmg")) {
+    const universal =
+      name.endsWith("_universal.dmg") ||
+      (release.assets ?? []).some((a) => a.name.endsWith("_universal.dmg"));
+    const kind = name.endsWith(".dmg") ? "install" : "update";
+    return { kind, os: "macOS", arch: universal ? "Universal" : "Arm" };
   }
-  return null;
+  const match = PACKAGES.find(([ending]) => name.endsWith(ending));
+  if (!match) return null;
+  // The versioned name (`App_1.2.0_x64-setup.exe`, `App-1.2.0-1.x86_64.rpm`)
+  // is the one the update manifest points at.
+  const version = release.tag.replace(/^v/, "");
+  const versioned = name.includes(`_${version}_`) || name.includes(`-${version}-`);
+  return { kind: versioned ? "update" : "install", os: match[1], arch: match[2] };
+}
+
+/** How the report splits downloads: not at all, by system, by processor, or both. */
+export type Split = "none" | "os" | "arch" | "both";
+export const SPLITS: readonly Split[] = ["none", "os", "arch", "both"];
+
+/** The group a download falls in for a split, in the order the report shows them. */
+export function groupOf(c: Pick<Classified, "os" | "arch">, split: Split): string | null {
+  if (split === "none" || !c.os || !c.arch) return null;
+  if (split === "os") return c.os;
+  if (split === "arch") return c.arch;
+  return `${c.os} · ${c.arch}`;
+}
+
+/** Every group a split can have, in order. */
+export function groupsFor(split: Split): string[] {
+  if (split === "none") return [];
+  if (split === "os") return [...OSES];
+  if (split === "arch") return [...ARCHES];
+  return OSES.flatMap((os) => ARCHES.map((arch) => `${os} · ${arch}`));
 }
 
 /** GitHub's release list (`GET /repos/{repo}/releases`), reduced to what a snapshot keeps. */
@@ -98,12 +154,13 @@ export const isTestVersion = (r: Pick<Release, "tag" | "prerelease">) =>
   r.prerelease && r.tag !== BETA_CHANNEL_TAG;
 
 /**
- * Running totals in one snapshot: per release (newest first) and per
- * platform; without `betas`, test versions are left out.
+ * Running totals in one snapshot: per release (newest first) and per group
+ * of the split (only groups with downloads, in order); without `betas`,
+ * test versions are left out.
  */
-export function totals(snapshot: Snapshot, betas = true) {
+export function totals(snapshot: Snapshot, betas = true, split: Split = "none") {
   const releases: ReleaseTotals[] = [];
-  const platforms = new Map<Platform, Counts>(PLATFORMS.map((p) => [p, zero()]));
+  const groups = new Map<string, Counts>(groupsFor(split).map((g) => [g, zero()]));
   const all = zero();
   for (const release of snapshot.releases) {
     if (release.tag === BETA_CHANNEL_TAG || (!betas && isTestVersion(release))) continue;
@@ -118,13 +175,15 @@ export function totals(snapshot: Snapshot, betas = true) {
       if (!c) continue;
       row[c.kind] += asset.count;
       all[c.kind] += asset.count;
-      if (c.platform) platforms.get(c.platform)![c.kind] += asset.count;
+      const group = groupOf(c, split);
+      if (group) groups.get(group)![c.kind] += asset.count;
     }
     releases.push(row);
   }
+  for (const [g, c] of groups) if (!c.install && !c.update) groups.delete(g);
   return {
     releases: releases.toSorted((a, b) => b.publishedAt.localeCompare(a.publishedAt)),
-    platforms,
+    groups,
     all,
   };
 }
@@ -179,7 +238,8 @@ export function localDay(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-export type Point = { at: string; days: number } & Counts;
+/** `groups`: the same per-day rates for each group of the split (none without one). */
+export type Point = { at: string; days: number; groups?: Record<string, Counts> } & Counts;
 
 /**
  * What happened between each pair of snapshots: downloads added per kind,
@@ -188,8 +248,9 @@ export type Point = { at: string; days: number } & Counts;
  * replaced `latest.json`, aren't lost; a total that went down (a file
  * deleted and put back) counts as zero. Without `betas`, test versions'
  * downloads are left out (the Beta channel's update checks still count).
+ * With a split, each point also carries every group's downloads.
  */
-export function series(snapshots: Snapshot[], betas = true): Point[] {
+export function series(snapshots: Snapshot[], betas = true, split: Split = "none"): Point[] {
   const points: Point[] = [];
   for (let i = 1; i < snapshots.length; i++) {
     const prev = snapshots[i - 1]!;
@@ -199,6 +260,7 @@ export function series(snapshots: Snapshot[], betas = true): Point[] {
     const before = new Map<number, number>();
     for (const r of prev.releases) for (const a of r.assets) before.set(a.id, a.count);
     const added = zero();
+    const groups = new Map<string, Counts>(groupsFor(split).map((g) => [g, zero()]));
     for (const release of cur.releases) {
       if (!betas && isTestVersion(release)) continue;
       for (const asset of release.assets) {
@@ -206,15 +268,24 @@ export function series(snapshots: Snapshot[], betas = true): Point[] {
         if (!c) continue;
         const was = before.get(asset.id);
         if (was === undefined && asset.createdAt < prev.at) continue; // no baseline for it
-        added[c.kind] += Math.max(0, asset.count - (was ?? 0));
+        const n = Math.max(0, asset.count - (was ?? 0));
+        added[c.kind] += n;
+        const group = groupOf(c, split);
+        if (group) groups.get(group)![c.kind] += n;
       }
     }
+    const perDay = (c: Counts): Counts => ({
+      install: c.install / span,
+      update: c.update / span,
+      check: c.check / span,
+    });
     points.push({
       at: cur.at,
       days: span,
-      install: added.install / span,
-      update: added.update / span,
-      check: added.check / span,
+      ...perDay(added),
+      ...(split === "none"
+        ? {}
+        : { groups: Object.fromEntries([...groups].map(([g, c]) => [g, perDay(c)])) }),
     });
   }
   return points;

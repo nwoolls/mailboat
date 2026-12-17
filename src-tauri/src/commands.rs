@@ -33,6 +33,7 @@ use mail_core::settings::{self, AppSettings};
 use mail_core::smtp::{self, SmtpIdentity, SmtpIdentityInput};
 use mail_core::sync::{load_older, open_body, OLDER_BATCH};
 use mail_core::templates::{self, Template, TemplateInput};
+use mail_core::unsubscribe;
 use mail_core::vacation::{self, AccountVacation, VacationSettings, VacationState};
 use mail_core::CoreError;
 use serde::{Deserialize, Serialize};
@@ -1824,6 +1825,64 @@ pub async fn message_bcc(
     let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
     let gmail = state.gmail_for(account)?.interactive();
     Ok(compose::message_bcc(&state.db, &gmail, message_id).await?)
+}
+
+/// Asks Gmail for the mailing-list headers of an email synced before sync
+/// asked for them, with its own account's credentials, and says whether the
+/// reader offers Unsubscribe. Nothing is asked for an email already known.
+#[tauri::command]
+#[specta::specta]
+pub async fn message_unsubscribe_fill(
+    state: State<'_, AppState>,
+    message_id: MessageId,
+) -> CmdResult<unsubscribe::Unsubscribe> {
+    let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
+    let gmail = state.gmail_for(account)?.interactive();
+    Ok(unsubscribe::fill(&state.db, &gmail, message_id).await?)
+}
+
+/// What Unsubscribe did: the list was left, or its page opened in the
+/// browser for the owner to finish there.
+#[derive(Debug, Clone, Copy, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum UnsubscribeResult {
+    Unsubscribed,
+    Opened,
+}
+
+/// Unsubscribes from an email's mailing list, as the reader offered it
+/// (`mail_core::unsubscribe`), after the owner confirmed it. In demo mode
+/// the one-click request isn't sent.
+#[tauri::command]
+#[specta::specta]
+pub async fn message_unsubscribe(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    message_id: MessageId,
+) -> CmdResult<UnsubscribeResult> {
+    let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
+    let gmail = state.gmail_for(account)?.interactive();
+    let one_click = if state.demo.is_some() {
+        unsubscribe::OneClick::pretend()?
+    } else {
+        unsubscribe::OneClick::new()?
+    };
+    let outcome =
+        unsubscribe::run(&state.db, &gmail, &*state.secrets, &one_click, message_id).await?;
+    Ok(match outcome {
+        unsubscribe::Outcome::Unsubscribed => {
+            // An email went, which Sent shows.
+            let _ = MailChangedEvent::mail(account).emit(&app);
+            UnsubscribeResult::Unsubscribed
+        }
+        unsubscribe::Outcome::Website(url) => {
+            // Never a `mailto:` here (that kind is sent), so the browser.
+            open::that_detached(&url).map_err(|e| {
+                mail_core::CoreError::Other(format!("couldn’t open the browser ({:?})", e.kind()))
+            })?;
+            UnsubscribeResult::Opened
+        }
+    })
 }
 
 /// What Send again needs from the first email you sent in a conversation

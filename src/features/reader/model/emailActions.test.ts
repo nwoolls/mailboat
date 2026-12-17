@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emailStillOpen } from "./emailActions";
+import { emailActionApplies, emailStillOpen } from "./emailActions";
 
 const open = {
   thread: { id: 7 },
@@ -22,5 +22,23 @@ describe("an email can still be acted on", () => {
   it("not once it's gone from the conversation, or is a draft", () => {
     expect(emailStillOpen(open, { threadId: 7, messageId: 9 })).toBe(false);
     expect(emailStillOpen(open, { threadId: 7, messageId: 2 })).toBe(false);
+  });
+});
+
+describe("which actions an email has", () => {
+  const none = { state: "none" } as const;
+  it("Delete outside the Trash, Move to Inbox in it", () => {
+    expect(emailActionApplies("delete", { trashed: false, unsubscribe: none })).toBe(true);
+    expect(emailActionApplies("delete", { trashed: true, unsubscribe: none })).toBe(false);
+    expect(emailActionApplies("toInbox", { trashed: true, unsubscribe: none })).toBe(true);
+  });
+
+  it("Unsubscribe only while the email offers it", () => {
+    const applies = (unsubscribe: Parameters<typeof emailActionApplies>[1]["unsubscribe"]) =>
+      emailActionApplies("unsubscribe", { trashed: false, unsubscribe });
+    expect(applies({ state: "offered", kind: "oneClick" })).toBe(true);
+    expect(applies(none)).toBe(false);
+    expect(applies({ state: "unknown" })).toBe(false);
+    expect(applies({ state: "done", at: 1 })).toBe(false);
   });
 });

@@ -35,11 +35,12 @@ const row = (s: AppSettings, id: string, accounts = 2) =>
   leavesRows(s, ids(accounts)).find((r) => r.id === id)!;
 
 describe("what leaves the computer", () => {
-  it("lists the six places, in order", () => {
+  it("lists the seven places, in order", () => {
     expect(leavesRows(settings(), ids(2)).map((r) => r.id)).toEqual([
       "google",
       "mailServers",
       "images",
+      "unsubscribe",
       "updates",
       "cloudAi",
       "aiApps",
@@ -184,6 +185,8 @@ describe("what leaves the computer", () => {
       google: null,
       mailServers: "accounts",
       images: "viewing",
+      // Nothing changes it: it happens only when you ask.
+      unsubscribe: null,
       updates: "general",
       cloudAi: "ai",
       aiApps: "ai",
@@ -261,10 +264,18 @@ describe("what stays on the computer", () => {
     // are kept for every account (`mail_core::templates`,
     // `sender_image_prefs`, `sender_color_prefs`, `sender_color_adapted`);
     // a saved search for one account goes with it (ON DELETE CASCADE), and
-    // so does its writing style (`accounts.writing_style`).
+    // so does its writing style (`accounts.writing_style`) and the lists
+    // it unsubscribed from (`unsubscribed`, ON DELETE CASCADE).
     expect(stays()).toContain(
-      "Templates, saved searches, writing styles, addresses you removed from compose suggestions, and the image and color choices you made for senders. Delete all data removes all of them. Removing an account deletes its saved searches and writing style, and keeps the rest.",
+      "Templates, saved searches, writing styles, addresses you removed from compose suggestions, the image and color choices you made for senders, and the mailing lists you unsubscribed from. Delete all data removes all of them. Removing an account deletes its saved searches, writing style and the lists it left, and keeps the rest.",
     );
+  });
+
+  it("says a list is contacted only when you unsubscribe from it", () => {
+    // `mail_core::unsubscribe::run`, from the reader's confirmed dialog.
+    const r = row(settings(), "unsubscribe");
+    expect(r.when).toBe("Only when you press Unsubscribe on an email and confirm.");
+    expect(r.change).toBeNull();
   });
 
   it("says what notifications show, as Settings → Notifications has it", () => {

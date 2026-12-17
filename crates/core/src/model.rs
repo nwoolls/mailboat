@@ -411,6 +411,8 @@ pub struct MessageMeta {
     pub in_inbox: bool,
     /// Its own user labels (the conversation's are all its emails' together).
     pub label_ids: Vec<LabelId>,
+    /// Whether it offers Unsubscribe from its mailing list.
+    pub unsubscribe: crate::unsubscribe::Unsubscribe,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
