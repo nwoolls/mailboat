@@ -266,26 +266,34 @@ test("website zoom: a step during a crossfade doesn't snap the leaving picture b
   }
   const leaving = await page.evaluate(async () => {
     const next = document.querySelector<HTMLButtonElement>(".lightbox-next")!;
-    const frame = () => new Promise((done) => requestAnimationFrame(done));
-    next.click();
     // The first crossfade under way: the incoming picture's animation
     // running. Held at its midpoint, so the second step comes part way in
     // whatever the machine's speed (code review: a fixed few frames could
-    // land before it began or after it ended).
+    // land before it began or after it ended). Caught as the shown picture
+    // is marked aria-hidden, in the same task that starts the fade in:
+    // looked for frame by frame, a slow runner's frame after the new
+    // picture decoded outlasted the whole fade (found in CI).
     const figures = () => [...document.querySelectorAll<HTMLElement>("dialog.lightbox figure")];
-    let sliding: HTMLElement | undefined;
-    for (let i = 0; i < 300 && !sliding; i++) {
-      await frame();
-      sliding = figures().find(
-        (f) => !f.hasAttribute("aria-hidden") && f.getAnimations().length > 0,
-      );
-    }
+    const shown = figures().find((f) => !f.hasAttribute("aria-hidden"));
+    if (!shown) return [];
+    const sliding = await new Promise<HTMLElement | undefined>((done) => {
+      const watch = new MutationObserver(() => {
+        if (!shown.hasAttribute("aria-hidden")) return;
+        watch.disconnect();
+        const found = figures().find(
+          (f) => !f.hasAttribute("aria-hidden") && f.getAnimations().length > 0,
+        );
+        for (const a of found?.getAnimations() ?? []) {
+          a.pause();
+          a.currentTime = 120;
+        }
+        done(found);
+      });
+      watch.observe(shown, { attributes: true, attributeFilter: ["aria-hidden"] });
+      next.click();
+    });
     if (!sliding) return [];
     const held = sliding;
-    for (const a of held.getAnimations()) {
-      a.pause();
-      a.currentTime = 120;
-    }
     // Its fade out, caught as it starts leaving (marked aria-hidden, in the
     // same task that starts the fade) and held, then read at set points
     // along its 240 ms. Read frame by frame, a slow runner's frame outlasted
