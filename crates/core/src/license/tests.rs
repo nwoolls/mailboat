@@ -836,7 +836,11 @@ fn the_key_is_found_in_a_pasted_line() {
     assert_eq!(key_in(key), Some(key));
     assert_eq!(key_in(&format!("  {key}\n")), Some(key));
     assert_eq!(key_in(&format!("Your license key: {key}.")), Some(key));
+    assert_eq!(key_in(&format!("({key})")), Some(key));
     assert_eq!(key_in(&format!("{key} (copy of {key})")), Some(key));
+    // A prefix with other punctuation in it, as a store may set.
+    let store = "DEMO_STORE.2-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37";
+    assert_eq!(key_in(&format!("Key: {store}")), Some(store));
     // Without a prefix, as Polar issues them when a store sets none.
     assert_eq!(
         key_in("key 1c285b2d-6ce6-4d2a-9c55-0e8d2a6b1f37 here"),
@@ -846,22 +850,22 @@ fn the_key_is_found_in_a_pasted_line() {
 
 #[test]
 fn only_a_key_is_sent_never_the_rest_of_a_paste() {
-    // One word is kept as typed, even when it isn't shaped like a key.
+    // One word is the key as typed, whatever its shape: a store's own
+    // prefix, or a key it imported.
     assert_eq!(
         key_in("  MADEUP-KEY-0000-1111 "),
         Some("MADEUP-KEY-0000-1111")
     );
+    let store = "DEMO_STORE-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37";
+    assert_eq!(key_in(store), Some(store));
     assert_eq!(key_in("   "), Some(""));
-    // One group short of a UUID.
-    assert_eq!(
-        key_in("X-1C285B2D-6CE6-4D2A-9C55"),
-        Some("X-1C285B2D-6CE6-4D2A-9C55")
-    );
     // Several words and no key: sent nowhere.
     assert_eq!(
         key_in("Thanks for subscribing. Your key is in the portal."),
         None
     );
+    // One group short of a UUID, in a line: no key.
+    assert_eq!(key_in("Key: X-1C285B2D-6CE6-4D2A-9C55"), None);
     // Two different key-shaped words (an order number and the key): which
     // one is the key can't be told.
     assert_eq!(

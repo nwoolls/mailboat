@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  accountsRoute,
   clientFileFromPaste,
   consoleUrl,
   currentStep,
@@ -181,6 +182,17 @@ describe("shownStage", () => {
     expect(shownStage("accounts", at({ route: "own", configured: true }))).toBe("accounts");
     // Once an account is in, the stage stays: it shows that account.
     expect(shownStage("accounts", at({ route: "paid", accounts: 1 }))).toBe("accounts");
+  });
+});
+
+describe("accountsRoute", () => {
+  it("follows the accounts already here, as signing in does", () => {
+    expect(accountsRoute([])).toBeNull();
+    expect(accountsRoute([{ oauthClient: "paid" }])).toBe("paid");
+    expect(accountsRoute([{ oauthClient: "default" }])).toBe("own");
+    // The demo's accounts are on neither route.
+    expect(accountsRoute([{ oauthClient: "demo" }])).toBeNull();
+    expect(accountsRoute([{ oauthClient: "demo" }, { oauthClient: "paid" }])).toBe("paid");
   });
 });
 

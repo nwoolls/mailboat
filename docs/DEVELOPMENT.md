@@ -755,9 +755,9 @@ bun run clean-start
    whole line from the email works too.
 3. **Activate** checks the key with Polar, then shows "You're all set".
    A key Polar doesn't know says so; a key already on 3 computers, or one
-   whose subscription ended, says it can't be used here. A paste with more
-   than one key in it, or several words and no key, is refused before Polar
-   is asked.
+   whose subscription ended, says it can't be used here. A line with two
+   different keys in it, or several words and no key, is refused before
+   Polar is asked.
 4. **Add a Gmail account**, then **Sign in with Google**: the browser shows
    Google's usual sign-in for the verified client, with no warning and no
    test-user step.

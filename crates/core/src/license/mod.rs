@@ -104,33 +104,47 @@ fn page(endpoint: bool, url: Option<&'static str>) -> Option<&'static str> {
 /// What a paste without one license key in it is told.
 pub const NOT_ONE_KEY: &str = "Paste only the license key, as Polar shows it.";
 
-/// The license key in `text`: the one word shaped like Polar's keys (a
-/// UUID, after a prefix such as the store's), so a whole line pasted from
-/// Polar's email works; otherwise the text, trimmed, when it is one word.
-/// None when it can't tell: two different key-shaped words, or several
-/// words and none shaped like a key. Nothing else in a paste is sent.
+/// The license key in `text`. A paste that is one word is the key, as
+/// typed: Polar keeps a store's prefix as it was set, and a store can
+/// import keys of any shape. In a longer paste (a line from Polar's
+/// email), the one word shaped like Polar's own keys: a prefix, a hyphen
+/// and a UUID, or a UUID alone, with the punctuation around it dropped.
+/// None when it can't tell: two different key-shaped words, or none.
+/// Nothing else in a paste is sent.
 pub fn key_in(text: &str) -> Option<&str> {
     let text = text.trim();
-    let mut keys = text
-        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
-        .filter(|word| looks_like_key(word));
-    match keys.next() {
-        Some(key) => keys.all(|other| other == key).then_some(key),
-        None => (!text.contains(char::is_whitespace)).then_some(text),
+    if !text.contains(char::is_whitespace) {
+        return Some(
+            Some(bare(text))
+                .filter(|w| looks_like_key(w))
+                .unwrap_or(text),
+        );
     }
+    let mut keys = text
+        .split_whitespace()
+        .map(bare)
+        .filter(|word| looks_like_key(word));
+    let key = keys.next()?;
+    keys.all(|other| other == key).then_some(key)
 }
 
+/// `word` without the punctuation around it.
+fn bare(word: &str) -> &str {
+    word.trim_matches(|c: char| !c.is_ascii_alphanumeric())
+}
+
+/// A UUID, alone or after a prefix and a hyphen.
 fn looks_like_key(word: &str) -> bool {
-    let mut parts = word.rsplitn(6, '-');
-    let uuid: Vec<&str> = parts.by_ref().take(5).collect();
-    let shaped = uuid.len() == 5
-        && uuid
-            .iter()
-            .zip([12, 4, 4, 4, 8])
-            .all(|(part, len)| part.len() == len && part.chars().all(|c| c.is_ascii_hexdigit()));
-    let prefix_ok = parts
-        .next()
-        .is_none_or(|p| !p.is_empty() && p.split('-').all(|w| !w.is_empty()));
+    const UUID: usize = 36;
+    let Some(start) = word.len().checked_sub(UUID) else {
+        return false;
+    };
+    let Some(uuid) = word.get(start..) else {
+        return false;
+    };
+    let shaped = uuid.split('-').map(str::len).eq([8, 4, 4, 4, 12])
+        && uuid.chars().all(|c| c == '-' || c.is_ascii_hexdigit());
+    let prefix_ok = start == 0 || (start > 1 && word[..start].ends_with('-'));
     shaped && prefix_ok
 }
 

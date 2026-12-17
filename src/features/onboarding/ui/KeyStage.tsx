@@ -15,19 +15,30 @@ export function KeyStage({
   license,
   onBack,
   onNext,
+  onActivated,
 }: {
   license: LicenseInfo | undefined;
   onBack: () => void;
   onNext: () => void;
+  /** A key was accepted. */
+  onActivated: () => void;
 }) {
   // Accepted while Polar's last answer was yes, or it couldn't be asked
   // since; after a no (`refused`), the field is back for another key.
   if (license?.state === "active" || license?.state === "unverified")
     return <Accepted onNext={onNext} />;
-  return <Entry license={license} onBack={onBack} />;
+  return <Entry license={license} onBack={onBack} onActivated={onActivated} />;
 }
 
-function Entry({ license, onBack }: { license: LicenseInfo | undefined; onBack: () => void }) {
+function Entry({
+  license,
+  onBack,
+  onActivated,
+}: {
+  license: LicenseInfo | undefined;
+  onBack: () => void;
+  onActivated: () => void;
+}) {
   const [key, setKey] = useState("");
   const field = useRef<HTMLInputElement>(null);
   const activate = useActivateLicense();
@@ -36,7 +47,8 @@ function Entry({ license, onBack }: { license: LicenseInfo | undefined; onBack: 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     // Back to the field after a refusal, to correct the key.
-    if (key.trim() && !checking) activate.mutate(key, { onError: () => field.current?.focus() });
+    if (key.trim() && !checking)
+      activate.mutate(key, { onSuccess: onActivated, onError: () => field.current?.focus() });
   };
 
   return (
@@ -45,7 +57,9 @@ function Entry({ license, onBack }: { license: LicenseInfo | undefined; onBack: 
         <button
           type="button"
           onClick={onBack}
-          className="rounded-md px-2 py-1 text-[13px] text-accent hover:bg-selection-subtle"
+          // Not while a key is being checked: its answer decides the route.
+          disabled={checking}
+          className="rounded-md px-2 py-1 text-[13px] text-accent hover:bg-selection-subtle disabled:opacity-45"
         >
           ‹ Back
         </button>

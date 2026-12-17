@@ -198,6 +198,8 @@ test("each point stays level with the other card's, at any window width", async 
     const [paid, own] = [await rows(0), await rows(1)];
     expect(paid.every((r) => r.fits) && own.every((r) => r.fits), `${width}px`).toBe(true);
     const side = await cards.evaluateAll((s) => s.map((c) => c.getBoundingClientRect().left));
+    // One column only where two don't fit.
+    expect(side[0] !== side[1], `${width}px`).toBe(width > 420);
     if (side[0] !== side[1]) {
       // Side by side: row for row, the same top and height (to the pixel).
       expect(own).toHaveLength(paid.length);
@@ -244,7 +246,8 @@ test("a key is checked with Polar, then Gmail accounts sign in the app's own way
     ["OFFLINE-0000", "Can’t reach Polar right now"],
   ] as const) {
     await key.fill(typed);
-    await key.press("Enter");
+    // Clicked, so focus has left the field and must come back to it.
+    await activate.click();
     await expect(error).toContainText(says);
     await expect(key).toHaveAttribute("aria-invalid", "true");
     await expect(key).toBeFocused();
@@ -259,9 +262,15 @@ test("a key is checked with Polar, then Gmail accounts sign in the app's own way
   await expect.poll(() => order(page)).toEqual(["account_add:paid"]);
 });
 
-test("a paid route saved without a license comes back to the key", async ({ page }) => {
+test("a paid route saved without a license comes back to the key, then goes on", async ({
+  page,
+}) => {
   await open(page, "stage=accounts&paid&route=paid");
-  await expect(page.getByLabel("License key")).toBeVisible();
+  await page.getByLabel("License key").fill("A1B2C3D4-0000-4000-8000-000000000001");
+  await page.getByRole("button", { name: "Activate" }).click();
+  await expect(page.getByRole("heading", { name: "You’re all set" })).toBeVisible();
+  await page.getByRole("button", { name: "Add a Gmail account" }).click();
+  await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
 });
 
 test("the own route's sign-in doesn't ask for the paid client", async ({ page }) => {

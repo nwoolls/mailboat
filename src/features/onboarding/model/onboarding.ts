@@ -169,6 +169,18 @@ export function nextStage(stage: Stage, flow: Flow): Stage | null {
 }
 
 /**
+ * The route the accounts already on this computer are on, which Rust's
+ * sign-in follows for every new account (one route per app): paid when
+ * one signed in with the paid client, own when one signed in with the
+ * user's. None with no accounts, or only the demo's, which are neither.
+ */
+export function accountsRoute(accounts: readonly { oauthClient: string }[]): Route | null {
+  if (accounts.some((a) => a.oauthClient === "paid")) return "paid";
+  if (accounts.some((a) => a.oauthClient !== "demo")) return "own";
+  return null;
+}
+
+/**
  * The stage to show for saved progress, which may have been saved when
  * things stood otherwise. Without the paid option (a build without it,
  * after one with it), the route and key stages are the Google Cloud

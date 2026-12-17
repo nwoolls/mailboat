@@ -7,6 +7,7 @@ import { CheckIcon } from "../../../shared/ui/icons";
 import { isLicensed } from "../../license/model/license";
 import {
   type Flow,
+  accountsRoute,
   nextStage,
   type Route,
   shownStage,
@@ -64,25 +65,28 @@ export function Onboarding({
     licensed,
     route,
   });
+  // Once an account is here, its route is the app's, whatever was chosen
+  // on the route screen: signing in follows the accounts.
+  const route = accountsRoute(accounts) ?? progress.route;
   const stage = shownStage(progress.stage, {
-    ...flow(progress.route),
+    ...flow(route),
     accounts: accounts.length,
   });
-  const paid = paidAvailable && progress.route === "paid";
+  const paid = paidAvailable && route === "paid";
 
   const go = (to: Stage) => {
     setBack(STAGES.indexOf(to) < STAGES.indexOf(stage));
     updateProgress({ stage: to });
   };
   const next = () => {
-    const to = nextStage(stage, flow(progress.route));
+    const to = nextStage(stage, flow(route));
     if (to) go(to);
     else updateProgress({ finished: true });
   };
-  const choose = (route: Route) => {
-    const to = nextStage("route", flow(route));
+  const choose = (chosen: Route) => {
+    const to = nextStage("route", flow(chosen));
     setBack(false);
-    updateProgress({ route, ...(to ? { stage: to } : {}) });
+    updateProgress({ route: chosen, ...(to ? { stage: to } : {}) });
   };
   // A stage can be opened once the ones before it are done.
   const reachable = (s: Stage) =>
@@ -122,7 +126,14 @@ export function Onboarding({
           )}
           {stage === "key" && (
             <div className="panel h-full overflow-hidden">
-              <KeyStage license={license} onBack={() => go("route")} onNext={next} />
+              <KeyStage
+                license={license}
+                onBack={() => go("route")}
+                onNext={next}
+                // A license now decides the route, as it does for signing
+                // in; the key screen stays for "You're all set".
+                onActivated={() => updateProgress({ route: "paid", stage: "key" })}
+              />
             </div>
           )}
         </div>

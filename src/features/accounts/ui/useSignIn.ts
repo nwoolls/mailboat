@@ -20,6 +20,9 @@ export function useSignIn() {
       void qc.invalidateQueries({ queryKey: ["invite"] });
       void qc.invalidateQueries({ queryKey: keys.rules });
       void qc.invalidateQueries({ queryKey: keys.vacations });
+      // The demo's last account brings its saved searches and mail servers.
+      void qc.invalidateQueries({ queryKey: keys.savedSearches });
+      void qc.invalidateQueries({ queryKey: keys.smtpIdentities });
     },
   });
   return {
