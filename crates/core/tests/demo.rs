@@ -808,3 +808,78 @@ async fn a_first_run_demo_starts_empty_and_each_sign_in_adds_the_next_account() 
         None
     );
 }
+
+#[tokio::test]
+async fn the_demo_lists_offer_unsubscribe_and_leaving_works_without_sending() {
+    use mail_core::auth::tokens::MemoryStore;
+    use mail_core::unsubscribe::{self, OneClick, Outcome, Unsubscribe, UnsubscribeKind};
+    let (google, data) = start().await;
+    let db = Db::open_in_memory().unwrap();
+    let added = demo::prepare(&db, &http(), &google, &data).await.unwrap();
+    let newest = |subject: &str| -> MessageMeta {
+        let thread = subject_in(&inbox(&db), subject).id;
+        let detail = query::thread_detail(&db.conn(), thread).unwrap();
+        detail.messages.last().unwrap().clone()
+    };
+    let gmail_for = |account: AccountId| -> GmailClient {
+        let (_, email) = added.iter().find(|(id, _)| *id == account).unwrap();
+        demo::client(http(), &google, email)
+    };
+    for (subject, kind) in [
+        (
+            "Winter planners, 20% off this week",
+            UnsubscribeKind::OneClick,
+        ),
+        ("Fares to Lisbon from $412", UnsubscribeKind::OneClick),
+        ("[climbers] Route reset on Thursday", UnsubscribeKind::Email),
+    ] {
+        assert_eq!(
+            newest(subject).unsubscribe,
+            Unsubscribe::Offered { kind },
+            "{subject}"
+        );
+    }
+    assert_eq!(newest("Lunch?").unsubscribe, Unsubscribe::None);
+
+    // One-click pretends in the demo; the list is remembered all the same.
+    let planners = newest("Winter planners, 20% off this week");
+    let outcome = unsubscribe::run(
+        &db,
+        &gmail_for(planners.account_id),
+        &MemoryStore::default(),
+        &OneClick::pretend().unwrap(),
+        planners.id,
+    )
+    .await
+    .unwrap();
+    assert_eq!(outcome, Outcome::Unsubscribed);
+    assert!(matches!(
+        newest("Winter planners, 20% off this week").unsubscribe,
+        Unsubscribe::Done { .. }
+    ));
+
+    // The email kind goes through the demo's own Gmail and lands in Sent.
+    let climbers = newest("[climbers] Route reset on Thursday");
+    let gmail = gmail_for(climbers.account_id);
+    let outcome = unsubscribe::run(
+        &db,
+        &gmail,
+        &MemoryStore::default(),
+        &OneClick::pretend().unwrap(),
+        climbers.id,
+    )
+    .await
+    .unwrap();
+    assert_eq!(outcome, Outcome::Unsubscribed);
+    sync(&db, &gmail, climbers.account_id).await;
+    let sent = view(
+        &db,
+        MailView::System {
+            label: SystemLabel::Sent,
+        },
+    );
+    assert_eq!(
+        subject_in(&sent, "unsubscribe").account_id,
+        climbers.account_id
+    );
+}

@@ -8,6 +8,7 @@ use jiff::civil::Date;
 use jiff::tz::{AmbiguousOffset, TimeZone};
 use jiff::{Span, Timestamp};
 use mail_builder::headers::address::Address as MimeAddress;
+use mail_builder::headers::raw::Raw;
 use mail_builder::MessageBuilder;
 use serde::Deserialize;
 
@@ -271,6 +272,24 @@ pub struct MessageData {
     pub draft: bool,
     #[serde(default)]
     pub attachments: Vec<AttachmentData>,
+    /// Mail from a mailing list: its headers, so the email offers
+    /// Unsubscribe.
+    #[serde(default)]
+    pub list: Option<ListData>,
+}
+
+/// A mailing list's headers (RFC 2369, 2919 and 8058).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListData {
+    /// `List-Id`'s identifier, without the angle brackets.
+    #[serde(default)]
+    pub id: Option<String>,
+    /// `List-Unsubscribe`'s addresses (`mailto:` or `https:`), best first.
+    pub unsubscribe: Vec<String>,
+    /// Whether the list takes RFC 8058's one-click request.
+    #[serde(default)]
+    pub one_click: bool,
 }
 
 fn just_now() -> String {
@@ -335,6 +354,7 @@ pub struct Draft<'a> {
     pub text: &'a str,
     pub html: Option<&'a str>,
     pub attachments: &'a [AttachmentData],
+    pub list: Option<&'a ListData>,
 }
 
 pub fn build(d: &Draft<'_>, now_ms: u64) -> Result<Vec<u8>> {
@@ -363,6 +383,25 @@ pub fn build(d: &Draft<'_>, now_ms: u64) -> Result<Vec<u8>> {
         builder = builder
             .in_reply_to(last.clone())
             .references(d.references.to_vec());
+    }
+    if let Some(list) = d.list {
+        // Gmail's own verdict on the sender, which Unsubscribe needs.
+        let domain = d.from.email.rsplit_once('@').map_or("", |(_, d)| d);
+        builder = builder.header(
+            "Authentication-Results",
+            Raw::new(format!("mx.google.com; dkim=pass header.i=@{domain}")),
+        );
+        if let Some(id) = &list.id {
+            builder = builder.header("List-Id", Raw::new(format!("<{id}>")));
+        }
+        let addresses: Vec<String> = list.unsubscribe.iter().map(|a| format!("<{a}>")).collect();
+        builder = builder.header("List-Unsubscribe", Raw::new(addresses.join(", ")));
+        if list.one_click {
+            builder = builder.header(
+                "List-Unsubscribe-Post",
+                Raw::new("List-Unsubscribe=One-Click"),
+            );
+        }
     }
     for a in d.attachments {
         let content = expand(&a.text, now_ms);

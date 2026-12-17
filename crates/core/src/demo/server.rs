@@ -730,6 +730,7 @@ impl State {
                     text: &m.text,
                     html: m.html.as_deref(),
                     attachments: &m.attachments,
+                    list: m.list.as_ref(),
                 },
                 now,
             )?;
@@ -851,6 +852,7 @@ impl State {
                 text: &text.replace("{name}", first_name(&me.name)),
                 html: None,
                 attachments: &Vec::<AttachmentData>::new(),
+                list: None,
             },
             now,
         )?;

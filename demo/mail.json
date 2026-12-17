@@ -345,7 +345,15 @@
               "from": "shop",
               "ago": "2d",
               "subject": "Winter planners, 20% off this week",
-              "text": "Our winter planners are here: linen covers in four colors, and the dot grid is back. 20% off until Sunday. Paperleaf Stationery"
+              "text": "Our winter planners are here: linen covers in four colors, and the dot grid is back. 20% off until Sunday. Paperleaf Stationery",
+              "list": {
+                "id": "news.paperleaf.example",
+                "unsubscribe": [
+                  "https://paperleaf.example/unsubscribe/a7f3c2",
+                  "mailto:unsubscribe@paperleaf.example"
+                ],
+                "oneClick": true
+              }
             }
           ]
         },
@@ -357,7 +365,11 @@
               "from": "climbers",
               "ago": "3d",
               "subject": "[climbers] Route reset on Thursday",
-              "text": "Heads up: the north wall closes from 6 pm on Thursday while the setters put up new routes. The bouldering room stays open. You're getting this because you're on the Riverside Climbers list."
+              "text": "Heads up: the north wall closes from 6 pm on Thursday while the setters put up new routes. The bouldering room stays open. You're getting this because you're on the Riverside Climbers list.",
+              "list": {
+                "id": "climbers.lists.riverside.example",
+                "unsubscribe": ["mailto:climbers-leave@lists.riverside.example?subject=unsubscribe"]
+              }
             }
           ]
         },
@@ -369,7 +381,14 @@
               "from": "ternair",
               "ago": "4d",
               "subject": "Fares to Lisbon from $412",
-              "text": "Spring is a good time for Lisbon. Round trips from San Francisco start at $412 for travel in April and May. Sale ends Sunday. Tern Air"
+              "text": "Spring is a good time for Lisbon. Round trips from San Francisco start at $412 for travel in April and May. Sale ends Sunday. Tern Air",
+              "list": {
+                "unsubscribe": [
+                  "https://ternair.example/email/stop?u=4b81d0",
+                  "mailto:leave@ternair.example?subject=unsubscribe"
+                ],
+                "oneClick": true
+              }
             }
           ]
         },
