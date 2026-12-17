@@ -14,6 +14,7 @@ vi.mock("../../platform/tauri/bindings", () => ({
   events: {
     syncStatusEvent: { listen: listen("sync") },
     mailChangedEvent: { listen: listen("mail") },
+    subscriptionsFillEvent: { listen: listen("subscriptionsFill") },
     accountsChangedEvent: { listen: listen("accounts") },
     identitiesChangedEvent: { listen: listen("identities") },
   },
