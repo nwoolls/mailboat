@@ -14,6 +14,7 @@ use crate::model::{
     LabelSidebar, LabelUnread, ListCursor, ListQuery, MailView, MessageMeta, SystemLabel,
     ThreadDetail, ThreadId, ThreadPage, ThreadSender, ThreadSummary,
 };
+use crate::unsubscribe::Unsubscribe;
 
 const MAX_LIMIT: u32 = 500;
 
@@ -954,10 +955,12 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
             WHERE ml.message_id = m.id AND l.kind = 'user'),
            m.bcc_json, "#,
         sent_not_draft!(),
-        "
-         FROM messages m WHERE m.thread_id = ?1 ORDER BY m.internal_date, m.id"
+        r#", m.list_json,
+           EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
+                   WHERE ml.message_id = m.id AND l.gmail_label_id IN ('SPAM', 'TRASH'))
+         FROM messages m WHERE m.thread_id = ?1 ORDER BY m.internal_date, m.id"#
     ))?;
-    let messages = stmt
+    let rows: Vec<(MessageMeta, Option<String>, bool)> = stmt
         .query_map([id], |r| {
             let to: String = r.get(5)?;
             let cc: String = r.get(6)?;
@@ -970,7 +973,7 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
                 None if sent => None,
                 None => Some(Vec::new()),
             };
-            Ok(MessageMeta {
+            let meta = MessageMeta {
                 id: r.get(0)?,
                 account_id: r.get(1)?,
                 thread_id: r.get(2)?,
@@ -991,9 +994,27 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
                 trashed: r.get(14)?,
                 in_inbox: r.get(15)?,
                 label_ids: label_ids(r.get(16)?),
-            })
+                unsubscribe: Unsubscribe::Unknown,
+            };
+            Ok((meta, r.get(19)?, r.get(20)?))
         })?
         .collect::<rusqlite::Result<_>>()?;
+    let messages = rows
+        .into_iter()
+        .map(|(meta, list_json, spam_or_trash)| {
+            let unsubscribe = crate::unsubscribe::state(
+                conn,
+                meta.account_id,
+                &meta.from.email,
+                list_json.as_deref(),
+                spam_or_trash,
+            )?;
+            Ok(MessageMeta {
+                unsubscribe,
+                ..meta
+            })
+        })
+        .collect::<Result<_>>()?;
 
     let mut stmt = conn.prepare(
         "SELECT l.id, l.account_id, l.gmail_label_id, l.name, l.kind, l.color_bg, l.color_fg,

@@ -36,6 +36,7 @@ import Inbox from "@hugeicons/core-free-icons/InboxIcon";
 import InboxDownload from "@hugeicons/core-free-icons/InboxDownloadIcon";
 import Logout01 from "@hugeicons/core-free-icons/Logout01Icon";
 import Mail01 from "@hugeicons/core-free-icons/Mail01Icon";
+import MailRemove01 from "@hugeicons/core-free-icons/MailRemove01Icon";
 import Mail02 from "@hugeicons/core-free-icons/Mail02Icon";
 import MailOpen01 from "@hugeicons/core-free-icons/MailOpen01Icon";
 import Reply from "@hugeicons/core-free-icons/ReplyIcon";
@@ -210,6 +211,8 @@ export const VacationIcon = wrap(Beach);
 export const ViewingIcon = wrap(BookOpen01);
 export const ComposingIcon = wrap(PencilEdit02);
 export const BlockIcon = wrap(UserBlock01);
+/** Unsubscribe from an email's mailing list. */
+export const UnsubscribeIcon = wrap(MailRemove01);
 /** Show original: the email's raw source. */
 export const SourceIcon = wrap(SourceCode);
 export const CheckIcon = wrap(Tick02);

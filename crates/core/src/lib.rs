@@ -35,6 +35,7 @@ pub mod settings;
 pub mod smtp;
 pub mod sync;
 pub mod templates;
+pub mod unsubscribe;
 pub mod vacation;
 
 pub use error::{CoreError, Result};

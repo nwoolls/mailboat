@@ -57,6 +57,7 @@ pub fn message_to_incoming(msg: &Message) -> IncomingMessage {
         in_reply_to: h("In-Reply-To"),
         references: h("References"),
         has_attachments: part.is_some_and(has_attachments),
+        list: part.map(crate::unsubscribe::ListHeaders::from_part),
     }
 }
 

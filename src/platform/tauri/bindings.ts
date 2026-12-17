@@ -304,6 +304,18 @@ export const commands = {
 	 */
 	messageBcc: (messageId: MessageId) => typedError<Address[], AppError>(__TAURI_INVOKE("message_bcc", { messageId })),
 	/**
+	 *  Asks Gmail for the mailing-list headers of an email synced before sync
+	 *  asked for them, with its own account's credentials, and says whether the
+	 *  reader offers Unsubscribe. Nothing is asked for an email already known.
+	 */
+	messageUnsubscribeFill: (messageId: MessageId) => typedError<Unsubscribe, AppError>(__TAURI_INVOKE("message_unsubscribe_fill", { messageId })),
+	/**
+	 *  Unsubscribes from an email's mailing list, as the reader offered it
+	 *  (`mail_core::unsubscribe`), after the owner confirmed it. In demo mode
+	 *  the one-click request isn't sent.
+	 */
+	messageUnsubscribe: (messageId: MessageId) => typedError<UnsubscribeResult, AppError>(__TAURI_INVOKE("message_unsubscribe", { messageId })),
+	/**
 	 *  What Send again needs from the first email you sent in a conversation
 	 *  (recipients with Bcc, subject, body, files), fetched with its own
 	 *  account's credentials.
@@ -1750,6 +1762,8 @@ export type MessageMeta = {
 	inInbox: boolean,
 	/**  Its own user labels (the conversation's are all its emails' together). */
 	labelIds: LabelId[],
+	/**  Whether it offers Unsubscribe from its mailing list. */
+	unsubscribe: Unsubscribe,
 };
 
 /**
@@ -2580,6 +2594,30 @@ export type TranslateAnswer = {
 	/**  Who translated it: "Apple Translation", or the writing provider's name. */
 	by: string,
 };
+
+/**  Whether an email offers Unsubscribe, for the reader. */
+export type Unsubscribe = 
+/**  Synced before sync asked for the list headers: `fill` asks Gmail. */
+{ state: "unknown" } | 
+/**  Not from a list the app can leave (or in Spam or Trash). */
+{ state: "none" } | { state: "offered"; kind: UnsubscribeKind } | 
+/**  Left from this computer, at this time (Unix milliseconds). */
+{ state: "done"; at: number };
+
+/**  How an email's list is left. */
+export type UnsubscribeKind = 
+/**  The app sends the list's one-click request. */
+"oneClick" | 
+/**  The app sends an email to the list's address. */
+"email" | 
+/**  The list's page opens in the browser. */
+"website";
+
+/**
+ *  What Unsubscribe did: the list was left, or its page opened in the
+ *  browser for the owner to finish there.
+ */
+export type UnsubscribeResult = "unsubscribed" | "opened";
 
 /**  A look that nobody asked for found an update. Told once per version. */
 export type UpdateAvailableEvent = UpdateInfo;

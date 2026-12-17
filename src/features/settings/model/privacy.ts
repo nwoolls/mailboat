@@ -8,7 +8,7 @@ import type { SettingsSectionId } from "./sections";
  * section where it is made.
  */
 export type PrivacyRow = {
-  id: "google" | "mailServers" | "images" | "updates" | "cloudAi" | "aiApps";
+  id: "google" | "mailServers" | "images" | "unsubscribe" | "updates" | "cloudAi" | "aiApps";
   where: string;
   /** What it receives. */
   gets: string;
@@ -130,6 +130,17 @@ export function leavesRows(
       now: `${imagesNow}. A choice you saved for a sender wins, except in Spam, which never loads images. Trash loads them only for senders you've allowed.`,
       change: { section: "viewing", label: "Viewing" },
     },
+    // `mail_core::unsubscribe`: the one-click request goes from this
+    // computer; the `mailto:` kind is an email sent through Google (or the
+    // address's own server), and a page opens in the browser.
+    {
+      id: "unsubscribe",
+      where: "Mailing lists you leave",
+      gets: "A request to the list's own address saying you want no more of its mail, or an unsubscribe email from your address, as the list asks.",
+      when: "Only when you press Unsubscribe on an email and confirm.",
+      now: "Never on its own.",
+      change: null,
+    },
     {
       id: "updates",
       where: "The update server and GitHub",
@@ -236,7 +247,7 @@ export function staysOnThisComputer(
     // with the account (`saved_searches`, `accounts.writing_style`).
     {
       title: "Templates, searches and choices",
-      text: "Templates, saved searches, writing styles, addresses you removed from compose suggestions, and the image and color choices you made for senders. Delete all data removes all of them. Removing an account deletes its saved searches and writing style, and keeps the rest.",
+      text: "Templates, saved searches, writing styles, addresses you removed from compose suggestions, the image and color choices you made for senders, and the mailing lists you unsubscribed from. Delete all data removes all of them. Removing an account deletes its saved searches, writing style and the lists it left, and keeps the rest.",
     },
     { title: "Notifications", text: notificationsLine(settings) },
     {

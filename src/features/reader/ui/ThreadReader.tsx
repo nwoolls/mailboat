@@ -28,6 +28,7 @@ import { anchorBelow, type MenuAnchor } from "../../../shared/ui/Menu";
 import { ThreadSummaryCard } from "../../ai/ui/ThreadSummaryCard";
 import { isMuteLabel } from "../../mailbox/model/mute";
 import { MuteBanner } from "./MuteBanner";
+import { UnsubscribeLink } from "./Unsubscribe";
 import { EMAIL_LOADING_ATTR, MessageFrame } from "./MessageFrame";
 import { REPLY_STOP, useReaderKeyboard } from "./useReaderKeyboard";
 import { REPLY_FOLLOW_EVENT, REPLY_HOLDS_ATTR } from "../../../shared/lib/replyFollow";
@@ -674,6 +675,14 @@ function ThreadBody({
                             {m.from.email} →{" "}
                             {recipientsLine(m, bcc, (a) => displayName(a, selfEmails))}
                           </div>
+                          {actions && (
+                            <UnsubscribeLink
+                              threadId={data.thread.id}
+                              message={m}
+                              open={isOpen}
+                              onUnsubscribe={() => onEmail("unsubscribe", m.id)}
+                            />
+                          )}
                           <button
                             type="button"
                             className="shrink-0 rounded px-1 text-content/55 hover:bg-selection hover:text-content"

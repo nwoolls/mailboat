@@ -80,7 +80,7 @@ impl Prefetch {
     /// redirect to plain HTTP is refused here too. (Tests use
     /// `with_client`, since their stand-in server speaks plain HTTP.)
     pub fn new(cache: Sealed) -> Result<Self> {
-        Self::with_client(cache, client_builder().https_only(true))
+        Self::with_client(cache, public_client_builder().https_only(true))
     }
 
     fn with_client(cache: Sealed, builder: reqwest::ClientBuilder) -> Result<Self> {
@@ -99,15 +99,16 @@ impl Prefetch {
 /// menu's Save, Copy and Open), with the same guards as prefetching: HTTPS
 /// only, public addresses only, no redirect to the local network.
 pub fn image_client() -> Result<reqwest::Client> {
-    client_builder()
+    public_client_builder()
         .https_only(true)
         .build()
         .map_err(|e| crate::CoreError::Other(format!("image client: {e}")))
 }
 
 /// The image client's settings: see `Prefetch::new`, and the top for the
-/// resolver and redirect rule.
-fn client_builder() -> reqwest::ClientBuilder {
+/// resolver and redirect rule. Unsubscribing's one-click request starts
+/// from them too (`unsubscribe::OneClick`).
+pub(crate) fn public_client_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .user_agent(
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
@@ -518,7 +519,7 @@ mod tests {
     /// The stand-in server is plain HTTP; addresses are upgraded to HTTPS
     /// (as the reader loads them), so fetch them back over HTTP.
     fn prefetch(dir: &Path, server: &MockServer) -> Prefetch {
-        let builder = client_builder().resolve(IMAGE_HOST, *server.address());
+        let builder = public_client_builder().resolve(IMAGE_HOST, *server.address());
         Prefetch {
             fetch_from: |url| url.replacen("https://", "http://", 1),
             ..Prefetch::with_client(sealed(dir), builder).unwrap()

@@ -101,6 +101,8 @@ export function messagesOf(c: DemoConversation, threadId: number, firstId: numbe
     trashed: false,
     inInbox: c.labels?.includes("INBOX") ?? false,
     labelIds: [],
+    // The demo's mail offers no Unsubscribe unless a test says so.
+    unsubscribe: { state: "none" } as { state: string; kind?: string; at?: number },
   }));
 }
 
