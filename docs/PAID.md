@@ -33,11 +33,11 @@ people already using the free route.
   betas and releases can ship during the paid work without changing for
   anyone. A local build with the secrets set is how the paid route is
   tried before then (owner, 2026-12-15).
-- Demo mode is the one exception: with `MAILBOAT_DEMO_PAID` set, the demo
-  shows the paid screens in any build, with a stand-in for Polar that asks
-  no one, so they can be pictured and recorded. A plain demo shows none of
-  them. Keeping the demo out of builds without the paid client would only
-  complicate the code (owner, 2026-12-16).
+- Demo mode is the one exception: in any build, its Polar is a stand-in
+  that asks no one, so the paid screens can be pictured and recorded. With
+  `MAILBOAT_DEMO_PAID=first-run`, the demo starts as a first launch, where
+  the route and key screens are. Keeping the demo out of builds without
+  the paid client would only complicate the code (owner, 2026-12-16).
 - Every paid screen can be reached two ways: in the demo, and in a local
   build with the paid client against Polar's sandbox. Each pull request that
   adds a screen says how to see it, and `docs/DEVELOPMENT.md` keeps the

@@ -70,8 +70,12 @@
  *     &path=…&done=a,b&accounts=0|1&configured=1
  *     &paid                       a build with the paid option, no license
  *                                 yet; a key with UNKNOWN in it isn't
- *                                 recognized, one with OFFLINE can't reach
- *                                 Polar, any other is accepted
+ *                                 recognized, one with LIMIT can't be used
+ *                                 here, one with OFFLINE can't reach Polar,
+ *                                 any other is accepted. `&checkout=0`: a
+ *                                 build without the checkout's address.
+ *                                 Sign-ins are recorded in `__order`
+ *                                 (`account_add:paid` or `account_add:own`)
  *     &route=paid|own             the route already chosen
  *   ?mode=shell                   the whole window (`Shell`) with one account
  *                                 (`&rows=1`: the demo's Inbox listed in every
@@ -478,7 +482,7 @@ let harnessLicense = {
   until: null as number | null,
   displayKey: null as string | null,
   checkedAt: null as number | null,
-  checkout: true,
+  checkout: onboardingParams.get("checkout") !== "0",
   portal: true,
 };
 
@@ -493,6 +497,12 @@ const answer = (cmd: string, args: unknown): unknown => {
           kind: "license",
           message: "This license key wasn't recognized. Check that it was copied in full.",
         };
+      if (key.includes("LIMIT"))
+        throw {
+          kind: "license",
+          message:
+            "This license can't be used on this computer. It may already be in use on as many computers as it allows, or it may no longer be active.",
+        };
       if (key.includes("OFFLINE")) throw { kind: "network", message: "network error" };
       harnessLicense = {
         ...harnessLicense,
@@ -503,6 +513,9 @@ const answer = (cmd: string, args: unknown): unknown => {
       };
       return harnessLicense;
     }
+    case "account_add":
+      record(`account_add:${(args as { paid: boolean }).paid ? "paid" : "own"}`);
+      return null;
     case "license_open":
       record(`license_open:${String((args as { page: string }).page)}`);
       return null;

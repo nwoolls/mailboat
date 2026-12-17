@@ -749,18 +749,26 @@ bun run clean-start
 1. **Get started** shows the route screen: two cards, each point lined up
    with the other card's.
 2. **Start free trial** opens the checkout in the browser and the key screen
-   in the app. Finish the checkout (the sandbox's 100% code, or its test
+   in the app (a build without `PAID_POLAR_CHECKOUT` offers **Enter a
+   license key** instead). Finish the checkout (the sandbox's 100% code, or its test
    card), copy the key from Polar's email or the portal, and paste it. A
    whole line from the email works too.
 3. **Activate** checks the key with Polar, then shows "You're all set".
    A key Polar doesn't know says so; a key already on 3 computers, or one
-   whose subscription ended, says it can't be used here.
+   whose subscription ended, says it can't be used here. A paste with more
+   than one key in it, or several words and no key, is refused before Polar
+   is asked.
 4. **Add a Gmail account**, then **Sign in with Google**: the browser shows
    Google's usual sign-in for the verified client, with no warning and no
    test-user step.
 
 **I have a license key** on the route screen goes straight to the key screen,
-and **Back** returns to the route screen. `crates/core/tests/license_live.rs`
+and **Back** returns to the route screen.
+
+A clean start deletes the database, and with it the activation, but doesn't
+free the computer's place with Polar. Before starting a clean copy again,
+remove the computer in the sandbox's customer portal, or the license runs
+out of places after 3 runs. `crates/core/tests/license_live.rs`
 also runs the license code against the sandbox with a real sandbox key, by
 hand (its first lines say how). It reads the key from the clipboard, so the
 key is never typed into a command or printed, and it removes every

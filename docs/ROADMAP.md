@@ -4070,7 +4070,8 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       made-up client carried both scrambled values and neither plain one,
       checked once by hand. Left: the route choice that signs in with the paid client)*
       *(2026-12-16: the route choice signs in with the paid client, only
-      while the license allows it)*
+      while the license allows it, checked again when the browser hands
+      the sign-in back)*
 - [x] The paid route's sign-in and token requests trust only built-in
       certificate authorities, so a proxy certificate added to the
       computer can't read the secret (owner, 2026-12-15; on a company

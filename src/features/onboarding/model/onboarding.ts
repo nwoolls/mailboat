@@ -169,12 +169,21 @@ export function nextStage(stage: Stage, flow: Flow): Stage | null {
 }
 
 /**
- * The stage to show for saved progress. Without the paid option (a build
- * without it, after one with it), the route and key stages are the Google
- * Cloud setup's.
+ * The stage to show for saved progress, which may have been saved when
+ * things stood otherwise. Without the paid option (a build without it,
+ * after one with it), the route and key stages are the Google Cloud
+ * setup's. The accounts stage, while no account is there yet, needs what
+ * signing in on the route needs: a license for the paid route, a client
+ * set up for the own one.
  */
-export function shownStage(stage: Stage, paidAvailable: boolean): Stage {
-  return !paidAvailable && (stage === "route" || stage === "key") ? "google" : stage;
+export function shownStage(stage: Stage, flow: Flow & { accounts: number }): Stage {
+  const paid = flow.paidAvailable && flow.route === "paid";
+  if (!flow.paidAvailable && (stage === "route" || stage === "key")) return "google";
+  if (stage === "accounts" && flow.accounts === 0) {
+    if (paid && !flow.licensed) return "key";
+    if (!paid && !flow.configured) return "google";
+  }
+  return stage;
 }
 
 // --- Google Cloud --------------------------------------------------------

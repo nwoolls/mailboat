@@ -35,12 +35,15 @@ export function RouteStage({
   onTrial,
 }: {
   onChoose: (route: Route) => void;
-  /** Starts a trial: opens Polar's checkout, then asks for the key. */
-  onTrial: () => void;
+  /**
+   * Starts a trial: opens Polar's checkout, then asks for the key. None in
+   * a build without the checkout's address, which only takes a key.
+   */
+  onTrial: (() => void) | null;
 }) {
   const [involved, setInvolved] = useState(false);
   return (
-    <div className="flex h-full flex-col items-center overflow-y-auto px-10 pt-6 pb-10">
+    <div className="@container flex h-full flex-col items-center overflow-y-auto px-6 pt-6 pb-10">
       <h1 className="onb-rise text-center text-[24px] font-semibold tracking-tight">
         How should {APP_NAME} reach your Gmail?
       </h1>
@@ -48,12 +51,14 @@ export function RouteStage({
         className="onb-rise mt-2 max-w-[32rem] text-center text-[14px] text-content/60"
         style={{ animationDelay: "60ms" }}
       >
-        Either way, your mail goes straight from Google to this computer. You can switch later in
-        Settings.
+        Either way, your mail goes straight from Google to this computer.
       </p>
 
+      {/* Two columns when they fit, one under the other when they don't; the
+          cards share their rows (subgrid), so each point stays level with
+          the other card's even when a line wraps. */}
       <div
-        className="onb-rise mt-8 grid w-full max-w-[52rem] grid-cols-2 gap-4"
+        className="onb-rise mt-8 grid w-full max-w-[52rem] grid-cols-1 gap-x-4 @[34rem]:grid-cols-2"
         style={{ animationDelay: "120ms" }}
       >
         <Card
@@ -61,18 +66,27 @@ export function RouteStage({
           subtitle={`Uses ${APP_NAME}’s sign-in, verified by Google.`}
           points={POINTS.map((p) => p.paid)}
         >
-          <button type="button" autoFocus className={BUTTON} onClick={onTrial}>
-            Start free trial
-          </button>
-          <button
-            type="button"
-            className="text-[13px] text-accent hover:underline"
-            onClick={() => onChoose("paid")}
-          >
-            I have a license key
-          </button>
+          {onTrial ? (
+            <>
+              <button type="button" autoFocus className={BUTTON} onClick={onTrial}>
+                Start free trial
+              </button>
+              <button
+                type="button"
+                className="text-[13px] text-accent hover:underline"
+                onClick={() => onChoose("paid")}
+              >
+                I have a license key
+              </button>
+            </>
+          ) : (
+            <button type="button" autoFocus className={BUTTON} onClick={() => onChoose("paid")}>
+              Enter a license key
+            </button>
+          )}
         </Card>
         <Card
+          className="mt-4 @[34rem]:mt-0"
           title="Use your own Google credentials"
           subtitle="Uses credentials from your own Google Cloud project."
           points={POINTS.map((p) => p.own)}
@@ -103,37 +117,49 @@ export function RouteStage({
         className="onb-rise mt-6 max-w-[36rem] text-center text-[12px] text-content/55"
         style={{ animationDelay: "180ms" }}
       >
-        The trial needs no card. Polar sells the subscription; {APP_NAME} never sends Polar your
-        mail or anything from your Google accounts.
+        {onTrial && "The trial needs no card. "}Polar sells the subscription; {APP_NAME} never sends
+        Polar your mail or anything from your Google accounts.
       </p>
     </div>
   );
 }
 
+/**
+ * One route's card: its title, subtitle, points and buttons each take a
+ * row of the grid both cards share (8 rows: the 5 points' own subgrid
+ * inside), so the two line up.
+ */
 function Card({
   title,
   subtitle,
   points,
+  className = "",
   children,
 }: {
   title: string;
   subtitle: string;
   points: string[];
+  className?: string;
   children: React.ReactNode;
 }) {
   return (
-    <section className="flex flex-col rounded-2xl bg-background-raised p-6 ring-1 ring-stroke">
+    <section
+      className={`row-span-8 grid grid-rows-subgrid rounded-2xl bg-background-raised p-6 ring-1 ring-stroke ${className}`}
+    >
       <h2 className="text-[16px] font-semibold">{title}</h2>
       <p className="mt-1.5 text-[13px] text-content/60">{subtitle}</p>
-      <ul className="mt-4 text-[13px] text-content/85">
+      <ul className="row-span-5 mt-4 grid grid-rows-subgrid text-[13px] text-content/85">
         {points.map((point) => (
-          <li key={point} className="flex h-[34px] items-center gap-2.5 border-t border-stroke">
+          <li
+            key={point}
+            className="flex min-h-[34px] items-center gap-2.5 border-t border-stroke py-1.5"
+          >
             <span aria-hidden className="size-[5px] shrink-0 rounded-full bg-content/40" />
             {point}
           </li>
         ))}
       </ul>
-      <div className="mt-5 flex min-h-9 items-center gap-4">{children}</div>
+      <div className="mt-5 flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2">{children}</div>
     </section>
   );
 }

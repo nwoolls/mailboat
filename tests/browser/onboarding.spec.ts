@@ -162,24 +162,71 @@ test("Use a different file asks for the file, not the walkthrough again", async 
   expect(await saves()).toBe(1);
 });
 
+/** The commands the harness recorded, in order. */
+const order = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __order?: string[] }).__order ?? []);
+
 test("a build with the paid option asks which way to connect, row by row", async ({ page }) => {
   await open(page, "stage=welcome&paid");
   await page.getByRole("button", { name: "Get started" }).click();
   await expect(page.getByText("Nothing to set up or maintain")).toBeVisible();
   await expect(page.getByText("You maintain a Google Cloud project")).toBeVisible();
+  await expect(page.getByText(/switch later/)).toHaveCount(0);
   await page.getByRole("button", { name: "Set up my own project" }).click();
   await expect(
     page.getByRole("heading", { name: "Set up your Google Cloud project" }),
   ).toBeVisible();
 });
 
+test("each point stays level with the other card's, at any window width", async ({ page }) => {
+  // The window's smallest size, a middle one where lines wrap, and a wide one.
+  for (const width of [420, 700, 1200]) {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, "stage=route&paid");
+    const cards = page.locator("section");
+    await expect(cards).toHaveCount(2);
+    const rows = async (card: number) =>
+      cards
+        .nth(card)
+        .locator("li")
+        .evaluateAll((items) =>
+          items.map((li) => {
+            const r = li.getBoundingClientRect();
+            return { top: r.top, height: r.height, fits: li.scrollWidth <= li.clientWidth };
+          }),
+        );
+    const [paid, own] = [await rows(0), await rows(1)];
+    expect(paid.every((r) => r.fits) && own.every((r) => r.fits), `${width}px`).toBe(true);
+    const side = await cards.evaluateAll((s) => s.map((c) => c.getBoundingClientRect().left));
+    if (side[0] !== side[1]) {
+      // Side by side: row for row, the same top and height (to the pixel).
+      expect(own).toHaveLength(paid.length);
+      paid.forEach((r, i) => {
+        const other = own[i]!;
+        expect(Math.abs(r.top - other.top), `${width}px, row ${i + 1}`).toBeLessThan(1);
+        expect(Math.abs(r.height - other.height), `${width}px, row ${i + 1}`).toBeLessThan(1);
+      });
+    } else {
+      // One under the other: the second card starts below the first.
+      expect(own[0]!.top, `${width}px`).toBeGreaterThan(paid.at(-1)!.top);
+    }
+  }
+});
+
 test("the trial opens Polar's checkout and waits for the key", async ({ page }) => {
   await open(page, "stage=route&paid");
   await page.getByRole("button", { name: "Start free trial" }).click();
   await expect(page.getByLabel("License key")).toBeFocused();
-  expect(await page.evaluate(() => (window as unknown as { __order?: string[] }).__order)).toEqual([
-    "license_open:checkout",
-  ]);
+  expect(await order(page)).toEqual(["license_open:checkout"]);
+});
+
+test("without a checkout, the paid card only takes a key", async ({ page }) => {
+  await open(page, "stage=route&paid&checkout=0");
+  await expect(page.getByRole("button", { name: "Start free trial" })).toHaveCount(0);
+  await expect(page.getByText(/trial needs no card/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Enter a license key" }).click();
+  await expect(page.getByLabel("License key")).toBeFocused();
+  expect(await order(page)).toEqual([]);
 });
 
 test("a key is checked with Polar, then Gmail accounts sign in the app's own way", async ({
@@ -188,20 +235,37 @@ test("a key is checked with Polar, then Gmail accounts sign in the app's own way
   await open(page, "stage=key&paid&route=paid");
   const key = page.getByLabel("License key");
   const activate = page.getByRole("button", { name: "Activate" });
+  const error = page.locator("#license-key-error");
 
-  await key.fill("UNKNOWN-0000");
-  await activate.click();
-  await expect(page.locator("#license-key-error")).toContainText("wasn't recognized");
-  await expect(key).toHaveAttribute("aria-invalid", "true");
-
-  await key.fill("OFFLINE-0000");
-  await activate.click();
-  await expect(page.locator("#license-key-error")).toContainText("Can’t reach Polar right now");
+  // Each refusal says why, and leaves the field ready to correct the key.
+  for (const [typed, says] of [
+    ["UNKNOWN-0000", "wasn't recognized"],
+    ["LIMIT-0000", "as many computers as it allows"],
+    ["OFFLINE-0000", "Can’t reach Polar right now"],
+  ] as const) {
+    await key.fill(typed);
+    await key.press("Enter");
+    await expect(error).toContainText(says);
+    await expect(key).toHaveAttribute("aria-invalid", "true");
+    await expect(key).toBeFocused();
+  }
 
   await key.fill("A1B2C3D4-0000-4000-8000-000000000001");
   await activate.click();
   await expect(page.getByRole("heading", { name: "You’re all set" })).toBeVisible();
   await page.getByRole("button", { name: "Add a Gmail account" }).click();
-  await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
   await expect(page.getByText("What Google will show you")).toHaveCount(0);
+  await page.getByRole("button", { name: "Sign in with Google" }).click();
+  await expect.poll(() => order(page)).toEqual(["account_add:paid"]);
+});
+
+test("a paid route saved without a license comes back to the key", async ({ page }) => {
+  await open(page, "stage=accounts&paid&route=paid");
+  await expect(page.getByLabel("License key")).toBeVisible();
+});
+
+test("the own route's sign-in doesn't ask for the paid client", async ({ page }) => {
+  await open(page, "stage=accounts&configured=1&paid&route=own");
+  await page.getByRole("button", { name: "Sign in with Google" }).click();
+  await expect.poll(() => order(page)).toEqual(["account_add:own"]);
 });

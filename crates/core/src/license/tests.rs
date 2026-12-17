@@ -833,26 +833,96 @@ async fn a_check_that_waited_for_an_activation_doesnt_ask_about_the_new_license(
 #[test]
 fn the_key_is_found_in_a_pasted_line() {
     let key = "MADEUP-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37";
-    assert_eq!(key_in(key), key);
-    assert_eq!(key_in(&format!("  {key}\n")), key);
-    assert_eq!(key_in(&format!("Your license key: {key}.")), key);
+    assert_eq!(key_in(key), Some(key));
+    assert_eq!(key_in(&format!("  {key}\n")), Some(key));
+    assert_eq!(key_in(&format!("Your license key: {key}.")), Some(key));
+    assert_eq!(key_in(&format!("{key} (copy of {key})")), Some(key));
     // Without a prefix, as Polar issues them when a store sets none.
     assert_eq!(
         key_in("key 1c285b2d-6ce6-4d2a-9c55-0e8d2a6b1f37 here"),
-        "1c285b2d-6ce6-4d2a-9c55-0e8d2a6b1f37"
+        Some("1c285b2d-6ce6-4d2a-9c55-0e8d2a6b1f37")
     );
 }
 
 #[test]
-fn text_without_a_key_shaped_word_is_kept_trimmed() {
-    assert_eq!(key_in("  MADEUP-KEY-0000-1111 "), "MADEUP-KEY-0000-1111");
-    assert_eq!(key_in("not a key"), "not a key");
-    assert_eq!(key_in("   "), "");
+fn only_a_key_is_sent_never_the_rest_of_a_paste() {
+    // One word is kept as typed, even when it isn't shaped like a key.
+    assert_eq!(
+        key_in("  MADEUP-KEY-0000-1111 "),
+        Some("MADEUP-KEY-0000-1111")
+    );
+    assert_eq!(key_in("   "), Some(""));
     // One group short of a UUID.
     assert_eq!(
         key_in("X-1C285B2D-6CE6-4D2A-9C55"),
-        "X-1C285B2D-6CE6-4D2A-9C55"
+        Some("X-1C285B2D-6CE6-4D2A-9C55")
     );
+    // Several words and no key: sent nowhere.
+    assert_eq!(
+        key_in("Thanks for subscribing. Your key is in the portal."),
+        None
+    );
+    // Two different key-shaped words (an order number and the key): which
+    // one is the key can't be told.
+    assert_eq!(
+        key_in(
+            "Order 11111111-1111-4111-8111-111111111111, \
+             key MADEUP-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37"
+        ),
+        None
+    );
+}
+
+#[tokio::test]
+async fn a_paste_without_one_key_is_refused_before_polar_is_asked() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let secrets = MemoryStore::default();
+    let err = activate(
+        &db,
+        &secrets,
+        &reqwest::Client::new(),
+        &endpoint(&server),
+        "Thanks for subscribing. Your key is in the portal.",
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.kind(), "invalid");
+    assert!(record(&db.conn()).unwrap().is_none());
+}
+
+#[tokio::test]
+async fn from_a_pasted_line_only_the_key_goes_to_polar() {
+    let key = "MADEUP-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37";
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/customer-portal/license-keys/activate"))
+        .and(body_partial_json(serde_json::json!({ "key": key })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": ACTIVATION,
+            "label": polar::device_label(),
+            "license_key": granted_body(),
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let secrets = MemoryStore::default();
+    activate(
+        &db,
+        &secrets,
+        &reqwest::Client::new(),
+        &endpoint(&server),
+        &format!("Your license key: {key}."),
+    )
+    .await
+    .unwrap();
+    assert_eq!(secrets.get(KEY_SECRET).unwrap().as_deref(), Some(key));
 }
 
 #[test]

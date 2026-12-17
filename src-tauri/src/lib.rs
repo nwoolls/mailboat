@@ -480,9 +480,11 @@ pub fn run() {
                 }),
             );
             let state = if mode == mode::Mode::Demo {
+                // The demo's Polar is always a stand-in
+                // (`license::DemoLicense`), so a demo of a build with the
+                // paid option never asks Polar or opens its pages.
                 // `<prefix>_DEMO_PAID=first-run`: the demo starts as a first
-                // launch would, with no accounts and the paid option to try
-                // (its Polar is a stand-in, `license::DemoLicense`).
+                // launch would, with no accounts and the paid option to try.
                 let first_run = std::env::var(format!(
                     "{}_DEMO_PAID",
                     mail_core::brand::ENV_PREFIX
@@ -490,10 +492,8 @@ pub fn run() {
                 .is_ok_and(|v| v == "first-run");
                 let google = start_demo(&db, &state.http, first_run)?;
                 let mut state = state.with_demo(google);
-                if first_run {
-                    state.demo_first_run = true;
-                    state.demo_license = Some(Arc::new(license::DemoLicense::new()));
-                }
+                state.demo_first_run = first_run;
+                state.demo_license = Some(Arc::new(license::DemoLicense::new()));
                 // `<prefix>_DEMO_SIGN_OUT_AFTER=<seconds>`: the second
                 // account's sign-in ends then, to see the sign-out notice.
                 state.demo_sign_out = std::env::var(format!(

@@ -58,14 +58,17 @@ export function Onboarding({
   const projectId = setup?.projectId ?? progress.projectId;
   // Whether the last move went back, so the stage slides in from the left.
   const [back, setBack] = useState(false);
-  const stage = shownStage(progress.stage, paidAvailable);
-  const paid = paidAvailable && progress.route === "paid";
   const flow = (route: Route | null): Flow => ({
     configured,
     paidAvailable,
     licensed,
     route,
   });
+  const stage = shownStage(progress.stage, {
+    ...flow(progress.route),
+    accounts: accounts.length,
+  });
+  const paid = paidAvailable && progress.route === "paid";
 
   const go = (to: Stage) => {
     setBack(STAGES.indexOf(to) < STAGES.indexOf(stage));
@@ -106,10 +109,14 @@ export function Onboarding({
             <div className="panel h-full overflow-hidden">
               <RouteStage
                 onChoose={choose}
-                onTrial={() => {
-                  if (license?.checkout) void unwrap(commands.licenseOpen("checkout"));
-                  choose("paid");
-                }}
+                onTrial={
+                  license?.checkout
+                    ? () => {
+                        void unwrap(commands.licenseOpen("checkout")).catch(() => {});
+                        choose("paid");
+                      }
+                    : null
+                }
               />
             </div>
           )}

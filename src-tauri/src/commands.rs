@@ -184,9 +184,10 @@ pub async fn account_add(
         .into());
     }
     // One route per app: an account signing in again keeps its client, and
-    // a new one joins the paid route when the app is on it.
+    // a new one joins the route the app is on.
     let all = accounts::list(&state.db.conn())?;
-    let paid = signs_in_paid(&all, login_hint.as_deref(), paid);
+    let licensed_here = crate::license::has_license_here(&state.db);
+    let paid = signs_in_paid(&all, login_hint.as_deref(), paid, licensed_here);
     let config = if paid {
         sign_in_paid_config(&state)?
     } else {
@@ -203,6 +204,10 @@ pub async fn account_add(
         state.sign_in_cancel.notified(),
     )
     .await?;
+    // The license may have ended while the browser was open.
+    if paid && !crate::license::allows_paid_client(&state.db) {
+        return Err(CoreError::License(SIGN_IN_NEEDS_LICENSE.into()).into());
+    }
 
     state.secrets.set(
         &tokens::refresh_token_key(&signed_in.user.sub),
@@ -241,16 +246,31 @@ pub async fn account_add(
     Ok(accounts::get(&state.db.conn(), account.id)?)
 }
 
-/// Whether a sign-in uses the paid client: an account signing in again
-/// keeps its own; a new one takes the paid route when asked to (`paid`) or
-/// when any account is already on it.
-fn signs_in_paid(all: &[Account], login_hint: Option<&str>, paid: bool) -> bool {
+/// Whether a sign-in uses the paid client. An account signing in again
+/// keeps its own. A new one joins the route the other accounts are on;
+/// with no accounts, it takes the paid route when asked to (`paid`, from
+/// onboarding) or when this computer has a license, even one that ended
+/// (`licensed_here`), so removing the last account doesn't lose the route.
+fn signs_in_paid(
+    all: &[Account],
+    login_hint: Option<&str>,
+    paid: bool,
+    licensed_here: bool,
+) -> bool {
     let is_paid = |a: &Account| a.oauth_client == mail_core::auth::paid::PAID_CLIENT;
-    match all.iter().find(|a| Some(a.email.as_str()) == login_hint) {
+    let known = login_hint.and_then(|hint| {
+        all.iter()
+            .find(|a| a.email.eq_ignore_ascii_case(hint.trim()))
+    });
+    match known {
         Some(known) => is_paid(known),
-        None => paid || all.iter().any(is_paid),
+        None if !all.is_empty() => all.iter().any(is_paid),
+        None => paid || licensed_here,
     }
 }
+
+const SIGN_IN_NEEDS_LICENSE: &str =
+    "Activate a license key on this computer before signing in this way.";
 
 /// The client a paid sign-in uses: the build's own, and only while this
 /// computer's license allows it.
@@ -259,9 +279,7 @@ fn sign_in_paid_config(state: &AppState) -> mail_core::Result<config::OAuthClien
         CoreError::Config("This copy of the app doesn't include the paid option.".into())
     })?;
     if !crate::license::allows_paid_client(&state.db) {
-        return Err(CoreError::License(
-            "Activate a license key on this computer before signing in this way.".into(),
-        ));
+        return Err(CoreError::License(SIGN_IN_NEEDS_LICENSE.into()));
     }
     Ok(config)
 }
@@ -2598,17 +2616,34 @@ mod tests {
     #[test]
     fn a_new_account_follows_the_route_and_one_signing_in_again_keeps_its_client() {
         let paid = mail_core::auth::paid::PAID_CLIENT;
-        // The first account: as the first-launch screens ask.
-        assert!(signs_in_paid(&[], None, true));
-        assert!(!signs_in_paid(&[], None, false));
+        // The first account: as the first-launch screens ask, or as the
+        // license on this computer says once the last account was removed.
+        assert!(signs_in_paid(&[], None, true, false));
+        assert!(signs_in_paid(&[], None, false, true));
+        assert!(!signs_in_paid(&[], None, false, false));
         // Once one account is on the paid route, new ones are too.
         let on_paid = [account("maya@x.example", paid)];
-        assert!(signs_in_paid(&on_paid, None, false));
-        assert!(signs_in_paid(&on_paid, Some("new@x.example"), false));
-        // Signing in again keeps the account's own client, either way.
-        assert!(signs_in_paid(&on_paid, Some("maya@x.example"), false));
+        assert!(signs_in_paid(&on_paid, None, false, false));
+        assert!(signs_in_paid(&on_paid, Some("new@x.example"), false, false));
+        // Signing in again keeps the account's own client, either way, and
+        // finds the account whatever the hint's case.
+        assert!(signs_in_paid(
+            &on_paid,
+            Some("maya@x.example"),
+            false,
+            false
+        ));
+        assert!(signs_in_paid(
+            &on_paid,
+            Some("Maya@X.example"),
+            false,
+            false
+        ));
         let own = [account("maya@x.example", "default")];
-        assert!(!signs_in_paid(&own, Some("maya@x.example"), true));
-        assert!(!signs_in_paid(&own, None, false));
+        assert!(!signs_in_paid(&own, Some("maya@x.example"), true, true));
+        assert!(!signs_in_paid(&own, Some("MAYA@x.example"), true, true));
+        // The other accounts decide for a new one, whatever was asked.
+        assert!(!signs_in_paid(&own, None, true, true));
+        assert!(!signs_in_paid(&own, Some("new@x.example"), true, false));
     }
 }

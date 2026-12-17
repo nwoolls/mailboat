@@ -19,6 +19,7 @@ import {
   stepLinkLabel,
   stepsFor,
   toggleStep,
+  type Flow,
 } from "./onboarding";
 
 describe("parseProgress", () => {
@@ -154,11 +155,32 @@ describe("nextStage", () => {
 });
 
 describe("shownStage", () => {
+  const at = (over: Partial<Flow & { accounts: number }>) => ({
+    configured: false,
+    paidAvailable: true,
+    licensed: false,
+    route: null,
+    accounts: 0,
+    ...over,
+  });
+
   it("falls back to the Google Cloud setup without the paid option", () => {
-    expect(shownStage("route", false)).toBe("google");
-    expect(shownStage("key", false)).toBe("google");
-    expect(shownStage("route", true)).toBe("route");
-    expect(shownStage("accounts", false)).toBe("accounts");
+    expect(shownStage("route", at({ paidAvailable: false }))).toBe("google");
+    expect(shownStage("key", at({ paidAvailable: false }))).toBe("google");
+    expect(shownStage("route", at({}))).toBe("route");
+    expect(shownStage("accounts", at({ paidAvailable: false, configured: true }))).toBe("accounts");
+  });
+
+  it("shows the accounts stage only with what signing in needs", () => {
+    // The paid route chosen, the license ended or never entered.
+    expect(shownStage("accounts", at({ route: "paid" }))).toBe("key");
+    expect(shownStage("accounts", at({ route: "paid", licensed: true }))).toBe("accounts");
+    // A paid route saved in a build that has since lost the paid option.
+    expect(shownStage("accounts", at({ route: "paid", paidAvailable: false }))).toBe("google");
+    expect(shownStage("accounts", at({ route: "own" }))).toBe("google");
+    expect(shownStage("accounts", at({ route: "own", configured: true }))).toBe("accounts");
+    // Once an account is in, the stage stays: it shows that account.
+    expect(shownStage("accounts", at({ route: "paid", accounts: 1 }))).toBe("accounts");
   });
 });
 

@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { commands, type LicenseInfo, type PolarPage } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { useActivateLicense } from "../../../shared/lib/queries";
-import { activationError, isLicensed } from "../../license/model/license";
+import { activationError } from "../../license/model/license";
 
-const openPolar = (page: PolarPage) => void unwrap(commands.licenseOpen(page));
+const openPolar = (page: PolarPage) => void unwrap(commands.licenseOpen(page)).catch(() => {});
 
 /**
  * The paid route's license key: pasted from Polar's email (a whole line
@@ -20,18 +20,23 @@ export function KeyStage({
   onBack: () => void;
   onNext: () => void;
 }) {
-  if (isLicensed(license)) return <Accepted onNext={onNext} />;
+  // Accepted while Polar's last answer was yes, or it couldn't be asked
+  // since; after a no (`refused`), the field is back for another key.
+  if (license?.state === "active" || license?.state === "unverified")
+    return <Accepted onNext={onNext} />;
   return <Entry license={license} onBack={onBack} />;
 }
 
 function Entry({ license, onBack }: { license: LicenseInfo | undefined; onBack: () => void }) {
   const [key, setKey] = useState("");
+  const field = useRef<HTMLInputElement>(null);
   const activate = useActivateLicense();
   const checking = activate.isPending;
   const error = activate.isError ? activationError(activate.error) : null;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (key.trim() && !checking) activate.mutate(key);
+    // Back to the field after a refusal, to correct the key.
+    if (key.trim() && !checking) activate.mutate(key, { onError: () => field.current?.focus() });
   };
 
   return (
@@ -69,12 +74,13 @@ function Entry({ license, onBack }: { license: LicenseInfo | undefined; onBack: 
           <div className="mt-1.5 flex gap-2">
             <input
               id="license-key"
+              ref={field}
               autoFocus
               spellCheck={false}
               autoComplete="off"
               autoCapitalize="off"
               value={key}
-              disabled={checking}
+              readOnly={checking}
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? "license-key-error" : undefined}
               onChange={(e) => {

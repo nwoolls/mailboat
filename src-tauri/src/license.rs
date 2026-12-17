@@ -201,7 +201,9 @@ impl DemoLicense {
     }
 
     async fn activate(&self, key: &str) -> mail_core::Result<()> {
-        let key = license::key_in(key).to_string();
+        let key = license::key_in(key)
+            .ok_or_else(|| CoreError::Invalid(license::NOT_ONE_KEY.into()))?
+            .to_string();
         if key.is_empty() {
             return Err(CoreError::Invalid("Enter a license key.".into()));
         }
@@ -365,6 +367,17 @@ pub async fn forget(db: &Db, secrets: &dyn SecretStore) -> mail_core::error::Res
     let http = pinned::client().ok();
     let polar = endpoint.as_ref().zip(http.as_ref()).map(|(e, h)| (h, e));
     license::erase(db, secrets, polar).await
+}
+
+/// Whether this computer has a license for this build's Polar, in any
+/// state (an ended one too): the app is on the paid route.
+pub fn has_license_here(db: &Db) -> bool {
+    Endpoint::built_in().is_some_and(|endpoint| {
+        license::record_for(&db.conn(), &endpoint)
+            .ok()
+            .flatten()
+            .is_some()
+    })
 }
 
 /// Whether this device's license allows the paid client now (see

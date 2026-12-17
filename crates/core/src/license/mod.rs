@@ -101,14 +101,23 @@ fn page(endpoint: bool, url: Option<&'static str>) -> Option<&'static str> {
         .filter(|u| endpoint && u.starts_with("https://"))
 }
 
-/// The license key in `text`: the first word shaped like one of Polar's
-/// keys (a UUID, after a prefix such as the store's), so a whole line
-/// pasted from Polar's email works; otherwise the text, trimmed.
-pub fn key_in(text: &str) -> &str {
+/// What a paste without one license key in it is told.
+pub const NOT_ONE_KEY: &str = "Paste only the license key, as Polar shows it.";
+
+/// The license key in `text`: the one word shaped like Polar's keys (a
+/// UUID, after a prefix such as the store's), so a whole line pasted from
+/// Polar's email works; otherwise the text, trimmed, when it is one word.
+/// None when it can't tell: two different key-shaped words, or several
+/// words and none shaped like a key. Nothing else in a paste is sent.
+pub fn key_in(text: &str) -> Option<&str> {
     let text = text.trim();
-    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
-        .find(|word| looks_like_key(word))
-        .unwrap_or(text)
+    let mut keys = text
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .filter(|word| looks_like_key(word));
+    match keys.next() {
+        Some(key) => keys.all(|other| other == key).then_some(key),
+        None => (!text.contains(char::is_whitespace)).then_some(text),
+    }
 }
 
 fn looks_like_key(word: &str) -> bool {
@@ -344,7 +353,7 @@ pub async fn activate(
     endpoint: &Endpoint,
     key: &str,
 ) -> Result<Status> {
-    let key = key_in(key);
+    let key = key_in(key).ok_or_else(|| CoreError::Invalid(NOT_ONE_KEY.into()))?;
     if key.is_empty() {
         return Err(CoreError::Invalid("Enter a license key.".into()));
     }

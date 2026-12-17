@@ -160,7 +160,17 @@ pub async fn prepare(
     }
     store_summaries(db, google, &added)?;
     seed_templates(db, data)?;
+    seed_for_accounts(db, data, &added)?;
+    Ok(added)
+}
 
+/// Seeds the saved searches and mail servers, which belong to the demo's
+/// accounts (`added`, by address); all of them must be there.
+fn seed_for_accounts(
+    db: &crate::db::Db,
+    data: &DemoData,
+    added: &[(crate::model::AccountId, String)],
+) -> Result<()> {
     let conn = db.conn();
     let folders = data
         .saved_searches
@@ -189,21 +199,21 @@ pub async fn prepare(
         .collect::<Result<Vec<_>>>()?;
     crate::saved_searches::seed(&conn, &folders)?;
     drop(conn);
-    seed_mail_servers(db, &added, &data.mail_servers)?;
-    Ok(added)
+    seed_mail_servers(db, added, &data.mail_servers)
 }
 
 /// Gets a fresh database ready for a demo that starts with no accounts, as
 /// a first launch does: the templates only (saved searches and mail
 /// servers belong to accounts). Signing in adds the accounts one at a
-/// time (`add_next_account`).
+/// time (`add_next_account`), and the last one brings the rest.
 pub fn prepare_empty(db: &crate::db::Db, data: &DemoData) -> Result<()> {
     seed_templates(db, data)
 }
 
 /// Signing in, in a demo that started with no accounts: adds the first of
 /// the demo's accounts that isn't there yet, synced and summarized as
-/// `prepare` does. None once they're all there.
+/// `prepare` does; with the last one, the saved searches and mail servers
+/// are seeded too. None once they're all there.
 pub async fn add_next_account(
     db: &crate::db::Db,
     http: &reqwest::Client,
@@ -220,6 +230,13 @@ pub async fn add_next_account(
     };
     let id = add_account(db, http, google, account).await?;
     store_summaries(db, google, &[(id, account.email.clone())])?;
+    if existing.len() + 1 == data.accounts.len() {
+        let all = crate::db::accounts::list(&db.conn())?
+            .into_iter()
+            .map(|a| (a.id, a.email))
+            .collect::<Vec<_>>();
+        seed_for_accounts(db, data, &all)?;
+    }
     Ok(Some(id))
 }
 
