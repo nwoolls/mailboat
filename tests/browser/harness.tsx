@@ -325,8 +325,39 @@ const shownThread = () => openedThread ?? thread.id;
  */
 const emailChanges = new Map<
   number,
-  { unread?: boolean; trashed?: boolean; inInbox?: boolean; labelIds?: number[] }
+  {
+    unread?: boolean;
+    trashed?: boolean;
+    inInbox?: boolean;
+    labelIds?: number[];
+    unsubscribe?: { state: string; kind?: string; at?: number };
+  }
 >();
+/**
+ * `&unsubscribe=oneClick|email|website` (with `?mode=shell`): the
+ * conversation's newest email is from a mailing list that offers that kind;
+ * `unknown`: it was cached before the app kept list headers, and
+ * `message_unsubscribe_fill` answers one-click. `&unsubscribeFail=1`: the
+ * first try fails. `&unsubscribeFill=held`: the fill keeps its answer
+ * (kept at once, as Rust keeps it) until the test calls
+ * `window.__releaseFill()`. `window.__setUnsubscribe(id, state)` changes an
+ * email's state, as a move to Spam does (then `window.__invalidateAll()`).
+ */
+const unsubscribeParam = new URLSearchParams(location.search).get("unsubscribe");
+let unsubscribeFailed = false;
+(
+  window as unknown as { __setUnsubscribe?: (id: number, state: { state: string }) => void }
+).__setUnsubscribe = (id, state) =>
+  emailChanges.set(id, { ...emailChanges.get(id), unsubscribe: state });
+function withUnsubscribe<T extends { id: number }>(messages: T[]): T[] {
+  if (!unsubscribeParam) return messages;
+  const last = messages.at(-1)?.id;
+  const offer =
+    unsubscribeParam === "unknown"
+      ? { state: "unknown" }
+      : { state: "offered", kind: unsubscribeParam };
+  return messages.map((m) => (m.id === last ? { ...m, unsubscribe: offer } : m));
+}
 // `&conversation=all` (with `?mode=shell`): the conversation has all five emails.
 const unreadMode =
   harnessMode === "unread" ||
@@ -1285,7 +1316,10 @@ const answer = (cmd: string, args: unknown): unknown => {
       const kept = dropped
         ? { ...detail, messages: detail.messages.filter((m) => !dropped.includes(m.id)) }
         : detail;
-      const messages = kept.messages.map((m) => ({ ...m, ...emailChanges.get(m.id) }));
+      const messages = withUnsubscribe(kept.messages).map((m) => ({
+        ...m,
+        ...emailChanges.get(m.id),
+      }));
       const shown = {
         ...kept,
         messages,
@@ -1304,6 +1338,33 @@ const answer = (cmd: string, args: unknown): unknown => {
         ...shown,
         thread: { ...detail.thread, id, unread, accountId: at < 0 ? 1 : accountOfRow(at) },
       };
+    }
+    case "message_unsubscribe_fill": {
+      // Kept, as Rust keeps what Gmail said.
+      const id = (args as { messageId: number }).messageId;
+      record(`message_unsubscribe_fill:${id}`);
+      const offer = { state: "offered", kind: "oneClick" };
+      emailChanges.set(id, { ...emailChanges.get(id), unsubscribe: offer });
+      if (new URLSearchParams(location.search).get("unsubscribeFill") === "held")
+        return new Promise((done) => {
+          (window as unknown as { __releaseFill?: () => void }).__releaseFill = () => done(offer);
+        });
+      return offer;
+    }
+    case "message_unsubscribe": {
+      const id = (args as { messageId: number }).messageId;
+      record(`message_unsubscribe:${id}`);
+      const params = new URLSearchParams(location.search);
+      if (params.get("unsubscribeFail") === "1" && !unsubscribeFailed) {
+        unsubscribeFailed = true;
+        throw { kind: "network", message: "the list’s server didn’t answer" };
+      }
+      if (unsubscribeParam === "website") return "opened";
+      emailChanges.set(id, {
+        ...emailChanges.get(id),
+        unsubscribe: { state: "done", at: Date.UTC(2026, 11, 17, 12) },
+      });
+      return "unsubscribed";
     }
     case "message_bcc": {
       record("message_bcc");
@@ -1960,6 +2021,8 @@ const client = new QueryClient({
 // Marks everything out of date (after `window.__synced`, say).
 (window as unknown as { __invalidateAll: () => Promise<void> }).__invalidateAll = () =>
   client.invalidateQueries();
+// How many queries are asking the fake Rust side right now.
+(window as unknown as { __fetching: () => number }).__fetching = () => client.isFetching();
 const app = (
   <QueryClientProvider client={client}>
     <Harness account={account as never} identity={identity as never} detail={detail as never} />

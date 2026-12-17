@@ -19,6 +19,7 @@ import type {
   AppSettings,
   MailView,
   MessageId,
+  MessageMeta,
   RuleActions,
   AccountVacation,
   RuleCriteria,
@@ -82,6 +83,7 @@ export const keys = {
   message: (id: MessageId) => ["message", id] as const,
   original: (id: MessageId) => ["original", id] as const,
   bcc: (id: MessageId) => ["bcc", id] as const,
+  unsubscribe: (id: MessageId) => ["unsubscribe", id] as const,
   identities: ["identities"] as const,
   smtpIdentities: ["smtpIdentities"] as const,
   contacts: ["contacts"] as const,
@@ -355,6 +357,32 @@ export function useMessageBcc(id: MessageId, enabled: boolean) {
     // No retry: a paused one (offline) would ask Gmail once the connection
     // is back, even after Details had closed (review). A failure leaves the
     // Bcc out; opening Details again asks again.
+    retry: false,
+  });
+}
+
+/**
+ * Whether an email cached before sync kept mailing-list headers offers
+ * Unsubscribe (`MessageMeta.unsubscribe` is "unknown"): asked of Gmail
+ * once, when it opens, and written into its conversation as cached, so its
+ * menu and ⌘K know too.
+ */
+export function useUnsubscribeFill(threadId: ThreadId, message: MessageMeta, enabled: boolean) {
+  const qc = useQueryClient();
+  return useQuery({
+    queryKey: keys.unsubscribe(message.id),
+    queryFn: async () => {
+      const unsubscribe = await unwrap(commands.messageUnsubscribeFill(message.id));
+      // Read the conversation again rather than patching it: a late answer
+      // would undo a newer read (an email moved to Spam meanwhile), and a
+      // read already under way would bring back "unknown". Refetching
+      // cancels that read.
+      await qc.invalidateQueries({ queryKey: keys.thread(threadId) });
+      return unsubscribe;
+    },
+    enabled: IS_TAURI && enabled && message.unsubscribe.state === "unknown",
+    staleTime: Infinity,
+    // As for Bcc: no retry while offline; opening the email again asks.
     retry: false,
   });
 }

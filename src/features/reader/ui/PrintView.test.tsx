@@ -47,6 +47,7 @@ function meta(id: number): MessageMeta {
     trashed: false,
     inInbox: true,
     labelIds: [],
+    unsubscribe: { state: "none" },
   };
 }
 

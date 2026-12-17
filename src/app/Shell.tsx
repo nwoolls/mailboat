@@ -173,6 +173,7 @@ import { BlockSenderDialog } from "../features/rules/ui/BlockSenderDialog";
 import { RuleEditor, type RuleEditorTarget } from "../features/rules/ui/RuleEditor";
 import { PrintView } from "../features/reader/ui/PrintView";
 import { ShowOriginalDialog } from "../features/reader/ui/ShowOriginalDialog";
+import { UnsubscribeDialog } from "../features/reader/ui/Unsubscribe";
 import { VacationBanner } from "../features/vacation/ui/VacationBanner";
 import type { SettingsSectionId } from "../features/settings/model/sections";
 import { SettingsNav } from "../features/settings/ui/SettingsNav";
@@ -724,6 +725,8 @@ export function Shell() {
     threadId: ThreadId;
     messageId?: MessageId;
   } | null>(null);
+  // The email whose mailing list is being left, while its dialog asks.
+  const [unsubscribeFor, setUnsubscribeFor] = useState<EmailRef | null>(null);
   // The conversation being printed (`run` tells two prints of it apart).
   const [printFor, setPrintFor] = useState<{
     threadId: ThreadId;
@@ -1381,6 +1384,9 @@ export function Shell() {
         return;
       case "original":
         setOriginalFor({ threadId, messageId });
+        return;
+      case "unsubscribe":
+        setUnsubscribeFor(email);
         return;
       case "unreadFromHere":
         // Marked unread by hand: the read button follows that from now
@@ -2812,6 +2818,9 @@ export function Shell() {
           onClose={() => setBlocking(null)}
         />
       )}
+      {unsubscribeFor !== null && (
+        <UnsubscribeDialog email={unsubscribeFor} onClose={() => setUnsubscribeFor(null)} />
+      )}
       {originalFor !== null && (
         <ShowOriginalDialog
           threadId={originalFor.threadId}
@@ -2876,7 +2885,8 @@ export function Shell() {
                   const m = queryClient
                     .getQueryData<ThreadDetail>(keys.thread(paletteEmail.threadId))
                     ?.messages.find((e) => e.id === paletteEmail.messageId);
-                  return m === undefined || emailActionApplies(a.id, m);
+                  // Unsubscribe only for an email known to offer it.
+                  return m === undefined ? a.id !== "unsubscribe" : emailActionApplies(a.id, m);
                 }).map((a) => ({
                   id: `email:${a.id}`,
                   group: "This email",

@@ -1,3 +1,4 @@
+import type { Unsubscribe } from "../../../platform/tauri/bindings";
 import {
   ForwardIcon,
   type IconProps,
@@ -11,6 +12,7 @@ import {
   SourceIcon,
   TranslateIcon,
   TrashIcon,
+  UnsubscribeIcon,
 } from "../../../shared/ui/icons";
 import { Menu, type MenuAnchor, MenuItem, MenuSeparator } from "../../../shared/ui/Menu";
 import {
@@ -29,6 +31,7 @@ export const EMAIL_ACTION_ICONS: Record<EmailAction, (props: IconProps) => React
   print: PrintIcon,
   translate: TranslateIcon,
   original: SourceIcon,
+  unsubscribe: UnsubscribeIcon,
   unreadFromHere: MarkUnreadIcon,
   label: LabelIcon,
   delete: TrashIcon,
@@ -110,7 +113,7 @@ export function EmailMenu({
   /** The ⋯ that opened it, if one did (not a right-click). */
   trigger?: Element | null;
   /** What decides which actions apply (`emailActionApplies`). */
-  email: { trashed: boolean };
+  email: { trashed: boolean; unsubscribe: Unsubscribe };
   onAction: (action: EmailAction) => void;
   onClose: () => void;
 }) {

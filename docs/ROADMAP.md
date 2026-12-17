@@ -13241,7 +13241,7 @@ Releasing).*
 
 ### Held for Google's verification
 
-- [ ] One-click unsubscribe. Mailing lists carry a `List-Unsubscribe`
+- [x] One-click unsubscribe. Mailing lists carry a `List-Unsubscribe`
       header, and many also carry `List-Unsubscribe-Post` for one-click
       (RFC 8058). An Unsubscribe button would send that request, or an
       email for `mailto:` addresses. (Already noted in the bytemail ideas
@@ -13254,6 +13254,36 @@ Releasing).*
       request contacts the sender's server, which the privacy policy and
       Settings → Privacy must then say; refuse local and private hosts as
       in "Images from local or private hosts")
+      *(Done 2026-12-17, branch `unsubscribe`. The owner picked mockup A
+      (artifact `CpBYETggbGZVSPwYKUWdmc`): Unsubscribe beside Details on an
+      open email from a list, also in the email's ⋯ menu and ⌘K, always
+      confirmed first. The app uses the best kind the list offers: the
+      one-click request, sent from this computer (HTTPS only, public hosts
+      only, no proxy, no redirect followed, no cookies); an email to the list's
+      `mailto:` address, sent from the account the mail came to (through
+      Gmail, or the mail server set up for that address), which lands in
+      Sent; or the list's page, opened in the browser. Only when a DKIM
+      signature that Gmail passed covers the list headers (as RFC 8058 asks
+      for one-click), never in Spam or Trash. `List-Id` names the list only
+      when signed too; otherwise the sender's address does. One-click and email are
+      remembered per list and account on this computer, so the email then
+      says "Unsubscribed"; a page isn't, since the app can't tell whether
+      it was finished. Sync asks for the list headers with the others, at no
+      extra quota cost, and an email cached before that asks Gmail once when
+      it opens. Settings → Privacy lists it. In demo mode, the newsletter and two
+      store emails offer one-click (which sends nothing there) and the climbing list
+      offers the email kind. The owner hasn't tried it yet.)*
+
+- [ ] Subscriptions view, like Gmail's "Manage subscriptions" *(owner,
+      2026-12-17: in 0.7.0, its own pull request after the Unsubscribe
+      button, mockups first)*: the lists you get mail from, busiest first,
+      each with its Unsubscribe. It reads the list headers the button's
+      pull request keeps (`messages.list_json`) and the lists already left
+      (`unsubscribed`). Mail cached before that pull request has no list
+      headers until it's opened, so the view would fill in only as new mail
+      arrives. To decide with the mockups: whether the app asks Gmail once
+      for the list headers of recent cached mail (a metadata request per
+      email, paced like sync).
 
 - [ ] Keep translations after Mailboat quits *(known limitation, owner,
       2026-10-26: "for later")*: a translation in an email lives only in
@@ -13393,6 +13423,15 @@ Releasing).*
 
 ### Bugs
 
+- [ ] The image client follows the system's proxy settings *(found in
+      the Unsubscribe review, 2026-12-17)*. Prefetching and an image's
+      Save, Copy and Open use `prefetch::public_client_builder`, whose
+      resolver keeps requests off the local network; through a proxy, the
+      proxy resolves the address instead, so that check never sees it.
+      Unsubscribe's one-click request turns proxies off. Decide whether
+      images should too (people behind a proxy that's the only way out
+      would lose remote images) or check the address another way.
+
 - [ ] Return in the search box gives up when the cache finds nothing,
       though Gmail is still searching *(found in review, 2026-12-15; from
       before the "No matches" fix above)*. Return takes the keyboard to the
@@ -13483,6 +13522,12 @@ Releasing).*
 
 - [ ] Release docs: website, policy, `docs/FEATURES.md` and pictures for
       0.7.0, in one draft pull request merged after the release
+      - Unsubscribe: the policy's list of what leaves the computer gains the
+        request sent to a mailing list's server when you unsubscribe (or
+        the email sent to its address), and what stays on the computer gains
+        the lists you left; a feature card and a `docs/FEATURES.md` line.
+        Pictures can use the demo's list emails (the newsletter offers
+        one-click).
 
 ## 1.0.0
 

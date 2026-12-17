@@ -722,3 +722,20 @@ pub const MIGRATION_V37: &str = r#"
 ALTER TABLE license ADD COLUMN email TEXT;
 ALTER TABLE license ADD COLUMN device_limit INTEGER;
 "#;
+
+/// Unsubscribing from mailing lists (`unsubscribe`). `messages.list_json`
+/// holds what an email's list headers say (`unsubscribe::ListHeaders`);
+/// NULL means "not known yet": synced before sync asked for them, and
+/// filled in when the email opens. `unsubscribed` remembers each list left
+/// from this computer, per account (a list is joined by an address), so
+/// its emails say "Unsubscribed" instead of offering it again.
+pub const MIGRATION_V38: &str = r#"
+ALTER TABLE messages ADD COLUMN list_json TEXT;
+
+CREATE TABLE IF NOT EXISTS unsubscribed (
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  list_key TEXT NOT NULL,
+  unsubscribed_at INTEGER NOT NULL,
+  PRIMARY KEY (account_id, list_key)
+);
+"#;
