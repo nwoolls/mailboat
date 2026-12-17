@@ -1,4 +1,4 @@
-import { useIsMutating } from "@tanstack/react-query";
+import { useIsMutating, useMutationState } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { type Account, commands, type OAuthSetup } from "../../../platform/tauri/bindings";
 import { IS_TAURI, unwrap } from "../../../platform/tauri/ipc";
@@ -57,6 +57,9 @@ export function Onboarding({
   const activating = useIsMutating({ mutationKey: ACTIVATE_LICENSE });
   const signingIn = useIsMutating({ mutationKey: SIGN_IN });
   const busy = activating + signingIn > 0;
+  // A sign-in that went through: its account may not be listed yet.
+  const signedIn =
+    useMutationState({ filters: { mutationKey: SIGN_IN, status: "success" } }).length > 0;
   const license = licenseQuery.data;
   const configured = setup?.configured ?? false;
   const paidAvailable = license?.available ?? false;
@@ -138,7 +141,9 @@ export function Onboarding({
                         // if it couldn't open, the key screen's own link
                         // to the checkout is there to try again.
                         void unwrap(commands.licenseOpen("checkout")).then(
-                          () => setTrial(choice === choices.current),
+                          () => {
+                            if (choice === choices.current) setTrial(true);
+                          },
                           () => {},
                         );
                         choose("paid");
@@ -196,9 +201,11 @@ export function Onboarding({
           })}
         </ol>
         {/* Back to the choice of route, at the rail's foot as Settings has
-            its Back, on both routes alike. Only until an account is in:
-            from then on the accounts decide the route. */}
-        {paidAvailable && accounts.length === 0 && (
+            its Back, on both routes alike. Only while nothing is committed:
+            no license on this computer, no account and no sign-in that went
+            through. From then on the route stays until it's changed from inside
+            the app (docs/PAID.md → Switching clients). */}
+        {paidAvailable && license?.state === "none" && accounts.length === 0 && !signedIn && (
           <div className="mt-auto flex shrink-0 items-center px-3 pt-2 pb-3">
             <button
               type="button"

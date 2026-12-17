@@ -108,32 +108,62 @@ pub const NOT_ONE_KEY: &str = "Paste only the license key, as Polar shows it.";
 /// typed: Polar keeps a store's prefix as it was set, and a store can
 /// import keys of any shape. In a longer paste (a line from Polar's
 /// email), the one word shaped like Polar's own keys: a prefix, a hyphen
-/// and a UUID, or a UUID alone, with the punctuation around it dropped.
-/// None when it can't tell: two different key-shaped words, or none.
-/// Nothing else in a paste is sent.
+/// and a UUID, or a UUID alone. A word is taken as it is when it has that
+/// shape, and otherwise without what wraps it (see `bare`). None when it
+/// can't tell: two different key-shaped words, or none. Nothing else in a
+/// paste is sent.
 pub fn key_in(text: &str) -> Option<&str> {
     let text = text.trim();
     if !text.contains(char::is_whitespace) {
         return Some(
-            Some(bare(text))
+            Some(key_shaped(text))
                 .filter(|w| looks_like_key(w))
                 .unwrap_or(text),
         );
     }
     let mut keys = text
         .split_whitespace()
-        .map(bare)
+        .map(key_shaped)
         .filter(|word| looks_like_key(word));
     let key = keys.next()?;
     keys.all(|other| other == key).then_some(key)
 }
 
-/// `word` without what wraps it: the quotes or brackets in front, and any
-/// punctuation after (a key ends in its UUID's last digit). Only those in
-/// front, since a store's prefix may itself start with punctuation.
+/// `word` itself when it's shaped like a key, or else without what wraps it.
+fn key_shaped(word: &str) -> &str {
+    if looks_like_key(word) {
+        word
+    } else {
+        bare(word)
+    }
+}
+
+/// `word` without what wraps it: punctuation after it (a key ends in its
+/// UUID's last digit), then quotes and brackets only in matching pairs,
+/// from the outside in. A prefix may itself start with punctuation, so
+/// nothing in front is dropped without its partner after.
 fn bare(word: &str) -> &str {
-    word.trim_start_matches(['"', '\'', '`', '(', '[', '{', '<', '\u{201C}', '\u{2018}'])
-        .trim_end_matches(|c: char| !c.is_ascii_alphanumeric())
+    const PAIRS: [(char, char); 7] = [
+        ('(', ')'),
+        ('[', ']'),
+        ('{', '}'),
+        ('<', '>'),
+        ('"', '"'),
+        ('\'', '\''),
+        ('\u{201C}', '\u{201D}'),
+    ];
+    let mut word = word.trim_end_matches(['.', ',', ';', ':', '!', '?']);
+    loop {
+        let unwrapped = PAIRS.iter().find_map(|&(open, close)| {
+            word.strip_prefix(open)?
+                .strip_suffix(close)
+                .map(|inner| inner.trim_end_matches(['.', ',', ';', ':', '!', '?']))
+        });
+        match unwrapped {
+            Some(inner) => word = inner,
+            None => return word,
+        }
+    }
 }
 
 /// A UUID, alone or after a prefix and a hyphen.

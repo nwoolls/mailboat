@@ -2650,6 +2650,20 @@ mod tests {
             true
         ));
         assert!(!signs_in_paid(&own, Some("MAYA@x.example"), None, true));
+        // With both kinds here (as before one route per app), the account
+        // signing in again is the one that decides, found whatever the
+        // hint's case: not the other accounts.
+        let mixed = [
+            account("maya@x.example", paid),
+            account("jordan@x.example", "default"),
+        ];
+        assert!(!signs_in_paid(&mixed, Some("JORDAN@x.example"), None, true));
+        assert!(signs_in_paid(
+            &mixed,
+            Some("Maya@x.example"),
+            Some(false),
+            false
+        ));
         // The other accounts decide for a new one, whatever was chosen.
         assert!(!signs_in_paid(&own, None, Some(true), true));
         assert!(!signs_in_paid(

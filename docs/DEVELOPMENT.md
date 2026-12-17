@@ -749,8 +749,8 @@ bun run clean-start
 1. **Get started** shows the route screen: two cards, each point lined up
    with the other card's.
 2. **Start free trial** opens the checkout in the browser and the key screen
-   in the app, with a note that the checkout is open and a link to open it
-   again (a build without `PAID_POLAR_CHECKOUT` offers **Enter a license
+   in the app, with a note to finish the checkout there and a link to open
+   it again (a build without `PAID_POLAR_CHECKOUT` offers **Enter a license
    key** instead). Finish the checkout (the sandbox's 100% code, or its test
    card), copy the key from Polar's email or the portal, and paste it. A
    whole line from the email works too.
@@ -765,7 +765,8 @@ bun run clean-start
 
 **I have a license key** on the route screen goes straight to the key screen,
 without the note. On either route, **Back** at the foot of the steps list
-returns to the route screen until an account is added.
+returns to the route screen while nothing is committed: it goes away once a
+key is activated or an account signs in.
 
 A clean start deletes the database, and with it the activation, but doesn't
 free the computer's place with Polar. Before starting a clean copy again,

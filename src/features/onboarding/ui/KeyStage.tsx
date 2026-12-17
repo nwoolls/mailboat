@@ -19,7 +19,7 @@ export function KeyStage({
   onActivated,
 }: {
   license: LicenseInfo | undefined;
-  /** Polar's checkout was just opened for a trial, so the screen says so. */
+  /** Polar's checkout was just handed to the browser for a trial. */
   trial?: boolean;
   onNext: () => void;
   /** A key was accepted. */
@@ -63,17 +63,17 @@ function Entry({
         >
           <ExternalIcon size={18} className="mt-px shrink-0 text-accent" />
           <p>
-            <span className="font-semibold">Polar’s checkout is open in your browser.</span>
+            <span className="font-semibold">Finish the checkout in your browser.</span>
             <br />
             <span className="text-content/70">
-              Start the trial there, and Polar emails you a license key.
+              Start the trial on Polar’s page, and Polar emails you a license key.
             </span>{" "}
             <button
               type="button"
               className="text-accent hover:underline"
               onClick={() => openPolar("checkout")}
             >
-              Open it again
+              Open the checkout again
             </button>
           </p>
         </div>

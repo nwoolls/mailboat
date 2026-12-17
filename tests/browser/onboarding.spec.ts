@@ -220,9 +220,9 @@ test("the trial opens Polar's checkout and waits for the key", async ({ page }) 
   await page.getByRole("button", { name: "Start free trial" }).click();
   await expect(page.getByLabel("License key")).toBeFocused();
   expect(await order(page)).toEqual(["license_open:checkout"]);
-  // The key screen says the checkout is open, and can open it again.
-  await expect(page.getByRole("status")).toContainText("Polar’s checkout is open");
-  await page.getByRole("button", { name: "Open it again" }).click();
+  // The key screen says to finish the checkout, and can open it again.
+  await expect(page.getByRole("status")).toContainText("Finish the checkout in your browser");
+  await page.getByRole("button", { name: "Open the checkout again" }).click();
   expect(await order(page)).toEqual(["license_open:checkout", "license_open:checkout"]);
 });
 
@@ -230,11 +230,11 @@ test("I have a license key goes to the key without the checkout's note", async (
   await open(page, "stage=route&paid");
   // After a trial was started and Back pressed, too.
   await page.getByRole("button", { name: "Start free trial" }).click();
-  await expect(page.getByRole("status")).toContainText("checkout is open");
+  await expect(page.getByRole("status")).toContainText("Finish the checkout");
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("button", { name: "I have a license key" }).click();
   await expect(page.getByRole("heading", { name: "Paste your license key" })).toBeVisible();
-  await expect(page.getByText(/checkout is open/)).toHaveCount(0);
+  await expect(page.getByText(/Finish the checkout/)).toHaveCount(0);
   expect(await order(page)).toEqual(["license_open:checkout"]);
 });
 
@@ -247,7 +247,7 @@ test("if the browser can't open the checkout, the key screen doesn't say it's op
   await expect.poll(() => order(page)).toEqual(["license_open:checkout"]);
   // Its own link to the checkout is there to try again.
   await expect(page.getByRole("button", { name: "Open Polar’s checkout" })).toBeVisible();
-  await expect(page.getByText(/checkout is open/)).toHaveCount(0);
+  await expect(page.getByText(/Finish the checkout/)).toHaveCount(0);
 });
 
 test("without a checkout, the paid card only takes a key", async ({ page }) => {
@@ -341,7 +341,40 @@ test("Back waits for a sign-in still open in the browser", async ({ page }) => {
   await page.evaluate(() =>
     (window as unknown as { __releaseSignIn: () => void }).__releaseSignIn(),
   );
-  await expect(back).toBeEnabled();
+  // Once it went through, the route stays, even before the account is listed.
+  await expect(back).toHaveCount(0);
+});
+
+test("Back goes once a key is activated", async ({ page }) => {
+  await open(page, "stage=key&paid&route=paid");
+  const back = page.getByRole("button", { name: "Back", exact: true });
+  await expect(back).toBeVisible();
+  await page.getByLabel("License key").fill("A1B2C3D4-0000-4000-8000-000000000001");
+  await page.getByRole("button", { name: "Activate" }).click();
+  await expect(page.getByRole("heading", { name: /all set/ })).toBeVisible();
+  await expect(back).toHaveCount(0);
+});
+
+test("a checkout answered late can't take a later trial's note away", async ({ page }) => {
+  await open(page, "stage=route&paid&browser=held");
+  const trial = page.getByRole("button", { name: "Start free trial" });
+  const release = (n: number) =>
+    page.evaluate(
+      (i) => (window as unknown as { __releaseBrowser: (n: number) => void }).__releaseBrowser(i),
+      n,
+    );
+  await trial.click();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await trial.click();
+  await expect.poll(() => order(page)).toEqual(["license_open:checkout", "license_open:checkout"]);
+  await release(1);
+  await expect(page.getByRole("status")).toContainText("Finish the checkout");
+  await release(0);
+  // Two frames, for the first answer to land: the note stays.
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+  );
+  await expect(page.getByRole("status")).toContainText("Finish the checkout");
 });
 
 test("the route screen opens at its top, even in a short window", async ({ page }) => {

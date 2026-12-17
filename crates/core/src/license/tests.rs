@@ -849,6 +849,14 @@ fn the_key_is_found_in_a_pasted_line() {
         key_in(&format!("(\u{201C}{leading}\u{201D})")),
         Some(leading)
     );
+    // Even a quote or bracket, when nothing after it closes the pair.
+    let bracket = "[DEMO-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37";
+    assert_eq!(key_in(bracket), Some(bracket));
+    assert_eq!(key_in(&format!("Key: {bracket}")), Some(bracket));
+    assert_eq!(key_in(&format!("Key: {bracket}.")), Some(bracket));
+    // Wrapped in a pair, it comes out of it.
+    assert_eq!(key_in(&format!("[{key}]")), Some(key));
+    assert_eq!(key_in(&format!("Key: \"{key}\".")), Some(key));
     // Without a prefix, as Polar issues them when a store sets none.
     assert_eq!(
         key_in("key 1c285b2d-6ce6-4d2a-9c55-0e8d2a6b1f37 here"),

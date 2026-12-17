@@ -79,6 +79,7 @@
  *     &route=paid|own             the route already chosen
  *     &signIn=held                the sign-in waits for `__releaseSignIn()`
  *     &browser=0                  Polar's pages can't be opened
+ *     &browser=held               opening one waits for `__releaseBrowser(n)`
  *   ?mode=shell                   the whole window (`Shell`) with one account
  *                                 (`&rows=1`: the demo's Inbox listed in every
  *                                 view and search),
@@ -530,6 +531,17 @@ const answer = (cmd: string, args: unknown): unknown => {
       // `&browser=0`: the browser can't be opened.
       if (onboardingParams.get("browser") === "0")
         return Promise.reject({ kind: "other", message: "could not open the browser" });
+      // `&browser=held`: each answer waits for `__releaseBrowser(n)`, the
+      // nth call's (from 0), in whatever order the test picks.
+      if (onboardingParams.get("browser") === "held") {
+        const w = window as unknown as {
+          __browserHeld?: (() => void)[];
+          __releaseBrowser?: (n: number) => void;
+        };
+        const held = (w.__browserHeld ??= []);
+        w.__releaseBrowser = (n) => held[n]?.();
+        return new Promise((done) => held.push(() => done(null)));
+      }
       return null;
     case "oauth_setup":
       return {
