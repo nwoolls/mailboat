@@ -28,7 +28,6 @@ import type {
   SmtpIdentityInput,
   TemplateId,
   TemplateInput,
-  ThreadDetail,
   ThreadId,
   VacationSettings,
 } from "../../platform/tauri/bindings";
@@ -360,14 +359,11 @@ export function useUnsubscribeFill(threadId: ThreadId, message: MessageMeta, ena
     queryKey: keys.unsubscribe(message.id),
     queryFn: async () => {
       const unsubscribe = await unwrap(commands.messageUnsubscribeFill(message.id));
-      qc.setQueryData<ThreadDetail>(
-        keys.thread(threadId),
-        (d) =>
-          d && {
-            ...d,
-            messages: d.messages.map((m) => (m.id === message.id ? { ...m, unsubscribe } : m)),
-          },
-      );
+      // Read the conversation again rather than patching it: a late answer
+      // would undo a newer read (an email moved to Spam meanwhile), and a
+      // read already under way would bring back "unknown". Refetching
+      // cancels that read.
+      await qc.invalidateQueries({ queryKey: keys.thread(threadId) });
       return unsubscribe;
     },
     enabled: IS_TAURI && enabled && message.unsubscribe.state === "unknown",

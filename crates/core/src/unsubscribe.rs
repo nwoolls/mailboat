@@ -9,10 +9,13 @@
 //! account the list mail came to (it lands in Sent); or the web page,
 //! opened in the browser, where the reader finishes.
 //!
-//! Only for mail Gmail authenticated (its own `Authentication-Results`
-//! says `dkim=pass`), as Gmail itself does, and never in Spam or Trash, so
-//! a forged email can't make the app contact a server or send an email
-//! (owner, 2026-12-17). One-click and email are remembered per list on
+//! Only for mail whose list headers a DKIM signature that Gmail checked
+//! covers (its own `Authentication-Results` says `dkim=pass` for a
+//! `DKIM-Signature` whose `h=` names `List-Unsubscribe`, and for one-click
+//! `List-Unsubscribe-Post` too, as RFC 8058 asks), and never in Spam or
+//! Trash, so a forged email, or a signed one replayed with headers added,
+//! can't make the app contact a server or send an email (owner,
+//! 2026-12-17). One-click and email are remembered per list on
 //! this computer (`unsubscribed`), so the email says "Unsubscribed"
 //! instead of offering it again while the list's last emails arrive; a
 //! web page isn't, since the app can't know whether the reader finished.
@@ -37,11 +40,12 @@ use crate::mail::local_hosts::is_local_host;
 use crate::model::{AccountId, Address, MessageId};
 
 /// The headers this reads, which sync asks Gmail for.
-pub const HEADERS: [&str; 4] = [
+pub const HEADERS: [&str; 5] = [
     "List-Unsubscribe",
     "List-Unsubscribe-Post",
     "List-Id",
     "Authentication-Results",
+    "DKIM-Signature",
 ];
 
 /// The longest address kept; a longer one isn't offered.
@@ -66,9 +70,13 @@ pub struct ListHeaders {
     /// `List-Unsubscribe-Post: List-Unsubscribe=One-Click`.
     #[serde(default)]
     pub one_click: bool,
-    /// Gmail's own `Authentication-Results` says `dkim=pass`.
+    /// A signature Gmail passed covers `List-Unsubscribe`.
     #[serde(default)]
-    pub authenticated: bool,
+    pub signed: bool,
+    /// It covers `List-Unsubscribe-Post` too (RFC 8058's condition for
+    /// one-click).
+    #[serde(default)]
+    pub post_signed: bool,
 }
 
 impl ListHeaders {
@@ -78,23 +86,30 @@ impl ListHeaders {
         let (web, mailto) = parse::header(part, "List-Unsubscribe")
             .map(addresses)
             .unwrap_or_default();
+        let signed = signed_headers(part);
+        // A header added above a signed one isn't covered by the
+        // signature, but would be the one read: a second copy of either
+        // counts as unsigned.
+        let covered = |name: &str| count(part, name) == 1 && signed.iter().any(|h| h == name);
         Self {
             list_id: parse::header(part, "List-Id").and_then(list_id),
             web,
             mailto,
             one_click: parse::header(part, "List-Unsubscribe-Post")
                 .is_some_and(|v| v.trim().eq_ignore_ascii_case("List-Unsubscribe=One-Click")),
-            authenticated: gmail_dkim_pass(part),
+            signed: covered("list-unsubscribe"),
+            post_signed: covered("list-unsubscribe-post"),
         }
     }
 
     /// How the app would unsubscribe, best first, or `None` if it can't.
     pub fn kind(&self) -> Option<UnsubscribeKind> {
-        if !self.authenticated {
+        if !self.signed {
             return None;
         }
         let web = self.web.as_deref();
-        if self.one_click && web.is_some_and(|w| w.starts_with("https://")) {
+        let https = web.is_some_and(|w| url::Url::parse(w).is_ok_and(|u| u.scheme() == "https"));
+        if self.one_click && self.post_signed && https {
             Some(UnsubscribeKind::OneClick)
         } else if self.mailto.is_some() {
             Some(UnsubscribeKind::Email)
@@ -253,7 +268,7 @@ fn row_state(conn: &Connection, found: &Row) -> Result<Unsubscribe> {
 }
 
 /// Sends the one-click request: HTTPS only, public addresses only (the
-/// image client's resolver), no redirect followed, no cookies.
+/// image client's resolver), no proxy, no redirect followed, no cookies.
 #[derive(Debug, Clone)]
 pub struct OneClick {
     http: reqwest::Client,
@@ -267,7 +282,15 @@ pub struct OneClick {
 
 impl OneClick {
     pub fn new() -> Result<Self> {
-        Self::with_client(crate::mail::prefetch::public_client_builder().https_only(true))
+        Self::with_client(Self::builder())
+    }
+
+    /// The app's settings for the request. No proxy: one resolves the
+    /// address itself, so the public-only check would never see it.
+    fn builder() -> reqwest::ClientBuilder {
+        crate::mail::prefetch::public_client_builder()
+            .https_only(true)
+            .no_proxy()
     }
 
     /// For demo mode: sends nothing.
@@ -339,6 +362,14 @@ pub async fn run(
         .kind()
         .filter(|_| !found.spam_or_trash)
         .ok_or_else(|| CoreError::Invalid("This email has no way to unsubscribe.".into()))?;
+    let key = headers.key(&found.from_email);
+    // A second confirmation (a reader that hadn't caught up yet) sends
+    // nothing more.
+    // Bound first: never hold the lock in an `if` header.
+    let already = left_at(&db.conn(), found.account, &key)?;
+    if kind != UnsubscribeKind::Website && already.is_some() {
+        return Ok(Outcome::Unsubscribed);
+    }
     match kind {
         UnsubscribeKind::OneClick => {
             let url = headers.web.as_deref().unwrap_or_default();
@@ -356,7 +387,7 @@ pub async fn run(
     db.conn().execute(
         "INSERT INTO unsubscribed (account_id, list_key, unsubscribed_at) VALUES (?1, ?2, ?3)
          ON CONFLICT (account_id, list_key) DO UPDATE SET unsubscribed_at = excluded.unsubscribed_at",
-        params![found.account, headers.key(&found.from_email), now_millis()],
+        params![found.account, key, now_millis()],
     )?;
     Ok(Outcome::Unsubscribed)
 }
@@ -364,14 +395,10 @@ pub async fn run(
 /// The email a `mailto:` list asks for, from the account's own address:
 /// the subject and text it gives, or "unsubscribe" for each it leaves out.
 fn unsubscribe_email(account: &crate::model::Account, mailto: &str) -> Result<OutgoingMessage> {
-    let link = crate::mail::mailto::parse(mailto)
+    // The composer's own check quotes a bad address in its error; this
+    // one says nothing about it.
+    let (link, to) = mailto_recipients(mailto)
         .ok_or_else(|| CoreError::Invalid("The list’s unsubscribe address isn’t valid.".into()))?;
-    let to = parse::parse_address_list(&link.to.join(", "));
-    if to.is_empty() {
-        return Err(CoreError::Invalid(
-            "The list’s unsubscribe address isn’t valid.".into(),
-        ));
-    }
     let or_default = |s: String| {
         if s.trim().is_empty() {
             "unsubscribe".to_string()
@@ -400,8 +427,8 @@ fn unsubscribe_email(account: &crate::model::Account, mailto: &str) -> Result<Ou
 }
 
 /// The first usable web and `mailto:` addresses in `List-Unsubscribe`:
-/// `<…>` entries, comma-separated. A web address must name a public host;
-/// a `mailto:` address is checked when used.
+/// `<…>` entries, comma-separated. A web address must name a public host,
+/// and a `mailto:` address valid recipients.
 fn addresses(value: &str) -> (Option<String>, Option<String>) {
     let mut web = None;
     let mut mailto = None;
@@ -421,7 +448,9 @@ fn addresses(value: &str) -> (Option<String>, Option<String>) {
         }
         let lower = entry.to_ascii_lowercase();
         if lower.starts_with("mailto:") {
-            mailto.get_or_insert(entry);
+            if mailto.is_none() && mailto_recipients(&entry).is_some() {
+                mailto = Some(entry);
+            }
         } else if (lower.starts_with("https://") || lower.starts_with("http://"))
             && public_web(&entry)
         {
@@ -429,6 +458,15 @@ fn addresses(value: &str) -> (Option<String>, Option<String>) {
         }
     }
     (web, mailto)
+}
+
+/// A `mailto:` address and its recipients, if there is at least one and
+/// every one is a valid address.
+fn mailto_recipients(mailto: &str) -> Option<(crate::mail::mailto::Mailto, Vec<Address>)> {
+    let link = crate::mail::mailto::parse(mailto)?;
+    let to = parse::parse_address_list(&link.to.join(", "));
+    (!to.is_empty() && to.iter().all(|a| compose::mime::valid_email(&a.email)))
+        .then_some((link, to))
 }
 
 /// A web address on a public host: never the reader's own computer or
@@ -453,24 +491,152 @@ fn list_id(value: &str) -> Option<String> {
     (!id.is_empty() && id.len() <= MAX_ADDRESS).then_some(id)
 }
 
-/// Whether Gmail's own check passed DKIM. Gmail puts its
-/// `Authentication-Results` above every header that came with the email,
-/// so only the first one counts: a sender can write any below it.
-fn gmail_dkim_pass(part: &MessagePart) -> bool {
+/// How many times a header appears.
+fn count(part: &MessagePart, name: &str) -> usize {
+    part.headers
+        .iter()
+        .filter(|h| h.name.eq_ignore_ascii_case(name))
+        .count()
+}
+
+/// The headers (lower case) that a DKIM signature Gmail passed covers: the
+/// `h=` of each `DKIM-Signature` that Gmail's `Authentication-Results`
+/// says `dkim=pass` for. Gmail puts its `Authentication-Results` above
+/// every header that came with the email, so only the first one counts: a
+/// sender can write any below it. A pass names its signature by the start
+/// of its `b=` (`header.b`), else by domain and selector.
+fn signed_headers(part: &MessagePart) -> Vec<String> {
     let Some(first) = part
         .headers
         .iter()
         .find(|h| h.name.eq_ignore_ascii_case("Authentication-Results"))
     else {
-        return false;
+        return Vec::new();
     };
     let mut results = first.value.split(';');
-    let server = results.next().unwrap_or_default().trim();
-    server.eq_ignore_ascii_case("mx.google.com")
-        && results.any(|r| {
-            let r = r.trim_start().to_ascii_lowercase();
-            r.starts_with("dkim=pass")
-        })
+    if !results
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .eq_ignore_ascii_case("mx.google.com")
+    {
+        return Vec::new();
+    }
+    let signatures: Vec<Signature> = part
+        .headers
+        .iter()
+        .filter(|h| h.name.eq_ignore_ascii_case("DKIM-Signature"))
+        .map(|h| Signature::read(&h.value))
+        .collect();
+    let mut covered = Vec::new();
+    for pass in results.filter_map(Pass::read) {
+        // Anyone can add a signature that fails but starts like the one
+        // that passed: when several match, only what all of them cover
+        // counts.
+        let mut matching = signatures.iter().filter(|sig| pass.names(sig));
+        let Some(first) = matching.next() else {
+            continue;
+        };
+        let mut common = first.headers.clone();
+        for other in matching {
+            common.retain(|h| other.headers.contains(h));
+        }
+        covered.extend(common);
+    }
+    covered
+}
+
+/// One `dkim=pass` in `Authentication-Results` (RFC 8601).
+struct Pass {
+    /// `header.b`: the start of the signature's `b=`.
+    b: Option<String>,
+    /// `header.d`, or the domain of `header.i`, lower case.
+    domain: Option<String>,
+    /// `header.s`.
+    selector: Option<String>,
+}
+
+impl Pass {
+    fn read(result: &str) -> Option<Self> {
+        let mut words = result.split_whitespace();
+        if !words.next()?.eq_ignore_ascii_case("dkim=pass") {
+            return None;
+        }
+        let mut pass = Pass {
+            b: None,
+            domain: None,
+            selector: None,
+        };
+        for word in words {
+            let Some((key, value)) = word.split_once('=') else {
+                continue;
+            };
+            match key.to_ascii_lowercase().as_str() {
+                "header.b" => pass.b = Some(value.to_string()),
+                "header.d" => pass.domain = Some(value.to_ascii_lowercase()),
+                "header.i" if pass.domain.is_none() => {
+                    pass.domain = value.rsplit_once('@').map(|(_, d)| d.to_ascii_lowercase());
+                }
+                "header.s" => pass.selector = Some(value.to_string()),
+                _ => {}
+            }
+        }
+        Some(pass)
+    }
+
+    /// Whether this pass is for that signature.
+    fn names(&self, sig: &Signature) -> bool {
+        match &self.b {
+            Some(b) => !b.is_empty() && sig.b.starts_with(b.as_str()),
+            None => {
+                self.domain.is_some()
+                    && self.domain == sig.domain
+                    && self.selector.is_some()
+                    && self.selector == sig.selector
+            }
+        }
+    }
+}
+
+/// The parts of a `DKIM-Signature` (RFC 6376) that say what it signed.
+struct Signature {
+    domain: Option<String>,
+    selector: Option<String>,
+    /// `b=`, without the folding.
+    b: String,
+    /// `h=`, lower case.
+    headers: Vec<String>,
+}
+
+impl Signature {
+    fn read(value: &str) -> Self {
+        let mut sig = Signature {
+            domain: None,
+            selector: None,
+            b: String::new(),
+            headers: Vec::new(),
+        };
+        for tag in value.split(';') {
+            let Some((key, value)) = tag.split_once('=') else {
+                continue;
+            };
+            let value: String = value.chars().filter(|c| !c.is_whitespace()).collect();
+            match key.trim() {
+                "d" => sig.domain = Some(value.to_ascii_lowercase()),
+                "s" => sig.selector = Some(value),
+                "b" => sig.b = value,
+                "h" => {
+                    sig.headers = value
+                        .split(':')
+                        .map(|h| h.to_ascii_lowercase())
+                        .filter(|h| !h.is_empty())
+                        .collect();
+                }
+                _ => {}
+            }
+        }
+        sig
+    }
 }
 
 #[cfg(test)]
@@ -499,13 +665,20 @@ mod tests {
 
     const GMAIL_PASS: (&str, &str) = (
         "Authentication-Results",
-        "mx.google.com; dkim=pass header.i=@news.x.example header.s=s1; spf=pass",
+        "mx.google.com; dkim=pass header.i=@news.x.example header.s=s1 header.b=Q1w2E3r4; spf=pass",
+    );
+
+    /// The signature `GMAIL_PASS` passed, covering both list headers.
+    const SIGNED: (&str, &str) = (
+        "DKIM-Signature",
+        "v=1; a=rsa-sha256; d=news.x.example; s=s1;\r\n h=from:subject:list-unsubscribe:\r\n list-unsubscribe-post; bh=abc=;\r\n b=Q1w2E3r4 T5y6U7i8=",
     );
 
     #[test]
     fn reads_both_addresses_and_one_click() {
         let h = ListHeaders::from_part(&part(&[
             GMAIL_PASS,
+            SIGNED,
             (
                 "List-Unsubscribe",
                 "<mailto:leave@news.x.example?subject=stop>,\r\n <https://news.x.example/u?t=abc>",
@@ -518,7 +691,7 @@ mod tests {
             h.mailto.as_deref(),
             Some("mailto:leave@news.x.example?subject=stop")
         );
-        assert!(h.one_click && h.authenticated);
+        assert!(h.one_click && h.signed && h.post_signed);
         assert_eq!(h.list_id.as_deref(), Some("weekly.news.x.example"));
         assert_eq!(h.kind(), Some(UnsubscribeKind::OneClick));
     }
@@ -526,7 +699,8 @@ mod tests {
     #[test]
     fn best_kind_first() {
         let base = ListHeaders {
-            authenticated: true,
+            signed: true,
+            post_signed: true,
             ..Default::default()
         };
         let web = Some("https://x.example/u".to_string());
@@ -550,10 +724,23 @@ mod tests {
             ..base.clone()
         };
         assert_eq!(plain.kind(), Some(UnsubscribeKind::Website));
+        // The scheme in any case.
+        let upper = ListHeaders {
+            web: Some("HTTPS://x.example/u".into()),
+            one_click: true,
+            ..base.clone()
+        };
+        assert_eq!(upper.kind(), Some(UnsubscribeKind::OneClick));
+        // One-click only when the signature covers List-Unsubscribe-Post.
+        let post_unsigned = ListHeaders {
+            post_signed: false,
+            ..upper
+        };
+        assert_eq!(post_unsigned.kind(), Some(UnsubscribeKind::Website));
         assert_eq!(base.kind(), None);
-        // Nothing for mail Gmail didn't authenticate.
+        // Nothing when no passing signature covers List-Unsubscribe.
         let forged = ListHeaders {
-            authenticated: false,
+            signed: false,
             ..both
         };
         assert_eq!(forged.kind(), None);
@@ -571,29 +758,96 @@ mod tests {
         assert_eq!(addresses(&long), (None, None));
         // Unclosed or empty brackets end quietly.
         assert_eq!(addresses("<> <https://x.example/u"), (None, None));
+        // A `mailto:` that can't be sent to gives way to the next.
+        let (web, mailto) = addresses(
+            "<mailto:not an address>, <mailto:>, <mailto:leave@x.example>, <https://x.example/u>",
+        );
+        assert_eq!(mailto.as_deref(), Some("mailto:leave@x.example"));
+        assert_eq!(web.as_deref(), Some("https://x.example/u"));
+        assert_eq!(addresses("<mailto:a@b@x.example>").1, None);
+    }
+
+    fn signed(headers: &[(&str, &str)]) -> Vec<String> {
+        signed_headers(&part(headers))
     }
 
     #[test]
     fn only_gmails_own_first_result_counts() {
-        let pass = part(&[GMAIL_PASS]);
-        assert!(gmail_dkim_pass(&pass));
-        let fail = part(&[(
+        assert!(signed(&[GMAIL_PASS, SIGNED]).contains(&"list-unsubscribe".to_string()));
+        let fail = (
             "Authentication-Results",
-            "mx.google.com; dkim=fail header.i=@x.example; spf=pass",
-        )]);
-        assert!(!gmail_dkim_pass(&fail));
+            "mx.google.com; dkim=fail header.i=@news.x.example header.s=s1 header.b=Q1w2E3r4",
+        );
+        assert!(signed(&[fail, SIGNED]).is_empty());
         // A sender's own header below Gmail's is ignored.
-        let below = part(&[
-            (
-                "Authentication-Results",
-                "mx.google.com; dkim=none; spf=softfail",
-            ),
-            GMAIL_PASS,
-        ]);
-        assert!(!gmail_dkim_pass(&below));
-        let other = part(&[("Authentication-Results", "mx.x.example; dkim=pass")]);
-        assert!(!gmail_dkim_pass(&other));
-        assert!(!gmail_dkim_pass(&part(&[])));
+        let none = (
+            "Authentication-Results",
+            "mx.google.com; dkim=none; spf=softfail",
+        );
+        assert!(signed(&[none, GMAIL_PASS, SIGNED]).is_empty());
+        let other = (
+            "Authentication-Results",
+            "mx.x.example; dkim=pass header.b=Q1w2E3r4",
+        );
+        assert!(signed(&[other, SIGNED]).is_empty());
+        assert!(signed(&[]).is_empty());
+    }
+
+    #[test]
+    fn the_passing_signature_must_cover_the_list_headers() {
+        let list = (
+            "List-Unsubscribe",
+            "<https://news.x.example/u>, <mailto:leave@news.x.example>",
+        );
+        let post = ("List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
+        let read = |headers: &[(&str, &str)]| ListHeaders::from_part(&part(headers));
+        assert_eq!(
+            read(&[GMAIL_PASS, SIGNED, list, post]).kind(),
+            Some(UnsubscribeKind::OneClick)
+        );
+        // A signature over other headers only: a signed email replayed
+        // with list headers added.
+        let other_headers = (
+            "DKIM-Signature",
+            "v=1; d=news.x.example; s=s1; h=from:subject; b=Q1w2E3r4T5y6",
+        );
+        assert_eq!(read(&[GMAIL_PASS, other_headers, list, post]).kind(), None);
+        // List-Unsubscribe signed, the POST header not: no one-click.
+        let list_only = (
+            "DKIM-Signature",
+            "v=1; d=news.x.example; s=s1; h=from:list-unsubscribe; b=Q1w2E3r4T5y6",
+        );
+        assert_eq!(
+            read(&[GMAIL_PASS, list_only, list, post]).kind(),
+            Some(UnsubscribeKind::Email)
+        );
+        // A second List-Unsubscribe added above the signed one.
+        let added = ("List-Unsubscribe", "<https://elsewhere.x.example/u>");
+        assert_eq!(read(&[GMAIL_PASS, SIGNED, added, list, post]).kind(), None);
+        // A failing signature made to start like the passing one counts
+        // only for what both cover.
+        let lookalike = (
+            "DKIM-Signature",
+            "v=1; d=news.x.example; s=s1; h=from:list-unsubscribe:list-unsubscribe-post; b=Q1w2E3r4zzzz",
+        );
+        assert_eq!(
+            read(&[GMAIL_PASS, other_headers, lookalike, list, post]).kind(),
+            None
+        );
+        // A pass with no header.b names its signature by domain and selector.
+        let by_name = (
+            "Authentication-Results",
+            "mx.google.com; dkim=pass header.i=@News.X.example header.s=s1",
+        );
+        assert_eq!(
+            read(&[by_name, SIGNED, list, post]).kind(),
+            Some(UnsubscribeKind::OneClick)
+        );
+        let wrong_selector = (
+            "Authentication-Results",
+            "mx.google.com; dkim=pass header.i=@news.x.example header.s=s2",
+        );
+        assert_eq!(read(&[wrong_selector, SIGNED, list, post]).kind(), None);
     }
 
     #[test]
@@ -736,6 +990,7 @@ mod tests {
                 }),
                 list: Some(ListHeaders::from_part(&part(&[
                     GMAIL_PASS,
+                    SIGNED,
                     ("List-Unsubscribe", &format!("<{url}>")),
                     ("List-Unsubscribe-Post", "List-Unsubscribe=One-Click"),
                 ]))),
@@ -757,26 +1012,39 @@ mod tests {
             std::sync::Arc::new(Token),
             &server.uri(),
         );
-        let outcome = run(
-            &db,
-            &gmail,
-            &crate::auth::tokens::MemoryStore::default(),
-            &one_click(&server),
-            message,
-        )
-        .await
-        .unwrap();
-        assert_eq!(outcome, Outcome::Unsubscribed);
+        let unsubscribe = || async {
+            run(
+                &db,
+                &gmail,
+                &crate::auth::tokens::MemoryStore::default(),
+                &one_click(&server),
+                message,
+            )
+            .await
+            .unwrap()
+        };
+        assert_eq!(unsubscribe().await, Outcome::Unsubscribed);
         assert!(matches!(shown(&db), Unsubscribe::Done { .. }));
+        // A second confirmation, from a reader that hadn't caught up,
+        // sends nothing more (the stand-in expects one request).
+        assert_eq!(unsubscribe().await, Outcome::Unsubscribed);
     }
 
     #[tokio::test]
     async fn the_app_client_refuses_plain_http() {
-        let err = OneClick::new()
-            .unwrap()
-            .send("http://news.x.example/u")
-            .await
-            .unwrap_err();
+        // The app's own settings, with the name pointed at a stand-in that
+        // would answer plain HTTP: the request must never reach it.
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(0)
+            .mount(&server)
+            .await;
+        let client =
+            OneClick::with_client(OneClick::builder().resolve("news.x.example", *server.address()))
+                .unwrap();
+        let url = format!("http://news.x.example:{}/u", server.address().port());
+        let err = client.send(&url).await.unwrap_err();
         assert!(matches!(err, CoreError::Network(_)));
     }
 }

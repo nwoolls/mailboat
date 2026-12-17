@@ -13245,11 +13245,11 @@ Releasing).*
       open email from a list, also in the email's ⋯ menu and ⌘K, always
       confirmed first. The app uses the best kind the list offers: the
       one-click request, sent from this computer (HTTPS only, public hosts
-      only, no redirect followed, no cookies); an email to the list's
+      only, no proxy, no redirect followed, no cookies); an email to the list's
       `mailto:` address, sent from the account the mail came to, which lands
-      in Sent; or the list's page, opened in the browser. Only for mail
-      Gmail authenticated (its own `Authentication-Results` says
-      `dkim=pass`), never in Spam or Trash. One-click and email are
+      in Sent; or the list's page, opened in the browser. Only when a DKIM
+      signature that Gmail passed covers the list headers (as RFC 8058 asks
+      for one-click), never in Spam or Trash. One-click and email are
       remembered per list and account on this computer, so the email then
       says "Unsubscribed"; a page isn't, since the app can't tell whether
       it was finished. Sync asks for the list headers with the others, at no
@@ -13406,6 +13406,15 @@ Releasing).*
       *(moved from 1.0.0 into 0.7.0, owner, 2026-12-17)*
 
 ### Bugs
+
+- [ ] The image client follows the system's proxy settings *(found in
+      the Unsubscribe review, 2026-12-17)*. Prefetching and an image's
+      Save, Copy and Open use `prefetch::public_client_builder`, whose
+      resolver keeps requests off the local network; through a proxy, the
+      proxy resolves the address instead, so that check never sees it.
+      Unsubscribe's one-click request turns proxies off. Decide whether
+      images should too (people behind a proxy that's the only way out
+      would lose remote images) or check the address another way.
 
 - [ ] Return in the search box gives up when the cache finds nothing,
       though Gmail is still searching *(found in review, 2026-12-15; from

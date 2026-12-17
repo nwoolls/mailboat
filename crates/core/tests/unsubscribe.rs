@@ -30,7 +30,15 @@ fn add_account(db: &Db, sub: &str) -> AccountId {
     .id
 }
 
-const PASS: &str = "mx.google.com; dkim=pass header.i=@news.x.example; spf=pass";
+/// Gmail's result for a signature over the list headers (`SIGNED`).
+const PASS: (&str, &str) = (
+    "Authentication-Results",
+    "mx.google.com; dkim=pass header.i=@news.x.example header.s=s1 header.b=Q1w2E3r4; spf=pass",
+);
+const SIGNED: (&str, &str) = (
+    "DKIM-Signature",
+    "v=1; a=rsa-sha256; d=news.x.example; s=s1; h=from:subject:list-unsubscribe:list-unsubscribe-post; bh=abc=; b=Q1w2E3r4T5y6U7i8=",
+);
 
 /// The fixture thread, with m2 sent by a mailing list carrying `headers`.
 fn list_thread(headers: &[(&str, &str)]) -> serde_json::Value {
@@ -100,7 +108,8 @@ fn sync_keeps_the_list_headers_and_the_reader_is_offered_the_best_kind() {
         &db,
         a,
         &list_thread(&[
-            ("Authentication-Results", PASS),
+            PASS,
+            SIGNED,
             (
                 "List-Unsubscribe",
                 "<mailto:leave@news.x.example>, <https://news.x.example/u?t=1>",
@@ -123,11 +132,7 @@ fn nothing_is_offered_in_spam_or_trash_or_for_unauthenticated_mail() {
     let m2 = message_id(&db, a, "m2");
     assert_eq!(state(&db, thread, m2), Unsubscribe::None, "no dkim=pass");
 
-    let thread = load(
-        &db,
-        a,
-        &list_thread(&[headers[0], ("Authentication-Results", PASS)]),
-    );
+    let thread = load(&db, a, &list_thread(&[headers[0], PASS, SIGNED]));
     assert_eq!(state(&db, thread, m2), offered(UnsubscribeKind::Website));
     for box_ in ["SPAM", "TRASH"] {
         label(&db, a, m2, box_);
@@ -142,7 +147,8 @@ fn nothing_is_offered_in_spam_or_trash_or_for_unauthenticated_mail() {
 async fn an_email_synced_before_is_asked_once() {
     let server = MockServer::start().await;
     let t = list_thread(&[
-        ("Authentication-Results", PASS),
+        PASS,
+        SIGNED,
         ("List-Unsubscribe", "<mailto:leave@news.x.example>"),
     ]);
     let m2_json = t["messages"][1].clone();
@@ -151,6 +157,7 @@ async fn an_email_synced_before_is_asked_once() {
         .and(query_param("format", "metadata"))
         .and(query_param("metadataHeaders", "List-Unsubscribe"))
         .and(query_param("metadataHeaders", "Authentication-Results"))
+        .and(query_param("metadataHeaders", "DKIM-Signature"))
         .respond_with(ResponseTemplate::new(200).set_body_json(m2_json))
         .expect(1)
         .mount(&server)
@@ -224,7 +231,8 @@ async fn the_email_kind_sends_from_the_account_and_remembers_the_list_for_that_a
     let db = Db::open_in_memory().unwrap();
     let (a, b) = (add_account(&db, "a"), add_account(&db, "b"));
     let t = list_thread(&[
-        ("Authentication-Results", PASS),
+        PASS,
+        SIGNED,
         (
             "List-Unsubscribe",
             "<mailto:leave@news.x.example?subject=Remove%20me>",
@@ -268,7 +276,8 @@ async fn the_website_kind_hands_back_the_page_and_isnt_remembered() {
         &db,
         a,
         &list_thread(&[
-            ("Authentication-Results", PASS),
+            PASS,
+            SIGNED,
             ("List-Unsubscribe", "<https://news.x.example/u?t=1>"),
         ]),
     );
@@ -293,29 +302,35 @@ async fn the_website_kind_hands_back_the_page_and_isnt_remembered() {
 }
 
 #[tokio::test]
-async fn nothing_is_done_for_an_email_in_the_trash() {
-    let db = Db::open_in_memory().unwrap();
-    let a = add_account(&db, "a");
-    load(
-        &db,
-        a,
-        &list_thread(&[
-            ("Authentication-Results", PASS),
-            ("List-Unsubscribe", "<mailto:leave@news.x.example>"),
-        ]),
-    );
-    let m2 = message_id(&db, a, "m2");
-    label(&db, a, m2, "TRASH");
-    let server = MockServer::start().await;
-    let (gmail, _) = client(&server.uri());
-    let result = unsubscribe::run(
-        &db,
-        &gmail,
-        &MemoryStore::default(),
-        &OneClick::new().unwrap(),
-        m2,
-    )
-    .await;
-    assert!(result.is_err());
-    assert!(server.received_requests().await.unwrap().is_empty());
+async fn nothing_is_done_for_an_email_in_spam_or_trash() {
+    for box_ in ["SPAM", "TRASH"] {
+        let db = Db::open_in_memory().unwrap();
+        let a = add_account(&db, "a");
+        load(
+            &db,
+            a,
+            &list_thread(&[
+                PASS,
+                SIGNED,
+                ("List-Unsubscribe", "<mailto:leave@news.x.example>"),
+            ]),
+        );
+        let m2 = message_id(&db, a, "m2");
+        label(&db, a, m2, box_);
+        let server = MockServer::start().await;
+        let (gmail, _) = client(&server.uri());
+        let result = unsubscribe::run(
+            &db,
+            &gmail,
+            &MemoryStore::default(),
+            &OneClick::new().unwrap(),
+            m2,
+        )
+        .await;
+        assert!(result.is_err(), "{box_}");
+        assert!(
+            server.received_requests().await.unwrap().is_empty(),
+            "{box_}"
+        );
+    }
 }

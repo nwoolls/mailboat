@@ -1,9 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import {
   commands,
   type MessageId,
   type MessageMeta,
   type ThreadId,
+  type UnsubscribeKind,
 } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { keys, useAccounts, useThread, useUnsubscribeFill } from "../../../shared/lib/queries";
@@ -41,9 +43,13 @@ export function UnsubscribeLink({
   if (!shown) return null;
   if (shown.kind === "done")
     return (
-      <span className="shrink-0 px-1 text-content/45" title={unsubscribedHint(shown.at)}>
-        Unsubscribed
-      </span>
+      <>
+        <span className="shrink-0 px-1 text-content/45" title={unsubscribedHint(shown.at)}>
+          Unsubscribed
+        </span>
+        {/* The date, for a screen reader: the tooltip is out of its reach. */}
+        <span className="sr-only">{unsubscribedHint(shown.at)}</span>
+      </>
     );
   return (
     <button
@@ -86,22 +92,28 @@ function Confirm({
   const accounts = useAccounts();
   const address = accounts.data?.find((a) => a.id === message.accountId)?.email ?? null;
   const list = listName(message.from);
-  const shown = unsubscribeShown(message.unsubscribe);
+  // What was offered when the dialog opened stays: an email moved to Spam
+  // meanwhile doesn't make the dialog vanish (and come back later on its
+  // own); the app checks again when confirmed, and says why it can't.
+  const [offer] = useState<UnsubscribeKind | null>(() => {
+    const shown = unsubscribeShown(message.unsubscribe);
+    return shown?.kind === "offered" ? shown.offer : null;
+  });
+  // Nothing to offer from the start: done here, so it can't open later.
+  useEffect(() => {
+    if (offer === null) onClose();
+  }, [offer, onClose]);
   const run = useMutation({
     mutationFn: () => unwrap(commands.messageUnsubscribe(message.id)),
     onSuccess: (result) => {
       void qc.invalidateQueries({ queryKey: keys.thread(threadId) });
       onClose();
-      const toast =
-        result === "unsubscribed" && shown?.kind === "offered"
-          ? unsubscribedToast(shown.offer, list)
-          : null;
+      const toast = result === "unsubscribed" && offer ? unsubscribedToast(offer, list) : null;
       if (toast) showToast({ message: toast });
     },
   });
-  // Left meanwhile (another email of the list), or no longer offered.
-  if (shown?.kind !== "offered") return null;
-  const copy = unsubscribeConfirm(shown.offer, list, address);
+  if (offer === null) return null;
+  const copy = unsubscribeConfirm(offer, list, address);
   return (
     <ConfirmDialog
       title={copy.title}

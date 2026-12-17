@@ -119,3 +119,51 @@ test("an email cached before the app kept list headers asks Gmail once", async (
     `message_unsubscribe_fill:${id}`,
   ]);
 });
+
+type Hooks = {
+  __setUnsubscribe: (id: number, state: { state: string; kind?: string }) => void;
+  __invalidateAll: () => Promise<void>;
+  __releaseFill: () => void;
+  __fetching: () => number;
+};
+
+test("a late answer from Gmail doesn't bring back an offer that's gone", async ({ page }) => {
+  const { newest, id } = await open(page, "&unsubscribe=unknown&unsubscribeFill=held");
+  await expect.poll(() => order(page)).toContain(`message_unsubscribe_fill:${id}`);
+  // Gmail's answer is kept, then the email goes to Spam before the answer
+  // reaches the reader.
+  await page.evaluate((email) => {
+    const w = window as unknown as Hooks;
+    w.__setUnsubscribe(email, { state: "none" });
+    w.__releaseFill();
+  }, id);
+  await expect.poll(() => page.evaluate(() => (window as unknown as Hooks).__fetching())).toBe(0);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
+  await expect(newest.getByRole("button", { name: "Unsubscribe", exact: true })).toHaveCount(0);
+});
+
+test("the dialog stays while open, and doesn't come back on its own", async ({ page }) => {
+  const { newest, id } = await open(page, "&unsubscribe=oneClick");
+  await newest.getByRole("button", { name: "Unsubscribe", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: /^Unsubscribe from .+\?$/ });
+  await expect(dialog).toBeVisible();
+  // The email stops offering it (moved to Spam elsewhere): the dialog
+  // stays, and the app checks again when confirmed.
+  await page.evaluate(async (email) => {
+    const w = window as unknown as Hooks;
+    w.__setUnsubscribe(email, { state: "none" });
+    await w.__invalidateAll();
+  }, id);
+  await expect(newest.getByRole("button", { name: "Unsubscribe", exact: true })).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  // Offered again later (back from Spam): no dialog until it's pressed.
+  await page.evaluate(async (email) => {
+    const w = window as unknown as Hooks;
+    w.__setUnsubscribe(email, { state: "offered", kind: "oneClick" });
+    await w.__invalidateAll();
+  }, id);
+  await expect(newest.getByRole("button", { name: "Unsubscribe", exact: true })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+});

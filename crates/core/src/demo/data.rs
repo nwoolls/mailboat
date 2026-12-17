@@ -385,12 +385,25 @@ pub fn build(d: &Draft<'_>, now_ms: u64) -> Result<Vec<u8>> {
             .references(d.references.to_vec());
     }
     if let Some(list) = d.list {
-        // Gmail's own verdict on the sender, which Unsubscribe needs.
+        // A signature over the list headers, and Gmail's verdict that it
+        // passed, which Unsubscribe needs. The signature is made up: the
+        // demo's Gmail doesn't check it.
         let domain = d.from.email.rsplit_once('@').map_or("", |(_, d)| d);
-        builder = builder.header(
-            "Authentication-Results",
-            Raw::new(format!("mx.google.com; dkim=pass header.i=@{domain}")),
-        );
+        builder = builder
+            .header(
+                "Authentication-Results",
+                Raw::new(format!(
+                    "mx.google.com; dkim=pass header.i=@{domain} header.s=demo header.b=DemoSig0"
+                )),
+            )
+            .header(
+                "DKIM-Signature",
+                Raw::new(format!(
+                    "v=1; a=rsa-sha256; d={domain}; s=demo; \
+                     h=from:subject:list-id:list-unsubscribe:list-unsubscribe-post; \
+                     bh=DemoBody0=; b=DemoSig0DemoSig0="
+                )),
+            );
         if let Some(id) = &list.id {
             builder = builder.header("List-Id", Raw::new(format!("<{id}>")));
         }
