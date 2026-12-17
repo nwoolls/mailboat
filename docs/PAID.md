@@ -82,9 +82,10 @@ people already using the free route.
   yearly. Polar is the merchant of record, so it handles sales tax. The
   price is decided with the sandbox purchase and is not written in this
   repository.
-- A license covers up to 3 devices. Settings shows the plan, a "Deactivate
-  this device" button that frees a slot, and a link to Polar's customer
-  portal to manage the subscription. *(Built 2026-12-17 as Settings →
+- A license covers up to 3 devices. Settings shows the license, a "Remove
+  this Mac" ("this computer" elsewhere) button that frees a slot, and a
+  link to Polar's customer portal, which shows the plan and manages the
+  subscription. *(Built 2026-12-17 as Settings →
   Subscription, listed only on the paid route: the license's state, its
   key, a key to enter when it's ending or ended, Polar's customer portal,
   and "Remove this Mac" (or "this computer"), which needs Polar to answer.

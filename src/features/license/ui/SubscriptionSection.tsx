@@ -1,8 +1,14 @@
+import { useIsMutating } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { commands, type LicenseInfo, type PolarPage } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { IS_MAC } from "../../../shared/lib/platform";
-import { useActivateLicense, useDeactivateLicense, useLicense } from "../../../shared/lib/queries";
+import {
+  ACTIVATE_LICENSE,
+  useActivateLicense,
+  useDeactivateLicense,
+  useLicense,
+} from "../../../shared/lib/queries";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { Button, Group, Row } from "../../settings/ui/controls";
 import { activationError, covers, licenseStatus } from "../model/license";
@@ -147,6 +153,9 @@ function KeyRow({ onDone }: { onDone: () => void }) {
 function ComputerGroup({ limit }: { limit: number | null }) {
   const [confirming, setConfirming] = useState(false);
   const remove = useDeactivateLicense();
+  // A key still being checked could replace this license; removing would
+  // then free the new one's place, so it waits.
+  const activating = useIsMutating({ mutationKey: ACTIVATE_LICENSE }) > 0;
   const This = THIS.charAt(0).toUpperCase() + THIS.slice(1);
   return (
     <Group title={This}>
@@ -154,7 +163,7 @@ function ComputerGroup({ limit }: { limit: number | null }) {
         label={`Remove ${THIS}`}
         description={`${covers(limit)}Removing ${THIS} frees its place; Gmail sync and sending pause here until you enter a key again.`}
       >
-        <Button danger onClick={() => setConfirming(true)}>
+        <Button danger disabled={activating} onClick={() => setConfirming(true)}>
           Remove {THIS}
         </Button>
       </Row>

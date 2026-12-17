@@ -4095,8 +4095,8 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       discounted subscription keeps its key; price decided then
 - [ ] License in the app: key in the keychain, checked with Polar's
       public API about once a day, 7 days' grace offline; Settings shows
-      the plan, "Deactivate this device" and a link to Polar's customer
-      portal
+      the license, "Remove this Mac" and a link to Polar's customer
+      portal, which shows the plan
       *(2026-12-16: `mail_core::license` activates a key, keeps the key in
       the keychain and the activation in the database, checks with Polar
       once a day (an hour after a check that couldn't reach it), and keeps
@@ -4127,7 +4127,8 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       and removing this computer; also the email address the license was
       bought with and how many computers it covers, from Polar's answer.
       The plan, price and renewal date stay on Polar's portal (no server
-      of ours to read them). Activating a key syncs every account
+      of ours to read them). Removing this computer also drops the access
+      tokens kept in memory, so sync and sending stop at once. Activating a key syncs every account
       again at once. Left: the release workflow passing the organization
       and both addresses)*
 - [ ] An ended subscription (canceled anywhere, failed payment, trial

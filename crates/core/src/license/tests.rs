@@ -368,6 +368,31 @@ async fn entering_the_same_key_again_checks_it_without_taking_another_place() {
     );
 }
 
+#[tokio::test]
+async fn the_same_ended_key_while_polar_cant_be_reached_fails_as_a_network_error() {
+    let server = MockServer::start().await;
+    let e = endpoint(&server);
+    Mock::given(method("POST"))
+        .and(path("/v1/customer-portal/license-keys/validate"))
+        .respond_with(ResponseTemplate::new(503))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let (db, secrets) = licensed(&e, GRACE + DAY, LastAnswer::Granted);
+    let s = activate(&db, &secrets, &reqwest::Client::new(), &e, KEY).await;
+    assert!(matches!(s, Err(CoreError::Network(_))), "{s:?}");
+    // The failed check is still recorded.
+    assert_eq!(
+        record(&db.conn()).unwrap().unwrap().answer,
+        LastAnswer::Unreachable
+    );
+
+    // Within the 7 days the license still works, so the same case succeeds.
+    let (db, secrets) = licensed(&e, DAY, LastAnswer::Granted);
+    let s = activate(&db, &secrets, &reqwest::Client::new(), &e, KEY).await;
+    assert!(matches!(s, Ok(Status::Unverified { .. })), "{s:?}");
+}
+
 /// A keychain that can't save.
 struct LockedStore;
 

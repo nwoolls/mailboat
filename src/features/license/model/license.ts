@@ -80,7 +80,7 @@ export function licenseStatus(info: LicenseInfo, now: number): LicenseStatus {
       return {
         tone: "off",
         label: "Paused",
-        text: `Polar couldn’t be reached for 7 days. ${PAUSED} They start again once Polar confirms the license.`,
+        text: `Polar hasn’t confirmed the license for 7 days. ${PAUSED} They start again once Polar confirms it.`,
         needsKey: true,
       };
     case "endedRefused":

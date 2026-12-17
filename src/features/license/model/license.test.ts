@@ -103,7 +103,7 @@ describe("licenseStatus", () => {
       expect(s.text).toContain("paused");
     }
     expect(licenseStatus(at({ state: "ended", until: null }), now).text).toContain(
-      "couldn’t be reached",
+      "hasn’t confirmed the license for 7 days",
     );
   });
 });

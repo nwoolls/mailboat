@@ -317,6 +317,9 @@ pub async fn license_deactivate(
         publish(&app, &state.db, true);
     }
     done?;
+    // The paid accounts' access tokens kept in memory would otherwise
+    // work for up to an hour; without them, sync and sending stop now.
+    state.forget_access_tokens().await;
     Ok(info(&state.db)?)
 }
 

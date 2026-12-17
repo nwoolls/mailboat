@@ -16,10 +16,49 @@ async function openSubscription(page: Page, query: string) {
 }
 
 test("Subscription isn't listed off the paid route", async ({ page }) => {
-  await page.goto("/tests/browser/harness.html?mode=shell&synced=1");
-  await page.getByRole("button", { name: "Settings" }).click();
-  await expect(page.getByRole("button", { name: "Notifications" })).toBeVisible();
+  // A build without the paid option, and one with it whose only account is
+  // on the free route, with no license here.
+  for (const query of ["", "&license=none&freeAccounts"]) {
+    await page.goto(`/tests/browser/harness.html?mode=shell&synced=1${query}`);
+    await page.getByRole("button", { name: "Settings" }).click();
+    await expect(page.getByRole("button", { name: "Notifications" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Subscription" })).toHaveCount(0);
+  }
+});
+
+test("removing the last license off the paid route goes back to General", async ({ page }) => {
+  await openSubscription(page, "&license=active&freeAccounts");
+  await page.getByRole("button", { name: /^Remove this (Mac|computer)$/ }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /^Remove this (Mac|computer)$/ })
+    .click();
   await expect(page.getByRole("button", { name: "Subscription" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "General" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+});
+
+test("without a limit from Polar, the page names no number", async ({ page }) => {
+  await openSubscription(page, "&license=active&limit=none");
+  await expect(page.getByText(/^Removing this (Mac|computer) frees its place/)).toBeVisible();
+  await expect(page.getByText(/covers/)).toHaveCount(0);
+});
+
+test("a computer can't be removed while a new key is being checked", async ({ page }) => {
+  await openSubscription(page, "&license=refused&activate=held");
+  const remove = page.getByRole("button", { name: /^Remove this (Mac|computer)$/ });
+  await page.getByRole("button", { name: "Enter a key" }).click();
+  await page.getByLabel("License key").fill("MADE-UP-KEY");
+  await page.getByRole("button", { name: "Activate" }).click();
+  await expect(page.getByRole("button", { name: "Checking" })).toBeVisible();
+  await expect(remove).toBeDisabled();
+  await page.evaluate(() =>
+    (window as unknown as { __releaseActivate: () => void }).__releaseActivate(),
+  );
+  await expect(page.getByText("Checked with Polar today.")).toBeVisible();
+  await expect(remove).toBeEnabled();
 });
 
 test("an active license shows who it's for, its key, its limit and Polar's page", async ({
@@ -29,7 +68,7 @@ test("an active license shows who it's for, its key, its limit and Polar's page"
   await expect(page.getByText("Checked with Polar today.")).toBeVisible();
   await expect(page.getByText("billing@x.example")).toBeVisible();
   await expect(page.getByText("****-1F37")).toBeVisible();
-  await expect(page.getByText(/^Your license covers up to 3 computers\./)).toBeVisible();
+  await expect(page.getByText(/^Your license covers up to 5 computers\./)).toBeVisible();
   await expect(page.getByRole("button", { name: "Enter a key" })).toHaveCount(0);
   await page.getByRole("button", { name: "Open Polar" }).click();
   await expect.poll(() => order(page)).toContain("license_open:portal");

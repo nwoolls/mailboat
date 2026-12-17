@@ -400,8 +400,10 @@ static CHANGING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// its place on Polar is freed (if that fails, it can be removed in Polar's
 /// customer portal). The same key again is checked, not counted twice,
 /// unless Polar refuses it (this device removed in the portal, say): then
-/// it's activated again. If saving fails after Polar counted the device,
-/// the place is given back.
+/// it's activated again, and unless Polar couldn't be reached and the
+/// license no longer allows the paid client: then it fails as a network
+/// error, as a new key would. If saving fails after Polar counted the
+/// device, the place is given back.
 pub async fn activate(
     db: &Db,
     secrets: &dyn SecretStore,
@@ -418,9 +420,11 @@ pub async fn activate(
     let old_key = secrets.get(KEY_SECRET)?;
     if old.is_some() && old_key.as_deref() == Some(key) {
         let status = check_now(db, secrets, http, endpoint).await?;
-        let refused =
-            record_for(&db.conn(), endpoint)?.is_some_and(|r| r.answer == LastAnswer::Refused);
-        if !refused {
+        let answer = record_for(&db.conn(), endpoint)?.map(|r| r.answer);
+        if answer == Some(LastAnswer::Unreachable) && !status.allows_paid_client() {
+            return Err(CoreError::Network("Polar couldn't be reached".into()));
+        }
+        if answer != Some(LastAnswer::Refused) {
             return Ok(status);
         }
     }
