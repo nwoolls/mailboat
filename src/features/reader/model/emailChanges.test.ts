@@ -30,6 +30,7 @@ const email = (id: number, over: Partial<MessageMeta> = {}): MessageMeta => ({
   trashed: false,
   inInbox: true,
   labelIds: [],
+  unsubscribe: { state: "none" },
   ...over,
 });
 

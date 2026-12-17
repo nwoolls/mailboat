@@ -1,3 +1,5 @@
+import type { Unsubscribe } from "../../../platform/tauri/bindings";
+
 /**
  * What can be done to one email in a conversation (its ⋯ menu, the
  * buttons that show over its header, and ⌘K's "This email" group),
@@ -10,6 +12,7 @@ export type EmailAction =
   | "print"
   | "translate"
   | "original"
+  | "unsubscribe"
   | "unreadFromHere"
   | "label"
   | "delete"
@@ -32,6 +35,12 @@ export const EMAIL_MENU: (EmailActionInfo | null)[] = [
   { id: "print", title: "Print this email…", paletteTitle: "Print this email…" },
   { id: "translate", title: "Translate", paletteTitle: "Translate this email" },
   { id: "original", title: "Show original", paletteTitle: "Show original of this email" },
+  // Only on mail from a list the app can leave (`MessageMeta.unsubscribe`).
+  {
+    id: "unsubscribe",
+    title: "Unsubscribe…",
+    paletteTitle: "Unsubscribe from this email’s mailing list…",
+  },
   null,
   {
     id: "unreadFromHere",
@@ -54,10 +63,16 @@ export const EMAIL_ACTIONS: EmailActionInfo[] = EMAIL_MENU.filter(
  * deleted again (deleting forever needs a permission the app doesn't ask
  * for), and has Move this email to Inbox instead (owner, 2026-12-05),
  * which a conversation only partly in the Trash has no other way to do.
+ * Unsubscribe is there only while the email offers it (not for a list
+ * already left: its line says so).
  */
-export function emailActionApplies(id: EmailAction, email: { trashed: boolean }): boolean {
+export function emailActionApplies(
+  id: EmailAction,
+  email: { trashed: boolean; unsubscribe: Unsubscribe },
+): boolean {
   if (id === "delete") return !email.trashed;
   if (id === "toInbox") return email.trashed;
+  if (id === "unsubscribe") return email.unsubscribe.state === "offered";
   return true;
 }
 

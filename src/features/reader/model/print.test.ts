@@ -21,6 +21,7 @@ function message(over: Partial<MessageMeta>): MessageMeta {
     trashed: false,
     inInbox: true,
     labelIds: [],
+    unsubscribe: { state: "none" },
     ...over,
   };
 }

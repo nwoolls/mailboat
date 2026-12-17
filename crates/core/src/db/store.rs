@@ -45,6 +45,9 @@ pub struct IncomingMessage {
     pub in_reply_to: Option<String>,
     pub references: Option<String>,
     pub has_attachments: bool,
+    /// Its mailing list's headers (`unsubscribe`); `None` when the
+    /// message wasn't read with them, which leaves what's kept alone.
+    pub list: Option<crate::unsubscribe::ListHeaders>,
 }
 
 /// A complete thread: the messages listed are all the messages it has.
@@ -194,8 +197,8 @@ pub fn upsert_thread(
         tx.execute(
             &format!("INSERT INTO messages (id, account_id, thread_id, gmail_message_id, internal_date, subject, snippet,
                from_name, from_email, to_json, cc_json, rfc822_message_id, in_reply_to, references_header, has_attachments,
-               reply_to_json, bcc_json)
-             VALUES ({NEXT_MESSAGE_ID}, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+               reply_to_json, bcc_json, list_json)
+             VALUES ({NEXT_MESSAGE_ID}, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
              ON CONFLICT (account_id, gmail_message_id) DO UPDATE SET
                thread_id = excluded.thread_id, internal_date = excluded.internal_date,
                subject = excluded.subject, snippet = excluded.snippet,
@@ -204,6 +207,7 @@ pub fn upsert_thread(
                reply_to_json = excluded.reply_to_json, bcc_json = excluded.bcc_json,
                rfc822_message_id = excluded.rfc822_message_id, in_reply_to = excluded.in_reply_to,
                references_header = excluded.references_header,
+               list_json = COALESCE(excluded.list_json, messages.list_json),
                -- Once the body is fetched, its attachment list is the
                -- real answer; the header-only guess mustn't overwrite it.
                has_attachments = CASE WHEN EXISTS (
@@ -227,6 +231,7 @@ pub fn upsert_thread(
                 msg.has_attachments,
                 serde_json::to_string(&msg.reply_to)?,
                 serde_json::to_string(&msg.bcc)?,
+                msg.list.as_ref().map(serde_json::to_string).transpose()?,
             ],
         )?;
         let message_id: MessageId = tx.query_row(
