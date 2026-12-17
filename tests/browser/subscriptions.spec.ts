@@ -180,6 +180,26 @@ test("says so when finding lists stopped on an error", async ({ page }) => {
   await expect(view(page)).not.toContainText("Finding mailing lists");
 });
 
+test("says so when finding lists couldn't start", async ({ page }) => {
+  await open(page, "&subscriptions=0&subscriptionsFill=error");
+  await expect(view(page)).toContainText("Couldn’t check all your recent mail for lists.");
+  // Not "nothing here": it couldn't look.
+  await expect(view(page)).not.toContainText("No mailing lists");
+});
+
+test("opening it moves focus to it and leaves the mail behind it unselected", async ({ page }) => {
+  await load(page);
+  await page.getByRole("option").first().click();
+  await expect(page.getByRole("option", { selected: true })).toHaveCount(1);
+  await allAccountsRow(page).click();
+  await expect(view(page).getByRole("heading", { name: "Subscriptions" })).toBeFocused();
+  // Commands from the menu or the palette have nothing to act on.
+  await page.keyboard.press("Escape");
+  await expect(view(page)).toHaveCount(0);
+  await expect(page.getByRole("option").first()).toBeVisible();
+  await expect(page.getByRole("option", { selected: true })).toHaveCount(0);
+});
+
 const step = (page: Page, done: number, failed = false) =>
   page.evaluate(
     ([d, f]) =>

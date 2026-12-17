@@ -44,14 +44,20 @@ export function SubscriptionsPage({
 }) {
   const qc = useQueryClient();
   const lists = useSubscriptions(filter);
-  const fills = useSubscriptionsFill(filter);
-  const progress = fillTotal(fills);
-  const failed = fillFailed(fills);
+  const fill = useSubscriptionsFill(filter);
+  const progress = fillTotal(fill.fills);
+  const failed = fill.failed || fillFailed(fill.fills);
   const [left, setLeft] = useState<Subscription[]>([]);
   const [asking, setAsking] = useState<Subscription | null>(null);
   const rows = shownRows(lists.data ?? [], left);
   // Account dots only where lists from several accounts mix.
   const multi = filter.kind === "all" && accounts.length > 1;
+
+  // Focus moves to the view, so the keyboard and screen readers start here.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, []);
 
   const onCloseRef = useRef(onClose);
   useEffect(() => {
@@ -81,7 +87,11 @@ export function SubscriptionsPage({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-4xl flex-col px-8 pt-8 pb-16">
           <header className="pb-5">
-            <h1 tabIndex={-1} className="text-lg font-semibold text-content outline-none">
+            <h1
+              ref={heading}
+              tabIndex={-1}
+              className="text-lg font-semibold text-content outline-none"
+            >
               {SUBSCRIPTIONS_TITLE}
             </h1>
             <p className="mt-1 text-[13px] text-content/50">{SUBSCRIPTIONS_DESCRIPTION}</p>
@@ -128,6 +138,7 @@ export function SubscriptionsPage({
             </ul>
           ) : (
             lists.isSuccess &&
+            fill.ready &&
             !progress &&
             !failed && (
               <div className="flex flex-col items-center gap-2 py-16 text-center text-[13px]">

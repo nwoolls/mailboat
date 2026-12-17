@@ -409,6 +409,7 @@ const onboardingAccounts =
  * until a fill-in has reported progress. `&subscriptionsFill=1`: a fill-in
  * is under way in account 1, at 0 of 120 emails;
  * `window.__fillStep(done, failed)` reports progress as Rust would.
+ * `&subscriptionsFill=error`: starting the fill-in fails.
  */
 const subscriptionLists = [
   {
@@ -1414,6 +1415,8 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "subscriptions_fill":
       record("subscriptions_fill");
+      if (subscriptionsParams.get("subscriptionsFill") === "error")
+        throw { kind: "db", message: "database is locked" };
       return subscriptionsParams.get("subscriptionsFill") === "1"
         ? [{ accountId: 1, done: 0, total: 120, failed: false }]
         : [];

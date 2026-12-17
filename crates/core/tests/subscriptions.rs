@@ -208,6 +208,18 @@ fn lists_are_counted_per_account_busiest_first() {
             &lumen,
         ),
     );
+    // A reply being written to it quotes the list's headers too.
+    store_email(
+        &db,
+        a,
+        message(
+            "draft",
+            "Lumen Notes <notes@lumen.example>",
+            1,
+            &["DRAFT"],
+            &lumen,
+        ),
+    );
     store_email(
         &db,
         a,
@@ -499,5 +511,55 @@ async fn fill_stops_once_the_account_is_removed() {
     assert!(
         server.received_requests().await.unwrap().is_empty(),
         "nothing asked"
+    );
+}
+
+#[tokio::test]
+async fn fill_stops_between_chunks_when_the_account_is_removed() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    for i in 0..30 {
+        store_email(
+            &db,
+            a,
+            message(
+                &format!("m{i}"),
+                "Priya Raman <priya@example.com>",
+                1,
+                &["INBOX"],
+                &[],
+            ),
+        );
+    }
+    db.conn()
+        .execute("UPDATE messages SET list_json = NULL", [])
+        .unwrap();
+    let ids = subscriptions::unknown(&db.conn(), a, NOW).unwrap();
+    assert_eq!(ids.len(), 30, "more than one chunk");
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/batch/gmail/v1"))
+        .respond_with(Headers(std::collections::HashMap::new()))
+        .mount(&server)
+        .await;
+    let pacer = QuotaPacer::new(1e-9, 1_000.0);
+    let (gmail, _) = client(&server.uri());
+    let gmail = gmail.with_pacer(pacer).interactive();
+    let mut seen = Vec::new();
+    subscriptions::fill(&db, &gmail, a, &ids, |done| {
+        seen.push(done);
+        // Removed while the first chunk's answers were being stored.
+        db.conn()
+            .execute("DELETE FROM accounts WHERE id = ?1", [a])
+            .unwrap();
+    })
+    .await
+    .unwrap();
+    assert_eq!(seen, vec![25], "the second chunk never starts");
+    assert_eq!(
+        server.received_requests().await.unwrap().len(),
+        5,
+        "the first chunk's batches only"
     );
 }

@@ -843,6 +843,26 @@ export function Shell() {
     },
     [shownKey, setSearch, setEditingSearch, categoryPick],
   );
+  // Subscriptions leaves the mail as going to a folder does: nothing open,
+  // selected or searched, and no menu or picker left over, so nothing it
+  // covers can be acted on (Settings replaces it).
+  const openSubscriptions = useCallback(
+    (filter: AccountFilter) => {
+      setSettings(null);
+      setSearch("");
+      setEditingSearch(null);
+      setSelectedId(null);
+      setCursorId(null);
+      setChecked(NONE);
+      setRangeEnd(null);
+      setLabelAnchor(null);
+      setLabelFor(null);
+      setMoreAnchor(null);
+      setRowMenu(null);
+      setSubscriptions(filter);
+    },
+    [setSearch, setEditingSearch],
+  );
   // The saved search the list shows (or whose search is being changed).
   const shownSaved = editingSearch ?? savedSearchFor(selection, savedSearches);
   // Edit search: the folder's search goes into the search box, and the
@@ -1738,8 +1758,7 @@ export function Shell() {
         setShortcutsOpen(true);
         return;
       case "subscriptions":
-        setSettings(null);
-        setSubscriptions(baseSelection.accounts);
+        openSubscriptions(baseSelection.accounts);
         return;
       default: {
         const view = goToView(id.slice(3));
@@ -2285,7 +2304,7 @@ export function Shell() {
                   errorInNotice={signedOutNotices.list.some((a) => a.email === signIn.hint)}
                   onEditSavedSearch={startEditing}
                   subscriptions={subscriptions}
-                  onSubscriptions={setSubscriptions}
+                  onSubscriptions={openSubscriptions}
                 />
               </div>
               {settings && (
@@ -2346,7 +2365,7 @@ export function Shell() {
               errorInNotice={signedOutNotices.list.some((a) => a.email === signIn.hint)}
               onEditSavedSearch={startEditing}
               subscriptions={subscriptions}
-              onSubscriptions={setSubscriptions}
+              onSubscriptions={openSubscriptions}
             />
           </div>
         )}

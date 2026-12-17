@@ -1924,8 +1924,15 @@ pub async fn subscriptions_fill(
         if unknown.is_empty() {
             continue;
         }
-        // Signed out: its sync shows that; nothing to ask with.
+        // No client to ask with (its setup couldn't load): said as a
+        // failure, so the view doesn't read as "no mailing lists".
         let Ok(gmail) = state.gmail_for(account) else {
+            running.push(subscriptions::FillProgress {
+                account_id: account,
+                done: unknown.len() as u32,
+                total: unknown.len() as u32,
+                failed: true,
+            });
             continue;
         };
         let progress = subscriptions::FillProgress {
@@ -1955,15 +1962,17 @@ pub async fn subscriptions_fill(
                     &format!("finding mailing lists failed: {}", e.for_log()),
                 );
             }
-            // The last report goes before the claim is released, so it
-            // can't arrive after a new run's first.
+            // The last report and the release happen under one lock: a
+            // new run can't start before it, and a call can't read the
+            // claim's older progress after it.
+            let mut fills = state.fills.lock().unwrap();
             let _ = SubscriptionsFillEvent(subscriptions::FillProgress {
                 done: progress.total,
                 failed: result.is_err(),
                 ..progress
             })
             .emit(&app);
-            state.fills.lock().unwrap().remove(&account);
+            fills.remove(&account);
         });
     }
     Ok(running)

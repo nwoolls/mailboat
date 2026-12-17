@@ -405,35 +405,45 @@ export function useSubscriptions(accounts: AccountFilter) {
  * way in these accounts. `useMailEvents` reads the lists again as each
  * batch comes in, so they show up as they're found. It goes on after the view closes.
  */
-export function useSubscriptionsFill(accounts: AccountFilter): FillProgress[] {
+export function useSubscriptionsFill(accounts: AccountFilter): {
+  fills: FillProgress[];
+  /** `subscriptions_fill` has answered: until then, "no lists" isn't known. */
+  ready: boolean;
+  /** Starting failed: the view can't tell whether it checked. */
+  failed: boolean;
+} {
   const filterKey = JSON.stringify(accounts);
-  // Kept with the accounts they're for, so another filter starts empty.
-  const [state, setState] = useState<{ key: string; fills: FillProgress[] }>({
-    key: filterKey,
-    fills: [],
-  });
-  const fills = state.key === filterKey ? state.fills : [];
+  // Kept with the accounts they're for, so another filter starts afresh.
+  const [state, setState] = useState<{
+    key: string;
+    fills: FillProgress[];
+    ready: boolean;
+    failed: boolean;
+  }>({ key: filterKey, fills: [], ready: false, failed: false });
+  const mine = state.key === filterKey ? state : { fills: [], ready: false, failed: false };
   useEffect(() => {
     if (!IS_TAURI) return;
     const filter = JSON.parse(filterKey) as AccountFilter;
-    const mine = (id: AccountId) => filter.kind === "all" || filter.ids.includes(id);
+    const covers = (id: AccountId) => filter.kind === "all" || filter.ids.includes(id);
+    const fresh = { key: filterKey, fills: [], ready: false, failed: false };
     let live = true;
     // The lists themselves are read again by `useMailEvents`, view open or not.
     const unlisten = events.subscriptionsFillEvent.listen(({ payload }) => {
-      if (live && mine(payload.accountId))
-        setState((s) => ({
-          key: filterKey,
-          fills: withProgress(s.key === filterKey ? s.fills : [], payload),
-        }));
+      if (live && covers(payload.accountId))
+        setState((s) => {
+          const at = s.key === filterKey ? s : fresh;
+          return { ...at, fills: withProgress(at.fills, payload) };
+        });
     });
     void unlisten.then(() =>
       commands.subscriptionsFill(filter).then((r) => {
-        if (!live || r.status !== "ok") return;
-        // Reports that came in meanwhile are newer than this answer.
+        if (!live) return;
         setState((s) => {
-          const known = s.key === filterKey ? s.fills : [];
-          const fresh = r.data.filter((p) => !known.some((x) => x.accountId === p.accountId));
-          return { key: filterKey, fills: [...known, ...fresh] };
+          const at = s.key === filterKey ? s : fresh;
+          if (r.status !== "ok") return { ...at, ready: true, failed: true };
+          // Reports that came in meanwhile are newer than this answer.
+          const added = r.data.filter((p) => !at.fills.some((x) => x.accountId === p.accountId));
+          return { ...at, ready: true, fills: [...at.fills, ...added] };
         });
       }),
     );
@@ -442,7 +452,7 @@ export function useSubscriptionsFill(accounts: AccountFilter): FillProgress[] {
       void unlisten.then((fn) => fn());
     };
   }, [filterKey]);
-  return fills;
+  return { fills: mine.fills, ready: mine.ready, failed: mine.failed };
 }
 
 /** Every address mail can be sent from (accounts and their Gmail aliases). */

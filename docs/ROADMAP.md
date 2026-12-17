@@ -13290,8 +13290,9 @@ Releasing).*
       of the list and reader, opened from a row in the sidebar (owner:
       last in All accounts, and under More after Trash in each account) or
       from ⌘K and the Mailbox menu. Going to a folder, searching or opening
-      Settings closes it, and the toolbar's actions are off while it
-      covers the mail. It shows the mailing
+      Settings closes it. Opening it clears the selected conversation and
+      the search, so no command acts on mail it hides, and moves focus to
+      its heading. It shows the mailing
       lists the Unsubscribe button can leave (signed list headers, never Spam,
       Trash, Sent or Drafts) with mail in the last 30 days, one row per
       list and account, busiest first, with an exact count ("23 emails"),
@@ -13308,7 +13309,8 @@ Releasing).*
       the five list headers, 20 units each, in batches paced like sync),
       in the background, showing its progress; lists show up as they're
       found and it keeps going if the view is left, until the account is
-      removed. If it stops on an error, the view says so, and it tries
+      removed. If it stops on an error or can't start, the view says so
+      instead of "No mailing lists", and it tries
       again the next time. Esc goes back to the mail. The owner hasn't tried it yet.)*
 
 - [ ] Keep translations after Mailboat quits *(known limitation, owner,
