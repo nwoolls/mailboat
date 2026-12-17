@@ -69,6 +69,7 @@ export async function refreshImageRules(qc: QueryClient, { opened = true } = {})
 export const keys = {
   accounts: ["accounts"] as const,
   oauthSetup: ["oauthSetup"] as const,
+  license: ["license"] as const,
   cacheResetNotice: ["cacheResetNotice"] as const,
   syncStates: ["syncStates"] as const,
   labels: (filter: AccountFilter) => ["labels", filter] as const,
@@ -142,6 +143,35 @@ export function useOAuthSetup() {
     queryKey: keys.oauthSetup,
     queryFn: () => commands.oauthSetup(),
     enabled: IS_TAURI,
+  });
+}
+
+/**
+ * Where this computer's license for the paid option stands
+ * (docs/PAID.md), read again whenever Rust says it changed.
+ */
+export function useLicense() {
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!IS_TAURI) return;
+    const unlisten = events.licenseChangedEvent.listen(
+      () => void qc.invalidateQueries({ queryKey: keys.license }),
+    );
+    return () => void unlisten.then((fn) => fn());
+  }, [qc]);
+  return useQuery({
+    queryKey: keys.license,
+    queryFn: () => unwrap(commands.licenseStatus()),
+    enabled: IS_TAURI,
+  });
+}
+
+/** Activates a license key on this computer; its answer is the license as it now stands. */
+export function useActivateLicense() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (key: string) => unwrap(commands.licenseActivate(key)),
+    onSuccess: (info) => qc.setQueryData(keys.license, info),
   });
 }
 

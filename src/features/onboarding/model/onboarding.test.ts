@@ -11,6 +11,7 @@ import {
   isSyncing,
   makeProjectId,
   nextStage,
+  shownStage,
   parseProgress,
   plainError,
   showContinueNote,
@@ -30,6 +31,7 @@ describe("parseProgress", () => {
     const p = parseProgress(
       JSON.stringify({
         stage: "accounts",
+        route: "own",
         path: "gcloud",
         done: ["users", "publish", "nonsense", "branding"],
         projectId: "mail-abc123",
@@ -38,14 +40,18 @@ describe("parseProgress", () => {
     );
     expect(p).toEqual({
       stage: "accounts",
+      route: "own",
       path: "gcloud",
       done: ["branding", "users"],
       projectId: "mail-abc123",
       finished: false,
       started: true,
     });
-    expect(parseProgress(JSON.stringify({ stage: "x", projectId: "BAD ID" }))).toMatchObject({
+    expect(
+      parseProgress(JSON.stringify({ stage: "x", route: "free", projectId: "BAD ID" })),
+    ).toMatchObject({
       stage: "welcome",
+      route: null,
       projectId: null,
     });
   });
@@ -117,12 +123,42 @@ describe("the note that says you can continue", () => {
 });
 
 describe("nextStage", () => {
+  const own = {
+    configured: false,
+    paidAvailable: false,
+    licensed: false,
+    route: null,
+  };
+
   it("goes in order, past Google when a client is already set up", () => {
-    expect(nextStage("welcome", false)).toBe("google");
-    expect(nextStage("welcome", true)).toBe("accounts");
-    expect(nextStage("google", true)).toBe("accounts");
-    expect(nextStage("accounts", true)).toBe("yours");
-    expect(nextStage("yours", true)).toBeNull();
+    expect(nextStage("welcome", own)).toBe("google");
+    expect(nextStage("welcome", { ...own, configured: true })).toBe("accounts");
+    expect(nextStage("google", own)).toBe("accounts");
+    expect(nextStage("accounts", own)).toBe("yours");
+    expect(nextStage("yours", own)).toBeNull();
+  });
+
+  it("asks the route only with the paid option", () => {
+    const paid = { ...own, paidAvailable: true };
+    expect(nextStage("welcome", paid)).toBe("route");
+    expect(nextStage("route", { ...paid, route: "own" })).toBe("google");
+    expect(nextStage("route", { ...paid, route: "own", configured: true })).toBe("accounts");
+  });
+
+  it("enters a key on the paid route unless a license is here", () => {
+    const paid = { ...own, paidAvailable: true, route: "paid" as const };
+    expect(nextStage("route", paid)).toBe("key");
+    expect(nextStage("route", { ...paid, licensed: true })).toBe("accounts");
+    expect(nextStage("key", paid)).toBe("accounts");
+  });
+});
+
+describe("shownStage", () => {
+  it("falls back to the Google Cloud setup without the paid option", () => {
+    expect(shownStage("route", false)).toBe("google");
+    expect(shownStage("key", false)).toBe("google");
+    expect(shownStage("route", true)).toBe("route");
+    expect(shownStage("accounts", false)).toBe("accounts");
   });
 });
 

@@ -1,19 +1,40 @@
 import { useState } from "react";
-import type { Account, OAuthSetup } from "../../../platform/tauri/bindings";
+import { type Account, commands, type OAuthSetup } from "../../../platform/tauri/bindings";
+import { IS_TAURI, unwrap } from "../../../platform/tauri/ipc";
 import { APP_NAME } from "../../../shared/lib/brand";
+import { useLicense } from "../../../shared/lib/queries";
 import { CheckIcon } from "../../../shared/ui/icons";
-import { nextStage, type Stage, STAGES } from "../model/onboarding";
+import { isLicensed } from "../../license/model/license";
+import {
+  type Flow,
+  nextStage,
+  type Route,
+  shownStage,
+  type Stage,
+  STAGES,
+} from "../model/onboarding";
 import { AccountsStage } from "./AccountsStage";
 import { GoogleStage } from "./GoogleStage";
+import { KeyStage } from "./KeyStage";
 import { onboarding, updateProgress } from "./progress";
+import { RouteStage } from "./RouteStage";
 import { WelcomeStage } from "./WelcomeStage";
 import { YoursStage } from "./YoursStage";
 
-const RAIL: { stage: Stage; label: string }[] = [
+const OWN_RAIL: { stage: Stage; label: string }[] = [
   { stage: "google", label: "Google Cloud" },
   { stage: "accounts", label: "Gmail accounts" },
   { stage: "yours", label: "Make it yours" },
 ];
+
+const PAID_RAIL: { stage: Stage; label: string }[] = [
+  { stage: "key", label: "License" },
+  { stage: "accounts", label: "Gmail accounts" },
+  { stage: "yours", label: "Make it yours" },
+];
+
+/** The stages shown full-window, without the rail. */
+const FULL: ReadonlySet<Stage> = new Set<Stage>(["welcome", "route", "key"]);
 
 /**
  * The first launch, shown instead of the mail until it's finished: the
@@ -28,36 +49,80 @@ export function Onboarding({
   accounts: Account[];
 }) {
   const progress = onboarding.use();
+  const licenseQuery = useLicense();
+  const license = licenseQuery.data;
   const configured = setup?.configured ?? false;
+  const paidAvailable = license?.available ?? false;
+  const licensed = isLicensed(license);
   // The project in use: the client file's, or the one made by the command.
   const projectId = setup?.projectId ?? progress.projectId;
   // Whether the last move went back, so the stage slides in from the left.
   const [back, setBack] = useState(false);
-  const stage = progress.stage;
+  const stage = shownStage(progress.stage, paidAvailable);
+  const paid = paidAvailable && progress.route === "paid";
+  const flow = (route: Route | null): Flow => ({
+    configured,
+    paidAvailable,
+    licensed,
+    route,
+  });
 
   const go = (to: Stage) => {
     setBack(STAGES.indexOf(to) < STAGES.indexOf(stage));
     updateProgress({ stage: to });
   };
   const next = () => {
-    const to = nextStage(stage, configured);
+    const to = nextStage(stage, flow(progress.route));
     if (to) go(to);
     else updateProgress({ finished: true });
   };
+  const choose = (route: Route) => {
+    const to = nextStage("route", flow(route));
+    setBack(false);
+    updateProgress({ route, ...(to ? { stage: to } : {}) });
+  };
   // A stage can be opened once the ones before it are done.
   const reachable = (s: Stage) =>
-    s === "google" || (s === "accounts" && configured) || (s === "yours" && accounts.length > 0);
+    s === "google" ||
+    s === "key" ||
+    (s === "accounts" && (paid ? licensed : configured)) ||
+    (s === "yours" && accounts.length > 0);
 
-  if (stage === "welcome")
+  // Whether the paid option exists decides the first screens, so they wait
+  // for the license (a moment, read from this computer).
+  if (IS_TAURI && licenseQuery.isPending) return null;
+
+  if (FULL.has(stage))
     return (
       <div className="flex h-full flex-col bg-glass-panel">
         <div data-tauri-drag-region className="h-11 shrink-0" />
-        <div key="welcome" className="onb-stage min-h-0 flex-1 px-3 pb-3">
-          <WelcomeStage onNext={next} />
+        <div
+          key={stage}
+          data-back={back || undefined}
+          className="onb-stage min-h-0 flex-1 px-3 pb-3"
+        >
+          {stage === "welcome" && <WelcomeStage onNext={next} />}
+          {stage === "route" && (
+            <div className="panel h-full overflow-hidden">
+              <RouteStage
+                onChoose={choose}
+                onTrial={() => {
+                  if (license?.checkout) void unwrap(commands.licenseOpen("checkout"));
+                  choose("paid");
+                }}
+              />
+            </div>
+          )}
+          {stage === "key" && (
+            <div className="panel h-full overflow-hidden">
+              <KeyStage license={license} onBack={() => go("route")} onNext={next} />
+            </div>
+          )}
         </div>
       </div>
     );
 
+  const RAIL = paid ? PAID_RAIL : OWN_RAIL;
   const at = RAIL.findIndex((r) => r.stage === stage);
   return (
     <div className="flex h-full bg-glass-panel">
@@ -120,6 +185,7 @@ export function Onboarding({
             {stage === "accounts" && (
               <AccountsStage
                 accounts={accounts}
+                paid={paid}
                 projectId={projectId}
                 onNext={next}
                 onFix={() => go("google")}

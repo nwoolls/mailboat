@@ -1209,6 +1209,25 @@ html[data-platform="windows"] [class*="overflow-x-auto"] {
     transform: scale(1.15);
   }
 }
+/* A license key accepted: a ring draws itself, then the tick inside it. */
+.onb-ring {
+  stroke-dasharray: 151;
+  animation: onb-ring 520ms var(--motion-ease-out) both;
+}
+.onb-check {
+  stroke-dasharray: 24;
+  animation: onb-check 320ms var(--motion-ease-out) 380ms both;
+}
+@keyframes onb-ring {
+  from {
+    stroke-dashoffset: 151;
+  }
+}
+@keyframes onb-check {
+  from {
+    stroke-dashoffset: 24;
+  }
+}
 /* A file dragged over the window. */
 .onb-drop[data-over] {
   border-color: var(--color-accent);
@@ -1217,7 +1236,9 @@ html[data-platform="windows"] [class*="overflow-x-auto"] {
 @media (prefers-reduced-motion: reduce) {
   .onb-stage,
   .onb-rise,
-  .onb-tick {
+  .onb-tick,
+  .onb-ring,
+  .onb-check {
     animation: none;
   }
 }

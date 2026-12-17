@@ -10,7 +10,8 @@ export type SignIn = ReturnType<typeof useSignIn>;
 export function useSignIn() {
   const qc = useQueryClient();
   const mutation = useMutation({
-    mutationFn: (loginHint: string | null) => unwrap(commands.accountAdd(loginHint)),
+    mutationFn: ({ hint, paid }: { hint: string | null; paid: boolean }) =>
+      unwrap(commands.accountAdd(hint, paid)),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: keys.accounts });
       void qc.invalidateQueries({ queryKey: keys.syncStates });
@@ -22,11 +23,17 @@ export function useSignIn() {
     },
   });
   return {
-    start: (loginHint: string | null = null) => mutation.mutate(loginHint),
+    /**
+     * Signs in `loginHint`'s account again, or a new one. `paid` asks for
+     * the paid route for a new account (the first-launch screens); the app
+     * otherwise keeps each account's route.
+     */
+    start: (loginHint: string | null = null, paid = false) =>
+      mutation.mutate({ hint: loginHint, paid }),
     cancel: () => void commands.accountAddCancel(),
     pending: mutation.isPending,
     /** Whose sign-in is running or failed: an address, null for a new account, undefined before any. */
-    hint: mutation.variables,
+    hint: mutation.variables?.hint,
     error: signInErrorMessage(mutation.error),
   };
 }

@@ -68,6 +68,11 @@
  *                                 `window.__summaries`
  *   ?mode=onboarding&stage=…     first-launch onboarding at a stage
  *     &path=…&done=a,b&accounts=0|1&configured=1
+ *     &paid                       a build with the paid option, no license
+ *                                 yet; a key with UNKNOWN in it isn't
+ *                                 recognized, one with OFFLINE can't reach
+ *                                 Polar, any other is accepted
+ *     &route=paid|own             the route already chosen
  *   ?mode=shell                   the whole window (`Shell`) with one account
  *                                 (`&rows=1`: the demo's Inbox listed in every
  *                                 view and search),
@@ -466,8 +471,41 @@ function threadsChanged(ids: number[], what: string) {
   return { changed, refused, error: refused.length > 0 ? error : null, labels: [] };
 }
 
+/** `&paid`: the license as the onboarding sees it, changed by activating. */
+let harnessLicense = {
+  available: onboardingParams.has("paid"),
+  state: "none",
+  until: null as number | null,
+  displayKey: null as string | null,
+  checkedAt: null as number | null,
+  checkout: true,
+  portal: true,
+};
+
 const answer = (cmd: string, args: unknown): unknown => {
   switch (cmd) {
+    case "license_status":
+      return harnessLicense;
+    case "license_activate": {
+      const key = String((args as { key: string }).key);
+      if (key.includes("UNKNOWN"))
+        throw {
+          kind: "license",
+          message: "This license key wasn't recognized. Check that it was copied in full.",
+        };
+      if (key.includes("OFFLINE")) throw { kind: "network", message: "network error" };
+      harnessLicense = {
+        ...harnessLicense,
+        state: "active",
+        until: Date.now() + 7 * 86_400_000,
+        displayKey: "****-0001",
+        checkedAt: Date.now(),
+      };
+      return harnessLicense;
+    }
+    case "license_open":
+      record(`license_open:${String((args as { page: string }).page)}`);
+      return null;
     case "oauth_setup":
       return {
         configured: onboardingParams.has("configured"),
@@ -1624,6 +1662,7 @@ if (harnessMode === "onboarding") {
       path: onboardingParams.get("path"),
       done: done ? done.split(",") : [],
       projectId: "mail-k3x9qa",
+      route: onboardingParams.get("route"),
     }),
   );
 }

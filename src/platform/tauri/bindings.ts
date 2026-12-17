@@ -28,10 +28,13 @@ export const commands = {
 	/**
 	 *  Opens Google sign-in in the browser and adds (or re-authorizes) the
 	 *  account that signs in. Signing in again with a connected account
-	 *  refreshes it instead of creating a duplicate. A second call cancels a
-	 *  first one that is still waiting for the browser.
+	 *  refreshes it instead of creating a duplicate. `paid` asks for the paid
+	 *  client for a new account (the first-launch screens); an account signing
+	 *  in again keeps its own client, and once any account is on the paid
+	 *  client, new ones are too. A second call cancels a first one that is
+	 *  still waiting for the browser.
 	 */
-	accountAdd: (loginHint: string | null) => typedError<Account, AppError>(__TAURI_INVOKE("account_add", { loginHint })),
+	accountAdd: (loginHint: string | null, paid: boolean) => typedError<Account, AppError>(__TAURI_INVOKE("account_add", { loginHint, paid })),
 	/**  Stops waiting for a browser sign-in started by `account_add`. */
 	accountAddCancel: () => __TAURI_INVOKE<void>("account_add_cancel"),
 	/**
@@ -584,6 +587,11 @@ export const commands = {
 	 *  error says so.
 	 */
 	licenseDeactivate: () => typedError<LicenseInfo, AppError>(__TAURI_INVOKE("license_deactivate")),
+	/**
+	 *  Opens one of Polar's pages in the browser: only the address this build
+	 *  was made with, never one from the window. The demo opens nothing.
+	 */
+	licenseOpen: (page: PolarPage) => typedError<null, AppError>(__TAURI_INVOKE("license_open", { page })),
 	/**  Whether each provider can be used now. */
 	aiStatus: () => typedError<ProviderStatus[], AppError>(__TAURI_INVOKE("ai_status")),
 	/**  Checks Codex's switches against the review (about 20ms, offline). */
@@ -1517,6 +1525,10 @@ export type LicenseInfo = {
 	displayKey: string | null,
 	/**  When Polar was last asked (milliseconds since 1970). */
 	checkedAt: number | null,
+	/**  Whether this build can open Polar's checkout, where a trial starts. */
+	checkout: boolean,
+	/**  Whether this build can open Polar's customer portal. */
+	portal: boolean,
 };
 
 export type LicenseState = 
@@ -2007,6 +2019,9 @@ export type PlanLimit = {
 	/**  Unix seconds. */
 	resetsAt: number | null,
 };
+
+/**  One of Polar's pages, as this build knows it (`license_open`). */
+export type PolarPage = "checkout" | "portal";
 
 /**  Whether a provider can be used now, and if not, what to do about it. */
 export type ProviderState = { state: "ready"; 

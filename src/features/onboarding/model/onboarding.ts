@@ -3,13 +3,29 @@ import type { AccountSyncState } from "../../../platform/tauri/bindings";
 /**
  * The first-launch flow (Milestone 12): welcome, set up the user's own
  * Google Cloud project (a private OAuth client that stays in Testing),
- * add Gmail accounts, make it yours. Pure logic here; the screens are in
- * `../ui`.
+ * add Gmail accounts, make it yours. In a build with the paid option, a
+ * route is chosen after the welcome (docs/PAID.md → Choosing a route): the
+ * paid route enters a license key instead of setting up Google Cloud. Pure
+ * logic here; the screens are in `../ui`.
  */
 
-/** The flow's stages, in order; the rail on the left lists them. */
-export const STAGES = ["welcome", "google", "accounts", "yours"] as const;
+/** The flow's stages, in order. */
+export const STAGES = ["welcome", "route", "key", "google", "accounts", "yours"] as const;
 export type Stage = (typeof STAGES)[number];
+
+/** How the app signs in to Gmail: its own verified client, or the user's own. */
+export type Route = "paid" | "own";
+
+/** What decides where the flow goes next. */
+export type Flow = {
+  /** The user's own Google client is set up. */
+  configured: boolean;
+  /** This copy of the app has the paid option. */
+  paidAvailable: boolean;
+  /** A license on this computer lets the paid route sign in. */
+  licensed: boolean;
+  route: Route | null;
+};
 
 /** How the user sets up Google Cloud: guided cards, Google's command-line tool, or a file they have. */
 export type GooglePath = "guide" | "gcloud" | "have";
@@ -17,6 +33,8 @@ export type GooglePath = "guide" | "gcloud" | "have";
 /** Progress, kept in the web view's storage so quitting halfway resumes. */
 export type Progress = {
   stage: Stage;
+  /** Chosen on the route stage; null until then (and without the paid option). */
+  route: Route | null;
   /** Chosen on the Google stage; null until then. */
   path: GooglePath | null;
   /** The guided steps ticked "Done". */
@@ -36,6 +54,7 @@ export const ONBOARDING_KEY = "onboarding";
 
 export const FRESH: Progress = {
   stage: "welcome",
+  route: null,
   path: null,
   done: [],
   projectId: null,
@@ -53,6 +72,7 @@ export function parseProgress(raw: string | null): Progress {
     // A broken value starts over.
   }
   const stage = STAGES.find((s) => s === saved.stage) ?? FRESH.stage;
+  const route = (["paid", "own"] as const).find((r) => r === saved.route) ?? null;
   const path = (["guide", "gcloud", "have"] as const).find((p) => p === saved.path) ?? null;
   const done = Array.isArray(saved.done)
     ? GUIDE_STEP_IDS.filter((id) => (saved.done as unknown[]).includes(id))
@@ -63,6 +83,7 @@ export function parseProgress(raw: string | null): Progress {
       : null;
   return {
     stage,
+    route,
     path,
     done,
     projectId,
@@ -123,13 +144,37 @@ export function showContinueNote(
 }
 
 /**
- * The stage after `stage`, or null at the end. Past Google when a client
- * is already set up (signing in again after removing every account, or
- * the env-var client), unless the user went there on purpose.
+ * The stage after `stage`, or null at the end. The route is asked only
+ * with the paid option; the paid route enters a key unless a license is
+ * already here. Past Google when a client is already set up (signing in
+ * again after removing every account, or the env-var client), unless the
+ * user went there on purpose.
  */
-export function nextStage(stage: Stage, configured: boolean): Stage | null {
-  if (stage === "welcome" && configured) return "accounts";
-  return STAGES[STAGES.indexOf(stage) + 1] ?? null;
+export function nextStage(stage: Stage, flow: Flow): Stage | null {
+  const setUp = (): Stage => (flow.configured ? "accounts" : "google");
+  switch (stage) {
+    case "welcome":
+      return flow.paidAvailable ? "route" : setUp();
+    case "route":
+      if (flow.route === "paid") return flow.licensed ? "accounts" : "key";
+      return setUp();
+    case "key":
+    case "google":
+      return "accounts";
+    case "accounts":
+      return "yours";
+    case "yours":
+      return null;
+  }
+}
+
+/**
+ * The stage to show for saved progress. Without the paid option (a build
+ * without it, after one with it), the route and key stages are the Google
+ * Cloud setup's.
+ */
+export function shownStage(stage: Stage, paidAvailable: boolean): Stage {
+  return !paidAvailable && (stage === "route" || stage === "key") ? "google" : stage;
 }
 
 // --- Google Cloud --------------------------------------------------------

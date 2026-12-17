@@ -76,6 +76,55 @@ impl Endpoint {
     }
 }
 
+/// Polar's checkout for this build, set while building with the endpoint
+/// (`PAID_POLAR_CHECKOUT`, one of the store's checkout links), where the
+/// trial starts. None without the endpoint, or when it isn't set.
+pub fn checkout_page() -> Option<&'static str> {
+    page(
+        Endpoint::built_in().is_some(),
+        option_env!("PAID_POLAR_CHECKOUT"),
+    )
+}
+
+/// Polar's customer portal for this build (`PAID_POLAR_PORTAL`), where
+/// people find their key, change their plan and remove computers.
+pub fn portal_page() -> Option<&'static str> {
+    page(
+        Endpoint::built_in().is_some(),
+        option_env!("PAID_POLAR_PORTAL"),
+    )
+}
+
+/// A page is opened only in a build with the endpoint, and only on HTTPS.
+fn page(endpoint: bool, url: Option<&'static str>) -> Option<&'static str> {
+    url.map(str::trim)
+        .filter(|u| endpoint && u.starts_with("https://"))
+}
+
+/// The license key in `text`: the first word shaped like one of Polar's
+/// keys (a UUID, after a prefix such as the store's), so a whole line
+/// pasted from Polar's email works; otherwise the text, trimmed.
+pub fn key_in(text: &str) -> &str {
+    let text = text.trim();
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .find(|word| looks_like_key(word))
+        .unwrap_or(text)
+}
+
+fn looks_like_key(word: &str) -> bool {
+    let mut parts = word.rsplitn(6, '-');
+    let uuid: Vec<&str> = parts.by_ref().take(5).collect();
+    let shaped = uuid.len() == 5
+        && uuid
+            .iter()
+            .zip([12, 4, 4, 4, 8])
+            .all(|(part, len)| part.len() == len && part.chars().all(|c| c.is_ascii_hexdigit()));
+    let prefix_ok = parts
+        .next()
+        .is_none_or(|p| !p.is_empty() && p.split('-').all(|w| !w.is_empty()));
+    shaped && prefix_ok
+}
+
 /// Polar's last answer, as recorded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LastAnswer {
@@ -295,7 +344,7 @@ pub async fn activate(
     endpoint: &Endpoint,
     key: &str,
 ) -> Result<Status> {
-    let key = key.trim();
+    let key = key_in(key);
     if key.is_empty() {
         return Err(CoreError::Invalid("Enter a license key.".into()));
     }

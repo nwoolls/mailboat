@@ -161,3 +161,47 @@ test("Use a different file asks for the file, not the walkthrough again", async 
   await expect(page.getByRole("heading", { name: "Google Cloud is set up" })).toBeVisible();
   expect(await saves()).toBe(1);
 });
+
+test("a build with the paid option asks which way to connect, row by row", async ({ page }) => {
+  await open(page, "stage=welcome&paid");
+  await page.getByRole("button", { name: "Get started" }).click();
+  await expect(page.getByText("Nothing to set up or maintain")).toBeVisible();
+  await expect(page.getByText("You maintain a Google Cloud project")).toBeVisible();
+  await page.getByRole("button", { name: "Set up my own project" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Set up your Google Cloud project" }),
+  ).toBeVisible();
+});
+
+test("the trial opens Polar's checkout and waits for the key", async ({ page }) => {
+  await open(page, "stage=route&paid");
+  await page.getByRole("button", { name: "Start free trial" }).click();
+  await expect(page.getByLabel("License key")).toBeFocused();
+  expect(await page.evaluate(() => (window as unknown as { __order?: string[] }).__order)).toEqual([
+    "license_open:checkout",
+  ]);
+});
+
+test("a key is checked with Polar, then Gmail accounts sign in the app's own way", async ({
+  page,
+}) => {
+  await open(page, "stage=key&paid&route=paid");
+  const key = page.getByLabel("License key");
+  const activate = page.getByRole("button", { name: "Activate" });
+
+  await key.fill("UNKNOWN-0000");
+  await activate.click();
+  await expect(page.locator("#license-key-error")).toContainText("wasn't recognized");
+  await expect(key).toHaveAttribute("aria-invalid", "true");
+
+  await key.fill("OFFLINE-0000");
+  await activate.click();
+  await expect(page.locator("#license-key-error")).toContainText("Can’t reach Polar right now");
+
+  await key.fill("A1B2C3D4-0000-4000-8000-000000000001");
+  await activate.click();
+  await expect(page.getByRole("heading", { name: "You’re all set" })).toBeVisible();
+  await page.getByRole("button", { name: "Add a Gmail account" }).click();
+  await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
+  await expect(page.getByText("What Google will show you")).toHaveCount(0);
+});

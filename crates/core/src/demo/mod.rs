@@ -153,71 +153,15 @@ pub async fn prepare(
     google: &FakeGoogle,
     data: &DemoData,
 ) -> Result<Vec<(crate::model::AccountId, String)>> {
-    use crate::ai::summaries;
-    use crate::db::accounts;
-    use crate::sync::{SyncConfig, SyncEngine, SyncProgress};
-
     let mut added = Vec::new();
     for account in &data.accounts {
-        let sub = format!("demo:{}", account.email);
-        let id = accounts::upsert(
-            &db.conn(),
-            &accounts::NewAccount {
-                google_sub: &sub,
-                email: &account.email,
-                display_name: Some(&account.name),
-                avatar_url: None,
-                oauth_client: "demo",
-            },
-        )?
-        .id;
-        let scopes: Vec<String> = crate::auth::oauth::SCOPES
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        accounts::set_granted_scopes(&db.conn(), id, &scopes)?;
-        if let Some(color) = &account.color {
-            accounts::set_color(&db.conn(), id, color)?;
-        }
-        let gmail = client(http.clone(), google, &account.email);
-        let config = SyncConfig::default();
-        let progress = |_: SyncProgress| {};
-        SyncEngine {
-            db,
-            gmail: &gmail,
-            account: id,
-            config: &config,
-            progress: &progress,
-        }
-        .run()
-        .await?;
+        let id = add_account(db, http, google, account).await?;
         added.push((id, account.email.clone()));
     }
+    store_summaries(db, google, &added)?;
+    seed_templates(db, data)?;
 
-    // Written as if by the provider that makes list summaries now.
-    let provider = crate::settings::load(&db.conn())?
-        .ai
-        .list_summaries
-        .unwrap_or(crate::ai::AiProvider::Apple);
-    for s in google.summaries() {
-        let Some((account, _)) = added.iter().find(|(_, e)| *e == s.account) else {
-            continue;
-        };
-        let conn = db.conn();
-        let thread = crate::db::store::thread_id_for(&conn, *account, &s.thread)?;
-        let Some(thread) = thread else { continue };
-        if let Some(newest) = summaries::newest_message(&conn, thread)? {
-            summaries::store(&conn, thread, s.kind, provider, newest, &s.text)?;
-        }
-    }
-
-    // Kept from an earlier run of the demo, with any changes made in it.
     let conn = db.conn();
-    if crate::templates::list(&conn)?.is_empty() {
-        for template in &data.templates {
-            crate::templates::create(&conn, &template.into())?;
-        }
-    }
     let folders = data
         .saved_searches
         .iter()
@@ -247,6 +191,120 @@ pub async fn prepare(
     drop(conn);
     seed_mail_servers(db, &added, &data.mail_servers)?;
     Ok(added)
+}
+
+/// Gets a fresh database ready for a demo that starts with no accounts, as
+/// a first launch does: the templates only (saved searches and mail
+/// servers belong to accounts). Signing in adds the accounts one at a
+/// time (`add_next_account`).
+pub fn prepare_empty(db: &crate::db::Db, data: &DemoData) -> Result<()> {
+    seed_templates(db, data)
+}
+
+/// Signing in, in a demo that started with no accounts: adds the first of
+/// the demo's accounts that isn't there yet, synced and summarized as
+/// `prepare` does. None once they're all there.
+pub async fn add_next_account(
+    db: &crate::db::Db,
+    http: &reqwest::Client,
+    google: &FakeGoogle,
+    data: &DemoData,
+) -> Result<Option<crate::model::AccountId>> {
+    let existing = crate::db::accounts::list(&db.conn())?;
+    let Some(account) = data
+        .accounts
+        .iter()
+        .find(|a| !existing.iter().any(|e| e.email == a.email))
+    else {
+        return Ok(None);
+    };
+    let id = add_account(db, http, google, account).await?;
+    store_summaries(db, google, &[(id, account.email.clone())])?;
+    Ok(Some(id))
+}
+
+/// Adds one demo account with every permission, in its color, and syncs
+/// it once.
+async fn add_account(
+    db: &crate::db::Db,
+    http: &reqwest::Client,
+    google: &FakeGoogle,
+    account: &data::AccountData,
+) -> Result<crate::model::AccountId> {
+    use crate::db::accounts;
+    use crate::sync::{SyncConfig, SyncEngine, SyncProgress};
+
+    let sub = format!("demo:{}", account.email);
+    let id = accounts::upsert(
+        &db.conn(),
+        &accounts::NewAccount {
+            google_sub: &sub,
+            email: &account.email,
+            display_name: Some(&account.name),
+            avatar_url: None,
+            oauth_client: "demo",
+        },
+    )?
+    .id;
+    let scopes: Vec<String> = crate::auth::oauth::SCOPES
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    accounts::set_granted_scopes(&db.conn(), id, &scopes)?;
+    if let Some(color) = &account.color {
+        accounts::set_color(&db.conn(), id, color)?;
+    }
+    let gmail = client(http.clone(), google, &account.email);
+    let config = SyncConfig::default();
+    let progress = |_: SyncProgress| {};
+    SyncEngine {
+        db,
+        gmail: &gmail,
+        account: id,
+        config: &config,
+        progress: &progress,
+    }
+    .run()
+    .await?;
+    Ok(id)
+}
+
+/// Stores the made-up summaries of `added`'s conversations, as if written
+/// by the provider that makes list summaries now.
+fn store_summaries(
+    db: &crate::db::Db,
+    google: &FakeGoogle,
+    added: &[(crate::model::AccountId, String)],
+) -> Result<()> {
+    use crate::ai::summaries;
+    let provider = crate::settings::load(&db.conn())?
+        .ai
+        .list_summaries
+        .unwrap_or(crate::ai::AiProvider::Apple);
+    for s in google.summaries() {
+        let Some((account, _)) = added.iter().find(|(_, e)| *e == s.account) else {
+            continue;
+        };
+        let conn = db.conn();
+        let thread = crate::db::store::thread_id_for(&conn, *account, &s.thread)?;
+        let Some(thread) = thread else { continue };
+        if let Some(newest) = summaries::newest_message(&conn, thread)? {
+            summaries::store(&conn, thread, s.kind, provider, newest, &s.text)?;
+        }
+    }
+    Ok(())
+}
+
+/// The demo's templates, kept from an earlier run of the demo with any
+/// changes made in it.
+fn seed_templates(db: &crate::db::Db, data: &DemoData) -> Result<()> {
+    let conn = db.conn();
+    if crate::templates::list(&conn)?.is_empty() {
+        for template in &data.templates {
+            crate::templates::create(&conn, &template.into())?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -128,13 +128,17 @@ async fn take_sign_in_lock<'a>(state: &'a AppState) -> tokio::sync::MutexGuard<'
 
 /// Opens Google sign-in in the browser and adds (or re-authorizes) the
 /// account that signs in. Signing in again with a connected account
-/// refreshes it instead of creating a duplicate. A second call cancels a
-/// first one that is still waiting for the browser.
+/// refreshes it instead of creating a duplicate. `paid` asks for the paid
+/// client for a new account (the first-launch screens); an account signing
+/// in again keeps its own client, and once any account is on the paid
+/// client, new ones are too. A second call cancels a first one that is
+/// still waiting for the browser.
 #[tauri::command]
 #[specta::specta]
 pub async fn account_add(
     state: State<'_, AppState>,
     login_hint: Option<String>,
+    paid: bool,
 ) -> CmdResult<Account> {
     // The app can't tell when the browser tab is closed, so the user can
     // cancel (`account_add_cancel`), and starting again replaces a sign-in
@@ -142,7 +146,7 @@ pub async fn account_add(
     // until the lock is free, in case the old sign-in hadn't started
     // listening for it yet.
     let _guard = take_sign_in_lock(&state).await;
-    if state.demo.is_some() {
+    if let Some(google) = state.demo.clone() {
         // Signing in again: the made-up Google just lets the account back in.
         let all = accounts::list(&state.db.conn())?;
         let known = all.iter().find(|a| Some(&a.email) == login_hint.as_ref());
@@ -159,12 +163,35 @@ pub async fn account_add(
                 return Ok(accounts::get(&state.db.conn(), account.id)?);
             }
         }
+        if state.demo_first_run {
+            // A demo started like a first launch: each sign-in brings in
+            // the next of its accounts.
+            let data = mail_core::demo::DemoData::builtin();
+            let added =
+                mail_core::demo::add_next_account(&state.db, &state.http, &google, &data).await?;
+            let Some(id) = added else {
+                return Err(CoreError::Invalid(
+                    "Every one of the demo's accounts is already here.".into(),
+                )
+                .into());
+            };
+            state.start_sync(id)?;
+            return Ok(accounts::get(&state.db.conn(), id)?);
+        }
         return Err(CoreError::Invalid(
             "The demo has no Google connection, so it can't add accounts.".into(),
         )
         .into());
     }
-    let config = state.oauth_config()?;
+    // One route per app: an account signing in again keeps its client, and
+    // a new one joins the paid route when the app is on it.
+    let all = accounts::list(&state.db.conn())?;
+    let paid = signs_in_paid(&all, login_hint.as_deref(), paid);
+    let config = if paid {
+        sign_in_paid_config(&state)?
+    } else {
+        state.oauth_config()?
+    };
     let signed_in = oauth::sign_in(
         &state.http,
         &config,
@@ -212,6 +239,31 @@ pub async fn account_add(
     state.start_sync(account.id)?;
     // Re-read, with the permissions just recorded.
     Ok(accounts::get(&state.db.conn(), account.id)?)
+}
+
+/// Whether a sign-in uses the paid client: an account signing in again
+/// keeps its own; a new one takes the paid route when asked to (`paid`) or
+/// when any account is already on it.
+fn signs_in_paid(all: &[Account], login_hint: Option<&str>, paid: bool) -> bool {
+    let is_paid = |a: &Account| a.oauth_client == mail_core::auth::paid::PAID_CLIENT;
+    match all.iter().find(|a| Some(a.email.as_str()) == login_hint) {
+        Some(known) => is_paid(known),
+        None => paid || all.iter().any(is_paid),
+    }
+}
+
+/// The client a paid sign-in uses: the build's own, and only while this
+/// computer's license allows it.
+fn sign_in_paid_config(state: &AppState) -> mail_core::Result<config::OAuthClientConfig> {
+    let config = mail_core::auth::paid::client().ok_or_else(|| {
+        CoreError::Config("This copy of the app doesn't include the paid option.".into())
+    })?;
+    if !crate::license::allows_paid_client(&state.db) {
+        return Err(CoreError::License(
+            "Activate a license key on this computer before signing in this way.".into(),
+        ));
+    }
+    Ok(config)
 }
 
 /// Stops waiting for a browser sign-in started by `account_add`.
@@ -2524,4 +2576,39 @@ pub fn sync_log_reveal(state: State<'_, AppState>) -> CmdResult<()> {
 #[specta::specta]
 pub fn image_cache_clear(state: State<'_, AppState>) -> CmdResult<()> {
     Ok(prefetch::clear(&state.db.conn(), &state.images.dir)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn account(email: &str, client: &str) -> Account {
+        Account {
+            id: AccountId(1),
+            email: email.into(),
+            display_name: None,
+            avatar_url: None,
+            color: String::new(),
+            oauth_client: client.into(),
+            missing_permissions: Vec::new(),
+            writing_style: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_new_account_follows_the_route_and_one_signing_in_again_keeps_its_client() {
+        let paid = mail_core::auth::paid::PAID_CLIENT;
+        // The first account: as the first-launch screens ask.
+        assert!(signs_in_paid(&[], None, true));
+        assert!(!signs_in_paid(&[], None, false));
+        // Once one account is on the paid route, new ones are too.
+        let on_paid = [account("maya@x.example", paid)];
+        assert!(signs_in_paid(&on_paid, None, false));
+        assert!(signs_in_paid(&on_paid, Some("new@x.example"), false));
+        // Signing in again keeps the account's own client, either way.
+        assert!(signs_in_paid(&on_paid, Some("maya@x.example"), false));
+        let own = [account("maya@x.example", "default")];
+        assert!(!signs_in_paid(&own, Some("maya@x.example"), true));
+        assert!(!signs_in_paid(&own, None, false));
+    }
 }

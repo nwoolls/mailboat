@@ -17,6 +17,15 @@ use super::Endpoint;
 use crate::error::{CoreError, Result};
 use crate::gmail::client::net_error;
 
+/// Polar's 403 to an activation: every device the license allows is taken,
+/// or the license is no longer active. Polar doesn't tell the two apart.
+pub const CANT_USE_HERE: &str = "This license can't be used on this computer. It may already \
+    be in use on as many computers as it allows, or it may no longer be active.";
+
+/// Polar's 404 to an activation: it doesn't know the key.
+pub const NOT_RECOGNIZED: &str =
+    "This license key wasn't recognized. Check that it was copied in full.";
+
 /// What Polar said about a key on this device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
@@ -114,14 +123,8 @@ pub async fn activate(
                 display_key: body.license_key.display_key,
             })
         }
-        403 => Err(CoreError::License(
-            "This license can't be used on this computer. It may already be in use on as \
-             many computers as it allows, or it may no longer be active."
-                .into(),
-        )),
-        404 => Err(CoreError::License(
-            "This license key wasn't recognized. Check that it was copied in full.".into(),
-        )),
+        403 => Err(CoreError::License(CANT_USE_HERE.into())),
+        404 => Err(CoreError::License(NOT_RECOGNIZED.into())),
         status => Err(unexpected(status)),
     }
 }

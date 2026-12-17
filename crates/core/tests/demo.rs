@@ -750,3 +750,28 @@ async fn muting_in_the_demo_labels_and_archives_the_conversation() {
     assert!(summary.muted && !summary.in_inbox);
     assert!(inbox(&db).iter().all(|t| t.id != thread));
 }
+
+#[tokio::test]
+async fn a_first_run_demo_starts_empty_and_each_sign_in_adds_the_next_account() {
+    let (google, data) = start().await;
+    let db = Db::open_in_memory().unwrap();
+    demo::prepare_empty(&db, &data).unwrap();
+    assert!(accounts::list(&db.conn()).unwrap().is_empty());
+
+    for expected in &data.accounts {
+        let id = demo::add_next_account(&db, &http(), &google, &data)
+            .await
+            .unwrap()
+            .expect("an account still to add");
+        let account = accounts::get(&db.conn(), id).unwrap();
+        assert_eq!(account.email, expected.email);
+        // Synced once, as the full demo's are before the window opens.
+        assert!(!inbox(&db).is_empty());
+    }
+    assert_eq!(
+        demo::add_next_account(&db, &http(), &google, &data)
+            .await
+            .unwrap(),
+        None
+    );
+}

@@ -4034,6 +4034,14 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       project; Google signs accounts out every 7 days) or paid (no
       setup). New installs only; existing users hear of it in What's new
       and Settings
+      *(2026-12-16: built from the approved mockups: the route screen,
+      the license key screen and "You're all set", then the accounts and
+      "Make it yours" stages; a new account signs in on the app's route.
+      Seen in the demo with `MAILBOAT_DEMO_PAID=first-run` (a stand-in for
+      Polar), or in a local paid build against the sandbox
+      (`docs/DEVELOPMENT.md`). Left: the price on the route screen, once it
+      can come from the build or Polar; What's new and Settings for people
+      already on the free route)*
 - [ ] Change route at any time in the app, both ways, for every account
       at once (no mixing); revoke the old client's tokens with Google on
       a switch; builds on 0.6.0's sign-in-again for a token from another
@@ -4061,6 +4069,8 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       (`AccountTokens::with_license`). An optimized release build with a
       made-up client carried both scrambled values and neither plain one,
       checked once by hand. Left: the route choice that signs in with the paid client)*
+      *(2026-12-16: the route choice signs in with the paid client, only
+      while the license allows it)*
 - [x] The paid route's sign-in and token requests trust only built-in
       certificate authorities, so a proxy certificate added to the
       computer can't read the secret (owner, 2026-12-15; on a company
@@ -4103,7 +4113,13 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       changes what they show (`src-tauri/src/license.rs`); a build without
       the paid option reports it unavailable. Left with the screens: a link
       to Polar's customer portal, and syncing accounts again once a key is
-      activated)*
+      activated)* *(2026-12-16: the key is entered on first launch; a
+      whole line pasted from Polar's email works. The checkout and the
+      customer portal open from the build's own addresses
+      (`PAID_POLAR_CHECKOUT`, `PAID_POLAR_PORTAL`), never one from the
+      window. Left: Settings, the release workflow passing the
+      organization and both addresses, and syncing accounts again once a
+      key is activated)*
 - [ ] An ended subscription (canceled anywhere, failed payment, trial
       over), after the grace: stop using the paid client, keep mail
       readable, pause sync and sending, and a calm banner offering

@@ -829,3 +829,41 @@ async fn a_check_that_waited_for_an_activation_doesnt_ask_about_the_new_license(
         LastAnswer::Granted
     );
 }
+
+#[test]
+fn the_key_is_found_in_a_pasted_line() {
+    let key = "MADEUP-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37";
+    assert_eq!(key_in(key), key);
+    assert_eq!(key_in(&format!("  {key}\n")), key);
+    assert_eq!(key_in(&format!("Your license key: {key}.")), key);
+    // Without a prefix, as Polar issues them when a store sets none.
+    assert_eq!(
+        key_in("key 1c285b2d-6ce6-4d2a-9c55-0e8d2a6b1f37 here"),
+        "1c285b2d-6ce6-4d2a-9c55-0e8d2a6b1f37"
+    );
+}
+
+#[test]
+fn text_without_a_key_shaped_word_is_kept_trimmed() {
+    assert_eq!(key_in("  MADEUP-KEY-0000-1111 "), "MADEUP-KEY-0000-1111");
+    assert_eq!(key_in("not a key"), "not a key");
+    assert_eq!(key_in("   "), "");
+    // One group short of a UUID.
+    assert_eq!(
+        key_in("X-1C285B2D-6CE6-4D2A-9C55"),
+        "X-1C285B2D-6CE6-4D2A-9C55"
+    );
+}
+
+#[test]
+fn polar_pages_need_the_endpoint_and_https() {
+    let url = "https://buy.example/checkout";
+    assert_eq!(page(true, Some(url)), Some(url));
+    assert_eq!(
+        page(true, Some(" https://buy.example/checkout ")),
+        Some(url)
+    );
+    assert_eq!(page(false, Some(url)), None);
+    assert_eq!(page(true, Some("http://buy.example/checkout")), None); // security-ok: the test checks plain HTTP is refused
+    assert_eq!(page(true, None), None);
+}
