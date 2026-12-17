@@ -826,6 +826,7 @@ async fn the_demo_lists_offer_unsubscribe_and_leaving_works_without_sending() {
         demo::client(http(), &google, email)
     };
     for (subject, kind) in [
+        ("Fewer tabs, better afternoons", UnsubscribeKind::OneClick),
         (
             "Winter planners, 20% off this week",
             UnsubscribeKind::OneClick,

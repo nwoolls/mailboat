@@ -13254,8 +13254,8 @@ Releasing).*
       says "Unsubscribed"; a page isn't, since the app can't tell whether
       it was finished. Sync asks for the list headers with the others, at no
       extra quota cost, and an email cached before that asks Gmail once when
-      it opens. Settings → Privacy lists it. In demo mode, two store emails
-      offer one-click (which sends nothing there) and the climbing list
+      it opens. Settings → Privacy lists it. In demo mode, the newsletter and two
+      store emails offer one-click (which sends nothing there) and the climbing list
       offers the email kind. The owner hasn't tried it yet.)*
 
 - [ ] Subscriptions view, like Gmail's "Manage subscriptions" *(owner,
@@ -13501,7 +13501,7 @@ Releasing).*
         request sent to a mailing list's server when you unsubscribe (or
         the email sent to its address), and what stays on the computer gains
         the lists you left; a feature card and a `docs/FEATURES.md` line.
-        Pictures can use the demo's list emails (the store's sale offers
+        Pictures can use the demo's list emails (the newsletter offers
         one-click).
 
 ## 1.0.0
