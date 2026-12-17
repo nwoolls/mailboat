@@ -14016,6 +14016,24 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
         every 20 ms of the fade by hand. With the old snap back put into
         `website/site.js`, it still fails. Passed 20 runs and the whole
         file on the slowed page.
+      - 2026-12-17, CI on `main` after #506 (the download report script,
+        nothing on the website),
+        https://github.com/nwoolls/mailboat/actions/runs/50170179144:
+        `expect(leaving.length).toBeGreaterThan(1)`, received 0. The trace
+        shows the page script ran 6.3 s and returned nothing: the first
+        half still looked for the incoming picture's fade in once per
+        frame, for up to 300 frames, and one slow frame after the new
+        picture decoded outlasted the whole 240 ms fade, so it was never
+        seen.
+      - Fixed 2026-12-17 (branch `flaky-zoom-fadein`): the fade in is
+        caught the same way as the fade out, by a `MutationObserver` on the
+        shown picture's `aria-hidden`, which `step()` sets in the same task
+        that starts the fade in, and held at its midpoint there. A
+        throwaway spec that stalled the page for 400 ms just after the fade
+        in started failed the old test 3 runs of 3 (received 0, as in CI)
+        and passed the new one 3 of 3. With the old snap back put into
+        `website/site.js`, the new test still fails. Passed 20 runs on 4
+        workers, and the whole file normally and on the slowed page.
 - [x] `ai-panel.spec.ts`: "inline reply: opening and closing the panel many
       times never moves the reply". Back after the 2026-11-08 fix.
       - 2026-11-12, local full check on branch `trash-leaves-inbox` (a
