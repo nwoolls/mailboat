@@ -750,3 +750,61 @@ async fn muting_in_the_demo_labels_and_archives_the_conversation() {
     assert!(summary.muted && !summary.in_inbox);
     assert!(inbox(&db).iter().all(|t| t.id != thread));
 }
+
+#[tokio::test]
+async fn a_first_run_demo_starts_empty_and_each_sign_in_adds_the_next_account() {
+    let (google, data) = start().await;
+    let db = Db::open_in_memory().unwrap();
+    demo::prepare_empty(&db, &data).unwrap();
+    assert!(accounts::list(&db.conn()).unwrap().is_empty());
+    assert_eq!(
+        mail_core::templates::list(&db.conn()).unwrap().len(),
+        data.templates.len()
+    );
+
+    for expected in &data.accounts {
+        // The saved searches and mail servers wait for the last account.
+        assert!(mail_core::saved_searches::list(&db.conn())
+            .unwrap()
+            .is_empty());
+        assert!(mail_core::smtp::list(&db.conn()).unwrap().is_empty());
+        let id = demo::add_next_account(&db, &http(), &google, &data)
+            .await
+            .unwrap()
+            .expect("an account still to add");
+        let account = accounts::get(&db.conn(), id).unwrap();
+        assert_eq!(account.email, expected.email);
+        // Synced once, as the full demo's are before the window opens.
+        let own = query::list_threads(
+            &db.conn(),
+            &ListQuery {
+                accounts: AccountFilter::Only(vec![id]),
+                view: MailView::System {
+                    label: SystemLabel::Inbox,
+                },
+                cursor: None,
+                limit: 200,
+            },
+        )
+        .unwrap()
+        .threads;
+        // No message naming the account: CodeQL counts anything from
+        // `add_next_account` as private, even the id. The line says which
+        // check failed.
+        assert!(!own.is_empty());
+    }
+    assert_eq!(
+        mail_core::saved_searches::list(&db.conn()).unwrap().len(),
+        data.saved_searches.len()
+    );
+    assert_eq!(
+        mail_core::smtp::list(&db.conn()).unwrap().len(),
+        data.mail_servers.len()
+    );
+    assert_eq!(
+        demo::add_next_account(&db, &http(), &google, &data)
+            .await
+            .unwrap(),
+        None
+    );
+}

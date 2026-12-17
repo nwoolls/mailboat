@@ -183,6 +183,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             license::license_status,
             license::license_activate,
             license::license_deactivate,
+            license::license_open,
             ai::ai_status,
             ai::ai_codex_check,
             ai::ai_codex_accept,
@@ -479,8 +480,20 @@ pub fn run() {
                 }),
             );
             let state = if mode == mode::Mode::Demo {
-                let google = start_demo(&db, &state.http)?;
+                // The demo's Polar is always a stand-in
+                // (`license::DemoLicense`), so a demo of a build with the
+                // paid option never asks Polar or opens its pages.
+                // `<prefix>_DEMO_PAID=first-run`: the demo starts as a first
+                // launch would, with no accounts and the paid option to try.
+                let first_run = std::env::var(format!(
+                    "{}_DEMO_PAID",
+                    mail_core::brand::ENV_PREFIX
+                ))
+                .is_ok_and(|v| v == "first-run");
+                let google = start_demo(&db, &state.http, first_run)?;
                 let mut state = state.with_demo(google);
+                state.demo_first_run = first_run;
+                state.demo_license = Some(Arc::new(license::DemoLicense::new()));
                 // `<prefix>_DEMO_SIGN_OUT_AFTER=<seconds>`: the second
                 // account's sign-in ends then, to see the sign-out notice.
                 state.demo_sign_out = std::env::var(format!(
@@ -580,12 +593,21 @@ pub fn run() {
 }
 
 /// Starts demo mode's made-up Google and fills the (fresh) database from
-/// it before the window opens, so it opens full of mail.
-fn start_demo(db: &Db, http: &mail_core::reqwest::Client) -> mail_core::Result<FakeGoogle> {
+/// it before the window opens, so it opens full of mail; for a first-run
+/// demo, with no accounts yet.
+fn start_demo(
+    db: &Db,
+    http: &mail_core::reqwest::Client,
+    first_run: bool,
+) -> mail_core::Result<FakeGoogle> {
     let data = mail_core::demo::DemoData::builtin();
     tauri::async_runtime::block_on(async {
         let google = FakeGoogle::start(data.clone(), mail_core::demo::Timing::default()).await?;
-        mail_core::demo::prepare(db, http, &google, &data).await?;
+        if first_run {
+            mail_core::demo::prepare_empty(db, &data)?;
+        } else {
+            mail_core::demo::prepare(db, http, &google, &data).await?;
+        }
         Ok(google)
     })
 }

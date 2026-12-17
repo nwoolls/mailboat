@@ -33,6 +33,15 @@ people already using the free route.
   betas and releases can ship during the paid work without changing for
   anyone. A local build with the secrets set is how the paid route is
   tried before then (owner, 2026-12-15).
+- Demo mode is the one exception: in any build, its Polar is a stand-in
+  that asks no one, so the paid screens can be pictured and recorded. With
+  `MAILBOAT_DEMO_PAID=first-run`, the demo starts as a first launch, where
+  the route and key screens are. Keeping the demo out of builds without
+  the paid client would only complicate the code (owner, 2026-12-16).
+- Every paid screen can be reached two ways: in the demo, and in a local
+  build with the paid client against Polar's sandbox. Each pull request that
+  adds a screen says how to see it, and `docs/DEVELOPMENT.md` keeps the
+  steps (owner, 2026-12-16).
 
 ### Choosing a route
 
@@ -49,6 +58,13 @@ people already using the free route.
 - One route per app: every account uses the free route or every account
   uses the paid one. Mixing them would let one app hold both, but the
   cases for it are narrow and it is harder to explain.
+- *(Built 2026-12-16: the route screen, the key screen and "You're all
+  set", from the mockups the owner approved. A new account takes the route
+  the app is on: the paid one once any account uses it. An account signing
+  in again keeps its own client. The route screen doesn't show the price
+  yet, which isn't written in this repository; it says "Free for 14 days,
+  then a subscription" until the price can come from the build or from
+  Polar.)*
 
 ### Switching clients
 

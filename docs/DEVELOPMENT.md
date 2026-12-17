@@ -104,6 +104,17 @@ account finds out at its next sync pass (within a minute, or at once with
 "Sync now"). Then the notice, the red dot and the avatar menu appear, and
 "Sign in again" lets the account back in.
 
+To see the paid option's first launch, start the demo with
+`MAILBOAT_DEMO_PAID=first-run bun run demo`. It opens on the welcome, with no
+accounts, and works in any build, with or without the paid client (owner,
+2026-12-16). Polar is a stand-in that asks no one and opens no page, and
+answers by a word in the key: one with `UNKNOWN` isn't recognized, one with
+`LIMIT` or `ENDED` can't be used on this computer, one with `OFFLINE` can't
+reach Polar, and any other key is accepted (`MADEUP-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37`,
+say). Each **Sign in with Google** then adds the next of the demo's accounts.
+The other route's card leads to the usual Google Cloud setup, which the demo
+can't finish.
+
 The pictures in the README and in [FEATURES.md](FEATURES.md) are taken from
 the demo, with scripts you can run again:
 [scripts/screenshots/README.md](../scripts/screenshots/README.md).
@@ -715,12 +726,56 @@ PAID_POLAR_API=https://sandbox-api.polar.sh \
 bun tauri dev
 ```
 
-There is no way to enter a key in the app yet; that comes with the route
-choice and Settings. Meanwhile `crates/core/tests/license_live.rs` runs the
-license code against the sandbox with a real sandbox key, by hand (its
-first lines say how). It reads the key from the clipboard, so the key is
-never typed into a command or printed, and it removes every activation it
-makes.
+Two more addresses are read while building, for the screens' links:
+`PAID_POLAR_CHECKOUT`, one of the store's checkout links (where "Start free
+trial" goes), and `PAID_POLAR_PORTAL`, its customer portal (where people find
+their key and remove computers). Each is used only in a build with the
+organization, and only on HTTPS; without one, its link isn't shown.
+
+To go through the paid route's first launch against the sandbox, start a
+clean copy with all of them (the made-up values stand for the sandbox's own:
+a checkout link from Products → Checkout Links, and the portal at
+`https://sandbox.polar.sh/<the organization's slug>/portal`):
+
+```sh
+PAID_GOOGLE_CLIENT_FILE=~/paid-client.json \
+PAID_POLAR_ORGANIZATION=00000000-0000-4000-8000-000000000000 \
+PAID_POLAR_API=https://sandbox-api.polar.sh \
+PAID_POLAR_CHECKOUT=https://sandbox-api.polar.sh/v1/checkout-links/polar_cl_MADEUP/redirect \
+PAID_POLAR_PORTAL=https://sandbox.polar.sh/madeup-store/portal \
+bun run clean-start
+```
+
+1. **Get started** shows the route screen: two cards, each point lined up
+   with the other card's.
+2. **Start free trial** opens the checkout in the browser and the key screen
+   in the app, with a note to finish the checkout there and a link to open
+   it again (a build without `PAID_POLAR_CHECKOUT` offers **Enter a license
+   key** instead). Finish the checkout (the sandbox's 100% code, or its test
+   card), copy the key from Polar's email or the portal, and paste it. A
+   whole line from the email works too.
+3. **Activate** checks the key with Polar, then shows "You're all set".
+   A key Polar doesn't know says so; a key already on 3 computers, or one
+   whose subscription ended, says it can't be used here. A line with two
+   different keys in it, or several words and no key, is refused before
+   Polar is asked.
+4. **Add a Gmail account**, then **Sign in with Google**: the browser shows
+   Google's usual sign-in for the verified client, with no warning and no
+   test-user step.
+
+**I have a license key** on the route screen goes straight to the key screen,
+without the note. On either route, **Back** at the foot of the steps list
+returns to the route screen while nothing is committed: it goes away once a
+key is activated or an account signs in.
+
+A clean start deletes the database, and with it the activation, but doesn't
+free the computer's place with Polar. Before starting a clean copy again,
+remove the computer in the sandbox's customer portal, or the license runs
+out of places after 3 runs. `crates/core/tests/license_live.rs`
+also runs the license code against the sandbox with a real sandbox key, by
+hand (its first lines say how). It reads the key from the clipboard, so the
+key is never typed into a command or printed, and it removes every
+activation it makes.
 
 ## Updates
 

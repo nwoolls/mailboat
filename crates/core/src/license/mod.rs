@@ -76,6 +76,111 @@ impl Endpoint {
     }
 }
 
+/// Polar's checkout for this build, set while building with the endpoint
+/// (`PAID_POLAR_CHECKOUT`, one of the store's checkout links), where the
+/// trial starts. None without the endpoint, or when it isn't set.
+pub fn checkout_page() -> Option<&'static str> {
+    page(
+        Endpoint::built_in().is_some(),
+        option_env!("PAID_POLAR_CHECKOUT"),
+    )
+}
+
+/// Polar's customer portal for this build (`PAID_POLAR_PORTAL`), where
+/// people find their key, change their plan and remove computers.
+pub fn portal_page() -> Option<&'static str> {
+    page(
+        Endpoint::built_in().is_some(),
+        option_env!("PAID_POLAR_PORTAL"),
+    )
+}
+
+/// A page is opened only in a build with the endpoint, and only on HTTPS.
+fn page(endpoint: bool, url: Option<&'static str>) -> Option<&'static str> {
+    url.map(str::trim)
+        .filter(|u| endpoint && u.starts_with("https://"))
+}
+
+/// What a paste without one license key in it is told.
+pub const NOT_ONE_KEY: &str = "Paste only the license key, as Polar shows it.";
+
+/// The license key in `text`. A paste that is one word is the key, as
+/// typed: Polar keeps a store's prefix as it was set, and a store can
+/// import keys of any shape. In a longer paste (a line from Polar's
+/// email), the one word shaped like Polar's own keys: a prefix, a hyphen
+/// and a UUID, or a UUID alone. A word is taken as it is when it has that
+/// shape, and otherwise without what wraps it (see `bare`). None when it
+/// can't tell: two different key-shaped words, or none. Nothing else in a
+/// paste is sent.
+pub fn key_in(text: &str) -> Option<&str> {
+    let text = text.trim();
+    if !text.contains(char::is_whitespace) {
+        return Some(
+            Some(key_shaped(text))
+                .filter(|w| looks_like_key(w))
+                .unwrap_or(text),
+        );
+    }
+    let mut keys = text
+        .split_whitespace()
+        .map(key_shaped)
+        .filter(|word| looks_like_key(word));
+    let key = keys.next()?;
+    keys.all(|other| other == key).then_some(key)
+}
+
+/// `word` itself when it's shaped like a key, or else without what wraps it.
+fn key_shaped(word: &str) -> &str {
+    if looks_like_key(word) {
+        word
+    } else {
+        bare(word)
+    }
+}
+
+/// `word` without what wraps it: punctuation after it (a key ends in its
+/// UUID's last digit), then quotes and brackets only in matching pairs,
+/// from the outside in. A prefix may itself start with punctuation, so
+/// nothing in front is dropped without its partner after.
+fn bare(word: &str) -> &str {
+    const PAIRS: [(char, char); 7] = [
+        ('(', ')'),
+        ('[', ']'),
+        ('{', '}'),
+        ('<', '>'),
+        ('"', '"'),
+        ('\'', '\''),
+        ('\u{201C}', '\u{201D}'),
+    ];
+    let mut word = word.trim_end_matches(['.', ',', ';', ':', '!', '?']);
+    loop {
+        let unwrapped = PAIRS.iter().find_map(|&(open, close)| {
+            word.strip_prefix(open)?
+                .strip_suffix(close)
+                .map(|inner| inner.trim_end_matches(['.', ',', ';', ':', '!', '?']))
+        });
+        match unwrapped {
+            Some(inner) => word = inner,
+            None => return word,
+        }
+    }
+}
+
+/// A UUID, alone or after a prefix and a hyphen.
+fn looks_like_key(word: &str) -> bool {
+    const UUID: usize = 36;
+    let Some(start) = word.len().checked_sub(UUID) else {
+        return false;
+    };
+    let Some(uuid) = word.get(start..) else {
+        return false;
+    };
+    let shaped = uuid.split('-').map(str::len).eq([8, 4, 4, 4, 12])
+        && uuid.chars().all(|c| c == '-' || c.is_ascii_hexdigit());
+    let prefix_ok = start == 0 || (start > 1 && word[..start].ends_with('-'));
+    shaped && prefix_ok
+}
+
 /// Polar's last answer, as recorded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LastAnswer {
@@ -295,7 +400,7 @@ pub async fn activate(
     endpoint: &Endpoint,
     key: &str,
 ) -> Result<Status> {
-    let key = key.trim();
+    let key = key_in(key).ok_or_else(|| CoreError::Invalid(NOT_ONE_KEY.into()))?;
     if key.is_empty() {
         return Err(CoreError::Invalid("Enter a license key.".into()));
     }

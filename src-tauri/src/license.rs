@@ -40,6 +40,18 @@ pub struct LicenseInfo {
     pub display_key: Option<String>,
     /// When Polar was last asked (milliseconds since 1970).
     pub checked_at: Option<i64>,
+    /// Whether this build can open Polar's checkout, where a trial starts.
+    pub checkout: bool,
+    /// Whether this build can open Polar's customer portal.
+    pub portal: bool,
+}
+
+/// One of Polar's pages, as this build knows it (`license_open`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PolarPage {
+    Checkout,
+    Portal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -85,6 +97,8 @@ fn describe(available: bool, status: Status, record: Option<&license::Record>) -
         until,
         display_key: record.map(|r| r.display_key.clone()),
         checked_at: record.map(|r| r.checked_at),
+        checkout: available && license::checkout_page().is_some(),
+        portal: available && license::portal_page().is_some(),
     }
 }
 
@@ -154,9 +168,91 @@ async fn deactivate_with(
     license::deactivate(db, secrets, &http, endpoint).await
 }
 
+/// Demo mode's stand-in for Polar, so the paid screens can be seen and
+/// pictured without a store or a connection. Nothing leaves the computer
+/// and nothing is saved. Which answer a key gets depends on a word in it:
+/// "UNKNOWN" (Polar doesn't know it), "LIMIT" or "ENDED" (Polar won't
+/// count this computer), "OFFLINE" (Polar can't be reached); any other
+/// key is accepted.
+pub struct DemoLicense {
+    info: Mutex<LicenseInfo>,
+}
+
+/// How long the stand-in takes to answer, so the screens show checking.
+const DEMO_ANSWER_TIME: Duration = Duration::from_millis(900);
+
+impl DemoLicense {
+    pub fn new() -> Self {
+        Self {
+            info: Mutex::new(LicenseInfo {
+                available: true,
+                state: LicenseState::None,
+                until: None,
+                display_key: None,
+                checked_at: None,
+                checkout: true,
+                portal: true,
+            }),
+        }
+    }
+
+    fn info(&self) -> LicenseInfo {
+        self.info.lock().unwrap().clone()
+    }
+
+    async fn activate(&self, key: &str) -> mail_core::Result<()> {
+        let key = license::key_in(key)
+            .ok_or_else(|| CoreError::Invalid(license::NOT_ONE_KEY.into()))?
+            .to_string();
+        if key.is_empty() {
+            return Err(CoreError::Invalid("Enter a license key.".into()));
+        }
+        tokio::time::sleep(DEMO_ANSWER_TIME).await;
+        let shouted = key.to_uppercase();
+        if shouted.contains("UNKNOWN") {
+            return Err(CoreError::License(license::polar::NOT_RECOGNIZED.into()));
+        }
+        if shouted.contains("LIMIT") || shouted.contains("ENDED") {
+            return Err(CoreError::License(license::polar::CANT_USE_HERE.into()));
+        }
+        if shouted.contains("OFFLINE") {
+            return Err(CoreError::Network(
+                "the demo has no connection to Polar".into(),
+            ));
+        }
+        let now = now_millis();
+        let last = key.chars().rev().take(4).collect::<Vec<_>>();
+        let last: String = last.into_iter().rev().collect();
+        let mut info = self.info.lock().unwrap();
+        info.state = LicenseState::Active;
+        info.until = Some(now + license::GRACE);
+        info.display_key = Some(format!("****-{last}"));
+        info.checked_at = Some(now);
+        Ok(())
+    }
+
+    async fn deactivate(&self) {
+        tokio::time::sleep(DEMO_ANSWER_TIME).await;
+        let mut info = self.info.lock().unwrap();
+        info.state = LicenseState::None;
+        info.until = None;
+        info.display_key = None;
+        info.checked_at = None;
+    }
+}
+
+impl Default for DemoLicense {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn license_status(state: State<'_, AppState>) -> CmdResult<LicenseInfo> {
+    if let Some(demo) = &state.demo_license {
+        return Ok(demo.info());
+    }
     Ok(info(&state.db)?)
 }
 
@@ -171,6 +267,12 @@ pub async fn license_activate(
     state: State<'_, AppState>,
     key: String,
 ) -> CmdResult<LicenseInfo> {
+    if let Some(demo) = &state.demo_license {
+        let done = demo.activate(&key).await;
+        let _ = LicenseChangedEvent.emit(&app);
+        done?;
+        return Ok(demo.info());
+    }
     let endpoint = Endpoint::built_in();
     let done = activate_with(&state.db, state.secrets.as_ref(), endpoint.as_ref(), &key).await;
     if endpoint.is_some() {
@@ -189,6 +291,11 @@ pub async fn license_deactivate(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CmdResult<LicenseInfo> {
+    if let Some(demo) = &state.demo_license {
+        demo.deactivate().await;
+        let _ = LicenseChangedEvent.emit(&app);
+        return Ok(demo.info());
+    }
     let endpoint = Endpoint::built_in();
     let done = deactivate_with(&state.db, state.secrets.as_ref(), endpoint.as_ref()).await;
     if endpoint.is_some() {
@@ -196,6 +303,24 @@ pub async fn license_deactivate(
     }
     done?;
     Ok(info(&state.db)?)
+}
+
+/// Opens one of Polar's pages in the browser: only the address this build
+/// was made with, never one from the window. The demo opens nothing.
+#[tauri::command]
+#[specta::specta]
+pub fn license_open(state: State<'_, AppState>, page: PolarPage) -> CmdResult<()> {
+    if state.demo_license.is_some() {
+        return Ok(());
+    }
+    let url = match page {
+        PolarPage::Checkout => license::checkout_page(),
+        PolarPage::Portal => license::portal_page(),
+    }
+    .ok_or_else(unavailable)?;
+    open::that_detached(url)
+        .map_err(|e| CoreError::Other(format!("could not open the browser: {e}")))?;
+    Ok(())
 }
 
 pub fn watch(app: AppHandle, db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
@@ -242,6 +367,17 @@ pub async fn forget(db: &Db, secrets: &dyn SecretStore) -> mail_core::error::Res
     let http = pinned::client().ok();
     let polar = endpoint.as_ref().zip(http.as_ref()).map(|(e, h)| (h, e));
     license::erase(db, secrets, polar).await
+}
+
+/// Whether this computer has a license for this build's Polar, in any
+/// state (an ended one too): the app is on the paid route.
+pub fn has_license_here(db: &Db) -> bool {
+    Endpoint::built_in().is_some_and(|endpoint| {
+        license::record_for(&db.conn(), &endpoint)
+            .ok()
+            .flatten()
+            .is_some()
+    })
 }
 
 /// Whether this device's license allows the paid client now (see
@@ -304,6 +440,8 @@ mod tests {
                 until: None,
                 display_key: None,
                 checked_at: None,
+                checkout: false,
+                portal: false,
             }
         );
 
@@ -399,6 +537,8 @@ mod tests {
             until: Some(10),
             display_key: Some("****-1111".into()),
             checked_at: Some(1),
+            checkout: false,
+            portal: false,
         };
         assert!(should_tell(&told, &a, false));
         assert!(!should_tell(&told, &a, false));
@@ -422,6 +562,8 @@ mod tests {
             until: Some(10),
             display_key: Some("****-1111".into()),
             checked_at: Some(1),
+            checkout: false,
+            portal: false,
         };
         let checked_again = LicenseInfo {
             checked_at: Some(2),
@@ -451,5 +593,45 @@ mod tests {
             ..a.clone()
         };
         assert!(changed(Some(&a), Some(&refused)));
+    }
+
+    #[tokio::test]
+    async fn the_demo_answers_by_a_word_in_the_key_and_asks_no_one() {
+        let demo = DemoLicense::new();
+        assert!(demo.info().available);
+        assert_eq!(demo.info().state, LicenseState::None);
+        let refused = |e: mail_core::Result<()>, text: &str| {
+            assert!(matches!(e, Err(CoreError::License(m)) if m == text));
+        };
+        refused(
+            demo.activate("MADEUP-UNKNOWN").await,
+            license::polar::NOT_RECOGNIZED,
+        );
+        refused(
+            demo.activate("madeup-limit").await,
+            license::polar::CANT_USE_HERE,
+        );
+        refused(
+            demo.activate("MADEUP-ENDED").await,
+            license::polar::CANT_USE_HERE,
+        );
+        assert!(matches!(
+            demo.activate("MADEUP-OFFLINE").await,
+            Err(CoreError::Network(_))
+        ));
+        assert!(matches!(
+            demo.activate("  ").await,
+            Err(CoreError::Invalid(_))
+        ));
+        assert_eq!(demo.info().state, LicenseState::None);
+
+        demo.activate("Your key: MADEUP-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37.")
+            .await
+            .unwrap();
+        let info = demo.info();
+        assert_eq!(info.state, LicenseState::Active);
+        assert_eq!(info.display_key.as_deref(), Some("****-1F37"));
+        demo.deactivate().await;
+        assert_eq!(demo.info().state, LicenseState::None);
     }
 }

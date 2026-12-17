@@ -31,15 +31,19 @@ import { SignInSketches } from "./ConsoleSketch";
  * works. Before it, what Google will show (its warning about an app still
  * being tested, and the permission boxes, which start empty) is drawn so it
  * doesn't alarm anyone. Each account then shows with its first sync under
- * way.
+ * way. On the paid route there's no project to explain or blame: Google
+ * shows its usual sign-in, and a failure is said as it is.
  */
 export function AccountsStage({
   accounts,
+  paid = false,
   projectId,
   onNext,
   onFix,
 }: {
   accounts: Account[];
+  /** Signing in on the paid route, with the app's own verified client. */
+  paid?: boolean;
   /** The Google Cloud project in use, to open its pages. */
   projectId: string | null;
   onNext: () => void;
@@ -49,11 +53,15 @@ export function AccountsStage({
   const signIn = useSignIn();
   const states = useSyncStates().data ?? [];
   const progress = useSyncProgress();
-  const advice: Advice | null = signIn.error ? explainSignInError(signIn.error) : null;
+  const advice: Advice | null = !signIn.error
+    ? null
+    : paid
+      ? { message: signIn.error, step: null }
+      : explainSignInError(signIn.error);
   const first = accounts.length === 0;
   // Google's "Access blocked" page never comes back to the app, so after a
   // wait the screen says what it means.
-  const stuck = useTrueAfter(signIn.pending, BLOCKED_HINT_MS);
+  const stuck = useTrueAfter(signIn.pending && !paid, BLOCKED_HINT_MS);
   const open = (step: GuideStepId) => void unwrap(commands.linkOpen(consoleUrl(step, projectId)));
 
   return (
@@ -68,7 +76,7 @@ export function AccountsStage({
         </p>
       </header>
 
-      {first && (
+      {first && !paid && (
         <section className="space-y-2.5 rounded-xl bg-selection-subtle p-4 ring-1 ring-stroke">
           <h2 className="flex items-center gap-1.5 text-[13px] font-medium">
             <LockIcon size={14} className="text-content/60" />
@@ -126,7 +134,7 @@ export function AccountsStage({
           <button
             type="button"
             autoFocus
-            onClick={() => signIn.start()}
+            onClick={() => signIn.start(null, paid)}
             className="rounded-md bg-accent px-4 py-2 font-medium text-white"
           >
             Sign in with Google
@@ -143,7 +151,7 @@ export function AccountsStage({
             </button>
             <button
               type="button"
-              onClick={() => signIn.start()}
+              onClick={() => signIn.start(null, paid)}
               className="flex items-center gap-1.5 rounded-md px-3 py-2 text-content/70 hover:bg-selection"
             >
               <AddIcon size={14} /> Add another account

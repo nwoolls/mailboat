@@ -97,6 +97,12 @@ pub struct AppState {
     /// ends this long after its client is made, and "Sign in again" renews it.
     pub demo_sign_out: Option<Duration>,
     pub demo_sessions: Mutex<HashMap<AccountId, Arc<mail_core::demo::DemoSession>>>,
+    /// Demo mode started like a first launch (`DEMO_PAID=first-run`): no
+    /// accounts at first, and each sign-in adds the next demo account.
+    pub demo_first_run: bool,
+    /// Demo mode's stand-in for Polar, which asks nothing of anyone
+    /// (`crate::license::DemoLicense`).
+    pub demo_license: Option<Arc<crate::license::DemoLicense>>,
 }
 
 impl AppState {
@@ -130,6 +136,8 @@ impl AppState {
             demo: None,
             demo_sign_out: None,
             demo_sessions: Mutex::default(),
+            demo_first_run: false,
+            demo_license: None,
         }
     }
 

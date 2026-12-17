@@ -829,3 +829,131 @@ async fn a_check_that_waited_for_an_activation_doesnt_ask_about_the_new_license(
         LastAnswer::Granted
     );
 }
+
+#[test]
+fn the_key_is_found_in_a_pasted_line() {
+    let key = "MADEUP-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37";
+    assert_eq!(key_in(key), Some(key));
+    assert_eq!(key_in(&format!("  {key}\n")), Some(key));
+    assert_eq!(key_in(&format!("Your license key: {key}.")), Some(key));
+    assert_eq!(key_in(&format!("({key})")), Some(key));
+    assert_eq!(key_in(&format!("{key} (copy of {key})")), Some(key));
+    // A prefix with other punctuation in it, as a store may set.
+    let store = "DEMO_STORE.2-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37";
+    assert_eq!(key_in(&format!("Key: {store}")), Some(store));
+    // A prefix that starts with punctuation keeps it, alone or in a line.
+    let leading = "_DEMO-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37";
+    assert_eq!(key_in(leading), Some(leading));
+    assert_eq!(key_in(&format!("Key: {leading}.")), Some(leading));
+    assert_eq!(
+        key_in(&format!("(\u{201C}{leading}\u{201D})")),
+        Some(leading)
+    );
+    // Even a quote or bracket, when nothing after it closes the pair.
+    let bracket = "[DEMO-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37";
+    assert_eq!(key_in(bracket), Some(bracket));
+    assert_eq!(key_in(&format!("Key: {bracket}")), Some(bracket));
+    assert_eq!(key_in(&format!("Key: {bracket}.")), Some(bracket));
+    // Wrapped in a pair, it comes out of it.
+    assert_eq!(key_in(&format!("[{key}]")), Some(key));
+    assert_eq!(key_in(&format!("Key: \"{key}\".")), Some(key));
+    // Without a prefix, as Polar issues them when a store sets none.
+    assert_eq!(
+        key_in("key 1c285b2d-6ce6-4d2a-9c55-0e8d2a6b1f37 here"),
+        Some("1c285b2d-6ce6-4d2a-9c55-0e8d2a6b1f37")
+    );
+}
+
+#[test]
+fn only_a_key_is_sent_never_the_rest_of_a_paste() {
+    // One word is the key as typed, whatever its shape: a store's own
+    // prefix, or a key it imported.
+    assert_eq!(
+        key_in("  MADEUP-KEY-0000-1111 "),
+        Some("MADEUP-KEY-0000-1111")
+    );
+    let store = "DEMO_STORE-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37";
+    assert_eq!(key_in(store), Some(store));
+    assert_eq!(key_in("   "), Some(""));
+    // Several words and no key: sent nowhere.
+    assert_eq!(
+        key_in("Thanks for subscribing. Your key is in the portal."),
+        None
+    );
+    // One group short of a UUID, in a line: no key.
+    assert_eq!(key_in("Key: X-1C285B2D-6CE6-4D2A-9C55"), None);
+    // Two different key-shaped words (an order number and the key): which
+    // one is the key can't be told.
+    assert_eq!(
+        key_in(
+            "Order 11111111-1111-4111-8111-111111111111, \
+             key MADEUP-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37"
+        ),
+        None
+    );
+}
+
+#[tokio::test]
+async fn a_paste_without_one_key_is_refused_before_polar_is_asked() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let secrets = MemoryStore::default();
+    let err = activate(
+        &db,
+        &secrets,
+        &reqwest::Client::new(),
+        &endpoint(&server),
+        "Thanks for subscribing. Your key is in the portal.",
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.kind(), "invalid");
+    assert!(record(&db.conn()).unwrap().is_none());
+}
+
+#[tokio::test]
+async fn from_a_pasted_line_only_the_key_goes_to_polar() {
+    let key = "MADEUP-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37";
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/customer-portal/license-keys/activate"))
+        .and(body_partial_json(serde_json::json!({ "key": key })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": ACTIVATION,
+            "label": polar::device_label(),
+            "license_key": granted_body(),
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let secrets = MemoryStore::default();
+    activate(
+        &db,
+        &secrets,
+        &reqwest::Client::new(),
+        &endpoint(&server),
+        &format!("Your license key: {key}."),
+    )
+    .await
+    .unwrap();
+    assert_eq!(secrets.get(KEY_SECRET).unwrap().as_deref(), Some(key));
+}
+
+#[test]
+fn polar_pages_need_the_endpoint_and_https() {
+    let url = "https://buy.example/checkout";
+    assert_eq!(page(true, Some(url)), Some(url));
+    assert_eq!(
+        page(true, Some(" https://buy.example/checkout ")),
+        Some(url)
+    );
+    assert_eq!(page(false, Some(url)), None);
+    assert_eq!(page(true, Some("http://buy.example/checkout")), None); // security-ok: the test checks plain HTTP is refused
+    assert_eq!(page(true, None), None);
+}

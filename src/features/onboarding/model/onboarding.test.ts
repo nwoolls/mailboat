@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  accountsRoute,
   clientFileFromPaste,
   consoleUrl,
   currentStep,
@@ -11,6 +12,7 @@ import {
   isSyncing,
   makeProjectId,
   nextStage,
+  shownStage,
   parseProgress,
   plainError,
   showContinueNote,
@@ -18,6 +20,7 @@ import {
   stepLinkLabel,
   stepsFor,
   toggleStep,
+  type Flow,
 } from "./onboarding";
 
 describe("parseProgress", () => {
@@ -30,6 +33,7 @@ describe("parseProgress", () => {
     const p = parseProgress(
       JSON.stringify({
         stage: "accounts",
+        route: "own",
         path: "gcloud",
         done: ["users", "publish", "nonsense", "branding"],
         projectId: "mail-abc123",
@@ -38,14 +42,18 @@ describe("parseProgress", () => {
     );
     expect(p).toEqual({
       stage: "accounts",
+      route: "own",
       path: "gcloud",
       done: ["branding", "users"],
       projectId: "mail-abc123",
       finished: false,
       started: true,
     });
-    expect(parseProgress(JSON.stringify({ stage: "x", projectId: "BAD ID" }))).toMatchObject({
+    expect(
+      parseProgress(JSON.stringify({ stage: "x", route: "free", projectId: "BAD ID" })),
+    ).toMatchObject({
       stage: "welcome",
+      route: null,
       projectId: null,
     });
   });
@@ -117,12 +125,76 @@ describe("the note that says you can continue", () => {
 });
 
 describe("nextStage", () => {
+  const own = {
+    configured: false,
+    paidAvailable: false,
+    licensed: false,
+    route: null,
+  };
+
   it("goes in order, past Google when a client is already set up", () => {
-    expect(nextStage("welcome", false)).toBe("google");
-    expect(nextStage("welcome", true)).toBe("accounts");
-    expect(nextStage("google", true)).toBe("accounts");
-    expect(nextStage("accounts", true)).toBe("yours");
-    expect(nextStage("yours", true)).toBeNull();
+    expect(nextStage("welcome", own)).toBe("google");
+    expect(nextStage("welcome", { ...own, configured: true })).toBe("accounts");
+    expect(nextStage("google", own)).toBe("accounts");
+    expect(nextStage("accounts", own)).toBe("yours");
+    expect(nextStage("yours", own)).toBeNull();
+  });
+
+  it("asks the route only with the paid option", () => {
+    const paid = { ...own, paidAvailable: true };
+    expect(nextStage("welcome", paid)).toBe("route");
+    expect(nextStage("route", { ...paid, route: "own" })).toBe("google");
+    expect(nextStage("route", { ...paid, route: "own", configured: true })).toBe("accounts");
+  });
+
+  it("enters a key on the paid route unless a license is here", () => {
+    const paid = { ...own, paidAvailable: true, route: "paid" as const };
+    expect(nextStage("route", paid)).toBe("key");
+    expect(nextStage("route", { ...paid, licensed: true })).toBe("accounts");
+    expect(nextStage("key", paid)).toBe("accounts");
+  });
+});
+
+describe("shownStage", () => {
+  const at = (over: Partial<Flow & { accounts: number }>) => ({
+    configured: false,
+    paidAvailable: true,
+    licensed: false,
+    route: null,
+    accounts: 0,
+    ...over,
+  });
+
+  it("falls back to the Google Cloud setup without the paid option", () => {
+    expect(shownStage("route", at({ paidAvailable: false }))).toBe("google");
+    expect(shownStage("key", at({ paidAvailable: false }))).toBe("google");
+    expect(shownStage("route", at({}))).toBe("route");
+    expect(shownStage("accounts", at({ paidAvailable: false, configured: true }))).toBe("accounts");
+  });
+
+  it("shows the accounts stage only with what signing in needs", () => {
+    // The paid route chosen, the license ended or never entered.
+    expect(shownStage("accounts", at({ route: "paid" }))).toBe("key");
+    expect(shownStage("accounts", at({ route: "paid", licensed: true }))).toBe("accounts");
+    // A paid route saved in a build that has since lost the paid option.
+    expect(shownStage("accounts", at({ route: "paid", paidAvailable: false }))).toBe("google");
+    expect(shownStage("accounts", at({ route: "own" }))).toBe("google");
+    expect(shownStage("accounts", at({ route: "own", configured: true }))).toBe("accounts");
+    // Without the paid option and no route ever chosen, as before it.
+    expect(shownStage("accounts", at({ paidAvailable: false }))).toBe("accounts");
+    // Once an account is in, the stage stays: it shows that account.
+    expect(shownStage("accounts", at({ route: "paid", accounts: 1 }))).toBe("accounts");
+  });
+});
+
+describe("accountsRoute", () => {
+  it("follows the accounts already here, as signing in does", () => {
+    expect(accountsRoute([])).toBeNull();
+    expect(accountsRoute([{ oauthClient: "paid" }])).toBe("paid");
+    expect(accountsRoute([{ oauthClient: "default" }])).toBe("own");
+    // The demo's accounts are on neither route.
+    expect(accountsRoute([{ oauthClient: "demo" }])).toBeNull();
+    expect(accountsRoute([{ oauthClient: "demo" }, { oauthClient: "paid" }])).toBe("paid");
   });
 });
 

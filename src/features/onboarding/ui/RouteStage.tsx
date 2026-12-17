@@ -1,0 +1,240 @@
+import { useEffect, useRef, useState } from "react";
+import { APP_NAME } from "../../../shared/lib/brand";
+import { AdvancedIcon, CheckIcon, PrivacyIcon } from "../../../shared/ui/icons";
+import { BUILT_IN_ICON } from "../../settings/model/appIcon";
+import { previewFor } from "../../settings/ui/AppIconPicker";
+import type { Route } from "../model/onboarding";
+
+/**
+ * What each route involves, point by point; each row compares directly, and
+ * `wins` says which side the row favors (a tick there, a dot on the other).
+ */
+const POINTS: { paid: string; own: string; wins: Route }[] = [
+  {
+    paid: "Nothing to set up or maintain",
+    own: "You maintain a Google Cloud project",
+    wins: "paid",
+  },
+  { paid: "Stays signed in", own: "Signed out by Google every 7 days", wins: "paid" },
+  {
+    paid: "Any Gmail address, right away",
+    own: "Each address added as a test user",
+    wins: "paid",
+  },
+  {
+    paid: "Free for 14 days, then a subscription",
+    own: "Free, with no subscription",
+    wins: "own",
+  },
+  { paid: "Up to 3 computers", own: "Any number of computers", wins: "own" },
+];
+
+const BUTTON = "flex h-9 w-full items-center justify-center rounded-lg text-[14px] font-medium";
+const PRIMARY = `${BUTTON} bg-accent text-white hover:brightness-110`;
+const SECONDARY = `${BUTTON} ring-1 ring-stroke hover:bg-selection-subtle`;
+const LINK = "text-[13px] text-accent hover:underline";
+
+/**
+ * The route, chosen once after the welcome in a build with the paid option
+ * (docs/PAID.md → Choosing a route): the app's own sign-in, verified by
+ * Google, as a subscription, or the user's own Google Cloud project. Two
+ * cards whose points line up row by row, so the tradeoff reads at a
+ * glance. The paid card is lit and its button filled, the quiet way to
+ * show it's the easy one; the other card says plainly what it wins.
+ */
+export function RouteStage({
+  onChoose,
+  onTrial,
+}: {
+  onChoose: (route: Route) => void;
+  /**
+   * Starts a trial: opens Polar's checkout, then asks for the key. None in
+   * a build without the checkout's address, which only takes a key.
+   */
+  onTrial: (() => void) | null;
+}) {
+  const [involved, setInvolved] = useState(false);
+  // The first button takes focus without scrolling to it: in a short
+  // window, focusing it as the screen opened scrolled to the bottom.
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => first.current?.focus({ preventScroll: true }), []);
+  // Below the cards, the explanation can open out of sight in a short
+  // window: it's brought into view as it opens.
+  const explained = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!involved) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    explained.current?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
+  }, [involved]);
+  return (
+    <div className="@container flex h-full flex-col items-center overflow-y-auto px-6 pt-8 pb-10">
+      <img
+        src={previewFor(BUILT_IN_ICON)}
+        alt=""
+        draggable={false}
+        className="onb-rise size-14 shrink-0 drop-shadow-lg"
+      />
+      <h1 className="onb-rise mt-4 text-center text-[24px] font-semibold tracking-tight">
+        How should {APP_NAME} reach your Gmail?
+      </h1>
+      <p
+        className="onb-rise mt-2 max-w-[32rem] text-center text-[14px] text-content/60"
+        style={{ animationDelay: "60ms" }}
+      >
+        Either way, your mail goes straight from Google to this computer.
+      </p>
+
+      {/* Two columns when they fit, one under the other when they don't; the
+          cards share their rows (subgrid), so each point stays level with
+          the other card's even when a line wraps. */}
+      <div
+        className="onb-rise mt-8 grid w-full max-w-[52rem] grid-cols-1 gap-x-4 @[34rem]:grid-cols-2"
+        style={{ animationDelay: "120ms" }}
+      >
+        <Card
+          lit
+          icon={<PrivacyIcon size={18} />}
+          title="Sign in with Google"
+          subtitle={`Uses ${APP_NAME}’s sign-in, verified by Google.`}
+          time="No setup"
+          points={POINTS.map((p) => ({ text: p.paid, wins: p.wins === "paid" }))}
+        >
+          {onTrial ? (
+            <>
+              <button type="button" ref={first} className={PRIMARY} onClick={onTrial}>
+                Start free trial
+              </button>
+              <button type="button" className={LINK} onClick={() => onChoose("paid")}>
+                I have a license key
+              </button>
+            </>
+          ) : (
+            <button type="button" ref={first} className={PRIMARY} onClick={() => onChoose("paid")}>
+              Enter a license key
+            </button>
+          )}
+        </Card>
+        <Card
+          className="mt-4 @[34rem]:mt-0"
+          icon={<AdvancedIcon size={18} />}
+          title="Use your own Google credentials"
+          subtitle="Uses credentials from your own Google Cloud project."
+          time="About 10 minutes to set up"
+          points={POINTS.map((p) => ({ text: p.own, wins: p.wins === "own" }))}
+        >
+          <button type="button" className={SECONDARY} onClick={() => onChoose("own")}>
+            Set up my own project
+          </button>
+          <button
+            type="button"
+            aria-expanded={involved}
+            aria-controls="route-involved"
+            className={LINK}
+            onClick={() => setInvolved((v) => !v)}
+          >
+            What’s involved
+          </button>
+        </Card>
+      </div>
+
+      {/* Kept in the page while closed, so the link's aria-controls always
+          names it. */}
+      <p
+        id="route-involved"
+        ref={explained}
+        hidden={!involved}
+        className="onb-rise mt-4 max-w-[40rem] text-center text-[13px] leading-relaxed text-content/65"
+      >
+        In Google Cloud’s console you create a project, turn on the APIs {APP_NAME} uses, set up its
+        sign-in screen, add each Gmail address as a test user, and download the credentials.{" "}
+        {APP_NAME} walks you through each step, with pictures.
+      </p>
+
+      <p
+        className="onb-rise mt-6 max-w-[36rem] text-center text-[12px] text-content/55"
+        style={{ animationDelay: "180ms" }}
+      >
+        {onTrial && "The trial needs no card. "}Polar sells the subscription; {APP_NAME} never sends
+        Polar your mail or anything from your Google accounts.
+      </p>
+    </div>
+  );
+}
+
+/**
+ * One route's card: its header, time, points and buttons each take a row
+ * of the grid both cards share (8 rows: the 5 points' own subgrid inside),
+ * so the two line up. A lit card has the accent's edge, wash and glow.
+ */
+function Card({
+  lit = false,
+  icon,
+  title,
+  subtitle,
+  time,
+  points,
+  className = "",
+  children,
+}: {
+  lit?: boolean;
+  icon: React.ReactNode;
+  title: string;
+  subtitle: string;
+  time: string;
+  points: { text: string; wins: boolean }[];
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      className={`row-span-8 grid grid-rows-subgrid rounded-2xl p-6 ring-1 ${
+        lit
+          ? "bg-linear-to-b from-accent/10 via-accent/[0.03] to-background-raised shadow-[0_18px_40px_-14px_color-mix(in_srgb,var(--color-accent)_40%,transparent)] ring-accent/60"
+          : "bg-background-raised ring-stroke"
+      } ${className}`}
+    >
+      <div className="flex items-start gap-3 self-start">
+        <span
+          aria-hidden
+          className={`flex size-9 shrink-0 items-center justify-center rounded-[10px] ${
+            lit ? "bg-accent/15 text-accent" : "bg-selection text-content/70"
+          }`}
+        >
+          {icon}
+        </span>
+        <div className="min-w-0">
+          <h2 className="text-[16px] font-semibold">{title}</h2>
+          <p className="mt-0.5 text-[13px] text-content/60">{subtitle}</p>
+        </div>
+      </div>
+      <p
+        className={`mt-4 justify-self-start rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+          lit ? "bg-accent/15 text-accent" : "bg-selection text-content/65"
+        }`}
+      >
+        {time}
+      </p>
+      <ul className="row-span-5 mt-4 grid grid-rows-subgrid text-[13px] text-content/85">
+        {points.map((point) => (
+          <li
+            key={point.text}
+            className="flex min-h-[34px] items-center gap-2.5 border-t border-stroke py-1.5"
+          >
+            <span
+              aria-hidden
+              className={`flex w-4 shrink-0 justify-center ${lit ? "text-accent" : "text-content/55"}`}
+            >
+              {point.wins ? (
+                <CheckIcon size={15} strokeWidth={2.2} />
+              ) : (
+                <span className="size-[5px] rounded-full bg-current opacity-70" />
+              )}
+            </span>
+            {point.text}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-5 flex flex-col items-center gap-2.5">{children}</div>
+    </section>
+  );
+}
