@@ -9,6 +9,7 @@
 import {
   checkRates,
   type Counts,
+  groupsFor,
   type Kind,
   lastPerDay,
   type Point,
@@ -70,11 +71,16 @@ function tickLabel(v: number, step: number): string {
   return v.toFixed(step < 1 ? Math.ceil(-Math.log10(step)) : 0);
 }
 
-function legend(kinds: Kind[]): string {
+/** A key per kind: a line (dashed for updates) for line charts, a swatch for bars. */
+function legend(kinds: Kind[], shape: "line" | "bar" = "line"): string {
+  const key = (k: Kind) =>
+    shape === "line"
+      ? `<line x1="1" x2="17" y1="5" y2="5" stroke="${COLOR[k]}" stroke-width="2.5" stroke-linecap="round"${DASH[k]}/>`
+      : `<rect x="4" y="0" width="10" height="10" rx="2" fill="${COLOR[k]}"/>`;
   return `<div class="legend">${kinds
     .map(
       (k) =>
-        `<span><svg class="key" viewBox="0 0 18 10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" stroke="${COLOR[k]}" stroke-width="2.5" stroke-linecap="round"${DASH[k]}/></svg>${LABELS[k]}</span>`,
+        `<span><svg class="key" viewBox="0 0 18 10" aria-hidden="true">${key(k)}</svg>${LABELS[k]}</span>`,
     )
     .join("")}</div>`;
 }
@@ -226,18 +232,26 @@ function pairBars(rows: { label: string; dim?: boolean; counts: Counts }[], labe
     })
     .join("");
   const axis = `<line x1="${n1(pad.l)}" x2="${n1(pad.l)}" y1="0" y2="${H}" class="base"/>`;
-  return `${legend(kinds)}<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${axis}${marks}</svg>`;
+  return `${legend(kinds, "bar")}<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${axis}${marks}</svg>`;
 }
 
-/** A small line of a kind's last 30 days, for a tile. */
-function spark(points: Point[], kind: Kind): string {
-  const recent = points.slice(-30);
+/** A small line of a kind's last 30 days, for a tile, spaced by time like the charts. */
+export function spark(points: Point[], kind: Kind): string {
+  if (!points.length) return "";
+  const end = Date.parse(points.at(-1)!.at);
+  const span = 30 * 24 * 60 * 60 * 1000;
+  const recent = points.filter((p) => end - Date.parse(p.at) < span);
   if (recent.length < 2) return "";
   const W = 120;
   const H = 30;
+  const start = Date.parse(recent[0]!.at);
   const max = Math.max(...recent.map((p) => p[kind]), 1e-9);
   const xy = recent.map(
-    (p, i) => [(i / (recent.length - 1)) * (W - 4) + 2, H - 3 - (p[kind] / max) * (H - 6)] as const,
+    (p) =>
+      [
+        ((Date.parse(p.at) - start) / (end - start)) * (W - 4) + 2,
+        H - 3 - (p[kind] / max) * (H - 6),
+      ] as const,
   );
   const line = xy.map(([px, py], i) => `${i ? "L" : "M"}${n1(px)},${n1(py)}`).join("");
   const area = `${line}L${n1(xy.at(-1)![0])},${H}L${n1(xy[0]![0])},${H}Z`;
@@ -294,6 +308,11 @@ function body(snapshots: Snapshot[], betas: boolean, split: Split): string {
   const splitName = split === "none" ? "" : SPLIT_NAMES[split];
   const shown = [...groups.keys()];
   const kinds: Kind[] = ["install", "update"];
+  // A panel for every group with downloads now or on any day of the history,
+  // so a group whose files are gone today still shows the days it had.
+  const panelGroups = groupsFor(split).filter(
+    (g) => groups.has(g) || daily.some((p) => kinds.some((k) => of(p, g, k) > 0)),
+  );
 
   let history: string;
   if (daily.length < 2) {
@@ -310,7 +329,7 @@ function body(snapshots: Snapshot[], betas: boolean, split: Split): string {
       ),
     );
     let downloads: string;
-    if (split === "none" || !shown.length) {
+    if (split === "none" || !panelGroups.length) {
       downloads = figure(
         "Downloads a day",
         "",
@@ -324,9 +343,9 @@ function body(snapshots: Snapshot[], betas: boolean, split: Split): string {
       );
     } else {
       const top = Math.max(
-        ...daily.flatMap((p) => shown.flatMap((g) => kinds.map((k) => of(p, g, k)))),
+        ...daily.flatMap((p) => panelGroups.flatMap((g) => kinds.map((k) => of(p, g, k)))),
       );
-      const panels = shown
+      const panels = panelGroups
         .map(
           (g) =>
             `<div class="panel"><div class="ptitle">${esc(g)}</div>${lineSvg(

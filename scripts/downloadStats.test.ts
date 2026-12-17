@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { endLabels, niceTicks, renderReport } from "./downloadReport";
+import { endLabels, niceTicks, renderReport, spark } from "./downloadReport";
 import {
   BETA_CHANNEL_TAG,
   bunForJob,
@@ -13,6 +13,7 @@ import {
   series,
   type Snapshot,
   type Split,
+  SPLITS,
   totals,
 } from "./downloadStats";
 
@@ -220,6 +221,24 @@ describe("history", () => {
     });
   });
 
+  it("splits each day's downloads so the groups add up to the day, under every split", () => {
+    const at = (d: string, n: number) => {
+      const x = snap(`${d}T00:00:00Z`, { checks: 0, dmg: n, tar: n });
+      x.releases[0]!.assets.push(
+        asset(20, "App_x64-setup.exe", 2 * n),
+        asset(21, "App_1.2.0_arm64.deb", 3 * n),
+      );
+      return x;
+    };
+    for (const split of SPLITS.filter((s) => s !== "none")) {
+      const [p] = series([at("2026-01-02", 1), at("2026-01-04", 5)], true, split);
+      for (const k of ["install", "update"] as const) {
+        const sum = Object.values(p!.groups!).reduce((n, c) => n + c[k], 0);
+        expect([split, k, sum]).toEqual([split, k, p![k]]);
+      }
+    }
+  });
+
   it("counts a file put up since the last snapshot in full, and a lower total as zero", () => {
     const before = snap("2026-01-02T00:00:00Z", { checks: 10, dmg: 5, tar: 0, betaChecks: 9 });
     const after = snap("2026-01-03T00:00:00Z", { checks: 12, dmg: 2, tar: 0 });
@@ -394,6 +413,66 @@ describe("the report", () => {
     const checks = /Update checks a day \(.*?<\/figure>/s.exec(html)![0];
     expect(checks).not.toContain("var(--install)");
     expect(checks).not.toContain("var(--update)");
+  });
+
+  it("shows exactly one variant for each state of the three switches", () => {
+    const html = renderReport([snap("2026-01-05T00:00:00Z", { checks: 1, dmg: 1, tar: 0 })], "o/a");
+    const state = (id: string, on: boolean) => `:has(#${id}:${on ? "checked" : "not(:checked)"})`;
+    for (const betas of [false, true])
+      for (const os of [false, true])
+        for (const arch of [false, true]) {
+          const split = os && arch ? "both" : os ? "os" : arch ? "arch" : "none";
+          const name = `v-${betas ? "betas" : "stable"}-${split}`;
+          const rule = `body${state("betas", betas)}${state("by-os", os)}${state("by-arch", arch)} .${name}{display:block}`;
+          expect(html.split(rule).length - 1).toBe(1);
+          expect(html).toContain(`<div class="v ${name}">`);
+        }
+    expect(html.match(/\{display:block\}/g)).toHaveLength(8);
+  });
+
+  it("keeps a panel for a group whose files are gone from the latest snapshot", () => {
+    const days = ["2026-01-02", "2026-01-03", "2026-01-04"].map((d, i) => {
+      const x = snap(`${d}T12:00:00Z`, { checks: 1, dmg: i, tar: 0 });
+      if (i < 2) x.releases[0]!.assets.push(asset(30, "App_amd64.AppImage", i * 5));
+      return x;
+    });
+    const html = renderReport(days, "o/a");
+    const os = html.split('<div class="v v-stable-os">')[1]!.split('<div class="v ')[0]!;
+    expect(os).toContain('<div class="ptitle">Linux</div>');
+    expect(os).toContain('<div class="ptitle">macOS</div>');
+    // Not in the latest totals, though.
+    expect(os).not.toMatch(/Downloads by system.*>Linux</s);
+  });
+
+  it("draws installs blue and updates orange in the bars and tiles too", () => {
+    const html = renderReport([snap("2026-01-05T00:00:00Z", { checks: 1, dmg: 4, tar: 2 })], "o/a");
+    const bars = /Downloads by release.*?<\/figure>/s.exec(html)![0];
+    const fills = [...bars.matchAll(/<path d="[^"]*" fill="var\(--(\w+)\)" class="bar"/g)].map(
+      (m) => m[1],
+    );
+    expect(fills).toEqual(["install", "update"]);
+    expect(html).toContain(
+      '<div class="tile" style="--k:var(--install)"><div class="label"><i></i>Installer',
+    );
+    expect(html).toContain(
+      '<div class="tile" style="--k:var(--update)"><div class="label"><i></i>Update',
+    );
+  });
+
+  it("draws a tile's sparkline over the last 30 days, spaced by time", () => {
+    const p = (at: string, install: number) => ({ at, days: 1, install, update: 0, check: 0 });
+    expect(
+      spark(
+        [p("2026-01-01T00:00:00Z", 1), p("2026-01-03T00:00:00Z", 2), p("2026-03-01T00:00:00Z", 3)],
+        "install",
+      ),
+    ).toBe("");
+    const svg = spark(
+      [p("2026-03-01T00:00:00Z", 0), p("2026-03-02T00:00:00Z", 1), p("2026-03-11T00:00:00Z", 1)],
+      "install",
+    );
+    // The second day sits a tenth of the way along, not halfway.
+    expect(svg).toContain("M2.0,27.0L13.6,3.0L118.0,3.0");
   });
 
   it("moves end values apart where they would overlap", () => {

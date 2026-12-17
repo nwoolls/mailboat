@@ -1180,7 +1180,7 @@ update checks a day (an estimate of the copies in use), installer and
 update downloads over time, and totals by release. It fetches only public
 release data, and needs no sign-in (`GITHUB_TOKEN` or `GH_TOKEN` is used if
 set). Each kind of count has one color on every chart: installs blue,
-updates orange (and dashed), update checks aqua. Three switches at the top
+updates orange (dashed in the line charts), update checks aqua. Three switches at the top
 of the page start off. "Betas" adds test versions' downloads; the Beta
 channel's update checks count either way, since beta testers' copies are in
 use too. "System" and "Processor" split the downloads by macOS, Windows and
