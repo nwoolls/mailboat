@@ -197,6 +197,16 @@ pub fn start_move_all(conn: &Connection, to: &str) -> Result<()> {
     Ok(())
 }
 
+/// Puts the account `id` on the client `to`, as if it had signed in with
+/// it: for the demo, whose one made-up client stands in for either route.
+pub fn set_client(conn: &Connection, id: AccountId, to: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE accounts SET oauth_client = ?1 WHERE id = ?2",
+        rusqlite::params![to, id],
+    )?;
+    Ok(())
+}
+
 /// Puts every account on the client `to`, as if each had signed in with
 /// it: for the demo, whose one made-up client stands in for either route.
 pub fn set_client_all(conn: &Connection, to: &str) -> Result<()> {

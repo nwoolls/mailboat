@@ -72,6 +72,16 @@ test("the field opens once: Subscription opened later shows it closed", async ({
   await expect(page.getByLabel("License key")).toHaveCount(0);
 });
 
+test("leaving Subscription without Cancel drops the key request", async ({ page }) => {
+  await open(page, "&license=endedRefused&paused");
+  await banner(page).getByRole("button", { name: "Enter a key" }).click();
+  await expect(page.getByLabel("License key")).toBeVisible();
+  await page.getByRole("button", { name: "Notifications" }).click();
+  await page.getByRole("button", { name: "Subscription" }).click();
+  await expect(page.getByRole("button", { name: "Enter a key" })).toBeVisible();
+  await expect(page.getByLabel("License key")).toHaveCount(0);
+});
+
 test("Use your own Google Cloud project starts the switch", async ({ page }) => {
   await open(page, "&license=endedRefused&paused&configured");
   await banner(page).getByRole("button", { name: "Use your own Google Cloud project" }).click();

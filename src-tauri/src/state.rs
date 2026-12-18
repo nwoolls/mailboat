@@ -257,8 +257,8 @@ impl AppState {
     /// Drops the paid accounts' access tokens kept in memory, so their next
     /// request asks the license again (after removing this computer from
     /// it). Free-route accounts keep theirs. A request already sent to Gmail
-    /// isn't stopped.
-    pub async fn forget_paid_access_tokens(&self) {
+    /// isn't stopped. Returns the paid accounts.
+    pub async fn forget_paid_access_tokens(&self) -> Vec<AccountId> {
         let all = accounts::list(&self.db.conn()).unwrap_or_default();
         let paid: Vec<AccountId> = all
             .into_iter()
@@ -271,6 +271,18 @@ impl AppState {
         };
         for client in clients {
             client.forget_access_token().await;
+        }
+        paid
+    }
+
+    /// Once the license stops allowing the paid client: its accounts' access
+    /// tokens go (they'd otherwise work for up to an hour), and each tries
+    /// a pass at once, which stops on the license, so it reads as paused
+    /// when the window shows the banner.
+    pub async fn pause_paid_accounts(&self) {
+        let paid = self.forget_paid_access_tokens().await;
+        if !paid.is_empty() {
+            self.supervisor.sync_now(Some(&paid));
         }
     }
 

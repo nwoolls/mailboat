@@ -766,7 +766,8 @@ export function Shell() {
     setSubscriptions(null);
     setSettings((open) => open ?? "general");
   }, []);
-  const subscription = showsSubscription(useLicense().data);
+  const license = useLicense().data;
+  const subscription = showsSubscription(license);
   // A section not listed in this build (a saved Subscription, in a build
   // without the paid option) shows General instead.
   const shownSection = settings === "subscription" && !subscription ? "general" : settings;
@@ -787,6 +788,11 @@ export function Shell() {
   // Settings → Subscription with its key field open, asked for by the
   // banner shown once the paid route has stopped; once.
   const [keyWanted, setKeyWanted] = useState(false);
+  // Leaving Subscription (another section, or Settings closed) drops it, so
+  // coming back later never opens the field unasked. Adjusting state while
+  // rendering is React's way to follow other state (as in
+  // `useSignedOutNotices`); it settles at once.
+  if (keyWanted && settings !== "subscription") setKeyWanted(false);
   const enterKey = useCallback(() => {
     setKeyWanted(true);
     setSubscriptions(null);
@@ -2520,7 +2526,7 @@ export function Shell() {
                   </span>
                 )}
               </div>
-              <EndedBanner onEnterKey={enterKey} />
+              <EndedBanner info={license} accounts={accountList} onEnterKey={enterKey} />
               <VacationBanner
                 accounts={accountList}
                 onOpenSettings={() => setSettings("vacation")}

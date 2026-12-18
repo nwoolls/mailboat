@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { commands } from "../../../platform/tauri/bindings";
+import { commands, type Account, type LicenseInfo } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
-import { useAccounts, useLicense } from "../../../shared/lib/queries";
 import { PauseIcon } from "../../../shared/ui/icons";
 import { endedBanner } from "../model/license";
 import { SwitchRoute } from "./SwitchRoute";
@@ -15,9 +14,16 @@ const BUTTON =
  * renew, enter a key, or switch to the user's own credentials. It can't be
  * dismissed, as sync stays stopped until one of them is done.
  */
-export function EndedBanner({ onEnterKey }: { onEnterKey: () => void }) {
-  const info = useLicense().data;
-  const accounts = useAccounts().data ?? [];
+export function EndedBanner({
+  info,
+  accounts,
+  onEnterKey,
+}: {
+  /** The license and accounts, as the shell already reads them. */
+  info: LicenseInfo | undefined;
+  accounts: Account[];
+  onEnterKey: () => void;
+}) {
   const [switching, setSwitching] = useState(false);
   const banner = endedBanner(info, accounts);
   if (!banner && !switching) return null;

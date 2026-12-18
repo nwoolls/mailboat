@@ -19,7 +19,7 @@ use mail_core::error::CoreError;
 use mail_core::license::{self, Endpoint, Status};
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_specta::Event;
 
 use crate::error::CmdResult;
@@ -339,10 +339,11 @@ pub async fn license_deactivate(
     let done = deactivate_with(&state.db, state.secrets.as_ref(), endpoint.as_ref()).await;
     if done.is_ok() {
         // The paid accounts' access tokens kept in memory would otherwise
-        // work for up to an hour; without them, their next request stops.
-        // Before the window hears of it, so it never shows a removal that
-        // hasn't taken effect.
-        state.forget_paid_access_tokens().await;
+        // work for up to an hour; without them, their next request stops,
+        // and each tries a pass now so it reads as paused. Before the
+        // window hears of it, so it never shows a removal that hasn't
+        // taken effect.
+        state.pause_paid_accounts().await;
     }
     if endpoint.is_some() {
         publish(&app, &state.db, true);
@@ -448,6 +449,7 @@ pub fn watch(app: AppHandle, db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
     tauri::async_runtime::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(5 * 60));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut allowed = license::allows_paid_client(&db, Some(&endpoint));
         loop {
             tick.tick().await;
             if matches!(license::has_record(&db), Ok(true)) {
@@ -458,6 +460,17 @@ pub fn watch(app: AppHandle, db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
                     let _ = license::check_if_due(&db, secrets.as_ref(), &http, &endpoint).await;
                 }
             }
+            // The gate is asked only at a refresh, so when the license
+            // stops the paid client, tokens already given out are dropped
+            // here; before the window hears of it, so the banner never says
+            // sync paused while it still runs.
+            let now_allowed = license::allows_paid_client(&db, Some(&endpoint));
+            if allowed && !now_allowed {
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.pause_paid_accounts().await;
+                }
+            }
+            allowed = now_allowed;
             // Also tells when the 7 days run out with no check at all.
             publish(&app, &db, false);
         }
