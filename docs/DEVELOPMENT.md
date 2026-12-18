@@ -783,6 +783,41 @@ hand (its first lines say how). It reads the key from the clipboard, so the
 key is never typed into a command or printed, and it removes every
 activation it makes.
 
+### Trying a trial's end in the sandbox
+
+The banner above the mail offers one of two things first, depending on what
+Polar does when a trial with no card ends (`docs/PAID.md` → Open
+questions): whether the same subscription can be paid for in the customer
+portal and the same key works again, or a new checkout gives a new key. To
+find out:
+
+1. In the sandbox, set a product's trial length (in the product's
+   settings) to the shortest Polar allows (a day, if it allows one;
+   otherwise the usual 14 days), and make a checkout link for it (Products →
+   Checkout Links).
+2. Start a clean copy as in the first-launch command above, with
+   `PAID_POLAR_CHECKOUT` set to that link.
+3. **Start free trial**, and finish the checkout with no card and no
+   discount code (a 100% discount code gives a subscription that never
+   ends). Copy the key from Polar's email or the portal, paste it, then add
+   a Gmail account.
+4. Wait until Polar says the trial ended (its email, or the subscription in
+   the sandbox's dashboard).
+5. In the app, Settings → Subscription → **Enter a key**, and paste the
+   same key again. Entering the key the license already has makes the app
+   ask Polar right away, instead of at the next daily check. Polar should
+   refuse it, and the license should read "Ending".
+6. **Open Polar** (the customer portal). Note whether it offers to pay for
+   the ended trial, and if it does, pay with the sandbox's test card. Then
+   paste the same key again, as in step 5: does it activate?
+7. If the portal doesn't offer to pay, or the same key still doesn't
+   activate, open the checkout link again. Note whether it offers another
+   trial, and whether paying gives a new key. Paste that key.
+
+Note what Polar showed at each step. The banner shows only 7 days after
+Polar last accepted the key; to see it sooner, use the demo
+(`MAILBOAT_DEMO_PAID=ended bun run demo`).
+
 ## Updates
 
 The app updates itself through Tauri's updater plugin, in Rust only

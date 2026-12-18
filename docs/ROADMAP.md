@@ -4164,7 +4164,13 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       a key and Use your own Google Cloud project. The accounts read "Sync
       paused" instead of showing an error.
       In the demo: `MAILBOAT_DEMO_PAID=ended`. Left: the owner's
-      end-to-end test)*
+      end-to-end test, which includes a trial ending against the sandbox
+      (`docs/DEVELOPMENT.md` → Trying a trial's end in the sandbox). What
+      Polar does there decides the banner's first button (the portal, or a
+      new checkout and a new key), and the app should then ask Polar again
+      as soon as the person comes back to it. Owner, 2026-12-17: paying
+      after a trial must be simple and obvious, never pushing anyone to set
+      up their own Google Cloud project)*
 - [ ] The free route makes no new network request (no Polar), pinned in
       `BEHAVIORS`; the policy, Settings → Privacy and the content
       security policy name Polar for the paid route only

@@ -297,6 +297,16 @@ people already using the free route.
 - Whether a fully discounted "forever" subscription keeps its license key
   once the trial ends (the sandbox's trial ends 2026-12-30). It issues one.
 - What's new's own open questions (its roadmap item lists them).
+- What paying after a trial has ended looks like on Polar: the same
+  subscription paid for in the customer portal with the same key, or a new
+  checkout that gives a new key. Polar answers the app the same way for an
+  ended trial and an ended subscription, so the app can't tell them apart.
+  The answer decides what the banner offers first: if the same key works
+  again, one button to Polar is enough; if not, a new checkout and the key
+  field open when the person comes back. Either way, the app should ask
+  Polar again as soon as the person comes back to the app after paying,
+  instead of at the next daily check. To be settled with the owner's test against the sandbox
+  (`docs/DEVELOPMENT.md` → Trying a trial's end in the sandbox).
 
 ## Sources
 
