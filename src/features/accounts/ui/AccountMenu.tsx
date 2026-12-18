@@ -39,7 +39,7 @@ export function AccountMenu({
 }) {
   // The account whose removal is being confirmed (the menu closes first).
   const [confirming, setConfirming] = useState<Account | null>(null);
-  const signedOut = state?.status === "authError";
+  const signedOut = state?.status === "authError" || !!target?.account.moving;
 
   return (
     <>
@@ -47,7 +47,7 @@ export function AccountMenu({
         <Menu anchor={target.anchor} onClose={onClose} label={`${target.account.email} menu`}>
           <MenuHeader>
             <div className="truncate font-medium text-content/80">{target.account.email}</div>
-            <div className="truncate">{syncHint(state)}</div>
+            <div className="truncate">{syncHint(state, undefined, target.account.moving)}</div>
           </MenuHeader>
           <MenuSeparator />
           {signedOut && (

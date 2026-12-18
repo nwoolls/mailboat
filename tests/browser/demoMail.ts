@@ -38,6 +38,7 @@ export const account = {
   oauthClient: "demo",
   missingPermissions: [],
   writingStyle: "",
+  moving: false,
 };
 export const me: Person = { name: personal.name, email: personal.email };
 export const identity = {

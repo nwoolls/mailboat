@@ -180,10 +180,18 @@ impl AppState {
         if let Some(google) = &self.demo {
             let all = accounts::list(&self.db.conn())?;
             let email = accounts::get(&self.db.conn(), account)?.email;
-            let session = self
-                .demo_sign_out
-                .filter(|_| all.get(1).is_some_and(|a| a.id == account))
-                .map(|after| Arc::new(mail_core::demo::DemoSession::ending_in(after)));
+            // An account waiting to sign in after switching route is
+            // signed out from the start, as a real one's tokens refuse.
+            let moving = all.iter().any(|a| a.id == account && a.moving);
+            let session = if moving {
+                Some(Arc::new(mail_core::demo::DemoSession::ending_in(
+                    std::time::Duration::ZERO,
+                )))
+            } else {
+                self.demo_sign_out
+                    .filter(|_| all.get(1).is_some_and(|a| a.id == account))
+                    .map(|after| Arc::new(mail_core::demo::DemoSession::ending_in(after)))
+            };
             if let Some(s) = &session {
                 self.demo_sessions
                     .lock()
@@ -195,16 +203,17 @@ impl AppState {
             return Ok(self.keep_client(account, client));
         }
         let sub = accounts::google_sub(&self.db.conn(), account)?;
-        let client = accounts::get(&self.db.conn(), account)?.oauth_client;
+        let found = accounts::get(&self.db.conn(), account)?;
         let tokens = Arc::new(
             AccountTokens::new(
                 self.http.clone(),
-                self.oauth_config_for(&client)?,
+                self.oauth_config_for(&found.oauth_client)?,
                 self.secrets.clone(),
                 &sub,
             )
             .with_scope_hook(self.scope_hook(account))
-            .with_license(self.license_gate()),
+            .with_license(self.license_gate())
+            .moving(found.moving),
         );
         Ok(self.set_tokens(account, tokens))
     }
@@ -261,6 +270,52 @@ impl AppState {
         let client = client.with_logger(Arc::new(move |line: &str| log.write(account, line)));
         self.clients.lock().unwrap().insert(account, client.clone());
         client
+    }
+
+    /// Tells the window the accounts changed.
+    pub fn notify_accounts_changed(&self) {
+        (self.accounts_changed)();
+    }
+
+    /// After switching route: every account's cached client is dropped at
+    /// once, with its access token (so nothing hands out an old client
+    /// from here on; a request already holding one refreshes with the old
+    /// client's own saved sign-in, as before the switch, and never writes
+    /// over a newer one), then each worker is stopped and waited for
+    /// (nothing it was doing can report after this), then every account
+    /// starts again with a client made from what the database says now,
+    /// refusing requests while it waits to sign in.
+    pub async fn restart_moving_accounts(&self) -> Result<()> {
+        let ids: Vec<AccountId> = accounts::list(&self.db.conn())?
+            .iter()
+            .map(|a| a.id)
+            .collect();
+        let old: Vec<GmailClient> = {
+            let mut map = self.clients.lock().unwrap();
+            ids.iter().filter_map(|id| map.remove(id)).collect()
+        };
+        for client in old {
+            client.forget_access_token().await;
+        }
+        for &id in &ids {
+            self.supervisor.stop_and_wait(id).await;
+        }
+        for &id in &ids {
+            if let Err(e) = self.start_sync(id) {
+                eprintln!(
+                    "could not restart sync for account {}: {}",
+                    id.0,
+                    e.for_log()
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Drops an account's Gmail client, so the next one is made from what
+    /// the database says now.
+    pub fn forget_client(&self, account: AccountId) {
+        self.clients.lock().unwrap().remove(&account);
     }
 
     pub fn forget_account(&self, account: AccountId) {

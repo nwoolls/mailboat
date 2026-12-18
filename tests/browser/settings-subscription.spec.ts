@@ -1,13 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * Settings → Subscription (docs/PAID.md → The license): listed only on the
- * paid route, with the license's state, a key to enter when it's ending,
- * and removing this computer from the license.
+ * Settings → Subscription (docs/PAID.md → The license): on the paid route,
+ * the license's state, a key to enter when it's ending, and removing this
+ * computer from the license; on the free route, the paid one beside it;
+ * and switching between them (docs/PAID.md → Switching route).
  */
 
 const order = (page: Page) =>
   page.evaluate(() => (window as unknown as { __order?: string[] }).__order ?? []);
+
+/** What switching asked of Rust, in order, without the window's other calls. */
+const switchCalls = async (page: Page) =>
+  (await order(page)).filter((c) => /^(route_switch|account_add|moved|license_open):/.test(c));
 
 async function openSubscription(page: Page, query: string) {
   await page.goto(`/tests/browser/harness.html?mode=shell&synced=1${query}`);
@@ -15,29 +20,183 @@ async function openSubscription(page: Page, query: string) {
   await page.getByRole("button", { name: "Subscription" }).click();
 }
 
-test("Subscription isn't listed off the paid route", async ({ page }) => {
-  // A build without the paid option, and one with it whose only account is
-  // on the free route, with no license here.
-  for (const query of ["", "&license=none&freeAccounts"]) {
-    await page.goto(`/tests/browser/harness.html?mode=shell&synced=1${query}`);
-    await page.getByRole("button", { name: "Settings" }).click();
-    await expect(page.getByRole("button", { name: "Notifications" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Subscription" })).toHaveCount(0);
-  }
+test("Subscription isn't listed without the paid option", async ({ page }) => {
+  await page.goto(`/tests/browser/harness.html?mode=shell&synced=1`);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("button", { name: "Notifications" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Subscription" })).toHaveCount(0);
 });
 
-test("removing the last license off the paid route goes back to General", async ({ page }) => {
+test("on the free route, Subscription offers the paid one beside the one in use", async ({
+  page,
+}) => {
+  await openSubscription(page, "&license=none&freeAccounts");
+  await expect(page.getByText("In use")).toBeVisible();
+  await expect(page.getByText("You’re signed in this way now.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start free trial" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Remove this/ })).toHaveCount(0);
+});
+
+test("a license here before the switch can be used for it, or removed", async ({ page }) => {
+  // A key entered, then the switch never started: the account still signs
+  // in the user's way, and the license is still this computer's.
   await openSubscription(page, "&license=active&freeAccounts");
-  await page.getByRole("button", { name: /^Remove this (Mac|computer)$/ }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: /^Remove this (Mac|computer)$/ })
-    .click();
-  await expect(page.getByRole("button", { name: "Subscription" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "General" })).toHaveAttribute(
-    "aria-current",
-    "page",
+  await expect(page.getByText("In use")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start free trial" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Remove this (Mac|computer)$/ })).toBeVisible();
+  await page.getByRole("button", { name: "Switch with your license" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog.getByRole("heading", { name: "All set" })).toBeVisible();
+  expect(await switchCalls(page)).toEqual([
+    "route_switch:true",
+    "account_add:null",
+    "moved:alex@rivera.example",
+  ]);
+});
+
+test("the two cards stand side by side when there's room, and stack when there isn't", async ({
+  page,
+}) => {
+  const cards = async () => {
+    const paid = await page.getByRole("heading", { name: "Sign in with Google" }).boundingBox();
+    const own = await page
+      .getByRole("heading", { name: "Your own Google credentials" })
+      .boundingBox();
+    return { paid: paid!, own: own! };
+  };
+  await page.setViewportSize({ width: 1300, height: 900 });
+  await openSubscription(page, "&license=none&freeAccounts");
+  let { paid, own } = await cards();
+  expect(own.x).toBeGreaterThan(paid.x + paid.width);
+  expect(Math.abs(own.y - paid.y)).toBeLessThan(2);
+  await page.setViewportSize({ width: 720, height: 900 });
+  await expect.poll(async () => (await cards()).own.y).toBeGreaterThan(paid.y + 100);
+  ({ paid, own } = await cards());
+  expect(Math.abs(own.x - paid.x)).toBeLessThan(2);
+});
+
+test("switching to the paid route: confirm, key, then each account signs in", async ({ page }) => {
+  await openSubscription(page, "&license=none&freeAccounts&accounts=2");
+  await page.getByRole("button", { name: "I have a license key" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: /^Switch to .+’s sign-in$/ })).toBeVisible();
+  await expect(dialog.getByText("Signs in once more")).toHaveCount(2);
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await dialog.getByLabel("License key").fill("MADE-UP-KEY");
+  await dialog.getByRole("button", { name: "Activate" }).click();
+  await expect(dialog.getByRole("heading", { name: "All set" })).toBeVisible();
+  await expect(dialog.getByText("Moved")).toHaveCount(2);
+  expect(await switchCalls(page)).toEqual([
+    "route_switch:true",
+    "account_add:null",
+    "moved:alex@rivera.example",
+    "account_add:null",
+    "moved:alex@northwind.example",
+  ]);
+  await dialog.getByRole("button", { name: "Done" }).click();
+  // Now on the paid route: the license, and the way back.
+  await expect(page.getByText("billing@x.example")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Switch…" })).toBeVisible();
+});
+
+test("the switch can't be closed while Polar checks a key", async ({ page }) => {
+  await openSubscription(page, "&license=none&freeAccounts&activate=held");
+  await page.getByRole("button", { name: "I have a license key" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await dialog.getByLabel("License key").fill("MADE-UP-KEY");
+  await dialog.getByRole("button", { name: "Activate" }).click();
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() =>
+    (window as unknown as { __releaseActivate: () => void }).__releaseActivate(),
   );
+  await expect(dialog.getByRole("heading", { name: "All set" })).toBeVisible();
+});
+
+test("a free trial opens Polar's checkout as the switch goes on", async ({ page }) => {
+  await openSubscription(page, "&license=none&freeAccounts");
+  await page.getByRole("button", { name: "Start free trial" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText("Then paste your license key")).toBeVisible();
+  expect(await switchCalls(page)).toEqual(["license_open:checkout"]);
+});
+
+test("canceling before the key is accepted changes nothing", async ({ page }) => {
+  await openSubscription(page, "&license=none&freeAccounts");
+  await page.getByRole("button", { name: "I have a license key" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog.getByLabel("License key")).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("In use")).toBeVisible();
+  expect(await switchCalls(page)).toEqual([]);
+});
+
+test("switching to your own credentials leaves the license first", async ({ page }) => {
+  await openSubscription(page, "&license=active&configured");
+  await page.getByRole("button", { name: "Switch…" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(
+    dialog.getByRole("heading", { name: "Use your own Google credentials?" }),
+  ).toBeVisible();
+  await expect(dialog.getByText(/leaves your license, freeing its place/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog.getByRole("heading", { name: "All set" })).toBeVisible();
+  expect(await switchCalls(page)).toEqual([
+    "route_switch:false",
+    "account_add:null",
+    "moved:alex@rivera.example",
+  ]);
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByText("In use")).toBeVisible();
+});
+
+test("without a project set up, switching to your own credentials sets one up first", async ({
+  page,
+}) => {
+  await openSubscription(page, "&license=active");
+  await page.getByRole("button", { name: "Switch…" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Set up my own project" }).click();
+  await expect(
+    page.getByRole("dialog").getByRole("heading", { name: "Set up your Google Cloud project" }),
+  ).toBeVisible();
+  expect(await switchCalls(page)).toEqual([]);
+});
+
+test("when Polar can't be reached, the switch to your own credentials waits", async ({ page }) => {
+  await openSubscription(page, "&license=active&configured&switch=offline");
+  await page.getByRole("button", { name: "Switch…" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Can’t reach Polar right now");
+  await expect(
+    dialog.getByRole("heading", { name: "Use your own Google credentials?" }),
+  ).toBeVisible();
+});
+
+test("a switch finished later picks up where it was left", async ({ page }) => {
+  await openSubscription(page, "&license=active&configured&signIn=held");
+  await page.getByRole("button", { name: "Switch…" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog.getByText("Waiting for you in the browser")).toBeVisible();
+  await dialog.getByRole("button", { name: "Finish later" }).click();
+  await expect(dialog).toHaveCount(0);
+  // The browser sign-in still waiting is canceled.
+  expect(await order(page)).toContain("account_add_cancel");
+  await expect(page.getByText(/^1 account still needs to sign in once more/)).toBeVisible();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await dialog.getByRole("button", { name: "Sign in to the next account" }).click();
+  await page.evaluate(() =>
+    (window as unknown as { __releaseSignIn: () => void }).__releaseSignIn(),
+  );
+  await expect(dialog.getByRole("heading", { name: "All set" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByText(/still needs to sign in/)).toHaveCount(0);
 });
 
 test("without a limit from Polar, the page names no number", async ({ page }) => {

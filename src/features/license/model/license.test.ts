@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { LicenseInfo, LicenseState } from "../../../platform/tauri/bindings";
 import { IpcError } from "../../../platform/tauri/ipc";
-import { activationError, covers, isLicensed, licenseStatus, showsSubscription } from "./license";
+import {
+  activationError,
+  covers,
+  isLicensed,
+  licenseStatus,
+  showsSubscription,
+  subscriptionRoute,
+  switchProgress,
+} from "./license";
 
 const info = (state: LicenseState): LicenseInfo => ({
   available: true,
@@ -122,12 +130,36 @@ describe("showsSubscription", () => {
     ...over,
   });
 
-  it("shows only on the paid route, in a build with the paid option", () => {
-    expect(showsSubscription(license({}), [{ oauthClient: "default" }])).toBe(false);
-    expect(showsSubscription(license({ state: "active" }), [])).toBe(true);
-    expect(showsSubscription(license({}), [{ oauthClient: "paid" }])).toBe(true);
-    expect(showsSubscription(license({ available: false, state: "active" }), [])).toBe(false);
-    expect(showsSubscription(undefined, [{ oauthClient: "paid" }])).toBe(false);
+  it("shows on either route, in a build with the paid option", () => {
+    expect(showsSubscription(license({}))).toBe(true);
+    expect(showsSubscription(license({ available: false, state: "active" }))).toBe(false);
+    expect(showsSubscription(undefined)).toBe(false);
+  });
+});
+
+describe("subscriptionRoute", () => {
+  const license = (state: LicenseState): LicenseInfo => info(state);
+
+  it("follows the accounts, then the license when no account says", () => {
+    // An account on the user's own client: own, even with a license here
+    // (activated, then the switch never started).
+    expect(subscriptionRoute(license("active"), [{ oauthClient: "default" }])).toBe("own");
+    expect(subscriptionRoute(license("none"), [{ oauthClient: "paid" }])).toBe("paid");
+    // No accounts, or only the demo's: the license decides.
+    expect(subscriptionRoute(license("none"), [])).toBe("own");
+    expect(subscriptionRoute(license("ended"), [{ oauthClient: "demo" }])).toBe("paid");
+    expect(subscriptionRoute(undefined, [])).toBe("own");
+  });
+});
+
+describe("switchProgress", () => {
+  it("counts the accounts moved, and is done when none is left", () => {
+    const partway = switchProgress([{ moving: false }, { moving: true }], "paid");
+    expect(partway.done).toBe(false);
+    expect(partway.lead).toContain("1 of 2 done");
+    const done = switchProgress([{ moving: false }, { moving: false }], "own");
+    expect(done).toMatchObject({ done: true, title: "All set" });
+    expect(done.lead).toContain("your own Google Cloud project");
   });
 });
 

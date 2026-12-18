@@ -739,3 +739,11 @@ CREATE TABLE IF NOT EXISTS unsubscribed (
   PRIMARY KEY (account_id, list_key)
 );
 "#;
+
+/// An account moving to the other route (docs/PAID.md → Switching route):
+/// the client its saved sign-in belongs to, until it signs in on the new
+/// one (`oauth_client`). That old sign-in is then revoked. Null when the
+/// saved sign-in is `oauth_client`'s.
+pub const MIGRATION_V39: &str = r#"
+ALTER TABLE accounts ADD COLUMN moving_from TEXT;
+"#;

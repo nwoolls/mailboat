@@ -11,6 +11,7 @@ const account = (id: number, email: string): Account => ({
   oauthClient: "default",
   missingPermissions: [],
   writingStyle: "",
+  moving: false,
 });
 const label = (id: number, accountId: number, name: string): Label => ({
   id,

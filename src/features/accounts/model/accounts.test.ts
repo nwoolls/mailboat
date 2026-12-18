@@ -28,6 +28,11 @@ describe("accounts", () => {
     expect(syncBadge(state(1, "backoff")).label).toBe("Retrying soon");
   });
 
+  it("an account waiting to finish switching route asks for that, whatever its sync says", () => {
+    for (const s of [undefined, state(1, "idle"), state(1, "authError")])
+      expect(syncBadge(s, true)).toEqual({ tone: "error", label: "Sign in to finish switching" });
+  });
+
   it("hover text adds the last sync time when up to date", () => {
     const synced = { ...state(1, "idle"), lastSyncAt: new Date(2026, 9, 15, 15, 12).getTime() };
     expect(syncHint(synced, "en-US")).toBe("Up to date · last synced Oct 15, 3:12 PM");

@@ -39,7 +39,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     id: "subscription",
     label: "Subscription",
-    description: `Your license for ${APP_NAME}’s own sign-in.`,
+    description: `How ${APP_NAME} signs in to Gmail, and the license for its own sign-in.`,
   },
   {
     id: "notifications",

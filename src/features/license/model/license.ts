@@ -1,7 +1,7 @@
 import type { LicenseInfo } from "../../../platform/tauri/bindings";
 import { IpcError } from "../../../platform/tauri/ipc";
 import { APP_NAME } from "../../../shared/lib/brand";
-import { plainError } from "../../onboarding/model/onboarding";
+import { accountsRoute, plainError, type Route } from "../../onboarding/model/onboarding";
 
 /**
  * The paid option's license (docs/PAID.md → The license), as the screens
@@ -96,16 +96,47 @@ export function licenseStatus(info: LicenseInfo, now: number): LicenseStatus {
 }
 
 /**
- * Whether Settings shows Subscription: in a build with the paid option, once
- * the app is on the paid route (a license here, or an account on the paid
- * client). The free route's own page comes with switching routes.
+ * Whether Settings shows Subscription: in a build with the paid option, on
+ * either route. On the paid route it shows the license; on the free route,
+ * what the paid one offers and the way to switch.
  */
-export function showsSubscription(
+export function showsSubscription(info: LicenseInfo | undefined): boolean {
+  return info?.available ?? false;
+}
+
+/**
+ * The route Settings → Subscription shows: the accounts' (one route per
+ * app), or with no accounts on either (none yet, or only the demo's), paid
+ * while there's a license here.
+ */
+export function subscriptionRoute(
   info: LicenseInfo | undefined,
-  accounts: { oauthClient: string }[],
-): boolean {
-  if (!info?.available) return false;
-  return info.state !== "none" || accounts.some((a) => a.oauthClient === "paid");
+  accounts: readonly { oauthClient: string }[],
+): Route {
+  return accountsRoute(accounts) ?? (info && info.state !== "none" ? "paid" : "own");
+}
+
+/** Where switching route stands, for its progress dialog. */
+export function switchProgress(
+  accounts: readonly { moving: boolean }[],
+  to: Route,
+): { done: boolean; title: string; lead: string } {
+  const moved = accounts.filter((a) => !a.moving).length;
+  const done = moved === accounts.length;
+  if (done)
+    return {
+      done,
+      title: "All set",
+      lead:
+        to === "paid"
+          ? `Every account now uses ${APP_NAME}’s sign-in.`
+          : "Every account now signs in through your own Google Cloud project.",
+    };
+  return {
+    done,
+    title: "Moving your accounts",
+    lead: `Sign in to each account in your browser. ${moved} of ${accounts.length} done.`,
+  };
 }
 
 /** How many computers the license covers, as Polar says, in words. */
