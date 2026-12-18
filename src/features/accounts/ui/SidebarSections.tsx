@@ -1,3 +1,6 @@
+import type { AccountFilter } from "../../../platform/tauri/bindings";
+import { MailingListsIcon } from "../../../shared/ui/icons";
+import { SUBSCRIPTIONS_TITLE } from "../../subscriptions/model/subscriptions";
 import {
   MORE_ACCOUNT_VIEWS,
   PRIMARY_ACCOUNT_VIEWS,
@@ -24,6 +27,40 @@ import {
   ViewItem,
   viewIcon,
 } from "./sidebarParts";
+
+/** Whether Subscriptions is open over exactly these accounts. */
+function subscriptionsShown(props: SidebarBodyProps, filter: AccountFilter): boolean {
+  const open = props.subscriptions;
+  if (!open) return false;
+  return open.kind === "all"
+    ? filter.kind === "all"
+    : filter.kind === "only" && open.ids.join() === filter.ids.join();
+}
+
+/**
+ * The Subscriptions row: its own view, not a folder. Last in All accounts,
+ * and under More after Trash in each account (owner, 2026-12-17).
+ */
+function SubscriptionsItem({
+  props,
+  filter,
+  depth,
+}: {
+  props: SidebarBodyProps;
+  filter: AccountFilter;
+  depth?: number;
+}) {
+  if (!props.onSubscriptions) return null;
+  return (
+    <ViewItem
+      icon={MailingListsIcon}
+      title={SUBSCRIPTIONS_TITLE}
+      depth={depth}
+      selected={subscriptionsShown(props, filter)}
+      onClick={() => props.onSubscriptions?.(filter)}
+    />
+  );
+}
 
 /**
  * "All accounts" views, then a section per account. Unread counts sit on
@@ -60,6 +97,7 @@ export function SidebarSections(props: SidebarBodyProps) {
               />
             );
           })}
+          <SubscriptionsItem props={props} filter={{ kind: "all" }} />
         </Section>
       )}
       {props.afterUnified}
@@ -138,7 +176,11 @@ export function SidebarSections(props: SidebarBodyProps) {
                 icon={<Chevron open={moreOpen} />}
                 expanded={moreOpen}
                 selected={false}
-                hint={!moreOpen && moreSelections.some((s) => sameSelection(selection, s))}
+                hint={
+                  !moreOpen &&
+                  (moreSelections.some((s) => sameSelection(selection, s)) ||
+                    subscriptionsShown(props, filter))
+                }
                 onClick={() => toggle(`${account.id}:more`)}
               />
               <Fold open={moreOpen}>
@@ -155,6 +197,7 @@ export function SidebarSections(props: SidebarBodyProps) {
                     />
                   );
                 })}
+                <SubscriptionsItem props={props} filter={filter} depth={1} />
               </Fold>
               {accountLabels.length > 0 && (
                 <>

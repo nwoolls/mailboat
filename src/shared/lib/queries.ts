@@ -7,7 +7,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { refreshOpenedMessages } from "./refreshMessages";
 import { commands, events } from "../../platform/tauri/bindings";
 import type {
@@ -16,6 +16,7 @@ import type {
   AccountId,
   AccountSyncState,
   Answer,
+  FillProgress,
   AppSettings,
   MailView,
   MessageId,
@@ -42,6 +43,7 @@ import { mailChanges } from "../../features/mailbox/model/accountQueue";
 import { signInReturns } from "../../features/mailbox/model/signInReturns";
 import { type Selection, selectionKey, toListQuery } from "../../features/mailbox/model/views";
 import { keepReadRows, type ListData, withKept } from "../../features/mailbox/model/unreadList";
+import { withProgress } from "../../features/subscriptions/model/subscriptions";
 
 /**
  * What a reply's quote and a reopened draft show hang on the image rule
@@ -84,6 +86,7 @@ export const keys = {
   original: (id: MessageId) => ["original", id] as const,
   bcc: (id: MessageId) => ["bcc", id] as const,
   unsubscribe: (id: MessageId) => ["unsubscribe", id] as const,
+  subscriptions: (filter: AccountFilter) => ["subscriptions", filter] as const,
   identities: ["identities"] as const,
   smtpIdentities: ["smtpIdentities"] as const,
   contacts: ["contacts"] as const,
@@ -385,6 +388,71 @@ export function useUnsubscribeFill(threadId: ThreadId, message: MessageMeta, ena
     // As for Bcc: no retry while offline; opening the email again asks.
     retry: false,
   });
+}
+
+/** The Subscriptions view's mailing lists in these accounts. */
+export function useSubscriptions(accounts: AccountFilter) {
+  return useQuery({
+    queryKey: keys.subscriptions(accounts),
+    queryFn: () => unwrap(commands.subscriptionsList(accounts)),
+    enabled: IS_TAURI,
+  });
+}
+
+/**
+ * Starts asking Gmail for the list headers the Subscriptions view needs
+ * (mail cached before sync kept them), and follows it: the fill-ins under
+ * way in these accounts. `useMailEvents` reads the lists again as each
+ * batch comes in, so they show up as they're found. It goes on after the view closes.
+ */
+export function useSubscriptionsFill(accounts: AccountFilter): {
+  fills: FillProgress[];
+  /** `subscriptions_fill` has answered: until then, "no lists" isn't known. */
+  ready: boolean;
+  /** Starting failed: the view can't tell whether it checked. */
+  failed: boolean;
+} {
+  const filterKey = JSON.stringify(accounts);
+  // Kept with the accounts they're for, so another filter starts afresh.
+  const [state, setState] = useState<{
+    key: string;
+    fills: FillProgress[];
+    ready: boolean;
+    failed: boolean;
+  }>({ key: filterKey, fills: [], ready: false, failed: false });
+  const mine = state.key === filterKey ? state : { fills: [], ready: false, failed: false };
+  useEffect(() => {
+    if (!IS_TAURI) return;
+    const filter = JSON.parse(filterKey) as AccountFilter;
+    const covers = (id: AccountId) => filter.kind === "all" || filter.ids.includes(id);
+    const fresh = { key: filterKey, fills: [], ready: false, failed: false };
+    let live = true;
+    // The lists themselves are read again by `useMailEvents`, view open or not.
+    const unlisten = events.subscriptionsFillEvent.listen(({ payload }) => {
+      if (live && covers(payload.accountId))
+        setState((s) => {
+          const at = s.key === filterKey ? s : fresh;
+          return { ...at, fills: withProgress(at.fills, payload) };
+        });
+    });
+    void unlisten.then(() =>
+      commands.subscriptionsFill(filter).then((r) => {
+        if (!live) return;
+        setState((s) => {
+          const at = s.key === filterKey ? s : fresh;
+          if (r.status !== "ok") return { ...at, ready: true, failed: true };
+          // Reports that came in meanwhile are newer than this answer.
+          const added = r.data.filter((p) => !at.fills.some((x) => x.accountId === p.accountId));
+          return { ...at, ready: true, fills: [...at.fills, ...added] };
+        });
+      }),
+    );
+    return () => {
+      live = false;
+      void unlisten.then((fn) => fn());
+    };
+  }, [filterKey]);
+  return { fills: mine.fills, ready: mine.ready, failed: mine.failed };
 }
 
 /** Every address mail can be sent from (accounts and their Gmail aliases). */
@@ -1228,6 +1296,7 @@ export function useMailEvents() {
         readAgainWhenIdle(qc);
         void qc.invalidateQueries({ queryKey: ["labels"] });
         void qc.invalidateQueries({ queryKey: ["contacts"] });
+        void qc.invalidateQueries({ queryKey: ["subscriptions"] });
         // An email moved to Spam or Trash elsewhere loses its shipment
         // card: opened emails are read again the next time they're shown,
         // not now (re-reading the one on screen on every change is wasted).
@@ -1244,6 +1313,11 @@ export function useMailEvents() {
         void refreshImageRules(qc, { opened: false });
         for (const queryKey of [["aiSummary"], ["aiReplyIdeas"]])
           void qc.invalidateQueries({ queryKey }, { cancelRefetch: false });
+      }),
+      // Lists found by the Subscriptions fill-in, whether the view is open
+      // or not, so it never reopens on an old answer.
+      events.subscriptionsFillEvent.listen(() => {
+        void qc.invalidateQueries({ queryKey: ["subscriptions"] });
       }),
       events.accountsChangedEvent.listen(() => {
         void qc.invalidateQueries({ queryKey: keys.accounts });

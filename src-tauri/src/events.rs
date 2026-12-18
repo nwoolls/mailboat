@@ -15,6 +15,11 @@ pub struct SyncStatusEvent(pub AccountSyncState);
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct SyncProgressEvent(pub SyncProgress);
 
+/// Progress asking Gmail for the list headers the Subscriptions view
+/// needs, in one account; the last one has `done` equal to `total`.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct SubscriptionsFillEvent(pub mail_core::subscriptions::FillProgress);
+
 /// Cached mail for this account changed; refresh lists that include it.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 #[serde(rename_all = "camelCase")]

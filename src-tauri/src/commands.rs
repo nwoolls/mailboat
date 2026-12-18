@@ -31,6 +31,7 @@ use mail_core::saved_searches::{
 };
 use mail_core::settings::{self, AppSettings};
 use mail_core::smtp::{self, SmtpIdentity, SmtpIdentityInput};
+use mail_core::subscriptions;
 use mail_core::sync::{load_older, open_body, OLDER_BATCH};
 use mail_core::templates::{self, Template, TemplateInput};
 use mail_core::unsubscribe;
@@ -38,11 +39,11 @@ use mail_core::vacation::{self, AccountVacation, VacationSettings, VacationState
 use mail_core::CoreError;
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_specta::Event;
 
 use crate::error::{AppError, CmdResult};
-use crate::events::{IdentitiesChangedEvent, MailChangedEvent};
+use crate::events::{IdentitiesChangedEvent, MailChangedEvent, SubscriptionsFillEvent};
 use crate::files;
 use crate::state::AppState;
 
@@ -1883,6 +1884,116 @@ pub async fn message_unsubscribe(
             UnsubscribeResult::Opened
         }
     })
+}
+
+/// The Subscriptions view: mailing lists with mail in the last 30 days in
+/// these accounts, busiest first (`mail_core::subscriptions`).
+#[tauri::command]
+#[specta::specta]
+pub async fn subscriptions_list(
+    state: State<'_, AppState>,
+    accounts: AccountFilter,
+) -> CmdResult<Vec<subscriptions::Subscription>> {
+    let now = mail_core::db::now_millis();
+    Ok(subscriptions::list(&state.db.conn(), &accounts, now)?)
+}
+
+/// Starts asking Gmail for the list headers of the last 30 days of mail
+/// cached before sync kept them, in each of these accounts that has some
+/// and isn't already at it, in the background (paced like sync). Returns
+/// the fill-ins under way; `SubscriptionsFillEvent` reports their progress.
+#[tauri::command]
+#[specta::specta]
+pub async fn subscriptions_fill(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    accounts: AccountFilter,
+) -> CmdResult<Vec<subscriptions::FillProgress>> {
+    let ids = match accounts {
+        AccountFilter::All => {
+            let all = accounts::list(&state.db.conn())?;
+            all.into_iter().map(|a| a.id).collect()
+        }
+        AccountFilter::Only(ids) => ids,
+    };
+    let now = mail_core::db::now_millis();
+    let mut running = Vec::new();
+    for account in ids {
+        // Claimed under one lock, total and all: two calls at once (a
+        // window's effects run twice in development) start one fill-in,
+        // and the second sees its real progress. Nothing else takes this
+        // lock while holding the database's.
+        let mut fills = state.fills.lock().unwrap();
+        if let Some(progress) = fills.get(&account).copied() {
+            running.push(progress);
+            continue;
+        }
+        let unknown = match subscriptions::unknown(&state.db.conn(), account, now) {
+            Ok(unknown) => unknown,
+            Err(e) => {
+                // One account's failure doesn't stop the others.
+                state.sync_log.write(
+                    account,
+                    &format!("finding mailing lists failed: {}", e.for_log()),
+                );
+                continue;
+            }
+        };
+        if unknown.is_empty() {
+            continue;
+        }
+        // No client to ask with (its setup couldn't load): said as a
+        // failure, so the view doesn't read as "no mailing lists".
+        let Ok(gmail) = state.gmail_for(account) else {
+            running.push(subscriptions::FillProgress {
+                account_id: account,
+                done: unknown.len() as u32,
+                total: unknown.len() as u32,
+                failed: true,
+            });
+            continue;
+        };
+        let progress = subscriptions::FillProgress {
+            account_id: account,
+            done: 0,
+            total: unknown.len() as u32,
+            failed: false,
+        };
+        fills.insert(account, progress);
+        drop(fills);
+        running.push(progress);
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let state = app.state::<AppState>();
+            let report = |done: usize| {
+                let now = subscriptions::FillProgress {
+                    done: done as u32,
+                    ..progress
+                };
+                state.fills.lock().unwrap().insert(account, now);
+                let _ = SubscriptionsFillEvent(now).emit(&app);
+            };
+            let result = subscriptions::fill(&state.db, &gmail, account, &unknown, report).await;
+            if let Err(e) = &result {
+                state.sync_log.write(
+                    account,
+                    &format!("finding mailing lists failed: {}", e.for_log()),
+                );
+            }
+            // The last report and the release happen under one lock: a
+            // new run can't start before it, and a call can't read the
+            // claim's older progress after it.
+            let mut fills = state.fills.lock().unwrap();
+            let _ = SubscriptionsFillEvent(subscriptions::FillProgress {
+                done: progress.total,
+                failed: result.is_err(),
+                ..progress
+            })
+            .emit(&app);
+            fills.remove(&account);
+        });
+    }
+    Ok(running)
 }
 
 /// What Send again needs from the first email you sent in a conversation

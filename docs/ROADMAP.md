@@ -13293,7 +13293,7 @@ Releasing).*
       store emails offer one-click (which sends nothing there) and the climbing list
       offers the email kind. The owner hasn't tried it yet.)*
 
-- [ ] Subscriptions view, like Gmail's "Manage subscriptions" *(owner,
+- [x] Subscriptions view, like Gmail's "Manage subscriptions" *(owner,
       2026-12-17: in 0.7.0, its own pull request after the Unsubscribe
       button, mockups first)*: the lists you get mail from, busiest first,
       each with its Unsubscribe. It reads the list headers the button's
@@ -13303,6 +13303,34 @@ Releasing).*
       arrives. To decide with the mockups: whether the app asks Gmail once
       for the list headers of recent cached mail (a metadata request per
       email, paced like sync).
+      *(Done 2026-12-17, branch `subscriptions`. The owner picked mockup A
+      (artifact `NFpYVWn8BYZx6fpGTsjR1f`) and the name "Subscriptions"
+      over Gmail's "Manage subscriptions": one view that takes the place
+      of the list and reader, opened from a row in the sidebar (owner:
+      last in All accounts, and under More after Trash in each account) or
+      from ⌘K and the Mailbox menu. Going to a folder, searching or opening
+      Settings closes it. Opening it clears the selected conversation and
+      the search, so no command acts on mail it hides, and moves focus to
+      its heading. It shows the mailing
+      lists the Unsubscribe button can leave (signed list headers, never Spam,
+      Trash, Sent or Drafts) with mail in the last 30 days, one row per
+      list and account, busiest first, with an exact count ("23 emails"),
+      for the accounts picked in the sidebar. A list's name shows its emails as
+      a search by sender in its account. Unsubscribe asks for confirmation first,
+      in the same words as the reader's, and a button that unsubscribes on
+      the list's website carries a small
+      external-link icon. A list you leave stays in the view,
+      dimmed and saying "Unsubscribed", until you leave the view; lists left earlier don't
+      show. A list left on its website keeps its row, since the app can't
+      know whether the page was finished. The owner approved the fill-in: when the view
+      opens, the app asks Gmail once for the list headers of the last 30
+      days of cached mail that has none, headers only (`messages.get` with
+      the five list headers, 20 units each, in batches paced like sync),
+      in the background, showing its progress; lists show up as they're
+      found and it keeps going if the view is left, until the account is
+      removed. If it stops on an error or can't start, the view says so
+      instead of "No mailing lists", and it tries
+      again the next time. Esc goes back to the mail. The owner hasn't tried it yet.)*
 
 - [ ] Keep translations after Mailboat quits *(known limitation, owner,
       2026-10-26: "for later")*: a translation in an email lives only in
@@ -13547,6 +13575,11 @@ Releasing).*
         the lists you left; a feature card and a `docs/FEATURES.md` line.
         Pictures can use the demo's list emails (the newsletter offers
         one-click).
+      - Subscriptions view: a feature card (or a line on the Unsubscribe
+        card) and a `docs/FEATURES.md` line. Nothing new leaves the
+        computer: the fill-in reads the account's own mail from Gmail, as
+        sync does. The demo has four lists with one email each, so a
+        picture showing "busiest first" needs more list mail in the demo.
 
 ## 1.0.0
 

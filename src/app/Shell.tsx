@@ -12,6 +12,7 @@ import {
 } from "react";
 import { commands, events } from "../platform/tauri/bindings";
 import type {
+  AccountFilter,
   AccountId,
   Category,
   LabelChanged,
@@ -178,6 +179,8 @@ import { VacationBanner } from "../features/vacation/ui/VacationBanner";
 import type { SettingsSectionId } from "../features/settings/model/sections";
 import { SettingsNav } from "../features/settings/ui/SettingsNav";
 import { SettingsPage } from "../features/settings/ui/SettingsPage";
+import { senderSearch } from "../features/subscriptions/model/subscriptions";
+import { SubscriptionsPage } from "../features/subscriptions/ui/SubscriptionsPage";
 import { SettingsTitleBar } from "../features/settings/ui/SettingsTitleBar";
 import { accountForNew, type Draft } from "../features/compose/model/draft";
 import { openCardEntry } from "../features/compose/model/composeState";
@@ -754,7 +757,14 @@ export function Shell() {
   // The Settings page's section while it's open. The mail stays mounted
   // underneath (hidden), so closing returns to it exactly as it was.
   const [settings, setSettings] = useState<SettingsSectionId | null>(null);
-  const openSettings = useCallback(() => setSettings((open) => open ?? "general"), []);
+  // The Subscriptions view, over these accounts, in the list and reader's
+  // place (owner, 2026-12-17: mockup A). Going to any folder, a search or
+  // Settings closes it.
+  const [subscriptions, setSubscriptions] = useState<AccountFilter | null>(null);
+  const openSettings = useCallback(() => {
+    setSubscriptions(null);
+    setSettings((open) => open ?? "general");
+  }, []);
   const subscription = showsSubscription(useLicense().data);
   // A section not listed in this build (a saved Subscription, in a build
   // without the paid option) shows General instead.
@@ -764,6 +774,7 @@ export function Shell() {
   const [templateTarget, setTemplateTarget] = useState<TemplateSettingsTarget>({ edit: null });
   const openTemplates = useCallback((target: TemplateSettingsTarget) => {
     setTemplateTarget(target);
+    setSubscriptions(null);
     setSettings("templates");
   }, []);
   useEffect(() => {
@@ -780,10 +791,12 @@ export function Shell() {
   }, [openSettings]);
   // Settings covers the mail, so a message being written folds into its
   // tab at the bottom rather than floating over the Settings page.
+  // Subscriptions covers it the same way.
   const settingsOpen = settings !== null;
+  const subscriptionsOpen = subscriptions !== null;
   useEffect(() => {
-    if (settingsOpen) minimizeOpenCard();
-  }, [settingsOpen]);
+    if (settingsOpen || subscriptionsOpen) minimizeOpenCard();
+  }, [settingsOpen, subscriptionsOpen]);
   // When `g` was pressed, for Gmail's "go to" keys (0: not waiting).
   const goPending = useRef(0);
   // A string, stable from render to render (the one-account default is a new
@@ -804,6 +817,7 @@ export function Shell() {
   );
   const goTo = useCallback(
     (s: Selection) => {
+      setSubscriptions(null);
       // The folder already shown: only a search is cleared, as its clear
       // button does; the preview and selection stay. The Inbox goes back
       // to Primary, as Gmail's does, and that's another list: as a tab.
@@ -828,6 +842,26 @@ export function Shell() {
       setRangeEnd(null);
     },
     [shownKey, setSearch, setEditingSearch, categoryPick],
+  );
+  // Subscriptions leaves the mail as going to a folder does: nothing open,
+  // selected or searched, and no menu or picker left over, so nothing it
+  // covers can be acted on (Settings replaces it).
+  const openSubscriptions = useCallback(
+    (filter: AccountFilter) => {
+      setSettings(null);
+      setSearch("");
+      setEditingSearch(null);
+      setSelectedId(null);
+      setCursorId(null);
+      setChecked(NONE);
+      setRangeEnd(null);
+      setLabelAnchor(null);
+      setLabelFor(null);
+      setMoreAnchor(null);
+      setRowMenu(null);
+      setSubscriptions(filter);
+    },
+    [setSearch, setEditingSearch],
   );
   // The saved search the list shows (or whose search is being changed).
   const shownSaved = editingSearch ?? savedSearchFor(selection, savedSearches);
@@ -1494,6 +1528,7 @@ export function Shell() {
   useEffect(() => {
     openNotified.current = (id) => {
       setSettings(null);
+      setSubscriptions(null);
       if (!threads.some((t) => t.id === id))
         goTo(onlyAccount ? systemSelection("inbox", onlyAccount.id) : ALL_INBOXES);
       setChecked(NONE);
@@ -1566,7 +1601,7 @@ export function Shell() {
   const commandsFor = (rows: ThreadSummary[]) =>
     conversationCommands(rows, {
       // The palette's own search box doesn't count as typing.
-      editing: (editing && !paletteOpen) || settings !== null,
+      editing: (editing && !paletteOpen) || settings !== null || subscriptions !== null,
       canFilter: criteriaLikeThreads(rows, selfEmailsOf) !== null,
       blockEmail: senderToBlock(rows, selfEmailsOf)?.email ?? null,
       ai: { summarize: canSummarize(ai, aiStatus), write: canWrite(ai, aiStatus) },
@@ -1722,6 +1757,9 @@ export function Shell() {
       case "shortcuts":
         setShortcutsOpen(true);
         return;
+      case "subscriptions":
+        openSubscriptions(baseSelection.accounts);
+        return;
       default: {
         const view = goToView(id.slice(3));
         if (view) goTo({ accounts: baseSelection.accounts, view });
@@ -1762,8 +1800,8 @@ export function Shell() {
       // An input method's keys are its own: Esc mustn't blur the field
       // (which commits a half-typed address) or Return act (#381).
       if (imeKey(e)) return;
-      // Settings handles its own keys (Esc closes it).
-      if (settings) return;
+      // Settings handles its own keys (Esc closes it), as does Subscriptions.
+      if (settings || subscriptions) return;
       // A menu or dialog handles its own keys.
       if (e.target instanceof Element && e.target.closest("[role=menu], [role=dialog], dialog"))
         return;
@@ -2088,6 +2126,7 @@ export function Shell() {
     goTo,
     baseSelection.accounts,
     settings,
+    subscriptions,
     openSettings,
     commandsRef,
     runRef,
@@ -2141,7 +2180,10 @@ export function Shell() {
   // conversation fills the window, and going back shows the list.
   const listShown = !single || !readerVisible;
   const targetIds = targets.map((t) => t.id);
+  // While Subscriptions covers the mail, its conversations can't be acted on.
+  const covered = subscriptions !== null;
   const toggle = (kind: "read" | "archive" | "star" | "trash" | "spam") => {
+    if (covered) return null;
     const action = toggleFor(kind, targets);
     return action ? { action, run: () => act(action, targetIds) } : null;
   };
@@ -2152,14 +2194,14 @@ export function Shell() {
     read: toggle("read"),
     star: toggle("star"),
     label:
-      targets.length > 0
+      targets.length > 0 && !covered
         ? (button: HTMLElement) => {
             setLabelFor(null);
             setLabelAnchor((open) => (open ? null : anchorBelow(button)));
           }
         : null,
     more:
-      targets.length > 0
+      targets.length > 0 && !covered
         ? (button: HTMLElement) => setMoreAnchor((open) => (open ? null : anchorBelow(button)))
         : null,
   };
@@ -2178,7 +2220,10 @@ export function Shell() {
       ) : (
         <Toolbar
           search={search}
-          onSearch={setSearch}
+          onSearch={(text) => {
+            setSubscriptions(null);
+            setSearch(text);
+          }}
           onSearchDone={setToResults}
           searchOptions={{
             open: searchOptionsOpen,
@@ -2202,7 +2247,7 @@ export function Shell() {
           syncAttention={syncAttention(syncStates)}
           readerOpen={readerOpen}
           hasSelection={chosenId !== null}
-          count={targets.length}
+          count={covered ? 0 : targets.length}
           names={Object.fromEntries(allCommands.map((c) => [c.id, c.title]))}
           onToggleSidebar={clickSidebar}
           onSidebarHover={hoverSidebar}
@@ -2258,6 +2303,8 @@ export function Shell() {
                   signIn={signIn}
                   errorInNotice={signedOutNotices.list.some((a) => a.email === signIn.hint)}
                   onEditSavedSearch={startEditing}
+                  subscriptions={subscriptions}
+                  onSubscriptions={openSubscriptions}
                 />
               </div>
               {settings && (
@@ -2317,14 +2364,16 @@ export function Shell() {
               signIn={signIn}
               errorInNotice={signedOutNotices.list.some((a) => a.email === signIn.hint)}
               onEditSavedSearch={startEditing}
+              subscriptions={subscriptions}
+              onSubscriptions={openSubscriptions}
             />
           </div>
         )}
         <div className="relative flex min-w-0 flex-1">
           <div
             ref={panesRef}
-            className={`flex min-w-0 flex-1 ${settings ? "invisible" : ""}`}
-            inert={settings !== null}
+            className={`flex min-w-0 flex-1 ${settings || subscriptions ? "invisible" : ""}`}
+            inert={settings !== null || subscriptions !== null}
           >
             {/* The list is the body: a rounded card on the glass. With the
               reader hidden it grows to fill; growth animates with the reader. */}
@@ -2608,6 +2657,24 @@ export function Shell() {
               </div>
             </div>
           </div>
+          {subscriptions && (
+            <div className="absolute inset-0 flex">
+              <SubscriptionsPage
+                // Another set of accounts is another visit.
+                key={JSON.stringify(subscriptions)}
+                accounts={accountList}
+                filter={subscriptions}
+                onShowEmails={(list) => {
+                  goTo({
+                    accounts: { kind: "only", ids: [list.accountId] },
+                    view: { kind: "allMail" },
+                  });
+                  setSearch(senderSearch(list.address));
+                }}
+                onClose={() => setSubscriptions(null)}
+              />
+            </div>
+          )}
           {settings && (
             <div className="absolute inset-0 flex">
               <SettingsPage

@@ -402,6 +402,56 @@ let shellAccountRemoved = false;
 const onboardingAccounts =
   harnessMode === "onboarding" ? Number(onboardingParams.get("accounts") ?? 0) : 1;
 
+/**
+ * The Subscriptions view (`?mode=shell`): `subscriptions_list` answers these
+ * made-up lists, less the ones left (through `message_unsubscribe`, by
+ * their newest email), in the accounts asked for. `&subscriptions=0`: none
+ * until a fill-in has reported progress. `&subscriptionsFill=1`: a fill-in
+ * is under way in account 1, at 0 of 120 emails;
+ * `window.__fillStep(done, failed)` reports progress as Rust would.
+ * `&subscriptionsFill=error`: starting the fill-in fails.
+ */
+const subscriptionLists = [
+  {
+    accountId: 1,
+    key: "weekly.paperleaf.example",
+    name: "Paperleaf",
+    address: "news@news.paperleaf.example",
+    count: 23,
+    kind: "oneClick",
+    messageId: 9101,
+  },
+  {
+    accountId: 2,
+    key: "climbers@lists.riverside.example",
+    name: "Riverside Climbers",
+    address: "climbers@lists.riverside.example",
+    count: 7,
+    kind: "email",
+    messageId: 9102,
+  },
+  {
+    accountId: 1,
+    key: "hello@northwindbooks.example",
+    name: "Northwind Books",
+    address: "hello@northwindbooks.example",
+    count: 3,
+    kind: "website",
+    messageId: 9103,
+  },
+];
+const subscriptionsLeft = new Set<number>();
+let subscriptionsFound = false;
+const subscriptionsParams = new URLSearchParams(location.search);
+const subscriptionsFillEvents = subscriptionsParams.get("subscriptionsFill") === "1";
+if (subscriptionsFillEvents)
+  (
+    window as unknown as { __fillStep: (done: number, failed?: boolean) => Promise<void> }
+  ).__fillStep = (done, failed = false) => {
+    subscriptionsFound = true;
+    return emit("subscriptions-fill-event", { accountId: 1, done, total: 120, failed });
+  };
+
 /** The commands that matter to a test, in the order they were called. */
 function record(name: string) {
   const w = window as unknown as { __order?: string[] };
@@ -1388,6 +1438,25 @@ const answer = (cmd: string, args: unknown): unknown => {
         });
       return offer;
     }
+    case "subscriptions_list": {
+      record("subscriptions_list");
+      const accounts = (args as { accounts: { kind: string; ids?: number[] } }).accounts;
+      const listed = subscriptionLists.filter(
+        (l) =>
+          !subscriptionsLeft.has(l.messageId) &&
+          (accounts.kind === "all" || (accounts.ids ?? []).includes(l.accountId)),
+      );
+      if (subscriptionsParams.get("subscriptions") === "0")
+        return subscriptionsFound ? listed.slice(0, 1) : [];
+      return listed;
+    }
+    case "subscriptions_fill":
+      record("subscriptions_fill");
+      if (subscriptionsParams.get("subscriptionsFill") === "error")
+        throw { kind: "db", message: "database is locked" };
+      return subscriptionsParams.get("subscriptionsFill") === "1"
+        ? [{ accountId: 1, done: 0, total: 120, failed: false }]
+        : [];
     case "message_unsubscribe": {
       const id = (args as { messageId: number }).messageId;
       record(`message_unsubscribe:${id}`);
@@ -1397,6 +1466,9 @@ const answer = (cmd: string, args: unknown): unknown => {
         throw { kind: "network", message: "the list’s server didn’t answer" };
       }
       if (unsubscribeParam === "website") return "opened";
+      const list = subscriptionLists.find((l) => l.messageId === id);
+      if (list?.kind === "website") return "opened";
+      if (list) subscriptionsLeft.add(id);
       emailChanges.set(id, {
         ...emailChanges.get(id),
         unsubscribe: { state: "done", at: Date.UTC(2026, 11, 17, 12) },
@@ -1836,7 +1908,10 @@ mockIPC(
     }
     return answer(cmd, args);
   },
-  { shouldMockEvents: summaryLive || withCodes || mailtoLate || syncEvents },
+  {
+    shouldMockEvents:
+      summaryLive || withCodes || mailtoLate || syncEvents || subscriptionsFillEvents,
+  },
 );
 
 // Settings → List for the list mode, saved before the app first reads it.

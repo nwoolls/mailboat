@@ -33,6 +33,7 @@ pub mod saved_searches;
 pub mod sealed;
 pub mod settings;
 pub mod smtp;
+pub mod subscriptions;
 pub mod sync;
 pub mod templates;
 pub mod unsubscribe;

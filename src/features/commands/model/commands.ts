@@ -53,6 +53,7 @@ export type AppCommandId =
   | "reader"
   | "palette"
   | "shortcuts"
+  | "subscriptions"
   | GoToId;
 
 export type GoToId = `go:${"i" | "u" | "s" | "t" | "d" | "e" | "a"}`;
@@ -230,6 +231,8 @@ export function appCommands(o: {
       accel: `Cmd+${i + 1}`,
       enabled: true,
     })),
+    // Mailing lists to leave: its own view, after the folders.
+    { id: "subscriptions", title: "Go to Subscriptions", enabled: true },
   ];
 }
 
@@ -257,6 +260,7 @@ export const MENU_BAR: MenuSpec[] = [
       "go:d",
       "go:e",
       "go:a",
+      "subscriptions",
     ],
   },
   {

@@ -47,6 +47,10 @@ export type SidebarBodyProps = {
   onLabelMenu?: (label: Label, at: MenuAnchor) => void;
   /** Shown after All accounts, before the first account (Saved searches). */
   afterUnified?: React.ReactNode;
+  /** The accounts the Subscriptions view shows, when it's open. */
+  subscriptions?: AccountFilter | null;
+  /** Opens the Subscriptions view for these accounts (its sidebar rows). */
+  onSubscriptions?: (filter: AccountFilter) => void;
 };
 
 export type Icon = (props: IconProps) => React.ReactNode;

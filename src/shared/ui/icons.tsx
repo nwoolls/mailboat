@@ -63,6 +63,7 @@ import FolderSearch01 from "@hugeicons/core-free-icons/FolderSearch01Icon";
 import Bookmark02 from "@hugeicons/core-free-icons/Bookmark02Icon";
 import CloudIconData from "@hugeicons/core-free-icons/CloudIcon";
 import Sent from "@hugeicons/core-free-icons/SentIcon";
+import News from "@hugeicons/core-free-icons/NewsIcon";
 import SquareArrowUpRight from "@hugeicons/core-free-icons/SquareArrowUpRightIcon";
 import Spam from "@hugeicons/core-free-icons/SpamIcon";
 import SidebarLeft from "@hugeicons/core-free-icons/SidebarLeftIcon";
@@ -234,5 +235,7 @@ export const CopyIcon = wrap(Copy01);
 export const ExternalIcon = wrap(LinkSquare02);
 export const LockIcon = wrap(SquareLock02);
 export const SubscriptionIcon = wrap(CreditCard);
+/** The Subscriptions view: mailing lists (not the paid Subscription). */
+export const MailingListsIcon = wrap(News);
 export const TerminalIcon = wrap(CommandLine);
 export const FileUploadIcon = wrap(FileUpload);
