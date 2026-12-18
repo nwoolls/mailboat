@@ -13,8 +13,13 @@ export function accountInitial(a: Pick<Account, "email" | "displayName">): strin
 
 export type SyncBadge = { tone: "ok" | "busy" | "warn" | "error"; label: string };
 
-/** Short status text for an account's sync state. */
-export function syncBadge(state: AccountSyncState | undefined): SyncBadge {
+/**
+ * Short status text for an account's sync state. `moving`: the account
+ * waits to sign in after the app switched route, which is why it's out.
+ */
+export function syncBadge(state: AccountSyncState | undefined, moving = false): SyncBadge {
+  // Out whatever its last sync said: it can't sync until it signs in.
+  if (moving) return { tone: "error", label: "Sign in to finish switching" };
   switch (state?.status) {
     case undefined:
     case "idle":
@@ -37,8 +42,12 @@ export function syncBadge(state: AccountSyncState | undefined): SyncBadge {
 }
 
 /** Hover text for the account avatar: the badge, plus when it last synced. */
-export function syncHint(state: AccountSyncState | undefined, locale?: string): string {
-  const badge = syncBadge(state);
+export function syncHint(
+  state: AccountSyncState | undefined,
+  locale?: string,
+  moving = false,
+): string {
+  const badge = syncBadge(state, moving);
   if (badge.tone !== "ok" || !state?.lastSyncAt) return badge.label;
   const when = new Date(state.lastSyncAt).toLocaleString(locale, {
     month: "short",

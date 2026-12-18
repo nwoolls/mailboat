@@ -7,10 +7,14 @@ import type { Account, AccountId, AccountSyncState } from "../../../platform/tau
  */
 export const SIGNED_OUT_NEXT = "Sign in again to keep this account's mail up to date.";
 
-/** The accounts Google has signed out, in account order. */
+/**
+ * The accounts Google has signed out, in account order, and those waiting
+ * to sign in after the app switched route (signed out by the switch, even
+ * before their sync says so).
+ */
 export function signedOut(accounts: Account[], states: AccountSyncState[]): Account[] {
   const out = new Set(states.filter((s) => s.status === "authError").map((s) => s.accountId));
-  return accounts.filter((a) => out.has(a.id));
+  return accounts.filter((a) => a.moving || out.has(a.id));
 }
 
 /**
@@ -32,7 +36,10 @@ export function stillDismissed(
   states: AccountSyncState[],
   dismissed: ReadonlySet<AccountId>,
 ): ReadonlySet<AccountId> {
-  const back = new Set(states.filter((s) => s.status === "idle").map((s) => s.accountId));
+  const moving = new Set(accounts.filter((a) => a.moving).map((a) => a.id));
+  const back = new Set(
+    states.filter((s) => s.status === "idle" && !moving.has(s.accountId)).map((s) => s.accountId),
+  );
   const exists = new Set(accounts.map((a) => a.id));
   const kept = [...dismissed].filter((id) => exists.has(id) && !back.has(id));
   return kept.length === dismissed.size ? dismissed : new Set(kept);

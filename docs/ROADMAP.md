@@ -4046,6 +4046,22 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       at once (no mixing); revoke the old client's tokens with Google on
       a switch; builds on 0.6.0's sign-in-again for a token from another
       client
+      *(2026-12-17: built in Settings → Subscription, which is now listed
+      on both routes. On the free route it shows the first launch's two
+      cards, side by side or one under the other as the width allows, with
+      Start free trial and I have a license key. On the paid route,
+      Switch… leads back to the user's own credentials. A dialog says what
+      changes, then asks for what the new route needs and isn't here yet
+      (a license key, or the Google Cloud setup), then signs each account
+      in on the new route, one after another. The route stays as it was
+      until that last step (a key accepted or a credentials file saved on
+      the way is kept). From then on every account is on the new route. One not
+      signed in yet waits, doesn't sync, and shows "Sign in to finish
+      switching" until it signs in (`accounts.moving_from`). Its old
+      client's refresh token is revoked with Google when it does. Leaving
+      the paid route takes this computer off the license first; if Polar
+      can't be reached or refuses, nothing changes. Left: the owner's
+      end-to-end test)*
 - [ ] The client's ID and secret only in official builds (betas carry a
       separate beta client, its secret rotated whenever wanted; owner,
       2026-12-15), added when building and obfuscated in the binary;
@@ -4148,6 +4164,9 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       *(2026-12-17: they must also say what's kept from Polar's answer,
       on the computer only: the key as Polar shows it, the email address
       the license was bought with, and how many computers it covers)*
+      *(2026-12-17: and that switching route also asks Google to end the
+      old sign-in, and leaving the paid route tells Polar to free this
+      computer's place, as removing an account and "Remove this Mac" do)*
 - [ ] Website: today's message stays (free with your own Google Cloud
       project, same drawbacks); the paid option beside it, not the
       headline. Terms of sale and a refund policy before anyone pays

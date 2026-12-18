@@ -29,10 +29,11 @@ const POINTS: { paid: string; own: string; wins: Route }[] = [
   { paid: "Up to 3 computers", own: "Any number of computers", wins: "own" },
 ];
 
-const BUTTON = "flex h-9 w-full items-center justify-center rounded-lg text-[14px] font-medium";
-const PRIMARY = `${BUTTON} bg-accent text-white hover:brightness-110`;
-const SECONDARY = `${BUTTON} ring-1 ring-stroke hover:bg-selection-subtle`;
-const LINK = "text-[13px] text-accent hover:underline";
+export const BUTTON =
+  "flex h-9 w-full items-center justify-center rounded-lg text-[14px] font-medium";
+export const PRIMARY = `${BUTTON} bg-accent text-white hover:brightness-110`;
+export const SECONDARY = `${BUTTON} ring-1 ring-stroke hover:bg-selection-subtle`;
+export const LINK = "text-[13px] text-accent hover:underline";
 
 /**
  * The route, chosen once after the welcome in a build with the paid option
@@ -67,7 +68,7 @@ export function RouteStage({
     explained.current?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
   }, [involved]);
   return (
-    <div className="@container flex h-full flex-col items-center overflow-y-auto px-6 pt-8 pb-10">
+    <div className="flex h-full flex-col items-center overflow-y-auto px-6 pt-8 pb-10">
       <img
         src={previewFor(BUILT_IN_ICON)}
         alt=""
@@ -84,22 +85,11 @@ export function RouteStage({
         Either way, your mail goes straight from Google to this computer.
       </p>
 
-      {/* Two columns when they fit, one under the other when they don't; the
-          cards share their rows (subgrid), so each point stays level with
-          the other card's even when a line wraps. */}
-      <div
-        className="onb-rise mt-8 grid w-full max-w-[52rem] grid-cols-1 gap-x-4 @[34rem]:grid-cols-2"
+      <RouteCards
+        className="onb-rise mt-8 max-w-[52rem]"
         style={{ animationDelay: "120ms" }}
-      >
-        <Card
-          lit
-          icon={<PrivacyIcon size={18} />}
-          title="Sign in with Google"
-          subtitle={`Uses ${APP_NAME}’s sign-in, verified by Google.`}
-          time="No setup"
-          points={POINTS.map((p) => ({ text: p.paid, wins: p.wins === "paid" }))}
-        >
-          {onTrial ? (
+        paid={
+          onTrial ? (
             <>
               <button type="button" ref={first} className={PRIMARY} onClick={onTrial}>
                 Start free trial
@@ -112,30 +102,25 @@ export function RouteStage({
             <button type="button" ref={first} className={PRIMARY} onClick={() => onChoose("paid")}>
               Enter a license key
             </button>
-          )}
-        </Card>
-        <Card
-          className="mt-4 @[34rem]:mt-0"
-          icon={<AdvancedIcon size={18} />}
-          title="Use your own Google credentials"
-          subtitle="Uses credentials from your own Google Cloud project."
-          time="About 10 minutes to set up"
-          points={POINTS.map((p) => ({ text: p.own, wins: p.wins === "own" }))}
-        >
-          <button type="button" className={SECONDARY} onClick={() => onChoose("own")}>
-            Set up my own project
-          </button>
-          <button
-            type="button"
-            aria-expanded={involved}
-            aria-controls="route-involved"
-            className={LINK}
-            onClick={() => setInvolved((v) => !v)}
-          >
-            What’s involved
-          </button>
-        </Card>
-      </div>
+          )
+        }
+        own={
+          <>
+            <button type="button" className={SECONDARY} onClick={() => onChoose("own")}>
+              Set up my own project
+            </button>
+            <button
+              type="button"
+              aria-expanded={involved}
+              aria-controls="route-involved"
+              className={LINK}
+              onClick={() => setInvolved((v) => !v)}
+            >
+              What’s involved
+            </button>
+          </>
+        }
+      />
 
       {/* Kept in the page while closed, so the link's aria-controls always
           names it. */}
@@ -162,6 +147,55 @@ export function RouteStage({
 }
 
 /**
+ * The two routes' cards side by side when they fit, one under the other
+ * when they don't (the container's width decides, not the window's); the
+ * cards share their rows (subgrid), so each point stays level with the
+ * other card's even when a line wraps. With `inUse`, the own route's card
+ * says it's the one in use (Settings → Subscription on that route).
+ */
+export function RouteCards({
+  paid,
+  own,
+  inUse = false,
+  className = "",
+  style,
+}: {
+  paid: React.ReactNode;
+  own: React.ReactNode;
+  inUse?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
+}) {
+  return (
+    <div className={`@container w-full ${className}`} style={style}>
+      <div className="grid grid-cols-1 gap-x-4 @[34rem]:grid-cols-2">
+        <Card
+          lit
+          icon={<PrivacyIcon size={18} />}
+          title="Sign in with Google"
+          subtitle={`Uses ${APP_NAME}’s sign-in, verified by Google.`}
+          time="No setup"
+          points={POINTS.map((p) => ({ text: p.paid, wins: p.wins === "paid" }))}
+        >
+          {paid}
+        </Card>
+        <Card
+          className="mt-4 @[34rem]:mt-0"
+          icon={<AdvancedIcon size={18} />}
+          title={inUse ? "Your own Google credentials" : "Use your own Google credentials"}
+          subtitle="Uses credentials from your own Google Cloud project."
+          time={inUse ? "In use" : "About 10 minutes to set up"}
+          current={inUse}
+          points={POINTS.map((p) => ({ text: p.own, wins: p.wins === "own" }))}
+        >
+          {own}
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+/**
  * One route's card: its header, time, points and buttons each take a row
  * of the grid both cards share (8 rows: the 5 points' own subgrid inside),
  * so the two line up. A lit card has the accent's edge, wash and glow.
@@ -173,10 +207,13 @@ function Card({
   subtitle,
   time,
   points,
+  current = false,
   className = "",
   children,
 }: {
   lit?: boolean;
+  /** The route in use: its badge is green. */
+  current?: boolean;
   icon: React.ReactNode;
   title: string;
   subtitle: string;
@@ -208,10 +245,15 @@ function Card({
         </div>
       </div>
       <p
-        className={`mt-4 justify-self-start rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-          lit ? "bg-accent/15 text-accent" : "bg-selection text-content/65"
+        className={`mt-4 flex items-center gap-1.5 justify-self-start rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+          current
+            ? "bg-[hsl(145_55%_45%/0.14)] text-content/80"
+            : lit
+              ? "bg-accent/15 text-accent"
+              : "bg-selection text-content/65"
         }`}
       >
+        {current && <span aria-hidden className="size-1.5 rounded-full bg-[hsl(145_55%_45%)]" />}
         {time}
       </p>
       <ul className="row-span-5 mt-4 grid grid-rows-subgrid text-[13px] text-content/85">

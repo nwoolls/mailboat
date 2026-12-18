@@ -21,7 +21,7 @@ pub struct NewAccount<'a> {
 }
 
 const COLUMNS: &str =
-    "id, email, display_name, avatar_url, color, oauth_client, granted_scopes, writing_style";
+    "id, email, display_name, avatar_url, color, oauth_client, granted_scopes, writing_style, moving_from IS NOT NULL";
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Account> {
     Ok(Account {
@@ -33,6 +33,7 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Account> {
         oauth_client: row.get(5)?,
         missing_permissions: missing(row.get::<_, Option<String>>(6)?.as_deref()),
         writing_style: row.get(7)?,
+        moving: row.get(8)?,
     })
 }
 
@@ -179,6 +180,68 @@ pub fn list(conn: &Connection) -> Result<Vec<Account>> {
     ))?;
     let rows = stmt.query_map([], from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Moves every account to the client `to` (docs/PAID.md → Switching
+/// route), in one statement so no account is left on the old route: each
+/// signs in with `to` from now on, and `moving_from` keeps the client its
+/// saved sign-in belongs to until it does. Moving back to that client
+/// before signing in cancels the move: the saved sign-in is `to`'s again.
+pub fn start_move_all(conn: &Connection, to: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE accounts SET
+           moving_from = NULLIF(COALESCE(moving_from, oauth_client), ?1),
+           oauth_client = ?1",
+        [to],
+    )?;
+    Ok(())
+}
+
+/// Marks every account as waiting to sign in again without changing its
+/// client: the demo's, which has only one.
+pub fn mark_moving_all(conn: &Connection) -> Result<()> {
+    conn.execute("UPDATE accounts SET moving_from = oauth_client", [])?;
+    Ok(())
+}
+
+/// The client an account's saved sign-in belongs to while it moves, or
+/// None when it isn't moving.
+pub fn moving_from(conn: &Connection, id: AccountId) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT moving_from FROM accounts WHERE id = ?1",
+            [id],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .flatten())
+}
+
+/// Puts back what `moving_from` was (a save that failed after the move was
+/// ended).
+pub fn set_moving_from(conn: &Connection, id: AccountId, from: Option<&str>) -> Result<()> {
+    conn.execute(
+        "UPDATE accounts SET moving_from = ?2 WHERE id = ?1",
+        params![id, from],
+    )?;
+    Ok(())
+}
+
+/// The account signed in on its new client: the move is over.
+pub fn finish_move(conn: &Connection, id: AccountId) -> Result<()> {
+    conn.execute("UPDATE accounts SET moving_from = NULL WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// The account signed in as the Google account `sub`, if it's here.
+pub fn find_by_sub(conn: &Connection, sub: &str) -> Result<Option<AccountId>> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM accounts WHERE google_sub = ?1",
+            [sub],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
 
 pub fn google_sub(conn: &Connection, id: AccountId) -> Result<String> {

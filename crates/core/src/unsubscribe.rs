@@ -1180,6 +1180,7 @@ mod tests {
             oauth_client: "default".into(),
             missing_permissions: Vec::new(),
             writing_style: String::new(),
+            moving: false,
         };
         let msg = unsubscribe_email(&account, "mailto:leave@news.x.example").unwrap();
         assert_eq!(msg.to[0].email, "leave@news.x.example");

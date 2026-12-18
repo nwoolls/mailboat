@@ -604,6 +604,17 @@ export const commands = {
 	 *  was made with, never one from the window. The demo opens nothing.
 	 */
 	licenseOpen: (page: PolarPage) => typedError<null, AppError>(__TAURI_INVOKE("license_open", { page })),
+	/**
+	 *  Switches the app to the other route (docs/PAID.md → Switching route):
+	 *  `paid` for the app's own sign-in, which needs a license here, or the
+	 *  user's own Google client, which needs one set up and takes this
+	 *  computer off the license first. Every account then waits to sign in
+	 *  on the new route (`account_add` with its address), and its old sign-in
+	 *  is revoked when it does. Until then it doesn't sync. Nothing changes
+	 *  when the license can't be left or used; see below for a stop after
+	 *  that. Returns the accounts, moving.
+	 */
+	routeSwitch: (paid: boolean) => typedError<Account[], AppError>(__TAURI_INVOKE("route_switch", { paid })),
 	/**  Whether each provider can be used now. */
 	aiStatus: () => typedError<ProviderStatus[], AppError>(__TAURI_INVOKE("ai_status")),
 	/**  Checks Codex's switches against the review (about 20ms, offline). */
@@ -769,6 +780,11 @@ export type Account = {
 	 *  owner's words (Settings → AI → Writing style); empty is none.
 	 */
 	writingStyle: string,
+	/**
+	 *  The app switched route and this account hasn't signed in on the new
+	 *  one yet: it waits for that sign-in (docs/PAID.md → Switching route).
+	 */
+	moving: boolean,
 };
 
 /**  Which accounts a query covers. A single-account view is `Only` with one ID. */

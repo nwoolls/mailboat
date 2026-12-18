@@ -446,7 +446,7 @@ function AccountGroup({
           }
         />
       </Row>
-      <Row label="Sync" description={syncHint(state)}>
+      <Row label="Sync" description={syncHint(state, undefined, account.moving)}>
         <Button onClick={() => void commands.syncNow([account.id])}>Sync now</Button>
       </Row>
       <Row

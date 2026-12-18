@@ -345,6 +345,71 @@ pub fn license_open(state: State<'_, AppState>, page: PolarPage) -> CmdResult<()
     Ok(())
 }
 
+/// Switches the app to the other route (docs/PAID.md → Switching route):
+/// `paid` for the app's own sign-in, which needs a license here, or the
+/// user's own Google client, which needs one set up and takes this
+/// computer off the license first. Every account then waits to sign in
+/// on the new route (`account_add` with its address), and its old sign-in
+/// is revoked when it does. Until then it doesn't sync. Nothing changes
+/// when the license can't be left or used; see below for a stop after
+/// that. Returns the accounts, moving.
+#[tauri::command]
+#[specta::specta]
+pub async fn route_switch(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    paid: bool,
+) -> CmdResult<Vec<mail_core::model::Account>> {
+    use mail_core::db::accounts;
+    // No sign-in may finish halfway through: it would land on either route.
+    let _signing_in = crate::commands::take_sign_in_lock(&state).await;
+    if let Some(demo) = &state.demo_license {
+        let licensed = matches!(
+            demo.info().state,
+            LicenseState::Active | LicenseState::Unverified
+        );
+        if paid && !licensed {
+            return Err(CoreError::License(crate::commands::SIGN_IN_NEEDS_LICENSE.into()).into());
+        }
+        if !paid {
+            demo.deactivate().await;
+            let _ = LicenseChangedEvent.emit(&app);
+        }
+        // The demo has one made-up client: each account only signs in again.
+        accounts::mark_moving_all(&state.db.conn())?;
+        state.restart_moving_accounts().await?;
+        state.notify_accounts_changed();
+        return Ok(accounts::list(&state.db.conn())?);
+    }
+    let to = if paid {
+        let config = mail_core::auth::paid::client().ok_or_else(unavailable)?;
+        if !allows_paid_client(&state.db) {
+            return Err(CoreError::License(crate::commands::SIGN_IN_NEEDS_LICENSE.into()).into());
+        }
+        config.name.clone()
+    } else {
+        // The user's own client, set up before anything changes. Polar
+        // treats an activation it no longer knows as freed; any other
+        // answer stops the switch with the license kept.
+        let own = state.oauth_config()?;
+        if has_license_here(&state.db) {
+            let endpoint = Endpoint::built_in();
+            let done = deactivate_with(&state.db, state.secrets.as_ref(), endpoint.as_ref()).await;
+            publish(&app, &state.db, true);
+            done?;
+        }
+        own.name.clone()
+    };
+    // Every account at once (one statement), then their clients and
+    // workers. Should this stop after leaving the license, the accounts
+    // are still on the paid route without one, and switching again
+    // finishes the move.
+    accounts::start_move_all(&state.db.conn(), &to)?;
+    state.restart_moving_accounts().await?;
+    state.notify_accounts_changed();
+    Ok(accounts::list(&state.db.conn())?)
+}
+
 pub fn watch(app: AppHandle, db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
     let Some(endpoint) = Endpoint::built_in() else {
         return;

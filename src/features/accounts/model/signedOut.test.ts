@@ -14,6 +14,14 @@ describe("signed-out accounts", () => {
     expect(signedOut(accounts, states).map((a) => a.id)).toEqual([2]);
   });
 
+  it("include an account waiting to sign in after switching route, whatever its sync says", () => {
+    const moving = [account(1), { ...account(3), moving: true }];
+    expect(signedOut(moving, states).map((a) => a.id)).toEqual([3]);
+    // Its dismissal lasts while it waits, even with its sync still idle.
+    const dismissed = new Set<AccountId>([3 as AccountId]);
+    expect(stillDismissed(moving, [state(1, "idle"), state(3, "idle")], dismissed)).toBe(dismissed);
+  });
+
   it("are left out of the notice once dismissed", () => {
     const out = signedOut(accounts, states);
     expect(unseen(out, new Set<AccountId>()).map((a) => a.id)).toEqual([2]);

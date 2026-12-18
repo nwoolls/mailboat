@@ -28,6 +28,7 @@ const accounts: Account[] = [
     oauthClient: "default",
     missingPermissions: [],
     writingStyle: "",
+    moving: false,
   },
   {
     id: 2,
@@ -38,6 +39,7 @@ const accounts: Account[] = [
     oauthClient: "default",
     missingPermissions: [],
     writingStyle: "",
+    moving: false,
   },
 ];
 const work = (id: number, accountId: number): Label => ({

@@ -29,6 +29,7 @@ const account = (id: number, email: string, writingStyle = ""): Account => ({
   oauthClient: "default",
   missingPermissions: [],
   writingStyle,
+  moving: false,
 });
 
 afterEach(async () => {
