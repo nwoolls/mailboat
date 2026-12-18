@@ -4,6 +4,7 @@ import { IpcError } from "../../../platform/tauri/ipc";
 import {
   activationError,
   covers,
+  endedBanner,
   isLicensed,
   licenseStatus,
   showsSubscription,
@@ -149,6 +150,33 @@ describe("subscriptionRoute", () => {
     expect(subscriptionRoute(license("none"), [])).toBe("own");
     expect(subscriptionRoute(license("ended"), [{ oauthClient: "demo" }])).toBe("paid");
     expect(subscriptionRoute(undefined, [])).toBe("own");
+  });
+});
+
+describe("endedBanner", () => {
+  const paid = [{ oauthClient: "paid" }];
+
+  it("shows only on the paid route once the license stops it", () => {
+    for (const state of ["active", "unverified", "refused"] as const)
+      expect(endedBanner(info(state), paid)).toBeNull();
+    // The free route, the demo's own client, or no accounts: nothing stopped.
+    expect(endedBanner(info("endedRefused"), [{ oauthClient: "default" }])).toBeNull();
+    expect(endedBanner(info("endedRefused"), [{ oauthClient: "demo" }])).toBeNull();
+    expect(endedBanner(info("endedRefused"), [])).toBeNull();
+    // A build without the paid option says nothing about it.
+    expect(endedBanner({ ...info("endedRefused"), available: false }, paid)).toBeNull();
+    expect(endedBanner(undefined, paid)).toBeNull();
+  });
+
+  it("says why sync stopped", () => {
+    expect(endedBanner(info("endedRefused"), paid)?.title).toBe("Your subscription has ended");
+    expect(endedBanner(info("none"), paid)?.title).toBe("No license on this computer");
+    // Not a refusal: Polar hasn't answered for 7 days, so it may come back.
+    const unconfirmed = endedBanner(info("ended"), paid);
+    expect(unconfirmed?.title).toBe("Can’t confirm your subscription");
+    expect(unconfirmed?.text).toMatch(/start again once Polar confirms it/);
+    for (const state of ["ended", "endedRefused", "none"] as const)
+      expect(endedBanner(info(state), paid)?.text).toMatch(/paused/);
   });
 });
 

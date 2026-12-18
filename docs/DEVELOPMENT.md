@@ -116,6 +116,11 @@ The other route's card leads to the usual Google Cloud setup, which the demo
 can't finish. Once a key is in, Settings → Subscription shows the license,
 and **Remove this Mac** gives it up.
 
+`MAILBOAT_DEMO_PAID=ended bun run demo` starts with the demo's accounts on
+the paid route and the subscription ended, so their sync is paused and the
+banner above the mail shows. A key entered from the banner's Enter a key (any key the demo's stand-in
+for Polar accepts) brings the sync back.
+
 The pictures in the README and in [FEATURES.md](FEATURES.md) are taken from
 the demo, with scripts you can run again:
 [scripts/screenshots/README.md](../scripts/screenshots/README.md).

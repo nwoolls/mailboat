@@ -176,6 +176,7 @@ import { PrintView } from "../features/reader/ui/PrintView";
 import { ShowOriginalDialog } from "../features/reader/ui/ShowOriginalDialog";
 import { UnsubscribeDialog } from "../features/reader/ui/Unsubscribe";
 import { VacationBanner } from "../features/vacation/ui/VacationBanner";
+import { EndedBanner } from "../features/license/ui/EndedBanner";
 import type { SettingsSectionId } from "../features/settings/model/sections";
 import { SettingsNav } from "../features/settings/ui/SettingsNav";
 import { SettingsPage } from "../features/settings/ui/SettingsPage";
@@ -783,6 +784,14 @@ export function Shell() {
     return () => window.removeEventListener(TEMPLATE_SETTINGS_EVENT, open);
   }, [openTemplates]);
   const templates = useTemplates().data;
+  // Settings → Subscription with its key field open, asked for by the
+  // banner shown once the paid route has stopped; once.
+  const [keyWanted, setKeyWanted] = useState(false);
+  const enterKey = useCallback(() => {
+    setKeyWanted(true);
+    setSubscriptions(null);
+    setSettings("subscription");
+  }, []);
   // The app → Settings… (⌘,) in the menu bar.
   useEffect(() => {
     if (!IS_TAURI) return;
@@ -2511,6 +2520,7 @@ export function Shell() {
                   </span>
                 )}
               </div>
+              <EndedBanner onEnterKey={enterKey} />
               <VacationBanner
                 accounts={accountList}
                 onOpenSettings={() => setSettings("vacation")}
@@ -2686,6 +2696,8 @@ export function Shell() {
                 onClose={() => setSettings(null)}
                 templateTarget={templateTarget}
                 onTemplateTargetSeen={() => setTemplateTarget({ edit: null })}
+                keyWanted={keyWanted}
+                onKeySeen={() => setKeyWanted(false)}
               />
             </div>
           )}

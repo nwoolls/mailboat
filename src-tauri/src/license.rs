@@ -207,8 +207,32 @@ impl DemoLicense {
         }
     }
 
+    /// `<prefix>_DEMO_PAID=ended`: a subscription that has ended, as Polar
+    /// last said 9 days ago.
+    pub fn ended() -> Self {
+        let demo = Self::new();
+        {
+            let mut info = demo.info.lock().unwrap();
+            info.state = LicenseState::EndedRefused;
+            info.display_key = Some("****-1F37".into());
+            info.email = Some(DEMO_EMAIL.into());
+            info.device_limit = Some(3);
+            info.checked_at = Some(now_millis() - 9 * 24 * 60 * 60 * 1000);
+        }
+        demo
+    }
+
     fn info(&self) -> LicenseInfo {
         self.info.lock().unwrap().clone()
+    }
+
+    /// Whether the demo's paid accounts may sync, as `allows_paid_client`
+    /// says for real ones.
+    pub fn allows_paid_client(&self) -> bool {
+        matches!(
+            self.info().state,
+            LicenseState::Active | LicenseState::Unverified | LicenseState::Refused
+        )
     }
 
     async fn activate(&self, key: &str) -> mail_core::Result<()> {
@@ -375,8 +399,15 @@ pub async fn route_switch(
             demo.deactivate().await;
             let _ = LicenseChangedEvent.emit(&app);
         }
-        // The demo has one made-up client: each account only signs in again.
-        accounts::mark_moving_all(&state.db.conn())?;
+        // The demo has one made-up client, so this only renames it, as a
+        // real switch does: the paid name makes its accounts stop without
+        // the demo's license, as real ones do. Each signs in again.
+        let to = if paid {
+            mail_core::auth::paid::PAID_CLIENT
+        } else {
+            mail_core::auth::config::DEFAULT_CLIENT
+        };
+        accounts::start_move_all(&state.db.conn(), to)?;
         state.restart_moving_accounts().await?;
         state.notify_accounts_changed();
         return Ok(accounts::list(&state.db.conn())?);

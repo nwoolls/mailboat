@@ -11,7 +11,7 @@ export function accountInitial(a: Pick<Account, "email" | "displayName">): strin
   return (a.displayName?.trim() || a.email).charAt(0).toUpperCase();
 }
 
-export type SyncBadge = { tone: "ok" | "busy" | "warn" | "error"; label: string };
+export type SyncBadge = { tone: "ok" | "busy" | "warn" | "error" | "paused"; label: string };
 
 /**
  * Short status text for an account's sync state. `moving`: the account
@@ -37,6 +37,9 @@ export function syncBadge(state: AccountSyncState | undefined, moving = false): 
     case "authError":
       return { tone: "error", label: "Google signed you out · sign in again" };
     case "error":
+      // The paid route without a license: stopped on purpose, and the
+      // banner above the mail says why and what to do.
+      if (state.errorKind === "license") return { tone: "paused", label: "Sync paused" };
       return { tone: "error", label: state.errorMessage ?? "Sync error" };
   }
 }

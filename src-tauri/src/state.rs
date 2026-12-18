@@ -198,8 +198,22 @@ impl AppState {
                     .unwrap()
                     .insert(account, s.clone());
             }
-            let client =
-                mail_core::demo::client_with_session(self.http.clone(), google, &email, session);
+            // On the paid route, it stops without the demo's license.
+            let paid = all
+                .iter()
+                .any(|a| a.id == account && a.oauth_client == mail_core::auth::paid::PAID_CLIENT);
+            let license = self.demo_license.clone().filter(|_| paid).map(
+                |demo| -> mail_core::auth::tokens::LicenseGate {
+                    Arc::new(move || demo.allows_paid_client())
+                },
+            );
+            let client = mail_core::demo::client_with_license(
+                self.http.clone(),
+                google,
+                &email,
+                session,
+                license,
+            );
             return Ok(self.keep_client(account, client));
         }
         let sub = accounts::google_sub(&self.db.conn(), account)?;

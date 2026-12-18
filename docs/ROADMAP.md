@@ -4158,6 +4158,13 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       server goes on, except a forward whose attachment must first be
       fetched from Gmail. Left: the banner, and showing those accounts as
       paused rather than failing)*
+      *(2026-12-17: the banner shows above the mail while the accounts are
+      on the paid route and the license doesn't let them sync. It says why
+      sync stopped and that the mail stays, and offers Renew on Polar, Enter
+      a key and Use your own Google Cloud project. The accounts read "Sync
+      paused" instead of showing an error.
+      In the demo: `MAILBOAT_DEMO_PAID=ended`. Left: the owner's
+      end-to-end test)*
 - [ ] The free route makes no new network request (no Polar), pinned in
       `BEHAVIORS`; the policy, Settings → Privacy and the content
       security policy name Polar for the paid route only

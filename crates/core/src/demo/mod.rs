@@ -17,6 +17,7 @@ use async_trait::async_trait;
 pub use data::DemoData;
 pub use server::{FakeGoogle, OnChange, Summary, Timing};
 
+use crate::auth::tokens::LicenseGate;
 use crate::gmail::{GmailClient, QuotaPacer, TokenSource};
 use crate::Result;
 
@@ -52,9 +53,12 @@ impl DemoSession {
 
 /// The made-up Google takes an account's address as its access token. With
 /// a session that has ended, it refuses it as Google does a revoked grant.
+/// With a license gate (an account on the paid route), it refuses while the
+/// demo's license doesn't allow the paid client, as `AccountTokens` does.
 pub struct DemoTokens {
     email: String,
     session: Option<Arc<DemoSession>>,
+    license: Option<LicenseGate>,
 }
 
 #[async_trait]
@@ -63,6 +67,11 @@ impl TokenSource for DemoTokens {
         if self.session.as_ref().is_some_and(|s| s.ended()) {
             return Err(crate::CoreError::Auth(
                 "the demo's sign-in ended (invalid_grant)".into(),
+            ));
+        }
+        if self.license.as_ref().is_some_and(|allowed| !allowed()) {
+            return Err(crate::CoreError::License(
+                crate::auth::tokens::LICENSE_ENDED.into(),
             ));
         }
         Ok(self.email.clone())
@@ -83,11 +92,24 @@ pub fn client_with_session(
     email: &str,
     session: Option<Arc<DemoSession>>,
 ) -> GmailClient {
+    client_with_license(http, google, email, session, None)
+}
+
+/// As `client_with_session`, for an account on the paid route: it stops
+/// while `license` says the paid client can't be used.
+pub fn client_with_license(
+    http: reqwest::Client,
+    google: &FakeGoogle,
+    email: &str,
+    session: Option<Arc<DemoSession>>,
+    license: Option<LicenseGate>,
+) -> GmailClient {
     GmailClient::with_base_url(
         http,
         Arc::new(DemoTokens {
             email: email.to_string(),
             session,
+            license,
         }),
         google.base_url(),
     )
@@ -330,11 +352,30 @@ mod tests {
     use std::time::Duration;
 
     #[tokio::test]
+    async fn a_demo_account_on_the_paid_route_stops_without_the_license() {
+        let allowed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let gate = allowed.clone();
+        let tokens = DemoTokens {
+            email: "a@x.example".into(),
+            session: None,
+            license: Some(Arc::new(move || {
+                gate.load(std::sync::atomic::Ordering::SeqCst)
+            })),
+        };
+        let err = tokens.access_token().await.unwrap_err();
+        assert!(matches!(err, crate::CoreError::License(_)));
+        // A key entered: the same client syncs again, as a real one does.
+        allowed.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(tokens.access_token().await.unwrap(), "a@x.example");
+    }
+
+    #[tokio::test]
     async fn an_ended_demo_sign_in_is_refused_until_it_is_renewed() {
         let session = Arc::new(DemoSession::ending_in(Duration::ZERO));
         let tokens = DemoTokens {
             email: "a@x.example".into(),
             session: Some(session.clone()),
+            license: None,
         };
         let err = tokens.access_token().await.unwrap_err();
         assert!(matches!(err, crate::CoreError::Auth(_)));

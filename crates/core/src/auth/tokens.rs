@@ -265,6 +265,10 @@ pub type ScopeHook = Arc<dyn Fn(&[String]) + Send + Sync>;
 /// Whether this device's license allows the paid client now.
 pub type LicenseGate = Arc<dyn Fn() -> bool + Send + Sync>;
 
+/// Why an account on the paid route stopped: the license doesn't allow the
+/// paid client on this computer any more.
+pub const LICENSE_ENDED: &str = "The paid option's license has ended on this computer.";
+
 impl AccountTokens {
     pub fn new(
         http: reqwest::Client,
@@ -339,9 +343,7 @@ impl TokenSource for AccountTokens {
             }
         }
         if super::paid::is_paid(&self.config) && !self.license.as_ref().is_some_and(|gate| gate()) {
-            return Err(CoreError::License(
-                "The paid option's license has ended on this computer.".into(),
-            ));
+            return Err(CoreError::License(LICENSE_ENDED.into()));
         }
         let refresh_token = self.refresh_token()?;
         let fresh = match oauth::refresh(&self.http, &self.config, &refresh_token).await {

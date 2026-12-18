@@ -33,6 +33,14 @@ describe("accounts", () => {
       expect(syncBadge(s, true)).toEqual({ tone: "error", label: "Sign in to finish switching" });
   });
 
+  it("an account stopped for want of a license is paused, not failing", () => {
+    const stopped = { ...state(1, "error"), errorKind: "license", errorMessage: "ended" };
+    expect(syncBadge(stopped)).toEqual({ tone: "paused", label: "Sync paused" });
+    // The banner says it: no dot on the hidden sidebar's toggle.
+    expect(syncAttention([stopped])).toBeNull();
+    expect(syncBadge({ ...state(1, "error"), errorMessage: "Gmail said no" }).tone).toBe("error");
+  });
+
   it("hover text adds the last sync time when up to date", () => {
     const synced = { ...state(1, "idle"), lastSyncAt: new Date(2026, 9, 15, 15, 12).getTime() };
     expect(syncHint(synced, "en-US")).toBe("Up to date · last synced Oct 15, 3:12 PM");

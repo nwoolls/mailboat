@@ -29,6 +29,8 @@ const openPolar = (page: PolarPage) => void unwrap(commands.licenseOpen(page)).c
 // The status dot: green while the license holds, amber while it's ending.
 const TONE = { ok: "bg-[hsl(145_55%_45%)]", warn: "bg-warn", off: "bg-content/35" } as const;
 
+const ignore = () => {};
+
 /** This computer, as people call it on their system. */
 const THIS = IS_MAC ? "this Mac" : "this computer";
 
@@ -39,7 +41,14 @@ const THIS = IS_MAC ? "this Mac" : "this computer";
  * switching to the user's own credentials. On the free route: the two
  * routes side by side, as on the first launch, with the way to switch.
  */
-export function SubscriptionSection() {
+export function SubscriptionSection({
+  keyWanted = false,
+  onKeySeen = ignore,
+}: {
+  /** Arrived to enter a key (the ended banner's Enter a key): its field opens. */
+  keyWanted?: boolean;
+  onKeySeen?: () => void;
+} = {}) {
   const info = useLicense().data;
   const accounts = useAccounts().data ?? [];
   // Which switch is open, and how it was asked for.
@@ -65,7 +74,7 @@ export function SubscriptionSection() {
       )}
       {route === "paid" ? (
         <>
-          <LicenseGroup info={info} />
+          <LicenseGroup info={info} keyWanted={keyWanted} onKeySeen={onKeySeen} />
           {info.portal && (
             <Group title="Plan and billing">
               <Row
@@ -161,14 +170,22 @@ function Pitch({
   );
 }
 
-function LicenseGroup({ info }: { info: LicenseInfo }) {
+function LicenseGroup({
+  info,
+  keyWanted = false,
+  onKeySeen = ignore,
+}: {
+  info: LicenseInfo;
+  keyWanted?: boolean;
+  onKeySeen?: () => void;
+}) {
   // When the page opened is close enough for "today" or "yesterday".
   const [now] = useState(() => Date.now());
   const status = licenseStatus(info, now);
   const [entering, setEntering] = useState(false);
   // Once open, the field stays until the key is accepted or canceled, even
   // if a check meanwhile says the old license still works.
-  const keyField = entering;
+  const keyField = entering || (keyWanted && status.needsKey);
   return (
     <Group title="Your license">
       <Row
@@ -196,7 +213,14 @@ function LicenseGroup({ info }: { info: LicenseInfo }) {
           description={<span className="selectable font-mono">{info.displayKey}</span>}
         />
       )}
-      {keyField && <KeyRow onDone={() => setEntering(false)} />}
+      {keyField && (
+        <KeyRow
+          onDone={() => {
+            setEntering(false);
+            onKeySeen();
+          }}
+        />
+      )}
     </Group>
   );
 }

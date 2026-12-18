@@ -32,10 +32,10 @@ export function AccountAvatar({
       {longSync && (
         <span className="sync-ring pointer-events-none absolute -inset-[3px] rounded-full border-[1.5px] border-content/10 border-t-accent" />
       )}
-      {(tone === "warn" || tone === "error") && (
+      {(tone === "warn" || tone === "error" || tone === "paused") && (
         <span
           className={`absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full ring-[1.5px] ring-background-base ${
-            tone === "error" ? "bg-danger" : "bg-warn"
+            tone === "error" ? "bg-danger" : tone === "paused" ? "bg-content/40" : "bg-warn"
           }`}
         />
       )}

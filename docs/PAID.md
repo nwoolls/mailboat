@@ -152,6 +152,14 @@ people already using the free route.
   "Use your own Google credentials". Nothing is deleted.
 - The paid client's refresh token still works with Google after a
   subscription ends, so the app itself has to stop using it.
+- *(Built 2026-12-17: once the accounts are on the paid route and the
+  license no longer lets them sync, a banner above the mail says why sync
+  stopped ("Your subscription has ended", "Can’t confirm your subscription"
+  after 7 days without Polar's answer, or "No license on this computer") and
+  that the mail stays. It offers Renew on Polar, Enter a key (Settings →
+  Subscription with its field open) and Use your own Google Cloud project
+  (the switch). It can't be dismissed. The accounts read "Sync paused" with
+  a gray dot instead of showing an error. Seen in the demo with `MAILBOAT_DEMO_PAID=ended`.)*
 
 ### Privacy
 

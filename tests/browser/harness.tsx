@@ -570,7 +570,8 @@ function threadsChanged(ids: number[], what: string) {
  * removing this computer can't reach Polar; `&freeAccounts`: the accounts
  * are on the free route (the user's own client); `&limit=<n>|none`: the computers the license
  * covers (5 by default); `&activate=held`: an accepted key waits for
- * `window.__releaseActivate()`.
+ * `window.__releaseActivate()`; `&paused`: the account's sync stopped for
+ * want of a license.
  */
 const shellLicense = onboardingParams.get("license");
 const shellLimit = onboardingParams.get("limit");
@@ -746,6 +747,18 @@ const answer = (cmd: string, args: unknown): unknown => {
       // `window.__invalidateAll()`).
       const synced =
         onboardingParams.has("synced") || !!(window as unknown as { __synced?: boolean }).__synced;
+      // `&paused`: the paid route stopped for want of a license, as Rust
+      // reports it.
+      if (onboardingParams.has("paused"))
+        return [
+          {
+            accountId: account.id,
+            status: "error",
+            errorKind: "license",
+            errorMessage: "The paid option's license has ended on this computer.",
+            lastSyncAt: Date.now(),
+          },
+        ];
       return [
         {
           accountId: account.id,

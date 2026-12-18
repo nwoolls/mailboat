@@ -116,6 +116,33 @@ export function subscriptionRoute(
   return accountsRoute(accounts) ?? (info && info.state !== "none" ? "paid" : "own");
 }
 
+/** The banner above the mail once the paid route has stopped. */
+export type EndedBanner = { title: string; text: string };
+
+/**
+ * What the banner says when the accounts are on the paid route and the
+ * license no longer lets them sync (docs/PAID.md → When a subscription
+ * ends), or null while there's nothing to say. Only then: the license's
+ * state otherwise lives in Settings → Subscription.
+ */
+export function endedBanner(
+  info: LicenseInfo | undefined,
+  accounts: readonly { oauthClient: string }[],
+): EndedBanner | null {
+  if (!info?.available || isLicensed(info) || accountsRoute(accounts) !== "paid") return null;
+  switch (info.state) {
+    case "ended":
+      return {
+        title: "Can’t confirm your subscription",
+        text: licenseStatus(info, 0).text,
+      };
+    case "endedRefused":
+      return { title: "Your subscription has ended", text: PAUSED };
+    default:
+      return { title: "No license on this computer", text: PAUSED };
+  }
+}
+
 /** Where switching route stands, for its progress dialog. */
 export function switchProgress(
   accounts: readonly { moving: boolean }[],

@@ -1,0 +1,59 @@
+import { useState } from "react";
+import { commands } from "../../../platform/tauri/bindings";
+import { unwrap } from "../../../platform/tauri/ipc";
+import { useAccounts, useLicense } from "../../../shared/lib/queries";
+import { PauseIcon } from "../../../shared/ui/icons";
+import { endedBanner } from "../model/license";
+import { SwitchRoute } from "./SwitchRoute";
+
+const BUTTON =
+  "h-7 rounded-md border border-stroke bg-background-base px-2.5 text-[12px] hover:bg-selection";
+
+/**
+ * Above the mail once the paid route has stopped (docs/PAID.md → When a
+ * subscription ends): what happened, that the mail stays, and the ways on:
+ * renew, enter a key, or switch to the user's own credentials. It can't be
+ * dismissed, as sync stays stopped until one of them is done.
+ */
+export function EndedBanner({ onEnterKey }: { onEnterKey: () => void }) {
+  const info = useLicense().data;
+  const accounts = useAccounts().data ?? [];
+  const [switching, setSwitching] = useState(false);
+  const banner = endedBanner(info, accounts);
+  if (!banner && !switching) return null;
+  return (
+    <>
+      {banner && (
+        <div
+          role="status"
+          aria-label="Subscription"
+          className="mx-2 mb-1 flex items-start gap-3 rounded-xl border border-stroke bg-content/[0.035] px-4 py-3.5"
+        >
+          <PauseIcon size={16} className="mt-0.5 shrink-0 text-content/60" />
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-medium">{banner.title}</div>
+            <p className="mt-0.5 text-[12px] leading-normal text-content/60">{banner.text}</p>
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              {info?.portal && (
+                <button
+                  type="button"
+                  onClick={() => void unwrap(commands.licenseOpen("portal")).catch(() => {})}
+                  className="h-7 rounded-md bg-accent px-2.5 text-[12px] font-medium text-white hover:brightness-110"
+                >
+                  Renew on Polar
+                </button>
+              )}
+              <button type="button" onClick={onEnterKey} className={BUTTON}>
+                Enter a key
+              </button>
+              <button type="button" onClick={() => setSwitching(true)} className={BUTTON}>
+                Use your own Google Cloud project
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {switching && <SwitchRoute to="own" onClose={() => setSwitching(false)} />}
+    </>
+  );
+}
