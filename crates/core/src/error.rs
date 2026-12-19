@@ -47,6 +47,12 @@ pub enum CoreError {
     /// ended (`license`). The message is the app's own, for people.
     #[error("{0}")]
     License(String),
+    /// The paid route can't sign in from here, for a reason a retry won't
+    /// fix on its own: a network that inspects secure connections, or a
+    /// copy of the app whose built-in client Google no longer accepts. The
+    /// message is the app's own, for people.
+    #[error("{0}")]
+    PaidRoute(String),
     #[error("{0}")]
     Other(String),
 }
@@ -69,6 +75,7 @@ impl CoreError {
             CoreError::Ai(_) => "ai",
             CoreError::MaybeSent(_) => "maybe_sent",
             CoreError::License(_) => "license",
+            CoreError::PaidRoute(_) => "paid_route",
             CoreError::Other(_) => "other",
         }
     }

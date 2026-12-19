@@ -16,8 +16,8 @@
 use serde::Deserialize;
 
 use super::Endpoint;
+use crate::auth::pinned::net_error;
 use crate::error::{CoreError, Result};
-use crate::gmail::client::net_error;
 
 /// Polar's 403 to an activation: every device the license allows is taken,
 /// or the license is no longer active. Polar doesn't tell the two apart.
