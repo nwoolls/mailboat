@@ -1,4 +1,9 @@
-import { showsSubscription } from "../features/license/model/license";
+import {
+  showsSignOutTip,
+  showsSubscription,
+  SIGN_OUT_TIP,
+  SIGN_OUT_TIP_STORAGE_KEY,
+} from "../features/license/model/license";
 import { nextOpened, type Opened } from "../features/mailbox/model/readButton";
 import {
   Fragment,
@@ -793,6 +798,19 @@ export function Shell() {
   // rendering is React's way to follow other state (as in
   // `useSignedOutNotices`); it settles at once.
   if (keyWanted && settings !== "subscription") setKeyWanted(false);
+  // The tip under the signed-out notice, on the free route, until "Don't
+  // show this again" (kept in this window's storage, as the layout is).
+  const [tipHidden, setTipHidden] = useState(
+    () => localStorage.getItem(SIGN_OUT_TIP_STORAGE_KEY) !== null,
+  );
+  const hideTip = useCallback(() => {
+    localStorage.setItem(SIGN_OUT_TIP_STORAGE_KEY, "1");
+    setTipHidden(true);
+  }, []);
+  const compareRoutes = useCallback(() => {
+    setSubscriptions(null);
+    setSettings("subscription");
+  }, []);
   const enterKey = useCallback(() => {
     setKeyWanted(true);
     setSubscriptions(null);
@@ -2803,6 +2821,11 @@ export function Shell() {
           list={signedOutNotices.list}
           onDismiss={signedOutNotices.dismiss}
           signIn={signIn}
+          tip={
+            showsSignOutTip(license, accountList, signedOutNotices.list, tipHidden)
+              ? { text: SIGN_OUT_TIP, onCompare: compareRoutes, onHide: hideTip }
+              : undefined
+          }
         />
         <CacheResetNotice signIn={signIn} />
         <UpdateNotice />

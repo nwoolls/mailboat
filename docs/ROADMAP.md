@@ -4042,6 +4042,11 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       (`docs/DEVELOPMENT.md`). Left: the price on the route screen, once it
       can come from the build or Polar; What's new and Settings for people
       already on the free route)*
+      *(2026-12-19: on the free route, the "Google signed you out" notice
+      says that Google ends sign-ins there every 7 days and that the paid
+      route stays signed in, with "Compare the two" (Settings →
+      Subscription) and "Don't show this again". Seen in the demo with
+      `MAILBOAT_DEMO_SIGN_OUT_AFTER`)*
 - [ ] Change route at any time in the app, both ways, for every account
       at once (no mixing); revoke the old client's tokens with Google on
       a switch; builds on 0.6.0's sign-in-again for a token from another

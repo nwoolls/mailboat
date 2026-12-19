@@ -116,6 +116,31 @@ export function subscriptionRoute(
   return accountsRoute(accounts) ?? (info && info.state !== "none" ? "paid" : "own");
 }
 
+/** Where the sign-out tip's "Don't show this again" is kept. */
+export const SIGN_OUT_TIP_STORAGE_KEY = "prefs.signOutTipHidden";
+
+/** The tip under the signed-out notice, on the free route. */
+export const SIGN_OUT_TIP = `On your own credentials, Google ends sign-ins every 7 days. ${APP_NAME}’s own sign-in, verified by Google, stays signed in.`;
+
+/**
+ * Whether the signed-out notice carries the tip: in a build with the paid
+ * option, on the free route, while Google has signed an account out (not
+ * one waiting to finish a switch), until "Don't show this again".
+ */
+export function showsSignOutTip(
+  info: LicenseInfo | undefined,
+  accounts: readonly { oauthClient: string }[],
+  signedOut: readonly { moving: boolean }[],
+  hidden: boolean,
+): boolean {
+  return (
+    !hidden &&
+    showsSubscription(info) &&
+    subscriptionRoute(info, accounts) === "own" &&
+    signedOut.some((a) => !a.moving)
+  );
+}
+
 /** The banner above the mail once the paid route has stopped. */
 export type EndedBanner = { title: string; text: string };
 

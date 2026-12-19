@@ -36,10 +36,13 @@ export function SignedOutNotices({
   list,
   onDismiss,
   signIn,
+  tip,
 }: {
   list: Account[];
   onDismiss: (id: AccountId) => void;
   signIn: SignIn;
+  /** On the free route, why Google signs out and where the other route is. */
+  tip?: { text: string; onCompare: () => void; onHide: () => void };
 }) {
   if (list.length === 0) return null;
   // One browser sign-in at a time: only the account it is for shows waiting,
@@ -101,6 +104,23 @@ export function SignedOutNotices({
           </li>
         ))}
       </ul>
+      {tip && (
+        <div className="border-t border-stroke bg-content/[0.025] px-3 py-2.5">
+          <p className="text-[11px] leading-normal text-content/70">{tip.text}</p>
+          <div className="mt-1.5 flex gap-3.5 text-[11px]">
+            <button type="button" onClick={tip.onCompare} className="text-accent hover:underline">
+              Compare the two
+            </button>
+            <button
+              type="button"
+              onClick={tip.onHide}
+              className="text-content/70 hover:text-content hover:underline"
+            >
+              Don’t show this again
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
