@@ -13487,8 +13487,9 @@ Releasing).*
       kind names the carrier in parentheses between the label and the
       number ("Tracking number (USPS)"); another labels the number
       "Shipping number". The tracking label now skips parentheses that
-      name one carrier, and "Shipping number" counts only when a label word
-      follows "shipping" and the number is in a carrier's own shape, since
+      hold a carrier's name and nothing else. "Shipping number" counts only
+      when a label word follows "shipping", the number is in a carrier's own
+      shape, and the email has no tracking number or Amazon tracker, since
       "shipping" is a common word.
 
 - [ ] The image client follows the system's proxy settings *(found in
