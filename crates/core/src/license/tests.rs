@@ -740,6 +740,21 @@ async fn a_yes_counts_from_the_latest_time_seen() {
 }
 
 #[test]
+fn asking_the_license_records_the_time_at_most_once_a_minute() {
+    let e = Endpoint {
+        api: POLAR_API.into(),
+        organization_id: ORG.into(),
+    };
+    let (db, _secrets) = licensed(&e, DAY, LastAnswer::Granted);
+    let recent = now_millis() - 10_000;
+    db.conn()
+        .execute("UPDATE license SET seen_at = ?1", params![recent])
+        .unwrap();
+    assert!(allows_paid_client(&db, Some(&e)));
+    assert_eq!(record(&db.conn()).unwrap().unwrap().seen_at, recent);
+}
+
+#[test]
 fn asking_the_license_records_the_time_so_setting_the_clock_back_doesnt_revive_it() {
     let e = Endpoint {
         api: POLAR_API.into(),

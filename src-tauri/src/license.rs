@@ -338,12 +338,9 @@ pub async fn license_deactivate(
     let endpoint = Endpoint::built_in();
     let done = deactivate_with(&state.db, state.secrets.as_ref(), endpoint.as_ref()).await;
     if done.is_ok() {
-        // The paid accounts' access tokens kept in memory would otherwise
-        // work for up to an hour; without them, their next request stops,
-        // and each tries a pass now so it reads as paused. Before the
-        // window hears of it, so it never shows a removal that hasn't
-        // taken effect.
-        state.pause_paid_accounts().await;
+        // The paid accounts' next request stops on the license; each tries
+        // a pass now so it reads as paused.
+        state.pause_paid_accounts();
     }
     if endpoint.is_some() {
         publish(&app, &state.db, true);
@@ -460,14 +457,12 @@ pub fn watch(app: AppHandle, db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
                     let _ = license::check_if_due(&db, secrets.as_ref(), &http, &endpoint).await;
                 }
             }
-            // The gate is asked only at a refresh, so when the license
-            // stops the paid client, tokens already given out are dropped
-            // here; before the window hears of it, so the banner never says
-            // sync paused while it still runs.
+            // Requests stop on their own once the license does; this only
+            // shows the paid accounts as paused now, not at their next pass.
             let now_allowed = license::allows_paid_client(&db, Some(&endpoint));
             if allowed && !now_allowed {
                 if let Some(state) = app.try_state::<AppState>() {
-                    state.pause_paid_accounts().await;
+                    state.pause_paid_accounts();
                 }
             }
             allowed = now_allowed;

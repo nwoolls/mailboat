@@ -359,10 +359,16 @@ pub fn current(db: &Db, endpoint: Option<&Endpoint>) -> Result<Status> {
     Ok(status(record.as_ref(), now_millis()))
 }
 
-/// Whether the paid client may be used now, asked before each refresh with
-/// it. Never without an `endpoint`, or with a license from another one. It
-/// also records the time it sees, so a clock set back after the 7 days
-/// doesn't bring the license back. Any failure to tell counts as no.
+/// How often asking the license records the time it sees: it's asked on
+/// every request with the paid client, and a clock set back less than this
+/// gains nothing that matters against 7 days.
+const SEEN_EVERY: i64 = 60 * 1000;
+
+/// Whether the paid client may be used now, asked each time its token is
+/// used. Never without an `endpoint`, or with a license from another one.
+/// It also records the time it sees (at most once a minute), so a clock set
+/// back after the 7 days doesn't bring the license back. Any failure to
+/// tell counts as no.
 pub fn allows_paid_client(db: &Db, endpoint: Option<&Endpoint>) -> bool {
     let Some(endpoint) = endpoint else {
         return false;
@@ -372,7 +378,7 @@ pub fn allows_paid_client(db: &Db, endpoint: Option<&Endpoint>) -> bool {
     let Ok(Some(r)) = record_for(&conn, endpoint) else {
         return false;
     };
-    if now > r.seen_at
+    if now > r.seen_at + SEEN_EVERY
         && conn
             .execute("UPDATE license SET seen_at = ?1 WHERE id = 1", params![now])
             .is_err()
