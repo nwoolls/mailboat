@@ -6,6 +6,7 @@ import {
 } from "../../../shared/lib/replyFollow";
 import type { Account, Address, Identity, MessageId } from "../../../platform/tauri/bindings";
 import { type AddressLine, moveAddress } from "../model/addresses";
+import { type ExtraLine, lineForKey } from "../model/lineKeys";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { AccountDot } from "../../../shared/ui/AccountDot";
 import {
@@ -37,6 +38,7 @@ import { AssistantPanel, type UseMode } from "../../ai/ui/AssistantPanel";
 import { RewriteButton } from "../../ai/ui/RewriteButton";
 import { InlineReveal } from "../../ai/ui/InlineReveal";
 import { AddressField } from "./AddressField";
+import { LineToggle } from "./LineToggle";
 import { HtmlPreview, QuotePreview } from "./HtmlPreview";
 import { DraftImagesBar, useDraftImageGate } from "./DraftImages";
 import { EditorBody, FormatBar, insertImages, useRichEditor } from "./RichEditor";
@@ -137,6 +139,13 @@ export function ComposeForm({
   const outside = outsideRecipients(rule, [...draft.to, ...draft.cc, ...draft.bcc]);
   const [problem, setProblem] = useState<string | null>(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  // Cc or Bcc, opened by its shortcut or button and given the focus; `n`
+  // counts the requests, so pressing it again goes back to the line.
+  const [lineFocus, setLineFocus] = useState<LineFocus | null>(null);
+  const openLine = (line: ExtraLine) => {
+    onChange((d) => (line === "cc" ? { ...d, showCc: true } : { ...d, showBcc: true }));
+    setLineFocus((f) => ({ line, n: (f?.n ?? 0) + 1 }));
+  };
   // A template's fields still waiting when Send was pressed: Send asks
   // first. `key` is the message as it was then (text, subject and the
   // subject line's fields).
@@ -596,6 +605,11 @@ export function ComposeForm({
           e.preventDefault();
           assistant.onToggle(!assistant.open);
         }
+        const line = lineForKey(e);
+        if (line && !sending) {
+          e.preventDefault();
+          openLine(line);
+        }
         if (e.key.toLowerCase() === "t" && e.shiftKey && primaryKey(e) && !sending) {
           e.preventDefault();
           setTemplatesOpen((open) => !open);
@@ -639,6 +653,8 @@ export function ComposeForm({
         <AddressFieldRow
           draft={draft}
           onChange={onChange}
+          lineFocus={lineFocus}
+          onOpenLine={openLine}
           isOutside={(email) => outside.some((a) => a.email.toLowerCase() === email.toLowerCase())}
           kindMenu={
             onSwitchKind &&
@@ -979,9 +995,14 @@ function AddressFieldRow({
   onChange,
   kindMenu,
   isOutside,
+  lineFocus,
+  onOpenLine,
 }: {
   draft: Draft;
   onChange: (change: (d: Draft) => Draft) => void;
+  /** The line Cc or Bcc's shortcut (or button) last asked to focus. */
+  lineFocus: LineFocus | null;
+  onOpenLine: (line: ExtraLine) => void;
   kindMenu?: React.ReactNode;
   /** Marks an address outside the organization. */
   isOutside: (email: string) => boolean;
@@ -996,19 +1017,7 @@ function AddressFieldRow({
     onMove: (address: Address, to: AddressLine) =>
       onChange((d) => moveAddress(d, address, line, to)),
   });
-  const toggle = (field: "showCc" | "showBcc", label: string) =>
-    !draft[field] && (
-      <button
-        type="button"
-        className="rounded px-1.5 py-0.5 text-content/50 hover:bg-selection hover:text-content"
-        onClick={(e) => {
-          e.stopPropagation();
-          onChange((d) => ({ ...d, [field]: true }));
-        }}
-      >
-        {label}
-      </button>
-    );
+  const focusKey = (line: ExtraLine) => (lineFocus?.line === line ? lineFocus.n : undefined);
   return (
     <>
       <AddressField
@@ -1020,8 +1029,8 @@ function AddressFieldRow({
         trailing={
           <span className="ml-auto flex shrink-0 items-center">
             {kindMenu}
-            {toggle("showCc", "Cc")}
-            {toggle("showBcc", "Bcc")}
+            {!draft.showCc && <LineToggle line="cc" onOpen={() => onOpenLine("cc")} />}
+            {!draft.showBcc && <LineToggle line="bcc" onOpen={() => onOpenLine("bcc")} />}
           </span>
         }
       />
@@ -1029,6 +1038,7 @@ function AddressFieldRow({
         <AddressField
           label="Cc"
           {...lineProps("cc")}
+          focusKey={focusKey("cc")}
           value={draft.cc}
           onChange={(cc) => onChange((d) => ({ ...d, cc }))}
         />
@@ -1037,6 +1047,7 @@ function AddressFieldRow({
         <AddressField
           label="Bcc"
           {...lineProps("bcc")}
+          focusKey={focusKey("bcc")}
           value={draft.bcc}
           onChange={(bcc) => onChange((d) => ({ ...d, bcc }))}
         />
@@ -1044,6 +1055,8 @@ function AddressFieldRow({
     </>
   );
 }
+
+type LineFocus = { line: ExtraLine; n: number };
 
 /**
  * Reply / Reply all / Forward, switched without starting over: a small
@@ -1064,8 +1077,11 @@ function KindMenu({ kind, onSwitch }: { kind: ReplyKind; onSwitch: (kind: ReplyK
       <span aria-hidden className="text-[9px] leading-none">
         ▾
       </span>
+      {/* Out of the Tab order, like Cc and Bcc: Tab goes from To to the
+          text, as in Gmail. Screen readers and the mouse still reach it. */}
       <select
         aria-label="Kind of reply"
+        tabIndex={-1}
         value={kind}
         onChange={(e) => onSwitch(e.target.value as ReplyKind)}
         className="absolute inset-0 cursor-pointer opacity-0"

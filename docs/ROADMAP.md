@@ -13594,6 +13594,15 @@ Releasing).*
       newsletters, automatic replies).
       *(moved from "Later / unscheduled", if there's room, 2026-12-17)*
 
+- [x] Tab from To goes to the subject *(owner, 2026-12-19)*. Tab used to
+      stop on the closed Cc and Bcc buttons (and, in a reply, the
+      Reply / Reply all / Forward menu) before the subject or the text.
+      Those buttons are now out of the Tab order, as in Gmail, and Gmail's
+      ⇧⌘C and ⇧⌘B (Ctrl+Shift+C and Ctrl+Shift+B elsewhere) open Cc and
+      Bcc and move the focus there, from anywhere in the composer or the
+      template editor. An open Cc or Bcc line stays in the Tab order. The
+      text editor used ⇧⌘B for block quote, so quote moves to Gmail's ⇧⌘9.
+
 - [ ] Release docs: website, policy, `docs/FEATURES.md` and pictures for
       0.7.0, in one draft pull request merged after the release
       - Unsubscribe: the policy's list of what leaves the computer gains the
@@ -13607,6 +13616,8 @@ Releasing).*
         computer: the fill-in reads the account's own mail from Gmail, as
         sync does. The demo has four lists with one email each, so a
         picture showing "busiest first" needs more list mail in the demo.
+      - Tab to the subject: a `docs/FEATURES.md` line for the Cc and Bcc
+        shortcuts (⇧⌘C, ⇧⌘B) and block quote's new ⇧⌘9.
 
 ## 1.0.0
 
