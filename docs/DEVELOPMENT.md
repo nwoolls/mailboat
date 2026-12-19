@@ -102,7 +102,10 @@ To see what happens when Google signs an account out, start the demo with
 opens, the second account's sign-in ends, as one of Google's can. The
 account finds out at its next sync pass (within a minute, or at once with
 "Sync now"). Then the notice, the red dot and the avatar menu appear, and
-"Sign in again" lets the account back in.
+"Sign in again" lets the account back in. The demo counts as the free
+route, so the notice also carries the tip about the paid route's sign-in.
+"Don't show this again" hides it only until the demo quits, since the
+demo's web storage is its own and isn't kept.
 
 To see the paid option's first launch, start the demo with
 `MAILBOAT_DEMO_PAID=first-run bun run demo`. It opens on the welcome, with no

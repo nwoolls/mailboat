@@ -7,6 +7,7 @@ import {
   endedBanner,
   isLicensed,
   licenseStatus,
+  showsSignOutTip,
   showsSubscription,
   subscriptionRoute,
   switchProgress,
@@ -177,6 +178,28 @@ describe("endedBanner", () => {
     expect(unconfirmed?.text).toMatch(/start again once Polar confirms it/);
     for (const state of ["ended", "endedRefused", "none"] as const)
       expect(endedBanner(info(state), paid)?.text).toMatch(/paused/);
+  });
+});
+
+describe("showsSignOutTip", () => {
+  const own = [{ oauthClient: "default" }];
+  const out = [{ moving: false }];
+
+  it("shows on the free route while Google has signed an account out", () => {
+    expect(showsSignOutTip(info("none"), own, out, false)).toBe(true);
+    // The demo's accounts, without a license here, count as the free route.
+    expect(showsSignOutTip(info("none"), [{ oauthClient: "demo" }], out, false)).toBe(true);
+  });
+
+  it("stays away otherwise", () => {
+    // Hidden for good, nobody signed out, or only an account finishing a switch.
+    expect(showsSignOutTip(info("none"), own, out, true)).toBe(false);
+    expect(showsSignOutTip(info("none"), own, [], false)).toBe(false);
+    expect(showsSignOutTip(info("none"), own, [{ moving: true }], false)).toBe(false);
+    // The paid route, and a build without the paid option.
+    expect(showsSignOutTip(info("active"), [{ oauthClient: "paid" }], out, false)).toBe(false);
+    expect(showsSignOutTip({ ...info("none"), available: false }, own, out, false)).toBe(false);
+    expect(showsSignOutTip(undefined, own, out, false)).toBe(false);
   });
 });
 

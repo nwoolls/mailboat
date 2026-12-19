@@ -53,6 +53,11 @@ people already using the free route.
 - The screen is for new installs. People already on the free route are
   not stopped by it after an update; they hear about the paid option in
   What's new (see "What's new" below) and find it in Settings.
+  *(Built 2026-12-19: when Google signs an account out on the free route,
+  the "Google signed you out" notice also says that Google ends sign-ins
+  on your own credentials every 7 days and that the paid route stays
+  signed in. Its "Compare the two" link opens Settings → Subscription.
+  "Don't show this again" turns the tip off for good; the notice stays.)*
 - The route can be changed at any time from inside the app, both ways:
   free to paid, and paid (canceled or not) back to free.
 - One route per app: every account uses the free route or every account

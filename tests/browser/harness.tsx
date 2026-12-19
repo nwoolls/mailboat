@@ -743,6 +743,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         throw { kind: "invalid", message: 'invalid input: This is a "Web application" client.' };
       return { clientId: "1234-abc.apps.googleusercontent.com", projectId: "mail-k3x9qa" };
     case "sync_status_list": {
+      const signedOutHere = harnessMode === "signedout" || onboardingParams.has("signedOut");
       // `window.__synced = true`: the first sync finishes mid-test (then
       // `window.__invalidateAll()`).
       const synced =
@@ -762,11 +763,12 @@ const answer = (cmd: string, args: unknown): unknown => {
       return [
         {
           accountId: account.id,
-          // `?mode=signedout`: Google ended this account's sign-in.
+          // `?mode=signedout`, or `&signedOut` in the shell: Google ended
+          // this account's sign-in.
           // `&synced=1`: its first sync is done, so empty views say what
           // they are ("All caught up"), not "Getting your mail…".
-          status: harnessMode === "signedout" ? "authError" : synced ? "idle" : "syncing",
-          errorKind: harnessMode === "signedout" ? "auth" : null,
+          status: signedOutHere ? "authError" : synced ? "idle" : "syncing",
+          errorKind: signedOutHere ? "auth" : null,
           errorMessage: null,
           lastSyncAt: synced ? Date.now() : null,
         },
