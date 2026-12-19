@@ -492,15 +492,27 @@ pub fn run() {
                 // paid option never asks Polar or opens its pages.
                 // `<prefix>_DEMO_PAID=first-run`: the demo starts as a first
                 // launch would, with no accounts and the paid option to try.
-                let first_run = std::env::var(format!(
-                    "{}_DEMO_PAID",
-                    mail_core::brand::ENV_PREFIX
-                ))
-                .is_ok_and(|v| v == "first-run");
+                // `=ended`: its accounts are on the paid route and the
+                // subscription has ended, so their sync is paused.
+                let paid_mode =
+                    std::env::var(format!("{}_DEMO_PAID", mail_core::brand::ENV_PREFIX))
+                        .unwrap_or_default();
+                let first_run = paid_mode == "first-run";
+                let ended = paid_mode == "ended";
                 let google = start_demo(&db, &state.http, first_run)?;
+                if ended {
+                    mail_core::db::accounts::set_client_all(
+                        &db.conn(),
+                        mail_core::auth::paid::PAID_CLIENT,
+                    )?;
+                }
                 let mut state = state.with_demo(google);
                 state.demo_first_run = first_run;
-                state.demo_license = Some(Arc::new(license::DemoLicense::new()));
+                state.demo_license = Some(Arc::new(if ended {
+                    license::DemoLicense::ended()
+                } else {
+                    license::DemoLicense::new()
+                }));
                 // `<prefix>_DEMO_SIGN_OUT_AFTER=<seconds>`: the second
                 // account's sign-in ends then, to see the sign-out notice.
                 state.demo_sign_out = std::env::var(format!(

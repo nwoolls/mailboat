@@ -19,7 +19,7 @@ use mail_core::error::CoreError;
 use mail_core::license::{self, Endpoint, Status};
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_specta::Event;
 
 use crate::error::CmdResult;
@@ -207,8 +207,32 @@ impl DemoLicense {
         }
     }
 
+    /// `<prefix>_DEMO_PAID=ended`: a subscription that has ended, as Polar
+    /// last said 9 days ago.
+    pub fn ended() -> Self {
+        let demo = Self::new();
+        {
+            let mut info = demo.info.lock().unwrap();
+            info.state = LicenseState::EndedRefused;
+            info.display_key = Some("****-1F37".into());
+            info.email = Some(DEMO_EMAIL.into());
+            info.device_limit = Some(3);
+            info.checked_at = Some(now_millis() - 9 * 24 * 60 * 60 * 1000);
+        }
+        demo
+    }
+
     fn info(&self) -> LicenseInfo {
         self.info.lock().unwrap().clone()
+    }
+
+    /// Whether the demo's paid accounts may sync, as `allows_paid_client`
+    /// says for real ones.
+    pub fn allows_paid_client(&self) -> bool {
+        matches!(
+            self.info().state,
+            LicenseState::Active | LicenseState::Unverified | LicenseState::Refused
+        )
     }
 
     async fn activate(&self, key: &str) -> mail_core::Result<()> {
@@ -308,17 +332,16 @@ pub async fn license_deactivate(
 ) -> CmdResult<LicenseInfo> {
     if let Some(demo) = &state.demo_license {
         demo.deactivate().await;
+        state.pause_paid_accounts();
         let _ = LicenseChangedEvent.emit(&app);
         return Ok(demo.info());
     }
     let endpoint = Endpoint::built_in();
     let done = deactivate_with(&state.db, state.secrets.as_ref(), endpoint.as_ref()).await;
     if done.is_ok() {
-        // The paid accounts' access tokens kept in memory would otherwise
-        // work for up to an hour; without them, their next request stops.
-        // Before the window hears of it, so it never shows a removal that
-        // hasn't taken effect.
-        state.forget_paid_access_tokens().await;
+        // The paid accounts' next request stops on the license; each tries
+        // a pass now so it reads as paused.
+        state.pause_paid_accounts();
     }
     if endpoint.is_some() {
         publish(&app, &state.db, true);
@@ -375,8 +398,15 @@ pub async fn route_switch(
             demo.deactivate().await;
             let _ = LicenseChangedEvent.emit(&app);
         }
-        // The demo has one made-up client: each account only signs in again.
-        accounts::mark_moving_all(&state.db.conn())?;
+        // The demo has one made-up client, so this only renames it, as a
+        // real switch does: the paid name makes its accounts stop without
+        // the demo's license, as real ones do. Each signs in again.
+        let to = if paid {
+            mail_core::auth::paid::PAID_CLIENT
+        } else {
+            mail_core::auth::config::DEFAULT_CLIENT
+        };
+        accounts::start_move_all(&state.db.conn(), to)?;
         state.restart_moving_accounts().await?;
         state.notify_accounts_changed();
         return Ok(accounts::list(&state.db.conn())?);
@@ -417,6 +447,7 @@ pub fn watch(app: AppHandle, db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
     tauri::async_runtime::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(5 * 60));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut allowed = license::allows_paid_client(&db, Some(&endpoint));
         loop {
             tick.tick().await;
             if matches!(license::has_record(&db), Ok(true)) {
@@ -427,6 +458,15 @@ pub fn watch(app: AppHandle, db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
                     let _ = license::check_if_due(&db, secrets.as_ref(), &http, &endpoint).await;
                 }
             }
+            // Requests stop on their own once the license does; this only
+            // shows the paid accounts as paused now, not at their next pass.
+            let now_allowed = license::allows_paid_client(&db, Some(&endpoint));
+            if allowed && !now_allowed {
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.pause_paid_accounts();
+                }
+            }
+            allowed = now_allowed;
             // Also tells when the 7 days run out with no check at all.
             publish(&app, &db, false);
         }

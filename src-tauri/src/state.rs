@@ -198,8 +198,22 @@ impl AppState {
                     .unwrap()
                     .insert(account, s.clone());
             }
-            let client =
-                mail_core::demo::client_with_session(self.http.clone(), google, &email, session);
+            // On the paid route, it stops without the demo's license.
+            let paid = all
+                .iter()
+                .any(|a| a.id == account && a.oauth_client == mail_core::auth::paid::PAID_CLIENT);
+            let license = self.demo_license.clone().filter(|_| paid).map(
+                |demo| -> mail_core::auth::tokens::LicenseGate {
+                    Arc::new(move || demo.allows_paid_client())
+                },
+            );
+            let client = mail_core::demo::client_with_license(
+                self.http.clone(),
+                google,
+                &email,
+                session,
+                license,
+            );
             return Ok(self.keep_client(account, client));
         }
         let sub = accounts::google_sub(&self.db.conn(), account)?;
@@ -234,29 +248,25 @@ impl AppState {
     }
 
     /// Whether this device's license allows the paid client now, asked
-    /// before each refresh with it.
+    /// each time a paid account's token is used.
     pub fn license_gate(&self) -> mail_core::auth::tokens::LicenseGate {
         let db = self.db.clone();
         Arc::new(move || crate::license::allows_paid_client(&db))
     }
 
-    /// Drops the paid accounts' access tokens kept in memory, so their next
-    /// request asks the license again (after removing this computer from
-    /// it). Free-route accounts keep theirs. A request already sent to Gmail
-    /// isn't stopped.
-    pub async fn forget_paid_access_tokens(&self) {
+    /// Once the license stops allowing the paid client: each paid account
+    /// tries a pass at once, which stops on the license, so it reads as
+    /// paused now rather than at its next pass. (Its requests already stop:
+    /// every use of a paid token asks the license.)
+    pub fn pause_paid_accounts(&self) {
         let all = accounts::list(&self.db.conn()).unwrap_or_default();
         let paid: Vec<AccountId> = all
             .into_iter()
             .filter(|a| a.oauth_client == mail_core::auth::paid::PAID_CLIENT)
             .map(|a| a.id)
             .collect();
-        let clients: Vec<GmailClient> = {
-            let map = self.clients.lock().unwrap();
-            paid.iter().filter_map(|id| map.get(id).cloned()).collect()
-        };
-        for client in clients {
-            client.forget_access_token().await;
+        if !paid.is_empty() {
+            self.supervisor.sync_now(Some(&paid));
         }
     }
 

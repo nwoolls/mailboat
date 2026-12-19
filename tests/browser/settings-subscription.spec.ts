@@ -274,7 +274,9 @@ test("a removed computer stays on the page, ready for a key", async ({ page }) =
     .getByRole("button", { name: /^Remove this (Mac|computer)$/ })
     .click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByText("No license on this computer")).toBeVisible();
+  // The banner above the mail (under Settings) says it too.
+  const settings = page.getByRole("region", { name: "Settings: Subscription" });
+  await expect(settings.getByText("No license on this computer")).toBeVisible();
   await expect(page.getByText("billing@x.example")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Enter a key" })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Remove this/ })).toHaveCount(0);

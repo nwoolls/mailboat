@@ -41,6 +41,8 @@ export function SettingsPage({
   onClose,
   templateTarget = NO_TEMPLATE_TARGET,
   onTemplateTargetSeen = ignore,
+  keyWanted = false,
+  onKeySeen = ignore,
 }: {
   section: SettingsSectionId;
   accounts: Account[];
@@ -51,6 +53,9 @@ export function SettingsPage({
   /** A template to open in Settings → Templates (from the composer or ⌘K). */
   templateTarget?: TemplateSettingsTarget;
   onTemplateTargetSeen?: () => void;
+  /** Settings → Subscription opens its key field (from the ended banner). */
+  keyWanted?: boolean;
+  onKeySeen?: () => void;
 }) {
   const onCloseRef = useRef(onClose);
   useEffect(() => {
@@ -121,7 +126,9 @@ export function SettingsPage({
               }}
             />
           )}
-          {section === "subscription" && <SubscriptionSection />}
+          {section === "subscription" && (
+            <SubscriptionSection keyWanted={keyWanted} onKeySeen={onKeySeen} />
+          )}
           {section === "notifications" && <NotificationsSection />}
           {section === "list" && <ListSection />}
           {section === "viewing" && <ViewingSection />}

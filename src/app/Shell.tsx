@@ -176,6 +176,7 @@ import { PrintView } from "../features/reader/ui/PrintView";
 import { ShowOriginalDialog } from "../features/reader/ui/ShowOriginalDialog";
 import { UnsubscribeDialog } from "../features/reader/ui/Unsubscribe";
 import { VacationBanner } from "../features/vacation/ui/VacationBanner";
+import { EndedBanner } from "../features/license/ui/EndedBanner";
 import type { SettingsSectionId } from "../features/settings/model/sections";
 import { SettingsNav } from "../features/settings/ui/SettingsNav";
 import { SettingsPage } from "../features/settings/ui/SettingsPage";
@@ -765,7 +766,8 @@ export function Shell() {
     setSubscriptions(null);
     setSettings((open) => open ?? "general");
   }, []);
-  const subscription = showsSubscription(useLicense().data);
+  const license = useLicense().data;
+  const subscription = showsSubscription(license);
   // A section not listed in this build (a saved Subscription, in a build
   // without the paid option) shows General instead.
   const shownSection = settings === "subscription" && !subscription ? "general" : settings;
@@ -783,6 +785,19 @@ export function Shell() {
     return () => window.removeEventListener(TEMPLATE_SETTINGS_EVENT, open);
   }, [openTemplates]);
   const templates = useTemplates().data;
+  // Settings → Subscription with its key field open, asked for by the
+  // banner shown once the paid route has stopped; once.
+  const [keyWanted, setKeyWanted] = useState(false);
+  // Leaving Subscription (another section, or Settings closed) drops it, so
+  // coming back later never opens the field unasked. Adjusting state while
+  // rendering is React's way to follow other state (as in
+  // `useSignedOutNotices`); it settles at once.
+  if (keyWanted && settings !== "subscription") setKeyWanted(false);
+  const enterKey = useCallback(() => {
+    setKeyWanted(true);
+    setSubscriptions(null);
+    setSettings("subscription");
+  }, []);
   // The app → Settings… (⌘,) in the menu bar.
   useEffect(() => {
     if (!IS_TAURI) return;
@@ -2511,6 +2526,7 @@ export function Shell() {
                   </span>
                 )}
               </div>
+              <EndedBanner info={license} accounts={accountList} onEnterKey={enterKey} />
               <VacationBanner
                 accounts={accountList}
                 onOpenSettings={() => setSettings("vacation")}
@@ -2686,6 +2702,8 @@ export function Shell() {
                 onClose={() => setSettings(null)}
                 templateTarget={templateTarget}
                 onTemplateTargetSeen={() => setTemplateTarget({ edit: null })}
+                keyWanted={keyWanted}
+                onKeySeen={() => setKeyWanted(false)}
               />
             </div>
           )}

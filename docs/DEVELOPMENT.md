@@ -116,6 +116,11 @@ The other route's card leads to the usual Google Cloud setup, which the demo
 can't finish. Once a key is in, Settings → Subscription shows the license,
 and **Remove this Mac** gives it up.
 
+`MAILBOAT_DEMO_PAID=ended bun run demo` starts with the demo's accounts on
+the paid route and the subscription ended, so their sync is paused and the
+banner above the mail shows. A key entered from the banner's Enter a key (any key the demo's stand-in
+for Polar accepts) brings the sync back.
+
 The pictures in the README and in [FEATURES.md](FEATURES.md) are taken from
 the demo, with scripts you can run again:
 [scripts/screenshots/README.md](../scripts/screenshots/README.md).
@@ -777,6 +782,51 @@ also runs the license code against the sandbox with a real sandbox key, by
 hand (its first lines say how). It reads the key from the clipboard, so the
 key is never typed into a command or printed, and it removes every
 activation it makes.
+
+### Trying a trial's end in the sandbox
+
+This test decides what the banner above the mail should offer first
+(`docs/PAID.md` → Open questions). Today it leads with Polar's customer
+portal. What it should lead with depends on what Polar does when a trial
+with no card ends: whether the same subscription can be paid for in the
+portal and the same key works again, or a new checkout gives a new key. To
+find out:
+
+1. In the sandbox, set a product's trial length (in the product's
+   settings) to the shortest Polar allows (a day, if it allows one;
+   otherwise the usual 14 days), and make a checkout link for it (Products →
+   Checkout Links).
+2. Start a clean copy as in the first-launch command above, with
+   `PAID_POLAR_CHECKOUT` set to that link. A clean copy skips the daily
+   check with Polar and the background watcher, so the license changes
+   only when you enter a key or use **Remove this Mac** (both still ask
+   Polar), and the change from "Ending" to "Ended" on its own isn't tried
+   here.
+3. **Start free trial**, and finish the checkout with no card and no
+   discount code (a 100% discount code gives a subscription that never
+   ends). Copy the key from Polar's email or the portal, paste it, then add
+   a Gmail account.
+4. Wait until Polar says the trial ended (its email, or the subscription in
+   the sandbox's dashboard).
+5. In the app, open Settings → Subscription. If it offers **Enter a key**,
+   paste the same key again: entering the key the license already has
+   makes the app ask Polar right away, instead of at the next daily check.
+   If it still reads Active (the trial ended after the day's check), there
+   is no **Enter a key**: use **Remove this Mac**, then **Enter a key** with
+   the same key, which asks Polar the same way. Polar should refuse it. The
+   license then reads "Ending" within the 7 days after Polar's last yes,
+   "Ended" after them, or "No license on this computer" after a removal.
+6. **Open Polar** (the customer portal). Note whether it offers to pay for
+   the ended trial, and if it does, pay with the sandbox's test card. Then
+   paste the same key again, as in step 5: does it activate?
+7. If the portal doesn't offer to pay, or the same key still doesn't
+   activate, open the checkout link again. Note whether it offers another
+   trial, and whether paying gives a new key. Paste that key.
+
+Note what Polar showed at each step. After a trial or subscription ends,
+the banner shows only 7 days after Polar last accepted the key, or at once
+after **Remove this Mac**. To see it without either, use the demo
+(`MAILBOAT_DEMO_PAID=ended bun run demo`).
 
 ## Updates
 

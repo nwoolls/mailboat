@@ -156,6 +156,14 @@ pub async fn account_add(
             // Switching route: the demo has one made-up client, so signing
             // in again is all the move needs.
             if account.moving {
+                // As a real sign-in: the paid route needs the license.
+                let licensed = state
+                    .demo_license
+                    .as_ref()
+                    .is_some_and(|demo| demo.allows_paid_client());
+                if account.oauth_client == mail_core::auth::paid::PAID_CLIENT && !licensed {
+                    return Err(CoreError::License(SIGN_IN_NEEDS_LICENSE.into()).into());
+                }
                 accounts::finish_move(&state.db.conn(), account.id)?;
                 state.supervisor.stop_and_wait(account.id).await;
                 state.forget_client(account.id);
@@ -177,7 +185,17 @@ pub async fn account_add(
         }
         if state.demo_first_run {
             // A demo started like a first launch: each sign-in brings in
-            // the next of its accounts.
+            // the next of its accounts, on the route the app is on, as a
+            // real sign-in does, so one on the paid route stops without
+            // the demo's license.
+            let licensed = state
+                .demo_license
+                .as_ref()
+                .is_some_and(|demo| demo.allows_paid_client());
+            let on_paid = signs_in_paid(&all, None, paid, licensed);
+            if on_paid && !licensed {
+                return Err(CoreError::License(SIGN_IN_NEEDS_LICENSE.into()).into());
+            }
             let data = mail_core::demo::DemoData::builtin();
             let added =
                 mail_core::demo::add_next_account(&state.db, &state.http, &google, &data).await?;
@@ -187,6 +205,9 @@ pub async fn account_add(
                 )
                 .into());
             };
+            if on_paid {
+                accounts::set_client(&state.db.conn(), id, mail_core::auth::paid::PAID_CLIENT)?;
+            }
             state.start_sync(id)?;
             return Ok(accounts::get(&state.db.conn(), id)?);
         }
