@@ -114,7 +114,7 @@ export function SignedOutNotices({
             <button
               type="button"
               onClick={tip.onHide}
-              className="text-content/50 hover:text-content hover:underline"
+              className="text-content/70 hover:text-content hover:underline"
             >
               Don’t show this again
             </button>
