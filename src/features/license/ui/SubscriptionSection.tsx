@@ -183,9 +183,10 @@ function LicenseGroup({
   const [now] = useState(() => Date.now());
   const status = licenseStatus(info, now);
   const [entering, setEntering] = useState(false);
-  // Once open, the field stays until the key is accepted or canceled, even
-  // if a check meanwhile says the old license still works.
-  const keyField = entering || (keyWanted && status.needsKey);
+  // Once open (here or from the banner), the field stays until the key is
+  // accepted, Cancel, or leaving Subscription, even if a check meanwhile
+  // says the old license still works.
+  const keyField = entering || keyWanted;
   return (
     <Group title="Your license">
       <Row

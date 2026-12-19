@@ -156,6 +156,14 @@ pub async fn account_add(
             // Switching route: the demo has one made-up client, so signing
             // in again is all the move needs.
             if account.moving {
+                // As a real sign-in: the paid route needs the license.
+                let licensed = state
+                    .demo_license
+                    .as_ref()
+                    .is_some_and(|demo| demo.allows_paid_client());
+                if account.oauth_client == mail_core::auth::paid::PAID_CLIENT && !licensed {
+                    return Err(CoreError::License(SIGN_IN_NEEDS_LICENSE.into()).into());
+                }
                 accounts::finish_move(&state.db.conn(), account.id)?;
                 state.supervisor.stop_and_wait(account.id).await;
                 state.forget_client(account.id);
