@@ -4107,7 +4107,7 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       *(2026-12-19: it does now: the sign-in, sync and the license key
       screen say the network inspects secure connections and to try
       another, and sync stops retrying as if offline (it tries again
-      every 5 minutes, as after any stop))*
+      every 5 minutes, the worker's wait after an error))*
 - [ ] Rotate the stable client's secret every 6 months (at once if it
       leaks): new secret, a release with it, 30 days, then disable the old
       one. The stable client's ID is never replaced. The beta client's
@@ -4116,7 +4116,11 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       *(2026-12-19: Google's `invalid_client` with the paid client now
       says this copy can no longer sign in and to update it, wherever the
       sign-in or sync shows its error. Left: the update button beside it
-      (needs a design), and the first rotation)*
+      (needs a design), and the first rotation. Found in review: a draft
+      with unsaved edits can't be saved then either (saving needs the same
+      sign-in), so the composer offers "Try again, or send it" and the
+      installer stops to keep the draft; the design should give a way to
+      keep the edits before updating)*
 - [ ] Polar store: monthly and yearly (yearly discounted), license keys
       for up to 3 devices, any number of accounts, a 14-day trial with no
       card, and 100% discount codes for free licenses (owner, friends,

@@ -885,14 +885,31 @@ mod tests {
         let err = refresh(&http, &own, "rt").await.unwrap_err();
         assert_eq!(err.kind(), "network");
 
+        // Polar's requests go through the same mapping.
         let pinned = super::super::pinned::client().unwrap();
-        let err = pinned
-            .post(format!("https://localhost:{}/token", server.port))
+        let polar = crate::license::Endpoint {
+            api: format!("https://localhost:{}", server.port),
+            organization_id: "00000000-0000-4000-8000-000000000000".into(),
+        };
+        let err = crate::license::polar::activate(&pinned, &polar, "KEY", "Mac")
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind(), "paid_route");
+
+        // A certificate from a trusted authority, but for another name, isn't
+        // the network's doing: a plain network error.
+        let trusted =
+            super::super::pinned::with_roots(vec![
+                reqwest::Certificate::from_der(&server.ca).unwrap()
+            ])
+            .unwrap();
+        let err = trusted
+            .post(format!("https://127.0.0.1:{}/token", server.port))
             .send()
             .await
             .map_err(super::super::pinned::net_error)
             .unwrap_err();
-        assert_eq!(err.kind(), "paid_route");
+        assert_eq!(err.kind(), "network");
     }
 
     /// Google answers `invalid_client` when it no longer accepts a client's

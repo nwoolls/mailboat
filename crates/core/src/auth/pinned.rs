@@ -13,18 +13,24 @@ use std::time::Duration;
 use crate::error::{CoreError, Result};
 
 /// What a request on this client says when the server's certificate comes
-/// from an authority the client doesn't trust: on a network that inspects
-/// secure connections, every paid request stops this way.
+/// from an authority the client doesn't trust. Google's and Polar's own
+/// certificates come from trusted ones, so the likely cause is a network
+/// that inspects secure connections, though the app can't be sure.
 pub const UNTRUSTED_NETWORK: &str =
-    "This network inspects secure connections, so your subscription can’t be used on it. Try another network.";
+    "Your subscription can’t connect securely on this network. It may be inspecting secure connections, as some company networks do. Try another network.";
 
 /// Whether `e` stopped at a certificate from an authority the client
 /// doesn't trust. reqwest keeps the TLS library's error in its chain of
-/// causes, and rustls words this one "invalid peer certificate".
+/// causes, which rustls words "invalid peer certificate: UnknownIssuer".
+/// Its other certificate failures (expired, for another name, revoked)
+/// aren't the network's doing, and stay network errors.
 pub(crate) fn untrusted_certificate(e: &reqwest::Error) -> bool {
     let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(e);
     while let Some(err) = cause {
-        if err.to_string().contains("invalid peer certificate") {
+        if err
+            .to_string()
+            .contains("invalid peer certificate: UnknownIssuer")
+        {
             return true;
         }
         cause = err.source();
