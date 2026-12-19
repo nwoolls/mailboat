@@ -366,8 +366,9 @@ const SEEN_EVERY: i64 = 60 * 1000;
 
 /// Whether the paid client may be used now, asked each time its token is
 /// used. Never without an `endpoint`, or with a license from another one.
-/// It also records the time it sees (at most once a minute), so a clock set
-/// back after the 7 days doesn't bring the license back. Any failure to
+/// It also records the time it sees (at most once a minute while the answer
+/// is yes, each time it's no), so a clock set back after the 7 days doesn't
+/// bring the license back. Any failure to
 /// tell counts as no.
 pub fn allows_paid_client(db: &Db, endpoint: Option<&Endpoint>) -> bool {
     let Some(endpoint) = endpoint else {
@@ -378,14 +379,18 @@ pub fn allows_paid_client(db: &Db, endpoint: Option<&Endpoint>) -> bool {
     let Ok(Some(r)) = record_for(&conn, endpoint) else {
         return false;
     };
-    if now > r.seen_at + SEEN_EVERY
+    let allowed = status(Some(&r), now).allows_paid_client();
+    // A no is always recorded: the first one past the 7 days may come
+    // within the minute, and a clock set back after it must not undo it.
+    if now > r.seen_at
+        && (now > r.seen_at + SEEN_EVERY || !allowed)
         && conn
             .execute("UPDATE license SET seen_at = ?1 WHERE id = 1", params![now])
             .is_err()
     {
         return false;
     }
-    status(Some(&r), now).allows_paid_client()
+    allowed
 }
 
 fn key(secrets: &dyn SecretStore) -> Result<String> {

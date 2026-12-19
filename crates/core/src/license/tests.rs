@@ -755,6 +755,28 @@ fn asking_the_license_records_the_time_at_most_once_a_minute() {
 }
 
 #[test]
+fn the_first_no_is_recorded_even_within_the_minute() {
+    let e = Endpoint {
+        api: POLAR_API.into(),
+        organization_id: ORG.into(),
+    };
+    // The 7 days ran out 10 seconds ago; the last time seen was 30 seconds
+    // ago, inside them.
+    let (db, _secrets) = licensed(&e, GRACE + 10_000, LastAnswer::Granted);
+    db.conn()
+        .execute(
+            "UPDATE license SET seen_at = ?1",
+            params![now_millis() - 30_000],
+        )
+        .unwrap();
+    assert!(!allows_paid_client(&db, Some(&e)));
+    let r = record(&db.conn()).unwrap().unwrap();
+    assert!(r.seen_at >= now_millis() - 5_000);
+    // A clock set back a day doesn't bring it back.
+    assert!(!status(Some(&r), now_millis() - DAY).allows_paid_client());
+}
+
+#[test]
 fn asking_the_license_records_the_time_so_setting_the_clock_back_doesnt_revive_it() {
     let e = Endpoint {
         api: POLAR_API.into(),

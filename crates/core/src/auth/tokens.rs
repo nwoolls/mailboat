@@ -322,6 +322,14 @@ impl AccountTokens {
         Ok(token)
     }
 
+    /// Refuses the paid client unless the license allows it now.
+    fn license_allows(&self) -> Result<()> {
+        if super::paid::is_paid(&self.config) && !self.license.as_ref().is_some_and(|gate| gate()) {
+            return Err(CoreError::License(LICENSE_ENDED.into()));
+        }
+        Ok(())
+    }
+
     /// Seeds the cache with the access token from a fresh sign-in.
     pub async fn seed(&self, access_token: String, expires_in: u64) {
         *self.cached.lock().await = Some(CachedToken {
@@ -337,10 +345,11 @@ impl TokenSource for AccountTokens {
         if self.moving {
             return Err(CoreError::Auth(MOVING.into()));
         }
-        if super::paid::is_paid(&self.config) && !self.license.as_ref().is_some_and(|gate| gate()) {
-            return Err(CoreError::License(LICENSE_ENDED.into()));
-        }
+        // Asked once the cache is ours, so a request that waited on another's
+        // refresh is asked after it, and again before a refreshed token is
+        // handed out.
         let mut cached = self.cached.lock().await;
+        self.license_allows()?;
         if let Some(token) = cached.as_ref() {
             if token.expires_at > Instant::now() + EXPIRY_MARGIN {
                 return Ok(token.value.clone());
@@ -374,6 +383,7 @@ impl TokenSource for AccountTokens {
             value: fresh.access_token.clone(),
             expires_at: Instant::now() + Duration::from_secs(fresh.expires_in),
         });
+        self.license_allows()?;
         Ok(fresh.access_token)
     }
 
@@ -424,6 +434,30 @@ mod license_tests {
         assert_eq!(t.access_token().await.unwrap(), "kept");
         allowed.store(false, std::sync::atomic::Ordering::SeqCst);
         let err = t.access_token().await.unwrap_err();
+        assert_eq!(err.kind(), "license");
+    }
+
+    #[tokio::test]
+    async fn a_request_waiting_on_the_cache_asks_the_license_once_it_has_it() {
+        let allowed = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let gate = allowed.clone();
+        let t = Arc::new(
+            tokens(super::super::paid::PAID_CLIENT, None).with_license(Arc::new(move || {
+                gate.load(std::sync::atomic::Ordering::SeqCst)
+            })),
+        );
+        t.seed("kept".into(), 3600).await;
+        // Another request holds the cache (as during its refresh) while the
+        // license stops.
+        let held = t.cached.lock().await;
+        let waiting = tokio::spawn({
+            let t = t.clone();
+            async move { t.access_token().await }
+        });
+        tokio::task::yield_now().await;
+        allowed.store(false, std::sync::atomic::Ordering::SeqCst);
+        drop(held);
+        let err = waiting.await.unwrap().unwrap_err();
         assert_eq!(err.kind(), "license");
     }
 

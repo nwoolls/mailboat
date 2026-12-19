@@ -332,6 +332,7 @@ pub async fn license_deactivate(
 ) -> CmdResult<LicenseInfo> {
     if let Some(demo) = &state.demo_license {
         demo.deactivate().await;
+        state.pause_paid_accounts();
         let _ = LicenseChangedEvent.emit(&app);
         return Ok(demo.info());
     }

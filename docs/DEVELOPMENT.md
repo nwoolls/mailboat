@@ -798,9 +798,10 @@ find out:
    Checkout Links).
 2. Start a clean copy as in the first-launch command above, with
    `PAID_POLAR_CHECKOUT` set to that link. A clean copy skips the daily
-   check with Polar and the background watcher, so the app asks Polar
-   only when a key is entered (steps 5 to 7), and the change from
-   "Ending" to "Ended" on its own isn't tried here.
+   check with Polar and the background watcher, so the license changes
+   only when you enter a key or use **Remove this Mac** (both still ask
+   Polar), and the change from "Ending" to "Ended" on its own isn't tried
+   here.
 3. **Start free trial**, and finish the checkout with no card and no
    discount code (a 100% discount code gives a subscription that never
    ends). Copy the key from Polar's email or the portal, paste it, then add
