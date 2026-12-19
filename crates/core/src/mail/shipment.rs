@@ -155,11 +155,19 @@ const AMAZON_HOSTS: &[&str] = &[
 /// HTML's text).
 pub fn find(subject: &str, html: Option<&str>, text: &str) -> Option<Shipment> {
     let marked = html.and_then(from_markup);
+    let amazon = html.and_then(amazon_tracker);
+    // A "Shipping number" is read only when nothing better is there: no
+    // tracking number and no Amazon tracker, whose link it would replace.
     let number = marked
         .as_ref()
         .and_then(|m| m.tracking_number.clone())
-        .or_else(|| number_after_tracking(text));
-    let amazon = html.and_then(amazon_tracker);
+        .or_else(|| number_after_tracking(text))
+        .or_else(|| {
+            amazon
+                .is_none()
+                .then(|| number_after_shipping(text))
+                .flatten()
+        });
     let has_tracker = amazon.is_some();
     let markup_status = marked.as_ref().and_then(|m| m.status);
     // An order confirmation has no number yet: only the store's markup
@@ -1223,35 +1231,118 @@ fn plausible_number(raw: &str) -> Option<String> {
 const TRACKING_LABELS: &[&str] = &["number", "no", "nr", "num", "id", "code", "is"];
 
 /// The number labeled as a tracking number ("Tracking number: …",
-/// "tracking #…", "USPS tracking number: …", "Tracking: …"): "tracking" as a
-/// word of its own, then only label words and punctuation, then the number,
-/// read whole. A label word may also be the start of a number ("NO 1234
-/// 5678 9GB"), so a number in a carrier's shape is looked for at each word
-/// first, and otherwise the number after the last label word is taken.
+/// "tracking #…", "USPS tracking number: …", "Tracking: …", "Tracking number
+/// (USPS): …"): "tracking" as a word of its own, then only label words,
+/// punctuation and a carrier named in parentheses, then the number, read
+/// whole. A label word may also be the start of a number ("NO 1234 5678
+/// 9GB"), so a number in a carrier's shape is looked for at each word first,
+/// and otherwise the number after the last label word is taken.
 fn number_after_tracking(text: &str) -> Option<String> {
+    number_after(text, "tracking", TRACKING_LABELS, true)
+}
+
+/// Words that must follow "shipping" for its number to count.
+const SHIPPING_LABELS: &[&str] = &["number", "no", "nr", "num"];
+
+/// The number some stores label "Shipping number" instead. "Shipping" is a
+/// much commoner word than "tracking" (shipping costs, shipping address), so
+/// a label word must follow it and only a number in a carrier's shape
+/// (`carrier_by_format`) counts. Read only when no tracking number is found.
+fn number_after_shipping(text: &str) -> Option<String> {
+    number_after(text, "shipping", SHIPPING_LABELS, false)
+}
+
+/// The number after `word` (in lowercase) and its labels. With `loose`,
+/// the label word may be left out and a number in no carrier's shape is
+/// taken too (`loose_number`).
+fn number_after(text: &str, word: &str, labels: &[&str], loose: bool) -> Option<String> {
     let lower = text.to_ascii_lowercase();
     let mut from = 0;
-    while let Some(at) = lower[from..].find("tracking") {
+    while let Some(at) = lower[from..].find(word) {
         let begin = from + at;
-        let start = begin + "tracking".len();
+        let start = begin + word.len();
         from = start;
         if !stands_alone(&lower, begin, start) {
             continue;
         }
-        let stops = label_stops(&text[start..], TRACKING_LABELS);
-        let groups: Vec<Option<Vec<&str>>> = stops.iter().map(|rest| groups_at(rest)).collect();
+        let mut stops = label_stops(&text[start..], labels);
+        // A carrier in parentheses is skipped only after "tracking": after
+        // "shipping" it would stand in for the label word that must follow.
+        if let Some(after) = stops
+            .last()
+            .filter(|_| loose)
+            .and_then(|rest| after_carrier_aside(rest))
+        {
+            stops.extend(label_stops(after, labels));
+        }
+        // Without `loose`, the first stop (before any label word) is not a
+        // place for the number.
+        let skip = usize::from(!loose);
+        if stops.len() <= skip {
+            continue;
+        }
+        let groups: Vec<Option<Vec<&str>>> =
+            stops[skip..].iter().map(|rest| groups_at(rest)).collect();
         let shaped = groups.iter().flatten().find_map(|g| shaped_number(g));
         let found = shaped.or_else(|| {
             groups
                 .last()
                 .and_then(Option::as_ref)
                 .and_then(|g| loose_number(g))
+                .filter(|_| loose)
         });
         if found.is_some() {
             return found;
         }
     }
     None
+}
+
+/// What follows a carrier named in parentheses at the start of `rest`
+/// ("(USPS)", "(Royal Mail)"), or None when `rest` doesn't start with one.
+/// The parentheses must hold a carrier's name and nothing else, so other
+/// words in parentheses ("(not UPS)", "(see below)") still end the label.
+/// Only the first few characters are looked at, so an unclosed parenthesis
+/// doesn't send the search through the rest of the email.
+fn after_carrier_aside(rest: &str) -> Option<&str> {
+    const MAX_NAME: usize = 20;
+    let inner = rest.strip_prefix('(')?;
+    let close = inner
+        .char_indices()
+        .take(MAX_NAME + 1)
+        .take_while(|(_, c)| *c != '(')
+        .find(|(_, c)| *c == ')')?
+        .0;
+    let name = inner[..close].trim();
+    NAMED_CARRIERS
+        .into_iter()
+        .any(|c| is_name_of(name, c))
+        .then(|| &inner[close + 1..])
+}
+
+/// The words that name a carrier (`names`), and whether they must be in
+/// capitals ("UPS") or are matched in any case ("FedEx").
+fn carrier_words(carrier: Carrier) -> (bool, &'static [&'static str]) {
+    match carrier {
+        Carrier::Ups => (true, &["UPS"]),
+        Carrier::Usps => (true, &["USPS"]),
+        Carrier::Dhl => (true, &["DHL"]),
+        Carrier::Fedex => (false, &["fedex"]),
+        Carrier::CanadaPost => (false, &["canada post", "postes canada"]),
+        Carrier::RoyalMail => (false, &["royal mail"]),
+        Carrier::Ontrac => (false, &["ontrac"]),
+        Carrier::AustraliaPost => (false, &["australia post", "auspost"]),
+        Carrier::Amazon => (false, &[]),
+    }
+}
+
+/// Whether `name` is the carrier's name, whole.
+fn is_name_of(name: &str, carrier: Carrier) -> bool {
+    let (capitals, words) = carrier_words(carrier);
+    let lower = name.to_lowercase();
+    words
+        .iter()
+        .any(|w| if capitals { name == *w } else { lower == *w })
 }
 
 /// The most groups a number is written in; a longer run isn't one number.
@@ -1734,18 +1825,9 @@ fn carrier_by_name(name: &str) -> Option<Carrier> {
 /// own. "UPS", "USPS" and "DHL" must be in capitals, so "ups" in
 /// "pick-ups" doesn't count.
 fn names(text: &str, lower: &str, carrier: Carrier) -> bool {
-    let any = |words: &[&str]| words.iter().any(|w| has_word(lower, w));
-    match carrier {
-        Carrier::Ups => has_word(text, "UPS"),
-        Carrier::Usps => has_word(text, "USPS"),
-        Carrier::Dhl => has_word(text, "DHL"),
-        Carrier::Fedex => any(&["fedex"]),
-        Carrier::CanadaPost => any(&["canada post", "postes canada"]),
-        Carrier::RoyalMail => any(&["royal mail"]),
-        Carrier::Ontrac => any(&["ontrac"]),
-        Carrier::AustraliaPost => any(&["australia post", "auspost"]),
-        Carrier::Amazon => false,
-    }
+    let (capitals, words) = carrier_words(carrier);
+    let within = if capitals { text } else { lower };
+    words.iter().any(|w| has_word(within, w))
 }
 
 fn has_word(text: &str, word: &str) -> bool {
@@ -1917,6 +1999,66 @@ mod tests {
         assert_eq!(find("", None, "Tracking pixels removed: 12345678901"), None);
         // "tracking" inside another word doesn't count.
         assert_eq!(find("", None, "Backtracking: 12345678901"), None);
+    }
+
+    #[test]
+    fn a_carrier_in_parentheses_after_the_label_is_skipped() {
+        let text = format!("Tracking number (USPS)\n\n{USPS}\n\nTrack package");
+        let s = find("A shipment from order #KX1042 is on the way", None, &text).unwrap();
+        assert_eq!(number(&s), USPS);
+        assert_eq!(s.carrier, Some(Carrier::Usps));
+        let s = find("", None, &format!("Tracking number (Royal Mail): {UPS}")).unwrap();
+        assert_eq!(number(&s), UPS);
+        // Other words in parentheses still end the label.
+        assert_eq!(
+            find("", None, "Tracking number (see below)\n123456789012"),
+            None
+        );
+        assert_eq!(
+            find("", None, "Tracking number (UPS or FedEx)\n123456789012"),
+            None
+        );
+        // Prose that mentions a carrier isn't its name.
+        assert_eq!(
+            find("", None, "Tracking number (not UPS): 123456789012"),
+            None
+        );
+        // An unclosed or long parenthesis ends the label too, and odd text
+        // in it is safe.
+        let long = format!("Tracking number (USPS is the carrier here): {USPS}");
+        assert_eq!(find("", None, &long), None);
+        assert_eq!(find("", None, "Tracking number (USPS"), None);
+        assert_eq!(find("", None, "Tracking number (é—\u{200b}"), None);
+        assert_eq!(after_carrier_aside("((USPS) 1"), None);
+        // Only the first characters are looked at for the closing one.
+        let padded = format!("({}USPS) 1", " ".repeat(30));
+        assert_eq!(after_carrier_aside(&padded), None);
+        assert_eq!(after_carrier_aside("( fedex ) 1"), Some(" 1"));
+    }
+
+    #[test]
+    fn a_shipping_number_counts_only_in_a_carriers_shape() {
+        // A table cell split across lines, as the HTML's text is read.
+        let text = format!("Carrier:\nUPS_GROUND\nShipping\nNumber:\n{UPS}");
+        let s = find("Your order has been processed", None, &text).unwrap();
+        assert_eq!(number(&s), UPS);
+        assert_eq!(s.carrier, Some(Carrier::Ups));
+        let s = find("", None, &format!("Shipping no. {USPS}")).unwrap();
+        assert_eq!(number(&s), USPS);
+        // A number in no carrier's shape, or no label word: no card.
+        assert_eq!(find("", None, "Shipping number: 123456789012"), None);
+        assert_eq!(find("", None, &format!("Shipping: {UPS}")), None);
+        assert_eq!(
+            find("", None, &format!("Free shipping on order {USPS}")),
+            None
+        );
+        let s = find("", None, &format!("Shipping nr {USPS}")).unwrap();
+        assert_eq!(number(&s), USPS);
+        // A carrier in parentheses doesn't stand in for the label word.
+        assert_eq!(find("", None, &format!("Shipping (UPS): {UPS}")), None);
+        // A tracking number wins over a shipping number.
+        let text = format!("Shipping number: {UPS}\nTracking number: {USPS}");
+        assert_eq!(number(&find("", None, &text).unwrap()), USPS);
     }
 
     #[test]
@@ -2130,6 +2272,21 @@ mod tests {
         );
         assert_eq!(s.status, Some(ShipmentStatus::Shipped));
         assert_eq!(s.order_number.as_deref(), Some("111-0000000-0000001"));
+    }
+
+    #[test]
+    fn a_shipping_number_doesnt_replace_amazons_tracker() {
+        let tracker = "https://www.amazon.com/progress-tracker/package?orderId=111-0000000-0000001&shipmentId=Ab12Cd34E&packageIndex=0";
+        let html = format!(
+            r#"<a href="{}">Track package</a>"#,
+            tracker.replace('&', "&amp;")
+        );
+        let text = format!("Shipping number: {UPS}\nTrack package");
+        let s = find("Shipped", Some(&html), &text).unwrap();
+        assert_eq!(s.tracking_number, None);
+        assert_eq!(s.carrier, Some(Carrier::Amazon));
+        assert_eq!(s.track_url.as_deref(), Some(tracker));
+        assert_eq!(package_id(&s).map(String::as_str), Some(tracker));
     }
 
     #[test]

@@ -13483,6 +13483,15 @@ Releasing).*
 
 ### Bugs
 
+- [x] Some shipping emails got no shipment card *(owner, 2026-12-19)*. One
+      kind names the carrier in parentheses between the label and the
+      number ("Tracking number (USPS)"); another labels the number
+      "Shipping number". The tracking label now skips parentheses that
+      hold a carrier's name and nothing else. "Shipping number" counts only
+      when a label word follows "shipping", the number is in a carrier's own
+      shape, and the email has no tracking number or Amazon tracker, since
+      "shipping" is a common word.
+
 - [ ] The image client follows the system's proxy settings *(found in
       the Unsubscribe review, 2026-12-17)*. Prefetching and an image's
       Save, Copy and Open use `prefetch::public_client_builder`, whose
