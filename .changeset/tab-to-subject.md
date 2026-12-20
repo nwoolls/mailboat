@@ -2,4 +2,4 @@
 "desktop": minor
 ---
 
-In the composer, Tab now goes from To to the subject (or to the text, in a reply), as in Gmail. ⇧⌘C and ⇧⌘B open Cc and Bcc (Ctrl+Shift+C and Ctrl+Shift+B on Windows and Linux), and block quote moves to ⇧⌘9.
+In the composer and the template editor, Tab from To skips the Cc and Bcc buttons (and, in a reply, the reply-kind menu) on its way to the subject or the text, as in Gmail. ⇧⌘C and ⇧⌘B (Ctrl+Shift+C and Ctrl+Shift+B on Windows and Linux) open Cc and Bcc with the cursor in them, as clicking them now does too, and block quote moves to ⇧⌘9.

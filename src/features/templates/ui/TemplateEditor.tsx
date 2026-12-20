@@ -13,7 +13,7 @@ import { accelLabel, imeKey, primaryKey } from "../../../shared/lib/platform";
 import { useIdentities, useSaveTemplate } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
 import type { AddressLine } from "../../compose/model/addresses";
-import { type ExtraLine, lineForKey } from "../../compose/model/lineKeys";
+import { type ExtraLine, fromNestedLayer, lineForKey } from "../../compose/model/lineKeys";
 import { AddressField } from "../../compose/ui/AddressField";
 import { LineToggle } from "../../compose/ui/LineToggle";
 import { EditorBody, FormatBar, useRichEditor } from "../../compose/ui/RichEditor";
@@ -215,7 +215,7 @@ export function TemplateEditor({
           submit();
         }
         const line = lineForKey(e);
-        if (line && !fieldEdit) {
+        if (line && !fieldEdit && !fromNestedLayer(e.target, e.currentTarget)) {
           e.preventDefault();
           openLine(line);
         }

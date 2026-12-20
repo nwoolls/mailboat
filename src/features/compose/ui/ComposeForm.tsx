@@ -6,7 +6,7 @@ import {
 } from "../../../shared/lib/replyFollow";
 import type { Account, Address, Identity, MessageId } from "../../../platform/tauri/bindings";
 import { type AddressLine, moveAddress } from "../model/addresses";
-import { type ExtraLine, lineForKey } from "../model/lineKeys";
+import { type ExtraLine, fromNestedLayer, lineForKey } from "../model/lineKeys";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { AccountDot } from "../../../shared/ui/AccountDot";
 import {
@@ -606,7 +606,7 @@ export function ComposeForm({
           assistant.onToggle(!assistant.open);
         }
         const line = lineForKey(e);
-        if (line && !sending) {
+        if (line && !sending && !fromNestedLayer(e.target, e.currentTarget)) {
           e.preventDefault();
           openLine(line);
         }

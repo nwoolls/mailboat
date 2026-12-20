@@ -27,3 +27,17 @@ export function lineForKey(
   const key = e.key.toLowerCase();
   return key === "c" ? "cc" : key === "b" ? "bcc" : null;
 }
+
+const LAYER = "dialog, [popover]";
+
+/**
+ * Whether a key press came from a dialog or popover opened over the
+ * composer (Discard's confirmation, the link editor), rather than from the
+ * composer itself: Cc and Bcc's shortcuts must not open a line behind it.
+ * `owner` is the element handling the key (the form, or the template
+ * editor's own dialog).
+ */
+export function fromNestedLayer(target: EventTarget | null, owner: Element): boolean {
+  if (!(target instanceof Element)) return false;
+  return target.closest(LAYER) !== owner.closest(LAYER);
+}

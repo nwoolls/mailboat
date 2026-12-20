@@ -13596,12 +13596,15 @@ Releasing).*
 
 - [x] Tab from To goes to the subject *(owner, 2026-12-19)*. Tab used to
       stop on the closed Cc and Bcc buttons (and, in a reply, the
-      Reply / Reply all / Forward menu) before the subject or the text.
-      Those buttons are now out of the Tab order, as in Gmail, and Gmail's
-      ⇧⌘C and ⇧⌘B (Ctrl+Shift+C and Ctrl+Shift+B elsewhere) open Cc and
-      Bcc and move the focus there, from anywhere in the composer or the
-      template editor. An open Cc or Bcc line stays in the Tab order. The
-      text editor used ⇧⌘B for block quote, so quote moves to Gmail's ⇧⌘9.
+      Reply / Reply all / Forward menu) on its way from To to the subject
+      or the text. Tab now skips them, as in Gmail, and Gmail's ⇧⌘C and
+      ⇧⌘B (Ctrl+Shift+C and Ctrl+Shift+B elsewhere) open Cc and Bcc and
+      move the focus there, from the composer or the template editor, but
+      not from a dialog or the link editor over it. Clicking Cc or Bcc also
+      moves the focus there. An open Cc or Bcc line stays in the Tab order.
+      The reply-kind menu has no shortcut: the mouse and screen readers
+      reach it. The text editor used ⇧⌘B for block quote, so quote moves
+      to Gmail's ⇧⌘9.
 
 - [ ] Release docs: website, policy, `docs/FEATURES.md` and pictures for
       0.7.0, in one draft pull request merged after the release
