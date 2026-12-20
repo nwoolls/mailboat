@@ -84,12 +84,20 @@ export function closeTranslation(message: MessageId) {
 }
 
 /**
- * Forgets the translations shown (Settings → AI → Clear, which deletes the
- * saved ones), stopping any still being written.
+ * Stops the translations still being written, so none is saved after this:
+ * Settings → AI → Clear calls it before it deletes the saved ones.
  */
-export function clearTranslations() {
+export function stopTranslations() {
   for (const id of running.values()) void commands.aiCancel(id);
   running.clear();
+}
+
+/**
+ * Forgets the translations shown, once Clear has deleted the saved ones (or
+ * failed to), so they're read again from the cache.
+ */
+export function clearTranslations() {
+  stopTranslations();
   entries.clear();
   cleared++;
   version++;

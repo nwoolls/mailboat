@@ -705,8 +705,9 @@ flowchart LR
   with only the text. The language of a conversation is told on the Mac
   (NaturalLanguage, `ai_conversation_language`). In an email the
   translation shows in a card above it, below the images line
-  (`TranslationCard`), kept in memory only, so a restart loses it (a
-  known limitation, in the roadmap's Later); in the composer it replaces
+  (`TranslationCard`), saved in the cache (`ai::translations`) so it shows
+  again after a restart, until its card is closed, and kept or cleared with
+  the saved summaries (decisions table, 2026-12-20); in the composer it replaces
   the selection like a rewrite. An email's own menu translates the whole
   email: its text as a reply would quote it (`message_text`, from the
   stored body when it's current, otherwise from Gmail), up to the same

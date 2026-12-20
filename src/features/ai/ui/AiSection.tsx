@@ -39,7 +39,7 @@ import { CodexNoticeCard } from "./CodexNotice";
 import { WritingStyles } from "./WritingStyles";
 import { AiAppsGroups } from "../../mcp/ui/AiAppsGroups";
 import { clearLineSummaries } from "./lineSummaries";
-import { clearTranslations } from "./translations";
+import { clearTranslations, stopTranslations } from "./translations";
 import { accelLabel } from "../../../shared/lib/platform";
 import { APP_NAME } from "../../../shared/lib/brand";
 import { InfoIcon } from "../../../shared/ui/icons";
@@ -158,17 +158,20 @@ export function AiSection() {
           description="Clear them now to have them written again. This also clears saved translations."
         >
           <Button
-            onClick={() =>
+            onClick={() => {
+              // Stopped first, so a translation finishing meanwhile isn't
+              // saved after the cache is cleared.
+              stopTranslations();
               void unwrap(commands.aiSummariesClear())
                 .then(() => {
                   clearLineSummaries();
-                  clearTranslations();
                   showToast({ message: "Summaries cleared" });
                 })
                 .catch((e: unknown) =>
                   showToast({ tone: "error", message: `Couldn’t clear: ${errorText(e)}` }),
                 )
-            }
+                .finally(clearTranslations);
+            }}
           >
             Clear
           </Button>

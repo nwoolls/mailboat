@@ -36,8 +36,13 @@ vi.mock("../../../platform/tauri/ipc", async (real) => ({
 }));
 
 const { TranslationCard } = await import("./TranslationCard");
-const { clearTranslations, closeTranslation, translateInMessage, translateMessage } =
-  await import("./translations");
+const {
+  clearTranslations,
+  closeTranslation,
+  stopTranslations,
+  translateInMessage,
+  translateMessage,
+} = await import("./translations");
 
 const render = (ui: ReactElement) =>
   rtlRender(
@@ -140,6 +145,18 @@ describe("TranslationCard's saved translation", () => {
     aiTranslate.mockResolvedValue({ status: "error", error: { kind: "ai", message: "No" } });
     const calls = aiTranslationSave.mock.calls.length;
     await act(() => translateInMessage(22 as MessageId, "Hallo"));
+    expect(aiTranslationSave.mock.calls.length).toBe(calls);
+  });
+
+  it("saves nothing that finishes after it was stopped (Settings → AI → Clear)", async () => {
+    let finish!: (answer: unknown) => void;
+    aiTranslate.mockReturnValue(new Promise((answer) => (finish = answer)));
+    const calls = aiTranslationSave.mock.calls.length;
+    const asked = translateInMessage(26 as MessageId, "À vendredi");
+    await act(() => Promise.resolve());
+    stopTranslations();
+    finish({ status: "ok", data: { ...done, html: "" } });
+    await act(() => asked);
     expect(aiTranslationSave.mock.calls.length).toBe(calls);
   });
 

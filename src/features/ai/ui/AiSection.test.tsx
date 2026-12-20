@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AiSettings, ProviderStatus } from "../../../platform/tauri/bindings";
 
@@ -21,6 +21,19 @@ vi.mock("./WritingStyles", () => ({
   WritingStyles: () => <div data-testid="writing-styles" />,
 }));
 vi.mock("../../mcp/ui/AiAppsGroups", () => ({ AiAppsGroups: () => null }));
+const aiSummariesClear = vi.fn();
+vi.mock("../../../platform/tauri/bindings", async (real) => {
+  const actual = await real<typeof import("../../../platform/tauri/bindings")>();
+  return {
+    ...actual,
+    commands: { ...actual.commands, aiSummariesClear: () => aiSummariesClear() },
+  };
+});
+const translationSteps: string[] = [];
+vi.mock("./translations", () => ({
+  stopTranslations: () => translationSteps.push("stop"),
+  clearTranslations: () => translationSteps.push("clear"),
+}));
 
 const { AiSection } = await import("./AiSection");
 
@@ -159,5 +172,19 @@ describe("AiSection's Keep saved summaries switch", () => {
     render(<AiSection />);
     fireEvent.click(keep());
     expect(saved()).toMatchObject({ keepSummaries: false });
+  });
+});
+
+describe("AiSection's Clear button", () => {
+  it("stops translations before the cache is cleared, and forgets them after", async () => {
+    ai = {};
+    let finish!: (r: unknown) => void;
+    aiSummariesClear.mockReturnValue(new Promise((done) => (finish = done)));
+    translationSteps.length = 0;
+    render(<AiSection />);
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(translationSteps).toEqual(["stop"]);
+    await act(async () => finish({ status: "ok", data: null }));
+    expect(translationSteps).toEqual(["stop", "clear"]);
   });
 });

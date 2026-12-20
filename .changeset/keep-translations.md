@@ -2,4 +2,4 @@
 "desktop": minor
 ---
 
-A translation shown above an email stays after the app restarts, until you close it.
+A translation shown above an email is saved like a summary, so it shows again after the app restarts.
