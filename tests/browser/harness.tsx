@@ -967,10 +967,19 @@ const answer = (cmd: string, args: unknown): unknown => {
           id?: number;
           text?: string;
         };
-        // A search for exactly `no-results` finds nothing, and one for
-        // exactly `from:maya` only Maya's conversations (search-keys.spec).
+        // A search for exactly `no-results` finds nothing (until a test
+        // sets `window.__noResultsFound`: then Maya's conversations, as if
+        // mail arrived), and one for exactly `from:maya` only Maya's
+        // conversations (search-keys.spec).
         if (v.kind === "search" && harnessMode === "shell" && v.text === "no-results")
-          return { threads: [], nextCursor: null };
+          return {
+            threads: (window as unknown as { __noResultsFound?: boolean }).__noResultsFound
+              ? inbox().filter((t) =>
+                  t.senders.some((s: { name?: string | null }) => s.name?.startsWith("Maya")),
+                )
+              : [],
+            nextCursor: null,
+          };
         // One for `from:maya subject:launch` finds nothing in the cache
         // (`subject:` is Gmail's to answer), then Maya's conversations
         // once Gmail has been searched for it (`threads_load_older`).

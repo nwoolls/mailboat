@@ -13534,6 +13534,8 @@ Releasing).*
       Return now waits while the list is empty and the list says
       "Searching Gmail…": Gmail's rows take the keyboard, and the focus
       stays in the box when Gmail finds nothing or the search fails.
+      Offline it doesn't wait, since Gmail's request waits for the
+      connection.
 
 - [ ] The update notice can show an older version than a newer check
       found *(review of the Install change, owner, 2026-12-14)*. When the

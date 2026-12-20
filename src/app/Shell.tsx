@@ -1026,7 +1026,8 @@ export function Shell() {
   // in the box, but only once Gmail has nothing more either. While the list
   // is empty and Gmail is still to answer (its footer says "Searching
   // Gmail…"), Return waits for Gmail's rows, its empty answer or its
-  // failure. Editing the text or leaving the box meanwhile calls it off
+  // failure. Not offline: Gmail's request then waits for the connection,
+  // and its rows could take the keyboard long after Return. Editing the text or leaving the box meanwhile calls it off
   // (the box says so), and so does any other change to the search.
   const [toResults, setToResults] = useState<string | null>(null);
   const [focusList, setFocusList] = useState(0);
@@ -1036,7 +1037,7 @@ export function Shell() {
     !threadsQuery.isPending &&
     !threadsQuery.isPlaceholderData &&
     !threadsQuery.isFetching &&
-    !(threads.length === 0 && shownOlder.status === "loading")
+    !(online && threads.length === 0 && shownOlder.status === "loading")
   ) {
     setToResults(null);
     const first = threads[0];
