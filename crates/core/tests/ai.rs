@@ -7,6 +7,7 @@ mod common;
 
 use mail_core::ai::summaries::{self, SummaryKind};
 use mail_core::ai::tasks::{self, Summarized, SummaryRequest};
+use mail_core::ai::translations;
 use mail_core::ai::usage;
 use mail_core::ai::{AiProvider, Programs, Quality};
 use mail_core::db::store::{self, IncomingLabel, IncomingMessage, IncomingThread, StoredBody};
@@ -566,7 +567,7 @@ async fn a_sign_in_code_in_spam_gets_no_fixed_line() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// "Keep saved summaries" off: they (and the reply ideas) are forgotten at
+/// "Keep saved summaries" off: they (and the reply ideas and translations) are forgotten at
 /// launch and quit; on, which is the default, nothing is touched.
 #[tokio::test]
 async fn summaries_are_forgotten_only_when_the_person_chose_not_to_keep_them() {
@@ -608,11 +609,19 @@ async fn summaries_are_forgotten_only_when_the_person_chose_not_to_keep_them() {
     .unwrap();
     let ideas = |db: &Db| summaries::current_ideas(&db.conn(), thread, false, None).unwrap();
     assert_eq!(ideas(&db), Some(vec!["Sounds good".to_string()]));
+    let translation = translations::SavedTranslation {
+        text: "See you on Thursday".into(),
+        source: Some("fr".into()),
+        by: "Apple Translation".into(),
+    };
+    translations::store(&db.conn(), newest, &translation).unwrap();
+    let translated = |db: &Db| translations::get(&db.conn(), newest).unwrap();
 
     // Kept by default: nothing happens.
     assert!(!summaries::forget_unless_kept(&db.conn()).unwrap());
     assert_eq!(shown(&db), 1);
     assert!(ideas(&db).is_some());
+    assert_eq!(translated(&db), Some(translation));
 
     // Not kept: they go.
     let mut settings = mail_core::settings::load(&db.conn()).unwrap();
@@ -621,6 +630,7 @@ async fn summaries_are_forgotten_only_when_the_person_chose_not_to_keep_them() {
     assert!(summaries::forget_unless_kept(&db.conn()).unwrap());
     assert_eq!(shown(&db), 0);
     assert_eq!(ideas(&db), None);
+    assert_eq!(translated(&db), None);
     let _ = std::fs::remove_dir_all(dir);
 }
 

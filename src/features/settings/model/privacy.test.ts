@@ -211,7 +211,7 @@ describe("what stays on the computer", () => {
       "Search, codes and tracking numbers",
       "Copied sign-in codes",
       "Apple Intelligence",
-      "Saved AI summaries",
+      "Saved AI summaries and translations",
       "Templates, searches and choices",
       "Notifications",
       "No account, analytics or crash reports",
@@ -229,16 +229,18 @@ describe("what stays on the computer", () => {
     );
   });
 
-  it("says how long saved summaries stay, by the Keep saved summaries switch", () => {
+  it("says how long saved summaries and translations stay, by the Keep saved summaries switch", () => {
     const on = settings();
     const summaries = (over: Partial<AppSettings> = {}) =>
-      lines(over).find((l) => l.title === "Saved AI summaries")?.text;
-    expect(summaries()).toBe("Kept with their conversation.");
+      lines(over).find((l) => l.title === "Saved AI summaries and translations")?.text;
+    expect(summaries()).toBe(
+      "Kept with their conversation or email. A translation is deleted when you close it.",
+    );
     expect(summaries({ ai: { ...on.ai, keepSummaries: false } })).toBe(
       "Only until you quit, since Keep saved summaries is off.",
     );
     expect(summaries({ ai: { ...on.ai, keepSummaries: true } })).toBe(
-      "Kept with their conversation.",
+      "Kept with their conversation or email. A translation is deleted when you close it.",
     );
   });
 

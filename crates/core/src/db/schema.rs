@@ -747,3 +747,22 @@ CREATE TABLE IF NOT EXISTS unsubscribed (
 pub const MIGRATION_V39: &str = r#"
 ALTER TABLE accounts ADD COLUMN moving_from TEXT;
 "#;
+
+/// Translations shown above an email (`ai::translations`), kept so they
+/// show again after the app restarts: one per email, the latest asked for
+/// (of a selection or of the whole email). The text translated isn't kept,
+/// since nothing shows it. Deleted when the card is closed, and like saved
+/// summaries (Settings → AI → Keep saved summaries, Clear).
+pub const MIGRATION_V40: &str = r#"
+CREATE TABLE IF NOT EXISTS ai_translations (
+  id INTEGER PRIMARY KEY,
+  account_id INTEGER NOT NULL,
+  message_id INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  source TEXT,
+  by_name TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE (account_id, message_id),
+  FOREIGN KEY (account_id, message_id) REFERENCES messages (account_id, id) ON DELETE CASCADE
+);
+"#;

@@ -686,6 +686,21 @@ export const commands = {
 	aiConversationLanguage: (threadId: ThreadId) => typedError<string | null, AppError>(__TAURI_INVOKE("ai_conversation_language", { threadId })),
 	/**  The languages Apple's translation offers on this Mac (codes). */
 	aiTranslationLanguages: () => typedError<string[], AppError>(__TAURI_INVOKE("ai_translation_languages")),
+	/**  The email's saved translation, shown again above it when it opens. */
+	aiTranslation: (messageId: MessageId) => typedError<{
+	text: string,
+	/**  The language it was in ("fr"), when known. */
+	source: string | null,
+	/**  Who translated it, as the card names them ("Apple Translation"). */
+	by: string,
+} | null, AppError>(__TAURI_INVOKE("ai_translation", { messageId })),
+	/**
+	 *  Saves the translation shown above an email, so it shows again after a
+	 *  restart (forgotten with the summaries: Settings → AI).
+	 */
+	aiTranslationSave: (messageId: MessageId, translation: SavedTranslation) => typedError<null, AppError>(__TAURI_INVOKE("ai_translation_save", { messageId, translation })),
+	/**  Forgets the email's translation: its card was closed. */
+	aiTranslationForget: (messageId: MessageId) => typedError<null, AppError>(__TAURI_INVOKE("ai_translation_forget", { messageId })),
 	mcpSetup: () => typedError<McpSetup, AppError>(__TAURI_INVOKE("mcp_setup")),
 	/**  Adds the app to Claude Code for every project (`claude mcp add`). */
 	mcpConnectClaudeCode: () => typedError<null, AppError>(__TAURI_INVOKE("mcp_connect_claude_code")),
@@ -2307,6 +2322,14 @@ export type SavedSearchInput = {
 	query: string,
 	/**  One account's, or every account's (`None`). */
 	account: AccountId | null,
+};
+
+export type SavedTranslation = {
+	text: string,
+	/**  The language it was in ("fr"), when known. */
+	source: string | null,
+	/**  Who translated it, as the card names them ("Apple Translation"). */
+	by: string,
 };
 
 /**

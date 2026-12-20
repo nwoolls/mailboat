@@ -26,6 +26,7 @@ pub mod process;
 pub mod prompts;
 pub mod summaries;
 pub mod tasks;
+pub mod translations;
 pub mod usage;
 
 use std::path::PathBuf;

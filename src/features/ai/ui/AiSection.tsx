@@ -39,6 +39,7 @@ import { CodexNoticeCard } from "./CodexNotice";
 import { WritingStyles } from "./WritingStyles";
 import { AiAppsGroups } from "../../mcp/ui/AiAppsGroups";
 import { clearLineSummaries } from "./lineSummaries";
+import { clearTranslations } from "./translations";
 import { accelLabel } from "../../../shared/lib/platform";
 import { APP_NAME } from "../../../shared/lib/brand";
 import { InfoIcon } from "../../../shared/ui/icons";
@@ -143,7 +144,7 @@ export function AiSection() {
         )}
         <Row
           label="Keep saved summaries"
-          description="On: a saved summary is reused until new mail arrives in its conversation, and stays on this computer until it is written again or cleared. Off: summaries are forgotten when the app quits, so each lives only while it stays open and is written again the next time it is needed (sent again, if Claude or ChatGPT writes it)."
+          description="On: a saved summary is reused until new mail arrives in its conversation, and stays on this computer until it is written again or cleared. Off: summaries are forgotten when the app quits, so each lives only while it stays open and is written again the next time it is needed (sent again, if Claude or ChatGPT writes it). Translations shown above emails follow this switch too, and are deleted when you close them."
         >
           <Toggle
             label="Keep saved summaries"
@@ -152,12 +153,16 @@ export function AiSection() {
             onChange={(keepSummaries) => update({ keepSummaries })}
           />
         </Row>
-        <Row label="Saved summaries" description="Clear them now to have them written again.">
+        <Row
+          label="Saved summaries"
+          description="Clear them now to have them written again. This also clears saved translations."
+        >
           <Button
             onClick={() =>
               void unwrap(commands.aiSummariesClear())
                 .then(() => {
                   clearLineSummaries();
+                  clearTranslations();
                   showToast({ message: "Summaries cleared" });
                 })
                 .catch((e: unknown) =>
