@@ -707,6 +707,22 @@ gh secret set PAID_GOOGLE_CLIENT_JSON --env release ... < client_secret_….json
 gh secret set BETA_PAID_GOOGLE_CLIENT_JSON --env release ... < client_secret_….json
 ```
 
+The same pick step passes the channel's Polar store to the build (see below
+for what each setting does): `PAID_POLAR_ORGANIZATION`, `PAID_POLAR_API`,
+`PAID_POLAR_CHECKOUT` and `PAID_POLAR_PORTAL` for the stable channel, and the
+same names with `BETA_` before them for the beta channel. They're variables of
+the `release` environment, not secrets, since an organization ID and two
+public pages aren't secret. A variable left unset stays out of the build.
+Without an organization, a build checks no license and never uses the paid
+client, even with the client's secret set. Each value must be one word of
+letters, digits and the characters an address uses, or the step fails:
+
+```sh
+gh variable set PAID_POLAR_ORGANIZATION --env release --body <organization ID>
+gh variable set PAID_POLAR_CHECKOUT --env release --body <checkout link>
+gh variable set PAID_POLAR_PORTAL --env release --body <customer portal>
+```
+
 To build the paid client into a copy on your own machine, copy the client's
 JSON to a path that doesn't contain its client ID and point
 `PAID_GOOGLE_CLIENT_FILE` at it (`PAID_GOOGLE_CLIENT_FILE=~/paid-client.json

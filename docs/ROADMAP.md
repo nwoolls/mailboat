@@ -4165,6 +4165,11 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       stops (one already sent finishes). Activating a key syncs every account
       again at once. Left: the release workflow passing the organization
       and both addresses)*
+      *(2026-12-19: the release workflow passes them, per channel, from
+      the `release` environment's variables (`PAID_POLAR_*` for stable,
+      `BETA_PAID_POLAR_*` for beta; `scripts/paid-client.sh pick`). Left:
+      setting them, once the store is ready, and deciding whether betas
+      use the real store or the sandbox)*
 - [ ] An ended subscription (canceled anywhere, failed payment, trial
       over), after the grace: stop using the paid client, keep mail
       readable, pause sync and sending, and a calm banner offering
