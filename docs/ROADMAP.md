@@ -13551,7 +13551,7 @@ Releasing).*
   *moved to "Decided not to fix" (the end of "Later / unscheduled"),
   owner, 2026-12-20*
 
-- [ ] Linux notifications: a service that stays on the bus but never
+- [x] Linux notifications: a service that stays on the bus but never
       answers holds up every later notification *(found in review of
       #236, 2026-12-13)*. The app's one worker waits for each answer
       with no time limit, so a stuck `GetCapabilities` or `Notify` stops
@@ -13560,6 +13560,13 @@ Releasing).*
       the calls, and let a new owner of the service's name take over,
       while still taking back a notification whose answer comes late.
       *(moved from "Later / unscheduled", 2026-12-17)*
+      The worker now waits five seconds at most for each answer. A service
+      that hasn't answered gets no other call until it does: a post that
+      would go to it is dropped, and a take-back skips that service's
+      notifications and closes them once the service answers. The bus is asked who holds the name
+      before each post, so a service that takes the name is used right away.
+      An answer that comes late is still used: its notification is listed,
+      or taken back right away if a take-back was asked for meanwhile.
 
 - [ ] Uninstalling on Windows *(found in review of Dependabot's #386,
       2026-12-07; moved from 0.5.0's release docs, owner, 2026-12-08)*:
