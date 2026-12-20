@@ -96,6 +96,17 @@ jobs:
         run: scripts/import-apple-certificate.sh
       - name: Pick the paid client
         id: paid
+        # The channel's Polar store, passed on to the build (docs/PAID.md):
+        # the release environment's variables, not secrets.
+        env:
+          PAID_POLAR_ORGANIZATION: ${{ vars.PAID_POLAR_ORGANIZATION }}
+          PAID_POLAR_API: ${{ vars.PAID_POLAR_API }}
+          PAID_POLAR_CHECKOUT: ${{ vars.PAID_POLAR_CHECKOUT }}
+          PAID_POLAR_PORTAL: ${{ vars.PAID_POLAR_PORTAL }}
+          BETA_PAID_POLAR_ORGANIZATION: ${{ vars.BETA_PAID_POLAR_ORGANIZATION }}
+          BETA_PAID_POLAR_API: ${{ vars.BETA_PAID_POLAR_API }}
+          BETA_PAID_POLAR_CHECKOUT: ${{ vars.BETA_PAID_POLAR_CHECKOUT }}
+          BETA_PAID_POLAR_PORTAL: ${{ vars.BETA_PAID_POLAR_PORTAL }}
         run: scripts/paid-client.sh pick
       - name: Build, sign and notarize
         env:
@@ -289,6 +300,17 @@ jobs:
         run: az account get-access-token --resource https://codesigning.azure.net --output none
       - name: Pick the paid client
         id: paid
+        # The channel's Polar store, passed on to the build (docs/PAID.md):
+        # the release environment's variables, not secrets.
+        env:
+          PAID_POLAR_ORGANIZATION: ${{ vars.PAID_POLAR_ORGANIZATION }}
+          PAID_POLAR_API: ${{ vars.PAID_POLAR_API }}
+          PAID_POLAR_CHECKOUT: ${{ vars.PAID_POLAR_CHECKOUT }}
+          PAID_POLAR_PORTAL: ${{ vars.PAID_POLAR_PORTAL }}
+          BETA_PAID_POLAR_ORGANIZATION: ${{ vars.BETA_PAID_POLAR_ORGANIZATION }}
+          BETA_PAID_POLAR_API: ${{ vars.BETA_PAID_POLAR_API }}
+          BETA_PAID_POLAR_CHECKOUT: ${{ vars.BETA_PAID_POLAR_CHECKOUT }}
+          BETA_PAID_POLAR_PORTAL: ${{ vars.BETA_PAID_POLAR_PORTAL }}
         run: scripts/paid-client.sh pick
       - name: Build and sign the installer
         env:
@@ -399,6 +421,17 @@ jobs:
       # the packages take the third-party notices (scripts/make-notices.ts).
       - name: Pick the paid client
         id: paid
+        # The channel's Polar store, passed on to the build (docs/PAID.md):
+        # the release environment's variables, not secrets.
+        env:
+          PAID_POLAR_ORGANIZATION: ${{ vars.PAID_POLAR_ORGANIZATION }}
+          PAID_POLAR_API: ${{ vars.PAID_POLAR_API }}
+          PAID_POLAR_CHECKOUT: ${{ vars.PAID_POLAR_CHECKOUT }}
+          PAID_POLAR_PORTAL: ${{ vars.PAID_POLAR_PORTAL }}
+          BETA_PAID_POLAR_ORGANIZATION: ${{ vars.BETA_PAID_POLAR_ORGANIZATION }}
+          BETA_PAID_POLAR_API: ${{ vars.BETA_PAID_POLAR_API }}
+          BETA_PAID_POLAR_CHECKOUT: ${{ vars.BETA_PAID_POLAR_CHECKOUT }}
+          BETA_PAID_POLAR_PORTAL: ${{ vars.BETA_PAID_POLAR_PORTAL }}
         run: scripts/paid-client.sh pick
       - name: Build
         env:

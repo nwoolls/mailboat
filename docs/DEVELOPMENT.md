@@ -698,13 +698,32 @@ step ends. `crates/core/build.rs` scrambles the client into the app with a key
 made for each build, so neither value is in the program as plain text. Without
 the channel's secret, a build offers only the free route, as a copy built from
 the public code does, and never falls back to the other channel's. The Linux
-build job joins the `release` environment only to get these secrets. Set a
+build job joins the `release` environment only to get these secrets and the
+Polar variables below. Set a
 channel's secret only once the paid option is ready for it, since any build
 made with it carries the client, and set it again when its secret is rotated:
 
 ```sh
 gh secret set PAID_GOOGLE_CLIENT_JSON --env release ... < client_secret_….json
 gh secret set BETA_PAID_GOOGLE_CLIENT_JSON --env release ... < client_secret_….json
+```
+
+The same pick step passes the channel's Polar store to the build (see below
+for what each setting does): `PAID_POLAR_ORGANIZATION`, `PAID_POLAR_API`,
+`PAID_POLAR_CHECKOUT` and `PAID_POLAR_PORTAL` for the stable channel, and the
+same names with `BETA_` before them for the beta channel. They're variables of
+the `release` environment, not secrets, since an organization ID and two
+public pages aren't secret. A variable left unset stays out of the build.
+Without an organization, a build checks no license and never uses the paid
+client, even with the client's secret set. Each value must be one word of
+letters, digits and the characters an address uses, or the step fails.
+Replace each value in quotes with your own, and keep the quotes, since a
+checkout link can contain `&`:
+
+```sh
+gh variable set PAID_POLAR_ORGANIZATION --env release --body "ORGANIZATION_ID"
+gh variable set PAID_POLAR_CHECKOUT --env release --body "CHECKOUT_LINK"
+gh variable set PAID_POLAR_PORTAL --env release --body "CUSTOMER_PORTAL"
 ```
 
 To build the paid client into a copy on your own machine, copy the client's

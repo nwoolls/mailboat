@@ -7,7 +7,13 @@
 # stable version tag (v1.0.0) is stable; every other run is beta: a beta tag
 # (v1.0.0-beta.1), and any run started by hand, even on a stable tag. The
 # build step then maps only that channel's secret, Google's downloaded client
-# JSON, into PAID_CLIENT_JSON.
+# JSON, into PAID_CLIENT_JSON. It also passes the channel's Polar store to
+# the steps after it (through GITHUB_ENV): PAID_POLAR_ORGANIZATION,
+# PAID_POLAR_API, PAID_POLAR_CHECKOUT and PAID_POLAR_PORTAL, from the release
+# environment's variables of those names (the stable channel) or with BETA_
+# before them (the beta channel). They're variables, not secrets: an
+# organization ID and two public pages. One left unset stays out; without an
+# organization, the build checks no license and never uses the paid client.
 #
 # `source scripts/paid-client.sh write`, at the start of the build step,
 # writes PAID_CLIENT_JSON to a new file only this user can read, points
@@ -23,8 +29,41 @@ paid_client_pick() {
     "${GITHUB_REF_NAME:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     channel="stable"
   fi
-  echo "channel=$channel" >>"${GITHUB_OUTPUT:?missing}"
+  if ! echo "channel=$channel" >>"${GITHUB_OUTPUT:?missing}"; then
+    echo "paid client: couldn't write the step's outputs" >&2
+    return 1
+  fi
   echo "paid client: the $channel channel's client"
+  paid_polar_pick "$channel"
+}
+
+paid_polar_pick() {
+  local prefix=""
+  [[ "$1" == "beta" ]] && prefix="BETA_"
+  # One word on one line: anything else could add other variables to the
+  # build's environment. Every value is checked before any is written.
+  local word='^[A-Za-z0-9._:/@?=&%+~-]+$'
+  local name from value lines="" set=""
+  for name in PAID_POLAR_ORGANIZATION PAID_POLAR_API PAID_POLAR_CHECKOUT PAID_POLAR_PORTAL; do
+    from="$prefix$name"
+    value="${!from:-}"
+    if [[ -z "$value" ]]; then
+      echo "polar: $name not set for the $1 channel"
+      continue
+    fi
+    if [[ ! "$value" =~ $word ]]; then
+      echo "polar: $from isn't one word (letters, digits, and what an address uses)" >&2
+      return 1
+    fi
+    lines+="$name=$value"$'\n'
+    set+=" $name"
+  done
+  [[ -z "$lines" ]] && return 0
+  if ! printf '%s' "$lines" >>"${GITHUB_ENV:?missing}"; then
+    echo "polar: couldn't pass the store to the build" >&2
+    return 1
+  fi
+  for name in $set; do echo "polar: $name set for the $1 channel"; done
 }
 
 paid_client_write() {
