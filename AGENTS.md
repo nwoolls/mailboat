@@ -86,7 +86,12 @@ How this is enforced:
   (Milestone 18, the paid option, which the owner decides on now that Google
   approved the verification). If something moves between releases,
   milestones or the backlog, move it there with a note; nothing may
-  silently drop off.
+  silently drop off. Items under "Decided not to fix" and "Considered, not
+  planned" in "Later / unscheduled" are settled: never pull one into a
+  release or a sweep unless the owner reopens it. Before pulling any other
+  item in, or starting on one, check `docs/ARCHITECTURE.md`'s decisions
+  table for a decision it would undo, and ask the owner first if there is
+  one (owner, 2026-12-20).
 - `docs/ARCHITECTURE.md`: how the app works, plus a dated decisions table.
   Add a row when you make a choice a future agent might second-guess
   (a library, a limit, a security trade-off).
