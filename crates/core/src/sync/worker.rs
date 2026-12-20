@@ -429,7 +429,7 @@ async fn refresh_profile(
                 account,
                 &format!("profile unavailable ({}): {}", e.kind(), e.for_log()),
             );
-            !e.is_transient()
+            !e.may_pass()
         }
     }
 }
@@ -460,7 +460,7 @@ async fn load_contacts(
                     e.for_log()
                 ),
             );
-            !e.is_transient()
+            !e.may_pass()
         }
     }
 }

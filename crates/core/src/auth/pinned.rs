@@ -12,6 +12,42 @@ use std::time::Duration;
 
 use crate::error::{CoreError, Result};
 
+/// What a request on this client says when the server's certificate comes
+/// from an authority the client doesn't trust. Google's and Polar's own
+/// certificates come from trusted ones, so the likely cause is a network
+/// that inspects secure connections, though the app can't be sure.
+pub const UNTRUSTED_NETWORK: &str =
+    "Your subscription can’t connect securely on this network. It may be inspecting secure connections, as some company networks do. Try another network.";
+
+/// Whether `e` stopped at a certificate from an authority the client
+/// doesn't trust. reqwest keeps the TLS library's error in its chain of
+/// causes, which rustls words "invalid peer certificate: UnknownIssuer".
+/// Its other certificate failures (expired, for another name, revoked)
+/// aren't the network's doing, and stay network errors.
+pub(crate) fn untrusted_certificate(e: &reqwest::Error) -> bool {
+    let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(e);
+    while let Some(err) = cause {
+        if err
+            .to_string()
+            .contains("invalid peer certificate: UnknownIssuer")
+        {
+            return true;
+        }
+        cause = err.source();
+    }
+    false
+}
+
+/// A failed request on this client, as the app's error: a certificate it
+/// doesn't trust says why, anything else is a network error.
+pub(crate) fn net_error(e: reqwest::Error) -> CoreError {
+    if untrusted_certificate(&e) {
+        CoreError::PaidRoute(UNTRUSTED_NETWORK.into())
+    } else {
+        crate::gmail::client::net_error(e)
+    }
+}
+
 /// The client, trusting Mozilla's list only.
 pub fn client() -> Result<reqwest::Client> {
     let roots = webpki_root_certs::TLS_SERVER_ROOT_CERTS

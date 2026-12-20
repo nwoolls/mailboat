@@ -208,7 +208,9 @@ people already using the free route.
   fails (owner, 2026-12-15). *(Done 2026-12-15: Mozilla's list of
   authorities, bundled through `webpki-root-certs`, for the
   token requests that carry the secret: the sign-in's code exchange and
-  each refresh.)*
+  each refresh.)* *(2026-12-19: on such a network the paid route says so,
+  and asks for another network, instead of retrying as if offline. Polar's
+  requests, on the same connection, say so too.)*
 - The official app uses the paid client only while it holds a valid
   license.
 - The license check also covers the paid client's credentials copied into
@@ -250,7 +252,9 @@ people already using the free route.
   every paying user out.
 - A build whose secret was disabled gets `invalid_client` from Google. The
   app shows its own message for this ("Update to keep signing in", with
-  the update button) instead of a generic sign-in error.
+  the update button) instead of a generic sign-in error. *(Built
+  2026-12-19: the message, wherever the sign-in or sync shows its error.
+  Left: the update button, which needs a design.)*
 
 ### The website and legal
 
