@@ -1023,7 +1023,11 @@ export function Shell() {
   // first is selected (unless one is open) and the list takes the keyboard,
   // as Enter does in Mail's and Outlook's search; where the reader fills the
   // window, the list comes back to show them. No results: the focus stays
-  // in the box. Editing the text or leaving the box meanwhile calls it off
+  // in the box, but only once Gmail has nothing more either. While the list
+  // is empty and Gmail is still to answer (its footer says "Searching
+  // Gmail…"), Return waits for Gmail's rows, its empty answer or its
+  // failure. Not offline: Gmail's request then waits for the connection,
+  // and its rows could take the keyboard long after Return. Editing the text or leaving the box meanwhile calls it off
   // (the box says so), and so does any other change to the search.
   const [toResults, setToResults] = useState<string | null>(null);
   const [focusList, setFocusList] = useState(0);
@@ -1032,7 +1036,8 @@ export function Shell() {
     toResults !== null &&
     !threadsQuery.isPending &&
     !threadsQuery.isPlaceholderData &&
-    !threadsQuery.isFetching
+    !threadsQuery.isFetching &&
+    !(online && threads.length === 0 && shownOlder.status === "loading")
   ) {
     setToResults(null);
     const first = threads[0];

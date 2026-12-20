@@ -13523,7 +13523,7 @@ Releasing).*
       images should too (people behind a proxy that's the only way out
       would lose remote images) or check the address another way.
 
-- [ ] Return in the search box gives up when the cache finds nothing,
+- [x] Return in the search box gives up when the cache finds nothing,
       though Gmail is still searching *(found in review, 2026-12-15; from
       before the "No matches" fix above)*. Return takes the keyboard to the
       results once they're in; with no local results it leaves the focus
@@ -13531,6 +13531,11 @@ Releasing).*
       take the keyboard. Keep it waiting until rows arrive, Gmail has
       nothing more, or the search fails.
       *(moved from 0.6.0 → Bugs, unbuilt when 0.6.0 was published, 2026-12-17)*
+      Return now waits while the list is empty and the list says
+      "Searching Gmail…": Gmail's rows take the keyboard, and the focus
+      stays in the box when Gmail finds nothing or the search fails.
+      Offline it doesn't wait, since Gmail's request waits for the
+      connection.
 
 - [ ] The update notice can show an older version than a newer check
       found *(review of the Install change, owner, 2026-12-14)*. When the

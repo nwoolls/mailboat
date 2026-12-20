@@ -29,9 +29,9 @@ const pointedAt = (page: Page) =>
       : null;
   });
 
-const open = async (page: Page) => {
+const open = async (page: Page, extra = "") => {
   await page.setViewportSize({ width: 1200, height: 800 });
-  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  await page.goto(`/tests/browser/harness.html?mode=shell&rows=1${extra}`);
   await expect(list(page).getByRole("option").first()).toBeVisible();
 };
 
@@ -171,14 +171,102 @@ test("⇧↓ in the box selects text, and stays there", async ({ page }) => {
   expect(await pointedAt(page)).toBeNull();
 });
 
+const holdGmail = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __holdGmailSearch: () => void }).__holdGmailSearch());
+const releaseGmail = (page: Page) =>
+  page.evaluate(() =>
+    (window as unknown as { __releaseGmailSearch: () => void }).__releaseGmailSearch(),
+  );
+/** Gmail has been asked (after the text settled), and its answer is held. */
+const gmailAsked = (page: Page) =>
+  expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as unknown as { __gmailHeld?: unknown[] }).__gmailHeld?.length ?? 0,
+      ),
+    )
+    .toBe(1);
+const frame = (page: Page) =>
+  page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
+
 test("with no results, Return stays in the box", async ({ page }) => {
   await open(page);
+  await holdGmail(page);
   await box(page).fill("no-results");
   await expect(list(page).getByRole("option")).toHaveCount(0);
   await page.keyboard.press("Enter");
+  await gmailAsked(page);
+  await releaseGmail(page);
+  await expect(page.getByText("No matches for “no-results”")).toBeVisible();
   // A frame for the focus to move, were it going to.
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
+  await frame(page);
   await expect(box(page)).toBeFocused();
+  // Rows that come later (mail arriving) don't take the keyboard: Return
+  // was answered.
+  await page.evaluate(() => {
+    (window as unknown as { __noResultsFound: boolean }).__noResultsFound = true;
+    return (window as unknown as { __invalidateAll: () => Promise<void> }).__invalidateAll();
+  });
+  await mayaListed(page);
+  await expect(box(page)).toBeFocused();
+  expect(await pointedAt(page)).toBeNull();
+});
+
+test("when the cache finds nothing, Return waits for Gmail's results", async ({ page }) => {
+  await open(page);
+  await holdGmail(page);
+  // `subject:` is Gmail's to answer: the cache finds nothing.
+  await box(page).fill("from:maya subject:launch");
+  await expect(list(page).getByRole("option")).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await gmailAsked(page);
+  await frame(page);
+  await expect(box(page)).toBeFocused();
+  expect(await pointedAt(page)).toBeNull();
+
+  await releaseGmail(page);
+  await expect(list(page)).toBeFocused();
+  await expect
+    .poll(() => pointedAt(page))
+    .toMatchObject({ posinset: "1", name: expect.stringMatching(/Maya/) });
+});
+
+test("when Gmail's search fails, Return stays in the box", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    (window as unknown as { __olderFailsIn: string[] }).__olderFailsIn = ["search"];
+  });
+  await box(page).fill("from:maya subject:launch");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Couldn’t search Gmail.")).toBeVisible();
+  await frame(page);
+  await expect(box(page)).toBeFocused();
+  expect(await pointedAt(page)).toBeNull();
+  // Rows that come later don't take the keyboard: Return was answered.
+  await page.evaluate(() => {
+    (window as unknown as { __gmailFound: boolean }).__gmailFound = true;
+    return (window as unknown as { __invalidateAll: () => Promise<void> }).__invalidateAll();
+  });
+  await mayaListed(page);
+  await expect(box(page)).toBeFocused();
+  expect(await pointedAt(page)).toBeNull();
+});
+
+test("offline, Return doesn't wait for Gmail", async ({ page, context }) => {
+  await open(page, "&network=app");
+  await context.setOffline(true);
+  await box(page).fill("from:maya subject:launch");
+  // Once the text settles, Gmail's request waits for the connection, and
+  // the list says so.
+  await expect(page.getByText("Searching Gmail…")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await frame(page);
+  await expect(box(page)).toBeFocused();
+  // Back online, Gmail's rows come in, but Return was long ago.
+  await context.setOffline(false);
+  await mayaListed(page);
+  await expect(box(page)).toBeFocused();
+  expect(await pointedAt(page)).toBeNull();
 });
 
 test("Esc puts the recent searches away, then clears, then leaves", async ({ page }) => {
