@@ -14,6 +14,7 @@ use mail_core::ai::summaries::{self, Summary, SummaryKind};
 use mail_core::ai::tasks::{
     self, RewriteAnswer, Summarized, SummaryRequest, TranslateAnswer, WriteAnswer, WriteRequest,
 };
+use mail_core::ai::translations::{self, SavedTranslation};
 use mail_core::ai::usage::{self, ProviderUsage};
 use mail_core::ai::{self, AiProvider, Answer, PlanLimit, Programs, ProviderState, ProviderStatus};
 use mail_core::db::store;
@@ -546,6 +547,39 @@ pub async fn ai_translate(
         tasks::translate(&db, &programs, fallback, &text, &target, &language).await
     })
     .await
+}
+
+/// The email's saved translation, shown again above it when it opens.
+#[tauri::command]
+#[specta::specta]
+pub fn ai_translation(
+    state: State<'_, AppState>,
+    message_id: MessageId,
+) -> CmdResult<Option<SavedTranslation>> {
+    Ok(translations::get(&state.db.conn(), message_id)?)
+}
+
+/// Saves the translation shown above an email, so it shows again after a
+/// restart (forgotten with the summaries: Settings → AI).
+#[tauri::command]
+#[specta::specta]
+pub fn ai_translation_save(
+    state: State<'_, AppState>,
+    message_id: MessageId,
+    translation: SavedTranslation,
+) -> CmdResult<()> {
+    Ok(translations::store(
+        &state.db.conn(),
+        message_id,
+        &translation,
+    )?)
+}
+
+/// Forgets the email's translation: its card was closed.
+#[tauri::command]
+#[specta::specta]
+pub fn ai_translation_forget(state: State<'_, AppState>, message_id: MessageId) -> CmdResult<()> {
+    Ok(translations::forget(&state.db.conn(), message_id)?)
 }
 
 /// The language a conversation is written in ("fr"), told on the Mac.

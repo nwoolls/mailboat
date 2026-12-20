@@ -889,6 +889,21 @@ export function useConversationLanguage(thread: ThreadId | null) {
   });
 }
 
+/**
+ * The translation saved for an email (`translations.ts`), read once when
+ * its card first shows in this run; what's asked for after that is kept
+ * in `translations.ts`, not here. `cleared` changes when the saved ones
+ * are cleared, so they're read again.
+ */
+export function useSavedTranslation(message: MessageId, cleared: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ["savedTranslation", message, cleared],
+    queryFn: () => unwrap(commands.aiTranslation(message)),
+    enabled: IS_TAURI && enabled,
+    staleTime: Infinity,
+  });
+}
+
 /** The languages Apple's translation offers on this Mac. */
 export function useTranslationLanguages(enabled: boolean) {
   return useQuery({

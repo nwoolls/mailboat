@@ -237,10 +237,12 @@ export function staysOnThisComputer(
       title: "Apple Intelligence",
       text: "Summaries and writing help from Apple Intelligence.",
     },
+    // `ai::summaries` and `ai::translations`, both cleared by
+    // `summaries::forget_unless_kept`.
     {
-      title: "Saved AI summaries",
+      title: "Saved AI summaries and translations",
       text: keep
-        ? "Kept with their conversation."
+        ? "Kept with their conversation or email. A translation is deleted when you close it."
         : "Only until you quit, since Keep saved summaries is off.",
     },
     // Templates are shared by all accounts, and per-sender image and

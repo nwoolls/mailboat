@@ -13369,7 +13369,7 @@ Releasing).*
       instead of "No mailing lists", and it tries
       again the next time. Esc goes back to the mail. The owner hasn't tried it yet.)*
 
-- [ ] Keep translations after Mailboat quits *(known limitation, owner,
+- [x] Keep translations after Mailboat quits *(known limitation, owner,
       2026-10-26: "for later")*: a translation in an email lives only in
       memory, so it's gone after a restart, while summaries are saved.
       The idea: a table (the email's surrogate ID, the selected text, the
@@ -13380,6 +13380,14 @@ Releasing).*
       is saved, summaries among it, so saved translations would add a
       line there, which waits for Google's verification)*
       *(moved from "Later / unscheduled": the policy can change now, 2026-12-17)*
+      *(Done 2026-12-20, branch `keep-translations`. A translation is saved
+      when it finishes, one per email (the latest), and shows again when the
+      email opens; closing the card deletes it. The selected text isn't
+      saved, since nothing shows it. Saved translations follow Settings →
+      AI → Keep saved summaries (off: forgotten at quit) and its Clear
+      button, and go with the email or the account. Settings → Privacy's
+      row is now "Saved AI summaries and translations". The owner hasn't
+      tried it yet.)*
 
 - [ ] AI apps can label and archive conversations through the MCP server
       *(moved from AI Spike 2 when it closed, owner, 2026-10-25)*: each
@@ -13639,6 +13647,12 @@ Releasing).*
         picture showing "busiest first" needs more list mail in the demo.
       - Tab to the subject: a `docs/FEATURES.md` line for the Cc and Bcc
         shortcuts (⇧⌘C, ⇧⌘B) and block quote's new ⇧⌘9.
+      - Saved translations: the policy's "Retention and deletion" line on
+        AI summaries also covers translations (saved until the card is
+        closed, cleared with the summaries, gone with the email or the
+        account), and its list of what is stored gains them; a line on
+        the translation card in `docs/FEATURES.md` and the website if they
+        say translations last only while the app runs.
 
 ## 1.0.0
 

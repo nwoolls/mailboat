@@ -1,20 +1,57 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render as rtlRender, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MessageId } from "../../../platform/tauri/bindings";
 
 const aiTranslate = vi.fn();
 const messageText = vi.fn();
+// The cache's saved translations, by email: what's saved is read back.
+const saved = new Map<number, unknown>();
+const aiTranslation = vi.fn((id: number) =>
+  Promise.resolve({ status: "ok", data: saved.get(id) ?? null }),
+);
+const aiTranslationSave = vi.fn((id: number, t: unknown) => {
+  saved.set(id, t);
+  return Promise.resolve({ status: "ok", data: null });
+});
+const aiTranslationForget = vi.fn((id: number) => {
+  saved.delete(id);
+  return Promise.resolve({ status: "ok", data: null });
+});
 vi.mock("../../../platform/tauri/bindings", () => ({
   commands: {
     aiTranslate: (...a: unknown[]) => aiTranslate(...a),
     messageText: (...a: unknown[]) => messageText(...a),
+    aiTranslation: (id: number) => aiTranslation(id),
+    aiTranslationSave: (id: number, t: unknown) => aiTranslationSave(id, t),
+    aiTranslationForget: (id: number) => aiTranslationForget(id),
     aiCancel: vi.fn(),
   },
   events: {},
 }));
+vi.mock("../../../platform/tauri/ipc", async (real) => ({
+  ...(await real<object>()),
+  IS_TAURI: true,
+}));
 
 const { TranslationCard } = await import("./TranslationCard");
-const { translateInMessage, translateMessage } = await import("./translations");
+const {
+  clearTranslations,
+  closeTranslation,
+  stopTranslations,
+  translateInMessage,
+  translateMessage,
+} = await import("./translations");
+
+const render = (ui: ReactElement) =>
+  rtlRender(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      {ui}
+    </QueryClientProvider>,
+  );
 
 afterEach(cleanup);
 
@@ -84,5 +121,76 @@ describe("TranslationCard", () => {
     await act(() => translateMessage(id));
     expect(screen.getByText(/This email has no text to translate/)).toBeTruthy();
     expect(aiTranslate.mock.calls.length).toBe(calls);
+  });
+});
+
+describe("TranslationCard's saved translation", () => {
+  const done = { text: "See you on Friday", source: "fr", by: "Apple Translation" };
+
+  it("saves a finished translation, which shows when the email opens after a restart", async () => {
+    aiTranslate.mockResolvedValue({ status: "ok", data: { ...done, html: "" } });
+    const id = 20 as MessageId;
+    await act(() => translateInMessage(id, "À vendredi"));
+    expect(aiTranslationSave).toHaveBeenLastCalledWith(id, done);
+
+    // Another email, saved before this run, never asked for in it.
+    const other = 21 as MessageId;
+    saved.set(other, done);
+    render(<TranslationCard messageId={other} />);
+    expect(await screen.findByText("See you on Friday")).toBeTruthy();
+    expect(screen.getByText(/from French by Apple Translation/)).toBeTruthy();
+  });
+
+  it("saves nothing for a translation that failed", async () => {
+    aiTranslate.mockResolvedValue({ status: "error", error: { kind: "ai", message: "No" } });
+    const calls = aiTranslationSave.mock.calls.length;
+    await act(() => translateInMessage(22 as MessageId, "Hallo"));
+    expect(aiTranslationSave.mock.calls.length).toBe(calls);
+  });
+
+  it("saves nothing that finishes after it was stopped (Settings → AI → Clear)", async () => {
+    let finish!: (answer: unknown) => void;
+    aiTranslate.mockReturnValue(new Promise((answer) => (finish = answer)));
+    const calls = aiTranslationSave.mock.calls.length;
+    const asked = translateInMessage(26 as MessageId, "À vendredi");
+    await act(() => Promise.resolve());
+    stopTranslations();
+    finish({ status: "ok", data: { ...done, html: "" } });
+    await act(() => asked);
+    expect(aiTranslationSave.mock.calls.length).toBe(calls);
+  });
+
+  it("forgets the saved one when its card is closed", async () => {
+    const id = 23 as MessageId;
+    saved.set(id, done);
+    render(<TranslationCard messageId={id} />);
+    await screen.findByText("See you on Friday");
+    fireEvent.click(screen.getByLabelText("Close translation"));
+    expect(screen.queryByLabelText("Translation")).toBeNull();
+    expect(aiTranslationForget).toHaveBeenLastCalledWith(id);
+    expect(saved.has(id)).toBe(false);
+  });
+
+  it("stays closed in this run even if the saved one is read later", async () => {
+    const id = 24 as MessageId;
+    saved.set(id, done);
+    act(() => closeTranslation(id));
+    saved.set(id, done);
+    render(<TranslationCard messageId={id} />);
+    await act(() => Promise.resolve());
+    expect(screen.queryByLabelText("Translation")).toBeNull();
+    expect(aiTranslation).not.toHaveBeenCalledWith(id);
+  });
+
+  it("goes when the saved ones are cleared in Settings", async () => {
+    const id = 25 as MessageId;
+    saved.set(id, done);
+    render(<TranslationCard messageId={id} />);
+    await screen.findByText("See you on Friday");
+    // Settings → AI → Clear deleted them in the cache.
+    saved.clear();
+    act(() => clearTranslations());
+    await act(() => Promise.resolve());
+    expect(screen.queryByLabelText("Translation")).toBeNull();
   });
 });
