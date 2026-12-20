@@ -13,7 +13,9 @@ import { accelLabel, imeKey, primaryKey } from "../../../shared/lib/platform";
 import { useIdentities, useSaveTemplate } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
 import type { AddressLine } from "../../compose/model/addresses";
+import { type ExtraLine, fromNestedLayer, lineForKey } from "../../compose/model/lineKeys";
 import { AddressField } from "../../compose/ui/AddressField";
+import { LineToggle } from "../../compose/ui/LineToggle";
 import { EditorBody, FormatBar, useRichEditor } from "../../compose/ui/RichEditor";
 import { type DateFormat, formatsFor, oneLine, tidyName } from "../model/fields";
 import { useOneLineEditor } from "./oneLineEditor";
@@ -104,6 +106,13 @@ export function TemplateEditor({
   });
   const [showCc, setShowCc] = useState((template?.cc.length ?? 0) > 0);
   const [showBcc, setShowBcc] = useState((template?.bcc.length ?? 0) > 0);
+  // Cc or Bcc, opened by its shortcut or button and given the focus.
+  const [lineFocus, setLineFocus] = useState<{ line: ExtraLine; n: number } | null>(null);
+  const openLine = (line: ExtraLine) => {
+    if (line === "cc") setShowCc(true);
+    else setShowBcc(true);
+    setLineFocus((f) => ({ line, n: (f?.n ?? 0) + 1 }));
+  };
   const [fields, setFields] = useState<TemplateField[]>(template?.fields ?? []);
   const [fieldEdit, setFieldEdit] = useState<FieldEdit | null>(null);
   const [dragOver, setDragOver] = useState<AddressLine | null>(null);
@@ -205,6 +214,11 @@ export function TemplateEditor({
           e.preventDefault();
           submit();
         }
+        const line = lineForKey(e);
+        if (line && !fieldEdit && !fromNestedLayer(e.target, e.currentTarget)) {
+          e.preventDefault();
+          openLine(line);
+        }
       }}
       className="dialog template-fields m-auto w-[44rem] max-w-[94vw] rounded-xl p-5 text-[13px] text-content"
     >
@@ -249,29 +263,25 @@ export function TemplateEditor({
           {...lineProps("to")}
           trailing={
             <span className="ml-auto flex shrink-0 items-center">
-              {!showCc && (
-                <button
-                  type="button"
-                  className="rounded px-1.5 py-0.5 text-content/50 hover:bg-selection hover:text-content"
-                  onClick={() => setShowCc(true)}
-                >
-                  Cc
-                </button>
-              )}
-              {!showBcc && (
-                <button
-                  type="button"
-                  className="rounded px-1.5 py-0.5 text-content/50 hover:bg-selection hover:text-content"
-                  onClick={() => setShowBcc(true)}
-                >
-                  Bcc
-                </button>
-              )}
+              {!showCc && <LineToggle line="cc" onOpen={() => openLine("cc")} />}
+              {!showBcc && <LineToggle line="bcc" onOpen={() => openLine("bcc")} />}
             </span>
           }
         />
-        {showCc && <AddressField label="Cc" {...lineProps("cc")} />}
-        {showBcc && <AddressField label="Bcc" {...lineProps("bcc")} />}
+        {showCc && (
+          <AddressField
+            label="Cc"
+            {...lineProps("cc")}
+            focusKey={lineFocus?.line === "cc" ? lineFocus.n : undefined}
+          />
+        )}
+        {showBcc && (
+          <AddressField
+            label="Bcc"
+            {...lineProps("bcc")}
+            focusKey={lineFocus?.line === "bcc" ? lineFocus.n : undefined}
+          />
+        )}
         <div
           className="flex items-center gap-2"
           onFocus={() => (lastFocused.current = "subject")}

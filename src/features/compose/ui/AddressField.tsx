@@ -145,6 +145,7 @@ export function AddressField({
   onDragOver,
   onMove,
   autoFocus,
+  focusKey,
   trailing,
   isOutside,
 }: {
@@ -160,6 +161,9 @@ export function AddressField({
   /** A chip from this line was dropped on another. */
   onMove: (address: Address, to: AddressLine) => void;
   autoFocus?: boolean;
+  /** Moves the focus to the text box each time it changes (from 0): Cc
+   * and Bcc's shortcuts, which open the line or go back to it. */
+  focusKey?: number;
   /** Shown at the end of the line (the Cc/Bcc toggles). */
   trailing?: React.ReactNode;
   /** Marks an address outside the organization (`model/outside.ts`). */
@@ -176,6 +180,10 @@ export function AddressField({
   // blurs text boxes on Escape) doesn't turn the half-typed text into a chip.
   const cancelled = useRef(false);
   const listId = useId();
+
+  useEffect(() => {
+    if (focusKey) inputRef.current?.focus();
+  }, [focusKey]);
 
   const contacts = useContacts().data ?? [];
   // Filtered here, as you type: instant, no trip to Rust per key.
