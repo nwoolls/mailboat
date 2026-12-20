@@ -1,3 +1,4 @@
+import { Blockquote } from "@tiptap/extension-blockquote";
 import { Image, type ImageOptions } from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
 import { TextAlign } from "@tiptap/extension-text-align";
@@ -372,12 +373,25 @@ function htmlOf(fragment: Fragment, schema: Schema): string {
   return container.innerHTML;
 }
 
+/**
+ * Block quotes, on Gmail's Cmd+Shift+9. The editor's own Cmd+Shift+B is
+ * Gmail's Bcc, which the composer takes (and Cmd+Shift+C for Cc).
+ */
+const QuoteBlock = Blockquote.extend({
+  addKeyboardShortcuts() {
+    const { "Mod-Shift-b": _bcc, ...rest } = this.parent?.() ?? {};
+    return { ...rest, "Mod-Shift-9": () => this.editor.commands.toggleBlockquote() };
+  },
+});
+
 /** What the message editor knows: Gmail's formatting, and the app's own pieces. */
 function richExtensions(images: boolean, gate: ImageGate | null = null) {
   return [
     StarterKit.configure({
       link: { openOnClick: false, autolink: true, defaultProtocol: "https" },
+      blockquote: false,
     }),
+    QuoteBlock,
     TextStyleKit,
     // Signature images (hosted on the web, as Gmail's are). Without
     // this the editor dropped them and left their empty lines.
@@ -756,7 +770,7 @@ export function FormatBar({
         />
         <Btn
           icon={QuoteIcon}
-          label="Quote"
+          label={`Quote (${accelLabel("Cmd+Shift+9")})`}
           on={state.quote}
           run={() => chain().toggleBlockquote().run()}
         />
