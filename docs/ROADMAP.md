@@ -18,6 +18,8 @@ its own: Milestone 18, the paid option (Google approved the verification on
 new flaky tests to Flaky tests, as before.
 
 `[x]` done · `[ ]` to do · *(moved from Mx)* notes where an item came from.
+Items under "Decided not to fix" and "Considered, not planned" have no
+checkbox: they are settled and not to be scheduled.
 
 ## Milestone 1: Foundation
 
@@ -13537,15 +13539,9 @@ Releasing).*
       Offline it doesn't wait, since Gmail's request waits for the
       connection.
 
-- [ ] The update notice can show an older version than a newer check
-      found *(review of the Install change, owner, 2026-12-14)*. When the
-      check after launch and a press of "Check for updates" overlap, the
-      one that answers last sets the notice, even if it started first, so
-      the notice (and its What's new link) can name an older version than
-      the one Install then takes. This was already possible before
-      Install reused the check's answer, since Install always fetched the
-      newest. A fix would order the checks' answers in the notice too.
-      *(moved from "Later / unscheduled" → Open bugs, 2026-12-17)*
+- The update notice can show an older version than a newer check found:
+  *moved to "Decided not to fix" (the end of "Later / unscheduled"),
+  owner, 2026-12-20*
 
 - [ ] Linux notifications: a service that stays on the bus but never
       answers holds up every later notification *(found in review of
@@ -14028,7 +14024,7 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       itself. No automated test: CI can't assign an app to a desktop or
       switch desktops)*
 
-- The update notice can show an older version than a newer check found: *moved to 0.7.0 (2026-12-17)*
+- The update notice can show an older version than a newer check found: *moved to 0.7.0 (2026-12-17); to "Decided not to fix" (the end of "Later / unscheduled"), owner, 2026-12-20*
 
 - The Gmail quota costs the pacer charges: *moved to 0.6.0, owner, 2026-12-10*
 
@@ -14754,3 +14750,30 @@ attachments through Google Drive (needs a Drive permission); profiles
 (the unified inbox and account filtering cover them; quiet hours is
 listed above). Mail Privacy Protection's ideas are already in "From UX
 Spike 2"; summaries and smart replies belong with the AI Spike.
+
+### Decided not to fix
+
+*Bugs and ideas the owner looked at and decided against, with the reason
+and the date. They have no checkbox and are never pulled into a release or
+a sweep of open items, unless the owner reopens one (owner, 2026-12-20). The
+decision is also in `docs/ARCHITECTURE.md`'s decisions table where it
+concerns how the app works.*
+
+- The update notice can show an older version than a newer check
+  found *(review of the Install change, owner, 2026-12-14)*. When the
+  check after launch and a press of "Check for updates" overlap, the
+  one that answers last sets the notice, even if it started first, so
+  the notice (and its What's new link) can name an older version than
+  the one Install then takes. This was already possible before
+  Install reused the check's answer, since Install always fetched the
+  newest. A fix would order the checks' answers in the notice too.
+  *(moved from "Later / unscheduled" → Open bugs, 2026-12-17)*
+  *(moved from 0.7.0 to "Decided not to fix", owner, 2026-12-20. A fix
+  was built and reviewed: ordering the checks in Rust wasn't enough,
+  since the window gets the background check's answer and the reply to
+  "Check for updates" separately and can see them in either order. A
+  full fix would carry each check's number to the window and order the
+  answers there, in the code that installs updates. The case needs two
+  checks running while a release comes out, and the result is a signed
+  release one step behind, which the next daily check updates, so the
+  owner kept the 2026-12-14 rule: the check that answers last wins.)*
