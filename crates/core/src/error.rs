@@ -47,6 +47,12 @@ pub enum CoreError {
     /// ended (`license`). The message is the app's own, for people.
     #[error("{0}")]
     License(String),
+    /// The paid route can't sign in from here, for a reason a retry won't
+    /// fix on its own: a network that inspects secure connections, or a
+    /// copy of the app whose built-in client Google no longer accepts. The
+    /// message is the app's own, for people.
+    #[error("{0}")]
+    PaidRoute(String),
     #[error("{0}")]
     Other(String),
 }
@@ -69,6 +75,7 @@ impl CoreError {
             CoreError::Ai(_) => "ai",
             CoreError::MaybeSent(_) => "maybe_sent",
             CoreError::License(_) => "license",
+            CoreError::PaidRoute(_) => "paid_route",
             CoreError::Other(_) => "other",
         }
     }
@@ -98,6 +105,14 @@ impl CoreError {
         matches!(self, CoreError::Api { status: 403, message } if message.contains("insufficient"))
     }
 
+    /// Whether something read on the side (the profile, contacts) should be
+    /// tried again at its next chance: a failure that may pass, and the paid
+    /// route stopping (a network that inspects secure connections, or the
+    /// license), which ends once the person moves or renews.
+    pub fn may_pass(&self) -> bool {
+        self.is_transient() || matches!(self, CoreError::PaidRoute(_) | CoreError::License(_))
+    }
+
     /// Errors worth retrying later with backoff (as opposed to needing the
     /// user to do something).
     pub fn is_transient(&self) -> bool {
@@ -120,6 +135,22 @@ pub type Result<T> = std::result::Result<T, CoreError>;
 
 #[cfg(test)]
 mod tests {
+
+    /// The profile and contacts are tried again after the paid route stops,
+    /// since moving network or renewing ends it; mail sync shows the stop
+    /// rather than retrying as if offline.
+    #[test]
+    fn the_paid_route_stopping_may_pass_but_is_not_transient() {
+        for e in [
+            CoreError::PaidRoute("x".into()),
+            CoreError::License("x".into()),
+        ] {
+            assert!(e.may_pass(), "{e:?}");
+            assert!(!e.is_transient(), "{e:?}");
+        }
+        assert!(CoreError::Network("x".into()).may_pass());
+        assert!(!CoreError::Auth("x".into()).may_pass());
+    }
     use super::*;
 
     #[test]

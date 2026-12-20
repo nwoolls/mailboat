@@ -159,9 +159,23 @@ pub fn authorization_url(
 }
 
 /// Lets `oauth2` send its requests through our shared `reqwest` client.
+/// `untrusted`: the request stopped at a certificate from an authority the
+/// client doesn't trust (`pinned::untrusted_certificate`).
 #[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-pub struct HttpError(String);
+#[error("{message}")]
+pub struct HttpError {
+    message: String,
+    untrusted: bool,
+}
+
+impl HttpError {
+    fn new(message: String) -> Self {
+        Self {
+            message,
+            untrusted: false,
+        }
+    }
+}
 
 type HttpFuture =
     Pin<Box<dyn Future<Output = std::result::Result<oauth2::HttpResponse, HttpError>> + Send>>;
@@ -171,11 +185,11 @@ fn send_with(http: &reqwest::Client) -> impl Fn(oauth2::HttpRequest) -> HttpFutu
         let http = http.clone();
         Box::pin(async move {
             let request =
-                reqwest::Request::try_from(request).map_err(|e| HttpError(e.to_string()))?;
-            let response = http
-                .execute(request)
-                .await
-                .map_err(|e| HttpError(e.without_url().to_string()))?;
+                reqwest::Request::try_from(request).map_err(|e| HttpError::new(e.to_string()))?;
+            let response = http.execute(request).await.map_err(|e| HttpError {
+                untrusted: super::pinned::untrusted_certificate(&e),
+                message: e.without_url().to_string(),
+            })?;
             let mut builder = oauth2::http::Response::builder().status(response.status());
             for (name, value) in response.headers() {
                 builder = builder.header(name, value);
@@ -183,10 +197,10 @@ fn send_with(http: &reqwest::Client) -> impl Fn(oauth2::HttpRequest) -> HttpFutu
             let body = response
                 .bytes()
                 .await
-                .map_err(|e| HttpError(e.without_url().to_string()))?;
+                .map_err(|e| HttpError::new(e.without_url().to_string()))?;
             builder
                 .body(body.to_vec())
-                .map_err(|e| HttpError(e.to_string()))
+                .map_err(|e| HttpError::new(e.to_string()))
         })
     }
 }
@@ -202,12 +216,32 @@ fn convert(token: oauth2::basic::BasicTokenResponse) -> TokenResponse {
     }
 }
 
+/// What a token request with the paid client says once Google no longer
+/// accepts the secret built into this copy: it was rotated, and the old one
+/// turned off (docs/PAID.md). A newer copy carries the new one.
+pub const PAID_CLIENT_RETIRED: &str =
+    "This copy of the app can no longer sign in to Google. Update it to keep signing in.";
+
 /// Maps token-endpoint failures onto the app's error kinds, in fixed
 /// words: the endpoint's description, an error code it made up and a
 /// value the parser quotes all stay out, as this reaches the sync log
-/// (code review R5-05). The standard OAuth code is kept.
-fn token_error(e: RequestTokenError<HttpError, oauth2::basic::BasicErrorResponse>) -> CoreError {
+/// (code review R5-05). The standard OAuth code is kept. With the paid
+/// client (`paid`), two failures say what to do instead: Google refusing
+/// the client (its secret was turned off), and a certificate the paid
+/// route's connection doesn't trust.
+fn token_error(
+    e: RequestTokenError<HttpError, oauth2::basic::BasicErrorResponse>,
+    paid: bool,
+) -> CoreError {
     match e {
+        RequestTokenError::ServerResponse(resp)
+            if paid && *resp.error() == BasicErrorResponseType::InvalidClient =>
+        {
+            CoreError::PaidRoute(PAID_CLIENT_RETIRED.into())
+        }
+        RequestTokenError::Request(e) if paid && e.untrusted => {
+            CoreError::PaidRoute(super::pinned::UNTRUSTED_NETWORK.into())
+        }
         RequestTokenError::ServerResponse(resp) => {
             let code = match resp.error() {
                 BasicErrorResponseType::InvalidGrant => "invalid_grant",
@@ -251,7 +285,7 @@ pub async fn exchange_code(
         .request_async(&send)
         .await
         .map(convert)
-        .map_err(token_error)
+        .map_err(|e| token_error(e, paid::is_paid(config)))
 }
 
 pub async fn refresh(
@@ -266,7 +300,7 @@ pub async fn refresh(
         .request_async(&send)
         .await
         .map(convert)
-        .map_err(refresh_error)
+        .map_err(|e| refresh_error(e, paid::is_paid(config)))
 }
 
 /// A refresh adds one case to `token_error`. Google is reported to answer
@@ -278,13 +312,16 @@ pub async fn refresh(
 /// (`Auth`), which shows "Sign in again", rather than a setup error that
 /// retries forever. During a code exchange the same code means the client
 /// itself can't sign in, and stays `Config`.
-fn refresh_error(e: RequestTokenError<HttpError, oauth2::basic::BasicErrorResponse>) -> CoreError {
+fn refresh_error(
+    e: RequestTokenError<HttpError, oauth2::basic::BasicErrorResponse>,
+    paid: bool,
+) -> CoreError {
     if let RequestTokenError::ServerResponse(resp) = &e {
         if *resp.error() == BasicErrorResponseType::UnauthorizedClient {
             return CoreError::Auth("Google refused the refresh (unauthorized_client)".into());
         }
     }
-    token_error(e)
+    token_error(e, paid)
 }
 
 /// Where a refresh token is given up when its account is removed. Always
@@ -797,8 +834,11 @@ mod tests {
 
         let mut paid_config = config("paid-secret");
         paid_config.name = paid::PAID_CLIENT.into();
+        // Stopped at the certificate, it says why (a network that inspects
+        // secure connections looks just like this to the app).
         let err = refresh(&http, &paid_config, "rt").await.unwrap_err();
-        assert_eq!(err.kind(), "network");
+        assert_eq!(err.kind(), "paid_route");
+        assert_eq!(err.to_string(), super::super::pinned::UNTRUSTED_NETWORK);
         let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
         drop(challenge);
         let err = exchange_code(
@@ -810,7 +850,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert_eq!(err.kind(), "network");
+        assert_eq!(err.kind(), "paid_route");
         let read = String::from_utf8_lossy(&server.read.lock().unwrap()).to_string();
         assert!(!read.contains("paid-secret"), "the paid secret was sent");
         // Both reached the stand-in and stopped at its certificate. The
@@ -829,6 +869,68 @@ mod tests {
             2,
             "both paid requests stopped at the certificate"
         );
+    }
+
+    /// Only the paid route says the network is to blame: another client
+    /// stopped at a certificate the computer doesn't trust is a plain
+    /// network error, as before. Polar's requests, on the paid route's
+    /// connection, say why too.
+    #[tokio::test]
+    async fn an_untrusted_certificate_names_the_network_only_on_the_paid_route() {
+        let server = token_server().await;
+        // Trusts the computer's authorities, which don't include the test's.
+        let http = reqwest::Client::new();
+        let mut own = OAuthClientConfig::google("cid".into(), "own-secret".into());
+        own.token_uri = format!("https://localhost:{}/token", server.port);
+        let err = refresh(&http, &own, "rt").await.unwrap_err();
+        assert_eq!(err.kind(), "network");
+
+        // Polar's requests go through the same mapping.
+        let pinned = super::super::pinned::client().unwrap();
+        let polar = crate::license::Endpoint {
+            api: format!("https://localhost:{}", server.port),
+            organization_id: "00000000-0000-4000-8000-000000000000".into(),
+        };
+        let err = crate::license::polar::activate(&pinned, &polar, "KEY", "Mac")
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind(), "paid_route");
+
+        // A certificate from a trusted authority, but for another name, isn't
+        // the network's doing: a plain network error.
+        let trusted =
+            super::super::pinned::with_roots(vec![
+                reqwest::Certificate::from_der(&server.ca).unwrap()
+            ])
+            .unwrap();
+        let err = trusted
+            .post(format!("https://127.0.0.1:{}/token", server.port))
+            .send()
+            .await
+            .map_err(super::super::pinned::net_error)
+            .unwrap_err();
+        assert_eq!(err.kind(), "network");
+    }
+
+    /// Google answers `invalid_client` when it no longer accepts a client's
+    /// secret. With the paid client that means this copy carries one that
+    /// was turned off, so it says to update; elsewhere it's the client
+    /// file, as before.
+    #[test]
+    fn a_refused_paid_client_asks_for_an_update() {
+        let refused = || {
+            RequestTokenError::ServerResponse(oauth2::basic::BasicErrorResponse::new(
+                BasicErrorResponseType::InvalidClient,
+                None,
+                None,
+            ))
+        };
+        let err = refresh_error(refused(), true);
+        assert_eq!(err.kind(), "paid_route");
+        assert_eq!(err.to_string(), PAID_CLIENT_RETIRED);
+        assert_eq!(token_error(refused(), true).kind(), "paid_route");
+        assert_eq!(refresh_error(refused(), false).kind(), "config");
+        assert_eq!(token_error(refused(), false).kind(), "config");
     }
 
     /// A redirect would send the request's body, secret included, wherever
