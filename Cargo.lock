@@ -2663,13 +2663,11 @@ dependencies = [
 
 [[package]]
 name = "libsqlite3-sys"
-version = "0.41.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"
+version = "0.40.0"
 dependencies = [
  "cc",
  "pkg-config",
- "sqlite-wasm-rs",
+ "sqlite3mc-src",
  "vcpkg",
 ]
 
@@ -4158,9 +4156,9 @@ dependencies = [
 
 [[package]]
 name = "rusqlite"
-version = "0.44.0"
+version = "0.43.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9"
+checksum = "f172c4812a19b26d1c23cdb0070e69db335503dfa378b910eb857386e5b8beba"
 dependencies = [
  "bitflags",
  "fallible-iterator",
@@ -4168,6 +4166,7 @@ dependencies = [
  "hashlink",
  "libsqlite3-sys",
  "smallvec",
+ "sqlite-wasm-rs",
 ]
 
 [[package]]
@@ -4845,13 +4844,19 @@ dependencies = [
 
 [[package]]
 name = "sqlite-wasm-rs"
-version = "0.7.1"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "96a699020b511fe064f00451f05c8730f19da4d06a1c979e601737569e8ab468"
+checksum = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867"
 dependencies = [
  "cc",
  "rsqlite-vfs",
 ]
+
+[[package]]
+name = "sqlite3mc-src"
+version = "207.1.0+sqlite3mc-2.7.1-sqlite-3.54.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2cd0a167580dee96e15ecb53f14ee555fa29ecb391042e7e3fca86af43d6ceaa"
 
 [[package]]
 name = "stable_deref_trait"
@@ -7224,7 +7229,3 @@ dependencies = [
  "syn 3.0.9",
  "winnow",
 ]
-
-[[patch.unused]]
-name = "libsqlite3-sys"
-version = "0.40.0"
