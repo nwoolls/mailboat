@@ -9,7 +9,8 @@
 // code (scripts/policy.ts): the Google permissions and the defaults it states.
 // And the version on the home page against package.json, for a stable
 // version (versionChipProblems), and the trailers' length where they're
-// linked against the videos in website/video/ (trailerLengthProblems).
+// linked against the videos in website/video/ (trailerLengthProblems). And the
+// What's new pages (whatsNewProblems): one for the app's version, from 0.7.0.
 // Run by `bun run check:website`, which `bun run check:web` includes.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -23,6 +24,7 @@ import {
   mp4DurationSeconds,
   trailerLengthProblems,
   versionChipProblems,
+  whatsNewProblems,
 } from "./website";
 import { policyProblems, readPolicySources } from "./policy";
 
@@ -77,6 +79,8 @@ const problems = [
   ...policyChecks(),
   // The home page's version against the app's (a stable release must match).
   ...versionChipProblems(pages["index.html"], JSON.parse(repoFile("package.json")).version),
+  // The What's new pages: the app's version has one, and their links leave the frame.
+  ...whatsNewProblems(pages, JSON.parse(repoFile("package.json")).version),
   // The trailers' length, typed by hand where they're linked, against the videos.
   ...trailerLengthProblems(
     pages["index.html"],

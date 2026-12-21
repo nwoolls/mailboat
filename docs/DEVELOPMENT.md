@@ -972,6 +972,10 @@ stable release (below), and only when the owner says to.
    count again. If none was added, `version-packages` changes nothing, so
    there is no new beta. Read the version it wrote in `package.json`; that is
    the version, and the tag, of this beta.
+   Then bring the version's What's new page up to date with what the betas
+   so far have, with pictures and loops of the new features taken in demo
+   mode (What's new pages, below): a beta shows the page of the version it
+   leads to, so `0.2.0-beta.0` needs `website/whats-new/0.2.0/`.
 4. Run `bun run check`, commit, and open a pull request (CI asks no changeset
    of a `changeset-release/…` branch). Merge it.
 5. Tag, build and publish (steps below), with the tag `v` plus the version
@@ -994,6 +998,9 @@ While beta mode is on, every pull request still adds a changeset, as always.
    `Version 0.2.1 is out, …`), and for a new major or minor version also the
    one on the home page (the chip at the top of `website/index.html`,
    `v0.2 · …`): `bun run check` fails until both match `package.json`.
+   Finish the version's What's new page (What's new pages, below), from the
+   curated notes, with pictures and loops for anything the betas didn't
+   picture.
 4. Run `bun run check`, commit, open a pull request, merge it.
 5. Tag, build and publish (steps below), with the tag `v` plus the version
    from step 3 (`v0.2.0`).
@@ -1156,6 +1163,47 @@ stable tag.
   its signed statements, which OpenSSF Scorecard looks for. Both are made
   after the checksums, so `SHA256SUMS` doesn't list them.
 
+### What's new pages
+
+From 0.7.0, every version has a page on the website,
+`website/whats-new/<major>.<minor>.<patch>/index.html`, served at
+`getmailboat.app/whats-new/0.7.0/`. The app shows it in a sheet in its
+window: the update notice's What's new shows the version it offers, and the
+first start after an update shows the version now running (a beta shows the
+page of the version it leads to, on every beta). So the page has to be on the
+site before a release or a beta reaches anyone, unlike the rest of the
+release docs.
+
+- The release session writes or updates it in the version pull request,
+  for each beta and for the stable release (A beta, step 3; A stable
+  release, step 3), along with the rest of its work there:
+  - curate the release notes;
+  - check that each new feature can be shown in demo mode (`bun run demo`),
+    and make it showable if it can't;
+  - take its screenshots and loops in demo mode
+    (`scripts/screenshots/README.md`);
+  - put the text and pictures on the page.
+
+  Each beta adds what it brings, so the page and its pictures are complete
+  by the stable release. The website deploys when that pull request merges,
+  before the tag. `bun run check:website` fails when `package.json` holds a
+  version (or a beta of one) from 0.7.0 on that has no page.
+- It is more than the changelog: headings, a few sentences for a bigger
+  feature, the release's pictures and loops where they help, and a
+  "Smaller changes" list. Pictures go in the page's folder; loops go in
+  `website/video/`, the only folder served with the byte ranges the Mac's
+  web view needs to play a video (`website/README.md`). Start from an earlier version's page. It says
+  only what the version does, in the same words for both routes (paid and
+  free), and pictures only demo mode.
+- The release docs pull request after the stable release (below) reuses
+  the page's pictures, loops and wording for the feature cards,
+  `docs/FEATURES.md` and the README, rather than taking its own.
+- It has no site header: the app's sheet shows the version and a close
+  button above it. The site's other pages refuse to be framed, so every link
+  from a What's new page that leads elsewhere opens in a new window
+  (`target="_blank" rel="noopener"`); `check:website` checks that, and that
+  `website/_headers` lets only the app's window frame `/whats-new/*`.
+
 ### Release docs
 
 While a release is being built, everything people see about it outside the
@@ -1167,8 +1215,8 @@ the app people can download doesn't do.
 
 **What goes in it, and only in it:**
 - the website: the feature cards on its home page, the privacy policy
-  (`website/privacy.html`), other pages, and the images in
-  `website/images/`
+  (`website/privacy.html`), other pages (not the What's new pages, above),
+  and the images in `website/images/`
 - `docs/FEATURES.md` (the features gallery), and the README's pictures and
   text about features
 - the pictures in `docs/images/` (the gallery's screenshots, the README's
@@ -1206,8 +1254,11 @@ release:
    `release-docs-<version>` from `main` and opens a draft pull request,
    with an empty changeset (it changes nothing the app does).
 2. It works through the "Release docs" item as features merge to `main`.
-   Pictures and loops are taken of the merged features, in demo mode
-   (`scripts/screenshots/README.md`), so it rebases on `main` as it goes.
+   From 0.7.0, its pictures, loops and wording come mostly from the
+   version's What's new page, which the release sessions build (What's new
+   pages, above); where it needs a picture the page doesn't have, it is
+   taken of the merged features in demo mode
+   (`scripts/screenshots/README.md`). It rebases on `main` as it goes.
    Before it merges, each claim and picture is checked against the
    release's tag: a feature merged to `main` after the tag was cut goes to
    the next release's docs.

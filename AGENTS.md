@@ -105,12 +105,18 @@ How this is enforced:
   feature's pull request doesn't touch them; it adds what they need to the
   release's "Release docs" item in the roadmap. The rules below for the
   website and the policy apply to that pull request, and "in the same
-  commit" below means that pull request for an unreleased feature. Two
+  commit" below means that pull request for an unreleased feature. Three
   exceptions stay with the code, since a check ties them to it: a change to
   `SCOPES`, to a default the policy states or to behavior it states
-  (`BEHAVIORS`) updates the policy in the feature's own pull request, and
-  the version notice and chip change in the release's version pull request
-  (that section says how).
+  (`BEHAVIORS`) updates the policy in the feature's own pull request, the
+  version notice and chip change in the release's version pull request
+  (that section says how), and so does the version's What's new page
+  (`website/whats-new/<version>/`), since the app shows it before the
+  release docs merge. The release session (each beta and the stable)
+  curates the notes, checks the new features show in demo mode, takes their
+  screenshots and loops, and puts them on that page; the release docs pull
+  request then reuses them (`docs/DEVELOPMENT.md` → Releasing → What's new
+  pages; owner, 2026-12-21).
 - `website/`: the public site. Its feature cards and `website/privacy.html`
   must match what the app does, because Google's verification reads the
   policy against the app. A change to what leaves the device, the Google

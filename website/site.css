@@ -750,6 +750,22 @@ section {
   border: 1px solid var(--line);
 }
 
+/* What's new pages (whats-new/<version>/): a long-form page without the
+   site's header, since the app shows it in a sheet of its own, with the
+   version and the close button above it. */
+.doc.whats-new {
+  padding-top: 48px;
+}
+.doc .lead {
+  font-size: 19px;
+  color: var(--muted);
+}
+.doc .earlier {
+  margin-top: 48px;
+  font-size: 15px;
+  color: var(--faint);
+}
+
 /* ----- Zoomed screenshots (the markup is made by site.js) */
 
 .zoom {
