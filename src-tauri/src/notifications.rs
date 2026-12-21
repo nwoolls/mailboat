@@ -295,6 +295,19 @@ mod linux_state {
             evicted
         }
 
+        /// A notification shown after a take-back it was queued before:
+        /// listed only to be taken back (not clickable), so it pushes no
+        /// shown one out of the list.
+        pub fn left_over(&mut self, owner: &str, id: u32) {
+            let key = (owner.to_string(), id);
+            if !self.stale.contains(&key) {
+                self.stale.push_back(key);
+            }
+            while self.stale.len() > REMEMBERED {
+                self.stale.pop_front();
+            }
+        }
+
         /// The conversation of a notification, if it's the app's.
         pub fn conversation(&self, owner: &str, id: u32) -> Option<Option<ThreadId>> {
             self.conversations.get(&(owner.to_string(), id)).copied()
@@ -388,6 +401,24 @@ mod linux_state {
             assert_eq!(s.conversation(":1.10", 11), None);
             assert_eq!(s.keys().len(), REMEMBERED - 1);
         }
+
+        /// Review: a notification shown after a take-back it was queued
+        /// before is only taken back, so it never pushes a shown one out.
+        #[test]
+        fn a_left_over_one_is_only_taken_back() {
+            let mut s = Shown::default();
+            for id in 1..=REMEMBERED as u32 {
+                assert!(s.posted(":1.10", id, None).is_empty());
+            }
+            s.left_over(":1.20", 7);
+            s.left_over(":1.20", 7);
+            assert_eq!(s.keys().len(), REMEMBERED);
+            assert_eq!(s.keys()[0], (":1.10".to_string(), 1));
+            assert_eq!(s.conversation(":1.20", 7), None);
+            assert_eq!(s.to_take_back().len(), REMEMBERED + 1);
+            s.closed(":1.20", 7);
+            assert_eq!(s.to_take_back().len(), REMEMBERED);
+        }
     }
 }
 
@@ -440,6 +471,7 @@ mod linux {
 
     /// A notification to post, with the take-back round it was queued in:
     /// one queued before a take-back is never shown.
+    #[derive(Clone)]
     struct Post {
         notice: Notice,
         round: u64,
@@ -711,6 +743,19 @@ mod linux {
             )
     }
 
+    /// The service and number a Notify's answer gives.
+    fn numbered(reply: &zbus::Result<Message>) -> Option<Key> {
+        let reply = reply.as_ref().ok()?;
+        let owner = reply.header().sender()?.to_string();
+        let id = reply.body().deserialize::<u32>().ok()?;
+        Some((owner, id))
+    }
+
+    /// The error for a call whose thread ended without an answer.
+    fn no_answer() -> zbus::Error {
+        zbus::Error::Failure("the call ended without an answer".into())
+    }
+
     /// Called by the worker before each Notify (tests only).
     type Hold = Box<dyn Fn() + Send>;
 
@@ -722,10 +767,11 @@ mod linux {
     enum Then {
         /// Nothing to record (who holds the name, what the service reads).
         Nothing,
-        /// A notification posted in take-back round `round`.
+        /// A post sent to `to`, on attempt `attempt`.
         Shown {
-            thread: Option<ThreadId>,
-            round: u64,
+            post: Post,
+            to: String,
+            attempt: u32,
         },
         /// A notification being taken back.
         Closed { owner: String, id: u32 },
@@ -826,9 +872,8 @@ mod linux {
                     });
                     Answer::Late
                 }
-                // The call's thread ended without an answer: nothing to
-                // wait for.
-                Err(RecvTimeoutError::Disconnected) => Answer::Late,
+                // The call's thread ended without an answer.
+                Err(RecvTimeoutError::Disconnected) => Answer::Now(Err(no_answer())),
             }
         }
 
@@ -844,7 +889,9 @@ mod linux {
                 match p.answer.try_recv() {
                     Ok(reply) => answered.push((reply, p.then)),
                     Err(mpsc::TryRecvError::Empty) => self.late.borrow_mut().push(p),
-                    Err(mpsc::TryRecvError::Disconnected) => {}
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        answered.push((Err(no_answer()), p.then))
+                    }
                 }
             }
             for (reply, then) in answered {
@@ -854,13 +901,14 @@ mod linux {
                             self.lost(&e);
                         }
                     }
-                    Then::Shown { thread, round } => {
-                        // Posted before a take-back that has run since: taken
-                        // back at once (never left on screen).
-                        if let Some(key) = self.shown_by(reply, thread) {
-                            if round < self.rounds.asked.load(Ordering::Acquire) {
-                                self.close(&key.0, key.1);
-                            }
+                    Then::Shown { post, to, attempt } => {
+                        if self.resend(&to, attempt, &reply) {
+                            // As in `post`: the bus says the service left
+                            // before the post reached it, so it goes to the
+                            // name's new owner, unless a take-back came since.
+                            self.post_from(&post, attempt + 1);
+                        } else {
+                            self.shown_by(reply, &post);
                         }
                     }
                     Then::Closed { owner, id } => {
@@ -895,9 +943,10 @@ mod linux {
         /// so its body is written for the service that shows it. Without an
         /// answer the body is escaped (a plain service then shows `&amp;`,
         /// which is better than markup read from an email) and goes to the
-        /// name. The bus is asked first who holds the name, so a service
-        /// that hasn't answered an earlier call isn't asked again; with no
-        /// holder, the question goes to the name, which can start a
+        /// name. The bus is asked first who holds the name, and the
+        /// question goes to that holder, so a service that hasn't answered
+        /// an earlier call isn't asked again; with no holder (or no answer
+        /// from the bus in time), it goes to the name, which can start a
         /// service.
         fn service(&self) -> Asked {
             let holder = self.call(
@@ -919,13 +968,19 @@ mod linux {
                     .deserialize::<String>()
                     .unwrap_or_else(|_| NAME.to_string()),
                 Answer::Now(Err(e)) if self.lost(&e) => return Asked::Gone,
-                Answer::Now(Err(_)) => NAME.to_string(),
-                Answer::Late | Answer::Busy => return Asked::Busy,
+                // No holder (the name can start a service), or the bus is
+                // slow to say: asked through the name.
+                Answer::Now(Err(_)) | Answer::Late | Answer::Busy => NAME.to_string(),
             };
+            // Asked of the holder itself, so the call is counted against the
+            // service that gets it.
+            let to = holder.clone();
             let caps = self.call(
                 &holder,
                 Then::Nothing,
-                Box::new(|c| c.call_method(Some(NAME), PATH, Some(NAME), "GetCapabilities", &())),
+                Box::new(move |c| {
+                    c.call_method(Some(to.as_str()), PATH, Some(NAME), "GetCapabilities", &())
+                }),
             );
             match caps {
                 Answer::Now(Ok(reply)) => {
@@ -945,11 +1000,16 @@ mod linux {
         }
 
         fn post(&self, post: &Post) {
+            self.post_from(post, 0);
+        }
+
+        /// Posts from attempt `first`. Twice at most in all: the connection
+        /// that answered can leave the bus before the post reaches it (a
+        /// restart), and the bus then says so; the name is asked again for
+        /// its new owner (tenth review). Also when that answer comes late.
+        fn post_from(&self, post: &Post, first: u32) {
             let notice = &post.notice;
-            // Twice at most: the connection that answered can leave the bus
-            // before the post reaches it (a restart), and the bus then says
-            // so; the name is asked again for its new owner (tenth review).
-            for attempt in 0..2 {
+            for attempt in first..2 {
                 // A take-back asked for before or while the service is asked
                 // drops this post: it was queued before it (tenth and
                 // eleventh reviews). Checked before asking too, so a resend
@@ -980,8 +1040,9 @@ mod linux {
                 let reply = self.call(
                     &to,
                     Then::Shown {
-                        thread: notice.thread,
-                        round: post.round,
+                        post: post.clone(),
+                        to: to.clone(),
+                        attempt,
                     },
                     Box::new(move |c| {
                         let mut hints: HashMap<&str, Value> = HashMap::new();
@@ -1005,15 +1066,9 @@ mod linux {
                     }),
                 );
                 match reply {
-                    Answer::Now(Err(zbus::Error::MethodError(name, _, reply)))
-                        if attempt == 0
-                            && to != NAME
-                            && bus_says_gone(
-                                reply.header().sender().map(|s| s.as_str()),
-                                name.as_str(),
-                            ) => {}
+                    Answer::Now(reply) if self.resend(&to, attempt, &reply) => {}
                     Answer::Now(reply) => {
-                        self.shown_by(reply, notice.thread);
+                        self.shown_by(reply, post);
                         break;
                     }
                     Answer::Late | Answer::Busy => break,
@@ -1024,24 +1079,45 @@ mod linux {
             self.take_back_if_asked();
         }
 
-        /// Records the notification a Notify's answer numbered, and closes
-        /// any pushed out of the list to make room. Its key, if shown.
-        fn shown_by(&self, reply: zbus::Result<Message>, thread: Option<ThreadId>) -> Option<Key> {
-            let reply = match reply {
-                Ok(reply) => reply,
-                Err(e) => {
-                    self.lost(&e);
-                    return None;
+        /// Whether a Notify's answer is the bus saying the connection it went
+        /// to has left, so it can go once more to the name's new owner.
+        fn resend(&self, to: &str, attempt: u32, reply: &zbus::Result<Message>) -> bool {
+            match reply {
+                Err(zbus::Error::MethodError(name, _, reply)) => {
+                    attempt == 0
+                        && to != NAME
+                        && bus_says_gone(reply.header().sender().map(|s| s.as_str()), name.as_str())
                 }
+                _ => false,
+            }
+        }
+
+        /// Records the notification a Notify's answer numbered, and closes
+        /// any pushed out of the list to make room. One shown after a
+        /// take-back it was queued before (its answer came after the
+        /// take-back was asked for) is taken back at once, and listed only
+        /// for that, so it pushes no other out.
+        fn shown_by(&self, reply: zbus::Result<Message>, post: &Post) {
+            if let Err(e) = &reply {
+                self.lost(e);
+                return;
+            }
+            let Some((owner, id)) = numbered(&reply) else {
+                return;
             };
-            let header = reply.header();
-            let owner = header.sender()?.to_string();
-            let id = reply.body().deserialize::<u32>().ok()?;
-            let evicted = self.shown.lock().unwrap().posted(&owner, id, thread);
+            if post.round < self.rounds.asked.load(Ordering::Acquire) {
+                self.shown.lock().unwrap().left_over(&owner, id);
+                self.close(&owner, id);
+                return;
+            }
+            let evicted = self
+                .shown
+                .lock()
+                .unwrap()
+                .posted(&owner, id, post.notice.thread);
             for (owner, id) in evicted {
                 self.close(&owner, id);
             }
-            Some((owner, id))
         }
 
         /// Takes back every notification shown when a take-back was asked
@@ -1622,6 +1698,8 @@ mod linux_tests {
         hold_notify: Arc<AtomicBool>,
         /// Holds each CloseNotification (sent on `held_closes`).
         hold_close: Arc<AtomicBool>,
+        /// Never answers GetCapabilities.
+        hold_caps: Arc<AtomicBool>,
         caps_asked: Arc<std::sync::atomic::AtomicUsize>,
         notifies: mpsc::Receiver<zbus::Message>,
         held_closes: mpsc::Receiver<zbus::Message>,
@@ -1644,14 +1722,16 @@ mod linux_tests {
             );
             let hold_notify = Arc::new(AtomicBool::new(false));
             let hold_close = Arc::new(AtomicBool::new(false));
+            let hold_caps = Arc::new(AtomicBool::new(false));
             let caps_asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let (notified, notifies) = mpsc::channel();
             let (close_held, held_closes) = mpsc::channel();
             let (closed, closes) = mpsc::channel();
             let serving = connection.clone();
-            let (holding_notify, holding_close, asked) = (
+            let (holding_notify, holding_close, holding_caps, asked) = (
                 Arc::clone(&hold_notify),
                 Arc::clone(&hold_close),
+                Arc::clone(&hold_caps),
                 Arc::clone(&caps_asked),
             );
             std::thread::spawn(move || {
@@ -1665,7 +1745,9 @@ mod linux_tests {
                     match header.member().map(|m| m.as_str()) {
                         Some("GetCapabilities") => {
                             asked.fetch_add(1, Ordering::AcqRel);
-                            let _ = serving.reply(&header, &vec!["body", "actions"]);
+                            if !holding_caps.load(Ordering::Acquire) {
+                                let _ = serving.reply(&header, &vec!["body", "actions"]);
+                            }
                         }
                         Some("Notify") if holding_notify.load(Ordering::Acquire) => {
                             let _ = notified.send(msg.clone());
@@ -1690,6 +1772,7 @@ mod linux_tests {
                 connection,
                 hold_notify,
                 hold_close,
+                hold_caps,
                 caps_asked,
                 notifies,
                 held_closes,
@@ -1764,6 +1847,31 @@ mod linux_tests {
             service.shown() == [1]
         });
         assert!(service.alive());
+    }
+
+    /// The same when it never answers the question of what it reads.
+    #[test]
+    fn a_service_that_never_says_what_it_reads_holds_up_only_itself() {
+        let Some(bus) = bus() else { return };
+        let stuck = Manual::start(&bus);
+        stuck.hold_caps.store(true, Ordering::Release);
+        let service = connect_within(&bus);
+        service.post(notice(1));
+        eventually("asked what it reads", || {
+            stuck.caps_asked.load(Ordering::Acquire) == 1
+        });
+        std::thread::sleep(LIMIT * 2);
+        service.post(notice(2));
+        std::thread::sleep(LIMIT * 2);
+        assert_eq!(stuck.caps_asked.load(Ordering::Acquire), 1, "asked again");
+        assert!(stuck.notifies.try_recv().is_err(), "posted to it");
+        let fake = Fake::default();
+        let _server = serve_replacing(&bus, &fake);
+        service.post(notice(3));
+        eventually("posted to the new service", || {
+            *fake.issued.lock().unwrap() == [1]
+        });
+        assert_eq!(fake.caps_asked.load(Ordering::Acquire), 1);
     }
 
     #[test]

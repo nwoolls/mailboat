@@ -13564,7 +13564,8 @@ Releasing).*
       that hasn't answered gets no other call until it does: a post that
       would go to it is dropped, and a take-back skips that service's
       notifications and closes them once the service answers. The bus is asked who holds the name
-      before each post, so a service that takes the name is used right away.
+      before each post, and the post's first question goes to that holder,
+      so a service that takes the name is used right away.
       An answer that comes late is still used: its notification is listed,
       or taken back right away if a take-back was asked for meanwhile.
 
