@@ -2,11 +2,13 @@
 // lists, so the bills of materials (`sbom.ts`) and the third-party notices
 // (`make-notices.ts`) add them for Linux targets.
 //
-// Tauri CLI 2.13.0 puts its GStreamer plugin, which plays `<audio>` and
+// Tauri CLI 2.13.1 puts its GStreamer plugin, which plays `<audio>` and
 // `<video>` over `asset://`, in every `.deb` and `.rpm` (the AppImage takes
-// it only with the media framework, which the app doesn't bundle). The
-// bundler downloads it from the plugin's release and checks it against the
-// SHA-256 it pins (crates/tauri-bundler/src/bundle/linux/gst_plugin.rs).
+// it only with the media framework, which the app doesn't bundle). Since
+// 2.13.1 the bundler carries the plugin inside itself
+// (crates/tauri-bundler/src/bundle/linux/gst-plugin/) instead of downloading
+// it; the files are the plugin's release, with the SHA-256 digests 2.13.0
+// pinned for its download.
 // The app never loads it: Tauri's runtime points GStreamer at it only when
 // the asset protocol is on, which the app doesn't use (docs/ARCHITECTURE.md,
 // 2026-12-07). The crates the plugin links in are its own, not listed here.
@@ -16,7 +18,7 @@ import { join } from "node:path";
 import type { NoticePackage } from "./notices";
 
 /** The Tauri CLI these were read from; a test fails when `bun.lock` moves on. */
-export const TAURI_CLI = "2.13.0";
+export const TAURI_CLI = "2.13.1";
 
 export const GSTREAMER_PLUGIN = {
   name: "gst-plugin-tauri",
@@ -25,7 +27,7 @@ export const GSTREAMER_PLUGIN = {
   license: "MIT OR Apache-2.0",
   repository: "https://github.com/tauri-apps/tauri-gstreamer-plugin",
   authors: ["Tauri Programme within The Commons Conservancy"],
-  /** The digests Tauri CLI 2.13.0 pins, per processor. */
+  /** The digests of the files Tauri CLI 2.13.1 embeds, per processor. */
   sha256: {
     x86_64: "7e94585bd146e20022df4fee574f10967840bae9ded3b5099a13b182cdb0d2f8",
     aarch64: "7b80b57e5bcb8b806fd620ca879d52ccdd9a4d65a196918ad9b0ea8feffb8e5a",

@@ -13605,6 +13605,22 @@ Releasing).*
       with demo data first, and say only what that shows.
       *(moved from "Later / unscheduled": the policy can change now, 2026-12-17)*
 
+- [ ] With a newer WebKit, Reply with AI in a short reader leaves the
+      reply's top below the reader's top *(found on Dependabot's #524,
+      2026-12-21)*. With Playwright 1.66's WebKit, the browser test "Reply
+      with AI, 360px reader, slow machine" (`reply-scroll.spec.ts`) fails
+      every run, and passes every run with 1.65.2. The reply first appears
+      partly on screen rather than just below the reader's bottom edge, so
+      `InlineReveal`'s hold runs. The hold is meant for an assistant opened
+      on a reply already in view; it sets the scroll position every frame,
+      which cancels the scroll that brings the assistant to the top
+      (`ComposeForm`'s `aimAtAssistant`). The assistant stays on screen, but
+      the reply's top ends up about 130px down. The app uses the system's
+      WebKit, so people may see the bug once macOS's WebKit catches up. Playwright
+      stays on 1.65.2 meanwhile (`package.json`, and an ignore in
+      `.github/dependabot.yml`): once this is fixed, remove the ignore and
+      take the newer Playwright.
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'
