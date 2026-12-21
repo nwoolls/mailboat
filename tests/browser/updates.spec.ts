@@ -51,6 +51,7 @@ test("the notice's What's new shows the offered version's page, with Later", asy
   await expect(frame).toHaveAttribute("src", "/tests/browser/fixtures/whats-new.html");
   // No scripts and no same-origin access; links may open (in the browser).
   await expect(frame).toHaveAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox");
+  await expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
   await expect(
     page.frameLocator("dialog iframe").getByRole("heading", { name: /What's new/ }),
   ).toBeVisible();
@@ -108,7 +109,7 @@ test("a page that isn't there says so, with the release notes on GitHub", async 
   await page.goto(open("update=none&page=missing"));
   await page.getByRole("button", { name: "What’s new in 0.1.0" }).click();
   const sheet = page.getByRole("dialog", { name: /What’s new in/ });
-  await expect(sheet).toContainText("Couldn’t load what’s new");
+  await expect(sheet.getByRole("alert")).toHaveText("Couldn’t load what’s new");
   await expect(sheet.locator("iframe")).toHaveCount(0);
   await expect(sheet.getByRole("button", { name: "Open in browser" })).toHaveCount(0);
   await sheet.getByRole("button", { name: "Release notes in browser" }).click();
@@ -223,4 +224,31 @@ test("a message that can't be saved stops the install and says why", async ({ pa
   await expect(notice.getByRole("button", { name: "Install and restart" })).toBeVisible();
   // Nothing was installed.
   expect(await order(page)).not.toContain("update_install");
+});
+
+test("a look started after the sheet moved keeps its version, and Install waits", async ({
+  page,
+}) => {
+  await page.goto(open("update=found&offerEvents=1"));
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await page
+    .getByRole("status", { name: "Update available" })
+    .getByRole("button", { name: "What’s new" })
+    .click();
+  await page.evaluate(() =>
+    (window as unknown as { __offerUpdate: (v: string) => Promise<void> }).__offerUpdate("0.3.0"),
+  );
+  const sheet = page.getByRole("dialog", { name: `What’s new in ${brand.name} 0.3.0` });
+  await expect(sheet).toContainText("Ready to install.");
+
+  // A look starts and is held: the offer is no longer "available".
+  await page.evaluate(() => {
+    const w = window as unknown as { __holdCheck: boolean; __checkForUpdates: () => void };
+    w.__holdCheck = true;
+    void w.__checkForUpdates();
+  });
+  await expect(sheet.getByRole("button", { name: "Install and restart" })).toBeDisabled();
+  await expect(sheet).toBeVisible();
+  await expect(sheet).not.toContainText("Ready to install.");
+  await expect(page.getByRole("dialog", { name: /0\.2\.0/ })).toHaveCount(0);
 });

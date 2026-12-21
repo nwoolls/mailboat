@@ -75,11 +75,10 @@ export function whatsNewSubtitle(running: string | undefined, offered: boolean):
 }
 
 /**
- * A version's release page, where its notes are ("What's new" in the
- * update notice). The address follows from the version, as the release
- * workflow tags it (`v` and the version), so the version is all it takes
- * from the update check. The notes in the app, signed like the download,
- * are for later (docs/ROADMAP.md).
+ * A version's release page on GitHub, where its notes are: the What's new
+ * sheet offers it when the version's page can't be loaded. The address
+ * follows from the version, as the release workflow tags it (`v` and the
+ * version), so the version is all it takes.
  */
 export function releaseNotesUrl(repository: string, version: string): string | null {
   if (!SEMVER.test(version)) return null;

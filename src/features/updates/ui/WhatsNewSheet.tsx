@@ -7,7 +7,7 @@ import { useAppInfo, useWhatsNewPage } from "../../../shared/lib/queries";
 import { ClearIcon } from "../../../shared/ui/icons";
 import { pageVersion, releaseNotesUrl, whatsNewSubtitle } from "../model/update";
 import { installUpdate, putOffUpdate, useUpdateState } from "./updateStore";
-import { closeWhatsNew, useWhatsNew, type WhatsNewRequest } from "./whatsNewStore";
+import { closeWhatsNew, openWhatsNew, useWhatsNew, type WhatsNewRequest } from "./whatsNewStore";
 
 const BUTTON =
   "h-7 rounded-md px-3 bg-selection hover:bg-selection-strong disabled:opacity-50 text-[12px]";
@@ -68,6 +68,13 @@ function Sheet({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const page = useWhatsNewPage(version);
+  // A newer version the sheet moved to stays its version if the offer
+  // then leaves "available" (a look starting), rather than going back to
+  // the one it opened on (review).
+  useEffect(() => {
+    if (request.from === "notice" && version !== undefined && version !== request.version)
+      openWhatsNew({ from: "notice", version });
+  }, [request, version]);
   // Shown in the sheet: a toast would sit behind the modal (review).
   const [linkError, setLinkError] = useState<string | null>(null);
   const openLink = (url: string, what: string) => {
@@ -85,7 +92,8 @@ function Sheet({
   const offered = request.from === "notice";
   const shown = version === undefined ? null : (pageVersion(version) ?? version);
   const title = shown ? `What’s new in ${APP_NAME} ${shown}` : `What’s new in ${APP_NAME}`;
-  const subtitle = whatsNewSubtitle(running, offered);
+  // "Ready to install" only while this version is the one on offer.
+  const subtitle = whatsNewSubtitle(running, offered && canInstall);
   const url = page.data ?? null;
   const failed = page.isError || page.data === null;
   const notes = version === undefined ? null : releaseNotesUrl(REPOSITORY, version);

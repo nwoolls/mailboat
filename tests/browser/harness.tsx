@@ -825,6 +825,10 @@ const answer = (cmd: string, args: unknown): unknown => {
           message: "Couldn’t reach the update server. Check your connection and try again.",
         };
       if (found === "none") return null;
+      // `window.__holdCheck = true`: the look waits for `__releaseCheck()`.
+      const h = window as unknown as { __holdCheck?: boolean; __releaseCheck?: () => void };
+      if (h.__holdCheck)
+        return new Promise((done) => (h.__releaseCheck = () => done({ version: "0.2.0" })));
       return new Promise((done) => setTimeout(() => done({ version: "0.2.0" }), 150));
     }
     case "whats_new_page": {

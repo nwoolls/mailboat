@@ -26,7 +26,7 @@ import { Toast } from "../../src/shared/ui/Toast";
 
 import { UpdateNotice } from "../../src/features/updates/ui/UpdateNotice";
 import { WhatsNewSheet } from "../../src/features/updates/ui/WhatsNewSheet";
-import { useUpdateEvents } from "../../src/features/updates/ui/updateStore";
+import { checkForUpdates, useUpdateEvents } from "../../src/features/updates/ui/updateStore";
 import { SettingsPage } from "../../src/features/settings/ui/SettingsPage";
 import type { SettingsSectionId } from "../../src/features/settings/model/sections";
 import { Sidebar } from "../../src/features/accounts/ui/Sidebar";
@@ -408,3 +408,7 @@ function UpdateEvents() {
   useUpdateEvents();
   return null;
 }
+
+// A look started while the sheet covers Settings' button.
+(window as unknown as { __checkForUpdates?: () => Promise<void> }).__checkForUpdates =
+  checkForUpdates;
