@@ -833,6 +833,20 @@ const answer = (cmd: string, args: unknown): unknown => {
       if (new URLSearchParams(location.search).get("contacts") === "demo")
         return demoContacts.filter((c) => !hiddenContacts.includes(c.email.toLowerCase()));
       return [];
+    case "contact_photos":
+      // `&photos=demo`: Maya has a photo in the personal account; nobody
+      // else has one.
+      if (new URLSearchParams(location.search).get("photos") === "demo")
+        return [{ id: 1, accountId: account.id, email: "maya@chen.example" }];
+      return [];
+    case "contact_photo":
+      // A made-up picture: a teal square, drawn round by the app.
+      return (args as { id: number }).id === 1
+        ? "data:image/svg+xml," +
+            encodeURIComponent(
+              '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#2a9d8f"/></svg>',
+            )
+        : null;
     case "contacts_hide":
     case "contacts_unhide": {
       // `&contacts-save=fail`: the database refuses the change.

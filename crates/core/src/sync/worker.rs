@@ -182,6 +182,9 @@ async fn run_worker(
     // failed for a reason that may pass (offline, Gmail busy).
     let mut identities_fresh = false;
     let mut contacts_fresh = false;
+    // Contact photos, after a pass once the contacts are in; again in the
+    // next pass while a pass hit its limit (`PHOTOS_PER_PASS`).
+    let mut photos_due = true;
     // The Google profile (name, picture) at each launch, then once a day.
     let mut profile_due = tokio::time::Instant::now();
     loop {
@@ -301,6 +304,11 @@ async fn run_worker(
                         account,
                         &format!("sent copies failed ({}): {}", e.kind(), e.for_log()),
                     ),
+                }
+                if contacts_fresh && photos_due {
+                    if let Some(prefetch) = &config.images {
+                        photos_due = load_photos(&db, &prefetch.http, &*events, account).await;
+                    }
                 }
                 // Whatever the attempt before the pass couldn't do.
                 if !contacts_fresh {
@@ -461,6 +469,43 @@ async fn load_contacts(
                 ),
             );
             !e.may_pass()
+        }
+    }
+}
+
+/// Downloads the account's new and changed contact photos. Returns whether
+/// more are due: a pass that hit its limit leaves the rest for the next.
+/// Photos that failed wait for the next launch.
+async fn load_photos(
+    db: &Db,
+    http: &reqwest::Client,
+    events: &dyn SyncEvents,
+    account: AccountId,
+) -> bool {
+    match crate::contact_photos::download(db, http, account, crate::contact_photos::is_google_photo)
+        .await
+    {
+        Ok(r) => {
+            if r.downloaded + r.failed + r.removed > 0 {
+                events.log(
+                    account,
+                    &format!(
+                        "contact photos: {} downloaded, {} removed ({} failed)",
+                        r.downloaded, r.removed, r.failed
+                    ),
+                );
+            }
+            if r.changed() {
+                events.mail_changed(account);
+            }
+            r.downloaded + r.failed >= crate::contact_photos::PHOTOS_PER_PASS
+        }
+        Err(e) => {
+            events.log(
+                account,
+                &format!("contact photos failed ({}): {}", e.kind(), e.for_log()),
+            );
+            false
         }
     }
 }

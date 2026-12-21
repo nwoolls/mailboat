@@ -628,11 +628,11 @@ impl GmailClient {
     }
 
     /// People API `people.connections.list`: the account's saved contacts
-    /// (names and addresses only). Not Gmail quota, so no pacing.
+    /// (names, addresses and photos). Not Gmail quota, so no pacing.
     pub async fn contacts_page(&self, page_token: Option<&str>) -> Result<PeoplePage> {
         let url = format!("{}/v1/people/me/connections", self.people_base_url);
         let mut query = vec![
-            ("personFields", "names,emailAddresses"),
+            ("personFields", "names,emailAddresses,photos"),
             ("pageSize", "1000"),
         ];
         if let Some(t) = page_token {
@@ -646,7 +646,10 @@ impl GmailClient {
     /// because the account exchanged mail with them.
     pub async fn other_contacts_page(&self, page_token: Option<&str>) -> Result<PeoplePage> {
         let url = format!("{}/v1/otherContacts", self.people_base_url);
-        let mut query = vec![("readMask", "names,emailAddresses"), ("pageSize", "1000")];
+        let mut query = vec![
+            ("readMask", "names,emailAddresses,photos"),
+            ("pageSize", "1000"),
+        ];
         if let Some(t) = page_token {
             query.push(("pageToken", t));
         }

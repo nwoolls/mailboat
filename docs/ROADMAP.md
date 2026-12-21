@@ -13607,7 +13607,7 @@ Releasing).*
 
 ### If there's room
 
-- [ ] Contact photos next to people. The People API returns contacts'
+- [x] Contact photos next to people. The People API returns contacts'
       photos (`photos` in the read mask, also for "other contacts").
       Shown in the list and the reader, alongside the "Sender logos" idea
       above.
@@ -13617,6 +13617,14 @@ Releasing).*
       the photos; they come from a Google image host, which the privacy
       policy and Settings → Privacy must then say)
       *(moved from "Later / unscheduled" → Gmail and Google features, if there's room, 2026-12-17)*
+      Built (owner, 2026-12-20: in the list and the reader, from saved and
+      other contacts, no setting unless the defaults turn out too noisy).
+      The contacts refresh keeps each contact's own photo address (not the
+      letter Google draws for people without one); after a sync pass, each
+      account's worker downloads new and changed photos from Google's image
+      host into the encrypted cache (`contact_photos`). The reader shows the photo in
+      place of the initial, on each email and in the person card; a row shows
+      the first other person's photo, only when they have one.
 
 - [ ] Create a calendar event from an email. Gmail's "Create event" fills
       the title, guests and description from the email. The app already
@@ -13688,6 +13696,12 @@ Releasing).*
         `docs/FEATURES.md` line add labeling and archiving (each its own
         switch per account), and the AI apps picture shows the four
         switches. The policy's line changed with the feature.
+      - Contact photos: the policy's list of what leaves the computer says
+        the app downloads contacts' photos from Google, and its list of what
+        is stored adds them (deleted with the account and by Delete all
+        data); a `docs/FEATURES.md` line, and a card line if a card covers
+        the list or the reader. Pictures need photos in demo mode, and the
+        demo's made-up Google has none yet.
 
 ## 1.0.0
 

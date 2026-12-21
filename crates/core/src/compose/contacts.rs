@@ -33,11 +33,12 @@ pub struct Contact {
 const MAX_CONTACT_PAGES: usize = 20;
 
 /// Replaces an account's Google contacts with what the People API has:
-/// saved contacts and Gmail's automatic "other contacts". An account that
+/// saved contacts and Gmail's automatic "other contacts", with the address
+/// of each one's own photo (`contact_photos` downloads them). An account that
 /// signed in before the app asked for contacts gets a 403; the caller logs
 /// it and carries on (suggestions still come from mail).
 pub async fn refresh_google(db: &Db, gmail: &GmailClient, account: AccountId) -> Result<usize> {
-    let mut rows: Vec<(String, Option<String>, &str)> = Vec::new();
+    let mut rows: Vec<(String, Option<String>, &str, Option<String>)> = Vec::new();
     for kind in ["saved", "other"] {
         let mut token: Option<String> = None;
         for _ in 0..MAX_CONTACT_PAGES {
@@ -52,10 +53,11 @@ pub async fn refresh_google(db: &Db, gmail: &GmailClient, account: AccountId) ->
                     .first()
                     .map(|n| n.display_name.trim().to_string())
                     .filter(|n| !n.is_empty());
+                let photo = crate::contact_photos::own_photo(&person.photos);
                 for e in &person.email_addresses {
                     let email = e.value.trim();
                     if email.contains('@') {
-                        rows.push((email.to_string(), name.clone(), kind));
+                        rows.push((email.to_string(), name.clone(), kind, photo.clone()));
                     }
                 }
             }
@@ -71,10 +73,10 @@ pub async fn refresh_google(db: &Db, gmail: &GmailClient, account: AccountId) ->
         "DELETE FROM google_contacts WHERE account_id = ?1",
         [account],
     )?;
-    for (email, name, kind) in &rows {
+    for (email, name, kind, photo) in &rows {
         tx.execute(
-            "INSERT OR IGNORE INTO google_contacts (account_id, email, name, kind) VALUES (?1, ?2, ?3, ?4)",
-            params![account, email, name, kind],
+            "INSERT OR IGNORE INTO google_contacts (account_id, email, name, kind, photo_url) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![account, email, name, kind, photo],
         )?;
     }
     tx.commit()?;

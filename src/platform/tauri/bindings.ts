@@ -293,6 +293,13 @@ export const commands = {
 	 */
 	contactsList: () => typedError<Contact[], AppError>(__TAURI_INVOKE("contacts_list")),
 	/**
+	 *  Every contact photo the cache holds (IDs, accounts and addresses; no
+	 *  pictures), for the list and the reader to look people up in.
+	 */
+	contactPhotos: () => typedError<ContactPhoto[], AppError>(__TAURI_INVOKE("contact_photos")),
+	/**  One contact photo as a `data:` URL, or nothing if it's gone. */
+	contactPhoto: (id: ContactPhotoId) => typedError<string | null, AppError>(__TAURI_INVOKE("contact_photo", { id })),
+	/**
 	 *  Who counts as outside this account's organization while writing from it
 	 *  (its domains and its Google contacts), for the warning Gmail shows.
 	 */
@@ -1225,6 +1232,15 @@ export type Contact = {
 	 */
 	wrote: boolean,
 };
+
+/**  A photo the cache holds, without its picture. */
+export type ContactPhoto = {
+	id: ContactPhotoId,
+	accountId: AccountId,
+	email: string,
+};
+
+export type ContactPhotoId = number;
 
 /**  The number a folder shows in the sidebar. */
 export type CountShown = 

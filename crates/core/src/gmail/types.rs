@@ -217,6 +217,26 @@ pub struct Person {
     pub names: Vec<PersonName>,
     #[serde(default)]
     pub email_addresses: Vec<PersonEmail>,
+    #[serde(default)]
+    pub photos: Vec<PersonPhoto>,
+}
+
+/// A contact's photo. `default` marks the letter Google draws for someone
+/// without one.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct PersonPhoto {
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub default: bool,
+    #[serde(default)]
+    pub metadata: PhotoMetadata,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct PhotoMetadata {
+    #[serde(default)]
+    pub primary: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

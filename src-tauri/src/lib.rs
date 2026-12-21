@@ -116,6 +116,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::smtp_identity_remove,
             commands::smtp_identity_test,
             commands::contacts_list,
+            commands::contact_photos,
+            commands::contact_photo,
             commands::compose_outside_rule,
             commands::message_bcc,
             commands::message_unsubscribe_fill,
