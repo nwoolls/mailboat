@@ -13788,6 +13788,17 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
 
 ## Later / unscheduled
 
+- [ ] rusqlite 0.44 *(held back on Dependabot's #525, 2026-12-21)*. It
+      needs `libsqlite3-sys` 0.41, built on SQLite 3.55.0. The copy in
+      `vendor/libsqlite3-sys` can move to it only when a `sqlite3mc-src`
+      release wraps that SQLite (`docs/DEVELOPMENT.md` → "The encrypting
+      SQLite", step 3). SQLite3 Multiple Ciphers 2.8.0 is on 3.54.1.
+      rusqlite stays on 0.43 meanwhile, with an ignore in
+      `.github/dependabot.yml`. When that release is out: remove the
+      ignore, follow the runbook, and change the `ToSql` code for the ID
+      types in `crates/core/src/model.rs` (0.44's `to_sql` writes into an
+      `Assign` rather than returning a value).
+
 - Waiting on you and waiting on them: *moved to 0.7.0 (2026-12-17)*
 
 - Linux notifications held up by a service that never answers: *moved to 0.7.0 (2026-12-17)*
