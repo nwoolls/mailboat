@@ -875,7 +875,8 @@ async fn labels_only_where_allowed_and_only_on_visible_emails() {
         .mount(&server)
         .await;
     let m = mail();
-    for (account, gmail_id) in [(m.a, "Label_1"), (m.b, "Label_1")] {
+    // The same name in both accounts, under a different Gmail ID in B.
+    for (account, gmail_id) in [(m.a, "Label_1"), (m.b, "Label_9")] {
         store::sync_labels(
             &mut m.db.conn(),
             account,
@@ -885,6 +886,7 @@ async fn labels_only_where_allowed_and_only_on_visible_emails() {
                 system("TRASH"),
                 user_label(gmail_id, "Receipts"),
                 user_label("Label_2", "Old"),
+                user_label("Label_3", "École"),
             ],
         )
         .unwrap();
@@ -945,6 +947,30 @@ async fn labels_only_where_allowed_and_only_on_visible_emails() {
     let r = call(&c, "label_conversation", args.clone()).await;
     assert!(text(&r).contains("isn't allowed"), "{}", text(&r));
     assert!(requests(&server).await.is_empty());
+    // B's own conversation gets B's label of that name.
+    ok(&call(
+        &c,
+        "label_conversation",
+        json!({ "conversation_id": m.b_thread.0, "add": ["Receipts"] }),
+    )
+    .await);
+    assert_eq!(
+        requests(&server).await,
+        ["POST /gmail/v1/users/me/messages/t1/modify"]
+    );
+    let sent: Value = server.received_requests().await.unwrap()[0]
+        .body_json()
+        .unwrap();
+    assert_eq!(
+        sent,
+        json!({ "addLabelIds": ["Label_9"], "removeLabelIds": [] })
+    );
+    server.reset().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .mount(&server)
+        .await;
+    h.changed.lock().unwrap().clear();
 
     share_all(
         &m.db,
@@ -978,7 +1004,6 @@ async fn labels_only_where_allowed_and_only_on_visible_emails() {
 
     let done = ok(&call(&c, "label_conversation", args).await);
     assert_eq!(done["labels"], json!(["Receipts"]));
-    assert_eq!(*h.changed.lock().unwrap(), [m.a]);
     // Only the email outside the Trash, with A's own label IDs.
     assert_eq!(
         requests(&server).await,
@@ -991,6 +1016,15 @@ async fn labels_only_where_allowed_and_only_on_visible_emails() {
         sent,
         json!({ "addLabelIds": ["Label_1"], "removeLabelIds": ["Label_2"] })
     );
+    // Names match whatever their case, beyond ASCII too.
+    let accented = ok(&call(
+        &c,
+        "label_conversation",
+        json!({ "conversation_id": order.0, "add": ["école"] }),
+    )
+    .await);
+    assert_eq!(accented["labels"], json!(["Receipts", "École"]));
+    assert_eq!(*h.changed.lock().unwrap(), [m.a, m.a]);
     let binned_labels: Vec<String> = {
         let conn = m.db.conn();
         let mut stmt = conn
@@ -1020,7 +1054,7 @@ async fn labels_only_where_allowed_and_only_on_visible_emails() {
     let entries = log::recent(&m.db.conn(), 0, 10).unwrap().entries;
     let labeled = entries
         .iter()
-        .find(|e| e.tool == "label_conversation" && e.ok)
+        .find(|e| e.tool == "label_conversation" && e.ok && e.detail.contains("removed"))
         .unwrap();
     assert_eq!(labeled.detail, "added \"receipts\"; removed \"Old\"");
     assert_eq!(labeled.account_id, Some(m.a));
@@ -1091,4 +1125,82 @@ async fn archives_only_where_allowed() {
         .unwrap()
         .contains("wasn't in the Inbox"));
     assert_eq!(requests(&server).await.len(), 1);
+}
+
+/// Gmail takes one email and refuses the other: the one it took keeps its
+/// label, the window still refreshes, and the AI app is told where the
+/// labels ended up.
+#[tokio::test]
+async fn a_partly_refused_label_change_says_where_it_ended() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/messages/took/modify"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/messages/refused/modify"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({})))
+        .mount(&server)
+        .await;
+    let m = mail();
+    store::sync_labels(
+        &mut m.db.conn(),
+        m.a,
+        &[
+            system("INBOX"),
+            system("SPAM"),
+            system("TRASH"),
+            user_label("Label_1", "Receipts"),
+        ],
+    )
+    .unwrap();
+    let email = |id: &str, at: i64| IncomingMessage {
+        gmail_message_id: id.into(),
+        label_ids: vec!["INBOX".into()],
+        internal_date: at,
+        subject: "Order shipped".into(),
+        ..Default::default()
+    };
+    store::upsert_thread(
+        &mut m.db.conn(),
+        m.a,
+        &IncomingThread {
+            gmail_thread_id: "order".into(),
+            messages: vec![email("took", 2_000), email("refused", 3_000)],
+        },
+    )
+    .unwrap();
+    let order: ThreadId =
+        m.db.conn()
+            .query_row(
+                "SELECT id FROM threads WHERE account_id = ?1 AND gmail_thread_id = 'order'",
+                [m.a],
+                |r| r.get(0),
+            )
+            .unwrap();
+    share_all(
+        &m.db,
+        McpSettings {
+            read: vec![m.a],
+            labels: vec![m.a],
+            ..McpSettings::default()
+        },
+    );
+    let h = host(Some(server.uri()));
+    let c = connect(m.db.clone(), h.clone()).await;
+
+    let r = call(
+        &c,
+        "label_conversation",
+        json!({ "conversation_id": order.0, "add": ["Receipts"] }),
+    )
+    .await;
+    assert_eq!(r.is_error, Some(true));
+    assert!(
+        text(&r).contains("Its labels now: Receipts."),
+        "{}",
+        text(&r)
+    );
+    assert_eq!(*h.changed.lock().unwrap(), [m.a]);
 }

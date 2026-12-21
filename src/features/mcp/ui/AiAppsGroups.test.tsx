@@ -73,22 +73,24 @@ describe("AiAppsGroups", () => {
   it("allowing labels or archiving shares the account too", () => {
     render(<AiAppsGroups />);
     fireEvent.click(
-      screen.getByRole("switch", { name: "AI apps can label conversations in me@gmail.com" }),
+      screen.getByRole("switch", { name: "AI apps can label conversations in me@work.example" }),
     );
     expect(save.mock.calls.at(-1)![0].mcp).toEqual({
-      read: [1],
+      read: [2],
       drafts: [],
-      labels: [1],
+      labels: [2],
       archive: [],
     });
     fireEvent.click(
-      screen.getByRole("switch", { name: "AI apps can archive conversations in me@gmail.com" }),
+      screen.getByRole("switch", {
+        name: "AI apps can archive conversations in me@work.example",
+      }),
     );
     expect(save.mock.calls.at(-1)![0].mcp).toEqual({
-      read: [1],
+      read: [2],
       drafts: [],
       labels: [],
-      archive: [1],
+      archive: [2],
     });
   });
 

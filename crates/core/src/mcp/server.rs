@@ -366,6 +366,12 @@ fn date(ms: i64) -> String {
     )
 }
 
+/// Label names match whatever their case, in any script ("École" and
+/// "école").
+fn same_name(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
 fn person(a: &Address) -> String {
     match a.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
         Some(n) => format!("{n} <{}>", a.email),
@@ -674,10 +680,7 @@ impl MailServer {
         if add.is_empty() && remove.is_empty() {
             return Err("Which labels? (`add`, `remove`)".into());
         }
-        if let Some(both) = add
-            .iter()
-            .find(|a| remove.iter().any(|r| r.eq_ignore_ascii_case(a)))
-        {
+        if let Some(both) = add.iter().find(|a| remove.iter().any(|r| same_name(r, a))) {
             return Err(format!("\"{both}\" is in both `add` and `remove`."));
         }
         // The account's own labels only: names are per account, and a
@@ -690,7 +693,7 @@ impl MailServer {
                 .map(|n| {
                     labels
                         .iter()
-                        .find(|l| l.name.eq_ignore_ascii_case(n))
+                        .find(|l| same_name(&l.name, n))
                         .map(|l| l.id)
                         .ok_or_else(|| {
                             format!(
@@ -721,21 +724,34 @@ impl MailServer {
             return Err("That conversation has no emails to label.".into());
         }
         let host = self.host.clone();
-        crate::actions::change_message_labels(
+        let result = crate::actions::change_message_labels(
             &self.db,
             |a| host.gmail(a),
             &emails,
             &add_ids,
             &remove_ids,
         )
-        .await
-        .map_err(fail)?;
+        .await;
+        // Gmail may take some emails and refuse others: the ones it took
+        // keep their change, so the window refreshes either way and the AI
+        // app hears where the labels ended up.
         self.host.mail_changed(account);
-        let now = self.visible(scope, id)?;
+        let now = self.label_names(&self.visible(scope, id)?)?;
+        if let Err(e) = result {
+            return Err(format!(
+                "Gmail refused the change for some or all of its emails ({}). Its labels now: {}.",
+                fail(e),
+                if now.is_empty() {
+                    "none".to_string()
+                } else {
+                    now.join(", ")
+                }
+            ));
+        }
         Ok(Labeled {
             conversation_id: id.0,
             account: scope.email(account),
-            labels: self.label_names(&now)?,
+            labels: now,
         })
     }
 

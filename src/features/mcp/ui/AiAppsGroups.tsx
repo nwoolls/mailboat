@@ -22,6 +22,9 @@ import {
   type Permission,
 } from "../model/access";
 
+import { LOG_PAGE_SIZE, lastLogPage, logPageRange } from "../model/logPages";
+import { APP_NAME } from "../../../shared/lib/brand";
+
 /** The switches on each account's row: reading, and what needs it. */
 const SWITCHES: {
   kind: "read" | Permission;
@@ -33,8 +36,6 @@ const SWITCHES: {
   { kind: "labels", text: "Label", label: (e) => `AI apps can label conversations in ${e}` },
   { kind: "archive", text: "Archive", label: (e) => `AI apps can archive conversations in ${e}` },
 ];
-import { LOG_PAGE_SIZE, lastLogPage, logPageRange } from "../model/logPages";
-import { APP_NAME } from "../../../shared/lib/brand";
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -42,8 +43,8 @@ function errorText(e: unknown): string {
 
 /**
  * Settings → AI → AI apps: which accounts Claude Desktop, Claude Code and
- * other MCP apps may read (and draft in), connecting them, and what they
- * asked for. Nothing is shared until an account is turned on here.
+ * other MCP apps may read (and save drafts in, label and archive),
+ * connecting them, and what they asked for. Nothing is shared until an account is turned on here.
  */
 export function AiAppsGroups() {
   const settings = useAppSettings().data;
