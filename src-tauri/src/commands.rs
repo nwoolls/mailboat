@@ -1627,6 +1627,26 @@ pub fn contacts_list(state: State<'_, AppState>) -> CmdResult<Vec<Contact>> {
     Ok(compose::contacts::all(&state.db.conn())?)
 }
 
+/// Every contact photo the cache holds (IDs, accounts and addresses; no
+/// pictures), for the list and the reader to look people up in.
+#[tauri::command]
+#[specta::specta]
+pub fn contact_photos(
+    state: State<'_, AppState>,
+) -> CmdResult<Vec<mail_core::contact_photos::ContactPhoto>> {
+    Ok(mail_core::contact_photos::index(&state.db.conn())?)
+}
+
+/// One contact photo as a `data:` URL, or nothing if it's gone.
+#[tauri::command]
+#[specta::specta]
+pub fn contact_photo(
+    state: State<'_, AppState>,
+    id: mail_core::model::ContactPhotoId,
+) -> CmdResult<Option<String>> {
+    Ok(mail_core::contact_photos::data_url(&state.db.conn(), id)?)
+}
+
 /// Who counts as outside this account's organization while writing from it
 /// (its domains and its Google contacts), for the warning Gmail shows.
 #[tauri::command]

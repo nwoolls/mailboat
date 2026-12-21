@@ -1,0 +1,68 @@
+import { expect, test } from "@playwright/test";
+
+/**
+ * Contact photos (0.7.0): a person's photo from Google Contacts shows on
+ * their conversations' rows and beside their emails, in the conversation's
+ * own account. Rows of people without one stay as they were, and the
+ * reader keeps their initial. Your own emails show your account's Google
+ * profile picture. The harness gives Maya a photo and the personal account
+ * a picture (`&photos=demo`).
+ */
+
+const MAYA = /Maya/;
+
+test("a row shows the photo of a person who has one, and only theirs", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&photos=demo");
+  const rows = page.getByRole("option");
+  await expect(rows.first()).toBeVisible();
+  const maya = rows.filter({ hasText: MAYA }).first();
+  await expect(maya.locator("img")).toHaveCount(1);
+  await expect(maya.locator("img")).toHaveAttribute("src", /^data:image\//);
+  // A row with no one who has a photo shows none (checked once Maya's has
+  // loaded, so the photos are in).
+  const other = rows.filter({ hasNotText: MAYA }).first();
+  await expect(other).toBeVisible();
+  await expect(other.locator("img")).toHaveCount(0);
+});
+
+test("without photos, rows show none", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
+  const rows = page.getByRole("option");
+  await expect(rows.first()).toBeVisible();
+  await expect(page.getByRole("listbox", { name: "Conversations" }).locator("img")).toHaveCount(0);
+});
+
+test("the reader shows the photo in place of the initial", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&photos=demo");
+  await page.getByRole("option").filter({ hasText: MAYA }).first().click();
+  const fromMaya = page
+    .locator("section[data-message-id]")
+    .filter({ has: page.locator(".email-head", { hasText: MAYA }) })
+    .first();
+  await expect(fromMaya.locator(".email-head img")).toHaveAttribute("src", /^data:image\//);
+});
+
+test("your own card shows your account's picture", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&photos=demo");
+  await page.getByRole("option").filter({ hasText: MAYA }).first().click();
+  const card = page.locator("section[data-message-id]").first();
+  const details = card.getByRole("button", { name: "Details" });
+  await details.click();
+  await expect(details).toHaveAttribute("aria-expanded", "true");
+  // Maya's card: her contact photo.
+  await card.getByRole("button", { name: /^Maya Chen </ }).click();
+  const mayaCard = page.getByRole("menu", { name: "Maya Chen" });
+  const mayaSrc = await mayaCard.locator("img").getAttribute("src");
+  expect(mayaSrc).toMatch(/^data:image\//);
+  await page.keyboard.press("Escape");
+  await expect(mayaCard).toBeHidden();
+  // Yours: the account's own picture, not Maya's.
+  await card.getByRole("button", { name: /^Alex Rivera </ }).click();
+  const own = page.getByRole("menu", { name: "Alex Rivera" }).locator("img");
+  await expect(own).toHaveAttribute("src", /^data:image\//);
+  expect(await own.getAttribute("src")).not.toBe(mayaSrc);
+});

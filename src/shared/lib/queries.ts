@@ -16,6 +16,7 @@ import type {
   AccountId,
   AccountSyncState,
   Answer,
+  ContactPhotoId,
   FillProgress,
   AppSettings,
   MailView,
@@ -34,6 +35,7 @@ import type {
 } from "../../platform/tauri/bindings";
 import { IS_TAURI, isNotFound, unwrap } from "../../platform/tauri/ipc";
 import { showToast } from "./toast";
+import { photoLookup } from "./contactPhotos";
 import { newRequestId } from "../../features/ai/ui/stream";
 import type { Draft } from "../../features/compose/model/draft";
 import { replyTarget } from "../../features/compose/model/replyTarget";
@@ -92,6 +94,9 @@ export const keys = {
   contacts: ["contacts"] as const,
   outsideRule: (account: AccountId) => ["contacts", "outside", account] as const,
   hiddenContacts: ["contacts", "hidden"] as const,
+  // Under "contacts", so mail changing (photos downloaded) reads it again.
+  contactPhotos: ["contacts", "photos"] as const,
+  contactPhoto: (id: ContactPhotoId) => ["contactPhoto", id] as const,
   templates: ["templates"] as const,
   savedSearches: ["savedSearches"] as const,
   // Under the unread counts' key, so whatever refreshes those (new mail,
@@ -512,6 +517,30 @@ export function useContacts() {
     queryKey: keys.contacts,
     queryFn: () => unwrap(commands.contactsList()),
     enabled: IS_TAURI,
+    staleTime: Infinity,
+  });
+}
+
+/**
+ * Which people have a contact photo, per account: a lookup from
+ * `photoKey(account, address)` to the photo's ID. A new photo comes under
+ * a new ID, so pictures already read are kept (`useContactPhoto`).
+ */
+export function useContactPhotos() {
+  return useQuery({
+    queryKey: keys.contactPhotos,
+    queryFn: async () => photoLookup((await unwrap(commands.contactPhotos())) ?? []),
+    enabled: IS_TAURI,
+    staleTime: Infinity,
+  });
+}
+
+/** One contact photo as a `data:` URL, read once per ID. */
+export function useContactPhoto(id: ContactPhotoId | undefined) {
+  return useQuery({
+    queryKey: keys.contactPhoto(id ?? 0),
+    queryFn: () => unwrap(commands.contactPhoto(id ?? 0)),
+    enabled: IS_TAURI && id !== undefined,
     staleTime: Infinity,
   });
 }

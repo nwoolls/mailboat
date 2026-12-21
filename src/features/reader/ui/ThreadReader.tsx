@@ -589,7 +589,11 @@ function ThreadBody({
                     {...{ [EMAIL_HEADER_ATTR]: "" }}
                   >
                     <div className="flex h-7 items-center gap-3">
-                      <PersonInitial name={name} />
+                      <PersonInitial
+                        name={name}
+                        accountId={data.thread.accountId}
+                        email={m.from.email}
+                      />
                       {/* Resting the pointer here opens the sender's card;
                       a click still opens or closes the email, as the
                       header is its button. Details has them as buttons. */}

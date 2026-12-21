@@ -7,6 +7,9 @@ import { ComposeIcon, CopyIcon, SearchIcon } from "../../../shared/ui/icons";
 import { Menu, type MenuAnchor } from "../../../shared/ui/Menu";
 import { personName, personSearch } from "../model/personCard";
 import { imeKey } from "../../../shared/lib/platform";
+import { ownPicture, photoFor } from "../../../shared/lib/contactPhotos";
+import { useAccounts, useContactPhotos } from "../../../shared/lib/queries";
+import { ContactPhoto, RoundPicture } from "../../../shared/ui/ContactPhoto";
 
 /** What a person's card can do outside the reader. */
 export type PersonActions = {
@@ -52,18 +55,41 @@ function anchorBy(el: Element): MenuAnchor {
   return { x: r.left, y: r.bottom + 4 };
 }
 
-/** A person's initial in a circle, as on an email's header. */
-export function PersonInitial({ name, large }: { name: string; large?: boolean }) {
-  return (
+/**
+ * A person's photo, or their initial in a circle, as on an email's header.
+ * For one of your accounts, its Google profile picture, as in the sidebar;
+ * for anyone else, the photo they have in the conversation's account
+ * (`contact_photos`).
+ */
+export function PersonInitial({
+  name,
+  large,
+  accountId,
+  email,
+}: {
+  name: string;
+  large?: boolean;
+  accountId?: AccountId;
+  email?: string;
+}) {
+  const { data: photos } = useContactPhotos();
+  const { data: accounts } = useAccounts();
+  const size = large ? "h-11 w-11" : "h-7 w-7";
+  const initial = (
     <span
       aria-hidden
       className={`flex shrink-0 items-center justify-center rounded-full bg-selection-strong font-semibold text-content/80 ${
-        large ? "h-11 w-11 text-lg" : "h-7 w-7 text-xs"
+        large ? `${size} text-lg` : `${size} text-xs`
       }`}
     >
       {name.trim().charAt(0).toUpperCase() || "?"}
     </span>
   );
+  const own = ownPicture(accounts, email);
+  if (own) return <RoundPicture key={own} src={own} className={size} fallback={initial} />;
+  const photo = photoFor(photos, accountId, email);
+  if (photo === undefined) return initial;
+  return <ContactPhoto id={photo} className={size} fallback={initial} />;
 }
 
 /**
@@ -281,7 +307,7 @@ export function PersonCard({
       onPointerLeave={card.hoverEnd}
     >
       <div className="flex items-center gap-3 px-2 pt-2 pb-3">
-        <PersonInitial name={name} large />
+        <PersonInitial name={name} large accountId={accountId} email={person.email} />
         <div className="min-w-0 flex-1">
           {named && (
             <div className="truncate font-medium" title={named}>

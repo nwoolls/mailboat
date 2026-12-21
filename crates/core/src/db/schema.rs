@@ -766,3 +766,21 @@ CREATE TABLE IF NOT EXISTS ai_translations (
   FOREIGN KEY (account_id, message_id) REFERENCES messages (account_id, id) ON DELETE CASCADE
 );
 "#;
+
+/// Contact photos (`contact_photos`): the address of each Google contact's
+/// own photo (none for the letter Google draws for people without one), and
+/// a copy of each photo, downloaded once per address so showing it makes no
+/// request. One per account and address; a new photo replaces the old one
+/// under a new `id`, which the window uses to know it changed.
+pub const MIGRATION_V41: &str = r#"
+ALTER TABLE google_contacts ADD COLUMN photo_url TEXT;
+CREATE TABLE IF NOT EXISTS contact_photos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  email TEXT NOT NULL COLLATE NOCASE,
+  url TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  data BLOB NOT NULL,
+  UNIQUE (account_id, email)
+);
+"#;

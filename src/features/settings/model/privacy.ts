@@ -98,7 +98,9 @@ export function leavesRows(
       id: "google",
       where: "Google",
       gets: "Your mail and drafts, contacts and meeting invitations, and your search words, typed or saved, when a search reaches past the mail stored here.",
-      when: "When the app syncs, when you act on mail, and when a list or search reaches older mail.",
+      // `contact_photos`: the photos are downloaded from Google's image
+      // host after a sync pass, once the contacts are read.
+      when: "When the app syncs (a sync also downloads your contacts' photos), when you act on mail, and when a list or search reaches older mail.",
       now: "Always, for every account you add.",
       change: null,
     },
@@ -214,7 +216,7 @@ export function staysOnThisComputer(
     // `sealed::OpenedCopies`, emptied at quit and at the next start.
     {
       title: "Mail cache",
-      text: `Your mail, with its attachments and up to ${settings.imageCacheMb} MB of downloaded images, encrypted with a key kept in the system keychain. An attachment or image you open in another app gets a temporary unencrypted copy.`,
+      text: `Your mail, with its attachments, your contacts' photos and up to ${settings.imageCacheMb} MB of downloaded images, encrypted with a key kept in the system keychain. An attachment or image you open in another app gets a temporary unencrypted copy.`,
     },
     {
       title: "Passwords and sign-ins",

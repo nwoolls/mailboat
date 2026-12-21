@@ -42,6 +42,11 @@ pub struct SyncConfig {
     /// Downloads new mail's remote images after each pass (Settings can
     /// turn it off); `None` never does (tests).
     pub images: Option<crate::mail::prefetch::Prefetch>,
+    /// Downloads contacts' photos after a pass (only when `images` is set,
+    /// with a client of their own: `contact_photos::photo_client`).
+    /// Demo mode turns it off: its photos are made up and stored at the
+    /// start (`demo::seed_photos`), and its Google has none to give.
+    pub contact_photos: bool,
     /// How often a long first sync stops to pick up mail that arrived since
     /// it began, so new mail shows within minutes instead of after
     /// thousands of old conversations.
@@ -64,6 +69,7 @@ impl Default for SyncConfig {
             ],
             body_prefetch: 25,
             images: None,
+            contact_photos: true,
             catch_up_every: Duration::from_secs(120),
         }
     }
