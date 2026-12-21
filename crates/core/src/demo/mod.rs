@@ -225,9 +225,9 @@ fn seed_for_accounts(
     seed_mail_servers(db, added, &data.mail_servers)
 }
 
-/// Made-up contact photos (`demo/photos`), drawn shapes rather than faces,
-/// by the key of the person in `demo/mail.json`. Some people have none, as
-/// in a real address book.
+/// Made-up contact photos (`demo/photos`: drawn avatars, CC0, see its
+/// README), by the key of the person in `demo/mail.json`. Some people have
+/// none, as in a real address book.
 const PHOTOS: [(&str, &[u8]); 8] = [
     (
         "maya",

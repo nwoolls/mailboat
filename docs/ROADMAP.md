@@ -13702,7 +13702,7 @@ Releasing).*
         the app downloads contacts' photos from Google, and its list of what
         is stored adds them (deleted with the account and by Delete all
         data); a `docs/FEATURES.md` line, and a card line if a card covers
-        the list or the reader. Demo mode has made-up photos (drawn shapes,
+        the list or the reader. Demo mode has made-up photos (drawn avatars,
         `demo/photos`) for most of its people and for the account itself.
 
 ## 1.0.0
