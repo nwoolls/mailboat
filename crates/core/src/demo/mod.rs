@@ -220,8 +220,110 @@ fn seed_for_accounts(
         })
         .collect::<Result<Vec<_>>>()?;
     crate::saved_searches::seed(&conn, &folders)?;
+    seed_photos(&conn, data, added)?;
     drop(conn);
     seed_mail_servers(db, added, &data.mail_servers)
+}
+
+/// Made-up contact photos (`demo/photos`), drawn shapes rather than faces,
+/// by the key of the person in `demo/mail.json`. Some people have none, as
+/// in a real address book.
+const PHOTOS: [(&str, &[u8]); 8] = [
+    (
+        "maya",
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../demo/photos/maya.png"
+        )),
+    ),
+    (
+        "sam",
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../demo/photos/sam.png"
+        )),
+    ),
+    (
+        "tomas",
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../demo/photos/tomas.png"
+        )),
+    ),
+    (
+        "priya",
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../demo/photos/priya.png"
+        )),
+    ),
+    (
+        "jordan",
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../demo/photos/jordan.png"
+        )),
+    ),
+    (
+        "lena",
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../demo/photos/lena.png"
+        )),
+    ),
+    (
+        "mei",
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../demo/photos/mei.png"
+        )),
+    ),
+    (
+        "omar",
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../demo/photos/omar.png"
+        )),
+    ),
+];
+
+/// The demo accounts' own Google picture, made up like the others.
+const OWN_PICTURE: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../demo/photos/me.png"
+));
+
+/// The demo accounts' picture as the `data:` URL the account keeps, so the
+/// window shows it without asking anyone.
+fn own_picture() -> String {
+    use base64::Engine;
+    format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(OWN_PICTURE)
+    )
+}
+
+/// Stores the made-up photos for each added account, as if downloaded.
+/// The demo's sync never downloads photos (`SyncConfig::contact_photos`),
+/// so these stay and nothing is asked of Google's image host.
+fn seed_photos(
+    conn: &rusqlite::Connection,
+    data: &DemoData,
+    added: &[(crate::model::AccountId, String)],
+) -> Result<()> {
+    for (account, _) in added {
+        for (key, bytes) in PHOTOS {
+            let Some(person) = data.people.get(key) else {
+                continue;
+            };
+            conn.execute(
+                "INSERT OR REPLACE INTO contact_photos (account_id, email, url, mime, data)
+                 VALUES (?1, ?2, ?3, 'image/png', ?4)",
+                rusqlite::params![account, person.email, format!("demo:{key}"), bytes],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// Gets a fresh database ready for a demo that starts with no accounts, as
@@ -280,7 +382,7 @@ async fn add_account(
             google_sub: &sub,
             email: &account.email,
             display_name: Some(&account.name),
-            avatar_url: None,
+            avatar_url: Some(&own_picture()),
             oauth_client: "demo",
         },
     )?

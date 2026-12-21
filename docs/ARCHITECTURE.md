@@ -409,7 +409,10 @@ fresh one; small parts come with the message and have no ID at all.
   the first other person's photo, only when they have one. For an address
   that is one of your accounts, the reader and the person card show that
   account's Google profile picture instead, loaded from its address as the
-  sidebar does (`ownPicture`).
+  sidebar does (`ownPicture`). Demo mode stores made-up photos
+  (`demo/photos`, drawn shapes) and gives its accounts a made-up picture
+  when it starts, and its sync downloads none (`SyncConfig::contact_photos`),
+  so the demo never asks Google's image host.
 - **Quoting a selection** (Milestone 7): text selected in a message (the
   frame last clicked into, `selectedInMessage` in `MessageFrame`) makes a
   reply or forward answer that message and quote just that text

@@ -901,3 +901,37 @@ async fn the_demo_lists_offer_unsubscribe_and_leaving_works_without_sending() {
         climbers.account_id
     );
 }
+
+#[tokio::test]
+async fn prepare_gives_each_account_made_up_photos_and_a_picture() {
+    let (google, data) = start().await;
+    let db = Db::open_in_memory().unwrap();
+    let added = demo::prepare(&db, &http(), &google, &data).await.unwrap();
+    let photos = mail_core::contact_photos::index(&db.conn()).unwrap();
+    for (account, _) in &added {
+        let mine: Vec<&str> = photos
+            .iter()
+            .filter(|p| p.account_id == *account)
+            .map(|p| p.email.as_str())
+            .collect();
+        assert!(
+            mine.contains(&data.people["maya"].email.as_str()),
+            "{mine:?}"
+        );
+        // Some people have no photo, as in a real address book.
+        assert!(!mine.contains(&data.people["ana"].email.as_str()));
+    }
+    let maya = photos
+        .iter()
+        .find(|p| p.email == data.people["maya"].email)
+        .unwrap();
+    let url = mail_core::contact_photos::data_url(&db.conn(), maya.id)
+        .unwrap()
+        .unwrap();
+    assert!(url.starts_with("data:image/png;base64,"));
+    for account in accounts::list(&db.conn()).unwrap() {
+        assert!(account
+            .avatar_url
+            .is_some_and(|u| u.starts_with("data:image/png;base64,")));
+    }
+}

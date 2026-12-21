@@ -305,7 +305,7 @@ async fn run_worker(
                         &format!("sent copies failed ({}): {}", e.kind(), e.for_log()),
                     ),
                 }
-                if contacts_fresh && photos_due {
+                if config.contact_photos && contacts_fresh && photos_due {
                     if let Some(prefetch) = &config.images {
                         photos_due = load_photos(&db, &prefetch.http, &*events, account).await;
                     }

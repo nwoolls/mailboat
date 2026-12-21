@@ -468,6 +468,7 @@ pub fn run() {
                             files.clone(),
                         ),
                     )?),
+                    contact_photos: mode != mode::Mode::Demo,
                     ..SyncConfig::default()
                 },
                 WorkerTiming::default(),
