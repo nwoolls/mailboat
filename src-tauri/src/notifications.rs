@@ -943,7 +943,7 @@ mod linux {
         /// so its body is written for the service that shows it. Without an
         /// answer the body is escaped (a plain service then shows `&amp;`,
         /// which is better than markup read from an email) and goes to the
-        /// name. The bus is asked first who holds the name, and the
+        /// holder asked. The bus is asked first who holds the name, and the
         /// question goes to that holder, so a service that hasn't answered
         /// an earlier call isn't asked again; with no holder (or no answer
         /// from the bus in time), it goes to the name, which can start a
@@ -990,11 +990,13 @@ mod linux {
                         (Some(owner), Some(caps)) => {
                             Asked::To(owner, caps.iter().any(|c| c == "body-markup"))
                         }
-                        _ => Asked::To(NAME.to_string(), true),
+                        _ => Asked::To(holder, true),
                     }
                 }
                 Answer::Now(Err(e)) if self.lost(&e) => Asked::Gone,
-                Answer::Now(Err(_)) => Asked::To(NAME.to_string(), true),
+                // Refused: posted to the same holder, with the body escaped,
+                // so its open call (if it hangs) is counted against it alone.
+                Answer::Now(Err(_)) => Asked::To(holder, true),
                 Answer::Late | Answer::Busy => Asked::Busy,
             }
         }
@@ -1105,9 +1107,14 @@ mod linux {
             let Some((owner, id)) = numbered(&reply) else {
                 return;
             };
-            if post.round < self.rounds.asked.load(Ordering::Acquire) {
+            let asked = self.rounds.asked.load(Ordering::Acquire);
+            if post.round < asked {
                 self.shown.lock().unwrap().left_over(&owner, id);
-                self.close(&owner, id);
+                // Closed here only when that take-back has run; otherwise it
+                // takes this one back with the rest, once.
+                if *self.rounds.done.lock().unwrap() >= asked {
+                    self.close(&owner, id);
+                }
                 return;
             }
             let evicted = self
@@ -1700,6 +1707,8 @@ mod linux_tests {
         hold_close: Arc<AtomicBool>,
         /// Never answers GetCapabilities.
         hold_caps: Arc<AtomicBool>,
+        /// Refuses GetCapabilities.
+        fail_caps: Arc<AtomicBool>,
         caps_asked: Arc<std::sync::atomic::AtomicUsize>,
         notifies: mpsc::Receiver<zbus::Message>,
         held_closes: mpsc::Receiver<zbus::Message>,
@@ -1723,15 +1732,17 @@ mod linux_tests {
             let hold_notify = Arc::new(AtomicBool::new(false));
             let hold_close = Arc::new(AtomicBool::new(false));
             let hold_caps = Arc::new(AtomicBool::new(false));
+            let fail_caps = Arc::new(AtomicBool::new(false));
             let caps_asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let (notified, notifies) = mpsc::channel();
             let (close_held, held_closes) = mpsc::channel();
             let (closed, closes) = mpsc::channel();
             let serving = connection.clone();
-            let (holding_notify, holding_close, holding_caps, asked) = (
+            let (holding_notify, holding_close, holding_caps, failing_caps, asked) = (
                 Arc::clone(&hold_notify),
                 Arc::clone(&hold_close),
                 Arc::clone(&hold_caps),
+                Arc::clone(&fail_caps),
                 Arc::clone(&caps_asked),
             );
             std::thread::spawn(move || {
@@ -1745,7 +1756,13 @@ mod linux_tests {
                     match header.member().map(|m| m.as_str()) {
                         Some("GetCapabilities") => {
                             asked.fetch_add(1, Ordering::AcqRel);
-                            if !holding_caps.load(Ordering::Acquire) {
+                            if failing_caps.load(Ordering::Acquire) {
+                                let _ = serving.reply_error(
+                                    &header,
+                                    "org.freedesktop.DBus.Error.Failed",
+                                    &"no",
+                                );
+                            } else if !holding_caps.load(Ordering::Acquire) {
                                 let _ = serving.reply(&header, &vec!["body", "actions"]);
                             }
                         }
@@ -1773,6 +1790,7 @@ mod linux_tests {
                 hold_notify,
                 hold_close,
                 hold_caps,
+                fail_caps,
                 caps_asked,
                 notifies,
                 held_closes,
@@ -1872,6 +1890,58 @@ mod linux_tests {
             *fake.issued.lock().unwrap() == [1]
         });
         assert_eq!(fake.caps_asked.load(Ordering::Acquire), 1);
+    }
+
+    /// Review (round 2): a service that refuses the question is posted to
+    /// itself, so when it then hangs, one that takes the name (and refuses
+    /// the question too) still gets the next post.
+    #[test]
+    fn a_service_that_refuses_the_question_and_hangs_holds_up_only_itself() {
+        let Some(bus) = bus() else { return };
+        let stuck = Manual::start(&bus);
+        stuck.fail_caps.store(true, Ordering::Release);
+        stuck.hold_notify.store(true, Ordering::Release);
+        let service = connect_within(&bus);
+        service.post(notice(1));
+        stuck
+            .notifies
+            .recv_timeout(Duration::from_secs(5))
+            .expect("Notify sent");
+        std::thread::sleep(LIMIT * 2);
+        let fake = Fake::default();
+        fake.no_caps.store(true, Ordering::Release);
+        let _server = serve_replacing(&bus, &fake);
+        service.post(notice(2));
+        eventually("posted to the new service", || {
+            *fake.issued.lock().unwrap() == [1]
+        });
+    }
+
+    /// Review (round 2): a post answered after a take-back it was queued
+    /// before is closed once in that take-back, even when the service
+    /// refuses.
+    #[test]
+    fn a_post_answered_after_a_take_back_is_closed_once() {
+        let Some(bus) = bus() else { return };
+        let fake = Fake::default();
+        let _server = serve(&bus, &fake);
+        let (service, _clicks) = connect(&bus);
+        fake.refuse.lock().unwrap().insert(1);
+        fake.stall.store(true, Ordering::Release);
+        service.post(notice(1));
+        eventually("the service has the post", || {
+            fake.asked.load(Ordering::Acquire) == 1
+        });
+        fake.stall.store(false, Ordering::Release);
+        service.clear_all(Duration::from_secs(10));
+        eventually("its close was tried", || {
+            !fake.attempts.lock().unwrap().is_empty()
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(*fake.attempts.lock().unwrap(), [(1, true)]);
+        // Kept for the next take-back.
+        service.clear_all(Duration::from_secs(10));
+        assert_eq!(*fake.attempts.lock().unwrap(), [(1, true), (1, true)]);
     }
 
     #[test]
