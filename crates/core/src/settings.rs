@@ -200,13 +200,18 @@ impl AppSettings {
 }
 
 /// Which accounts AI apps may use through the MCP server (`crate::mcp`),
-/// by surrogate ID. Reading and creating drafts are separate choices;
-/// drafts need reading too. Nothing is ever sent.
+/// by surrogate ID. Reading, creating drafts, labeling and archiving are
+/// separate choices; each of the others needs reading too. Nothing is ever
+/// sent.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct McpSettings {
     pub read: Vec<AccountId>,
     pub drafts: Vec<AccountId>,
+    /// Adding and removing the account's own labels on a conversation.
+    pub labels: Vec<AccountId>,
+    /// Taking a conversation out of the Inbox.
+    pub archive: Vec<AccountId>,
 }
 
 impl McpSettings {
@@ -216,6 +221,14 @@ impl McpSettings {
 
     pub fn can_draft(&self, account: AccountId) -> bool {
         self.can_read(account) && self.drafts.contains(&account)
+    }
+
+    pub fn can_label(&self, account: AccountId) -> bool {
+        self.can_read(account) && self.labels.contains(&account)
+    }
+
+    pub fn can_archive(&self, account: AccountId) -> bool {
+        self.can_read(account) && self.archive.contains(&account)
     }
 }
 
@@ -403,6 +416,11 @@ mod tests {
         // How the Inbox is split into Gmail's categories: what's shown, the
         // badge and notifications. Nothing leaves the computer for it.
         "inboxCategories",
+        // What AI apps may change in an account they already read: labels
+        // and the Inbox, which Gmail is told as for any action. Nothing
+        // more of the mail goes to the AI app for it.
+        "mcp.labels",
+        "mcp.archive",
     ];
 
     #[test]
@@ -487,6 +505,8 @@ mod tests {
             mcp: McpSettings {
                 read: vec![AccountId(1), AccountId(2)],
                 drafts: vec![AccountId(2)],
+                labels: vec![AccountId(1)],
+                archive: vec![AccountId(2)],
             },
             inbox_categories: vec![InboxCategories {
                 account_id: AccountId(2),

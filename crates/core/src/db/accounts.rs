@@ -321,6 +321,8 @@ pub fn remove(conn: &Connection, id: AccountId) -> Result<()> {
     let before = settings.mcp.clone();
     settings.mcp.read.retain(|a| *a != id);
     settings.mcp.drafts.retain(|a| *a != id);
+    settings.mcp.labels.retain(|a| *a != id);
+    settings.mcp.archive.retain(|a| *a != id);
     if settings.mcp != before {
         crate::settings::save(&tx, &settings)?;
     }
@@ -402,6 +404,8 @@ mod tests {
         s.mcp = McpSettings {
             read: vec![a.id],
             drafts: vec![a.id],
+            labels: vec![a.id],
+            archive: vec![a.id],
         };
         settings::save(&conn, &s).unwrap();
 

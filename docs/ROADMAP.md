@@ -13389,10 +13389,16 @@ Releasing).*
       row is now "Saved AI summaries and translations". The owner hasn't
       tried it yet.)*
 
-- [ ] AI apps can label and archive conversations through the MCP server
+- [x] AI apps can label and archive conversations through the MCP server
       *(moved from AI Spike 2 when it closed, owner, 2026-10-25)*: each
       its own per-account switch, like drafts, in Settings → AI → AI apps
-      *(moved from "Later / unscheduled": the policy can change now, 2026-12-17)*
+      *(moved from "Later / unscheduled": the policy can change now, 2026-12-17)*.
+      *(Built 2026-12-20: `label_conversation` puts the account's own
+      labels on a conversation or takes them off, by name, on its emails
+      outside Spam and Trash only; `archive_conversation` takes it out of
+      the Inbox. Each tool is listed only while an account allows it. No
+      tool makes a label or moves a conversation back to the Inbox. The
+      policy's AI apps line says so.)*
 
 - [ ] Fewer hosts contacted before a message is opened: options are
       remote images for people you've written to by default, prefetching
@@ -13661,6 +13667,10 @@ Releasing).*
         account), and its list of what is stored gains them; a line on
         the translation card in `docs/FEATURES.md` and the website if they
         say translations last only while the app runs.
+      - AI apps label and archive: the AI apps card and
+        `docs/FEATURES.md` line add labeling and archiving (each its own
+        switch per account), and the AI apps picture shows the four
+        switches. The policy's line changed with the feature.
 
 ## 1.0.0
 

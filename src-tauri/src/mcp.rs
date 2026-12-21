@@ -36,6 +36,10 @@ impl Host for AppHost {
         };
         let _ = event.emit(&self.app);
     }
+
+    fn mail_changed(&self, account: AccountId) {
+        let _ = MailChangedEvent::mail(account).emit(&self.app);
+    }
 }
 
 /// Serves AI apps for as long as the app runs. Only answers for accounts

@@ -39,9 +39,10 @@ To check all three from Terminal after building once:
 
 ## AI apps (Claude Desktop, Claude Code)
 
-Mailboat can let AI apps search and read your mail (and save drafts) over
-MCP, while Mailboat is open. In Settings → AI → AI apps, turn on the
-accounts to share (all are off to begin with), then press Connect for
+Mailboat can let AI apps search and read your mail over MCP, while
+Mailboat is open, and, where you allow it, save drafts and label and
+archive conversations. In Settings → AI → AI apps, turn on the accounts to
+share (all are off to begin with) and what each allows, then press Connect for
 Claude Code or Claude Desktop (quit and reopen Claude Desktop after).
 Any other MCP app can run `<Mailboat's program> --mcp`; Settings shows the
 exact command. Spam and Trash are never shared, nothing is ever sent,
