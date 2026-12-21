@@ -13625,8 +13625,9 @@ Releasing).*
       host into the encrypted cache (`contact_photos`). The reader shows the photo in
       place of the initial, on each email and in the person card; a row shows
       the first other person's photo, only when they have one. Your own
-      emails and your own card show the account's Google profile picture, the
-      one the sidebar shows (owner, 2026-12-21).
+      emails, your own card and a row only you wrote in (sent mail, drafts)
+      show the account's Google profile picture, the one the sidebar shows
+      (owner, 2026-12-21).
 
 - [ ] Create a calendar event from an email. Gmail's "Create event" fills
       the title, guests and description from the email. The app already

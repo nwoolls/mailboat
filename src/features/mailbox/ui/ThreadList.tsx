@@ -6,8 +6,8 @@ import { rowLabels } from "../model/rowLabels";
 import { rowName } from "../model/rowName";
 import { AiIcon, AttachmentIcon, MutedIcon, StarIcon } from "../../../shared/ui/icons";
 import { useAiStatus, useAppSettings, useContactPhotos } from "../../../shared/lib/queries";
-import { photoFor, rowPerson } from "../../../shared/lib/contactPhotos";
-import { ContactPhoto } from "../../../shared/ui/ContactPhoto";
+import { rowPicture } from "../../../shared/lib/contactPhotos";
+import { ContactPhoto, RoundPicture } from "../../../shared/ui/ContactPhoto";
 import { useLineSummaries } from "../../ai/ui/lineSummaries";
 import { CodePill } from "../../codes/ui/CodePill";
 import { aiChoices, isReady } from "../../ai/model/providers";
@@ -147,6 +147,7 @@ export function ThreadList({
   const lines = useLineSummaries(onScreen, summarize && !placeholder);
   const selfEmails = useMemo(() => [...accounts.values()].map((a) => a.email), [accounts]);
   const { data: photos } = useContactPhotos();
+  const accountList = useMemo(() => [...accounts.values()], [accounts]);
 
   // Fetch the next page when the user nears the end.
   const lastIndex = items.at(-1)?.index ?? 0;
@@ -245,7 +246,7 @@ export function ThreadList({
           const back = swiped?.mode === "back";
           const chips = rowLabels(t.labelIds, labelsById, viewingLabel);
           const senders = senderParts(t.senders, selfEmails);
-          const photo = photoFor(photos, t.accountId, rowPerson(t.senders, selfEmails));
+          const picture = rowPicture(t.senders, accountList, t.accountId, photos);
           // An empty summary shows the email's first words instead.
           const summary = (summarize && lines.get(t.id)) || undefined;
           return (
@@ -360,11 +361,14 @@ export function ThreadList({
                         aria-label={account.email}
                       />
                     )}
-                    {photo !== undefined && (
-                      // The first other person's photo, only when they have
-                      // one: rows without a photo keep their names where
-                      // they were.
-                      <ContactPhoto id={photo} className="h-4 w-4" />
+                    {/* The first other person's photo, only when they have
+                    one: rows without a picture keep their names where they
+                    were. Your own picture when only you wrote. */}
+                    {picture?.kind === "contact" && (
+                      <ContactPhoto id={picture.id} className="h-4 w-4" />
+                    )}
+                    {picture?.kind === "own" && (
+                      <RoundPicture key={picture.src} src={picture.src} className="h-4 w-4" />
                     )}
                     {/* As in Gmail: people with unread mail in bold, the rest
                     plain, then the message count in grey. */}

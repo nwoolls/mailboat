@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AccountId, ContactPhotoId } from "../../platform/tauri/bindings";
-import { ownPicture, photoFor, photoLookup, rowPerson } from "./contactPhotos";
+import { ownPicture, photoFor, photoLookup, rowPerson, rowPicture } from "./contactPhotos";
 
 const a = 1 as AccountId;
 const b = 2 as AccountId;
@@ -52,5 +52,40 @@ describe("ownPicture", () => {
     expect(ownPicture(accounts, "work@y.example")).toBeUndefined();
     expect(ownPicture(accounts, "maya@x.example")).toBeUndefined();
     expect(ownPicture(undefined, "me@x.example")).toBeUndefined();
+  });
+});
+
+describe("rowPicture", () => {
+  const accounts = [{ email: "me@x.example", avatarUrl: "https://lh3.googleusercontent.com/me" }];
+  const lookup = photoLookup([{ id: 7 as ContactPhotoId, accountId: a, email: "maya@x.example" }]);
+
+  it("is the other person's photo when they have one", () => {
+    expect(
+      rowPicture([{ email: "me@x.example" }, { email: "maya@x.example" }], accounts, a, lookup),
+    ).toEqual({ kind: "contact", id: 7 });
+  });
+
+  it("is nothing when the other person has no photo, even if you wrote too", () => {
+    expect(
+      rowPicture([{ email: "me@x.example" }, { email: "jordan@x.example" }], accounts, a, lookup),
+    ).toBeUndefined();
+  });
+
+  it("is your own picture when only you wrote", () => {
+    expect(rowPicture([{ email: "Me@x.example" }], accounts, a, lookup)).toEqual({
+      kind: "own",
+      src: "https://lh3.googleusercontent.com/me",
+    });
+  });
+
+  it("is nothing when only you wrote and your account has no picture", () => {
+    expect(
+      rowPicture(
+        [{ email: "me@x.example" }],
+        [{ email: "me@x.example", avatarUrl: null }],
+        a,
+        lookup,
+      ),
+    ).toBeUndefined();
   });
 });

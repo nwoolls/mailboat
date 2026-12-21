@@ -28,8 +28,8 @@ export function photoFor(
 }
 
 /**
- * Whose photo a list row shows: the first person in the conversation who
- * isn't you. A conversation only you wrote in shows none.
+ * The first person in the conversation who isn't you, whose photo a list
+ * row shows (`rowPicture`).
  */
 export function rowPerson(
   senders: readonly { email: string }[],
@@ -50,4 +50,31 @@ export function ownPicture(
   if (!accounts || !email) return undefined;
   const key = email.toLowerCase();
   return accounts.find((a) => a.email.toLowerCase() === key)?.avatarUrl ?? undefined;
+}
+
+/** What a list row shows before its names. */
+export type RowPicture = { kind: "contact"; id: ContactPhotoId } | { kind: "own"; src: string };
+
+/**
+ * A list row's picture: the photo of the first other person in the
+ * conversation, in the conversation's account, if they have one. In a
+ * conversation only you wrote in (sent mail, drafts), your own account's
+ * picture, as on your emails in the reader. Otherwise none.
+ */
+export function rowPicture(
+  senders: readonly { email: string }[],
+  accounts: readonly Pick<Account, "email" | "avatarUrl">[],
+  account: AccountId,
+  lookup: PhotoLookup | undefined,
+): RowPicture | undefined {
+  const other = rowPerson(
+    senders,
+    accounts.map((a) => a.email),
+  );
+  if (other !== undefined) {
+    const id = photoFor(lookup, account, other);
+    return id === undefined ? undefined : { kind: "contact", id };
+  }
+  const src = ownPicture(accounts, senders[0]?.email);
+  return src === undefined ? undefined : { kind: "own", src };
 }
