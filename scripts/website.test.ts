@@ -369,6 +369,31 @@ describe("the What's new pages' headers", () => {
     ).toEqual([expect.stringContaining("more than one Content-Security-Policy")]);
   });
 
+  it("reads repeated blocks for one address as one rule", () => {
+    const twice = `${headers(sameBut(APP))}\n${headers(sameBut(APP)).replace(/^\/\*[\s\S]*?\n\n/, "")}`;
+    expect(checkSite(good, exists, twice)).toEqual(
+      expect.arrayContaining([expect.stringContaining("/whats-new/*: more than one")]),
+    );
+    expect(
+      checkSite(
+        good,
+        exists,
+        `/*\n  Content-Security-Policy: ${SITE}\n\n/*\n  Content-Security-Policy: ${SITE}\n`,
+      ),
+    ).toEqual([expect.stringContaining("more than one Content-Security-Policy")]);
+  });
+
+  it("reads directive names without case", () => {
+    const upper = (p: string) => p.replace("frame-ancestors", "Frame-Ancestors");
+    expect(
+      checkSite(
+        good,
+        exists,
+        `/*\n  Content-Security-Policy: ${upper(SITE)}\n\n/whats-new/*\n  ! Content-Security-Policy\n  Content-Security-Policy: ${upper(sameBut(APP))}\n`,
+      ),
+    ).toEqual([]);
+  });
+
   it("compares the two policies whatever the order of their directives", () => {
     const reordered = sameBut(APP).split("; ").toReversed().join("; ");
     expect(checkSite(good, exists, headers(reordered))).toEqual([]);
@@ -491,6 +516,8 @@ describe("whatsNewProblems", () => {
     // rel and target are tokens, compared without case
     expect(one(`<a href="/" target="_blank" rel="noopener-extra">h</a>`)).toHaveLength(1);
     expect(one(`<a href="/" target="_BLANK" rel="NoOpener noreferrer">h</a>`)).toEqual([]);
+    // an image map's link is a link too
+    expect(one(`<area href="../../privacy.html" alt="Privacy">`)).toHaveLength(1);
     // a link inside a comment isn't on the page
     expect(one(`<!-- <a href="/">home</a> -->`)).toEqual([]);
   });

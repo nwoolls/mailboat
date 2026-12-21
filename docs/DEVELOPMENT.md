@@ -978,8 +978,9 @@ stable release (below), and only when the owner says to.
    leads to, so `0.8.0-beta.0` needs `website/whats-new/0.8.0/`.
 4. Run `bun run check`, commit, and open a pull request (CI asks no changeset
    of a `changeset-release/…` branch). Merge it.
-   Before tagging, check that the page is live: the "Website" workflow run
-   for the merge passed, and
+   Before tagging, check that the page is live: the newest "Website"
+   workflow run on `main` passed (a merge that changes nothing in `website/`
+   starts none), and
    `curl -sI https://getmailboat.app/whats-new/<version>/` (the version
    without its beta part) answers `200`.
 5. Tag, build and publish (steps below), with the tag `v` plus the version
@@ -1006,8 +1007,9 @@ While beta mode is on, every pull request still adds a changeset, as always.
    curated notes, with pictures and loops for anything the betas didn't
    picture.
 4. Run `bun run check`, commit, open a pull request, merge it.
-   Before tagging, check that the page is live: the "Website" workflow run
-   for the merge passed, and
+   Before tagging, check that the page is live: the newest "Website"
+   workflow run on `main` passed (a merge that changes nothing in `website/`
+   starts none), and
    `curl -sI https://getmailboat.app/whats-new/<version>/` answers `200`.
 5. Tag, build and publish (steps below), with the tag `v` plus the version
    from step 3 (`v0.2.0`).

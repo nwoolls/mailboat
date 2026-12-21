@@ -127,13 +127,21 @@ function withoutComments(source: string): string {
   return html;
 }
 
-/** The `_headers` file's rules: each address pattern and the lines under it. */
+/**
+ * The `_headers` file's rules: each address pattern and the lines under it.
+ * Blocks for the same pattern are one rule, as Cloudflare applies them, so a
+ * second block can't add a second policy unnoticed.
+ */
 function headerRules(headers: string): { pattern: string; lines: string[] }[] {
   const rules: { pattern: string; lines: string[] }[] = [];
+  let current: { pattern: string; lines: string[] } | undefined;
   for (const raw of headers.split("\n")) {
     if (/^\s*(#|$)/.test(raw)) continue;
-    if (/^\S/.test(raw)) rules.push({ pattern: raw.trim(), lines: [] });
-    else rules.at(-1)?.lines.push(raw.trim());
+    if (/^\S/.test(raw)) {
+      const pattern = raw.trim();
+      current = rules.find((r) => r.pattern === pattern);
+      if (!current) rules.push((current = { pattern, lines: [] }));
+    } else current?.lines.push(raw.trim());
   }
   return rules;
 }
@@ -177,10 +185,11 @@ function policyProblems(headers: string): string[] {
       }
       const seen = new Set<string>();
       for (const directive of policy.split(";")) {
-        const [name, ...sources] = directive.trim().split(/\s+/);
-        if (!name) continue;
-        if (seen.has(name.toLowerCase())) say(`${name} is given twice`);
-        seen.add(name.toLowerCase());
+        const [raw, ...sources] = directive.trim().split(/\s+/);
+        if (!raw) continue;
+        const name = raw.toLowerCase();
+        if (seen.has(name)) say(`${name} is given twice`);
+        seen.add(name);
         for (const source of sources) {
           if (/^'unsafe-(inline|eval)'$/.test(source) || /^unsafe-(inline|eval)$/.test(source)) {
             say(`${name} allows ${source}`);
@@ -207,6 +216,7 @@ function policyProblems(headers: string): string[] {
       ?.replace(/^Content-Security-Policy:\s*/i, "")
       .split(";")
       .map((d) => d.trim().replace(/\s+/g, " "))
+      .map((d) => d.replace(/^\S+/, (name) => name.toLowerCase()))
       .filter((d) => d && !d.startsWith("frame-ancestors"))
       .toSorted()
       .join("; ");
@@ -301,7 +311,7 @@ export function whatsNewProblems(pages: Pages, version: string): string[] {
     if (!/^whats-new\/\d+\.\d+\.\d+\/index\.html$/.test(page)) {
       say("a What's new page must be whats-new/<major>.<minor>.<patch>/index.html");
     }
-    for (const tag of withoutComments(html).matchAll(/<a\b([^>]*)>/gi)) {
+    for (const tag of withoutComments(html).matchAll(/<(?:a|area)\b([^>]*)>/gi)) {
       const a = attrs(tag[1]!);
       const href = a.get("href");
       if (href === undefined || href.startsWith("#")) continue;
