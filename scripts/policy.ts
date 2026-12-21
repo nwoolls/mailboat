@@ -655,7 +655,7 @@ export const BEHAVIORS: Behavior[] = [
     // The updater plugin fills `{{current_version}}`, `{{target}}`, `{{arch}}`
     // and `{{bundle_type}}` into its address; with none there, and no headers
     // added here, only its own user agent goes with the request.
-    says: ["The version you run and your kind of computer aren't sent."],
+    says: ["The check doesn't send the version you run or your kind of computer."],
     code: [
       {
         file: UPDATES_RS,
@@ -678,7 +678,7 @@ export const BEHAVIORS: Behavior[] = [
       const filled = endpoints.find((e) => /\{\{|%7B%7B/i.test(e));
       return filled === undefined
         ? undefined
-        : `the policy says the version and kind of computer aren't sent, but the updater's address ${filled} has a placeholder the updater fills in`;
+        : `the policy says the check doesn't send the version or kind of computer, but the updater's address ${filled} has a placeholder the updater fills in`;
     },
   },
 ];

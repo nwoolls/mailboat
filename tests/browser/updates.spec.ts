@@ -49,11 +49,8 @@ test("the notice's What's new shows the offered version's page, with Later", asy
   await expect(sheet).toContainText("Ready to install. You have 0.1.0.");
   const frame = sheet.locator("iframe");
   await expect(frame).toHaveAttribute("src", "/tests/browser/fixtures/whats-new.html");
-  // Its scripts run, but as another site: no same-origin access to the app.
-  await expect(frame).toHaveAttribute(
-    "sandbox",
-    "allow-scripts allow-popups allow-popups-to-escape-sandbox",
-  );
+  // No scripts and no same-origin access; links may open (in the browser).
+  await expect(frame).toHaveAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox");
   await expect(
     page.frameLocator("dialog iframe").getByRole("heading", { name: /What's new/ }),
   ).toBeVisible();
@@ -135,8 +132,33 @@ test("Open in browser says so when the browser can't be opened", async ({ page }
   await page.getByRole("button", { name: "What’s new in 0.1.0" }).click();
   const sheet = page.getByRole("dialog", { name: /What’s new in/ });
   await sheet.getByRole("button", { name: "Open in browser" }).click();
-  await expect(page.getByText(/Couldn’t open the page in your browser/)).toBeVisible();
+  // In the sheet: a toast would sit behind the modal.
+  await expect(sheet.getByRole("alert")).toContainText("Couldn’t open the page in your browser");
   await expect(sheet).toBeVisible();
+});
+
+test("a newer version offered while the sheet is open moves the sheet to it", async ({ page }) => {
+  await page.goto(open("update=found&offerEvents=1"));
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await page
+    .getByRole("status", { name: "Update available" })
+    .getByRole("button", { name: "What’s new" })
+    .click();
+  await expect(
+    page.getByRole("dialog", { name: `What’s new in ${brand.name} 0.2.0` }),
+  ).toBeVisible();
+
+  await page.evaluate(() =>
+    (window as unknown as { __offerUpdate: (v: string) => Promise<void> }).__offerUpdate("0.3.0"),
+  );
+  // The sheet shows the version on offer now, so its buttons act on what's shown.
+  const sheet = page.getByRole("dialog", { name: `What’s new in ${brand.name} 0.3.0` });
+  await expect(sheet).toBeVisible();
+  await expect.poll(() => order(page)).toContain("whats_new_page 0.3.0");
+  await sheet.getByRole("button", { name: "Later" }).click();
+  await expect(sheet).toBeHidden();
+  // Later put off the version shown: the notice is gone.
+  await expect(page.getByRole("status", { name: "Update available" })).toHaveCount(0);
 });
 
 test("installing shows its progress in the notice", async ({ page }) => {

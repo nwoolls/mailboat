@@ -591,7 +591,6 @@ export function useHideContact() {
   });
 }
 
-/** The app's version and the colours an account can have. */
 /**
  * The What's new page for `version`, if the website has it (null when it
  * says there's none). Asked again each time the sheet opens, and at once
@@ -609,6 +608,7 @@ export function useWhatsNewPage(version: string | undefined) {
   });
 }
 
+/** The app's version and the colours an account can have. */
 export function useAppInfo() {
   return useQuery({
     queryKey: keys.appInfo,

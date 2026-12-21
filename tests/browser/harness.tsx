@@ -466,6 +466,13 @@ const summaryLive = new URLSearchParams(location.search).get("summary") === "liv
 const mailtoLate = new URLSearchParams(location.search).get("mailto") === "late";
 /** `&syncEvents`: the test sends sync status events (`window.__syncStatus`). */
 const syncEvents = new URLSearchParams(location.search).has("syncEvents");
+/** `&offerEvents=1` (updates): `window.__offerUpdate(version)` sends Rust's
+ *  "update available" event, as a look nobody asked for does. */
+const offerEvents = new URLSearchParams(location.search).has("offerEvents");
+if (offerEvents)
+  (window as unknown as { __offerUpdate?: (v: string) => Promise<void> }).__offerUpdate = (
+    version,
+  ) => emit("update-available-event", { version });
 
 /**
  * `&codes`: the demo's sign-in code email shows its code in the list, and
@@ -1974,7 +1981,12 @@ mockIPC(
   },
   {
     shouldMockEvents:
-      summaryLive || withCodes || mailtoLate || syncEvents || subscriptionsFillEvents,
+      summaryLive ||
+      withCodes ||
+      mailtoLate ||
+      syncEvents ||
+      subscriptionsFillEvents ||
+      offerEvents,
   },
 );
 

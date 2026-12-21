@@ -1,13 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { commands } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { APP_NAME, REPOSITORY } from "../../../shared/lib/brand";
 import { imeKey } from "../../../shared/lib/platform";
 import { useAppInfo, useWhatsNewPage } from "../../../shared/lib/queries";
-import { showToast } from "../../../shared/lib/toast";
 import { ClearIcon } from "../../../shared/ui/icons";
 import { pageVersion, releaseNotesUrl, whatsNewSubtitle } from "../model/update";
-import { installUpdate, putOffUpdate } from "./updateStore";
+import { installUpdate, putOffUpdate, useUpdateState } from "./updateStore";
 import { closeWhatsNew, useWhatsNew, type WhatsNewRequest } from "./whatsNewStore";
 
 const BUTTON =
@@ -27,34 +26,56 @@ const PRIMARY =
 export function WhatsNewSheet() {
   const request = useWhatsNew();
   const running = useAppInfo().data?.version;
+  const update = useUpdateState();
   if (request === null) return null;
-  const version = request.from === "notice" ? request.version : running;
-  // Keyed, so each opening asks for the page afresh.
-  return <Sheet key={version ?? ""} request={request} version={version} running={running} />;
+  // From the notice, the version on offer now: a look that finds a newer
+  // one while the sheet is open moves the sheet to it, so Later and Install
+  // and restart act on the version whose page is shown (review).
+  const version =
+    request.from === "notice"
+      ? update.kind === "available"
+        ? update.version
+        : request.version
+      : running;
+  // Keyed, so each version asks for its page afresh.
+  return (
+    <Sheet
+      key={version ?? ""}
+      request={request}
+      version={version}
+      running={running}
+      canInstall={update.kind === "available" && update.version === version}
+    />
+  );
 }
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-function openLink(url: string, what: string) {
-  void unwrap(commands.linkOpen(url)).catch((e: unknown) =>
-    showToast({ tone: "error", message: `Couldn’t open ${what}: ${errorText(e)}` }),
-  );
-}
-
 function Sheet({
   request,
   version,
   running,
+  canInstall,
 }: {
   request: WhatsNewRequest;
   /** The version whose page this is; undefined until the running one is known. */
   version: string | undefined;
   running: string | undefined;
+  /** Whether this version is the one on offer, ready to install. */
+  canInstall: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const page = useWhatsNewPage(version);
+  // Shown in the sheet: a toast would sit behind the modal (review).
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const openLink = (url: string, what: string) => {
+    setLinkError(null);
+    void unwrap(commands.linkOpen(url)).catch((e: unknown) =>
+      setLinkError(`Couldn’t open ${what}: ${errorText(e)}`),
+    );
+  };
   useEffect(() => {
     const el = ref.current;
     el?.showModal();
@@ -113,24 +134,27 @@ function Sheet({
       </header>
       <div className="relative min-h-0 flex-1">
         {url ? (
-          // The website's page, as another site. Its scripts run, unlike in
-          // a mail frame (owner, 2026-12-21: WebKit plays no loop and zooms
-          // no picture in a frame without them), but can't reach the app:
-          // no `allow-same-origin`, so an opaque origin, and Tauri's IPC key
-          // is only in the window's own page. Its links open in the browser
-          // (`target="_blank"`, `on_new_window`). The window's policy frames
-          // these pages only (tauri.conf.json). docs/ARCHITECTURE.md, 2026-12-21.
+          // The website's page, as another site, and without scripts, like a
+          // mail frame: on Windows, WebView2 gives every frame Tauri's IPC
+          // script and doesn't say whether a new window came from a click, so
+          // a page's script could try both (review). Its loops are animated
+          // images, which play without scripts (docs/DEVELOPMENT.md → What's
+          // new pages). No `allow-same-origin`, so an opaque origin. Its links
+          // open in the browser (`target="_blank"`, `on_new_window`). The
+          // window's policy frames these pages only (tauri.conf.json).
           <iframe
             src={url}
             title={title}
-            sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" // security-ok: our own site's What's new page, cross-origin with an opaque origin and no IPC key (owner, 2026-12-21)
+            sandbox="allow-popups allow-popups-to-escape-sandbox"
             referrerPolicy="no-referrer"
             className="absolute inset-0 size-full border-0 bg-background-base"
           />
         ) : failed ? (
           <div className="flex h-full items-center justify-center p-8 text-center">
             <div className="max-w-[44ch]">
-              <p className="mb-1.5 font-semibold">Couldn’t load what’s new</p>
+              <p role="alert" className="mb-1.5 font-semibold">
+                Couldn’t load what’s new
+              </p>
               <p className="mb-4 text-[12px] text-content/55">
                 Check your connection and try again. The release notes are also on GitHub.
               </p>
@@ -156,6 +180,11 @@ function Sheet({
           </p>
         )}
       </div>
+      {linkError && (
+        <p role="alert" className="selectable px-5 pt-2 text-[12px] text-danger">
+          {linkError}
+        </p>
+      )}
       <footer className="flex items-center gap-2 border-t border-content/10 px-5 py-3">
         {offered ? (
           <>
@@ -166,7 +195,7 @@ function Sheet({
               type="button"
               className={BUTTON}
               onClick={() => {
-                putOffUpdate(request.version);
+                if (version !== undefined) putOffUpdate(version);
                 closeWhatsNew();
               }}
             >
@@ -174,7 +203,8 @@ function Sheet({
             </button>
             <button
               type="button"
-              className={PRIMARY}
+              className={`${PRIMARY} disabled:opacity-50`}
+              disabled={!canInstall}
               onClick={() => {
                 // The notice shows the download's progress.
                 closeWhatsNew();

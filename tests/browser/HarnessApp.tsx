@@ -26,6 +26,7 @@ import { Toast } from "../../src/shared/ui/Toast";
 
 import { UpdateNotice } from "../../src/features/updates/ui/UpdateNotice";
 import { WhatsNewSheet } from "../../src/features/updates/ui/WhatsNewSheet";
+import { useUpdateEvents } from "../../src/features/updates/ui/updateStore";
 import { SettingsPage } from "../../src/features/settings/ui/SettingsPage";
 import type { SettingsSectionId } from "../../src/features/settings/model/sections";
 import { Sidebar } from "../../src/features/accounts/ui/Sidebar";
@@ -134,6 +135,7 @@ export function Harness({
           <UpdateNotice />
         </div>
         <WhatsNewSheet />
+        <UpdateEvents />
         <HarnessToast />
       </div>
     );
@@ -399,4 +401,10 @@ function OnboardingHarness() {
 function harnessRecord(name: string) {
   const w = window as unknown as { __order?: string[] };
   (w.__order ??= []).push(name);
+}
+
+/** Rust's update events, as the Shell listens for them (`&offerEvents=1`). */
+function UpdateEvents() {
+  useUpdateEvents();
+  return null;
 }

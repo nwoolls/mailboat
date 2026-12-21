@@ -865,12 +865,17 @@ mod tests {
                 .find_map(|d| d.trim().strip_prefix("frame-src "))
                 .unwrap()
                 .split_whitespace()
-                .filter(|s| s.starts_with("https:"))
                 .collect();
+            let whats_new = format!("{}/whats-new/", brand::WEBSITE);
             assert_eq!(
                 frames,
-                [format!("{}/whats-new/", brand::WEBSITE)],
-                "tauri.conf.json {key}: frame-src's only web address is the What's new pages"
+                [
+                    "'self'",
+                    "email-link:",
+                    "http://email-link.localhost",
+                    whats_new.as_str()
+                ],
+                "tauri.conf.json {key}: frames are the app's own, mail links, and the What's new pages only"
             );
         }
     }

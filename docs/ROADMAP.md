@@ -13555,7 +13555,8 @@ Releasing).*
 
       Three pull requests (owner, 2026-12-21):
       - [x] The website and release steps: the 0.7.0 page, `website/_headers`
-            letting only the app's window frame `/whats-new/*`, and
+            letting only the app's window frame `/whats-new/*` (the dev
+            server too, since the sheet's pull request), and
             `check:website` failing when the version in `package.json` (from
             0.7.0, a beta included) has no page or a page's link out would
             open inside the frame (`docs/DEVELOPMENT.md` → Releasing →

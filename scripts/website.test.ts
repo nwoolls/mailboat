@@ -470,6 +470,21 @@ describe("framingProblems", () => {
 });
 
 describe("whatsNewProblems", () => {
+  it("wants loops as animated images, since the app's frame runs no scripts", () => {
+    const pages = {
+      "whats-new/0.7.0/index.html": page('<img src="loop.webp" alt="A loop" />'),
+    };
+    expect(whatsNewProblems(pages, "0.7.0")).toEqual([]);
+    const withVideo = {
+      "whats-new/0.7.0/index.html": page(
+        '<VIDEO src="/video/loop.mp4" autoplay muted loop></VIDEO>',
+      ),
+    };
+    expect(whatsNewProblems(withVideo, "0.7.0")).toEqual([
+      "whats-new/0.7.0/index.html: a loop on a What's new page is an animated image (WebP), not a <video>: the app shows the page without scripts, where a video doesn't play",
+    ]);
+  });
+
   const whatsNew = (body: string) => page(body);
 
   it("wants a page for the app's version, from the first version with one", () => {

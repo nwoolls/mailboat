@@ -315,6 +315,13 @@ export function whatsNewProblems(pages: Pages, version: string): string[] {
     if (!/^whats-new\/\d+\.\d+\.\d+\/index\.html$/.test(page)) {
       say("a What's new page must be whats-new/<major>.<minor>.<patch>/index.html");
     }
+    // The app's frame runs no scripts, and a video there doesn't play by
+    // itself: a loop is an animated image (docs/DEVELOPMENT.md).
+    if (/<video\b/i.test(withoutComments(html))) {
+      say(
+        "a loop on a What's new page is an animated image (WebP), not a <video>: the app shows the page without scripts, where a video doesn't play",
+      );
+    }
     for (const tag of withoutComments(html).matchAll(/<(?:a|area)\b([^>]*)>/gi)) {
       const a = attrs(tag[1]!);
       const href = a.get("href");
