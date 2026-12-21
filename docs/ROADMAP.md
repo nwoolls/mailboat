@@ -13530,7 +13530,7 @@ Releasing).*
       shape, and the email has no tracking number or Amazon tracker, since
       "shipping" is a common word.
 
-- [ ] The image client follows the system's proxy settings *(found in
+- [x] The image client follows the system's proxy settings *(found in
       the Unsubscribe review, 2026-12-17)*. Prefetching and an image's
       Save, Copy and Open use `prefetch::public_client_builder`, whose
       resolver keeps requests off the local network; through a proxy, the
@@ -13538,6 +13538,15 @@ Releasing).*
       Unsubscribe's one-click request turns proxies off. Decide whether
       images should too (people behind a proxy that's the only way out
       would lose remote images) or check the address another way.
+      Decided (owner, 2026-12-20): no proxy, as Unsubscribe does. Checking
+      the address ourselves before handing it to the proxy can't stop DNS
+      rebinding or a proxy with its own DNS, so a sender could get past it
+      on purpose. `public_client_builder` now turns proxies off, which covers
+      prefetching, Save, Copy and Open, and Unsubscribe. Behind a proxy
+      that's the only way out, prefetching fails and images load live when
+      the email is opened (the web view uses its own proxy settings); Save,
+      Copy and Open fail for those images. A test sets `HTTPS_PROXY` to a
+      stand-in proxy and checks that neither image client connects to it.
 
 - [x] Return in the search box gives up when the cache finds nothing,
       though Gmail is still searching *(found in review, 2026-12-15; from
