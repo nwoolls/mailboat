@@ -12,3 +12,6 @@ export const APP_NAME: string = brand.name;
  * release page carries its notes (`releaseNotesUrl`).
  */
 export const REPOSITORY: string = brand.repository;
+
+/** The app's website (`https://` and the host): each version's What's new page is there. */
+export const WEBSITE: string = brand.website;

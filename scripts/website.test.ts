@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import brand from "../brand.json";
 import {
+  APP_ORIGINS,
   checkSite,
   framingProblems,
   securityTxtDaysLeft,
@@ -305,7 +306,8 @@ describe("checkSite", () => {
 
 describe("the What's new pages' headers", () => {
   const SITE = "default-src 'self'; img-src 'self'; connect-src 'none'; frame-ancestors 'none'";
-  const APP = "tauri://localhost http://tauri.localhost https://tauri.localhost";
+  const APP =
+    "tauri://localhost http://tauri.localhost https://tauri.localhost http://localhost:1420";
   const headers = (whatsNew: string, detach = true) =>
     `/*\n  Content-Security-Policy: ${SITE}\n\n/whats-new/*\n${detach ? "  ! Content-Security-Policy\n" : ""}  Content-Security-Policy: ${whatsNew}\n`;
   const sameBut = (ancestors: string) =>
@@ -411,8 +413,16 @@ describe("the What's new pages' headers", () => {
 });
 
 describe("framingProblems", () => {
+  it("lets the development build frame the pages, from the dev server Tauri runs", () => {
+    const conf = JSON.parse(
+      readFileSync(resolve(__dirname, "../src-tauri/tauri.conf.json"), "utf8"),
+    ) as { build: { devUrl: string } };
+    expect(APP_ORIGINS).toContain(new URL(conf.build.devUrl).origin);
+  });
+
   const SITE = "default-src 'self'; frame-ancestors 'none'";
-  const APP = "tauri://localhost http://tauri.localhost https://tauri.localhost";
+  const APP =
+    "tauri://localhost http://tauri.localhost https://tauri.localhost http://localhost:1420";
   const rule = (lines: string) =>
     `/*\n  Content-Security-Policy: ${SITE}\n\n/whats-new/*\n${lines}`;
   const full = rule(

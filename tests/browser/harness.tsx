@@ -24,7 +24,10 @@
  *                                 being written, and `&draftsave=fail` makes
  *                                 saving it fail. The order the commands were
  *                                 called in is in `window.__order`;
- *                                 `&link=fail` makes opening a link fail
+ *                                 `&link=fail` makes opening a link fail;
+ *                                 the What's new page is `fixtures/whats-new.html`,
+ *                                 `&page=missing` has none, `&page=fail` can't
+ *                                 be reached, `&page=failonce` can't the first time
  *   ?mode=toybox                  Settings → Toybox
  *   ?mode=settings&section=…&width=…  a Settings section in its page, the
  *                                 panel that wide (px); in General,
@@ -816,6 +819,17 @@ const answer = (cmd: string, args: unknown): unknown => {
         };
       if (found === "none") return null;
       return new Promise((done) => setTimeout(() => done({ version: "0.2.0" }), 150));
+    }
+    case "whats_new_page": {
+      const { version } = args as { version: string };
+      record(`whats_new_page ${version}`);
+      const how = new URLSearchParams(location.search).get("page");
+      const asked = ((window as unknown as { __pageAsked?: number }).__pageAsked =
+        ((window as unknown as { __pageAsked?: number }).__pageAsked ?? 0) + 1);
+      if (how === "missing") return null;
+      if (how === "fail" || (how === "failonce" && asked === 1))
+        throw { kind: "network", message: "error sending request" };
+      return "/tests/browser/fixtures/whats-new.html";
     }
     case "link_open":
       // `&link=fail`: the system couldn't open it.

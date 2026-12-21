@@ -743,6 +743,14 @@ export const commands = {
 	 */
 	updateInstall: () => typedError<null, AppError>(__TAURI_INVOKE("update_install")),
 	/**
+	 *  The address of the What's new page for `version` (a beta's is the page
+	 *  of the version it leads to), if the website has it: `None` when the
+	 *  website says there's no such page. The window shows the page in a frame
+	 *  only once this found it, since it can't see inside the frame to tell a
+	 *  missing page from a loaded one (`mail_core::whats_new`).
+	 */
+	whatsNewPage: (version: string) => typedError<string | null, AppError>(__TAURI_INVOKE("whats_new_page", { version })),
+	/**
 	 *  What kept the mail cache from opening, if anything. The window asks
 	 *  first and shows only that problem when there is one.
 	 */

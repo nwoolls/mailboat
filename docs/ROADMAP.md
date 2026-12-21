@@ -13560,7 +13560,7 @@ Releasing).*
             0.7.0, a beta included) has no page or a page's link out would
             open inside the frame (`docs/DEVELOPMENT.md` → Releasing →
             What's new pages)
-      - [ ] The sheet, opened on request: the notice's What's new, Settings
+      - [x] The sheet, opened on request: the notice's What's new, Settings
             → About, the Help menu and ⌘K; the main window's `frame-src`
             widened to the What's new pages only; the couldn't-load state;
             Settings → Privacy and the policy's What's new line

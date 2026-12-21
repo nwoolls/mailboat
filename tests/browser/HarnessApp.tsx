@@ -25,6 +25,7 @@ import { dismissToast, useToast } from "../../src/shared/lib/toast";
 import { Toast } from "../../src/shared/ui/Toast";
 
 import { UpdateNotice } from "../../src/features/updates/ui/UpdateNotice";
+import { WhatsNewSheet } from "../../src/features/updates/ui/WhatsNewSheet";
 import { SettingsPage } from "../../src/features/settings/ui/SettingsPage";
 import type { SettingsSectionId } from "../../src/features/settings/model/sections";
 import { Sidebar } from "../../src/features/accounts/ui/Sidebar";
@@ -132,6 +133,7 @@ export function Harness({
         <div className="fixed top-12 right-3 z-50">
           <UpdateNotice />
         </div>
+        <WhatsNewSheet />
         <HarnessToast />
       </div>
     );

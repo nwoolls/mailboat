@@ -3,5 +3,6 @@
   "shortName": "mailboat",
   "id": "com.nwoolls.mailboat",
   "envPrefix": "MAILBOAT",
-  "repository": "https://github.com/nwoolls/mailboat"
+  "repository": "https://github.com/nwoolls/mailboat",
+  "website": "https://getmailboat.app"
 }

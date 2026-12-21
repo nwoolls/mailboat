@@ -3,6 +3,7 @@ import type {
   MenuSpec as MenuBarSpec,
   ThreadSummary,
 } from "../../../platform/tauri/bindings";
+import { APP_NAME } from "../../../shared/lib/brand";
 import { accelLabel } from "../../../shared/lib/platform";
 import { actionLabel, type ThreadAction, toggleFor } from "../../mailbox/model/threadActions";
 
@@ -54,6 +55,7 @@ export type AppCommandId =
   | "palette"
   | "shortcuts"
   | "subscriptions"
+  | "whatsNew"
   | GoToId;
 
 export type GoToId = `go:${"i" | "u" | "s" | "t" | "d" | "e" | "a"}`;
@@ -233,6 +235,8 @@ export function appCommands(o: {
     })),
     // Mailing lists to leave: its own view, after the folders.
     { id: "subscriptions", title: "Go to Subscriptions", enabled: true },
+    // This version's page, in a sheet (`features/updates`).
+    { id: "whatsNew", title: `What’s new in ${APP_NAME}`, enabled: true },
   ];
 }
 
@@ -240,8 +244,9 @@ export function appCommands(o: {
 export type MenuSpec = { title: string; items: (CommandId | "-")[] };
 
 /**
- * The menu bar, as Mail lays it out. File and View join macOS's own
- * (Close Window, Enter Full Screen); Mailbox and Message are the app's.
+ * The menu bar, as Mail lays it out. File, View and Help join macOS's own
+ * (Close Window, Enter Full Screen; Help's search box); Mailbox and Message
+ * are the app's.
  */
 export const MENU_BAR: MenuSpec[] = [
   { title: "File", items: ["new", "-", "print"] },
@@ -289,6 +294,7 @@ export const MENU_BAR: MenuSpec[] = [
       "translate",
     ],
   },
+  { title: "Help", items: ["whatsNew"] },
 ];
 
 /** What a list of every command (shortcuts, IDs) passes for no conversation. */

@@ -195,6 +195,8 @@ import { useSignIn } from "../features/accounts/ui/useSignIn";
 import { SignedOutNotices, useSignedOutNotices } from "../features/accounts/ui/SignedOutNotices";
 import { CodeNotices } from "../features/codes/ui/CodeNotices";
 import { UpdateNotice } from "../features/updates/ui/UpdateNotice";
+import { WhatsNewSheet } from "../features/updates/ui/WhatsNewSheet";
+import { openWhatsNew } from "../features/updates/ui/whatsNewStore";
 import { CacheResetNotice } from "../features/cache/ui/CacheResetNotice";
 import { useUpdateEvents } from "../features/updates/ui/updateStore";
 import { MinimizedTabs } from "../features/compose/ui/MinimizedTabs";
@@ -1798,6 +1800,9 @@ export function Shell() {
       case "subscriptions":
         openSubscriptions(baseSelection.accounts);
         return;
+      case "whatsNew":
+        openWhatsNew({ from: "app" });
+        return;
       default: {
         const view = goToView(id.slice(3));
         if (view) goTo({ accounts: baseSelection.accounts, view });
@@ -2841,6 +2846,7 @@ export function Shell() {
           }}
         />
       </div>
+      <WhatsNewSheet />
       <MinimizedTabs
         entries={composeState.cards.filter((c) => c.minimized)}
         accounts={accountList}

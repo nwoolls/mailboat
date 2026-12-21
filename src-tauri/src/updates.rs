@@ -281,6 +281,17 @@ pub async fn update_check(app: AppHandle) -> CmdResult<Option<UpdateInfo>> {
     Ok(look(&app).await?.as_ref().map(info))
 }
 
+/// The address of the What's new page for `version` (a beta's is the page
+/// of the version it leads to), if the website has it: `None` when the
+/// website says there's no such page. The window shows the page in a frame
+/// only once this found it, since it can't see inside the frame to tell a
+/// missing page from a loaded one (`mail_core::whats_new`).
+#[tauri::command]
+#[specta::specta]
+pub async fn whats_new_page(version: String) -> CmdResult<Option<String>> {
+    Ok(mail_core::whats_new::find_page(&version).await?)
+}
+
 /// Downloads the newer version, checks its signature, installs it and
 /// starts it. Progress goes to the window as events.
 #[tauri::command]

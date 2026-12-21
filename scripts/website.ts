@@ -101,12 +101,16 @@ export const WHATS_NEW_RULE = "/whats-new/*";
 /**
  * The app's own window, the only origin allowed to frame the What's new
  * pages: `tauri://localhost` on macOS and Linux, `http(s)://tauri.localhost`
- * on Windows (src-tauri/src/navigation.rs names the same origins).
+ * on Windows (src-tauri/src/navigation.rs names the same origins), and the
+ * dev server a development build runs from (`devUrl` in tauri.conf.json),
+ * so the sheet can be tried in `bun tauri dev`. A page on that port of
+ * someone's own computer framing a public page gains nothing.
  */
 export const APP_ORIGINS = [
   "tauri://localhost",
   "http://tauri.localhost",
   "https://tauri.localhost",
+  "http://localhost:1420",
 ];
 
 /**

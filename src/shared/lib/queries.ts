@@ -103,6 +103,7 @@ export const keys = {
   // an action) refreshes these too.
   savedSearchCounts: ["unreadCounts", "savedSearches"] as const,
   appInfo: ["appInfo"] as const,
+  whatsNewPage: (version: string) => ["whatsNewPage", version] as const,
   thirdPartyNotices: ["thirdPartyNotices"] as const,
   defaultMailApp: ["defaultMailApp"] as const,
   openAtLogin: ["openAtLogin"] as const,
@@ -591,6 +592,23 @@ export function useHideContact() {
 }
 
 /** The app's version and the colours an account can have. */
+/**
+ * The What's new page for `version`, if the website has it (null when it
+ * says there's none). Asked again each time the sheet opens, and at once
+ * even offline, where it fails and the sheet says it couldn't load.
+ */
+export function useWhatsNewPage(version: string | undefined) {
+  return useQuery({
+    queryKey: keys.whatsNewPage(version ?? ""),
+    queryFn: () => unwrap(commands.whatsNewPage(version!)),
+    enabled: IS_TAURI && version !== undefined,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
+  });
+}
+
 export function useAppInfo() {
   return useQuery({
     queryKey: keys.appInfo,
