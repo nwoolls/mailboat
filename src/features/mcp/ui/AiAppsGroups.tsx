@@ -14,9 +14,28 @@ import { AccountDot } from "../../../shared/ui/AccountDot";
 import { Pager } from "../../../shared/ui/Pager";
 import { formatListDate } from "../../mailbox/model/format";
 import { Button, Group, Row, Toggle } from "../../settings/ui/controls";
-import { clientName, describeRequest, mcpAccess, setAccess } from "../model/access";
+import {
+  clientName,
+  describeRequest,
+  mcpAccess,
+  setAccess,
+  type Permission,
+} from "../model/access";
+
 import { LOG_PAGE_SIZE, lastLogPage, logPageRange } from "../model/logPages";
 import { APP_NAME } from "../../../shared/lib/brand";
+
+/** The switches on each account's row: reading, and what needs it. */
+const SWITCHES: {
+  kind: "read" | Permission;
+  text: string;
+  label: (email: string) => string;
+}[] = [
+  { kind: "read", text: "Read mail", label: (e) => `AI apps can read ${e}` },
+  { kind: "drafts", text: "Create drafts", label: (e) => `AI apps can save drafts in ${e}` },
+  { kind: "labels", text: "Label", label: (e) => `AI apps can label conversations in ${e}` },
+  { kind: "archive", text: "Archive", label: (e) => `AI apps can archive conversations in ${e}` },
+];
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -24,8 +43,8 @@ function errorText(e: unknown): string {
 
 /**
  * Settings → AI → AI apps: which accounts Claude Desktop, Claude Code and
- * other MCP apps may read (and draft in), connecting them, and what they
- * asked for. Nothing is shared until an account is turned on here.
+ * other MCP apps may read (and save drafts in, label and archive),
+ * connecting them, and what they asked for. Nothing is shared until an account is turned on here.
  */
 export function AiAppsGroups() {
   const settings = useAppSettings().data;
@@ -70,7 +89,7 @@ export function AiAppsGroups() {
     <>
       <Group
         title="AI apps"
-        description={`Let Claude Desktop, Claude Code or another MCP app search and read your mail through ${APP_NAME}, while ${APP_NAME} is open. Off for every account until you turn it on. Spam and Trash are never shared, and nothing is ever sent: drafts wait in Drafts for you.`}
+        description={`Let Claude Desktop, Claude Code or another MCP app search and read your mail through ${APP_NAME}, while ${APP_NAME} is open. Off for every account until you turn it on. Each account can also let them save drafts, label conversations or archive them. Spam and Trash are never shared, and nothing is ever sent: drafts wait in Drafts for you.`}
       >
         {accounts.map((a) => (
           <Row
@@ -87,20 +106,18 @@ export function AiAppsGroups() {
                 : undefined
             }
           >
-            <span className="text-[12px] text-content/55">Read mail</span>
-            <Toggle
-              label={`AI apps can read ${a.email}`}
-              on={access.read.includes(a.id)}
-              disabled={!settings}
-              onChange={(on) => change(setAccess(access, a.id, "read", on))}
-            />
-            <span className="ml-2 text-[12px] text-content/55">Create drafts</span>
-            <Toggle
-              label={`AI apps can save drafts in ${a.email}`}
-              on={access.drafts.includes(a.id)}
-              disabled={!settings}
-              onChange={(on) => change(setAccess(access, a.id, "drafts", on))}
-            />
+            {SWITCHES.map(({ kind, text, label }, i) => (
+              // Each word stays with its switch when the row wraps.
+              <span key={kind} className={`flex items-center gap-2 ${i ? "ml-2" : ""}`}>
+                <span className="text-[12px] text-content/55">{text}</span>
+                <Toggle
+                  label={label(a.email)}
+                  on={access[kind].includes(a.id)}
+                  disabled={!settings}
+                  onChange={(on) => change(setAccess(access, a.id, kind, on))}
+                />
+              </span>
+            ))}
           </Row>
         ))}
         <Row

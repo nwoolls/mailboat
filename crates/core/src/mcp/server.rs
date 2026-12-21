@@ -31,20 +31,24 @@ use crate::model::{
 use crate::settings::{self, McpSettings};
 
 /// What the app does for the server: Gmail clients (for bodies not yet
-/// downloaded, and drafts) and telling the window that a draft was saved.
+/// downloaded, drafts, labels and archiving) and telling the window what
+/// changed.
 pub trait Host: Send + Sync + 'static {
     fn gmail(&self, account: AccountId) -> Result<GmailClient>;
     /// `other_mail_changed`: saving it also brought other mail into the
     /// cache ([`compose::SavedDraft`]).
     fn draft_saved(&self, account: AccountId, other_mail_changed: bool);
+    /// A conversation's labels changed, or it left the Inbox.
+    fn mail_changed(&self, account: AccountId);
 }
 
 /// Told to the AI app when it connects.
 pub const INSTRUCTIONS: &str = concat!(
     env!("BRAND_NAME"),
     " is the user's Gmail app. These tools read the mail of the \
-accounts the user chose to share (Spam and Trash are never available) and can save drafts for \
-the user to review. Nothing can be sent: the user sends drafts themselves from ",
+accounts the user chose to share (Spam and Trash are never available), can save drafts for \
+the user to review, and can label and archive conversations where the user allows it. Nothing \
+can be sent: the user sends drafts themselves from ",
     env!("BRAND_NAME"),
     ". Conversation IDs are ",
     env!("BRAND_NAME"),
@@ -162,6 +166,25 @@ pub struct DraftParams {
     pub body: String,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct LabelParams {
+    /// From search_mail or list_conversations.
+    pub conversation_id: i64,
+    /// Label names to put on it (see list_labels: the conversation's own
+    /// account's labels). New labels can't be made here.
+    #[serde(default)]
+    pub add: Vec<String>,
+    /// Label names to take off it.
+    #[serde(default)]
+    pub remove: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ArchiveParams {
+    /// From search_mail or list_conversations.
+    pub conversation_id: i64,
+}
+
 // ---- What they answer ----
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -170,6 +193,10 @@ pub struct AccountInfo {
     pub name: Option<String>,
     /// Whether create_draft may use this account.
     pub can_create_drafts: bool,
+    /// Whether label_conversation may use this account.
+    pub can_label: bool,
+    /// Whether archive_conversation may use this account.
+    pub can_archive: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -247,6 +274,22 @@ pub struct DraftSaved {
     pub note: String,
 }
 
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Labeled {
+    pub conversation_id: i64,
+    pub account: String,
+    /// Its labels now.
+    pub labels: Vec<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Archived {
+    pub conversation_id: i64,
+    pub account: String,
+    /// What happened.
+    pub note: String,
+}
+
 // ---- The server ----
 
 #[derive(Clone)]
@@ -321,6 +364,12 @@ fn date(ms: i64) -> String {
         local.strftime("%Y-%m-%dT%H:%M:%S"),
         local.strftime("%:z")
     )
+}
+
+/// Label names match whatever their case, in any script ("École" and
+/// "école").
+fn same_name(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
 }
 
 fn person(a: &Address) -> String {
@@ -572,6 +621,177 @@ impl MailServer {
         })
     }
 
+    /// The emails of a conversation an action may change: those the AI
+    /// app can see (outside Spam and Trash), and not drafts, which Gmail
+    /// gives no user label.
+    fn visible_emails(&self, id: ThreadId) -> Outcome<Vec<crate::model::MessageId>> {
+        let conn = self.db.conn();
+        let all = store::thread_message_ids(&conn, id).map_err(fail)?;
+        let mut shown = Vec::new();
+        for m in all {
+            let (spam, trash) = store::message_spam_trash(&conn, m).map_err(fail)?;
+            if !spam && !trash {
+                shown.push(m);
+            }
+        }
+        Ok(shown)
+    }
+
+    /// The names of a conversation's labels, as the AI app sees them.
+    fn label_names(&self, summary: &ThreadSummary) -> Outcome<Vec<String>> {
+        let labels = query::user_labels(
+            &self.db.conn(),
+            &AccountFilter::Only(vec![summary.account_id]),
+        )
+        .map_err(fail)?;
+        Ok(labels
+            .into_iter()
+            .filter(|l| summary.label_ids.contains(&l.id))
+            .map(|l| l.name)
+            .collect())
+    }
+
+    async fn label(
+        &self,
+        scope: &Scope,
+        p: &LabelParams,
+        req: &mut Request<'_>,
+    ) -> Outcome<Labeled> {
+        let id = ThreadId(p.conversation_id);
+        req.thread = Some(id);
+        let summary = self.visible(scope, id)?;
+        let account = summary.account_id;
+        req.account = Some(account);
+        if !scope.mcp.can_label(account) {
+            return Err(format!(
+                "Labeling isn't allowed for {}. The user can allow it in {} → Settings → AI → AI apps.",
+                scope.email(account),
+                crate::brand::NAME
+            ));
+        }
+        let clean = |names: &[String]| -> Vec<String> {
+            names
+                .iter()
+                .map(|n| n.trim().to_string())
+                .filter(|n| !n.is_empty())
+                .collect()
+        };
+        let (add, remove) = (clean(&p.add), clean(&p.remove));
+        if add.is_empty() && remove.is_empty() {
+            return Err("Which labels? (`add`, `remove`)".into());
+        }
+        if let Some(both) = add.iter().find(|a| remove.iter().any(|r| same_name(r, a))) {
+            return Err(format!("\"{both}\" is in both `add` and `remove`."));
+        }
+        // The account's own labels only: names are per account, and a
+        // system label (Inbox, Starred…) isn't one of them.
+        let labels = query::user_labels(&self.db.conn(), &AccountFilter::Only(vec![account]))
+            .map_err(fail)?;
+        let find = |names: &[String]| -> Outcome<Vec<LabelId>> {
+            names
+                .iter()
+                .map(|n| {
+                    labels
+                        .iter()
+                        .find(|l| same_name(&l.name, n))
+                        .map(|l| l.id)
+                        .ok_or_else(|| {
+                            format!(
+                                "There's no label \"{n}\" in {} (see list_labels).",
+                                scope.email(account)
+                            )
+                        })
+                })
+                .collect()
+        };
+        let (add_ids, remove_ids) = (find(&add)?, find(&remove)?);
+        req.detail = [("added", &add), ("removed", &remove)]
+            .iter()
+            .filter(|(_, names)| !names.is_empty())
+            .map(|(what, names)| {
+                let quoted: Vec<String> = names
+                    .iter()
+                    .map(|n| format!("\"{}\"", shorten(n, 60)))
+                    .collect();
+                format!("{what} {}", quoted.join(", "))
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        // Only the emails the AI app can see: one in Spam or Trash keeps
+        // its labels as they are.
+        let emails = self.visible_emails(id)?;
+        if emails.is_empty() {
+            return Err("That conversation has no emails to label.".into());
+        }
+        let host = self.host.clone();
+        let result = crate::actions::change_message_labels(
+            &self.db,
+            |a| host.gmail(a),
+            &emails,
+            &add_ids,
+            &remove_ids,
+        )
+        .await;
+        // Gmail may take some emails and refuse others: the ones it took
+        // keep their change, so the window refreshes either way and the AI
+        // app hears where the labels ended up.
+        self.host.mail_changed(account);
+        let now = self.label_names(&self.visible(scope, id)?)?;
+        if let Err(e) = result {
+            return Err(format!(
+                "Gmail refused the change for some or all of its emails ({}). Its labels now: {}.",
+                fail(e),
+                if now.is_empty() {
+                    "none".to_string()
+                } else {
+                    now.join(", ")
+                }
+            ));
+        }
+        Ok(Labeled {
+            conversation_id: id.0,
+            account: scope.email(account),
+            labels: now,
+        })
+    }
+
+    async fn archive(
+        &self,
+        scope: &Scope,
+        p: &ArchiveParams,
+        req: &mut Request<'_>,
+    ) -> Outcome<Archived> {
+        let id = ThreadId(p.conversation_id);
+        req.thread = Some(id);
+        let summary = self.visible(scope, id)?;
+        let account = summary.account_id;
+        req.account = Some(account);
+        if !scope.mcp.can_archive(account) {
+            return Err(format!(
+                "Archiving isn't allowed for {}. The user can allow it in {} → Settings → AI → AI apps.",
+                scope.email(account),
+                crate::brand::NAME
+            ));
+        }
+        let note = if summary.in_inbox {
+            let host = self.host.clone();
+            crate::actions::set_archived(&self.db, |a| host.gmail(a), &[id], true)
+                .await
+                .map_err(fail)?;
+            self.host.mail_changed(account);
+            req.detail = "archived".into();
+            "Archived: out of the Inbox, still in All Mail."
+        } else {
+            req.detail = "not in the Inbox".into();
+            "It wasn't in the Inbox, so nothing changed."
+        };
+        Ok(Archived {
+            conversation_id: id.0,
+            account: scope.email(account),
+            note: note.into(),
+        })
+    }
+
     async fn draft(
         &self,
         scope: &Scope,
@@ -713,7 +933,7 @@ impl MailServer {
 impl MailServer {
     #[tool(
         description = "The email accounts the user shares with AI apps, and whether each \
-allows drafts."
+allows drafts, labeling and archiving."
     )]
     async fn list_accounts(&self) -> Outcome<Json<Accounts>> {
         let req = self.request("list_accounts");
@@ -726,6 +946,8 @@ allows drafts."
                         email: a.email.clone(),
                         name: a.display_name.clone(),
                         can_create_drafts: scope.mcp.can_draft(a.id),
+                        can_label: scope.mcp.can_label(a.id),
+                        can_archive: scope.mcp.can_archive(a.id),
                     })
                     .collect(),
             })
@@ -927,6 +1149,38 @@ user's Drafts. It is never sent: the user reviews and sends it from ",
         }
         self.finish(req, result.map(Json))
     }
+
+    #[tool(
+        description = "Put the user's own labels on a conversation, or take them off, by name \
+(see list_labels; labels can't be made here). Only its emails outside Spam and Trash change."
+    )]
+    async fn label_conversation(
+        &self,
+        Parameters(p): Parameters<LabelParams>,
+    ) -> Outcome<Json<Labeled>> {
+        let mut req = self.request("label_conversation");
+        let result = match self.scope() {
+            Ok(scope) => self.label(&scope, &p, &mut req).await,
+            Err(e) => Err(e),
+        };
+        self.finish(req, result.map(Json))
+    }
+
+    #[tool(
+        description = "Archive a conversation: take it out of the Inbox. It stays in All Mail \
+and keeps its labels; nothing is deleted."
+    )]
+    async fn archive_conversation(
+        &self,
+        Parameters(p): Parameters<ArchiveParams>,
+    ) -> Outcome<Json<Archived>> {
+        let mut req = self.request("archive_conversation");
+        let result = match self.scope() {
+            Ok(scope) => self.archive(&scope, &p, &mut req).await,
+            Err(e) => Err(e),
+        };
+        self.finish(req, result.map(Json))
+    }
 }
 
 impl ServerHandler for MailServer {
@@ -947,22 +1201,34 @@ impl ServerHandler for MailServer {
             .await
     }
 
-    /// Drafts are listed only while an account allows them.
+    /// Drafts, labeling and archiving are each listed only while an
+    /// account allows them.
     async fn list_tools(
         &self,
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> std::result::Result<ListToolsResult, ErrorData> {
-        let drafts = self
-            .scope()
-            .map(|s| s.accounts.iter().any(|a| s.mcp.can_draft(a.id)))
-            .unwrap_or(false);
+        let allowed = |can: fn(&McpSettings, AccountId) -> bool| {
+            self.scope()
+                .map(|s| s.accounts.iter().any(|a| can(&s.mcp, a.id)))
+                .unwrap_or(false)
+        };
+        let (drafts, labels, archive) = (
+            allowed(McpSettings::can_draft),
+            allowed(McpSettings::can_label),
+            allowed(McpSettings::can_archive),
+        );
         Ok(ListToolsResult {
             tools: self
                 .tool_router
                 .list_all()
                 .into_iter()
-                .filter(|t| drafts || t.name != "create_draft")
+                .filter(|t| match t.name.as_ref() {
+                    "create_draft" => drafts,
+                    "label_conversation" => labels,
+                    "archive_conversation" => archive,
+                    _ => true,
+                })
                 .collect(),
             ..Default::default()
         })

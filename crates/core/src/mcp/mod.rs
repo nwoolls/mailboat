@@ -5,8 +5,8 @@
 //! stdin/stdout and passes each request to the running app over a local
 //! socket only the user can open (`socket_path`). The app answers with
 //! `MailServer`: shared accounts only (Settings → AI), never Spam or
-//! Trash, drafts only where allowed, nothing ever sent. Every request is
-//! logged without content (`log`).
+//! Trash, drafts, labels and archiving only where allowed, nothing ever
+//! sent. Every request is logged without content (`log`).
 
 pub mod log;
 pub mod proxy;

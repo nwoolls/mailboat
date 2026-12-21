@@ -1,35 +1,48 @@
 import type { AccountId, McpLogEntry, McpSettings } from "../../../platform/tauri/bindings";
 
-/** Which accounts AI apps may read, and save drafts in. */
+/** Which accounts AI apps may read, save drafts in, label and archive. */
 export type Access = Required<McpSettings>;
 
-export const NO_ACCESS: Access = { read: [], drafts: [] };
+/** What AI apps may do in an account besides reading it. */
+export type Permission = "drafts" | "labels" | "archive";
+
+const PERMISSIONS: Permission[] = ["drafts", "labels", "archive"];
+
+export const NO_ACCESS: Access = { read: [], drafts: [], labels: [], archive: [] };
 
 /** The saved choice, with nothing shared when it was never set. */
 export function mcpAccess(saved: McpSettings | undefined): Access {
-  return { read: saved?.read ?? [], drafts: saved?.drafts ?? [] };
+  return {
+    read: saved?.read ?? [],
+    drafts: saved?.drafts ?? [],
+    labels: saved?.labels ?? [],
+    archive: saved?.archive ?? [],
+  };
 }
 
 const without = (list: AccountId[], id: AccountId) => list.filter((x) => x !== id);
 const including = (list: AccountId[], id: AccountId) => (list.includes(id) ? list : [...list, id]);
 
 /**
- * Turns reading or drafts on or off for an account. Drafts need reading:
- * allowing drafts allows reading, and stopping reading stops drafts.
+ * Turns reading, drafts, labeling or archiving on or off for an account.
+ * The others need reading: allowing one allows reading, and stopping
+ * reading stops them all.
  */
 export function setAccess(
   access: Access,
   account: AccountId,
-  kind: "read" | "drafts",
+  kind: "read" | Permission,
   on: boolean,
 ): Access {
-  if (kind === "read")
-    return on
-      ? { ...access, read: including(access.read, account) }
-      : { read: without(access.read, account), drafts: without(access.drafts, account) };
+  if (kind === "read") {
+    if (on) return { ...access, read: including(access.read, account) };
+    const off = { ...access, read: without(access.read, account) };
+    for (const p of PERMISSIONS) off[p] = without(access[p], account);
+    return off;
+  }
   return on
-    ? { read: including(access.read, account), drafts: including(access.drafts, account) }
-    : { ...access, drafts: without(access.drafts, account) };
+    ? { ...access, read: including(access.read, account), [kind]: including(access[kind], account) }
+    : { ...access, [kind]: without(access[kind], account) };
 }
 
 /** How AI apps name themselves, as people know them. */
@@ -60,9 +73,20 @@ export function describeRequest(
         return "Listed accounts";
       case "create_draft":
         return e.subject ? `Saved a draft in ${subject}` : "Saved a draft";
+      case "label_conversation":
+        return e.ok
+          ? `Changed the labels of ${subject}: ${e.detail.replace(/"([^"]*)"/g, "“$1”")}`
+          : "Tried to change a conversation's labels";
+      case "archive_conversation":
+        return e.ok
+          ? e.detail === "archived"
+            ? `Archived ${subject}`
+            : `Left ${subject} as it was (not in the Inbox)`
+          : "Tried to archive a conversation";
       default:
         return e.tool;
     }
   })();
-  return e.ok || e.tool === "read_conversation" ? text : `${text} (refused)`;
+  const tried = ["read_conversation", "label_conversation", "archive_conversation"];
+  return e.ok || tried.includes(e.tool) ? text : `${text} (refused)`;
 }

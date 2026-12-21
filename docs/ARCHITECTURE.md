@@ -720,8 +720,9 @@ flowchart LR
 
 ## AI apps (MCP)
 
-AI apps (Claude Desktop, Claude Code) can search and read mail, and save
-drafts, through Mailboat over the Model Context Protocol. Logic in
+AI apps (Claude Desktop, Claude Code) can search and read mail, save
+drafts, and label and archive conversations, through Mailboat over the
+Model Context Protocol. Logic in
 `mail_core::mcp`; the app side is `src-tauri/src/mcp.rs`; Settings →
 AI → AI apps is `src/features/mcp`.
 
@@ -731,7 +732,7 @@ flowchart LR
   P -->|"mcp.sock, user only"| S["MailServer in the app"]
   S --> Q["query layer: shared accounts, no Spam or Trash"]
   S --> L[("mcp_log")]
-  S -->|"bodies not cached, drafts"| G["Gmail, owning account"]
+  S -->|"bodies not cached, drafts, labels, archive"| G["Gmail, owning account"]
 ```
 
 - **One program.** The AI app starts Mailboat's own binary with `--mcp`;
@@ -746,8 +747,12 @@ flowchart LR
   layer; reading uses the AI context reader (quoted history cut, bodies
   fetched with the owning account's client). Conversation IDs are the
   surrogate thread IDs.
-- **Drafts only**, per account, saved with the composer's own code;
-  the tool isn't even listed until an account allows it. Nothing sends.
+- **Drafts, labels and archiving**, each its own switch per account and
+  each needing reading too, done with the app's own code (the composer,
+  `actions`); a tool isn't even listed until an account allows it.
+  Labels are the account's own, by name, and go on or come off only the
+  emails the AI app can see; archiving takes the conversation out of the
+  Inbox. No tool sends, deletes mail or makes a label.
 - **Logged** in `mcp_log`: tool, account, conversation, and a line such
   as the AI's search words and the count. Never email content; the
   subject is looked up when Settings shows it. Kept 30 days.
@@ -1186,3 +1191,4 @@ made-up mail.
 | 2026-12-20 | The 2026-12-14 rule stands: when update checks overlap, the one that answers last sets the notice and the update Install takes. A fix that ordered the checks by when they started was built and reviewed. Ordering them in Rust wasn't enough, since the window gets the background check's answer and the reply to "Check for updates" separately and can see them in either order, so a full fix would carry each check's number to the window and order the answers there too. The owner decided not to fix it: the case needs two checks running while a release comes out, and the worst result is a signed release one step behind, which the next daily check updates. The bug is under "Decided not to fix" in `docs/ROADMAP.md`. | No more changes to the update installer for a rare, self-correcting case. |
 | 2026-12-20 | A translation shown above an email is saved in the cache (`ai_translations`, `ai::translations`): one per email, the last one finished, keyed by the email's surrogate ID with its account, deleted with the email, when its card is closed, and with the saved summaries (Settings → AI → Keep saved summaries off, and Clear). It keeps the translation, its source language and who made it, but not the text translated. The window saves it when it finishes and reads it back the first time the card shows in a run. | The roadmap item planned to keep the selected text too, but nothing shows it, and it would put more mail text on disk. Following the summaries switch, rather than adding a new one, keeps one rule for AI output saved on the computer. |
 | 2026-12-20 | On Linux, the notification worker waits at most five seconds (`CALL_LIMIT`) for each D-Bus answer. Each call runs on a thread of its own, and one the worker stops waiting for stays open, so a late answer is still used: a late Notify's notification is listed, or closed if a take-back was asked for meanwhile. While a service has a call open, it gets no other call. Posts to it are dropped, and a take-back's close calls for it wait until it answers. Before each post the bus is asked who holds the name (`GetNameOwner`) and the question of what it reads goes to that holder, so the check is per service, and a service that takes the name is used right away. With no holder, the question goes to the name, which can start a service | A service that stays on the bus but never answers held up every later notification, and also the take-back that Delete all data starts. zbus's own method timeout drops a late reply, and a late Notify's number is the only way to close that notification. With one open call per service, a stuck service holds one thread, not one per post |
+| 2026-12-20 | AI apps can label and archive conversations (`label_conversation`, `archive_conversation`), each behind its own per-account switch (`McpSettings.labels`, `.archive`) that needs reading too, like drafts. Labels are named, not given by ID, and only the conversation's own account's user labels count; no tool makes a label. A label change goes to the conversation's emails outside Spam and Trash (and not drafts), one by one (`actions::change_message_labels`), not to the whole thread. Archiving uses the app's own `actions::set_archived`; there is no tool to move a conversation back to the Inbox | The roadmap asked for one switch each, like drafts (owner, 2026-10-25). `threads.modify` would also change an email in the Trash that the AI app can't see, so the change goes email by email to the visible ones, at the same quota price per email. Making labels and moving back to the Inbox were left out to keep what an AI app can change small; the person sees every change in the log and can change it back by hand in the app (an AI app's change has no Undo). Settings → Privacy doesn't list the two switches: nothing more of the mail goes to the AI app for them, and Gmail is told as for any action. |

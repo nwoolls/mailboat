@@ -1,6 +1,6 @@
 //! The MCP server through a real MCP client (as Claude Desktop would
-//! connect): only shared accounts, never Spam or Trash, drafts only where
-//! allowed, two accounts with colliding Gmail IDs kept apart, and every
+//! connect): only shared accounts, never Spam or Trash, drafts, labels and
+//! archiving only where allowed, two accounts with colliding Gmail IDs kept apart, and every
 //! request logged without content.
 
 mod common;
@@ -38,6 +38,10 @@ impl Host for FakeHost {
     }
 
     fn draft_saved(&self, account: AccountId, _other_mail_changed: bool) {
+        self.changed.lock().unwrap().push(account);
+    }
+
+    fn mail_changed(&self, account: AccountId) {
         self.changed.lock().unwrap().push(account);
     }
 }
@@ -130,8 +134,35 @@ fn share(db: &Db, read: &[AccountId], drafts: &[AccountId]) {
     s.mcp = McpSettings {
         read: read.to_vec(),
         drafts: drafts.to_vec(),
+        ..McpSettings::default()
     };
     settings::save(&conn, &s).unwrap();
+}
+
+fn share_all(db: &Db, mcp: McpSettings) {
+    let conn = db.conn();
+    let mut s = settings::load(&conn).unwrap();
+    s.mcp = mcp;
+    settings::save(&conn, &s).unwrap();
+}
+
+fn user_label(id: &str, name: &str) -> IncomingLabel {
+    IncomingLabel {
+        kind: LabelKind::User,
+        name: name.into(),
+        ..system(id)
+    }
+}
+
+/// The method and path of every request Gmail got.
+async fn requests(server: &MockServer) -> Vec<String> {
+    server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| format!("{} {}", r.method, r.url.path()))
+        .collect()
 }
 
 async fn connect(db: Arc<Db>, host: Arc<FakeHost>) -> RunningService<RoleClient, ClientConfig> {
@@ -239,9 +270,9 @@ fn host(uri: Option<String>) -> Arc<FakeHost> {
     })
 }
 
-/// The tools AI apps can call, as the server registers them: reading and
-/// saving drafts, and nothing that sends. The privacy policy says AI apps
-/// can never send.
+/// The tools AI apps can call, as the server registers them: reading,
+/// saving drafts, labeling and archiving, and nothing that sends. The
+/// privacy policy says AI apps can never send.
 #[test]
 fn the_tools_are_reading_and_drafts_only() {
     let mut names: Vec<String> = MailServer::tools()
@@ -252,7 +283,9 @@ fn the_tools_are_reading_and_drafts_only() {
     assert_eq!(
         names,
         [
+            "archive_conversation",
             "create_draft",
+            "label_conversation",
             "list_accounts",
             "list_conversations",
             "list_labels",
@@ -828,4 +861,346 @@ async fn a_mixed_conversation_is_listed_and_paged_by_its_visible_emails() {
         let read = ok(&call(&c, "read_conversation", json!({ "conversation_id": id })).await);
         assert_eq!(read["labels"], json!(["Visible label"]), "{what}: {read}");
     }
+}
+
+/// Labels go on only where the account allows it, by the names in that
+/// account (another account's label of the same name is its own), and
+/// only on the emails the AI app can see: one in the Trash keeps its
+/// labels as they were.
+#[tokio::test]
+async fn labels_only_where_allowed_and_only_on_visible_emails() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .mount(&server)
+        .await;
+    let m = mail();
+    // The same name in both accounts, under a different Gmail ID in B.
+    for (account, gmail_id) in [(m.a, "Label_1"), (m.b, "Label_9")] {
+        store::sync_labels(
+            &mut m.db.conn(),
+            account,
+            &[
+                system("INBOX"),
+                system("SPAM"),
+                system("TRASH"),
+                user_label(gmail_id, "Receipts"),
+                user_label("Label_2", "Old"),
+                user_label("Label_3", "École"),
+            ],
+        )
+        .unwrap();
+    }
+    let email = |id: &str, at: i64, labels: &[&str]| IncomingMessage {
+        gmail_message_id: id.into(),
+        label_ids: labels.iter().map(|l| l.to_string()).collect(),
+        internal_date: at,
+        subject: "Order shipped".into(),
+        from: Some(Address {
+            name: Some("Shop".into()),
+            email: "shop@example.com".into(),
+        }),
+        ..Default::default()
+    };
+    store::upsert_thread(
+        &mut m.db.conn(),
+        m.a,
+        &IncomingThread {
+            gmail_thread_id: "order".into(),
+            messages: vec![
+                email("seen", 2_000, &["INBOX", "Label_2"]),
+                email("binned", 3_000, &["TRASH", "Label_2"]),
+            ],
+        },
+    )
+    .unwrap();
+    let order: ThreadId =
+        m.db.conn()
+            .query_row(
+                "SELECT id FROM threads WHERE account_id = ?1 AND gmail_thread_id = 'order'",
+                [m.a],
+                |r| r.get(0),
+            )
+            .unwrap();
+    share(&m.db, &[m.a, m.b], &[]);
+    let h = host(Some(server.uri()));
+    let c = connect(m.db.clone(), h.clone()).await;
+    let args = json!({ "conversation_id": order.0, "add": ["receipts"], "remove": ["Old"] });
+
+    // Not listed, and refused, until labeling is allowed.
+    let tools = c.list_all_tools().await.unwrap();
+    assert!(!tools.iter().any(|t| t.name == "label_conversation"));
+    let r = call(&c, "label_conversation", args.clone()).await;
+    assert!(text(&r).contains("isn't allowed"), "{}", text(&r));
+
+    // Allowed in B only: still not for A's conversation.
+    share_all(
+        &m.db,
+        McpSettings {
+            read: vec![m.a, m.b],
+            labels: vec![m.b],
+            ..McpSettings::default()
+        },
+    );
+    let tools = c.list_all_tools().await.unwrap();
+    assert!(tools.iter().any(|t| t.name == "label_conversation"));
+    let r = call(&c, "label_conversation", args.clone()).await;
+    assert!(text(&r).contains("isn't allowed"), "{}", text(&r));
+    assert!(requests(&server).await.is_empty());
+    // B's own conversation gets B's label of that name.
+    ok(&call(
+        &c,
+        "label_conversation",
+        json!({ "conversation_id": m.b_thread.0, "add": ["Receipts"] }),
+    )
+    .await);
+    assert_eq!(
+        requests(&server).await,
+        ["POST /gmail/v1/users/me/messages/t1/modify"]
+    );
+    let sent: Value = server.received_requests().await.unwrap()[0]
+        .body_json()
+        .unwrap();
+    assert_eq!(
+        sent,
+        json!({ "addLabelIds": ["Label_9"], "removeLabelIds": [] })
+    );
+    server.reset().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .mount(&server)
+        .await;
+    h.changed.lock().unwrap().clear();
+
+    share_all(
+        &m.db,
+        McpSettings {
+            read: vec![m.a, m.b],
+            labels: vec![m.a],
+            ..McpSettings::default()
+        },
+    );
+    let accounts = ok(&call(&c, "list_accounts", json!({})).await);
+    assert_eq!(accounts["accounts"][0]["can_label"], true);
+    assert_eq!(accounts["accounts"][0]["can_archive"], false);
+    assert_eq!(accounts["accounts"][1]["can_label"], false);
+
+    // A name the account doesn't have, or one both added and removed.
+    let r = call(
+        &c,
+        "label_conversation",
+        json!({ "conversation_id": order.0, "add": ["Nope"] }),
+    )
+    .await;
+    assert!(text(&r).contains("no label \"Nope\""), "{}", text(&r));
+    let r = call(
+        &c,
+        "label_conversation",
+        json!({ "conversation_id": order.0, "add": ["Old"], "remove": ["old"] }),
+    )
+    .await;
+    assert!(text(&r).contains("both"), "{}", text(&r));
+    assert!(requests(&server).await.is_empty());
+
+    let done = ok(&call(&c, "label_conversation", args).await);
+    assert_eq!(done["labels"], json!(["Receipts"]));
+    // Only the email outside the Trash, with A's own label IDs.
+    assert_eq!(
+        requests(&server).await,
+        ["POST /gmail/v1/users/me/messages/seen/modify"]
+    );
+    let sent: Value = server.received_requests().await.unwrap()[0]
+        .body_json()
+        .unwrap();
+    assert_eq!(
+        sent,
+        json!({ "addLabelIds": ["Label_1"], "removeLabelIds": ["Label_2"] })
+    );
+    // Names match whatever their case, beyond ASCII too.
+    let accented = ok(&call(
+        &c,
+        "label_conversation",
+        json!({ "conversation_id": order.0, "add": ["école"] }),
+    )
+    .await);
+    assert_eq!(accented["labels"], json!(["Receipts", "École"]));
+    assert_eq!(*h.changed.lock().unwrap(), [m.a, m.a]);
+    let binned_labels: Vec<String> = {
+        let conn = m.db.conn();
+        let mut stmt = conn
+            .prepare(
+                "SELECT l.gmail_label_id FROM message_labels ml
+                 JOIN labels l ON l.id = ml.label_id
+                 JOIN messages mm ON mm.id = ml.message_id
+                 WHERE mm.gmail_message_id = 'binned' ORDER BY 1",
+            )
+            .unwrap();
+        stmt.query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    assert_eq!(binned_labels, ["Label_2", "TRASH"]);
+
+    // Spam is never touched: it's no conversation at all.
+    let r = call(
+        &c,
+        "label_conversation",
+        json!({ "conversation_id": m.a_spam.0, "add": ["Receipts"] }),
+    )
+    .await;
+    assert!(text(&r).contains("no conversation"), "{}", text(&r));
+
+    let entries = log::recent(&m.db.conn(), 0, 10).unwrap().entries;
+    let labeled = entries
+        .iter()
+        .find(|e| e.tool == "label_conversation" && e.ok && e.detail.contains("removed"))
+        .unwrap();
+    assert_eq!(labeled.detail, "added \"receipts\"; removed \"Old\"");
+    assert_eq!(labeled.account_id, Some(m.a));
+}
+
+/// Archiving only where the account allows it: the conversation leaves the
+/// Inbox through Gmail, and one already out of it makes no request.
+#[tokio::test]
+async fn archives_only_where_allowed() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/threads/t1/modify"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .mount(&server)
+        .await;
+    let m = mail();
+    share(&m.db, &[m.a, m.b], &[]);
+    let h = host(Some(server.uri()));
+    let c = connect(m.db.clone(), h.clone()).await;
+    let args = json!({ "conversation_id": m.a_thread.0 });
+
+    let tools = c.list_all_tools().await.unwrap();
+    assert!(!tools.iter().any(|t| t.name == "archive_conversation"));
+    let r = call(&c, "archive_conversation", args.clone()).await;
+    assert!(text(&r).contains("isn't allowed"), "{}", text(&r));
+
+    share_all(
+        &m.db,
+        McpSettings {
+            read: vec![m.a, m.b],
+            archive: vec![m.a],
+            ..McpSettings::default()
+        },
+    );
+    let tools = c.list_all_tools().await.unwrap();
+    assert!(tools.iter().any(|t| t.name == "archive_conversation"));
+    // B's conversation with the same Gmail ID stays where it is.
+    let r = call(
+        &c,
+        "archive_conversation",
+        json!({ "conversation_id": m.b_thread.0 }),
+    )
+    .await;
+    assert!(text(&r).contains("isn't allowed"), "{}", text(&r));
+
+    let done = ok(&call(&c, "archive_conversation", args.clone()).await);
+    assert!(done["note"].as_str().unwrap().starts_with("Archived"));
+    assert_eq!(*h.changed.lock().unwrap(), [m.a]);
+    let sent: Value = server.received_requests().await.unwrap()[0]
+        .body_json()
+        .unwrap();
+    assert_eq!(
+        sent,
+        json!({ "addLabelIds": [], "removeLabelIds": ["INBOX"] })
+    );
+    let inbox = ok(&call(&c, "list_conversations", json!({ "view": "inbox" })).await);
+    let ids: Vec<i64> = inbox["conversations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["conversation_id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, [m.b_thread.0]);
+
+    let again = ok(&call(&c, "archive_conversation", args).await);
+    assert!(again["note"]
+        .as_str()
+        .unwrap()
+        .contains("wasn't in the Inbox"));
+    assert_eq!(requests(&server).await.len(), 1);
+}
+
+/// Gmail takes one email and refuses the other: the one it took keeps its
+/// label, the window still refreshes, and the AI app is told where the
+/// labels ended up.
+#[tokio::test]
+async fn a_partly_refused_label_change_says_where_it_ended() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/messages/took/modify"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/messages/refused/modify"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({})))
+        .mount(&server)
+        .await;
+    let m = mail();
+    store::sync_labels(
+        &mut m.db.conn(),
+        m.a,
+        &[
+            system("INBOX"),
+            system("SPAM"),
+            system("TRASH"),
+            user_label("Label_1", "Receipts"),
+        ],
+    )
+    .unwrap();
+    let email = |id: &str, at: i64| IncomingMessage {
+        gmail_message_id: id.into(),
+        label_ids: vec!["INBOX".into()],
+        internal_date: at,
+        subject: "Order shipped".into(),
+        ..Default::default()
+    };
+    store::upsert_thread(
+        &mut m.db.conn(),
+        m.a,
+        &IncomingThread {
+            gmail_thread_id: "order".into(),
+            messages: vec![email("took", 2_000), email("refused", 3_000)],
+        },
+    )
+    .unwrap();
+    let order: ThreadId =
+        m.db.conn()
+            .query_row(
+                "SELECT id FROM threads WHERE account_id = ?1 AND gmail_thread_id = 'order'",
+                [m.a],
+                |r| r.get(0),
+            )
+            .unwrap();
+    share_all(
+        &m.db,
+        McpSettings {
+            read: vec![m.a],
+            labels: vec![m.a],
+            ..McpSettings::default()
+        },
+    );
+    let h = host(Some(server.uri()));
+    let c = connect(m.db.clone(), h.clone()).await;
+
+    let r = call(
+        &c,
+        "label_conversation",
+        json!({ "conversation_id": order.0, "add": ["Receipts"] }),
+    )
+    .await;
+    assert_eq!(r.is_error, Some(true));
+    assert!(
+        text(&r).contains("Its labels now: Receipts."),
+        "{}",
+        text(&r)
+    );
+    assert_eq!(*h.changed.lock().unwrap(), [m.a]);
 }

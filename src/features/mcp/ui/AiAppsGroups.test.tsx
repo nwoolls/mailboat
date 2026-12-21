@@ -62,7 +62,36 @@ describe("AiAppsGroups", () => {
     fireEvent.click(
       screen.getByRole("switch", { name: "AI apps can save drafts in me@work.example" }),
     );
-    expect(save.mock.calls[0]![0].mcp).toEqual({ read: [2], drafts: [2] });
+    expect(save.mock.calls[0]![0].mcp).toEqual({
+      read: [2],
+      drafts: [2],
+      labels: [],
+      archive: [],
+    });
+  });
+
+  it("allowing labels or archiving shares the account too", () => {
+    render(<AiAppsGroups />);
+    fireEvent.click(
+      screen.getByRole("switch", { name: "AI apps can label conversations in me@work.example" }),
+    );
+    expect(save.mock.calls.at(-1)![0].mcp).toEqual({
+      read: [2],
+      drafts: [],
+      labels: [2],
+      archive: [],
+    });
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "AI apps can archive conversations in me@work.example",
+      }),
+    );
+    expect(save.mock.calls.at(-1)![0].mcp).toEqual({
+      read: [2],
+      drafts: [],
+      labels: [],
+      archive: [2],
+    });
   });
 
   it("lists what AI apps asked for, by app", () => {

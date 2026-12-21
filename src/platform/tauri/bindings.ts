@@ -1750,12 +1750,17 @@ export type McpLogPage = {
 
 /**
  *  Which accounts AI apps may use through the MCP server (`crate::mcp`),
- *  by surrogate ID. Reading and creating drafts are separate choices;
- *  drafts need reading too. Nothing is ever sent.
+ *  by surrogate ID. Reading, creating drafts, labeling and archiving are
+ *  separate choices; each of the others needs reading too. Nothing is ever
+ *  sent.
  */
 export type McpSettings = {
 	read?: AccountId[],
 	drafts?: AccountId[],
+	/**  Adding and removing the account's own labels on a conversation. */
+	labels?: AccountId[],
+	/**  Taking a conversation out of the Inbox. */
+	archive?: AccountId[],
 };
 
 /**  How AI apps connect, for Settings. */
