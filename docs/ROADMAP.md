@@ -13756,6 +13756,29 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       convention, so it's a choice and not the default as on the Mac.
       Mockup first.
 
+- [ ] Outlook and Microsoft 365 accounts through Microsoft Graph
+      *(owner, 2026-12-21)*. Graph is a REST API with OAuth (PKCE) and
+      delta queries, so it fits the way Gmail accounts sync: each account
+      with its own worker, cursor and token refresh. Folders and categories
+      would map onto labels. Microsoft's counterpart to Google's
+      verification is publisher verification, and it needs a business
+      behind it. The app must be registered in a Microsoft Entra tenant
+      with a work or school account; an app registered with a personal
+      Microsoft account can't be verified. Its publisher domain must be a
+      custom domain verified in that tenant, not `*.onmicrosoft.com`. It
+      must also be linked to a verified Microsoft AI Cloud Partner Program
+      account in Partner Center, whose email domain matches the publisher
+      domain. Without publisher verification, the consent screen marks the
+      app unverified, and work and school tenants that keep Microsoft's
+      recommended setting let their users consent only to apps from
+      verified publishers. Still to check: what personal accounts
+      (outlook.com) see for an unverified app. The decisions table and the
+      multi-account rules assume Gmail (labels, historyId,
+      `accounts.oauth_client`), so plan with the owner how the code will be
+      split between providers before starting. IMAP providers (iCloud, and
+      Proton through its Bridge) stay out, as the 2026-10-24 survey decided
+      in its "Not for Mailboat" list.
+
 - Uninstalling on Windows: *moved to 0.7.0 (2026-12-17)*
 
 - Sign-in codes kept out of clipboard history and sync: *moved to
