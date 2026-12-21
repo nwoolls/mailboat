@@ -4,10 +4,10 @@
 //! could reach a device on the reader's network through it.
 //!
 //! The proxy is set through `HTTPS_PROXY` and friends, which reqwest reads
-//! on every system (macOS and Windows add their own settings, which these
-//! variables take precedence over). Environment variables belong to the
-//! whole process, so this file holds a single test, in its own test
-//! program.
+//! on every system (macOS and Windows add their own settings, used for a
+//! scheme no variable sets; the test sets every scheme). Environment
+//! variables belong to the whole process, so this file holds a single
+//! test, in its own test program.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -18,9 +18,10 @@ use mail_core::sealed::Sealed;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 
-/// A made-up image on a reserved domain: without a proxy the lookup fails,
-/// and nothing is fetched.
-const IMAGE: &str = "https://images.x.example/a.png";
+/// An image on this computer: without a proxy the client's resolver refuses
+/// the name at once, with no lookup on the network, and nothing is fetched.
+/// Through a proxy, the proxy would be asked for it.
+const IMAGE: &str = "https://localhost/a.png";
 
 /// A stand-in proxy on this computer that counts the connections it gets
 /// and refuses each one.
@@ -53,7 +54,8 @@ async fn the_image_clients_ignore_proxy_settings() {
     ] {
         std::env::set_var(name, &proxy);
     }
-    for name in ["NO_PROXY", "no_proxy"] {
+    // `REQUEST_METHOD` makes reqwest skip the proxy variables (CGI mode).
+    for name in ["NO_PROXY", "no_proxy", "REQUEST_METHOD"] {
         std::env::remove_var(name);
     }
 
@@ -74,7 +76,10 @@ async fn the_image_clients_ignore_proxy_settings() {
 
     // A client with reqwest's defaults does go through it, so the settings
     // above are read and the check can fail.
-    let plain = reqwest::Client::new();
+    let plain = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .unwrap();
     assert!(fetch_web_image(&plain, IMAGE, 1024).await.is_err());
     assert!(
         seen.load(Ordering::SeqCst) > 0,
