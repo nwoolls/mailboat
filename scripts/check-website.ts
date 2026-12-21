@@ -16,6 +16,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   checkSite,
+  framingProblems,
   SECURITY_TXT_PATH,
   securityTxtDaysLeft,
   securityTxtProblems,
@@ -81,6 +82,8 @@ const problems = [
   ...versionChipProblems(pages["index.html"], JSON.parse(repoFile("package.json")).version),
   // The What's new pages: the app's version has one, and their links leave the frame.
   ...whatsNewProblems(pages, JSON.parse(repoFile("package.json")).version),
+  // The shipped headers: no page framed, but the What's new pages by the app.
+  ...framingProblems(read("_headers")),
   // The trailers' length, typed by hand where they're linked, against the videos.
   ...trailerLengthProblems(
     pages["index.html"],
