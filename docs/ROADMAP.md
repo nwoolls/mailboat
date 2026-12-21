@@ -13400,7 +13400,7 @@ Releasing).*
       tool makes a label or moves a conversation back to the Inbox. The
       policy's AI apps line says so.)*
 
-- [ ] Fewer hosts contacted before a message is opened: options are
+- [x] Fewer hosts contacted before a message is opened: options are
       remote images for people you've written to by default, prefetching
       images only for those people or not at all, or both. Prefetch is
       on today, so the image host is contacted when mail arrives
@@ -13409,6 +13409,14 @@ Releasing).*
       A design decision for the owner first. A changed default is one the
       policy states (`CLAIMS`), so the policy changes in this item's own
       pull request.
+      *(Closed 2026-12-20, owner: the defaults stay. Images load for
+      everyone and are downloaded as mail arrives. Downloading only for
+      people you've written to, or not at all, would contact fewer hosts
+      when mail arrives, but senders who track opens, such as newsletters
+      and shops, would then see when an email is opened. Loading images
+      only for people you've written to would block images in newsletters
+      by default. Settings → Viewing already offers the stricter choices.
+      Nothing in the app, the policy or Settings → Privacy changed.)*
 
 - [ ] Task-app integrations: "add to Todoist and archive" *(owner idea,
       2026-10-29; wanted soon after the first release, the owner would use
