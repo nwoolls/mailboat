@@ -26,8 +26,10 @@
 //! reader's own computer or network (`mail::local_hosts`), and the client
 //! here refuses a public name that resolves to such an address, or a
 //! redirect that leads to one, so a sender can't reach a device on the
-//! reader's network through either. Behind a proxy, the proxy looks names
-//! up instead, and the redirect check is what's left.
+//! reader's network through either. The client ignores the system's proxy
+//! settings: a proxy looks names up itself, so the check would never see
+//! the address. Behind a proxy that's the only way out, downloads fail and
+//! images load live when the email is opened, as the setting allows.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -97,7 +99,7 @@ impl Prefetch {
 
 /// A client for fetching an image from an email again (its right-click
 /// menu's Save, Copy and Open), with the same guards as prefetching: HTTPS
-/// only, public addresses only, no redirect to the local network.
+/// only, public addresses only, no redirect to the local network, no proxy.
 pub fn image_client() -> Result<reqwest::Client> {
     public_client_builder()
         .https_only(true)
@@ -107,9 +109,12 @@ pub fn image_client() -> Result<reqwest::Client> {
 
 /// The image client's settings: see `Prefetch::new`, and the top for the
 /// resolver and redirect rule. Unsubscribing's one-click request starts
-/// from them too (`unsubscribe::OneClick`).
+/// from them too (`unsubscribe::OneClick`). No proxy, the system's or
+/// `HTTPS_PROXY`: a proxy looks the name up itself, so the public-only
+/// resolver would never see the address.
 pub(crate) fn public_client_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
+        .no_proxy()
         .user_agent(
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
         )

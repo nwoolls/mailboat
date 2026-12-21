@@ -295,12 +295,11 @@ impl OneClick {
         Self::with_client(Self::builder())
     }
 
-    /// The app's settings for the request. No proxy: one resolves the
-    /// address itself, so the public-only check would never see it.
+    /// The app's settings for the request: the image client's, so no
+    /// proxy, which would resolve the address itself and skip the
+    /// public-only check.
     fn builder() -> reqwest::ClientBuilder {
-        crate::mail::prefetch::public_client_builder()
-            .https_only(true)
-            .no_proxy()
+        crate::mail::prefetch::public_client_builder().https_only(true)
     }
 
     /// For demo mode: sends nothing.
