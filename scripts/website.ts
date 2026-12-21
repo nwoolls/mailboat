@@ -62,7 +62,7 @@ function ids(html: string): Set<string> {
 
 /** Whether this HTML has a link whose text is "Security" (tags inside it ignored) and that has an address. */
 function hasSecurityLink(html: string): boolean {
-  for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+  for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi)) {
     // Strip tags until nothing changes (one pass can leave a new "<tag" behind).
     let inner = m[2]!;
     for (let before = ""; before !== inner;) {
@@ -91,25 +91,253 @@ function resolve(from: string, href: string): { path: string; fragment: string }
   return { path, fragment };
 }
 
-/** A Content Security Policy source list may name only the site itself (or nothing, or a quoted keyword). */
+/**
+ * The What's new pages, one folder per version (`whats-new/0.7.0/`). The app
+ * shows them in a frame in its own window, so they are the only pages another
+ * origin may frame.
+ */
+export const WHATS_NEW_RULE = "/whats-new/*";
+
+/**
+ * The app's own window, the only origin allowed to frame the What's new
+ * pages: `tauri://localhost` on macOS and Linux, `http(s)://tauri.localhost`
+ * on Windows (src-tauri/src/navigation.rs names the same origins).
+ */
+export const APP_ORIGINS = [
+  "tauri://localhost",
+  "http://tauri.localhost",
+  "https://tauri.localhost",
+];
+
+/**
+ * A page without its comments, which aren't served as content. Strips until
+ * nothing changes: one pass can leave a new "<!--" behind (<!<!-- x -->-->),
+ * which a browser reads differently from this check.
+ */
+function withoutComments(source: string): string {
+  let html = source;
+  // (A do-while, not `for (…;;)`, and `\x2d\x2d` for "--" after "<!":
+  // Semgrep's parser reads neither an empty update slot nor "<!--" in a
+  // regular expression, and skipped code it couldn't parse.)
+  let before: string;
+  do {
+    before = html;
+    html = html.replace(/<!\x2d\x2d[\s\S]*?-->/g, "");
+  } while (before !== html);
+  return html;
+}
+
+/**
+ * The `_headers` file's rules: each address pattern and the lines under it.
+ * Blocks for the same pattern are one rule, as Cloudflare applies them, so a
+ * second block can't add a second policy unnoticed.
+ */
+function headerRules(headers: string): { pattern: string; lines: string[] }[] {
+  const rules: { pattern: string; lines: string[] }[] = [];
+  let current: { pattern: string; lines: string[] } | undefined;
+  for (const raw of headers.split("\n")) {
+    if (/^\s*(#|$)/.test(raw)) continue;
+    if (/^\S/.test(raw)) {
+      const pattern = raw.trim();
+      current = rules.find((r) => r.pattern === pattern);
+      if (!current) rules.push((current = { pattern, lines: [] }));
+    } else current?.lines.push(raw.trim());
+  }
+  return rules;
+}
+
+/**
+ * A Content Security Policy source list may name only the site itself (or
+ * nothing, or a quoted keyword). The one exception: the What's new pages'
+ * policy may let the app's window frame them (`frame-ancestors` with
+ * `APP_ORIGINS`). A narrower rule must take the broad policy off first
+ * (`! Content-Security-Policy`), since Cloudflare joins two values of a
+ * header with a comma, and a browser enforces both policies.
+ */
 function policyProblems(headers: string): string[] {
   const problems: string[] = [];
-  const line = headers.split("\n").find((l) => /^\s*Content-Security-Policy:/i.test(l));
-  if (!line) return ["_headers: no Content-Security-Policy"];
-  const policy = line.replace(/^\s*Content-Security-Policy:\s*/i, "");
-  // default-src must begin with 'self'; any extra source is reported below.
-  if (!/(^|;)\s*default-src\s+'self'(\s|;|$)/.test(policy)) {
-    problems.push("_headers: the policy does not start from default-src 'self'");
-  }
-  for (const directive of policy.split(";")) {
-    const [name, ...sources] = directive.trim().split(/\s+/);
-    if (!name) continue;
-    for (const source of sources) {
-      if (/^'unsafe-(inline|eval)'$/.test(source) || /^unsafe-(inline|eval)$/.test(source)) {
-        problems.push(`_headers: ${name} allows ${source}`);
-      } else if (!/^'[a-z-]+'$/.test(source) && !/^(data|blob):$/.test(source)) {
-        problems.push(`_headers: ${name} allows ${source}, which is not the site's own files`);
+  const rules = headerRules(headers);
+  let found = false;
+  for (const { pattern, lines } of rules) {
+    const touches = lines.filter((l) => /^(!\s+)?Content-Security-Policy\b/i.test(l));
+    if (touches.length && pattern !== "/*" && pattern !== WHATS_NEW_RULE) {
+      problems.push(
+        `_headers: ${pattern}: only /* and ${WHATS_NEW_RULE} may set or take off the Content-Security-Policy`,
+      );
+    }
+    if (lines.filter((l) => /^Content-Security-Policy:/i.test(l)).length > 1) {
+      problems.push(`_headers: ${pattern}: more than one Content-Security-Policy`);
+    }
+    for (const line of lines) {
+      if (!/^Content-Security-Policy:/i.test(line)) continue;
+      found = true;
+      const policy = line.replace(/^Content-Security-Policy:\s*/i, "");
+      const say = (what: string) =>
+        problems.push(`_headers: ${pattern === "/*" ? "" : `${pattern}: `}${what}`);
+      if (pattern !== "/*" && !lines.some((l) => /^!\s+Content-Security-Policy\s*$/i.test(l))) {
+        say(
+          "sets a Content-Security-Policy without `! Content-Security-Policy` first, so it would be joined to the site's",
+        );
       }
+      // default-src must begin with 'self'; any extra source is reported below.
+      if (!/(^|;)\s*default-src\s+'self'(\s|;|$)/.test(policy)) {
+        say("the policy does not start from default-src 'self'");
+      }
+      const seen = new Set<string>();
+      for (const directive of policy.split(";")) {
+        const [raw, ...sources] = directive.trim().split(/\s+/);
+        if (!raw) continue;
+        const name = raw.toLowerCase();
+        if (seen.has(name)) say(`${name} is given twice`);
+        seen.add(name);
+        for (const source of sources) {
+          if (/^'unsafe-(inline|eval)'$/.test(source) || /^unsafe-(inline|eval)$/.test(source)) {
+            say(`${name} allows ${source}`);
+          } else if (
+            pattern === WHATS_NEW_RULE &&
+            name === "frame-ancestors" &&
+            APP_ORIGINS.includes(source)
+          ) {
+            continue;
+          } else if (!/^'[a-z-]+'$/.test(source) && !/^(data|blob):$/.test(source)) {
+            say(`${name} allows ${source}, which is not the site's own files`);
+          }
+        }
+      }
+    }
+  }
+  if (!found) return ["_headers: no Content-Security-Policy"];
+  // The What's new pages' policy is the site's with frame-ancestors changed,
+  // and nothing else, so loosening one can't go unnoticed in the other.
+  const policyOf = (pattern: string) =>
+    rules
+      .find((r) => r.pattern === pattern)
+      ?.lines.find((l) => /^Content-Security-Policy:/i.test(l))
+      ?.replace(/^Content-Security-Policy:\s*/i, "")
+      .split(";")
+      .map((d) => d.trim().replace(/\s+/g, " "))
+      .map((d) => d.replace(/^\S+/, (name) => name.toLowerCase()))
+      .filter((d) => d && !d.startsWith("frame-ancestors"))
+      .toSorted()
+      .join("; ");
+  const site = policyOf("/*");
+  const whatsNew = policyOf(WHATS_NEW_RULE);
+  if (whatsNew !== undefined && whatsNew !== site) {
+    problems.push(
+      `_headers: ${WHATS_NEW_RULE}: its Content-Security-Policy must be the site's with only frame-ancestors changed`,
+    );
+  }
+  return problems;
+}
+
+/**
+ * The framing the shipped `_headers` must keep (checked on the real file, by
+ * scripts/check-website.ts): every page refuses to be framed
+ * (`frame-ancestors 'none'` in the site's policy), and the What's new pages
+ * take that policy off and set it again with `frame-ancestors` naming exactly
+ * the app's window (`APP_ORIGINS`). The app's sheet needs the second, and
+ * every other page needs the first.
+ */
+export function framingProblems(headers: string): string[] {
+  const problems: string[] = [];
+  const rules = headerRules(headers);
+  const ancestors = (pattern: string) => {
+    const policy = rules
+      .find((r) => r.pattern === pattern)
+      ?.lines.find((l) => /^Content-Security-Policy:/i.test(l));
+    const directive = policy
+      ?.replace(/^Content-Security-Policy:\s*/i, "")
+      .split(";")
+      .map((d) => d.trim().split(/\s+/))
+      .find(([name]) => name?.toLowerCase() === "frame-ancestors");
+    return directive?.slice(1);
+  };
+  const site = ancestors("/*");
+  if (site?.join(" ") !== "'none'") {
+    problems.push("_headers: /*: the site's policy must say frame-ancestors 'none'");
+  }
+  const whatsNew = rules.find((r) => r.pattern === WHATS_NEW_RULE);
+  if (!whatsNew) {
+    problems.push(
+      `_headers: no ${WHATS_NEW_RULE} rule, so the app can't show the What's new pages`,
+    );
+    return problems;
+  }
+  if (!whatsNew.lines.some((l) => /^!\s+Content-Security-Policy\s*$/i.test(l))) {
+    problems.push(`_headers: ${WHATS_NEW_RULE}: it must take the site's policy off first`);
+  }
+  const app = ancestors(WHATS_NEW_RULE);
+  if (!app || app.toSorted().join(" ") !== APP_ORIGINS.toSorted().join(" ")) {
+    problems.push(
+      `_headers: ${WHATS_NEW_RULE}: its policy must say frame-ancestors ${APP_ORIGINS.join(" ")}`,
+    );
+  }
+  return problems;
+}
+
+/** The first version with a What's new page; older ones have only their GitHub release. */
+export const FIRST_WHATS_NEW = "0.7.0";
+
+/**
+ * A version's major, minor and patch, or undefined unless the whole string
+ * is a version the release tooling accepts (`SEMVER` in
+ * scripts/releaseFiles.ts: a pre-release part and build metadata allowed).
+ */
+function versionParts(version: string): [number, number, number] | undefined {
+  const m = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/.exec(version);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : undefined;
+}
+
+/** Whether version a is b or later (major, minor, patch). */
+function atLeast(a: number[], b: number[]): boolean {
+  return a[0]! !== b[0]! ? a[0]! > b[0]! : a[1]! !== b[1]! ? a[1]! > b[1]! : a[2]! >= b[2]!;
+}
+
+/**
+ * The What's new pages (`whats-new/<version>/index.html`). The version in
+ * package.json, from FIRST_WHATS_NEW on, must have its page: a beta shows the
+ * page of the version it leads to (`0.7.0-beta.2` shows 0.7.0's), and the
+ * app opens it after an update, so the page has to be on the site before the
+ * release (or beta) reaches anyone. The pages are shown in a frame in the
+ * app's window, which only they allow, so a link from one to anything outside
+ * `whats-new/` opens in a new window (`target="_blank"`): followed inside the
+ * frame, it would show a page that refuses to be framed.
+ */
+export function whatsNewProblems(pages: Pages, version: string): string[] {
+  const problems: string[] = [];
+  for (const [page, html] of Object.entries(pages)) {
+    if (!page.startsWith("whats-new/")) continue;
+    const say = (what: string) => problems.push(`${page}: ${what}`);
+    if (!/^whats-new\/\d+\.\d+\.\d+\/index\.html$/.test(page)) {
+      say("a What's new page must be whats-new/<major>.<minor>.<patch>/index.html");
+    }
+    for (const tag of withoutComments(html).matchAll(/<(?:a|area)\b([^>]*)>/gi)) {
+      const a = attrs(tag[1]!);
+      const href = a.get("href");
+      if (href === undefined || href.startsWith("#")) continue;
+      const inside =
+        !EXTERNAL.test(href) &&
+        !OTHER_SCHEME.test(href) &&
+        resolve(page, href).path.startsWith("whats-new/");
+      if (inside || OTHER_SCHEME.test(href)) continue;
+      const rel = (a.get("rel") ?? "").toLowerCase().split(/\s+/);
+      if (a.get("target")?.toLowerCase() !== "_blank" || !rel.includes("noopener")) {
+        say(
+          `the link to ${href} leaves the What's new pages, so it needs target="_blank" rel="noopener"`,
+        );
+      }
+    }
+  }
+  const current = versionParts(version);
+  if (!current)
+    problems.push(`package.json's version ${version} isn't a version the release tooling accepts`);
+  const first = versionParts(FIRST_WHATS_NEW)!;
+  if (current && atLeast(current, first)) {
+    const needed = `whats-new/${current.join(".")}/index.html`;
+    if (!pages[needed]) {
+      problems.push(
+        `${needed} is missing: package.json is ${version}, and the app shows that version's What's new page`,
+      );
     }
   }
   return problems;
@@ -132,18 +360,8 @@ export function checkSite(
 
   for (const [page, source] of Object.entries(pages)) {
     const say = (what: string) => problems.push(`${page}: ${what}`);
-    // A comment is not served as page content. Strip until nothing changes:
-    // one pass can leave a new "<!--" behind (<!<!-- x -->-->), which a
-    // browser reads differently from this check.
-    let html = source;
-    // (A do-while, not `for (…;;)`, and `\x2d\x2d` for "--" after "<!":
-    // Semgrep's parser reads neither an empty update slot nor "<!--" in a
-    // regular expression, and skipped code it couldn't parse.)
-    let before: string;
-    do {
-      before = html;
-      html = html.replace(/<!\x2d\x2d[\s\S]*?-->/g, "");
-    } while (before !== html);
+    // A comment is not served as page content.
+    const html = withoutComments(source);
     if (html.includes("<!--"))
       say("a comment that is never closed, or one written so this check can't read it");
 

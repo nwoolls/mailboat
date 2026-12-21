@@ -8,6 +8,16 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()
   Strict-Transport-Security: max-age=31536000
 
+# The What's new pages, one folder per version. The app shows them in a frame
+# in its own window, so these pages, and no others, may be framed, and only by
+# the app: tauri://localhost on macOS and Linux, http(s)://tauri.localhost on
+# Windows. The site's policy is taken off first (Cloudflare would otherwise
+# join the two values, and a browser enforces both), then set again with only
+# frame-ancestors changed. scripts/website.ts checks both rules.
+/whats-new/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; img-src 'self'; font-src 'self'; style-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors tauri://localhost http://tauri.localhost https://tauri.localhost
+
 /fonts/*
   Cache-Control: public, max-age=604800
 

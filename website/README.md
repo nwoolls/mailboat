@@ -7,6 +7,13 @@ serves the clips in `video/` with byte ranges (below).
 
 - `index.html`, `privacy.html`, `terms.html`: the pages. The header and
   footer are repeated in each page; change them in all of them.
+- `whats-new/<version>/index.html`: What's new in each version from 0.7.0,
+  served at `getmailboat.app/whats-new/0.7.0/`, which the app shows in a
+  sheet in its window (`docs/DEVELOPMENT.md` → Releasing → What's new
+  pages). Start a new one from the latest. They follow the same rules as
+  the other pages (no inline scripts or styles, the footer's Security link),
+  have no site header, and their links to anything outside `whats-new/` open
+  in a new window.
 - The chip at the top of `index.html` names the released version
   (`v0.2 · …`), by hand. `bun run check:website` fails when `package.json`
   holds a stable version with another major or minor, so a release pull
@@ -28,7 +35,10 @@ serves the clips in `video/` with byte ranges (below).
   every page's footer.
 - `_headers`: security headers Cloudflare adds to every response. The
   Content Security Policy allows only the site's own files, so no inline
-  scripts or `style` attributes.
+  scripts or `style` attributes. No page may be framed (`frame-ancestors
+  'none'`), except the What's new pages: their rule, `/whats-new/*`, takes
+  the site's policy off and sets it again with `frame-ancestors` naming the
+  app's window, and nothing else changed.
 - `fonts/`: Inter and Geist Mono (Latin), self-hosted so visitors' browsers
   never contact Google. Both are under the SIL Open Font License (the
   `OFL-*.txt` files).

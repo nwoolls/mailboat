@@ -13526,6 +13526,48 @@ Releasing).*
       it is how people already on the free route hear about the paid
       option, instead of a prompt to subscribe)*
       *(moved from 1.0.0 into 0.7.0, owner, 2026-12-17)*
+      *(Decided, owner, 2026-12-21, from mockups (artifact
+      `G7bisw49KEvG5kUmbzQaDs`); `docs/ARCHITECTURE.md` 2026-12-21 replaces
+      the 2026-11-17 row)*:
+      - A page per version on the website, `getmailboat.app/whats-new/<version>/`,
+        shown in the app in a sheet over the main window (not a separate
+        window, not the browser), with Open in browser and Done.
+      - The notice's What's new opens the same sheet for the version it
+        offers, with Install and restart and Later. Settings → About (a
+        button beside the version), the Help menu and ⌘K open it too.
+      - Shown by itself on the first start after an update, not after a
+        fresh install; an existing cache with no stored version counts as
+        an update, so updating to the first version with it shows it. A
+        switch in Settings → About, with the update options, on by default.
+      - Skipped versions: the newest page, which links back to earlier ones.
+      - Betas: every beta shows the page of the version it leads to, so the
+        page is on the site from the first beta and grows with each.
+      - The page merges and deploys before the release is published: the
+        release session writes it in the version pull request, with the
+        release notes, the demo-mode check and the screenshots and loops,
+        and the release docs pull request reuses them (owner, 2026-12-21).
+      - A page that can't load: nothing at start (tried again at the next
+        start; the version counts as seen only once its page has loaded);
+        when asked for, the sheet says so, with Try again and the release
+        notes on GitHub.
+      - The same page for both routes. The address names the version, so
+        the website sees it; Settings → Privacy and the policy say so.
+
+      Three pull requests (owner, 2026-12-21):
+      - [x] The website and release steps: the 0.7.0 page, `website/_headers`
+            letting only the app's window frame `/whats-new/*`, and
+            `check:website` failing when the version in `package.json` (from
+            0.7.0, a beta included) has no page or a page's link out would
+            open inside the frame (`docs/DEVELOPMENT.md` → Releasing →
+            What's new pages)
+      - [ ] The sheet, opened on request: the notice's What's new, Settings
+            → About, the Help menu and ⌘K; the main window's `frame-src`
+            widened to the What's new pages only; the couldn't-load state;
+            Settings → Privacy and the policy's What's new line
+      - [ ] Automatically at start: the last version run, kept in settings;
+            the beta-to-version mapping; a check that the page is there
+            before the sheet opens; the switch and its row on the Privacy
+            page; the policy's "Update checks"
 
 ### Bugs
 
@@ -13694,6 +13736,12 @@ Releasing).*
 
 - [ ] Release docs: website, policy, `docs/FEATURES.md` and pictures for
       0.7.0, in one draft pull request merged after the release
+      - What's new: the 0.7.0 page (`website/whats-new/0.7.0/`) isn't part
+        of this pull request. Each beta's release session updates it, with
+        pictures and loops taken in demo mode, and this pull request reuses
+        them for the cards, `docs/FEATURES.md` and the README
+        (`docs/DEVELOPMENT.md` → Releasing → What's new pages). It also
+        adds a feature card for What's new itself once the app shows it.
       - Unsubscribe: the policy's list of what leaves the computer gains the
         request sent to a mailing list's server when you unsubscribe (or
         the email sent to its address), and what stays on the computer gains

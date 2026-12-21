@@ -1,13 +1,17 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import brand from "../brand.json";
 import {
   checkSite,
+  framingProblems,
   securityTxtDaysLeft,
   securityTxtProblems,
   mp4DurationSeconds,
   type Pages,
   trailerLengthProblems,
   versionChipProblems,
+  whatsNewProblems,
 } from "./website";
 
 const HEAD = `<!doctype html><html lang="en"><head><title>T</title>
@@ -299,6 +303,226 @@ describe("checkSite", () => {
   });
 });
 
+describe("the What's new pages' headers", () => {
+  const SITE = "default-src 'self'; img-src 'self'; connect-src 'none'; frame-ancestors 'none'";
+  const APP = "tauri://localhost http://tauri.localhost https://tauri.localhost";
+  const headers = (whatsNew: string, detach = true) =>
+    `/*\n  Content-Security-Policy: ${SITE}\n\n/whats-new/*\n${detach ? "  ! Content-Security-Policy\n" : ""}  Content-Security-Policy: ${whatsNew}\n`;
+  const sameBut = (ancestors: string) =>
+    SITE.replace("frame-ancestors 'none'", `frame-ancestors ${ancestors}`);
+
+  it("lets the app's window frame them, and only them", () => {
+    expect(checkSite(good, exists, headers(sameBut(APP)))).toEqual([]);
+    // the site's own pages can't name the app
+    expect(
+      checkSite(good, exists, `/*\n  Content-Security-Policy: ${sameBut("tauri://localhost")}\n`),
+    ).toEqual([expect.stringContaining("frame-ancestors allows tauri://localhost")]);
+  });
+
+  it("refuses any other origin, and any other directive naming the app", () => {
+    expect(
+      checkSite(good, exists, headers(sameBut("tauri://localhost https://evil.example"))),
+    ).toEqual([
+      expect.stringContaining("/whats-new/*: frame-ancestors allows https://evil.example"),
+    ]);
+    expect(
+      checkSite(
+        good,
+        exists,
+        headers(sameBut(APP).replace("connect-src 'none'", "connect-src tauri://localhost")),
+      ),
+    ).toEqual(
+      expect.arrayContaining([expect.stringContaining("connect-src allows tauri://localhost")]),
+    );
+  });
+
+  it("wants the site's policy taken off first, since Cloudflare would join the two", () => {
+    expect(checkSite(good, exists, headers(sameBut(APP), false))).toEqual([
+      expect.stringContaining("without `! Content-Security-Policy` first"),
+    ]);
+  });
+
+  it("lets no other rule set or take off the policy", () => {
+    const other = (lines: string) => `/*\n  Content-Security-Policy: ${SITE}\n\n/privacy\n${lines}`;
+    expect(checkSite(good, exists, other("  ! Content-Security-Policy\n"))).toEqual([
+      expect.stringContaining("/privacy: only /* and /whats-new/*"),
+    ]);
+    expect(
+      checkSite(
+        good,
+        exists,
+        other(`  ! Content-Security-Policy\n  Content-Security-Policy: ${SITE}\n`),
+      ),
+    ).toEqual([expect.stringContaining("/privacy: only /* and /whats-new/*")]);
+  });
+
+  it("refuses a directive given twice, or two policies in one rule", () => {
+    expect(checkSite(good, exists, headers(`${sameBut(APP)}; img-src 'self'`))).toEqual(
+      expect.arrayContaining([expect.stringContaining("img-src is given twice")]),
+    );
+    expect(
+      checkSite(
+        good,
+        exists,
+        `/*\n  Content-Security-Policy: ${SITE}\n  Content-Security-Policy: ${SITE}\n`,
+      ),
+    ).toEqual([expect.stringContaining("more than one Content-Security-Policy")]);
+  });
+
+  it("reads repeated blocks for one address as one rule", () => {
+    const twice = `${headers(sameBut(APP))}\n${headers(sameBut(APP)).replace(/^\/\*[\s\S]*?\n\n/, "")}`;
+    expect(checkSite(good, exists, twice)).toEqual(
+      expect.arrayContaining([expect.stringContaining("/whats-new/*: more than one")]),
+    );
+    expect(
+      checkSite(
+        good,
+        exists,
+        `/*\n  Content-Security-Policy: ${SITE}\n\n/*\n  Content-Security-Policy: ${SITE}\n`,
+      ),
+    ).toEqual([expect.stringContaining("more than one Content-Security-Policy")]);
+  });
+
+  it("reads directive names without case", () => {
+    const upper = (p: string) => p.replace("frame-ancestors", "Frame-Ancestors");
+    expect(
+      checkSite(
+        good,
+        exists,
+        `/*\n  Content-Security-Policy: ${upper(SITE)}\n\n/whats-new/*\n  ! Content-Security-Policy\n  Content-Security-Policy: ${upper(sameBut(APP))}\n`,
+      ),
+    ).toEqual([]);
+  });
+
+  it("compares the two policies whatever the order of their directives", () => {
+    const reordered = sameBut(APP).split("; ").toReversed().join("; ");
+    expect(checkSite(good, exists, headers(reordered))).toEqual([]);
+  });
+
+  it("wants the same policy as the site's but for frame-ancestors", () => {
+    expect(
+      checkSite(
+        good,
+        exists,
+        headers(sameBut(APP).replace("img-src 'self'", "img-src 'self' data:")),
+      ),
+    ).toEqual([expect.stringContaining("only frame-ancestors changed")]);
+  });
+});
+
+describe("framingProblems", () => {
+  const SITE = "default-src 'self'; frame-ancestors 'none'";
+  const APP = "tauri://localhost http://tauri.localhost https://tauri.localhost";
+  const rule = (lines: string) =>
+    `/*\n  Content-Security-Policy: ${SITE}\n\n/whats-new/*\n${lines}`;
+  const full = rule(
+    `  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'self'; frame-ancestors ${APP}\n`,
+  );
+
+  it("passes the shipped headers file", () => {
+    const shipped = readFileSync(resolve(__dirname, "../website/_headers"), "utf8");
+    expect(framingProblems(shipped)).toEqual([]);
+    expect(checkSite(good, exists, shipped)).toEqual([]);
+  });
+
+  it("passes the What's new rule with the app's origins in any order", () => {
+    expect(framingProblems(full)).toEqual([]);
+    expect(framingProblems(full.replace(APP, APP.split(" ").toReversed().join(" ")))).toEqual([]);
+  });
+
+  it("wants the site's pages to refuse framing", () => {
+    expect(
+      framingProblems(full.replace("frame-ancestors 'none'", "frame-ancestors 'self'")),
+    ).toEqual([expect.stringContaining("frame-ancestors 'none'")]);
+    expect(framingProblems(full.replace("; frame-ancestors 'none'", ""))).toEqual([
+      expect.stringContaining("frame-ancestors 'none'"),
+    ]);
+  });
+
+  it("wants the What's new rule, its detach, and exactly the app's origins", () => {
+    expect(framingProblems(`/*\n  Content-Security-Policy: ${SITE}\n`)).toEqual([
+      expect.stringContaining("no /whats-new/* rule"),
+    ]);
+    // detach only: no policy, so nothing names the app
+    expect(framingProblems(rule("  ! Content-Security-Policy\n"))).toEqual([
+      expect.stringContaining(`frame-ancestors ${APP}`),
+    ]);
+    expect(framingProblems(full.replace("  ! Content-Security-Policy\n", ""))).toEqual([
+      expect.stringContaining("take the site's policy off first"),
+    ]);
+    expect(framingProblems(full.replace(` https://tauri.localhost`, ""))).toEqual([
+      expect.stringContaining("frame-ancestors"),
+    ]);
+    expect(framingProblems(full.replace(APP, "'self'"))).toEqual([
+      expect.stringContaining("frame-ancestors"),
+    ]);
+  });
+});
+
+describe("whatsNewProblems", () => {
+  const whatsNew = (body: string) => page(body);
+
+  it("wants a page for the app's version, from the first version with one", () => {
+    expect(whatsNewProblems({}, "0.6.0")).toEqual([]);
+    expect(whatsNewProblems({}, "0.7.0")).toEqual([
+      expect.stringContaining("whats-new/0.7.0/index.html is missing"),
+    ]);
+    expect(whatsNewProblems({}, "0.10.0")).toEqual([
+      expect.stringContaining("whats-new/0.10.0/index.html is missing"),
+    ]);
+    expect(whatsNewProblems({}, "1.0.0")).toEqual([expect.stringContaining("1.0.0")]);
+    expect(whatsNewProblems({ "whats-new/0.7.0/index.html": whatsNew("") }, "0.7.0")).toEqual([]);
+  });
+
+  it("wants a beta's page to be the version it leads to", () => {
+    expect(whatsNewProblems({}, "0.7.0-beta.1")).toEqual([
+      expect.stringContaining("whats-new/0.7.0/index.html is missing"),
+    ]);
+    expect(
+      whatsNewProblems({ "whats-new/0.7.0/index.html": whatsNew("") }, "0.7.0-beta.3"),
+    ).toEqual([]);
+  });
+
+  it("refuses a version the release tooling wouldn't accept", () => {
+    const page07 = { "whats-new/0.7.0/index.html": whatsNew("") };
+    expect(whatsNewProblems(page07, "0.7.0oops")).toEqual([
+      expect.stringContaining("isn't a version"),
+    ]);
+    expect(whatsNewProblems(page07, "v0.7.0")).toEqual([
+      expect.stringContaining("isn't a version"),
+    ]);
+    expect(whatsNewProblems(page07, "0.7.0-beta.1+build.5")).toEqual([]);
+  });
+
+  it("wants a page per version folder", () => {
+    expect(whatsNewProblems({ "whats-new/0.7.html": whatsNew("") }, "0.6.0")).toEqual([
+      expect.stringContaining("whats-new/<major>.<minor>.<patch>/index.html"),
+    ]);
+  });
+
+  it("opens links that leave the What's new pages in a new window", () => {
+    const one = (link: string) =>
+      whatsNewProblems({ "whats-new/0.7.0/index.html": whatsNew(link) }, "0.6.0");
+    expect(one(`<a href="../0.6.1/">earlier</a><a href="#x">here</a>`)).toEqual([]);
+    expect(one(`<a href="mailto:a@example.com">mail</a>`)).toEqual([]);
+    expect(one(`<a href="../../privacy.html" target="_blank" rel="noopener">p</a>`)).toEqual([]);
+    expect(one(`<a href="../../privacy.html">p</a>`)).toEqual([
+      expect.stringContaining('needs target="_blank" rel="noopener"'),
+    ]);
+    expect(one(`<a href="https://example.com/" target="_blank">e</a>`)).toEqual([
+      expect.stringContaining("https://example.com/"),
+    ]);
+    expect(one(`<a href="/">home</a>`)).toHaveLength(1);
+    // rel and target are tokens, compared without case
+    expect(one(`<a href="/" target="_blank" rel="noopener-extra">h</a>`)).toHaveLength(1);
+    expect(one(`<a href="/" target="_BLANK" rel="NoOpener noreferrer">h</a>`)).toEqual([]);
+    // an image map's link is a link too
+    expect(one(`<area href="../../privacy.html" alt="Privacy">`)).toHaveLength(1);
+    // a link inside a comment isn't on the page
+    expect(one(`<!-- <a href="/">home</a> -->`)).toEqual([]);
+  });
+});
+
 describe("the footer's Security link", () => {
   const footer = (links: string) =>
     page(
@@ -344,6 +568,11 @@ describe("the footer's Security link", () => {
     expect(checkSite({ ...good, "privacy.html": div }, exists, CSP)).toEqual([
       "privacy.html: the site-footer class is not on a <footer> element",
     ]);
+  });
+
+  it("reads a closing tag the formatter split over two lines", () => {
+    const split = footer('<a\n  href="https://example.com/policy"\n  >Security</a\n>');
+    expect(checkSite({ ...good, "privacy.html": split }, exists, CSP)).toEqual([]);
   });
 
   it("is satisfied by a link with that text", () => {
