@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import brand from "../brand.json";
 import {
+  APP_ORIGINS,
   checkSite,
   framingProblems,
   securityTxtDaysLeft,
@@ -305,7 +306,8 @@ describe("checkSite", () => {
 
 describe("the What's new pages' headers", () => {
   const SITE = "default-src 'self'; img-src 'self'; connect-src 'none'; frame-ancestors 'none'";
-  const APP = "tauri://localhost http://tauri.localhost https://tauri.localhost";
+  const APP =
+    "tauri://localhost http://tauri.localhost https://tauri.localhost http://localhost:1420";
   const headers = (whatsNew: string, detach = true) =>
     `/*\n  Content-Security-Policy: ${SITE}\n\n/whats-new/*\n${detach ? "  ! Content-Security-Policy\n" : ""}  Content-Security-Policy: ${whatsNew}\n`;
   const sameBut = (ancestors: string) =>
@@ -411,8 +413,16 @@ describe("the What's new pages' headers", () => {
 });
 
 describe("framingProblems", () => {
+  it("lets the development build frame the pages, from the dev server Tauri runs", () => {
+    const conf = JSON.parse(
+      readFileSync(resolve(__dirname, "../src-tauri/tauri.conf.json"), "utf8"),
+    ) as { build: { devUrl: string } };
+    expect(APP_ORIGINS).toContain(new URL(conf.build.devUrl).origin);
+  });
+
   const SITE = "default-src 'self'; frame-ancestors 'none'";
-  const APP = "tauri://localhost http://tauri.localhost https://tauri.localhost";
+  const APP =
+    "tauri://localhost http://tauri.localhost https://tauri.localhost http://localhost:1420";
   const rule = (lines: string) =>
     `/*\n  Content-Security-Policy: ${SITE}\n\n/whats-new/*\n${lines}`;
   const full = rule(
@@ -460,6 +470,21 @@ describe("framingProblems", () => {
 });
 
 describe("whatsNewProblems", () => {
+  it("wants loops as animated images, since the app's frame runs no scripts", () => {
+    const pages = {
+      "whats-new/0.7.0/index.html": page('<img src="loop.webp" alt="A loop" />'),
+    };
+    expect(whatsNewProblems(pages, "0.7.0")).toEqual([]);
+    const withVideo = {
+      "whats-new/0.7.0/index.html": page(
+        '<VIDEO src="/video/loop.mp4" autoplay muted loop></VIDEO>',
+      ),
+    };
+    expect(whatsNewProblems(withVideo, "0.7.0")).toEqual([
+      "whats-new/0.7.0/index.html: a loop on a What's new page is an animated image (WebP), not a <video>: the app shows the page without scripts, where a video doesn't play",
+    ]);
+  });
+
   const whatsNew = (body: string) => page(body);
 
   it("wants a page for the app's version, from the first version with one", () => {

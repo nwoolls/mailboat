@@ -101,12 +101,16 @@ export const WHATS_NEW_RULE = "/whats-new/*";
 /**
  * The app's own window, the only origin allowed to frame the What's new
  * pages: `tauri://localhost` on macOS and Linux, `http(s)://tauri.localhost`
- * on Windows (src-tauri/src/navigation.rs names the same origins).
+ * on Windows (src-tauri/src/navigation.rs names the same origins), and the
+ * dev server a development build runs from (`devUrl` in tauri.conf.json),
+ * so the sheet can be tried in `bun tauri dev`. A page on that port of
+ * someone's own computer framing a public page gains nothing.
  */
 export const APP_ORIGINS = [
   "tauri://localhost",
   "http://tauri.localhost",
   "https://tauri.localhost",
+  "http://localhost:1420",
 ];
 
 /**
@@ -310,6 +314,13 @@ export function whatsNewProblems(pages: Pages, version: string): string[] {
     const say = (what: string) => problems.push(`${page}: ${what}`);
     if (!/^whats-new\/\d+\.\d+\.\d+\/index\.html$/.test(page)) {
       say("a What's new page must be whats-new/<major>.<minor>.<patch>/index.html");
+    }
+    // The app's frame runs no scripts, and a video there doesn't play by
+    // itself: a loop is an animated image (docs/DEVELOPMENT.md).
+    if (/<video\b/i.test(withoutComments(html))) {
+      say(
+        "a loop on a What's new page is an animated image (WebP), not a <video>: the app shows the page without scripts, where a video doesn't play",
+      );
     }
     for (const tag of withoutComments(html).matchAll(/<(?:a|area)\b([^>]*)>/gi)) {
       const a = attrs(tag[1]!);

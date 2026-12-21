@@ -51,17 +51,36 @@ export function showNotice(state: UpdateState, dismissed: ReadonlySet<string>): 
 }
 
 /**
- * A version's release page, where its notes are ("What's new" in the
- * update notice). The address follows from the version, as the release
- * workflow tags it (`v` and the version), so the version is all it takes
- * from the update check. The notes in the app, signed like the download,
- * are for later (docs/ROADMAP.md).
+ * The versions the release tooling accepts (`SEMVER` in
+ * `scripts/releaseFiles.ts`, the same pattern), so every release that can
+ * be tagged gets its links (review), and nothing else rides along in an
+ * address.
+ */
+const SEMVER = /^(\d+\.\d+\.\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
+
+/**
+ * The version whose What's new page tells what's new in `version`: a beta
+ * shows the page of the version it leads to (`0.8.0-beta.2` → `0.8.0`), as
+ * `mail_core::whats_new::page_version` picks the page. Null for anything
+ * that isn't a version.
+ */
+export function pageVersion(version: string): string | null {
+  return SEMVER.exec(version)?.[1] ?? null;
+}
+
+/** The line under the What's new sheet's title: which version you have, and whether this one is on offer. */
+export function whatsNewSubtitle(running: string | undefined, offered: boolean): string | null {
+  if (running === undefined) return offered ? "Ready to install." : null;
+  return offered ? `Ready to install. You have ${running}.` : `You have ${running}.`;
+}
+
+/**
+ * A version's release page on GitHub, where its notes are: the What's new
+ * sheet offers it when the version's page can't be loaded. The address
+ * follows from the version, as the release workflow tags it (`v` and the
+ * version), so the version is all it takes.
  */
 export function releaseNotesUrl(repository: string, version: string): string | null {
-  // The versions the release tooling accepts (`SEMVER` in
-  // `scripts/releaseFiles.ts`, the same pattern), so every release that can
-  // be tagged gets the button (review), and nothing else rides along in
-  // the address.
-  if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/.test(version)) return null;
+  if (!SEMVER.test(version)) return null;
   return `${repository.replace(/\/+$/, "")}/releases/tag/v${encodeURIComponent(version)}`;
 }

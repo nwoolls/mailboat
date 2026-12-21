@@ -16,9 +16,14 @@ use tauri::Url;
 /// Windows, the dev server in development), the frames mail is shown in
 /// (`about:srcdoc`, `about:blank`), and a link clicked in an email, which
 /// goes to the app's `email-link:` address (`email-link://localhost`, or
-/// `http://email-link.localhost` on Windows). On the Mac this is asked for
-/// frames' navigations too, so a link's click comes through here; on
-/// Windows only for the window's own.
+/// `http://email-link.localhost` on Windows), and the What's new pages on
+/// the app's website, which its sheet shows in a frame (`whats_new_page`).
+/// On the Mac this is asked for frames' navigations too, so a link's click
+/// comes through here; on Windows only for the window's own.
+///
+/// It can't tell a frame from the window, so a What's new page is allowed
+/// for both; the window itself never goes there (its frame has no
+/// `allow-top-navigation`, and the app's own code never navigates it).
 pub fn allowed(url: &Url, dev_url: Option<&Url>) -> bool {
     use mail_core::mail::links;
     match url.scheme() {
@@ -29,9 +34,29 @@ pub fn allowed(url: &Url, dev_url: Option<&Url>) -> bool {
             url.host_str()
                 .is_some_and(|h| h == "tauri.localhost" || links::is_link_host(h))
                 || dev_url.is_some_and(|dev| dev.origin() == url.origin())
+                || is_whats_new_page(url)
         }
         _ => false,
     }
+}
+
+/// A page under `<website>/whats-new/`, over HTTPS on the website's own
+/// host and port.
+fn is_whats_new_page(url: &Url) -> bool {
+    let Ok(site) = Url::parse(mail_core::brand::WEBSITE) else {
+        return false;
+    };
+    url.scheme() == "https"
+        && url.origin() == site.origin()
+        && url.path().starts_with("/whats-new/")
+}
+
+/// What to do when a page asks for a new window: a link with
+/// `target="_blank"` in a What's new page (the only frame allowed popups).
+/// A web address opens in the browser; the app never opens a window of
+/// its own for it.
+pub fn open_in_browser(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https")
 }
 
 #[cfg(test)]
@@ -70,6 +95,40 @@ mod tests {
             None
         ));
         assert!(!allowed(&url("email-link://example.com/open"), None));
+    }
+
+    #[test]
+    fn the_whats_new_pages_and_nothing_else_on_the_website() {
+        let site = mail_core::brand::WEBSITE;
+        assert!(allowed(&url(&format!("{site}/whats-new/0.7.0/")), None));
+        assert!(allowed(&url(&format!("{site}/whats-new/0.7.0/#top")), None));
+        assert!(!allowed(&url(&format!("{site}/")), None));
+        assert!(!allowed(&url(&format!("{site}/privacy.html")), None));
+        assert!(!allowed(&url(&format!("{site}/whats-newer/")), None));
+        let plain = site.replacen("https://", "http://", 1);
+        assert!(!allowed(&url(&format!("{plain}/whats-new/0.7.0/")), None));
+        let host = site.strip_prefix("https://").unwrap();
+        assert!(!allowed(
+            &url(&format!("https://{host}:8443/whats-new/0.7.0/")),
+            None
+        ));
+        assert!(!allowed(
+            &url(&format!("https://evil.example/{host}/whats-new/")),
+            None
+        ));
+        assert!(!allowed(
+            &url(&format!("https://{host}.evil.example/whats-new/")),
+            None
+        ));
+    }
+
+    #[test]
+    fn only_web_addresses_open_in_the_browser_from_a_new_window_request() {
+        assert!(open_in_browser(&url("https://example.com/x")));
+        assert!(open_in_browser(&url("http://example.com/x")));
+        assert!(!open_in_browser(&url("file:///etc/hosts")));
+        assert!(!open_in_browser(&url("mailto:a@x.example")));
+        assert!(!open_in_browser(&url("tauri://localhost/")));
     }
 
     #[test]

@@ -220,6 +220,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ai::ai_apple_settings_open,
             updates::update_check,
             updates::update_install,
+            updates::whats_new_page,
             startup::startup_problem,
             startup::cache_reset_notice,
             startup::cache_reset_notice_dismiss,
@@ -678,6 +679,17 @@ fn open_window(app: &tauri::App, mode: mode::Mode) -> tauri::Result<()> {
     tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
         .incognito(!mode.is_normal())
         .on_navigation(move |url| navigation::allowed(url, dev_url.as_ref()))
+        // A link in the What's new page (`target="_blank"`) opens in the
+        // browser. No window is ever opened for it.
+        .on_new_window(|url, _features| {
+            if navigation::open_in_browser(&url) {
+                if let Err(e) = open::that_detached(url.as_str()) {
+                    // Only the kind: the launcher's message names the link.
+                    eprintln!("could not open a link ({:?})", e.kind());
+                }
+            }
+            tauri::webview::NewWindowResponse::Deny
+        })
         // The demo's scheduled mail counts from when the window is up.
         .on_page_load(|webview, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Finished {
@@ -837,6 +849,34 @@ mod tests {
             for window in read(file)["app"]["windows"].as_array().unwrap() {
                 assert_eq!(window["title"], brand::NAME, "{file} window title");
             }
+        }
+        // The website: the updater fetches from it, and the window may frame
+        // its What's new pages (and none of its other pages).
+        let endpoint = conf["plugins"]["updater"]["endpoints"][0].as_str().unwrap();
+        assert!(
+            endpoint.starts_with(&format!("{}/", brand::WEBSITE)),
+            "tauri.conf.json updater endpoint is on {}",
+            brand::WEBSITE
+        );
+        for key in ["csp", "devCsp"] {
+            let csp = conf["app"]["security"][key].as_str().unwrap();
+            let frames: Vec<&str> = csp
+                .split(';')
+                .find_map(|d| d.trim().strip_prefix("frame-src "))
+                .unwrap()
+                .split_whitespace()
+                .collect();
+            let whats_new = format!("{}/whats-new/", brand::WEBSITE);
+            assert_eq!(
+                frames,
+                [
+                    "'self'",
+                    "email-link:",
+                    "http://email-link.localhost",
+                    whats_new.as_str()
+                ],
+                "tauri.conf.json {key}: frames are the app's own, mail links, and the What's new pages only"
+            );
         }
     }
 }

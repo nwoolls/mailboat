@@ -147,11 +147,13 @@ export function leavesRows(
     },
     {
       id: "updates",
-      where: "The update server and GitHub",
-      gets: "A request for a small file, with no mail and not the app's version. Installing an update downloads it from GitHub.",
+      where: "The app's website and GitHub",
+      // The update check's file carries no version; a What's new page's
+      // address names its version (`mail_core::whats_new`).
+      gets: "A request for a small file, with no mail and not the app's version. Installing an update downloads it from GitHub. What's new shows a version's page from the website, which sees that version.",
       when: settings.autoCheckUpdates
-        ? "At launch and about once a day, and when you press Check for updates or install."
-        : "When you press Check for updates or install an update.",
+        ? "At launch and about once a day, and when you press Check for updates, install or open What's new."
+        : "When you press Check for updates, install an update or open What's new.",
       now:
         (settings.autoCheckUpdates ? "Checking automatically" : "Not checking automatically") +
         (settings.updateChannel === "beta" ? ", on the Beta channel." : "."),
