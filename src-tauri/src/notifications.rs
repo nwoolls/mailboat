@@ -295,6 +295,19 @@ mod linux_state {
             evicted
         }
 
+        /// A notification shown after a take-back it was queued before:
+        /// listed only to be taken back (not clickable), so it pushes no
+        /// shown one out of the list.
+        pub fn left_over(&mut self, owner: &str, id: u32) {
+            let key = (owner.to_string(), id);
+            if !self.stale.contains(&key) {
+                self.stale.push_back(key);
+            }
+            while self.stale.len() > REMEMBERED {
+                self.stale.pop_front();
+            }
+        }
+
         /// The conversation of a notification, if it's the app's.
         pub fn conversation(&self, owner: &str, id: u32) -> Option<Option<ThreadId>> {
             self.conversations.get(&(owner.to_string(), id)).copied()
@@ -388,11 +401,30 @@ mod linux_state {
             assert_eq!(s.conversation(":1.10", 11), None);
             assert_eq!(s.keys().len(), REMEMBERED - 1);
         }
+
+        /// Review: a notification shown after a take-back it was queued
+        /// before is only taken back, so it never pushes a shown one out.
+        #[test]
+        fn a_left_over_one_is_only_taken_back() {
+            let mut s = Shown::default();
+            for id in 1..=REMEMBERED as u32 {
+                assert!(s.posted(":1.10", id, None).is_empty());
+            }
+            s.left_over(":1.20", 7);
+            s.left_over(":1.20", 7);
+            assert_eq!(s.keys().len(), REMEMBERED);
+            assert_eq!(s.keys()[0], (":1.10".to_string(), 1));
+            assert_eq!(s.conversation(":1.20", 7), None);
+            assert_eq!(s.to_take_back().len(), REMEMBERED + 1);
+            s.closed(":1.20", 7);
+            assert_eq!(s.to_take_back().len(), REMEMBERED);
+        }
     }
 }
 
 #[cfg(target_os = "linux")]
 mod linux {
+    use std::cell::RefCell;
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
@@ -406,9 +438,9 @@ mod linux {
     use zbus::blocking::{Connection, MessageIterator};
     use zbus::message::Type;
     use zbus::zvariant::Value;
-    use zbus::MatchRule;
+    use zbus::{MatchRule, Message};
 
-    use super::linux_state::Shown;
+    use super::linux_state::{Key, Shown};
     use super::NotificationOpenedEvent;
 
     const NAME: &str = "org.freedesktop.Notifications";
@@ -426,12 +458,20 @@ mod linux {
     /// How often the worker looks for a take-back while no post is waiting.
     const TICK: Duration = Duration::from_millis(50);
 
+    /// How long the worker waits for one answer before going on without
+    /// it. The call stays open, and its answer is still used when it comes.
+    const CALL_LIMIT: Duration = Duration::from_secs(5);
+
+    /// The bus itself, which says who holds the service's name.
+    const BUS: &str = "org.freedesktop.DBus";
+
     /// How many activation tokens are kept for clicks still to come: a
     /// service sends one only for a click, so more means some never came.
     const TOKENS_KEPT: usize = 16;
 
     /// A notification to post, with the take-back round it was queued in:
     /// one queued before a take-back is never shown.
+    #[derive(Clone)]
     struct Post {
         notice: Notice,
         round: u64,
@@ -449,10 +489,14 @@ mod linux {
 
     /// The app's one connection to the notification service. Every call
     /// goes through one worker, in order, so a service that is slow to
-    /// answer never holds up the app, and a reply that comes late is still
-    /// recorded. One connection for everything, as a service may take a
-    /// close only from the connection that posted the notification (GNOME
-    /// checks).
+    /// answer never holds up the app. The worker waits `CALL_LIMIT` at most
+    /// for an answer; a service that hasn't answered yet gets no other call
+    /// until it does, so one that never answers holds up only itself, and
+    /// one that takes the name from it is used at once. An answer that
+    /// comes late is still recorded, and its notification taken back if a
+    /// take-back was asked for meanwhile. One connection for everything, as
+    /// a service may take a close only from the connection that posted the
+    /// notification (GNOME checks).
     pub struct Service {
         connection: Connection,
         /// The worker's and listeners' list, kept here for the tests.
@@ -474,7 +518,17 @@ mod linux {
             connection: Connection,
             on_click: impl Fn(Option<ThreadId>, Option<String>) + Send + 'static,
         ) -> zbus::Result<Service> {
-            Self::start(connection, on_click, None)
+            Self::start(connection, on_click, None, CALL_LIMIT)
+        }
+
+        /// As `connect`, waiting `limit` at most for each answer.
+        #[cfg(test)]
+        pub(crate) fn connect_within(
+            connection: Connection,
+            on_click: impl Fn(Option<ThreadId>, Option<String>) + Send + 'static,
+            limit: Duration,
+        ) -> zbus::Result<Service> {
+            Self::start(connection, on_click, None, limit)
         }
 
         /// As `connect`, with `hold` called before each Notify, after the
@@ -486,13 +540,14 @@ mod linux {
             on_click: impl Fn(Option<ThreadId>, Option<String>) + Send + 'static,
             hold: Hold,
         ) -> zbus::Result<Service> {
-            Self::start(connection, on_click, Some(hold))
+            Self::start(connection, on_click, Some(hold), CALL_LIMIT)
         }
 
         fn start(
             connection: Connection,
             on_click: impl Fn(Option<ThreadId>, Option<String>) + Send + 'static,
             hold: Option<Hold>,
+            limit: Duration,
         ) -> zbus::Result<Service> {
             let signals = MessageIterator::for_match_rule(
                 MatchRule::builder()
@@ -601,6 +656,9 @@ mod linux {
                 rounds: Arc::clone(&rounds),
                 alive: Arc::clone(&alive),
                 hold,
+                limit,
+                late: RefCell::new(Vec::new()),
+                owed: RefCell::new(Vec::new()),
             };
             std::thread::spawn(move || worker.run(queue));
 
@@ -685,8 +743,64 @@ mod linux {
             )
     }
 
+    /// The service and number a Notify's answer gives.
+    fn numbered(reply: &zbus::Result<Message>) -> Option<Key> {
+        let reply = reply.as_ref().ok()?;
+        let owner = reply.header().sender()?.to_string();
+        let id = reply.body().deserialize::<u32>().ok()?;
+        Some((owner, id))
+    }
+
+    /// The error for a call whose thread ended without an answer.
+    fn no_answer() -> zbus::Error {
+        zbus::Error::Failure("the call ended without an answer".into())
+    }
+
     /// Called by the worker before each Notify (tests only).
     type Hold = Box<dyn Fn() + Send>;
+
+    /// One call, made on a thread of its own so the worker can stop
+    /// waiting for it.
+    type Call = Box<dyn FnOnce(&Connection) -> zbus::Result<Message> + Send>;
+
+    /// What a call's answer is for, when it comes late.
+    enum Then {
+        /// Nothing to record (who holds the name, what the service reads).
+        Nothing,
+        /// A post sent to `to`, on attempt `attempt`.
+        Shown {
+            post: Post,
+            to: String,
+            attempt: u32,
+        },
+        /// A notification being taken back.
+        Closed { owner: String, id: u32 },
+    }
+
+    /// A call the worker stopped waiting for, still open.
+    struct Pending {
+        /// Who it went to: no other call goes there until it's answered.
+        to: String,
+        answer: Receiver<zbus::Result<Message>>,
+        then: Then,
+    }
+
+    enum Answer {
+        Now(zbus::Result<Message>),
+        /// Not answered within the limit; kept in `late`.
+        Late,
+        /// Not sent: the destination hasn't answered an earlier call.
+        Busy,
+    }
+
+    /// Who to post to, asked before each post.
+    enum Asked {
+        To(String, bool),
+        /// The service hasn't answered (this or an earlier call).
+        Busy,
+        /// The connection is gone.
+        Gone,
+    }
 
     /// The thread that makes every call, one at a time.
     struct Worker {
@@ -695,11 +809,19 @@ mod linux {
         rounds: Arc<Rounds>,
         alive: Arc<AtomicBool>,
         hold: Option<Hold>,
+        /// How long to wait for one answer.
+        limit: Duration,
+        /// Calls not answered within `limit`.
+        late: RefCell<Vec<Pending>>,
+        /// Notifications a take-back skipped because their service hadn't
+        /// answered an earlier call: closed once it has.
+        owed: RefCell<Vec<Key>>,
     }
 
     impl Worker {
         fn run(self, queue: Receiver<Post>) {
             while self.alive.load(Ordering::Acquire) {
+                self.settle();
                 self.take_back_if_asked();
                 match queue.recv_timeout(TICK) {
                     Ok(post) => {
@@ -722,6 +844,87 @@ mod linux {
             self.rounds.changed.notify_all();
         }
 
+        /// Whether a call to `to` is still open.
+        fn waiting_on(&self, to: &str) -> bool {
+            self.late.borrow().iter().any(|p| p.to == to)
+        }
+
+        /// Makes a call to `to` and waits `limit` at most for its answer;
+        /// `then` says what the answer is for if it comes later. Nothing is
+        /// sent while an earlier call to `to` is open, so a service that
+        /// never answers holds one call of the app's, not one per post.
+        fn call(&self, to: &str, then: Then, call: Call) -> Answer {
+            if self.waiting_on(to) {
+                return Answer::Busy;
+            }
+            let (answered, answer) = mpsc::channel();
+            let connection = self.connection.clone();
+            std::thread::spawn(move || {
+                let _ = answered.send(call(&connection));
+            });
+            match answer.recv_timeout(self.limit) {
+                Ok(reply) => Answer::Now(reply),
+                Err(RecvTimeoutError::Timeout) => {
+                    self.late.borrow_mut().push(Pending {
+                        to: to.to_string(),
+                        answer,
+                        then,
+                    });
+                    Answer::Late
+                }
+                // The call's thread ended without an answer.
+                Err(RecvTimeoutError::Disconnected) => Answer::Now(Err(no_answer())),
+            }
+        }
+
+        /// Uses the answers that came late, then takes back what a
+        /// take-back skipped for a service that has answered since.
+        fn settle(&self) {
+            if self.late.borrow().is_empty() && self.owed.borrow().is_empty() {
+                return;
+            }
+            let pending = std::mem::take(&mut *self.late.borrow_mut());
+            let mut answered = Vec::new();
+            for p in pending {
+                match p.answer.try_recv() {
+                    Ok(reply) => answered.push((reply, p.then)),
+                    Err(mpsc::TryRecvError::Empty) => self.late.borrow_mut().push(p),
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        answered.push((Err(no_answer()), p.then))
+                    }
+                }
+            }
+            for (reply, then) in answered {
+                match then {
+                    Then::Nothing => {
+                        if let Err(e) = reply {
+                            self.lost(&e);
+                        }
+                    }
+                    Then::Shown { post, to, attempt } => {
+                        if self.resend(&to, attempt, &reply) {
+                            // As in `post`: the bus says the service left
+                            // before the post reached it, so it goes to the
+                            // name's new owner, unless a take-back came since.
+                            self.post_from(&post, attempt + 1);
+                        } else {
+                            self.shown_by(reply, &post);
+                        }
+                    }
+                    Then::Closed { owner, id } => {
+                        self.closed(&owner, id, reply);
+                    }
+                }
+            }
+            let owed = std::mem::take(&mut *self.owed.borrow_mut());
+            let listed = self.shown.lock().unwrap().to_take_back();
+            for (owner, id) in owed {
+                if listed.contains(&(owner.clone(), id)) && !self.close(&owner, id) {
+                    return;
+                }
+            }
+        }
+
         /// A call error other than the service's own answer means the
         /// connection is gone: close it, so everything on it ends.
         fn lost(&self, e: &zbus::Error) -> bool {
@@ -740,33 +943,75 @@ mod linux {
         /// so its body is written for the service that shows it. Without an
         /// answer the body is escaped (a plain service then shows `&amp;`,
         /// which is better than markup read from an email) and goes to the
-        /// name. None when the connection is gone.
-        fn service(&self) -> Option<(String, bool)> {
-            match self
-                .connection
-                .call_method(Some(NAME), PATH, Some(NAME), "GetCapabilities", &())
-            {
-                Ok(reply) => {
+        /// holder asked. The bus is asked first who holds the name, and the
+        /// question goes to that holder, so a service that hasn't answered
+        /// an earlier call isn't asked again; with no holder (or no answer
+        /// from the bus in time), it goes to the name, which can start a
+        /// service.
+        fn service(&self) -> Asked {
+            let holder = self.call(
+                BUS,
+                Then::Nothing,
+                Box::new(|c| {
+                    c.call_method(
+                        Some(BUS),
+                        "/org/freedesktop/DBus",
+                        Some(BUS),
+                        "GetNameOwner",
+                        &(NAME,),
+                    )
+                }),
+            );
+            let holder = match holder {
+                Answer::Now(Ok(reply)) => reply
+                    .body()
+                    .deserialize::<String>()
+                    .unwrap_or_else(|_| NAME.to_string()),
+                Answer::Now(Err(e)) if self.lost(&e) => return Asked::Gone,
+                // No holder (the name can start a service), or the bus is
+                // slow to say: asked through the name.
+                Answer::Now(Err(_)) | Answer::Late | Answer::Busy => NAME.to_string(),
+            };
+            // Asked of the holder itself, so the call is counted against the
+            // service that gets it.
+            let to = holder.clone();
+            let caps = self.call(
+                &holder,
+                Then::Nothing,
+                Box::new(move |c| {
+                    c.call_method(Some(to.as_str()), PATH, Some(NAME), "GetCapabilities", &())
+                }),
+            );
+            match caps {
+                Answer::Now(Ok(reply)) => {
                     let owner = reply.header().sender().map(|s| s.to_string());
                     let caps = reply.body().deserialize::<Vec<String>>().ok();
-                    Some(match (owner, caps) {
+                    match (owner, caps) {
                         (Some(owner), Some(caps)) => {
-                            (owner, caps.iter().any(|c| c == "body-markup"))
+                            Asked::To(owner, caps.iter().any(|c| c == "body-markup"))
                         }
-                        _ => (NAME.to_string(), true),
-                    })
+                        _ => Asked::To(holder, true),
+                    }
                 }
-                Err(e) if self.lost(&e) => None,
-                Err(_) => Some((NAME.to_string(), true)),
+                Answer::Now(Err(e)) if self.lost(&e) => Asked::Gone,
+                // Refused: posted to the same holder, with the body escaped,
+                // so its open call (if it hangs) is counted against it alone.
+                Answer::Now(Err(_)) => Asked::To(holder, true),
+                Answer::Late | Answer::Busy => Asked::Busy,
             }
         }
 
         fn post(&self, post: &Post) {
+            self.post_from(post, 0);
+        }
+
+        /// Posts from attempt `first`. Twice at most in all: the connection
+        /// that answered can leave the bus before the post reaches it (a
+        /// restart), and the bus then says so; the name is asked again for
+        /// its new owner (tenth review). Also when that answer comes late.
+        fn post_from(&self, post: &Post, first: u32) {
             let notice = &post.notice;
-            // Twice at most: the connection that answered can leave the bus
-            // before the post reaches it (a restart), and the bus then says
-            // so; the name is asked again for its new owner (tenth review).
-            for attempt in 0..2 {
+            for attempt in first..2 {
                 // A take-back asked for before or while the service is asked
                 // drops this post: it was queued before it (tenth and
                 // eleventh reviews). Checked before asking too, so a resend
@@ -775,8 +1020,11 @@ mod linux {
                 if stale() {
                     break;
                 }
-                let Some((to, markup)) = self.service() else {
-                    return;
+                let (to, markup) = match self.service() {
+                    Asked::To(to, markup) => (to, markup),
+                    // A service that doesn't answer won't show it either.
+                    Asked::Busy => break,
+                    Asked::Gone => return,
                 };
                 if stale() {
                     break;
@@ -789,58 +1037,94 @@ mod linux {
                 if let Some(hold) = &self.hold {
                     hold();
                 }
-                let mut hints: std::collections::HashMap<&str, Value> =
-                    std::collections::HashMap::new();
-                hints.insert("desktop-entry", Value::from(mail_core::brand::NAME));
-                let reply = self.connection.call_method(
-                    Some(to.as_str()),
-                    PATH,
-                    Some(NAME),
-                    "Notify",
-                    &(
-                        mail_core::brand::NAME,
-                        0u32,
-                        mail_core::brand::SHORT_NAME,
-                        notice.title.as_str(),
-                        body.as_str(),
-                        vec!["default", "Open"],
-                        hints,
-                        -1i32,
-                    ),
+                let title = notice.title.clone();
+                let dest = to.clone();
+                let reply = self.call(
+                    &to,
+                    Then::Shown {
+                        post: post.clone(),
+                        to: to.clone(),
+                        attempt,
+                    },
+                    Box::new(move |c| {
+                        let mut hints: HashMap<&str, Value> = HashMap::new();
+                        hints.insert("desktop-entry", Value::from(mail_core::brand::NAME));
+                        c.call_method(
+                            Some(dest.as_str()),
+                            PATH,
+                            Some(NAME),
+                            "Notify",
+                            &(
+                                mail_core::brand::NAME,
+                                0u32,
+                                mail_core::brand::SHORT_NAME,
+                                title.as_str(),
+                                body.as_str(),
+                                vec!["default", "Open"],
+                                hints,
+                                -1i32,
+                            ),
+                        )
+                    }),
                 );
                 match reply {
-                    Ok(reply) => {
-                        let header = reply.header();
-                        if let (Some(owner), Ok(id)) =
-                            (header.sender(), reply.body().deserialize::<u32>())
-                        {
-                            let evicted = self.shown.lock().unwrap().posted(
-                                owner.as_str(),
-                                id,
-                                notice.thread,
-                            );
-                            for (owner, id) in evicted {
-                                self.close(&owner, id);
-                            }
-                        }
+                    Answer::Now(reply) if self.resend(&to, attempt, &reply) => {}
+                    Answer::Now(reply) => {
+                        self.shown_by(reply, post);
                         break;
                     }
-                    Err(zbus::Error::MethodError(name, _, reply))
-                        if attempt == 0
-                            && to != NAME
-                            && bus_says_gone(
-                                reply.header().sender().map(|s| s.as_str()),
-                                name.as_str(),
-                            ) => {}
-                    Err(e) => {
-                        self.lost(&e);
-                        break;
-                    }
+                    Answer::Late | Answer::Busy => break,
                 }
             }
             // A take-back asked for while this one was being posted closes
             // it too (and the rest) right away.
             self.take_back_if_asked();
+        }
+
+        /// Whether a Notify's answer is the bus saying the connection it went
+        /// to has left, so it can go once more to the name's new owner.
+        fn resend(&self, to: &str, attempt: u32, reply: &zbus::Result<Message>) -> bool {
+            match reply {
+                Err(zbus::Error::MethodError(name, _, reply)) => {
+                    attempt == 0
+                        && to != NAME
+                        && bus_says_gone(reply.header().sender().map(|s| s.as_str()), name.as_str())
+                }
+                _ => false,
+            }
+        }
+
+        /// Records the notification a Notify's answer numbered, and closes
+        /// any pushed out of the list to make room. One shown after a
+        /// take-back it was queued before (its answer came after the
+        /// take-back was asked for) is taken back at once, and listed only
+        /// for that, so it pushes no other out.
+        fn shown_by(&self, reply: zbus::Result<Message>, post: &Post) {
+            if let Err(e) = &reply {
+                self.lost(e);
+                return;
+            }
+            let Some((owner, id)) = numbered(&reply) else {
+                return;
+            };
+            let asked = self.rounds.asked.load(Ordering::Acquire);
+            if post.round < asked {
+                self.shown.lock().unwrap().left_over(&owner, id);
+                // Closed here only when that take-back has run; otherwise it
+                // takes this one back with the rest, once.
+                if *self.rounds.done.lock().unwrap() >= asked {
+                    self.close(&owner, id);
+                }
+                return;
+            }
+            let evicted = self
+                .shown
+                .lock()
+                .unwrap()
+                .posted(&owner, id, post.notice.thread);
+            for (owner, id) in evicted {
+                self.close(&owner, id);
+            }
         }
 
         /// Takes back every notification shown when a take-back was asked
@@ -858,15 +1142,44 @@ mod linux {
         /// Takes one notification back from the service that numbered it.
         /// False when the connection is gone. One the service refused stays
         /// listed for the next try; one whose service is gone is forgotten.
+        /// One whose service hasn't answered an earlier call is closed once
+        /// it has.
         fn close(&self, owner: &str, id: u32) -> bool {
-            let closed = self.connection.call_method(
-                Some(owner),
-                PATH,
-                Some(NAME),
-                "CloseNotification",
-                &(id,),
+            let to = owner.to_string();
+            let closed = self.call(
+                owner,
+                Then::Closed {
+                    owner: owner.to_string(),
+                    id,
+                },
+                Box::new(move |c| {
+                    c.call_method(
+                        Some(to.as_str()),
+                        PATH,
+                        Some(NAME),
+                        "CloseNotification",
+                        &(id,),
+                    )
+                }),
             );
             match closed {
+                Answer::Now(reply) => self.closed(owner, id, reply),
+                Answer::Late => true,
+                Answer::Busy => {
+                    let key = (owner.to_string(), id);
+                    let mut owed = self.owed.borrow_mut();
+                    if !owed.contains(&key) {
+                        owed.push(key);
+                    }
+                    true
+                }
+            }
+        }
+
+        /// Records a CloseNotification's answer. False when the connection
+        /// is gone.
+        fn closed(&self, owner: &str, id: u32, reply: zbus::Result<Message>) -> bool {
+            match reply {
                 Ok(_) => self.shown.lock().unwrap().closed(owner, id),
                 // Only the bus saying the service has left means its
                 // notifications went with it; the same error from the
@@ -1381,6 +1694,302 @@ mod linux_tests {
         assert_eq!(fake.asked.load(Ordering::Acquire), 1);
         assert!(service.shown().is_empty());
         assert!(service.alive());
+    }
+
+    /// A service driven by hand: it holds the name (letting another take
+    /// it), and answers each call at once or holds it for the test to
+    /// answer later, or never.
+    struct Manual {
+        connection: Connection,
+        /// Holds each Notify (sent on `notifies`) instead of answering.
+        hold_notify: Arc<AtomicBool>,
+        /// Holds each CloseNotification (sent on `held_closes`).
+        hold_close: Arc<AtomicBool>,
+        /// Never answers GetCapabilities.
+        hold_caps: Arc<AtomicBool>,
+        /// Refuses GetCapabilities.
+        fail_caps: Arc<AtomicBool>,
+        caps_asked: Arc<std::sync::atomic::AtomicUsize>,
+        notifies: mpsc::Receiver<zbus::Message>,
+        held_closes: mpsc::Receiver<zbus::Message>,
+        /// The numbers of the closes it answered.
+        closes: mpsc::Receiver<u32>,
+    }
+
+    impl Manual {
+        fn start(bus: &Bus) -> Manual {
+            use zbus::fdo::{RequestNameFlags, RequestNameReply};
+            let connection = client(bus);
+            assert_eq!(
+                connection
+                    .request_name_with_flags(
+                        "org.freedesktop.Notifications",
+                        RequestNameFlags::DoNotQueue | RequestNameFlags::AllowReplacement,
+                    )
+                    .unwrap(),
+                RequestNameReply::PrimaryOwner
+            );
+            let hold_notify = Arc::new(AtomicBool::new(false));
+            let hold_close = Arc::new(AtomicBool::new(false));
+            let hold_caps = Arc::new(AtomicBool::new(false));
+            let fail_caps = Arc::new(AtomicBool::new(false));
+            let caps_asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let (notified, notifies) = mpsc::channel();
+            let (close_held, held_closes) = mpsc::channel();
+            let (closed, closes) = mpsc::channel();
+            let serving = connection.clone();
+            let (holding_notify, holding_close, holding_caps, failing_caps, asked) = (
+                Arc::clone(&hold_notify),
+                Arc::clone(&hold_close),
+                Arc::clone(&hold_caps),
+                Arc::clone(&fail_caps),
+                Arc::clone(&caps_asked),
+            );
+            std::thread::spawn(move || {
+                let mut next = 0u32;
+                for msg in zbus::blocking::MessageIterator::from(&serving) {
+                    let Ok(msg) = msg else { break };
+                    let header = msg.header();
+                    if header.message_type() != zbus::message::Type::MethodCall {
+                        continue;
+                    }
+                    match header.member().map(|m| m.as_str()) {
+                        Some("GetCapabilities") => {
+                            asked.fetch_add(1, Ordering::AcqRel);
+                            if failing_caps.load(Ordering::Acquire) {
+                                let _ = serving.reply_error(
+                                    &header,
+                                    "org.freedesktop.DBus.Error.Failed",
+                                    &"no",
+                                );
+                            } else if !holding_caps.load(Ordering::Acquire) {
+                                let _ = serving.reply(&header, &vec!["body", "actions"]);
+                            }
+                        }
+                        Some("Notify") if holding_notify.load(Ordering::Acquire) => {
+                            let _ = notified.send(msg.clone());
+                        }
+                        Some("Notify") => {
+                            next += 1;
+                            let _ = serving.reply(&header, &next);
+                        }
+                        Some("CloseNotification") if holding_close.load(Ordering::Acquire) => {
+                            let _ = close_held.send(msg.clone());
+                        }
+                        Some("CloseNotification") => {
+                            let id = msg.body().deserialize::<u32>().unwrap();
+                            let _ = serving.reply(&header, &());
+                            let _ = closed.send(id);
+                        }
+                        _ => {}
+                    }
+                }
+            });
+            Manual {
+                connection,
+                hold_notify,
+                hold_close,
+                hold_caps,
+                fail_caps,
+                caps_asked,
+                notifies,
+                held_closes,
+                closes,
+            }
+        }
+
+        fn answer(
+            &self,
+            call: &zbus::Message,
+            body: &(impl serde::Serialize + zbus::zvariant::DynamicType),
+        ) {
+            self.connection.reply(&call.header(), body).unwrap();
+        }
+    }
+
+    /// Takes the name from a service that lets it go.
+    fn serve_replacing(bus: &Bus, fake: &Fake) -> Connection {
+        connection::Builder::address(bus.address.as_str())
+            .unwrap()
+            .name("org.freedesktop.Notifications")
+            .unwrap()
+            .replace_existing_names(true)
+            .serve_at("/org/freedesktop/Notifications", fake.clone())
+            .unwrap()
+            .build()
+            .unwrap()
+    }
+
+    const LIMIT: Duration = Duration::from_millis(300);
+
+    fn connect_within(bus: &Bus) -> Service {
+        Service::connect_within(client(bus), |_, _| {}, LIMIT).unwrap()
+    }
+
+    /// Roadmap 0.7.0 → Bugs: a service that stays on the bus but never
+    /// answers held up every later notification and take-back.
+    #[test]
+    fn a_service_that_never_answers_holds_up_only_itself() {
+        let Some(bus) = bus() else { return };
+        let stuck = Manual::start(&bus);
+        stuck.hold_notify.store(true, Ordering::Release);
+        let service = connect_within(&bus);
+        let wait = Duration::from_secs(5);
+        service.post(notice(1));
+        let held = stuck.notifies.recv_timeout(wait).expect("Notify sent");
+        std::thread::sleep(LIMIT * 2);
+        // The next post asks the bus, not the service that hasn't answered:
+        // no second call to it.
+        service.post(notice(2));
+        std::thread::sleep(LIMIT * 2);
+        assert_eq!(stuck.caps_asked.load(Ordering::Acquire), 1);
+        assert!(stuck.notifies.try_recv().is_err(), "posted to it again");
+        // A take-back doesn't wait on it.
+        let started = Instant::now();
+        service.clear_all(Duration::from_secs(10));
+        assert!(started.elapsed() < Duration::from_secs(2));
+
+        // A service that takes the name gets the next post at once.
+        let fake = Fake::default();
+        let _server = serve_replacing(&bus, &fake);
+        service.post(notice(3));
+        eventually("posted to the new service", || {
+            *fake.issued.lock().unwrap() == [1]
+        });
+
+        // The first one answers at last: its post came before the
+        // take-back, so it's taken back as soon as the answer comes.
+        stuck.answer(&held, &7u32);
+        assert_eq!(stuck.closes.recv_timeout(wait).unwrap(), 7);
+        eventually("only the new service's is listed", || {
+            service.shown() == [1]
+        });
+        assert!(service.alive());
+    }
+
+    /// The same when it never answers the question of what it reads.
+    #[test]
+    fn a_service_that_never_says_what_it_reads_holds_up_only_itself() {
+        let Some(bus) = bus() else { return };
+        let stuck = Manual::start(&bus);
+        stuck.hold_caps.store(true, Ordering::Release);
+        let service = connect_within(&bus);
+        service.post(notice(1));
+        eventually("asked what it reads", || {
+            stuck.caps_asked.load(Ordering::Acquire) == 1
+        });
+        std::thread::sleep(LIMIT * 2);
+        service.post(notice(2));
+        std::thread::sleep(LIMIT * 2);
+        assert_eq!(stuck.caps_asked.load(Ordering::Acquire), 1, "asked again");
+        assert!(stuck.notifies.try_recv().is_err(), "posted to it");
+        let fake = Fake::default();
+        let _server = serve_replacing(&bus, &fake);
+        service.post(notice(3));
+        eventually("posted to the new service", || {
+            *fake.issued.lock().unwrap() == [1]
+        });
+        assert_eq!(fake.caps_asked.load(Ordering::Acquire), 1);
+    }
+
+    /// Review (round 2): a service that refuses the question is posted to
+    /// itself, so when it then hangs, one that takes the name (and refuses
+    /// the question too) still gets the next post.
+    #[test]
+    fn a_service_that_refuses_the_question_and_hangs_holds_up_only_itself() {
+        let Some(bus) = bus() else { return };
+        let stuck = Manual::start(&bus);
+        stuck.fail_caps.store(true, Ordering::Release);
+        stuck.hold_notify.store(true, Ordering::Release);
+        let service = connect_within(&bus);
+        service.post(notice(1));
+        stuck
+            .notifies
+            .recv_timeout(Duration::from_secs(5))
+            .expect("Notify sent");
+        std::thread::sleep(LIMIT * 2);
+        let fake = Fake::default();
+        fake.no_caps.store(true, Ordering::Release);
+        let _server = serve_replacing(&bus, &fake);
+        service.post(notice(2));
+        eventually("posted to the new service", || {
+            *fake.issued.lock().unwrap() == [1]
+        });
+    }
+
+    /// Review (round 2): a post answered after a take-back it was queued
+    /// before is closed once in that take-back, even when the service
+    /// refuses.
+    #[test]
+    fn a_post_answered_after_a_take_back_is_closed_once() {
+        let Some(bus) = bus() else { return };
+        let fake = Fake::default();
+        let _server = serve(&bus, &fake);
+        let (service, _clicks) = connect(&bus);
+        fake.refuse.lock().unwrap().insert(1);
+        fake.stall.store(true, Ordering::Release);
+        service.post(notice(1));
+        eventually("the service has the post", || {
+            fake.asked.load(Ordering::Acquire) == 1
+        });
+        fake.stall.store(false, Ordering::Release);
+        service.clear_all(Duration::from_secs(10));
+        eventually("its close was tried", || {
+            !fake.attempts.lock().unwrap().is_empty()
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(*fake.attempts.lock().unwrap(), [(1, true)]);
+        // Kept for the next take-back.
+        service.clear_all(Duration::from_secs(10));
+        assert_eq!(*fake.attempts.lock().unwrap(), [(1, true), (1, true)]);
+    }
+
+    #[test]
+    fn a_late_answer_is_listed_and_taken_back_later() {
+        let Some(bus) = bus() else { return };
+        let slow = Manual::start(&bus);
+        slow.hold_notify.store(true, Ordering::Release);
+        let service = connect_within(&bus);
+        service.post(notice(1));
+        let held = slow
+            .notifies
+            .recv_timeout(Duration::from_secs(5))
+            .expect("Notify sent");
+        std::thread::sleep(LIMIT * 2);
+        slow.answer(&held, &7u32);
+        eventually("the late one is listed", || service.shown() == [7]);
+        service.clear_all(Duration::from_secs(5));
+        assert_eq!(slow.closes.recv_timeout(Duration::from_secs(5)).unwrap(), 7);
+        assert!(service.shown().is_empty());
+    }
+
+    /// A take-back skips the rest of a service's notifications once it
+    /// stops answering, and closes them when it answers again.
+    #[test]
+    fn a_take_back_finishes_with_a_service_once_it_answers_again() {
+        let Some(bus) = bus() else { return };
+        let slow = Manual::start(&bus);
+        let service = connect_within(&bus);
+        service.post(notice(1));
+        service.post(notice(2));
+        eventually("both posted", || service.shown() == [1, 2]);
+        slow.hold_close.store(true, Ordering::Release);
+        let started = Instant::now();
+        service.clear_all(Duration::from_secs(10));
+        assert!(started.elapsed() < Duration::from_secs(2));
+        let first = slow
+            .held_closes
+            .recv_timeout(Duration::from_secs(5))
+            .expect("CloseNotification sent");
+        std::thread::sleep(LIMIT * 2);
+        assert!(
+            slow.held_closes.try_recv().is_err(),
+            "second close sent while waiting"
+        );
+        slow.hold_close.store(false, Ordering::Release);
+        slow.answer(&first, &());
+        assert_eq!(slow.closes.recv_timeout(Duration::from_secs(5)).unwrap(), 2);
+        eventually("both taken back", || service.shown().is_empty());
     }
 
     #[test]
