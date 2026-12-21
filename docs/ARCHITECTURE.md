@@ -406,7 +406,10 @@ fresh one; small parts come with the message and have no ID at all.
   `contact_photos` table, and drops those of people who no longer have one. The window reads the list of photos (IDs, accounts and
   addresses) and each picture by ID as a `data:` URL; a changed photo gets a
   new ID. The reader shows a photo in place of the initial; a list row shows
-  the first other person's photo, only when they have one.
+  the first other person's photo, only when they have one. For an address
+  that is one of your accounts, the reader and the person card show that
+  account's Google profile picture instead, loaded from its address as the
+  sidebar does (`ownPicture`).
 - **Quoting a selection** (Milestone 7): text selected in a message (the
   frame last clicked into, `selectedInMessage` in `MessageFrame`) makes a
   reply or forward answer that message and quote just that text

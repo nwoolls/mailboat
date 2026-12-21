@@ -17,19 +17,38 @@ export function ContactPhoto({
   fallback?: React.ReactNode;
 }) {
   const { data, isPending } = useContactPhoto(id);
-  const [failed, setFailed] = useState<string | null>(null);
   if (isPending)
     return (
       <span aria-hidden className={`shrink-0 rounded-full bg-selection-strong ${className}`} />
     );
-  if (!data || failed === data) return fallback;
+  if (!data) return fallback;
+  return <RoundPicture key={data} src={data} className={className} fallback={fallback} />;
+}
+
+/**
+ * A round picture filling its box, or `fallback` if it fails to load. No
+ * referrer is sent, which Google's image host can otherwise refuse (the
+ * account's own picture loads from there, as in the sidebar).
+ */
+export function RoundPicture({
+  src,
+  className,
+  fallback = null,
+}: {
+  src: string;
+  className: string;
+  fallback?: React.ReactNode;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return fallback;
   return (
     <img
-      src={data}
+      src={src}
       alt=""
       aria-hidden
+      referrerPolicy="no-referrer"
       draggable={false}
-      onError={() => setFailed(data)}
+      onError={() => setFailed(true)}
       className={`shrink-0 rounded-full object-cover ${className}`}
     />
   );

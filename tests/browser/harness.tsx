@@ -599,6 +599,18 @@ let harnessLicense = {
 // `&switch=offline`: Polar can't be reached to leave the license.
 let shellClient = onboardingParams.has("freeAccounts") ? "default" : "paid";
 const movingIds = new Set<number>();
+/** A made-up picture: a square of one color, as a `data:` URL. */
+function squarePicture(fill: string): string {
+  return (
+    "data:image/svg+xml," +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="${fill}"/></svg>`,
+    )
+  );
+}
+/** The personal account's profile picture with `&photos=demo`. */
+const OWN_PICTURE = squarePicture("#e76f51");
+
 const shellAccounts = () => {
   const list =
     shellAccountRemoved || onboardingParams.get("accounts") === "0"
@@ -606,9 +618,14 @@ const shellAccounts = () => {
       : onboardingParams.get("accounts") === "2"
         ? [account, workAccount]
         : [account];
+  // `&photos=demo`: the personal account has a Google profile picture.
+  const pictured =
+    onboardingParams.get("photos") === "demo"
+      ? list.map((a) => (a.id === account.id ? { ...a, avatarUrl: OWN_PICTURE } : a))
+      : list;
   return shellLicense === null
-    ? list
-    : list.map((a) => ({ ...a, oauthClient: shellClient, moving: movingIds.has(a.id) }));
+    ? pictured
+    : pictured.map((a) => ({ ...a, oauthClient: shellClient, moving: movingIds.has(a.id) }));
 };
 
 // `window.__setLicenseState(state)`: a check changed the license's state
@@ -841,12 +858,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       return [];
     case "contact_photo":
       // A made-up picture: a teal square, drawn round by the app.
-      return (args as { id: number }).id === 1
-        ? "data:image/svg+xml," +
-            encodeURIComponent(
-              '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#2a9d8f"/></svg>',
-            )
-        : null;
+      return (args as { id: number }).id === 1 ? squarePicture("#2a9d8f") : null;
     case "contacts_hide":
     case "contacts_unhide": {
       // `&contacts-save=fail`: the database refuses the change.

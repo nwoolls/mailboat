@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AccountId, ContactPhotoId } from "../../platform/tauri/bindings";
-import { photoFor, photoLookup, rowPerson } from "./contactPhotos";
+import { ownPicture, photoFor, photoLookup, rowPerson } from "./contactPhotos";
 
 const a = 1 as AccountId;
 const b = 2 as AccountId;
@@ -35,5 +35,22 @@ describe("rowPerson", () => {
   it("is nobody when only you wrote", () => {
     expect(rowPerson([{ email: "me@x.example" }], ["me@x.example"])).toBeUndefined();
     expect(rowPerson([], [])).toBeUndefined();
+  });
+});
+
+describe("ownPicture", () => {
+  const accounts = [
+    { email: "me@x.example", avatarUrl: "https://lh3.googleusercontent.com/me=s96" },
+    { email: "work@y.example", avatarUrl: null },
+  ];
+
+  it("is your account's picture, by address in any case", () => {
+    expect(ownPicture(accounts, "ME@x.example")).toBe("https://lh3.googleusercontent.com/me=s96");
+  });
+
+  it("is nothing for an account without one, or for someone else", () => {
+    expect(ownPicture(accounts, "work@y.example")).toBeUndefined();
+    expect(ownPicture(accounts, "maya@x.example")).toBeUndefined();
+    expect(ownPicture(undefined, "me@x.example")).toBeUndefined();
   });
 });

@@ -2,4 +2,4 @@
 "desktop": minor
 ---
 
-People's photos from your Google contacts now show beside their names in the conversation list and the reader.
+Photos now show beside people's names: your Google contacts' photos in the conversation list and the reader, and your own Google profile picture on the emails you sent.
