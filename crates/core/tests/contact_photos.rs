@@ -5,6 +5,8 @@
 mod common;
 
 use common::*;
+use std::collections::HashSet;
+
 use mail_core::compose::contacts;
 use mail_core::contact_photos::{self, ContactPhoto};
 use mail_core::db::{accounts, Db};
@@ -77,6 +79,7 @@ fn index(db: &Db) -> Vec<ContactPhoto> {
 async fn contacts_keep_their_own_photo_but_not_googles_letter() {
     let server = MockServer::start().await;
     Mock::given(path("/v1/people/me/connections"))
+        .and(query_param_contains("personFields", "photos"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "connections": [
                 { "emailAddresses": [{ "value": "maya@x.example" }],
@@ -88,6 +91,7 @@ async fn contacts_keep_their_own_photo_but_not_googles_letter() {
         .mount(&server)
         .await;
     Mock::given(path("/v1/otherContacts"))
+        .and(query_param_contains("readMask", "photos"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "otherContacts": [
                 { "emailAddresses": [{ "value": "priya@x.example" }],
@@ -130,6 +134,7 @@ async fn other_contacts_ask_for_the_google_profile_and_keep_its_photo() {
     // Only a request that asks for the profile gets the profile's photo.
     Mock::given(path("/v1/otherContacts"))
         .and(query_param_contains("sources", "READ_SOURCE_TYPE_PROFILE"))
+        .and(query_param_contains("sources", "READ_SOURCE_TYPE_CONTACT"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "otherContacts": [
                 { "emailAddresses": [{ "value": "sam@x.example" }],
@@ -176,7 +181,7 @@ async fn photos_are_downloaded_once_replaced_when_changed_and_removed_when_gone(
     contact(&db, a, "maya@x.example", "saved", Some(&maya));
     contact(&db, a, "jordan@x.example", "other", None);
 
-    let r = contact_photos::download(&db, &plain_client(), a, anywhere)
+    let r = contact_photos::download(&db, &plain_client(), a, anywhere, &mut HashSet::new())
         .await
         .unwrap();
     assert_eq!((r.downloaded, r.failed, r.removed), (1, 0, 0));
@@ -190,7 +195,7 @@ async fn photos_are_downloaded_once_replaced_when_changed_and_removed_when_gone(
     assert!(url.starts_with("data:image/png;base64,"), "{url}");
 
     // Nothing new: nothing asked.
-    let r = contact_photos::download(&db, &plain_client(), a, anywhere)
+    let r = contact_photos::download(&db, &plain_client(), a, anywhere, &mut HashSet::new())
         .await
         .unwrap();
     assert!(!r.changed());
@@ -203,7 +208,7 @@ async fn photos_are_downloaded_once_replaced_when_changed_and_removed_when_gone(
             [format!("{}/maya-new.png", server.uri())],
         )
         .unwrap();
-    let r = contact_photos::download(&db, &plain_client(), a, anywhere)
+    let r = contact_photos::download(&db, &plain_client(), a, anywhere, &mut HashSet::new())
         .await
         .unwrap();
     assert_eq!(r.downloaded, 1);
@@ -219,7 +224,7 @@ async fn photos_are_downloaded_once_replaced_when_changed_and_removed_when_gone(
     db.conn()
         .execute("DELETE FROM google_contacts", [])
         .unwrap();
-    let r = contact_photos::download(&db, &plain_client(), a, anywhere)
+    let r = contact_photos::download(&db, &plain_client(), a, anywhere, &mut HashSet::new())
         .await
         .unwrap();
     assert_eq!(r.removed, 1);
@@ -252,7 +257,7 @@ async fn only_raster_images_from_allowed_addresses_are_kept() {
         "saved",
         Some(&format!("{}/missing.png", server.uri())),
     );
-    let r = contact_photos::download(&db, &plain_client(), a, anywhere)
+    let r = contact_photos::download(&db, &plain_client(), a, anywhere, &mut HashSet::new())
         .await
         .unwrap();
     assert_eq!((r.downloaded, r.failed), (0, 3));
@@ -266,9 +271,15 @@ async fn only_raster_images_from_allowed_addresses_are_kept() {
         "saved",
         Some(&format!("{}/maya.png", server.uri())),
     );
-    let r = contact_photos::download(&db, &plain_client(), a, contact_photos::is_google_photo)
-        .await
-        .unwrap();
+    let r = contact_photos::download(
+        &db,
+        &plain_client(),
+        a,
+        contact_photos::is_google_photo,
+        &mut HashSet::new(),
+    )
+    .await
+    .unwrap();
     assert_eq!((r.downloaded, r.failed), (0, 0));
     assert!(server
         .received_requests()
@@ -291,7 +302,7 @@ async fn each_account_has_its_own_photos_and_a_saved_contacts_photo_wins() {
     contact(&db, a, "MAYA@x.example", "saved", Some(&new));
     contact(&db, b, "maya@x.example", "other", Some(&old));
     for account in [a, b] {
-        contact_photos::download(&db, &plain_client(), account, anywhere)
+        contact_photos::download(&db, &plain_client(), account, anywhere, &mut HashSet::new())
             .await
             .unwrap();
     }
@@ -316,4 +327,99 @@ async fn each_account_has_its_own_photos_and_a_saved_contacts_photo_wins() {
     let left = index(&db);
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].account_id, b);
+}
+
+#[tokio::test]
+async fn a_photo_that_failed_is_not_asked_again_until_the_next_launch() {
+    let server = photo_server().await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    contact(
+        &db,
+        a,
+        "gone@x.example",
+        "saved",
+        Some(&format!("{}/missing.png", server.uri())),
+    );
+    // The worker keeps this for the launch.
+    let mut failed = HashSet::new();
+    for _ in 0..2 {
+        let r = contact_photos::download(&db, &plain_client(), a, anywhere, &mut failed)
+            .await
+            .unwrap();
+        assert_eq!(r.left, 0);
+    }
+    let asked = |p: &'static str| {
+        let server = &server;
+        async move {
+            server
+                .received_requests()
+                .await
+                .unwrap()
+                .iter()
+                .filter(|req| req.url.path() == p)
+                .count()
+        }
+    };
+    assert_eq!(asked("/missing.png").await, 1);
+    // A new launch tries it again.
+    contact_photos::download(&db, &plain_client(), a, anywhere, &mut HashSet::new())
+        .await
+        .unwrap();
+    assert_eq!(asked("/missing.png").await, 2);
+}
+
+fn not_elsewhere(url: &str) -> bool {
+    !url.contains("/elsewhere")
+}
+
+#[tokio::test]
+async fn a_photo_redirected_to_another_host_is_not_followed() {
+    let server = photo_server().await;
+    for (from, to) in [("/moved.png", "/maya.png"), ("/away.png", "/elsewhere.png")] {
+        Mock::given(path(from))
+            .respond_with(
+                ResponseTemplate::new(302)
+                    .insert_header("location", format!("{}{to}", server.uri())),
+            )
+            .mount(&server)
+            .await;
+    }
+    Mock::given(path("/elsewhere.png"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(PNG.to_vec(), "image/png"))
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    contact(
+        &db,
+        a,
+        "maya@x.example",
+        "saved",
+        Some(&format!("{}/moved.png", server.uri())),
+    );
+    contact(
+        &db,
+        a,
+        "sam@x.example",
+        "saved",
+        Some(&format!("{}/away.png", server.uri())),
+    );
+    let http = reqwest::Client::builder()
+        .redirect(contact_photos::photo_redirects(not_elsewhere))
+        .build()
+        .unwrap();
+    let r = contact_photos::download(&db, &http, a, not_elsewhere, &mut HashSet::new())
+        .await
+        .unwrap();
+    assert_eq!((r.downloaded, r.failed), (1, 1));
+    let photos = index(&db);
+    assert_eq!(photos.len(), 1);
+    assert_eq!(photos[0].email, "maya@x.example");
+    assert!(server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .all(|req| req.url.path() != "/elsewhere.png"));
 }

@@ -14687,6 +14687,11 @@ Settings → Privacy, as `AGENTS.md` says.
 - Act on a single message in a conversation: *moved to 0.5.0 (owner, 2026-11-30)*
 - Create a calendar event from an email: *moved to 0.7.0 (2026-12-17)*
 - Contact photos next to people: *moved to 0.7.0 (2026-12-17)*
+- [ ] Send-as aliases count as you in the list and the reader. "me", the
+      sender names and your own picture (contact photos, 0.7.0) match only
+      each account's own address, so mail from one of its Gmail aliases
+      shows the alias as another person. Effort: small (the identities are
+      already loaded). *(Found in the contact photos review, 2026-12-21.)*
 - [ ] IMAP, POP and language settings. Gmail's settings API reads and
       changes them (`settings.imap`, `settings.pop`, `settings.language`).
       Few people would need them in a client.

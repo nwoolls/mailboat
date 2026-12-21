@@ -42,7 +42,8 @@ pub struct SyncConfig {
     /// Downloads new mail's remote images after each pass (Settings can
     /// turn it off); `None` never does (tests).
     pub images: Option<crate::mail::prefetch::Prefetch>,
-    /// Downloads contacts' photos after a pass (with `images`' client).
+    /// Downloads contacts' photos after a pass (only when `images` is set,
+    /// with a client of their own: `contact_photos::photo_client`).
     /// Demo mode turns it off: its photos are made up and stored at the
     /// start (`demo::seed_photos`), and its Google has none to give.
     pub contact_photos: bool,

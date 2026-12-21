@@ -125,6 +125,11 @@ describe("what leaves the computer", () => {
     }
   });
 
+  // `contact_photos`: downloaded from Google's image host after a sync pass.
+  it("says a sync downloads contacts' photos from Google", () => {
+    expect(row(settings(), "google").when).toContain("a sync also downloads your contacts' photos");
+  });
+
   it("says a search can reach Google, and that updates carry no mail", () => {
     expect(row(settings(), "google").gets).toContain("your search words, typed or saved");
     expect(row(settings(), "updates").gets).toBe(
@@ -222,7 +227,7 @@ describe("what stays on the computer", () => {
   // and the page says so, with the one exception: the copy another app opens.
   it("says the cache is encrypted, how many images it keeps, and that an opened copy isn't", () => {
     const cache = stays({ imageCacheMb: 1000 })[0]!;
-    expect(cache).toContain("up to 1000 MB of downloaded images");
+    expect(cache).toContain("your contacts' photos and up to 1000 MB of downloaded images");
     expect(cache).toContain("encrypted with a key kept in the system keychain");
     expect(cache).toContain(
       "An attachment or image you open in another app gets a temporary unencrypted copy.",

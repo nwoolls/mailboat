@@ -182,9 +182,26 @@ async fn run_worker(
     // failed for a reason that may pass (offline, Gmail busy).
     let mut identities_fresh = false;
     let mut contacts_fresh = false;
-    // Contact photos, after a pass once the contacts are in; again in the
-    // next pass while a pass hit its limit (`PHOTOS_PER_PASS`).
+    // Whether the contacts were read in this launch. `contacts_fresh` is
+    // also set when they can't be (no permission), and photos are
+    // downloaded only from contacts actually read.
+    let mut contacts_read = false;
+    // Contact photos, after a pass once the contacts are read; again in the
+    // next pass while one left some for later. Photos that failed wait for
+    // the next launch.
     let mut photos_due = true;
+    let mut photos_failed = std::collections::HashSet::new();
+    let photo_http = if config.contact_photos && config.images.is_some() {
+        match crate::contact_photos::photo_client(crate::contact_photos::is_google_photo) {
+            Ok(c) => Some(c),
+            Err(e) => {
+                events.log(account, &format!("contact photos off: {}", e.for_log()));
+                None
+            }
+        }
+    } else {
+        None
+    };
     // The Google profile (name, picture) at each launch, then once a day.
     let mut profile_due = tokio::time::Instant::now();
     loop {
@@ -196,7 +213,7 @@ async fn run_worker(
             identities_fresh = load_identities(&db, &gmail, &*events, account).await;
         }
         if !contacts_fresh {
-            contacts_fresh = load_contacts(&db, &gmail, &*events, account).await;
+            (contacts_fresh, contacts_read) = load_contacts(&db, &gmail, &*events, account).await;
         }
         if tokio::time::Instant::now() >= profile_due {
             let done =
@@ -305,14 +322,14 @@ async fn run_worker(
                         &format!("sent copies failed ({}): {}", e.kind(), e.for_log()),
                     ),
                 }
-                if config.contact_photos && contacts_fresh && photos_due {
-                    if let Some(prefetch) = &config.images {
-                        photos_due = load_photos(&db, &prefetch.http, &*events, account).await;
-                    }
+                if let Some(http) = photo_http.as_ref().filter(|_| contacts_read && photos_due) {
+                    photos_due =
+                        load_photos(&db, http, &*events, account, &mut photos_failed).await;
                 }
                 // Whatever the attempt before the pass couldn't do.
                 if !contacts_fresh {
-                    contacts_fresh = load_contacts(&db, &gmail, &*events, account).await;
+                    (contacts_fresh, contacts_read) =
+                        load_contacts(&db, &gmail, &*events, account).await;
                 }
                 if !identities_fresh {
                     identities_fresh = load_identities(&db, &gmail, &*events, account).await;
@@ -445,19 +462,20 @@ async fn refresh_profile(
 /// Fetches Google contacts for address suggestions. An account without the
 /// contacts permission (signed in before it was asked for) is noted in the
 /// log and carries on, and isn't asked again until the next launch.
-/// Returns whether it is done: false only after a failure that may pass
-/// (offline, Gmail busy), so the next chance tries again.
+/// Returns whether it is done (false only after a failure that may pass:
+/// offline, Gmail busy, so the next chance tries again) and whether the
+/// contacts were read.
 async fn load_contacts(
     db: &Db,
     gmail: &GmailClient,
     events: &dyn SyncEvents,
     account: AccountId,
-) -> bool {
+) -> (bool, bool) {
     match crate::compose::contacts::refresh_google(db, gmail, account).await {
         Ok(n) => {
             events.log(account, &format!("Google contacts: {n} addresses"));
             events.mail_changed(account);
-            true
+            (true, true)
         }
         Err(e) => {
             events.log(
@@ -468,22 +486,29 @@ async fn load_contacts(
                     e.for_log()
                 ),
             );
-            !e.may_pass()
+            (!e.may_pass(), false)
         }
     }
 }
 
 /// Downloads the account's new and changed contact photos. Returns whether
-/// more are due: a pass that hit its limit leaves the rest for the next.
-/// Photos that failed wait for the next launch.
+/// more are due: a pass that hit its limit or its time leaves the rest for
+/// the next. Photos that failed (`failed`) wait for the next launch.
 async fn load_photos(
     db: &Db,
     http: &reqwest::Client,
     events: &dyn SyncEvents,
     account: AccountId,
+    failed: &mut std::collections::HashSet<(String, String)>,
 ) -> bool {
-    match crate::contact_photos::download(db, http, account, crate::contact_photos::is_google_photo)
-        .await
+    match crate::contact_photos::download(
+        db,
+        http,
+        account,
+        crate::contact_photos::is_google_photo,
+        failed,
+    )
+    .await
     {
         Ok(r) => {
             if r.downloaded + r.failed + r.removed > 0 {
@@ -498,7 +523,7 @@ async fn load_photos(
             if r.changed() {
                 events.mail_changed(account);
             }
-            r.downloaded + r.failed >= crate::contact_photos::PHOTOS_PER_PASS
+            r.left > 0
         }
         Err(e) => {
             events.log(

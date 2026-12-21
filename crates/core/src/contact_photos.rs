@@ -8,9 +8,9 @@
 //! initial instead. After a sync pass, each account downloads the photos it
 //! doesn't have yet, or whose address changed, and keeps them in the
 //! encrypted cache, so showing one makes no request. Only Google's own image
-//! host is asked (`is_google_photo`), through the image client (public
-//! addresses only, no proxy: `mail::prefetch`), and only small raster images
-//! are kept.
+//! host is asked (`is_google_photo`), redirects included, through a client
+//! built like the image client (public addresses only, no proxy:
+//! `mail::prefetch`), and only small raster images are kept.
 //!
 //! Photos belong to an account, like the contacts they come from: the same
 //! address can have a different photo in another account. The window reads
@@ -19,6 +19,7 @@
 //! changed without reading the others again.
 
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 use base64::Engine;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -39,6 +40,12 @@ pub const MAX_PHOTO_BYTES: usize = 512 * 1024;
 pub const PHOTOS_PER_PASS: usize = 300;
 /// Downloads at once.
 const PARALLEL: usize = 4;
+/// A pass starts no new downloads after this long, so a slow image host
+/// holds up the account's next mail check by about this much at most (plus
+/// the downloads already running); the rest wait for the next pass.
+const PASS_BUDGET: Duration = Duration::from_secs(30);
+/// How long one photo may take.
+const PHOTO_TIMEOUT: Duration = Duration::from_secs(10);
 /// The kinds of image kept (no SVG).
 const KINDS: [&str; 4] = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 
@@ -117,6 +124,9 @@ pub struct PhotoReport {
     pub downloaded: usize,
     pub failed: usize,
     pub removed: usize,
+    /// Photos still to download, left for the next pass (the limit or the
+    /// time budget). Photos that failed aren't counted.
+    pub left: usize,
 }
 
 impl PhotoReport {
@@ -125,18 +135,46 @@ impl PhotoReport {
     }
 }
 
+/// The client photos are downloaded with: the image client's guards
+/// (public addresses only, no proxy, HTTPS only), and a redirect is followed
+/// only to an address `allowed` accepts, so a photo can't lead the app to
+/// another host.
+pub fn photo_client(allowed: fn(&str) -> bool) -> Result<reqwest::Client> {
+    crate::mail::prefetch::public_client_builder()
+        .https_only(true)
+        .timeout(PHOTO_TIMEOUT)
+        .redirect(photo_redirects(allowed))
+        .build()
+        .map_err(|e| crate::CoreError::Other(format!("photo client: {e}")))
+}
+
+/// Follows a redirect only to an address `allowed` accepts (which never
+/// includes the local network: `is_google_photo` takes Google's host only),
+/// up to reqwest's usual ten.
+pub fn photo_redirects(allowed: fn(&str) -> bool) -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(move |attempt| {
+        if !allowed(attempt.url().as_str()) {
+            attempt.error("a photo redirected away from Google's image host")
+        } else {
+            reqwest::redirect::Policy::default().redirect(attempt)
+        }
+    })
+}
+
 /// Brings an account's photos in step with its contacts: removes the
 /// photos of people who no longer have one (or are no longer contacts),
-/// and downloads new and changed ones, up to `PHOTOS_PER_PASS`. A photo
-/// that fails to download is tried again at the next launch; one whose address
-/// changed keeps showing the old picture until the new one is in.
-/// `allowed` says which addresses may be asked (`is_google_photo`; tests
-/// pass their stand-in server).
+/// and downloads new and changed ones, up to `PHOTOS_PER_PASS` and for
+/// about `PASS_BUDGET`. A photo that fails is added to `failed`, which the
+/// caller keeps until the next launch, and isn't asked again meanwhile, so
+/// the others get their turn; one whose address changed keeps showing the
+/// old picture until the new one is in. `allowed` says which addresses may
+/// be asked (`is_google_photo`; tests pass their stand-in server).
 pub async fn download(
     db: &Db,
     http: &reqwest::Client,
     account: AccountId,
     allowed: fn(&str) -> bool,
+    failed: &mut HashSet<(String, String)>,
 ) -> Result<PhotoReport> {
     let mut report = PhotoReport::default();
     let wanted = wanted(&db.conn(), account, allowed)?;
@@ -166,12 +204,18 @@ pub async fn download(
         let mut missing: Vec<(String, String)> = wanted
             .into_iter()
             .filter(|(email, url)| !have.contains(&(email.clone(), url.as_str())))
+            .filter(|pair| !failed.contains(pair))
             .collect();
         missing.sort();
-        missing.truncate(PHOTOS_PER_PASS);
         missing
     };
+    let started = tokio::time::Instant::now();
+    let mut asked = 0;
     for chunk in missing.chunks(PARALLEL) {
+        if asked >= PHOTOS_PER_PASS || started.elapsed() >= PASS_BUDGET {
+            break;
+        }
+        asked += chunk.len();
         let mut set = JoinSet::new();
         for (email, url) in chunk {
             let http = http.clone();
@@ -184,13 +228,19 @@ pub async fn download(
         while let Some(joined) = set.join_next().await {
             match joined {
                 Ok((email, url, Ok((bytes, mime, _)))) if KINDS.contains(&mime.as_str()) => {
-                    store(&db.conn(), account, &email, &url, &mime, &bytes)?;
-                    report.downloaded += 1;
+                    if store(&mut db.conn(), account, &email, &url, &mime, &bytes)? {
+                        report.downloaded += 1;
+                    }
                 }
-                _ => report.failed += 1,
+                Ok((email, url, _)) => {
+                    failed.insert((email, url));
+                    report.failed += 1;
+                }
+                Err(_) => report.failed += 1,
             }
         }
     }
+    report.left = missing.len() - asked.min(missing.len());
     Ok(report)
 }
 
@@ -219,24 +269,40 @@ fn wanted(
     Ok(wanted)
 }
 
-/// Saves a photo, replacing the address's old one under a new ID.
+/// Saves a photo, replacing the address's old one under a new ID, in one
+/// transaction. Returns false, and saves nothing, when the contacts no
+/// longer give the address this photo (they were read again during the
+/// download) or the cache already holds it.
 fn store(
-    conn: &Connection,
+    conn: &mut Connection,
     account: AccountId,
     email: &str,
     url: &str,
     mime: &str,
     data: &[u8],
-) -> Result<()> {
-    conn.execute(
+) -> Result<bool> {
+    let tx = conn.transaction()?;
+    let still_wanted: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM google_contacts
+                        WHERE account_id = ?1 AND email = ?2 AND photo_url = ?3)
+            AND NOT EXISTS (SELECT 1 FROM contact_photos
+                            WHERE account_id = ?1 AND email = ?2 AND url = ?3)",
+        params![account, email, url],
+        |r| r.get(0),
+    )?;
+    if !still_wanted {
+        return Ok(false);
+    }
+    tx.execute(
         "DELETE FROM contact_photos WHERE account_id = ?1 AND email = ?2",
         params![account, email],
     )?;
-    conn.execute(
+    tx.execute(
         "INSERT INTO contact_photos (account_id, email, url, mime, data) VALUES (?1, ?2, ?3, ?4, ?5)",
         params![account, email, url, mime, data],
     )?;
-    Ok(())
+    tx.commit()?;
+    Ok(true)
 }
 
 #[cfg(test)]
