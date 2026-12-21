@@ -13569,6 +13569,41 @@ Releasing).*
             before the sheet opens; the switch and its row on the Privacy
             page; the policy's "Update checks"
 
+### Import
+
+- [ ] Import an Apple Mail mbox export into Gmail. Apple Mail's Export
+      Mailbox writes one `.mbox` folder per mailbox, with subfolders
+      nested inside, so the app reads the folder tree from the files: the
+      person picks the export, sees its mailboxes, and chooses the top
+      one, some subfolders, or all of them. `messages.import` adds each
+      email with `neverMarkSpam` and the date from its `Date` header.
+      Permission: existing (`gmail.modify` covers `messages.import` and
+      creating labels), so it needs no new verification.
+      Decided with the owner (2026-12-21):
+      - Mbox from Apple Mail only to start; Outlook's `.olm` and other
+        layouts can come later.
+      - Labels are plain Gmail labels: each mailbox becomes a label,
+        either nested by its path (`Projects/Taxes`) or flat (`Taxes`), the
+        person's choice. The exporting app's top folder (Inbox) is left out
+        of the label names, since it only existed to show folders in that
+        app. Whether the emails in that top folder get Gmail's Inbox label
+        is left to the mockups.
+      - Clear progress: count the emails and bytes first, then show both
+        as they upload, with the current email and the time left. Progress
+        follows bytes, since a few large attachments take most of the time.
+      - An email too large for Gmail's upload limit (150 MB for the whole
+        encoded email), or one Gmail refuses, is skipped and listed at the
+        end with its reason, so none goes missing silently. Large emails
+        use the resumable upload.
+      - An import that stops (quit, sleep, a lost connection) picks up
+        where it left off, and running it again never adds an email twice:
+        the app keeps its own record of what it imported, since Gmail
+        doesn't reliably skip duplicates.
+      Effort: medium (parse mbox, keep to the quota, the label choice, a
+      progress sheet). The privacy policy and Settings → Privacy say that
+      a file the person picks is uploaded to their Gmail.
+      *(moved from "Later / unscheduled" → Gmail and Google features, owner, 2026-12-21)*
+
 ### Bugs
 
 - [x] Some shipping emails got no shipment card *(owner, 2026-12-19)*. One
@@ -14795,14 +14830,7 @@ Settings → Privacy, as `AGENTS.md` says.
       Few people would need them in a client.
       Permission: existing (`gmail.settings.basic`). Competitors: none
       found outside Gmail. Effort: low
-- [ ] Import `.eml` or mbox files into Gmail. `messages.import` adds an
-      email to the mailbox with Gmail's spam and filter checks;
-      `messages.insert` adds it without them. Gmail's own apps can't import
-      a file: it takes a mail app that can, or Google's sample importer,
-      which uses this API.
-      Permission: existing (`gmail.modify` covers both). Competitors: none
-      found that import into Gmail itself. Effort: medium (parse mbox, keep
-      to the quota, choose labels and dates)
+- Import `.eml` or mbox files into Gmail: *moved to 0.7.0 (owner, 2026-12-21)*
 
 - [ ] Mail arriving by push instead of polling. Today each account checks
       `history.list` every 60 seconds. `users.watch` makes Gmail announce
@@ -14840,6 +14868,9 @@ Settings → Privacy, as `AGENTS.md` says.
       Permission: new (`drive.file` with Google's file picker, or a
       broader, restricted Drive permission). Competitors: Spark (attach
       from and save to Google Drive and others). Effort: high
+      With it, the mbox import (0.7.0) could put the attachments of an
+      email too large for Gmail in Drive and import the email with links to
+      them, instead of skipping it (owner, 2026-12-21).
 - [ ] Google Tasks: turn an email into a task, as Gmail's side panel does.
       Ties in with "add to Todoist and archive" above.
       Permission: new (`tasks`). Competitors: none confirmed. Effort:
