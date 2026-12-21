@@ -178,7 +178,7 @@ pub async fn download(
 ) -> Result<PhotoReport> {
     let mut report = PhotoReport::default();
     let wanted = wanted(&db.conn(), account, allowed)?;
-    let missing: Vec<(String, String)> = {
+    let missing: Vec<(String, String, String)> = {
         let mut conn = db.conn();
         let tx = conn.transaction()?;
         let held: Vec<(String, String)> = {
@@ -201,10 +201,12 @@ pub async fn download(
             .iter()
             .map(|(e, u)| (e.to_lowercase(), u.as_str()))
             .collect();
-        let mut missing: Vec<(String, String)> = wanted
+        // (address in lowercase, photo, address as the contacts hold it)
+        let mut missing: Vec<(String, String, String)> = wanted
             .into_iter()
-            .filter(|(email, url)| !have.contains(&(email.clone(), url.as_str())))
-            .filter(|pair| !failed.contains(pair))
+            .map(|(email, (url, as_held))| (email, url, as_held))
+            .filter(|(email, url, _)| !have.contains(&(email.clone(), url.as_str())))
+            .filter(|(email, url, _)| !failed.contains(&(email.clone(), url.clone())))
             .collect();
         missing.sort();
         missing
@@ -217,22 +219,31 @@ pub async fn download(
         }
         asked += chunk.len();
         let mut set = JoinSet::new();
-        for (email, url) in chunk {
+        for (email, url, as_held) in chunk {
             let http = http.clone();
-            let (email, url) = (email.clone(), url.clone());
+            let (email, url, as_held) = (email.clone(), url.clone(), as_held.clone());
             set.spawn(async move {
                 let got = fetch_web_image(&http, &url, MAX_PHOTO_BYTES).await;
-                (email, url, got)
+                (email, url, as_held, got)
             });
         }
         while let Some(joined) = set.join_next().await {
             match joined {
-                Ok((email, url, Ok((bytes, mime, _)))) if KINDS.contains(&mime.as_str()) => {
-                    if store(&mut db.conn(), account, &email, &url, &mime, &bytes)? {
+                Ok((email, url, as_held, Ok((bytes, mime, _))))
+                    if KINDS.contains(&mime.as_str()) =>
+                {
+                    let photo = Photo {
+                        email: &email,
+                        as_held: &as_held,
+                        url: &url,
+                        mime: &mime,
+                        data: &bytes,
+                    };
+                    if store(&mut db.conn(), account, &photo)? {
                         report.downloaded += 1;
                     }
                 }
-                Ok((email, url, _)) => {
+                Ok((email, url, _, _)) => {
                     failed.insert((email, url));
                     report.failed += 1;
                 }
@@ -244,13 +255,14 @@ pub async fn download(
     Ok(report)
 }
 
-/// Each address's photo, by lowercased address: a saved contact's photo
-/// wins over an automatic contact's.
+/// Each address's photo, and the address as the contacts hold it, by
+/// lowercased address: a saved contact's photo wins over an automatic
+/// contact's.
 fn wanted(
     conn: &Connection,
     account: AccountId,
     allowed: fn(&str) -> bool,
-) -> Result<HashMap<String, String>> {
+) -> Result<HashMap<String, (String, String)>> {
     let mut stmt = conn.prepare(
         "SELECT email, photo_url FROM google_contacts
          WHERE account_id = ?1 AND photo_url IS NOT NULL
@@ -263,31 +275,42 @@ fn wanted(
     for row in rows {
         let (email, url) = row?;
         if allowed(&url) {
-            wanted.entry(email.to_lowercase()).or_insert(url);
+            wanted.entry(email.to_lowercase()).or_insert((url, email));
         }
     }
     Ok(wanted)
+}
+
+/// A downloaded photo. `email` is the address in lowercase, as the cache
+/// keeps it; `as_held` is the address as the contacts hold it (SQLite's
+/// NOCASE folds only ASCII, so the contacts are looked up by that).
+struct Photo<'a> {
+    email: &'a str,
+    as_held: &'a str,
+    url: &'a str,
+    mime: &'a str,
+    data: &'a [u8],
 }
 
 /// Saves a photo, replacing the address's old one under a new ID, in one
 /// transaction. Returns false, and saves nothing, when the contacts no
 /// longer give the address this photo (they were read again during the
 /// download) or the cache already holds it.
-fn store(
-    conn: &mut Connection,
-    account: AccountId,
-    email: &str,
-    url: &str,
-    mime: &str,
-    data: &[u8],
-) -> Result<bool> {
+fn store(conn: &mut Connection, account: AccountId, photo: &Photo) -> Result<bool> {
+    let Photo {
+        email,
+        as_held,
+        url,
+        mime,
+        data,
+    } = *photo;
     let tx = conn.transaction()?;
     let still_wanted: bool = tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM google_contacts
-                        WHERE account_id = ?1 AND email = ?2 AND photo_url = ?3)
+                        WHERE account_id = ?1 AND email = ?4 AND photo_url = ?3)
             AND NOT EXISTS (SELECT 1 FROM contact_photos
                             WHERE account_id = ?1 AND email = ?2 AND url = ?3)",
-        params![account, email, url],
+        params![account, email, url, as_held],
         |r| r.get(0),
     )?;
     if !still_wanted {

@@ -19,8 +19,11 @@ test("a row shows the photo of a person who has one, and only theirs", async ({ 
   const maya = rows.filter({ hasText: MAYA }).first();
   await expect(maya.locator("img")).toHaveCount(1);
   await expect(maya.locator("img")).toHaveAttribute("src", /^data:image\//);
-  // A row with no one who has a photo shows none.
-  await expect(rows.filter({ hasNotText: MAYA }).first().locator("img")).toHaveCount(0);
+  // A row with no one who has a photo shows none (checked once Maya's has
+  // loaded, so the photos are in).
+  const other = rows.filter({ hasNotText: MAYA }).first();
+  await expect(other).toBeVisible();
+  await expect(other.locator("img")).toHaveCount(0);
 });
 
 test("without photos, rows show none", async ({ page }) => {

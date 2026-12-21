@@ -405,14 +405,17 @@ fresh one; small parts come with the message and have no ID at all.
   permission), since those entries rarely hold a photo of their own; a photo
   saved on the contact wins over the profile's. After a sync pass, once the
   contacts were read in this launch, each account's worker downloads the
-  photos that account lacks and those whose address changed, at most
-  `PHOTOS_PER_PASS` a pass and for about `PASS_BUDGET`, so a slow host
-  holds up the next mail check only briefly, into the `contact_photos`
-  table, and drops those of people who no longer have one. Its client
+  photos that account lacks and those whose address changed into the
+  `contact_photos` table, and drops those of people who no longer have one.
+  A pass downloads at most `PHOTOS_PER_PASS` photos and starts no new ones
+  after `PASS_BUDGET` (30 seconds); each download has 10 seconds, so a slow
+  host holds up the next mail check by under a minute. Its client
   (`photo_client`) has the image client's guards and follows a redirect
   only to Google's image host. A photo that failed isn't asked again until
   the next launch, so the others get their turn. A photo is saved in one
-  transaction, and only if the contacts still give the address that photo. The window reads the list of photos (IDs, accounts and
+  transaction, and only if the contacts still give the address that photo
+  (looked up by the address as the contacts hold it, since SQLite's
+  `NOCASE` folds only ASCII). The window reads the list of photos (IDs, accounts and
   addresses) and each picture by ID as a `data:` URL; a changed photo gets a
   new ID. The reader shows a photo in place of the initial; a list row shows
   the first other person's photo, only when they have one (`rowPicture`).

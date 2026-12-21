@@ -423,3 +423,24 @@ async fn a_photo_redirected_to_another_host_is_not_followed() {
         .iter()
         .all(|req| req.url.path() != "/elsewhere.png"));
 }
+
+#[tokio::test]
+async fn an_address_with_an_uppercase_accented_letter_keeps_its_photo() {
+    let server = photo_server().await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    // SQLite's NOCASE folds only ASCII, so the cache's lowercase address
+    // doesn't find this contact; the save looks it up as held.
+    contact(
+        &db,
+        a,
+        "Élodie@x.example",
+        "saved",
+        Some(&format!("{}/maya.png", server.uri())),
+    );
+    let r = contact_photos::download(&db, &plain_client(), a, anywhere, &mut HashSet::new())
+        .await
+        .unwrap();
+    assert_eq!((r.downloaded, r.failed), (1, 0));
+    assert_eq!(index(&db)[0].email, "élodie@x.example");
+}
