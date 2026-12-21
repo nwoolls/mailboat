@@ -24,6 +24,13 @@ updates:
     cooldown: { default-days: 7 }
     groups:
       bun: { patterns: ["*"] }
+    # Playwright 1.66's WebKit fails a reply-scroll test on a real behavior
+    # change (docs/ROADMAP.md → 0.7.0 → Bugs, "With a newer WebKit, Reply
+    # with AI in a short reader"). It stays on 1.65 until that's fixed; then
+    # remove this.
+    ignore:
+      - dependency-name: "@playwright/test"
+        versions: [">=1.66.0"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
