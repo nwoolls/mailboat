@@ -643,11 +643,15 @@ impl GmailClient {
     }
 
     /// People API `otherContacts.list`: people Gmail saved automatically
-    /// because the account exchanged mail with them.
+    /// because the account exchanged mail with them. It asks for their
+    /// Google profile too (the same permission), since these entries rarely
+    /// carry a photo of their own and Gmail shows the profile's.
     pub async fn other_contacts_page(&self, page_token: Option<&str>) -> Result<PeoplePage> {
         let url = format!("{}/v1/otherContacts", self.people_base_url);
         let mut query = vec![
             ("readMask", "names,emailAddresses,photos"),
+            ("sources", "READ_SOURCE_TYPE_CONTACT"),
+            ("sources", "READ_SOURCE_TYPE_PROFILE"),
             ("pageSize", "1000"),
         ];
         if let Some(t) = page_token {

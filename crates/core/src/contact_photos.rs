@@ -42,19 +42,25 @@ const PARALLEL: usize = 4;
 /// The kinds of image kept (no SVG).
 const KINDS: [&str; 4] = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 
-/// The address of a contact's own photo: the primary one if there are
-/// several, never the letter Google draws for people without one, and only
-/// from Google's image host.
+/// The address of a contact's own photo: one saved on the contact before
+/// the person's Google profile photo, the primary one among equals, never
+/// the letter Google draws for people without one, and only from Google's
+/// image host.
 pub fn own_photo(photos: &[PersonPhoto]) -> Option<String> {
-    let own = || {
-        photos
-            .iter()
-            .filter(|p| !p.default && is_google_photo(&p.url))
-    };
-    own()
-        .find(|p| p.metadata.primary)
-        .or_else(|| own().next())
+    photos
+        .iter()
+        .filter(|p| !p.default && is_google_photo(&p.url))
+        .min_by_key(|p| (is_profile(p), !p.metadata.primary))
         .map(|p| p.url.clone())
+}
+
+/// Whether a photo comes from the person's Google profile rather than a
+/// contact entry.
+fn is_profile(photo: &PersonPhoto) -> bool {
+    matches!(
+        photo.metadata.source.kind.as_str(),
+        "PROFILE" | "ACCOUNT" | "DOMAIN_PROFILE"
+    )
 }
 
 /// Whether an address is on Google's image host, over HTTPS.
@@ -242,8 +248,38 @@ mod tests {
         PersonPhoto {
             url: url.into(),
             default,
-            metadata: PhotoMetadata { primary },
+            metadata: PhotoMetadata {
+                primary,
+                source: Default::default(),
+            },
         }
+    }
+
+    fn from(source: &str, mut p: PersonPhoto) -> PersonPhoto {
+        p.metadata.source.kind = source.into();
+        p
+    }
+
+    #[test]
+    fn a_photo_saved_on_the_contact_wins_over_the_profiles() {
+        let saved = "https://lh3.googleusercontent.com/saved=s100";
+        let profile = "https://lh3.googleusercontent.com/profile=s100";
+        assert_eq!(
+            own_photo(&[
+                from("PROFILE", photo(profile, false, true)),
+                from("OTHER_CONTACT", photo(saved, false, false)),
+            ])
+            .as_deref(),
+            Some(saved)
+        );
+        assert_eq!(
+            own_photo(&[
+                from("PROFILE", photo(profile, false, true)),
+                from("OTHER_CONTACT", photo(saved, true, false)),
+            ])
+            .as_deref(),
+            Some(profile)
+        );
     }
 
     #[test]

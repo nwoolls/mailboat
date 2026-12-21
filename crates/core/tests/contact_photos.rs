@@ -9,7 +9,7 @@ use mail_core::compose::contacts;
 use mail_core::contact_photos::{self, ContactPhoto};
 use mail_core::db::{accounts, Db};
 use mail_core::model::AccountId;
-use wiremock::matchers::path;
+use wiremock::matchers::{path, query_param_contains};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 /// The first bytes of a PNG, enough to stand for a photo.
@@ -117,6 +117,53 @@ async fn contacts_keep_their_own_photo_but_not_googles_letter() {
     assert_eq!(
         photo("priya@x.example").as_deref(),
         Some("https://lh3.googleusercontent.com/priya=s100")
+    );
+}
+
+#[tokio::test]
+async fn other_contacts_ask_for_the_google_profile_and_keep_its_photo() {
+    let server = MockServer::start().await;
+    Mock::given(path("/v1/people/me/connections"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .mount(&server)
+        .await;
+    // Only a request that asks for the profile gets the profile's photo.
+    Mock::given(path("/v1/otherContacts"))
+        .and(query_param_contains("sources", "READ_SOURCE_TYPE_PROFILE"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "otherContacts": [
+                { "emailAddresses": [{ "value": "sam@x.example" }],
+                  "photos": [
+                    { "url": "https://lh3.googleusercontent.com/letter=s100", "default": true,
+                      "metadata": { "source": { "type": "OTHER_CONTACT" } } },
+                    { "url": "https://lh3.googleusercontent.com/sam=s100",
+                      "metadata": { "primary": true, "source": { "type": "PROFILE" } } }
+                  ] }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(path("/v1/otherContacts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "otherContacts": [{ "emailAddresses": [{ "value": "sam@x.example" }] }]
+        })))
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let (gmail, _) = client(&server.uri());
+    contacts::refresh_google(&db, &gmail, a).await.unwrap();
+    let photo: Option<String> = db
+        .conn()
+        .query_row(
+            "SELECT photo_url FROM google_contacts WHERE email = 'sam@x.example'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        photo.as_deref(),
+        Some("https://lh3.googleusercontent.com/sam=s100")
     );
 }
 

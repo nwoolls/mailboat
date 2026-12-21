@@ -13627,7 +13627,9 @@ Releasing).*
       the first other person's photo, only when they have one. Your own
       emails, your own card and a row only you wrote in (sent mail, drafts)
       show the account's Google profile picture, the one the sidebar shows
-      (owner, 2026-12-21).
+      (owner, 2026-12-21). Other contacts are read with their Google profile
+      too, so a person's own profile photo shows when their contact entry has
+      none (owner, 2026-12-21).
 
 - [ ] Create a calendar event from an email. Gmail's "Create event" fills
       the title, guests and description from the email. The app already

@@ -237,6 +237,16 @@ pub struct PersonPhoto {
 pub struct PhotoMetadata {
     #[serde(default)]
     pub primary: bool,
+    #[serde(default)]
+    pub source: PhotoSource,
+}
+
+/// Where a photo comes from: `PROFILE` (the person's own Google profile)
+/// or a contact entry (`CONTACT`, `OTHER_CONTACT`).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct PhotoSource {
+    #[serde(default, rename = "type")]
+    pub kind: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
