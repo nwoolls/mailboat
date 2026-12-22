@@ -855,6 +855,9 @@ const answer = (cmd: string, args: unknown): unknown => {
       if (how === "held") return new Promise((done) => (w.__releaseStart = () => done(url)));
       return url;
     }
+    case "whats_new_shown":
+      record("whats_new_shown");
+      return null;
     case "link_open":
       // `&link=fail`: the system couldn't open it.
       if (new URLSearchParams(location.search).get("link") === "fail")

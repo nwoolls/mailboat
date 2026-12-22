@@ -156,7 +156,7 @@ export function leavesRows(
           ? "At launch and about once a day, and when you press Check for updates, install or open What's new."
           : "When you press Check for updates, install an update or open What's new.") +
         (settings.showWhatsNew
-          ? " What's new also opens by itself the first time the app starts after an update."
+          ? " After an update, it also asks for the new version's What's new page at start, until it finds it, and shows it once."
           : ""),
       now:
         (settings.autoCheckUpdates ? "Checking automatically" : "Not checking automatically") +

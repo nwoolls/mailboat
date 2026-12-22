@@ -294,8 +294,7 @@ pub async fn whats_new_page(version: String) -> CmdResult<Option<String>> {
 
 /// Whether this start owes the person the running version's What's new
 /// page (`whats_new::due_at_start`), decided before the window opens so
-/// an account added during this run can't change it. Taken by the first
-/// ask, so a reloaded window doesn't show it twice.
+/// an account added during this run can't change it.
 pub struct WhatsNewDue(pub AtomicBool);
 
 /// Decides `WhatsNewDue` at start. Only where updates are checked (a
@@ -312,26 +311,53 @@ pub fn whats_new_due(enabled: bool, db: &mail_core::db::Db) -> WhatsNewDue {
     WhatsNewDue(AtomicBool::new(due))
 }
 
+fn whats_new_due_now(app: &AppHandle) -> bool {
+    app.try_state::<WhatsNewDue>()
+        .is_some_and(|d| d.0.load(Ordering::SeqCst))
+}
+
 /// The running version's What's new page, when this start owes it and
-/// the website has it; it is then recorded as shown. A page the website
-/// doesn't have, or a website that can't be reached, is quiet: the page
-/// stays due and is looked for again at the next start.
+/// the website has it. A page the website doesn't have, or a website that
+/// can't be reached, is quiet: the page stays due and is looked for again
+/// at the next start. One window gets the page (a second ask, such as
+/// React's second effect, gets nothing); a window reloaded while the
+/// website was asked asks again and can still get it. The page counts as
+/// shown once the window says so (`whats_new_shown`).
 #[tauri::command]
 #[specta::specta]
 pub async fn whats_new_at_start(app: AppHandle) -> CmdResult<Option<String>> {
-    let due = app
-        .try_state::<WhatsNewDue>()
-        .is_some_and(|d| d.0.swap(false, Ordering::SeqCst));
-    if !due {
+    if !whats_new_due_now(&app) {
         return Ok(None);
     }
     let version = mail_core::brand::VERSION;
     let Ok(Some(url)) = mail_core::whats_new::find_page(version).await else {
         return Ok(None);
     };
+    // The switch may have been turned off while the website was asked.
     let state = app.state::<AppState>();
-    mail_core::whats_new::mark_seen(&state.db.conn(), version)?;
+    let show = mail_core::settings::load(&state.db.conn())?.show_whats_new;
+    let Some(due) = app.try_state::<WhatsNewDue>() else {
+        return Ok(None);
+    };
+    if !due.0.swap(false, Ordering::SeqCst) {
+        return Ok(None);
+    }
+    if !show {
+        mail_core::whats_new::mark_seen(&state.db.conn(), version)?;
+        return Ok(None);
+    }
     Ok(Some(url))
+}
+
+/// The window handled the page `whats_new_at_start` gave it, so the
+/// running version's page isn't shown at start again.
+#[tauri::command]
+#[specta::specta]
+pub fn whats_new_shown(state: tauri::State<'_, AppState>) -> CmdResult<()> {
+    Ok(mail_core::whats_new::mark_seen(
+        &state.db.conn(),
+        mail_core::brand::VERSION,
+    )?)
 }
 
 /// Downloads the newer version, checks its signature, installs it and

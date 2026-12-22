@@ -37,11 +37,14 @@ export function WhatsNewSheet() {
   const running = useAppInfo().data?.version;
   const update = useUpdateState();
   useEffect(() => {
-    // The app answers once per start (a second ask gets nothing), and
-    // stays quiet when the page isn't there.
+    // The app gives the page to one window per start, and stays quiet
+    // when the page isn't there. Once handled, it counts as shown, even
+    // when a sheet was already open (the person is reading What's new).
     void unwrap(commands.whatsNewAtStart())
       .then((url) => {
-        if (url) openWhatsNewIfClosed({ from: "app", url });
+        if (!url) return;
+        openWhatsNewIfClosed({ from: "app", url });
+        return unwrap(commands.whatsNewShown());
       })
       .catch(() => {});
   }, []);
@@ -55,10 +58,13 @@ export function WhatsNewSheet() {
         ? update.version
         : request.version
       : running;
-  // Keyed, so each version asks for its page afresh.
+  // Keyed, so each version asks for its page afresh. A page found at
+  // start is keyed by its address, so the running version arriving after
+  // it doesn't mount the sheet and its frame again (review).
+  const found = request.from === "app" ? request.url : undefined;
   return (
     <Sheet
-      key={version ?? ""}
+      key={found ?? version ?? ""}
       request={request}
       version={version}
       running={running}

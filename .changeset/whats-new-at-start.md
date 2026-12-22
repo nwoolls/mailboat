@@ -2,4 +2,4 @@
 "desktop": minor
 ---
 
-The first time the app starts after an update, it shows what's new in that version. You can turn this off in Settings → About.
+After an update, the app shows what's new in the version when it starts, once that version's page is on the website. You can turn this off in Settings → About.

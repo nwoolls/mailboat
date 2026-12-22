@@ -115,6 +115,7 @@ export function GeneralSection() {
   const settings = useAppSettings().data;
   const save = useSaveAppSettings();
   const update = useUpdateState();
+  const whatsNewDescription = useId();
   const [showingLicenses, setShowingLicenses] = useState(false);
   return (
     <>
@@ -185,10 +186,12 @@ export function GeneralSection() {
         </Row>
         <Row
           label="Show what’s new after an update"
-          description={`The first time the app starts after an update, it shows that version’s page from ${APP_NAME}’s website, which sees your IP address and that version.`}
+          description={`After an update, the app asks ${APP_NAME}’s website for the new version’s page when it starts, until it finds it, and shows it once. The website sees your IP address and that version.`}
+          descriptionId={whatsNewDescription}
         >
           <Toggle
             label="Show what’s new after an update"
+            describedBy={whatsNewDescription}
             on={settings?.showWhatsNew ?? true}
             disabled={!settings}
             onChange={(showWhatsNew) =>

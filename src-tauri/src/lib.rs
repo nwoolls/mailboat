@@ -222,6 +222,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             updates::update_install,
             updates::whats_new_page,
             updates::whats_new_at_start,
+            updates::whats_new_shown,
             startup::startup_problem,
             startup::cache_reset_notice,
             startup::cache_reset_notice_dismiss,

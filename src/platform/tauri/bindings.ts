@@ -752,11 +752,19 @@ export const commands = {
 	whatsNewPage: (version: string) => typedError<string | null, AppError>(__TAURI_INVOKE("whats_new_page", { version })),
 	/**
 	 *  The running version's What's new page, when this start owes it and
-	 *  the website has it; it is then recorded as shown. A page the website
-	 *  doesn't have, or a website that can't be reached, is quiet: the page
-	 *  stays due and is looked for again at the next start.
+	 *  the website has it. A page the website doesn't have, or a website that
+	 *  can't be reached, is quiet: the page stays due and is looked for again
+	 *  at the next start. One window gets the page (a second ask, such as
+	 *  React's second effect, gets nothing); a window reloaded while the
+	 *  website was asked asks again and can still get it. The page counts as
+	 *  shown once the window says so (`whats_new_shown`).
 	 */
 	whatsNewAtStart: () => typedError<string | null, AppError>(__TAURI_INVOKE("whats_new_at_start")),
+	/**
+	 *  The window handled the page `whats_new_at_start` gave it, so the
+	 *  running version's page isn't shown at start again.
+	 */
+	whatsNewShown: () => typedError<null, AppError>(__TAURI_INVOKE("whats_new_shown")),
 	/**
 	 *  What kept the mail cache from opening, if anything. The window asks
 	 *  first and shows only that problem when there is one.
