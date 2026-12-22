@@ -706,7 +706,7 @@ export const BEHAVIORS: Behavior[] = [
         file: UPDATES_RS,
         item: "pub async fn whats_new_at_start(",
         exact:
-          "pub async fn whats_new_at_start(app:AppHandle)->CmdResult<Option<String>>{if!whats_new_due_now(&app){return Ok(None);}let version=mail_core::brand::VERSION;let Ok(Some(url))=mail_core::whats_new::find_page(version).await else{return Ok(None);};let state=app.state::<AppState>();let show=mail_core::settings::load(&state.db.conn())?.show_whats_new;let Some(due)=app.try_state::<WhatsNewDue>()else{return Ok(None);};if!due.0.swap(false,Ordering::SeqCst){return Ok(None);}if!show{mail_core::whats_new::mark_seen(&state.db.conn(),version)?;return Ok(None);}Ok(Some(url))}",
+          "pub async fn whats_new_at_start(app:AppHandle)->CmdResult<Option<String>>{let Some(start)=app.try_state::<WhatsNewStart>()else{return Ok(None);};if whats_new_switched_off(&app,&start)?{return Ok(None);}let found=match start.ask(){Ask::Nothing=>return Ok(None),Ask::Have(url)=>return Ok(Some(url)),Ask::Look=>mail_core::whats_new::find_page(mail_core::brand::VERSION).await,};if whats_new_switched_off(&app,&start)?{return Ok(None);}Ok(match found{Ok(Some(url))=>start.found(url),_=>None,})}",
       },
     ],
   },

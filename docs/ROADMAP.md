@@ -13565,7 +13565,7 @@ Releasing).*
             → About, the Help menu and ⌘K; the main window's `frame-src`
             widened to the What's new pages only; the couldn't-load state;
             Settings → Privacy and the policy's What's new line
-      - [x] Automatically at start: the last version shown, kept beside the settings;
+      - [x] Automatically at start: the last version recorded, kept beside the settings;
             the beta-to-version mapping; a check that the page is there
             before the sheet opens; the switch and its row on the Privacy
             page; the policy's "Update checks" *("loaded" is the website

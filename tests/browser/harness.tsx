@@ -801,8 +801,8 @@ const answer = (cmd: string, args: unknown): unknown => {
         },
       ];
     }
-    case "app_info":
-      return {
+    case "app_info": {
+      const info = {
         iconChoices: [],
         version: "0.1.0",
         // Settings → Accounts' color choices (made-up colors).
@@ -810,6 +810,14 @@ const answer = (cmd: string, args: unknown): unknown => {
           ? ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6"]
           : [],
       };
+      // `&appInfo=held`: the answer waits for `window.__releaseAppInfo()`.
+      if (new URLSearchParams(location.search).get("appInfo") === "held")
+        return new Promise((done) => {
+          (window as unknown as { __releaseAppInfo?: () => void }).__releaseAppInfo = () =>
+            done(info);
+        });
+      return info;
+    }
     case "third_party_notices": {
       // `&notices=missing`: a build without the file; `&notices=fail`: it can't be read.
       const notices = new URLSearchParams(location.search).get("notices");

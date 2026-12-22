@@ -292,15 +292,76 @@ pub async fn whats_new_page(version: String) -> CmdResult<Option<String>> {
     Ok(mail_core::whats_new::find_page(&version).await?)
 }
 
-/// Whether this start owes the person the running version's What's new
-/// page (`whats_new::due_at_start`), decided before the window opens so
-/// an account added during this run can't change it.
-pub struct WhatsNewDue(pub AtomicBool);
+/// Where this start stands with the running version's What's new page
+/// (`whats_new::due_at_start`). Decided in setup, before the window opens,
+/// so an account added during this run can't change it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum StartPage {
+    /// Nothing to show at this start.
+    Done,
+    /// Due; the website hasn't been found to have the page yet.
+    Due,
+    /// Found; every window that asks gets it (a reloaded one too) until one
+    /// says it showed it.
+    Found(String),
+}
 
-/// Decides `WhatsNewDue` at start. Only where updates are checked (a
-/// release build run normally): a development build or the demo neither
-/// shows the page nor records a version.
-pub fn whats_new_due(enabled: bool, db: &mail_core::db::Db) -> WhatsNewDue {
+/// What an ask for the start page should do next.
+#[derive(Debug, PartialEq, Eq)]
+enum Ask {
+    Nothing,
+    Look,
+    Have(String),
+}
+
+pub struct WhatsNewStart(Mutex<StartPage>);
+
+impl WhatsNewStart {
+    fn new(due: bool) -> Self {
+        Self(Mutex::new(if due {
+            StartPage::Due
+        } else {
+            StartPage::Done
+        }))
+    }
+
+    fn ask(&self) -> Ask {
+        match &*self.0.lock().unwrap() {
+            StartPage::Done => Ask::Nothing,
+            StartPage::Due => Ask::Look,
+            StartPage::Found(url) => Ask::Have(url.clone()),
+        }
+    }
+
+    /// The website has the page: hand it out until it's shown. A look that
+    /// ends after the page was shown or put aside changes nothing.
+    fn found(&self, url: String) -> Option<String> {
+        let mut page = self.0.lock().unwrap();
+        match &*page {
+            StartPage::Done => None,
+            StartPage::Found(had) => Some(had.clone()),
+            StartPage::Due => {
+                *page = StartPage::Found(url.clone());
+                Some(url)
+            }
+        }
+    }
+
+    /// Ends this start's page: shown by a window, or the switch turned off.
+    /// True when it was still due or found, so the version should be
+    /// recorded; false when there was nothing pending.
+    fn end(&self) -> bool {
+        let mut page = self.0.lock().unwrap();
+        let pending = *page != StartPage::Done;
+        *page = StartPage::Done;
+        pending
+    }
+}
+
+/// Decides this start's page. Only where updates are checked (a release
+/// build run normally): a development build or the demo neither shows the
+/// page nor records a version.
+pub fn whats_new_start(enabled: bool, db: &mail_core::db::Db) -> WhatsNewStart {
     let due = enabled && {
         let conn = db.conn();
         let show = mail_core::settings::load(&conn)
@@ -308,56 +369,63 @@ pub fn whats_new_due(enabled: bool, db: &mail_core::db::Db) -> WhatsNewDue {
             .unwrap_or(true);
         mail_core::whats_new::due_at_start(&conn, mail_core::brand::VERSION, show).unwrap_or(false)
     };
-    WhatsNewDue(AtomicBool::new(due))
+    WhatsNewStart::new(due)
 }
 
-fn whats_new_due_now(app: &AppHandle) -> bool {
-    app.try_state::<WhatsNewDue>()
-        .is_some_and(|d| d.0.load(Ordering::SeqCst))
+/// With the switch turned off since the start, ends a pending page and
+/// records the version quietly. True when it was off.
+fn whats_new_switched_off(app: &AppHandle, start: &WhatsNewStart) -> Result<bool, CoreError> {
+    let state = app.state::<AppState>();
+    let show = mail_core::settings::load(&state.db.conn())?.show_whats_new;
+    if !show && start.end() {
+        mail_core::whats_new::mark_seen(&state.db.conn(), mail_core::brand::VERSION)?;
+    }
+    Ok(!show)
 }
 
 /// The running version's What's new page, when this start owes it and
 /// the website has it. A page the website doesn't have, or a website that
 /// can't be reached, is quiet: the page stays due and is looked for again
-/// at the next start. One window gets the page (a second ask, such as
-/// React's second effect, gets nothing); a window reloaded while the
-/// website was asked asks again and can still get it. The page counts as
-/// shown once the window says so (`whats_new_shown`).
+/// at the next start. Once found, every window that asks gets it (React's
+/// second effect, a window reloaded meanwhile) until one says it showed it
+/// (`whats_new_shown`).
 #[tauri::command]
 #[specta::specta]
 pub async fn whats_new_at_start(app: AppHandle) -> CmdResult<Option<String>> {
-    if !whats_new_due_now(&app) {
+    let Some(start) = app.try_state::<WhatsNewStart>() else {
+        return Ok(None);
+    };
+    if whats_new_switched_off(&app, &start)? {
         return Ok(None);
     }
-    let version = mail_core::brand::VERSION;
-    let Ok(Some(url)) = mail_core::whats_new::find_page(version).await else {
-        return Ok(None);
+    let found = match start.ask() {
+        Ask::Nothing => return Ok(None),
+        Ask::Have(url) => return Ok(Some(url)),
+        Ask::Look => mail_core::whats_new::find_page(mail_core::brand::VERSION).await,
     };
     // The switch may have been turned off while the website was asked.
-    let state = app.state::<AppState>();
-    let show = mail_core::settings::load(&state.db.conn())?.show_whats_new;
-    let Some(due) = app.try_state::<WhatsNewDue>() else {
-        return Ok(None);
-    };
-    if !due.0.swap(false, Ordering::SeqCst) {
+    if whats_new_switched_off(&app, &start)? {
         return Ok(None);
     }
-    if !show {
-        mail_core::whats_new::mark_seen(&state.db.conn(), version)?;
-        return Ok(None);
-    }
-    Ok(Some(url))
+    Ok(match found {
+        Ok(Some(url)) => start.found(url),
+        _ => None,
+    })
 }
 
-/// The window handled the page `whats_new_at_start` gave it, so the
-/// running version's page isn't shown at start again.
+/// A window showed the page `whats_new_at_start` gave it, so it isn't
+/// shown at start again. Nothing happens unless a page was handed out.
 #[tauri::command]
 #[specta::specta]
-pub fn whats_new_shown(state: tauri::State<'_, AppState>) -> CmdResult<()> {
-    Ok(mail_core::whats_new::mark_seen(
-        &state.db.conn(),
-        mail_core::brand::VERSION,
-    )?)
+pub fn whats_new_shown(app: AppHandle) -> CmdResult<()> {
+    let Some(start) = app.try_state::<WhatsNewStart>() else {
+        return Ok(());
+    };
+    if matches!(start.ask(), Ask::Have(_)) && start.end() {
+        let state = app.state::<AppState>();
+        mail_core::whats_new::mark_seen(&state.db.conn(), mail_core::brand::VERSION)?;
+    }
+    Ok(())
 }
 
 /// Downloads the newer version, checks its signature, installs it and
@@ -573,6 +641,40 @@ async fn demo_install(app: &AppHandle) -> CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_start_page_goes_to_every_window_that_asks_until_one_shows_it() {
+        let start = WhatsNewStart::new(true);
+        assert_eq!(start.ask(), Ask::Look);
+        assert_eq!(start.found("p".into()), Some("p".into()));
+        // A window reloaded during the look, or React's second effect, asks
+        // again and gets the same page.
+        assert_eq!(start.ask(), Ask::Have("p".into()));
+        // A second look ending later keeps the first answer.
+        assert_eq!(start.found("q".into()), Some("p".into()));
+        assert!(start.end());
+        assert_eq!(start.ask(), Ask::Nothing);
+        assert!(!start.end());
+    }
+
+    #[test]
+    fn a_page_found_after_the_start_page_ended_is_not_handed_out() {
+        let start = WhatsNewStart::new(true);
+        assert_eq!(start.ask(), Ask::Look);
+        // The switch turned off while the website was asked.
+        assert!(start.end());
+        assert_eq!(start.found("p".into()), None);
+        assert_eq!(start.ask(), Ask::Nothing);
+    }
+
+    #[test]
+    fn a_start_that_owes_nothing_hands_out_nothing() {
+        let start = WhatsNewStart::new(false);
+        assert_eq!(start.ask(), Ask::Nothing);
+        assert_eq!(start.found("p".into()), None);
+        // Nothing pending, so nothing to record.
+        assert!(!start.end());
+    }
     use tauri_plugin_updater::Error as E;
 
     fn said(e: E) -> String {

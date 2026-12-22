@@ -31,9 +31,11 @@ export function openWhatsNew(next: WhatsNewRequest) {
   set(next);
 }
 
-/** Opens the sheet unless it's already open: the first start's page waits for nothing. */
-export function openWhatsNewIfClosed(next: WhatsNewRequest) {
-  if (request === null) set(next);
+/** Opens the sheet unless it's already open, and says whether it did. */
+export function openWhatsNewIfClosed(next: WhatsNewRequest): boolean {
+  if (request !== null) return false;
+  set(next);
+  return true;
 }
 
 export function closeWhatsNew() {

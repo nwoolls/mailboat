@@ -37,14 +37,13 @@ export function WhatsNewSheet() {
   const running = useAppInfo().data?.version;
   const update = useUpdateState();
   useEffect(() => {
-    // The app gives the page to one window per start, and stays quiet
-    // when the page isn't there. Once handled, it counts as shown, even
-    // when a sheet was already open (the person is reading What's new).
+    // The app stays quiet when the page isn't there. The page counts as
+    // shown once the sheet has opened with it (below), or right away when
+    // a sheet was already open: the person is reading What's new.
     void unwrap(commands.whatsNewAtStart())
       .then((url) => {
-        if (!url) return;
-        openWhatsNewIfClosed({ from: "app", url });
-        return unwrap(commands.whatsNewShown());
+        if (url && !openWhatsNewIfClosed({ from: "app", url }))
+          return unwrap(commands.whatsNewShown());
       })
       .catch(() => {});
   }, []);
@@ -114,6 +113,13 @@ function Sheet({
     el?.showModal();
     return () => el?.close();
   }, []);
+  // After the sheet opened (effects run in order): the page found at start
+  // is on screen, so it isn't shown at start again. `found` is part of the
+  // key, so this runs once per sheet.
+  useEffect(() => {
+    if (found !== undefined && ref.current?.open)
+      void unwrap(commands.whatsNewShown()).catch(() => {});
+  }, [found]);
 
   const offered = request.from === "notice";
   const shown = version === undefined ? null : (pageVersion(version) ?? version);

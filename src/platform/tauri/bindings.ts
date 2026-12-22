@@ -754,15 +754,14 @@ export const commands = {
 	 *  The running version's What's new page, when this start owes it and
 	 *  the website has it. A page the website doesn't have, or a website that
 	 *  can't be reached, is quiet: the page stays due and is looked for again
-	 *  at the next start. One window gets the page (a second ask, such as
-	 *  React's second effect, gets nothing); a window reloaded while the
-	 *  website was asked asks again and can still get it. The page counts as
-	 *  shown once the window says so (`whats_new_shown`).
+	 *  at the next start. Once found, every window that asks gets it (React's
+	 *  second effect, a window reloaded meanwhile) until one says it showed it
+	 *  (`whats_new_shown`).
 	 */
 	whatsNewAtStart: () => typedError<string | null, AppError>(__TAURI_INVOKE("whats_new_at_start")),
 	/**
-	 *  The window handled the page `whats_new_at_start` gave it, so the
-	 *  running version's page isn't shown at start again.
+	 *  A window showed the page `whats_new_at_start` gave it, so it isn't
+	 *  shown at start again. Nothing happens unless a page was handed out.
 	 */
 	whatsNewShown: () => typedError<null, AppError>(__TAURI_INVOKE("whats_new_shown")),
 	/**

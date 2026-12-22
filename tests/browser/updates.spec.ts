@@ -126,6 +126,27 @@ test("the first start after an update opens the running version's page by itself
   await expect(sheet).toBeHidden();
 });
 
+test("the start's page keeps its frame when the running version arrives after it", async ({
+  page,
+}) => {
+  await page.goto(open("update=none&start=page&appInfo=held"));
+  const sheet = page.getByRole("dialog", { name: `What’s new in ${brand.name}` });
+  await expect(sheet).toBeVisible();
+  const frame = await sheet.locator("iframe").elementHandle();
+  await page.waitForFunction(
+    () =>
+      typeof (window as unknown as { __releaseAppInfo?: unknown }).__releaseAppInfo === "function",
+  );
+  await page.evaluate(() =>
+    (window as unknown as { __releaseAppInfo: () => void }).__releaseAppInfo(),
+  );
+  await expect(
+    page.getByRole("dialog", { name: `What’s new in ${brand.name} 0.1.0` }),
+  ).toBeVisible();
+  // The same frame, not a new one loading the page again.
+  expect(await frame!.evaluate((el) => el.isConnected)).toBe(true);
+});
+
 test("a start that owes no page opens nothing", async ({ page }) => {
   await page.goto(open("update=none"));
   await expect.poll(() => order(page)).toContain("whats_new_at_start");
