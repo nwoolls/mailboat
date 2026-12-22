@@ -1211,7 +1211,9 @@ release docs.
   video doesn't (`check:website` refuses a `<video>` there). To make one
   from a demo-mode clip, take its frames with `ffmpeg` and join them with
   `img2webp -loop 0 -lossy` (Homebrew's `webp`). Give each loop a still for people who ask for less motion, with no script: `<picture><source media="(prefers-reduced-motion: reduce)" srcset="still.webp" /><img src="loop.webp" alt="…" /></picture>`. There's no zoom on a picture in the app, so
-  size each to read at the sheet's width. Start from an earlier version's page. It says
+  size each to read at the sheet's width: a whole-window shot is too small
+  there, so crop to the part that shows the feature, from the full-size
+  capture (`scripts/screenshots/README.md`). Start from an earlier version's page. It says
   only what the version does, in the same words for both routes (paid and
   free), and pictures only demo mode.
 - The release docs pull request after the stable release (below) reuses

@@ -3,14 +3,18 @@
 # and placed (place.sh). usage: gallery.sh <dark|light> [feature ...]
 # Pictures land in $OUT/gallery/<theme>/<feature>.png (1600x900, 16:9).
 #
-# Positions: the window is at 640,300 (1424x820). Since 0.5.0 the sidebar has the
+# Positions: the window is 1424x820 at $WX,$WY (geometry.sh: 640,300 on a big
+# display, centered on a smaller one); every position below is relative to
+# it or to the shot, so the steps work on any main display with room for the
+# window. Since 0.5.0 the sidebar has the
 # demo's four saved searches under All accounts, so each account's rows sit
 # 152px lower than they did in 0.4.0. The older steps use
 # `click`, in window-capture coordinates: such a capture has 56px of shadow at
 # the sides, and `click` takes 28px above, though it is 38px, so it lands 10px
 # low (harmless on big targets; it missed small ones such as a row's menu
 # button). New steps use `pclick`, in the window's own coordinates: find them
-# with `screencapture -R 640,300,1424,820` and read them off that picture.
+# with `screencapture -R $WX,$WY,1424,820` (halve a Retina capture) and read
+# them off that picture.
 # No `set -e`: the small helpers (`ev`, `kill`) fail harmlessly on purpose. The
 # steps that matter stop the script themselves: place.sh, check_window, shoot
 # and record, so no later click lands in the wrong state.
@@ -20,6 +24,7 @@ OUT="${OUT:-/tmp/shots}"
 theme="${1:?dark or light}"; shift || true
 # Put the demo window in its place first (the app can move it), then read its pid.
 OUT="$OUT" "$here/place.sh" || exit 1
+source "$here/geometry.sh"
 sleep 1.5
 pid="$(cat "$OUT/demo-pid")"
 case "$theme" in
@@ -29,19 +34,25 @@ case "$theme" in
 esac
 mkdir -p "$OUT/gallery/$theme"
 
-ev() { osascript -e "tell application \"System Events\" to $1" >/dev/null 2>&1; }
+# Keys go through the ui helper (ui.swift), not System Events: macOS 27 doesn't
+# let osascript use the Accessibility permission. typing <text>; keycode <n>.
+typing() { "$OUT/bin/ui" type "$1"; }
+keycode() { "$OUT/bin/ui" key "$1"; }
+# A region of the screen as a picture in points (a Retina capture halved), for
+# the helpers that read positions off it. usage: capture_points x y w h out.png
+capture_points() { screencapture -x -R "$1,$2,$3,$4" "$5" && { [ "$SCALE" = 1 ] || sips -z "$4" "$3" "$5" >/dev/null; }; }
 name="$(cd "$here/../.." && bun -p "require('./brand.json').name")"
 # Every click and key below is at a screen position: only go on if the demo window is where place.sh put it.
 check_window() {
-  "$OUT/bin/windows" "$name" | awk -v p="$pid" '$1==p && ($5=="1"||$5=="true") && $6=="1424x820@640,300"{ok=1} END{exit !ok}' \
+  "$OUT/bin/windows" "$name" | awk -v p="$pid" -v at="$WIN_AT" '$1==p && ($5=="1"||$5=="true") && $6==at{ok=1} END{exit !ok}' \
     || { echo "the demo window is not at its place (run place.sh): not clicking anything; it is at:"; "$OUT/bin/windows" "$name" | awk -v p="$pid" '$1==p'; exit 1; }
 }
-focus() { check_window; ev "set frontmost of (first process whose unix id is $pid) to true"; sleep 0.6; }
-key() { ev "keystroke \"$1\"${2:+ using $2 down}"; sleep "${3:-1}"; }
-esc() { ev "key code 53"; sleep 0.8; }
-click() { ev "click at {$((584 + $1)), $((272 + $2))}"; sleep "${3:-1.5}"; }   # capture coordinates
+focus() { check_window; "$OUT/bin/ui" front "$pid"; sleep 0.6; }
+key() { "$OUT/bin/ui" key "$1" ${2:+$2}; sleep "${3:-1}"; }
+esc() { keycode 53; sleep 0.8; }
+click() { "$OUT/bin/click" $((WX - 56 + $1)) $((WY - 28 + $2)); sleep "${3:-1.5}"; }   # capture coordinates
 # A real click (with a click count, which WebKit needs for `click`), in window coordinates.
-pclick() { "$OUT/bin/click" $((640 + $1)) $((300 + $2)) || { echo "the click helper failed (run build.sh): stopping"; exit 1; }; sleep "${3:-1.2}"; }
+pclick() { "$OUT/bin/click" $((WX + $1)) $((WY + $2)) || { echo "the click helper failed (run build.sh): stopping"; exit 1; }; sleep "${3:-1.2}"; }
 shoot() {
   "$here/shoot.sh" "$wallpaper" "$OUT/gallery/$theme/$1.png" || { echo "shoot $1 failed: stopping"; exit 1; }
   echo "shot $theme/$1"
@@ -56,7 +67,7 @@ settings_y() {
     keyboard) echo 468 ;; toybox) echo 496 ;; privacy) echo 524 ;; advanced) echo 552 ;;
   esac
 }
-dismiss_toast() { [ -n "${KEEP_TOAST:-}" ] || { ev "click at {2033, 364}"; sleep 0.8; }; }   # the demo's sign-in code alert, top right (KEEP_TOAST=1 leaves it)
+dismiss_toast() { [ -n "${KEEP_TOAST:-}" ] || { "$OUT/bin/click" $((WX + 1393)) $((WY + 64)); sleep 0.8; }; }   # the demo's sign-in code alert, top right (KEEP_TOAST=1 leaves it)
 settings() { focus; esc; key "," command 1.6; dismiss_toast; click 113 "$(settings_y "$1")" 1.8; }
 leave_settings() { click 111 830 1.5; }   # the Back button
 
@@ -69,8 +80,8 @@ keep_unread() { settings viewing; click 1108 368 1; leave_settings; }
 # its search into the box. Tab takes From's suggestion (Maya's address) and
 # moves on; the suggestions cover Subject until then.
 search_options_fill() {
-  pclick 916 20 1.5; ev 'keystroke "maya"'; sleep 1.2; ev "key code 48"; sleep 0.6
-  pclick 774 168 0.6; ev 'keystroke "Lisbon"'; sleep 0.8; pclick 587 372 1.8
+  pclick 916 20 1.5; typing "maya"; sleep 1.2; keycode 48; sleep 0.6
+  pclick 774 168 0.6; typing "Lisbon"; sleep 0.8; pclick 587 372 1.8
 }
 search_options_close() { esc; esc; pclick 888 20 0.8; esc; }   # the form, then the search
 feature_search_options() { main_view; search_options_fill; shoot search-options; search_options_close; }
@@ -79,7 +90,7 @@ feature_search_options() { main_view; search_options_fill; shoot search-options;
 # crossed-out bell and the muted line. Unmuted and moved back to the Inbox
 # after, so the next theme's pictures find it where it was.
 feature_mute() {
-  main_view; sclick 800 60 1; ev 'keystroke "from:trellis"'; sleep 2.5
+  main_view; sclick 800 60 1; typing "from:trellis"; sleep 2.5
   pclick 700 110 2; key m "" 3; esc; esc; pclick 888 20 0.8; esc
   pclick 62 262 2; pclick 700 392 2.4; shoot mute
   pclick 1370 143 1.5; pclick 1131 20 1.5; main_view
@@ -94,20 +105,20 @@ feature_mail_server() { settings accounts; pclick 873 660 1.8; shoot mail-server
 # Prints the dots' "blue orange" pair for the kind asked: "tall" (the
 # writing-style boxes) or "short" (the AI apps rows), or nothing.
 dot_pair() {
-  screencapture -x -R 640,300,1424,820 "$OUT/dots.png"
+  capture_points "$WX" "$WY" 1424 820 "$OUT/dots.png"
   python3 "$here/find_dots.py" "$OUT/dots.png" | while read -r b o; do
     if [ "$1" = tall ] && [ $((o - b)) -gt 90 ]; then echo "$b $o"; break; fi
     if [ "$1" = short ] && [ $((o - b)) -le 90 ]; then echo "$b $o"; break; fi
   done
 }
-clear_box() { pclick 824 "$1" 0.5; key a command 0.3; ev "key code 51"; sleep 0.4; }
+clear_box() { pclick 824 "$1" 0.5; key a command 0.3; keycode 51; sleep 0.4; }
 feature_writing_style() {
   settings ai; sleep 2.5; scrolldown 600
   local pos="" i
   for i in 1 2 3 4 5 6 7 8; do
     pos="$(dot_pair tall)"
     if [ -n "$pos" ] && [ "${pos#* }" -le 705 ]; then break; fi
-    pos=""; "$OUT/bin/scroll" 1500 800 -100; sleep 0.8
+    pos=""; "$OUT/bin/scroll" $((WX + 860)) $((WY + 500)) -100; sleep 0.8
   done
   [ -n "$pos" ] || { echo "writing style: the boxes aren't in view: stopping"; exit 1; }
   local a="${pos% *}" b="${pos#* }"
@@ -123,12 +134,12 @@ feature_rules() {   # the rule editor, over the list of rules
 }
 
 # Small wheel steps: one big step was sometimes ignored.
-scrolldown() { local left=$1; while [ "$left" -gt 0 ]; do "$OUT/bin/scroll" 1500 800 -200; left=$((left - 200)); sleep 0.15; done; sleep 1; }
-scrollup() { local i; for i in 1 2 3 4 5 6; do "$OUT/bin/scroll" "$1" 700 300; sleep 0.15; done; sleep 0.8; }
+scrolldown() { local left=$1; while [ "$left" -gt 0 ]; do "$OUT/bin/scroll" $((WX + 860)) $((WY + 500)) -200; left=$((left - 200)); sleep 0.15; done; sleep 1; }
+scrollup() { local i; for i in 1 2 3 4 5 6; do "$OUT/bin/scroll" $((WX - 640 + $1)) $((WY + 400)) 300; sleep 0.15; done; sleep 0.8; }
 
 # The Toybox page down to its screensaver scenes, with Koi pond where `click 807 400`
 # lands. Not to its end: the page has grown below the colors (Reduce motion).
-toybox_scroll() { scrolldown 1600; sleep 1.5; "$OUT/bin/scroll" 1500 800 250; sleep 1; }   # the wait: a step made while the page still coasts is lost
+toybox_scroll() { scrolldown 1600; sleep 1.5; "$OUT/bin/scroll" $((WX + 860)) $((WY + 500)) 250; sleep 1; }   # the wait: a step made while the page still coasts is lost
 feature_vacation() { settings vacation; shoot vacation; leave_settings; }
 feature_signatures() { settings signatures; shoot signatures; leave_settings; }
 feature_ai() { settings ai; shoot ai; leave_settings; }
@@ -141,10 +152,10 @@ feature_ai_apps() {
   for i in $(seq 1 20); do
     pos="$(dot_pair short)"
     if [ -n "$pos" ] && [ "${pos% *}" -lt 540 ]; then
-      pos=""; "$OUT/bin/scroll" 1500 800 50; sleep 0.8; continue
+      pos=""; "$OUT/bin/scroll" $((WX + 860)) $((WY + 500)) 50; sleep 0.8; continue
     fi
     if [ -n "$pos" ] && [ "${pos% *}" -le 610 ]; then break; fi
-    pos=""; "$OUT/bin/scroll" 1500 800 -50; sleep 0.8
+    pos=""; "$OUT/bin/scroll" $((WX + 860)) $((WY + 500)) -50; sleep 0.8
   done
   [ -n "$pos" ] || { echo "AI apps: the account rows aren't in view: stopping"; exit 1; }
   shoot ai-apps; leave_settings
@@ -154,8 +165,8 @@ feature_appearance() { settings appearance; shoot appearance; leave_settings; }
 feature_keyboard() { settings keyboard; shoot keyboard; leave_settings; }
 feature_list() { settings list; shoot list; leave_settings; }   # rows, preview lines and swipes
 
-# Main window: a point seen in a shot (1600x900) is at (552+x, 260+y) on screen.
-sclick() { ev "click at {$((552 + $1)), $((260 + $2))}"; sleep "${3:-1.5}"; }
+# Main window: a point seen in a shot (1600x900) is at ($SX+x, $SY+y) on screen.
+sclick() { "$OUT/bin/click" $((SX + $1)) $((SY + $2)); sleep "${3:-1.5}"; }
 main_view() { focus; esc; esc; dismiss_toast; sclick 144 134 1.4; }   # always from the unified Inbox
 feature_inbox() { main_view; shoot inbox; }
 
@@ -190,7 +201,7 @@ step_categories() { pclick 412 62 2.2; pclick 489 62 2.2; pclick 330 62 2.2; }
 feature_loop_categories() { categories_switch; main_view; record inbox-categories 12 step_categories; categories_switch; }
 feature_palette() { main_view; sclick 600 300 2; key k command 1.6; shoot palette; esc; }
 feature_shortcuts() { main_view; key "?" "" 1.6; shoot shortcuts; esc; }
-feature_search() { main_view; sclick 800 60 1; ev 'keystroke "from:priya"'; sleep 2.5; shoot search; esc; esc; }
+feature_search() { main_view; sclick 800 60 1; typing "from:priya"; sleep 2.5; shoot search; esc; esc; }
 
 # Inbox Zero: a toy behind an empty view (the demo's empty "Someday" label).
 # The first account's Labels list must be open in the sidebar (the demo keeps it).
@@ -211,7 +222,7 @@ feature_screensaver_settings() { settings toybox; click 950 626 1; toybox_scroll
 # A screensaver scene over the empty view (Koi pond, Ocean colours), started from the palette.
 feature_screensaver() {
   settings toybox; toybox_scroll; click 807 400 1; click $scheme 1; leave_settings
-  open_someday; key k command 1.4; ev 'keystroke "screensaver"'; sleep 1; ev "key code 36"; sleep 5
+  open_someday; key k command 1.4; typing "screensaver"; sleep 1; keycode 36; sleep 5
   shoot screensaver
   focus; esc
 }
@@ -230,30 +241,30 @@ feature_outside() {
 # A label's color, from its menu in the sidebar (Receipts), over the Inbox and its label chips.
 # The row's ⋮ shows only while the pointer is on the row, so hover it first; the menu opens upward.
 feature_labels() {
-  main_view; scrollup 900; "$OUT/bin/hover" $((640 + 150)) $((300 + 678)) 300; sleep 0.5
+  main_view; scrollup 900; "$OUT/bin/hover" $((WX + 150)) $((WY + 678)) 300; sleep 0.5
   pclick 209 678 1.2; pclick 63 581 1.2; shoot labels; esc; esc
 }
 # A new message from the change-control template, from the palette: Fill in,
 # with two changes typed in, over the message. Canceled and discarded after.
 feature_templates() {
-  main_view; key k command 1.4; ev 'keystroke "change control"'; sleep 1; ev "key code 36"; sleep 2.5
+  main_view; key k command 1.4; typing "change control"; sleep 1; keycode 36; sleep 2.5
   pclick 790 432 1   # the Changes box (Tab doesn't reach it: WebKit's Tab skips the date's parts and the choice)
-  ev 'keystroke "Upgrade the build servers"'; ev "key code 36"
-  ev 'keystroke "Move the staging database"'; sleep 1
+  typing "Upgrade the build servers"; keycode 36
+  typing "Move the staging database"; sleep 1
   shoot templates
   esc; pclick 1378 778 1.2; pclick 831 453 1.2   # Fill in canceled, then the message's trash and Discard
 }
 # Send again on an email you sent (the invoice in Sent, with its file).
 feature_send_again() {
   main_view; pclick 54 178 1.5; pclick 400 404 2
-  key k command 1.4; ev 'keystroke "send again"'; sleep 1; ev "key code 36"; sleep 2.5
+  key k command 1.4; typing "send again"; sleep 1; keycode 36; sleep 2.5
   shoot send-again
   pclick 1378 778 1.2; pclick 831 453 1.2   # the copy's trash, then Discard
 }
 # The ASCII art style: jellyfish over the empty view. Puts Pixel art back after.
 ascii_jellyfish() {
   settings toybox; pclick 968 352 1; toybox_scroll; pclick 606 490 1; click $scheme 1; leave_settings
-  open_someday; key k command 1.4; ev 'keystroke "screensaver"'; sleep 1; ev "key code 36"
+  open_someday; key k command 1.4; typing "screensaver"; sleep 1; keycode 36
 }
 pixel_art_again() { settings toybox; pclick 679 352 1; leave_settings; }
 feature_screensaver_ascii() { ascii_jellyfish; sleep 6; shoot screensaver-ascii; focus; esc; pixel_art_again; }
@@ -264,13 +275,13 @@ feature_screensaver_ascii() { ascii_jellyfish; sleep 6; shoot screensaver-ascii;
 record() {
   local clip="$1" most="$2"; shift 2
   mkdir -p "$OUT/loops"
-  local left=522 top=230 width=1660 height=960
+  local left=$((SX - 30)) top=$((SY - 30)) width=1660 height=960
   "$OUT/bin/backdrop" "$left" "$top" "$width" "$height" "$wallpaper" &
   local picture=$!
   trap 'kill "$picture" 2>/dev/null || true' EXIT INT TERM   # the picture goes away, whatever happens
-  sleep 1.2; focus; "$OUT/bin/mouse" 2500 60; sleep 0.6
-  rm -f "$OUT/loops/$clip".{mov,mp4,gif}   # screencapture will not overwrite a file
-  screencapture -v -V "$most" -R 552,260,1600,900 -x "$OUT/loops/$clip.mov" &
+  sleep 1.2; focus; "$OUT/bin/mouse" "$PARK_X" "$PARK_Y"; sleep 0.6
+  rm -f "$OUT/loops/$clip".{mov,mp4,gif} "$OUT/loops/$clip-raw.mov"   # screencapture will not overwrite a file
+  screencapture -v -V "$most" -R "$CX,$CY,$CW,$CH" -x "$OUT/loops/$clip-raw.mov" &
   local recording=$!
   sleep 1
   local began=$SECONDS
@@ -280,7 +291,12 @@ record() {
   wait "$recording" 2>/dev/null || true
   kill "$picture" 2>/dev/null || true
   trap - EXIT INT TERM
-  [ -s "$OUT/loops/$clip.mov" ] || { echo "no recording of $clip: stopping"; exit 1; }
+  [ -s "$OUT/loops/$clip-raw.mov" ] || { echo "no recording of $clip: stopping"; exit 1; }
+  # The on-screen part, in points, over the margins that were off the screen.
+  python3 "$here/fit.py" - $((CX - SX)) $((CY - SY)) "$CW" "$CH" "$wallpaper" "$OUT/loops/margins.png"
+  ffmpeg -y -loglevel error -loop 1 -i "$OUT/loops/margins.png" -i "$OUT/loops/$clip-raw.mov" -an \
+    -filter_complex "[1:v]scale=$CW:$CH:flags=lanczos[c];[0:v][c]overlay=$((CX - SX)):$((CY - SY)):shortest=1" \
+    -c:v prores_ks -profile:v 3 "$OUT/loops/$clip.mov"
   ffmpeg -y -loglevel error -i "$OUT/loops/$clip.mov" -t "$took" -an -vf "scale=1600:900" -c:v libx264 -pix_fmt yuv420p -crf 24 -movflags +faststart "$OUT/loops/$clip.mp4"
   ffmpeg -y -loglevel error -i "$OUT/loops/$clip.mov" -t "$took" -an -vf "fps=12,scale=640:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" -loop 0 "$OUT/loops/$clip.gif"
   echo "loop $clip"
@@ -291,12 +307,12 @@ pop_naturally() {
   local p
   for p in "560 300" "1010 240" "800 470" "1230 380" "690 610" "1130 560" "960 700"; do
     set -- $p
-    "$OUT/bin/drag" $((552 + $1)) $((260 + $2)) $((552 + $1)) $((260 + $2)) 70
+    "$OUT/bin/drag" $((SX + $1)) $((SY + $2)) $((SX + $1)) $((SY + $2)) 70
     sleep 0.6
   done
-  "$OUT/bin/drag" 940 $((260 + 196)) 1980 $((260 + 196)) 1700; sleep 0.7
-  "$OUT/bin/drag" 1980 $((260 + 272)) 940 $((260 + 272)) 1700; sleep 0.7
-  "$OUT/bin/drag" 940 $((260 + 462)) 1980 $((260 + 462)) 1700; sleep 1
+  "$OUT/bin/drag" $((SX + 388)) $((SY + 196)) $((SX + 1428)) $((SY + 196)) 1700; sleep 0.7
+  "$OUT/bin/drag" $((SX + 1428)) $((SY + 272)) $((SX + 388)) $((SY + 272)) 1700; sleep 0.7
+  "$OUT/bin/drag" $((SX + 388)) $((SY + 462)) $((SX + 1428)) $((SY + 462)) 1700; sleep 1
 }
 feature_loop_bubbles() { set_toy 950; open_someday; record bubble-wrap 24 pop_naturally; }
 
@@ -306,7 +322,7 @@ feature_loop_bubbles() { set_toy 950; open_someday; record bubble-wrap 24 pop_na
 swipe_and_undo() {
   local y
   for y in 227 299 443; do
-    "$OUT/bin/swipe" $((552 + 700)) $((260 + y)) -520 420; sleep 1.5
+    "$OUT/bin/swipe" $((SX + 700)) $((SY + y)) -520 420; sleep 1.5
     key z "" 1.3
   done
   sleep 0.4
@@ -314,7 +330,7 @@ swipe_and_undo() {
 feature_loop_swipe() { main_view; record swipe-archive 24 swipe_and_undo; }
 feature_loop_koi() {
   settings toybox; toybox_scroll; click 807 400 1; click $scheme 1; leave_settings
-  open_someday; key k command 1.4; ev 'keystroke "screensaver"'; sleep 1; ev "key code 36"; sleep 2
+  open_someday; key k command 1.4; typing "screensaver"; sleep 1; keycode 36; sleep 2
   record koi-pond 10 sleep 9
   focus; esc
 }
@@ -325,10 +341,10 @@ feature_loop_write_with_ai() {
 }
 # The draft is ready when its Replace button shows. Look for it by its colour,
 # in the right-hand strip of the window only (the Send button, at the left, is
-# the same blue). Prints its centre on screen, "x,y". The main display is 1x.
+# the same blue). Prints its centre on screen, "x,y".
 replace_button() {
-  screencapture -x -R 1800,300,264,800 "$OUT/replace.png" 2>/dev/null || return 0
-  python3 "$here/find_button.py" "$OUT/replace.png" 1800 300
+  capture_points $((WX + 1160)) "$WY" 264 800 "$OUT/replace.png" 2>/dev/null || return 0
+  python3 "$here/find_button.py" "$OUT/replace.png" $((WX + 1160)) "$WY"
 }
 write_with_ai_steps() {
   sclick 1006 766 3.5; sclick 835 458 1
@@ -339,7 +355,7 @@ write_with_ai_steps() {
   done
   [ -n "$where" ] || { echo "no draft appeared"; return 1; }
   sleep 2.4                                  # time to read it
-  ev "click at {${where%,*}, ${where#*,}}"   # Replace
+  "$OUT/bin/click" "${where%,*}" "${where#*,}"   # Replace
   sleep 1
   scrolldown 900                             # down to the text it put in the message
   sleep 2.6
@@ -349,10 +365,10 @@ write_with_ai_steps() {
 # A new message from the change-control template: Fill in, two changes typed,
 # Insert, and the filled-in message. Discarded after.
 templates_steps() {
-  key k command 1.4; ev 'keystroke "change control"'; sleep 1; ev "key code 36"; sleep 2.2
+  key k command 1.4; typing "change control"; sleep 1; keycode 36; sleep 2.2
   pclick 790 432 0.8
-  ev 'keystroke "Upgrade the build servers"'; ev "key code 36"; sleep 0.4
-  ev 'keystroke "Move the staging database"'; sleep 1.2
+  typing "Upgrade the build servers"; keycode 36; sleep 0.4
+  typing "Move the staging database"; sleep 1.2
   sclick 1053 612 2.8   # Insert
 }
 feature_loop_templates() {
@@ -364,7 +380,7 @@ feature_loop_templates() {
 # (Key codes: 124 right, 123 left, 125 down, 126 up.)
 reader_steps() {
   local k
-  for k in 124 126 126 126 124 123 125 125; do ev "key code $k"; sleep 0.75; done
+  for k in 124 126 126 126 124 123 125 125; do keycode $k; sleep 0.75; done
   sleep 0.8
 }
 # A real click (pclick) on Lisbon: after a System Events click, → doesn't move into the conversation.
@@ -372,11 +388,11 @@ feature_loop_reader_keyboard() { main_view; pclick 512 260 2.2; record reader-ke
 # A reply to Fernhill growing line by line, staying at the bottom as it grows.
 # Discarded after with its trash button.
 reply_steps() {
-  ev 'keystroke "r"'; sleep 1.6
+  typing "r"; sleep 1.6
   local line
   for line in "Thanks, Lena, direction B looks great." "The leaf works as a stamp, so let's try it on the bags." \
     "Can we see it in the darker green too?" "I can review the next round on Thursday."; do
-    ev "keystroke \"$line\""; ev "key code 36"; sleep 0.9
+    typing "$line"; keycode 36; sleep 0.9
   done
   sleep 1.2
 }
@@ -388,7 +404,7 @@ feature_loop_reply() {
 # ---- added for 0.5.0 ----------------------------------------------------------
 # A real hover (mouse-moved events), in window coordinates: `mouse` only warps
 # the pointer, and the page never hears about it.
-hover() { "$OUT/bin/hover" $((640 + $1)) $((300 + $2)) 300; sleep "${3:-1}"; }
+hover() { "$OUT/bin/hover" $((WX + $1)) $((WY + $2)) 300; sleep "${3:-1}"; }
 # Saved searches: the single-account "Fernhill" one, edited in place (its
 # search in the box, the account picker, Cancel, Save as new… and Save). Canceled after.
 feature_saved_searches() { main_view; pclick 84 386 1.8; pclick 1380 60 1.5; shoot saved-searches; pclick 1217 60 1.2; esc; }
@@ -409,7 +425,7 @@ leaf_bag() {
 discard_reply() { pclick 1386 785 1.2; pclick 831 453 1.2; }   # the reply's trash, then Discard if it asks
 feature_compose_image() {
   leaf_bag; main_view; sclick 600 444 2.2; key r "" 1.6
-  ev 'keystroke "Here it is on the bags. I think it works:"'; ev "key code 36"; sleep 0.4
+  typing "Here it is on the bags. I think it works:"; keycode 36; sleep 0.4
   key v command 2.5; pclick 1040 380 1.2
   shoot compose-image; discard_reply
 }
@@ -431,9 +447,9 @@ saved_steps() {
 # The clipboard is put back afterwards.
 # Has an attachment is left out: the list shows no matches while Gmail
 # answers that part.
-slow_type() { local t="$1" i; for ((i = 0; i < ${#t}; i++)); do ev "keystroke \"${t:i:1}\""; sleep 0.14; done; }
+slow_type() { local t="$1" i; for ((i = 0; i < ${#t}; i++)); do typing "${t:i:1}"; sleep 0.14; done; }
 search_options_steps() {
-  pclick 916 20 1.6; slow_type maya; sleep 1.2; ev "key code 48"; sleep 1.4
+  pclick 916 20 1.6; slow_type maya; sleep 1.2; keycode 48; sleep 1.4
   local clip; clip="$(pbpaste)"; printf Lisbon | pbcopy
   pclick 774 168 0.8; key v command 2.2
   printf %s "$clip" | pbcopy
@@ -442,14 +458,29 @@ search_options_steps() {
 feature_loop_search_options() { main_view; record search-options 14 search_options_steps; search_options_close; }
 feature_loop_saved_searches() { main_view; record saved-searches 16 saved_steps; esc; }
 email_menu_steps() { hover 1050 490 1.4; pclick 1389 485 2.2; esc; hover 1000 700 0.8; }
-feature_loop_email_menu() { open_lisbon; "$OUT/bin/mouse" $((640 + 1000)) $((300 + 700)); record email-menu 10 email_menu_steps; }
+feature_loop_email_menu() { open_lisbon; "$OUT/bin/mouse" $((WX + 1000)) $((WY + 700)); record email-menu 10 email_menu_steps; }
 image_steps() {
-  key r "" 1.4; ev 'keystroke "Here it is on the bags. I think it works:"'; ev "key code 36"; sleep 0.6
+  key r "" 1.4; typing "Here it is on the bags. I think it works:"; keycode 36; sleep 0.6
   key v command 2; pclick 1040 380 1.4
   pclick 711 647 2.2   # Small: the bar follows the image up
   sleep 0.6
 }
 feature_loop_compose_image() { leaf_bag; main_view; sclick 600 444 2.2; record compose-image 18 image_steps; discard_reply; }
+
+# 0.7.0. Contact photos: Lisbon open, the made-up photos in the list and the
+# reader. Subscriptions: the view in the sidebar. Unsubscribe: from The Slow
+# Web's email, the button beside Details, then the dialog's Unsubscribe; the
+# loop changes the demo (the list is then unsubscribed), so it goes last.
+feature_contact_photos() { open_lisbon; shoot contact-photos; }
+open_subscriptions() { main_view; sclick 170 330 3; }
+feature_subscriptions() { open_subscriptions; shoot subscriptions; }
+unsubscribe_steps() { hover 1303 169 1.2; sclick 1391 209 2.4; hover 816 463 0.6; sclick 904 503 3; }   # hover: window points
+feature_loop_unsubscribe() {
+  # The Slow Web, then its email: the search's list needs a moment before a click opens it.
+  open_subscriptions; sclick 614 338 4; sclick 600 155 3
+  record unsubscribe 14 unsubscribe_steps; esc
+  sclick 977 60 1.2   # clear the search: main_view's popup click would land on Save search
+}
 
 features=("$@")
 # The order matters a little: the toys and the screensaver last, since they change settings.
@@ -457,7 +488,7 @@ features=("$@")
 # which every other feature dismisses. Take them on their own (README).
 [ ${#features[@]} -gt 0 ] || features=( inbox categories conversation invitation shipment palette shortcuts search
   saved_searches email_menu person_card compose_image licenses
-  search_options mail_server writing_style mute
+  search_options mail_server writing_style mute contact_photos subscriptions
   rules vacation signatures ai ai_apps appearance keyboard list privacy notifications outside labels templates send_again
   toybox screensaver_settings bubbles sky screensaver screensaver_ascii
   write_with_ai )   # last: its discard click does not always work, and a draft would stay open
