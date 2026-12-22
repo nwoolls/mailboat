@@ -706,7 +706,7 @@ export const BEHAVIORS: Behavior[] = [
         file: UPDATES_RS,
         item: "pub async fn whats_new_at_start(",
         exact:
-          "pub async fn whats_new_at_start(app:AppHandle)->CmdResult<Option<String>>{let Some(start)=app.try_state::<WhatsNewStart>()else{return Ok(None);};if whats_new_switched_off(&app,&start)?{return Ok(None);}let found=match start.ask(){Ask::Nothing=>return Ok(None),Ask::Have(url)=>return Ok(Some(url)),Ask::Look=>mail_core::whats_new::find_page(mail_core::brand::VERSION).await,};if whats_new_switched_off(&app,&start)?{return Ok(None);}Ok(match found{Ok(Some(url))=>start.found(url),_=>None,})}",
+          "pub async fn whats_new_at_start(app:AppHandle)->CmdResult<Option<String>>{let Some(start)=app.try_state::<WhatsNewStart>()else{return Ok(None);};if whats_new_switched_off(&app,&start)?{return Ok(None);}let found=match start.ask(){Ask::Nothing=>return Ok(None),Ask::Have(url)=>return Ok(Some(url)),Ask::Look=>mail_core::whats_new::find_page(mail_core::brand::VERSION).await,};if whats_new_switched_off(&app,&start)?{return Ok(None);}Ok(match found{Ok(Some(url))=>start.found(url),_=>match start.ask(){Ask::Have(url)=>Some(url),_=>None,},})}",
       },
     ],
   },

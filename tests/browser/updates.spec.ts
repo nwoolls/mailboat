@@ -118,9 +118,11 @@ test("the first start after an update opens the running version's page by itself
   );
   await expect(sheet.getByRole("button", { name: "Install and restart" })).toHaveCount(0);
   // Shown, so the app records it.
-  await expect.poll(() => order(page)).toContain("whats_new_shown");
+  // Said once the sheet is on screen, not before.
+  await expect.poll(() => order(page)).toContain("whats_new_shown open");
   const calls = await order(page);
-  expect(calls.indexOf("whats_new_at_start")).toBeLessThan(calls.indexOf("whats_new_shown"));
+  expect(calls).not.toContain("whats_new_shown closed");
+  expect(calls.indexOf("whats_new_at_start")).toBeLessThan(calls.indexOf("whats_new_shown open"));
   expect(calls.filter((c) => c.startsWith("whats_new_page"))).toEqual([]);
   await sheet.getByRole("button", { name: "Done" }).click();
   await expect(sheet).toBeHidden();
@@ -152,7 +154,7 @@ test("a start that owes no page opens nothing", async ({ page }) => {
   await expect.poll(() => order(page)).toContain("whats_new_at_start");
   await expect(page.getByText("Version 0.1.0")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(await order(page)).not.toContain("whats_new_shown");
+  expect((await order(page)).filter((c) => c.startsWith("whats_new_shown"))).toEqual([]);
 });
 
 test("the first start's page never replaces a sheet already open", async ({ page }) => {
@@ -171,7 +173,7 @@ test("the first start's page never replaces a sheet already open", async ({ page
   await expect(offered).toBeVisible();
   await expect(offered.getByRole("button", { name: "Install and restart" })).toBeVisible();
   // It still counts as shown: the person is reading What's new.
-  await expect.poll(() => order(page)).toContain("whats_new_shown");
+  await expect.poll(() => order(page)).toContain("whats_new_shown open");
 });
 
 test("a page that isn't there says so, with the release notes on GitHub", async ({ page }) => {

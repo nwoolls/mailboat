@@ -409,7 +409,11 @@ pub async fn whats_new_at_start(app: AppHandle) -> CmdResult<Option<String>> {
     }
     Ok(match found {
         Ok(Some(url)) => start.found(url),
-        _ => None,
+        // Another ask's look (a window since reloaded) may have found it.
+        _ => match start.ask() {
+            Ask::Have(url) => Some(url),
+            _ => None,
+        },
     })
 }
 

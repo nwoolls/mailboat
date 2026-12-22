@@ -904,19 +904,20 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "whats_new_at_start": {
       // `&start=page`: this start owes the page and found it; `&start=held`:
-      // the answer waits for `window.__releaseStart()`. The app answers
-      // once per start, so a second ask gets nothing.
+      // the answer waits for `window.__releaseStart()`. As the app does, every
+      // ask gets the page until `whats_new_shown`.
       record("whats_new_at_start");
       const how = new URLSearchParams(location.search).get("start");
-      const w = window as unknown as { __startAsked?: boolean; __releaseStart?: () => void };
-      if (!how || w.__startAsked) return null;
-      w.__startAsked = true;
+      const w = window as unknown as { __startShown?: boolean; __releaseStart?: () => void };
+      if (!how || w.__startShown) return null;
       const url = "/tests/browser/fixtures/whats-new.html";
       if (how === "held") return new Promise((done) => (w.__releaseStart = () => done(url)));
       return url;
     }
     case "whats_new_shown":
-      record("whats_new_shown");
+      // Noted with whether the sheet was on screen when it was said.
+      (window as unknown as { __startShown?: boolean }).__startShown = true;
+      record(`whats_new_shown ${document.querySelector("dialog[open]") ? "open" : "closed"}`);
       return null;
     case "link_open":
       // `&link=fail`: the system couldn't open it.

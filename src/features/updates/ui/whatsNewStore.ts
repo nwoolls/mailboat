@@ -31,10 +31,14 @@ export function openWhatsNew(next: WhatsNewRequest) {
   set(next);
 }
 
-/** Opens the sheet unless it's already open, and says whether it did. */
-export function openWhatsNewIfClosed(next: WhatsNewRequest): boolean {
-  if (request !== null) return false;
-  set(next);
+/**
+ * Opens the start's page unless another sheet is open, and says whether the
+ * sheet is (or is about to be) showing that page. Asked twice for the same
+ * page (React's second effect), it's still that page's sheet.
+ */
+export function openWhatsNewIfClosed(url: string): boolean {
+  if (request !== null) return request.from === "app" && request.url === url;
+  set({ from: "app", url });
   return true;
 }
 

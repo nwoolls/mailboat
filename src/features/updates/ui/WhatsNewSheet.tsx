@@ -42,8 +42,7 @@ export function WhatsNewSheet() {
     // a sheet was already open: the person is reading What's new.
     void unwrap(commands.whatsNewAtStart())
       .then((url) => {
-        if (url && !openWhatsNewIfClosed({ from: "app", url }))
-          return unwrap(commands.whatsNewShown());
+        if (url && !openWhatsNewIfClosed(url)) return unwrap(commands.whatsNewShown());
       })
       .catch(() => {});
   }, []);
