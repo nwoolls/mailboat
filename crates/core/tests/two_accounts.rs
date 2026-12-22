@@ -793,12 +793,14 @@ fn drafts_count_saved_drafts_per_account() {
     let db = Db::open_in_memory().unwrap();
     let a = add_account(&db, "sub-a", "me@gmail.com");
     let b = add_account(&db, "sub-b", "me@work.example.com");
-    // A: two drafts (one read, one in a thread with unread mail) and one
-    // in Trash. B: one, with the same Gmail IDs as A's.
+    // A: two drafts (one read, one in a thread with unread mail), one in
+    // Trash and one in Spam (a reply started in a conversation that then
+    // went to Spam). B: one, with the same Gmail IDs as A's.
     for (account, t, m, labels) in [
         (a.id, "t1", "m1", vec!["DRAFT"]),
         (a.id, "t2", "m2", vec!["DRAFT", "UNREAD"]),
         (a.id, "t3", "m3", vec!["DRAFT", "TRASH"]),
+        (a.id, "t4", "m4", vec!["DRAFT", "SPAM"]),
         (b.id, "t1", "m1", vec!["DRAFT"]),
     ] {
         store::upsert_thread(
@@ -808,13 +810,38 @@ fn drafts_count_saved_drafts_per_account() {
         )
         .unwrap();
     }
+    // A, mixed: an email in the Inbox with a reply draft in Spam, and one
+    // with a reply draft in Trash. Neither draft counts or lists.
+    for (t, m, draft, label) in [("t5", "m5", "d5", "SPAM"), ("t6", "m6", "d6", "TRASH")] {
+        let mut mixed = thread(t, m, "maya@x.example", "Hello", 1_000, &["INBOX"]);
+        mixed.messages.extend(
+            thread(
+                t,
+                draft,
+                "me@x.example",
+                "Re: Hello",
+                2_000,
+                &["DRAFT", label],
+            )
+            .messages,
+        );
+        store::upsert_thread(&mut db.conn(), a.id, &mixed).unwrap();
+    }
     let all = query::unread_counts(&db.conn(), &AccountFilter::All).unwrap();
     let drafts = |account: AccountId| {
         all.iter()
             .find(|c| c.account_id == account && c.gmail_label_id == "DRAFT")
             .map(|c| c.unread)
     };
-    assert_eq!(drafts(a.id), Some(2), "trashed drafts don't count");
+    assert_eq!(drafts(a.id), Some(2), "drafts in Trash or Spam don't count");
+    // The count is what the Drafts list shows.
+    let drafts_view = MailView::System {
+        label: SystemLabel::Draft,
+    };
+    assert_eq!(
+        list(&db, AccountFilter::Only(vec![a.id]), drafts_view).len(),
+        2
+    );
     assert_eq!(drafts(b.id), Some(1));
     assert_eq!(
         all.iter().filter(|c| c.gmail_label_id == "DRAFT").count(),
