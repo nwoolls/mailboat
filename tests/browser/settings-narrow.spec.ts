@@ -121,3 +121,29 @@ for (const id of SECTIONS) {
     });
   }
 }
+
+// The Rules pager at its widest (seven page slots and two arrows) stays
+// inside its group, which clips what overflows: its buttons wrap instead
+// (review, round 1). 320 is about the panel of a 560px window beside the
+// Settings sidebar at its default width, where the pager no longer fits on one line.
+for (const width of [320, ...WIDTHS]) {
+  test(`Settings → rules at ${width}px: every pager button stays inside its group`, async ({
+    page,
+  }) => {
+    await page.goto(
+      `/tests/browser/harness.html?mode=settings&section=rules&width=${width}&rules=75`,
+    );
+    const pager = page.getByRole("navigation", { name: /, pages$/ });
+    await expect(pager.getByRole("button", { name: "Page 8" })).toBeVisible();
+    const outside = await pager.evaluate((nav) => {
+      const group = nav.closest(".overflow-hidden")!.getBoundingClientRect();
+      return [...nav.querySelectorAll("button")]
+        .filter((b) => {
+          const r = b.getBoundingClientRect();
+          return r.left < group.left - 1 || r.right > group.right + 1;
+        })
+        .map((b) => b.getAttribute("aria-label"));
+    });
+    expect(outside).toEqual([]);
+  });
+}

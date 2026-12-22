@@ -24,7 +24,9 @@ export function Pager({
   onChange: (page: number) => void;
 }) {
   return (
-    <nav aria-label={`${label}, pages`} className="flex items-center gap-1">
+    // The buttons wrap onto a second line rather than run past a narrow
+    // panel, whose group clips what overflows.
+    <nav aria-label={`${label}, pages`} className="flex flex-wrap items-center justify-end gap-1">
       <button
         type="button"
         aria-label="Previous page"

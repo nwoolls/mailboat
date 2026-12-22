@@ -33,7 +33,9 @@
  *                                 panel that wide (px); in General,
  *                                 `&notices=missing|fail` for a build
  *                                 without the licenses, or one that can't
- *                                 read them (`notices.ts`)
+ *                                 read them (`notices.ts`); in Rules,
+ *                                 `&rules=<n>` for that many rules (one
+ *                                 without it), enough for the pager
  *   ?mode=shortcuts               the `?` keyboard shortcuts sheet
  *   ?mode=menu                    a pop-up menu with a very long item
  *   ?mode=inline                  a conversation's inline reply, in a
@@ -1467,39 +1469,39 @@ const answer = (cmd: string, args: unknown): unknown => {
         },
       ];
     }
-    case "rules_list":
+    case "rules_list": {
+      const count = Number(new URLSearchParams(location.search).get("rules") ?? 1);
       return [
         {
           accountId: account.id,
           state: {
             kind: "ready",
-            rules: [
-              {
-                accountId: account.id,
-                filterId: "f1",
-                criteria: {
-                  from: "news@x.example",
-                  to: "",
-                  subject: "",
-                  hasWords: "",
-                  doesntHave: "",
-                  hasAttachment: false,
-                  size: null,
-                },
-                actions: {
-                  skipInbox: true,
-                  markRead: true,
-                  star: false,
-                  labels: [],
-                  neverSpam: false,
-                  trash: false,
-                  importance: "leave",
-                },
+            rules: Array.from({ length: count }, (_, i) => ({
+              accountId: account.id,
+              filterId: `f${i + 1}`,
+              criteria: {
+                from: i === 0 ? "news@x.example" : `news${i + 1}@x.example`,
+                to: "",
+                subject: "",
+                hasWords: "",
+                doesntHave: "",
+                hasAttachment: false,
+                size: null,
               },
-            ],
+              actions: {
+                skipInbox: true,
+                markRead: true,
+                star: false,
+                labels: [],
+                neverSpam: false,
+                trash: false,
+                importance: "leave",
+              },
+            })),
           },
         },
       ];
+    }
     case "mcp_setup":
       return {
         program: "/Applications/Example.app/Contents/MacOS/example",

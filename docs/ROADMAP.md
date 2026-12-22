@@ -13768,7 +13768,9 @@ Releasing).*
       2026-12-21)*. Rules now use the same pager (`shared/ui/Pager`), so you
       can go straight to a page. Each account's rules are all loaded at
       once and paged in the app, so the number of pages is always known.
-      No other list in the app pages with Previous and Next.
+      No other list in the app pages with Previous and Next. The pager's
+      buttons now wrap onto a second line in a narrow window; before, its
+      last buttons were cut off, in the AI log too.
 
 ### If there's room
 
