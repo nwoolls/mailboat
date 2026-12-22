@@ -7173,6 +7173,19 @@ the way, and one bug in the app caused flaky failures; all three are in
         150 ms, the old test failed 4 of 4 with the same error. The new
         one passed 12 of 12 (4 workers) and 4 of 4 on the slowed page.
 
+- [ ] `onboarding.spec.ts`: "each point stays level with the other card's, at
+      any window width" (line 181).
+      - 2026-12-22, local browser tests on the branch
+        `changeset-release/0.7.0-beta` (no change to onboarding; the same
+        test passed in a full check on that branch earlier the same day):
+        at 420px the two route cards had different left edges, as if side
+        by side (`Error: 420px`, expected `false`, received `true`, line
+        202). The machine was loaded and the suite ran slowly. The test
+        passed 8 of 8 on its own (`--repeat-each 8`, 2 workers). The
+        cards' entrance only moves them up, so it doesn't explain different
+        left edges. The trace was lost when the test ran again; the next
+        failure's trace is the place to start.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
