@@ -102,25 +102,31 @@ test("bubble wrap pops the bubble clicked with a burst, and only it", async ({ p
 test("bubble wrap with less motion asked for: a pop shows done at once, and holds still", async ({
   page,
 }) => {
+  // Time the test drives (./time.ts): on a busy machine the click's paint
+  // could otherwise land after a set wait, and the "at once" picture would
+  // be the one from before the pop.
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await driveTime(page);
   await page.goto("/tests/browser/harness.html?mode=empty&toy=bubbles");
   await expect(page.getByText("All caught up")).toBeVisible();
   await stayClearOfTitle(page);
-  await page.waitForTimeout(300);
+  await holdTime(page);
+  await advance(page, 300);
+  const picture = () =>
+    layer(page)
+      .locator("canvas")
+      .evaluate((c: HTMLCanvasElement) => c.toDataURL());
+  const before = await picture();
   const box = (await layer(page).boundingBox())!;
   const first = sheetFor(box.width, box.height).centres[0]!;
   await page.mouse.click(box.x + first.x, box.y + first.y);
-  // No squash, flash or settling: the same picture just after the click as
-  // once a pop would have finished.
-  await page.waitForTimeout(80);
-  const soon = await layer(page)
-    .locator("canvas")
-    .evaluate((c: HTMLCanvasElement) => c.toDataURL());
-  await page.waitForTimeout(POP_DONE_MS);
-  const later = await layer(page)
-    .locator("canvas")
-    .evaluate((c: HTMLCanvasElement) => c.toDataURL());
-  expect(later).toBe(soon);
+  // No squash, flash or settling: one frame after the click, the picture a
+  // finished pop leaves.
+  await advance(page, 16);
+  const soon = await picture();
+  expect(soon).not.toBe(before);
+  await advance(page, POP_DONE_MS);
+  expect(await picture()).toBe(soon);
 });
 
 test("bubble wrap in ASCII art draws and pops on the character grid", async ({ page }) => {
