@@ -7155,6 +7155,24 @@ the way, and one bug in the app caused flaky failures; all three are in
         fails 4 of 4; with the app as it is it passed 12 of 12 (4
         workers), the file 33 of 33, and 1 of 1 on the slowed page.
 
+- [x] `empty-toys.spec.ts`: "bubble wrap with less motion asked for: a pop
+      shows done at once, and holds still" (line 102).
+      - 2026-12-21, local `bun run check` on the branch `mbox-import` (no
+        change near the toys): the picture after the pop wasn't the one
+        taken 80 ms after the click (`expect(later).toBe(soon)`, line 120).
+        It passed 8 of 8 on its own (`--repeat-each 8`, 4 workers), and the
+        whole browser suite passed when run again.
+      - Fixed 2026-12-22, branch `flaky-bubble-less-motion`, in the test. It
+        waited a set 80 ms after the click and then took the "at once"
+        picture; on a busy machine the click's paint came later, so that
+        picture still showed the bubble whole. The test now drives the
+        page's clock (`tests/browser/time.ts`), as the bubble wrap test
+        above it does: one frame after the click it takes the picture,
+        checks that the bubble did pop, then checks that nothing moves
+        while a pop's time runs out. With the page's frames delayed by
+        150 ms, the old test failed 4 of 4 with the same error. The new
+        one passed 12 of 12 (4 workers) and 4 of 4 on the slowed page.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
