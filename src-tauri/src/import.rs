@@ -200,6 +200,23 @@ pub fn resume_interrupted(app: &AppHandle) {
 #[specta::specta]
 pub async fn import_choose(app: AppHandle) -> CmdResult<Option<String>> {
     use tauri_plugin_dialog::DialogExt;
+    // Demo mode picks a made-up export instead of opening the folder panel,
+    // which would show the computer's own folders in pictures.
+    if app.state::<AppState>().demo.is_some() {
+        let dir = std::env::temp_dir().join(format!("{}-demo-export", mail_core::brand::ID));
+        let picked =
+            tauri::async_runtime::spawn_blocking(move || mail_core::demo::write_export(&dir))
+                .await
+                .map_err(|e| CoreError::Other(format!("writing the demo export: {e}")))??;
+        let text = picked.to_string_lossy().into_owned();
+        app.state::<AppState>()
+            .imports
+            .lock()
+            .unwrap()
+            .chosen
+            .insert(picked);
+        return Ok(Some(text));
+    }
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()

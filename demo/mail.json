@@ -146,6 +146,14 @@
           "archive": true
         },
         { "from": "letters@slowweb.example", "archive": true, "markRead": true },
+        { "from": "hello@harborprint.example", "addLabels": ["Receipts"] },
+        { "from": "rent@studiorent.example", "addLabels": ["Receipts"], "markRead": true },
+        { "from": "photos@gallery.example", "addLabels": ["Someday"], "archive": true },
+        { "from": "calendar@ternair.example", "addLabels": ["Travel"] },
+        { "subject": "Weekly digest", "archive": true, "markRead": true },
+        { "from": "newsletter@quietcraft.example", "archive": true },
+        { "to": "studio@rivera.example", "addLabels": ["IMPORTANT"] },
+        { "query": "has:attachment invoice", "addLabels": ["Receipts", "STARRED"] },
         { "from": "appointments@brightside.example", "addLabels": ["IMPORTANT"] }
       ],
       "conversations": [

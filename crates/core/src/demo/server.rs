@@ -39,6 +39,9 @@ pub struct Timing {
     pub reply_after: Duration,
     /// Scales `arriveAfterSeconds` (tests make it zero).
     pub arrivals: f64,
+    /// How long Gmail takes to start taking each imported email, so an
+    /// import's progress can be seen (Gmail itself takes about that long).
+    pub imports: Duration,
 }
 
 impl Default for Timing {
@@ -46,6 +49,7 @@ impl Default for Timing {
         Self {
             reply_after: Duration::from_secs(8),
             arrivals: 1.0,
+            imports: Duration::from_millis(300),
         }
     }
 }
@@ -263,6 +267,9 @@ impl FakeGoogle {
         let mut parts = request_line.split_whitespace();
         let method = parts.next().unwrap_or_default().to_string();
         let target = parts.next().unwrap_or("/").to_string();
+        if method == "POST" && target.starts_with("/upload/gmail/v1/users/me/messages/import") {
+            tokio::time::sleep(self.timing.imports).await;
+        }
         let (status, content_type, payload, extra) =
             match self.import_upload(&method, &target, &headers, &body) {
                 Some(reply) => reply,
