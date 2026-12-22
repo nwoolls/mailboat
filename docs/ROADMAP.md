@@ -13572,6 +13572,14 @@ Releasing).*
             answering that the page is there and the window opening the
             sheet, since the frame can't be looked into; release builds
             only, like the update check)*
+- [ ] On the first beta: try What's new at start. It runs only in a
+      release build, so the tests fake the app's side of it. After
+      publishing 0.7.0-beta.0:
+      1. Install it over 0.6.0. The What's new sheet opens by itself at
+         the first start, once, showing the 0.7.0 page.
+      2. Quit and start the app again. The sheet doesn't open.
+      3. Turn off "Show what's new after an update" in Settings → About,
+         then install the next beta. The sheet doesn't open.
 
 ### Import
 
