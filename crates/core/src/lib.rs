@@ -16,6 +16,7 @@ pub mod db;
 pub mod demo;
 pub mod error;
 pub mod gmail;
+pub mod import;
 pub mod labels;
 pub mod license;
 pub mod mail;

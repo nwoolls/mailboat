@@ -656,7 +656,7 @@ export const BEHAVIORS: Behavior[] = [
         file: COMMANDS_RS,
         item: "pub async fn account_remove(",
         exact:
-          "pub async fn account_remove(state:State<'_,AppState>,account_id:AccountId,)->CmdResult<AccountRemoved>{state.supervisor.stop_and_wait(account_id).await;state.forget_account(account_id);let endpoint=state.demo.is_none().then_some(mail_core::auth::oauth::GOOGLE_REVOKE_URI);let revoked=tokens::remove_account_revoking(&state.db,state.secrets.as_ref(),&state.http,endpoint,account_id,&state.images.dir,).await?;Ok(AccountRemoved{revoked})}",
+          "pub async fn account_remove(state:State<'_,AppState>,account_id:AccountId,)->CmdResult<AccountRemoved>{state.supervisor.stop_and_wait(account_id).await;let _closing=crate::import::end_tasks(&state,Some(account_id)).await;state.forget_account(account_id);let endpoint=state.demo.is_none().then_some(mail_core::auth::oauth::GOOGLE_REVOKE_URI);let revoked=tokens::remove_account_revoking(&state.db,state.secrets.as_ref(),&state.http,endpoint,account_id,&state.images.dir,).await?;Ok(AccountRemoved{revoked})}",
       },
     ],
   },

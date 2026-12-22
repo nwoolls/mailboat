@@ -42,6 +42,9 @@ tauri-plugin-notification = "2"
 # (reqwest's, through mail-core), and keeps only the system proxy setting. `zip`
 # is for Tauri v1 bundles; ours are a tarball (Mac) and an installer (Windows).
 tauri-plugin-updater = { version = "2", default-features = false, features = ["system-proxy"] }
+# Choosing an export to import (src/import.rs): Rust only, with no web
+# permission, so the page can't open a file dialog itself.
+tauri-plugin-dialog = "2"
 
 # Already part of the build through Tauri; declared to set the Dock picture
 # (src/dock.rs) and to read trackpad phases (src/trackpad.rs).

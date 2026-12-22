@@ -1,0 +1,914 @@
+//! The cache's record of imports (`MIGRATION_V42`).
+
+use std::path::{Path, PathBuf};
+
+use mail_parser::MessageParser;
+use rusqlite::{params, Connection, OptionalExtension};
+
+use super::mbox::{self, Found, Span};
+use super::{
+    is_top_inbox, label_for, ImportOptions, ImportProgress, ImportState, MailboxProgress,
+    NewImport, PauseReason, SkipReason, SkippedEmail, MAX_EMAIL,
+};
+use crate::db::{now_millis, Db};
+use crate::error::{CoreError, Result};
+use crate::model::{AccountId, ImportId, ImportItemId};
+
+/// How much of an email is read to show its subject and sender.
+const HEADER_BYTES: u64 = 64 * 1024;
+
+fn state_str(state: ImportState) -> &'static str {
+    match state {
+        ImportState::Preparing => "preparing",
+        ImportState::Running => "running",
+        ImportState::Paused => "paused",
+        ImportState::Stopped => "stopped",
+        ImportState::Done => "done",
+    }
+}
+
+fn parse_state(text: &str) -> ImportState {
+    match text {
+        "preparing" => ImportState::Preparing,
+        "running" => ImportState::Running,
+        "stopped" => ImportState::Stopped,
+        "done" => ImportState::Done,
+        _ => ImportState::Paused,
+    }
+}
+
+fn reason_str(reason: PauseReason) -> &'static str {
+    match reason {
+        PauseReason::Asked => "asked",
+        PauseReason::SourceMissing => "source_missing",
+        PauseReason::SignIn => "sign_in",
+        PauseReason::LabelRefused => "label_refused",
+    }
+}
+
+fn parse_reason(text: &str) -> PauseReason {
+    match text {
+        "source_missing" => PauseReason::SourceMissing,
+        "sign_in" => PauseReason::SignIn,
+        "label_refused" => PauseReason::LabelRefused,
+        _ => PauseReason::Asked,
+    }
+}
+
+fn skip_str(reason: SkipReason) -> &'static str {
+    match reason {
+        SkipReason::TooLarge => "too_large",
+        SkipReason::Refused => "refused",
+    }
+}
+
+fn parse_skip(text: &str) -> SkipReason {
+    match text {
+        "too_large" => SkipReason::TooLarge,
+        _ => SkipReason::Refused,
+    }
+}
+
+fn json_error(e: serde_json::Error) -> CoreError {
+    CoreError::Other(format!("import record: {e}"))
+}
+
+/// An import's own row.
+#[derive(Debug, Clone)]
+pub(crate) struct ImportRow {
+    pub account_id: AccountId,
+    pub options: ImportOptions,
+    pub state: ImportState,
+    /// The export has been read and every email recorded.
+    pub prepared: bool,
+}
+
+pub(crate) fn import(conn: &Connection, id: ImportId) -> Result<ImportRow> {
+    conn.query_row(
+        "SELECT account_id, options_json, state, prepared FROM imports WHERE id = ?1",
+        [id],
+        |r| {
+            Ok((
+                r.get::<_, AccountId>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, bool>(3)?,
+            ))
+        },
+    )
+    .optional()?
+    .ok_or_else(|| CoreError::NotFound(format!("import {}", id.0)))
+    .and_then(|(account_id, options, state, prepared)| {
+        Ok(ImportRow {
+            account_id,
+            options: serde_json::from_str(&options).map_err(json_error)?,
+            state: parse_state(&state),
+            prepared,
+        })
+    })
+}
+
+/// A mailbox of an import.
+#[derive(Debug, Clone)]
+pub(crate) struct MailboxRow {
+    pub id: i64,
+    pub path: Vec<String>,
+    pub file: PathBuf,
+    pub label: Option<String>,
+    /// The export's top Inbox.
+    pub inbox: bool,
+    pub label_id: Option<String>,
+}
+
+/// Records a new import of these mailboxes (path and mbox file), still to
+/// be prepared. Only one import is kept at a time: a new one waits until
+/// the last one's report is closed.
+pub(crate) fn create(
+    conn: &mut Connection,
+    new: &NewImport,
+    mailboxes: &[(Vec<String>, PathBuf)],
+) -> Result<ImportId> {
+    if active(conn)?.is_some() {
+        return Err(CoreError::Invalid(
+            "an import is already under way: finish or close it first".into(),
+        ));
+    }
+    let tx = conn.transaction()?;
+    tx.execute(
+        "INSERT INTO imports (account_id, source, options_json, state, started_at)
+         VALUES (?1, ?2, ?3, 'preparing', ?4)",
+        params![
+            new.account_id,
+            new.source,
+            serde_json::to_string(&new.options).map_err(json_error)?,
+            now_millis()
+        ],
+    )?;
+    let id = ImportId(tx.last_insert_rowid());
+    for (position, (path, file)) in mailboxes.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO import_mailboxes (import_id, position, path_json, file, label, inbox)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                id,
+                position as i64,
+                serde_json::to_string(path).map_err(json_error)?,
+                file.to_string_lossy(),
+                label_for(path, new.options.labels),
+                is_top_inbox(path),
+            ],
+        )?;
+    }
+    tx.commit()?;
+    Ok(id)
+}
+
+pub(crate) fn mailboxes(conn: &Connection, id: ImportId) -> Result<Vec<MailboxRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, path_json, file, label, inbox, label_id FROM import_mailboxes
+         WHERE import_id = ?1 ORDER BY position",
+    )?;
+    let rows = stmt
+        .query_map([id], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, bool>(4)?,
+                r.get::<_, Option<String>>(5)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    rows.into_iter()
+        .map(|(id, path, file, label, inbox, label_id)| {
+            Ok(MailboxRow {
+                id,
+                path: serde_json::from_str(&path).map_err(json_error)?,
+                file: PathBuf::from(file),
+                label,
+                inbox,
+                label_id,
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn set_label_id(conn: &Connection, mailbox: i64, label_id: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE import_mailboxes SET label_id = ?2 WHERE id = ?1",
+        params![mailbox, label_id],
+    )?;
+    Ok(())
+}
+
+/// Forgets the labels found for an import's mailboxes, so they're looked
+/// up again (one may have been deleted or renamed in Gmail meanwhile).
+pub(crate) fn clear_label_ids(conn: &Connection, id: ImportId) -> Result<()> {
+    conn.execute(
+        "UPDATE import_mailboxes SET label_id = NULL WHERE import_id = ?1",
+        [id],
+    )?;
+    Ok(())
+}
+
+/// Forgets what an earlier, unfinished preparation found.
+pub(crate) fn clear_items(conn: &Connection, id: ImportId) -> Result<()> {
+    conn.execute("DELETE FROM import_items WHERE import_id = ?1", [id])?;
+    conn.execute(
+        "UPDATE import_mailboxes SET emails = 0, bytes = 0, done = 0, skipped = 0, bytes_done = 0
+         WHERE import_id = ?1",
+        [id],
+    )?;
+    conn.execute(
+        "UPDATE imports SET prepared = 0, prepared_bytes = 0 WHERE id = ?1",
+        [id],
+    )?;
+    Ok(())
+}
+
+/// Records a mailbox's emails, in order after `first_position`. One over
+/// [`MAX_EMAIL`] is recorded as skipped at once.
+pub(crate) fn add_items(
+    conn: &mut Connection,
+    id: ImportId,
+    mailbox: i64,
+    first_position: i64,
+    found: &[Found],
+) -> Result<()> {
+    let tx = conn.transaction()?;
+    {
+        let mut stmt = tx.prepare(
+            "INSERT INTO import_items
+               (import_id, mailbox_id, position, byte_start, byte_len, digest, state, skip_reason)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        )?;
+        for (n, email) in found.iter().enumerate() {
+            let too_large = email.span.len > MAX_EMAIL;
+            stmt.execute(params![
+                id,
+                mailbox,
+                first_position + n as i64,
+                email.span.offset as i64,
+                email.span.len as i64,
+                &email.digest[..],
+                if too_large { "skipped" } else { "pending" },
+                too_large.then(|| skip_str(SkipReason::TooLarge)),
+            ])?;
+        }
+    }
+    let too_large: Vec<&Found> = found.iter().filter(|e| e.span.len > MAX_EMAIL).collect();
+    let bytes: u64 = found
+        .iter()
+        .filter(|e| e.span.len <= MAX_EMAIL)
+        .map(|e| e.span.len)
+        .sum();
+    tx.execute(
+        "UPDATE import_mailboxes SET emails = emails + ?2, bytes = bytes + ?3,
+                skipped = skipped + ?4 WHERE id = ?1",
+        params![
+            mailbox,
+            found.len() as i64,
+            bytes as i64,
+            too_large.len() as i64
+        ],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// The export has been read in full: every email is recorded.
+pub(crate) fn set_prepared_done(conn: &Connection, id: ImportId) -> Result<()> {
+    conn.execute("UPDATE imports SET prepared = 1 WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+pub(crate) fn set_prepared(conn: &Connection, id: ImportId, bytes: u64) -> Result<()> {
+    conn.execute(
+        "UPDATE imports SET prepared_bytes = ?2 WHERE id = ?1",
+        params![id, bytes as i64],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn set_state(
+    conn: &Connection,
+    id: ImportId,
+    state: ImportState,
+    reason: Option<PauseReason>,
+    detail: Option<&str>,
+) -> Result<()> {
+    let finished = matches!(state, ImportState::Done | ImportState::Stopped).then(now_millis);
+    conn.execute(
+        "UPDATE imports SET state = ?2, pause_reason = ?3, pause_detail = ?4, finished_at = ?5
+         WHERE id = ?1",
+        params![
+            id,
+            state_str(state),
+            reason.map(reason_str),
+            detail,
+            finished
+        ],
+    )?;
+    Ok(())
+}
+
+/// An email still to import.
+#[derive(Debug, Clone)]
+pub(crate) struct ItemRow {
+    pub id: ImportItemId,
+    pub mailbox_id: i64,
+    pub span: Span,
+    pub digest: Vec<u8>,
+}
+
+/// The next email to import, in the export's order.
+pub(crate) fn next_item(conn: &Connection, id: ImportId) -> Result<Option<ItemRow>> {
+    Ok(conn
+        .query_row(
+            "SELECT id, mailbox_id, byte_start, byte_len, digest FROM import_items
+             WHERE import_id = ?1 AND state IN ('pending', 'sending')
+             ORDER BY position LIMIT 1",
+            [id],
+            |r| {
+                Ok(ItemRow {
+                    id: r.get(0)?,
+                    mailbox_id: r.get(1)?,
+                    span: Span {
+                        offset: r.get::<_, i64>(2)? as u64,
+                        len: r.get::<_, i64>(3)? as u64,
+                    },
+                    digest: r.get(4)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// The upload begun for this email in the account and not yet known to
+/// have ended, by this import or an earlier one.
+pub(crate) fn upload(
+    conn: &Connection,
+    account: AccountId,
+    digest: &[u8],
+) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT upload_url FROM import_uploads WHERE account_id = ?1 AND digest = ?2",
+            params![account, digest],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Gmail gave the email an upload address: from now on it may have it.
+pub(crate) fn mark_sending(
+    conn: &mut Connection,
+    account: AccountId,
+    item: ImportItemId,
+    digest: &[u8],
+    upload_url: &str,
+) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute(
+        "INSERT INTO import_uploads (account_id, digest, upload_url) VALUES (?1, ?2, ?3)
+         ON CONFLICT (account_id, digest) DO UPDATE SET upload_url = excluded.upload_url",
+        params![account, digest, upload_url],
+    )?;
+    tx.execute(
+        "UPDATE import_items SET state = 'sending' WHERE id = ?1 AND state IN ('pending', 'sending')",
+        [item],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Forgets an upload Gmail no longer has (it expired) or that must start
+/// again (its labels changed): the email is sent afresh.
+pub(crate) fn forget_upload(conn: &Connection, account: AccountId, digest: &[u8]) -> Result<()> {
+    conn.execute(
+        "DELETE FROM import_uploads WHERE account_id = ?1 AND digest = ?2",
+        params![account, digest],
+    )?;
+    Ok(())
+}
+
+/// Moves an email still to send to `state` and adds it to its mailbox's
+/// counts. False when it isn't one still to send (anymore), so a late
+/// answer can't count it twice or change another import.
+fn finish_item(
+    tx: &rusqlite::Transaction<'_>,
+    import: ImportId,
+    item: ImportItemId,
+    set: &str,
+    values: &[&dyn rusqlite::ToSql],
+    counter: &str,
+) -> Result<bool> {
+    let mut all: Vec<&dyn rusqlite::ToSql> = vec![&item, &import];
+    all.extend_from_slice(values);
+    let changed = tx.execute(
+        &format!(
+            "UPDATE import_items SET {set}
+             WHERE id = ?1 AND import_id = ?2 AND state IN ('pending', 'sending')"
+        ),
+        all.as_slice(),
+    )?;
+    if changed == 0 {
+        return Ok(false);
+    }
+    tx.execute(
+        &format!(
+            "UPDATE import_mailboxes SET {counter} = {counter} + 1,
+                    bytes_done = bytes_done + (SELECT byte_len FROM import_items WHERE id = ?1)
+             WHERE id = (SELECT mailbox_id FROM import_items WHERE id = ?1)"
+        ),
+        [item],
+    )?;
+    Ok(true)
+}
+
+/// The email is in Gmail as `gmail_id`; the account's record keeps it.
+pub(crate) fn mark_done(
+    conn: &mut Connection,
+    account: AccountId,
+    import: ImportId,
+    item: ImportItemId,
+    digest: &[u8],
+    gmail_id: &str,
+) -> Result<()> {
+    let tx = conn.transaction()?;
+    if !finish_item(
+        &tx,
+        import,
+        item,
+        "state = 'done', gmail_id = ?3",
+        &[&gmail_id],
+        "done",
+    )? {
+        return Ok(());
+    }
+    tx.execute(
+        "DELETE FROM import_uploads WHERE account_id = ?1 AND digest = ?2",
+        params![account, digest],
+    )?;
+    tx.execute(
+        "INSERT INTO imported_emails (account_id, digest, gmail_message_id) VALUES (?1, ?2, ?3)
+         ON CONFLICT (account_id, digest) DO UPDATE SET gmail_message_id = excluded.gmail_message_id",
+        params![account, digest, gmail_id],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Records that Gmail has the email (an upload found finished), without
+/// marking it done: its labels are reconciled next, as for any email the
+/// account already has, and if that fails the ID isn't lost.
+pub(crate) fn remember_import(
+    conn: &mut Connection,
+    account: AccountId,
+    digest: &[u8],
+    gmail_id: &str,
+) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute(
+        "INSERT INTO imported_emails (account_id, digest, gmail_message_id) VALUES (?1, ?2, ?3)
+         ON CONFLICT (account_id, digest) DO UPDATE SET gmail_message_id = excluded.gmail_message_id",
+        params![account, digest, gmail_id],
+    )?;
+    tx.execute(
+        "DELETE FROM import_uploads WHERE account_id = ?1 AND digest = ?2",
+        params![account, digest],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub(crate) fn mark_skipped(
+    conn: &mut Connection,
+    import: ImportId,
+    item: ImportItemId,
+    reason: SkipReason,
+    detail: Option<&str>,
+) -> Result<()> {
+    let tx = conn.transaction()?;
+    finish_item(
+        &tx,
+        import,
+        item,
+        "state = 'skipped', skip_reason = ?3, skip_detail = ?4",
+        &[&skip_str(reason), &detail],
+        "skipped",
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// The Gmail ID of this email, if it was imported into the account before.
+pub(crate) fn imported(
+    conn: &Connection,
+    account: AccountId,
+    digest: &[u8],
+) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT gmail_message_id FROM imported_emails WHERE account_id = ?1 AND digest = ?2",
+            params![account, digest],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Forgets an imported email Gmail no longer has (deleted since).
+pub(crate) fn forget_imported(conn: &Connection, account: AccountId, digest: &[u8]) -> Result<()> {
+    conn.execute(
+        "DELETE FROM imported_emails WHERE account_id = ?1 AND digest = ?2",
+        params![account, digest],
+    )?;
+    Ok(())
+}
+
+/// The import kept now (one at a time): under way, paused, or finished
+/// with its report not closed yet.
+pub fn active(conn: &Connection) -> Result<Option<ImportId>> {
+    Ok(conn
+        .query_row("SELECT id FROM imports ORDER BY id DESC LIMIT 1", [], |r| {
+            r.get(0)
+        })
+        .optional()?)
+}
+
+/// Imports that were preparing or running when the app last stopped, to go
+/// on with at start.
+pub fn interrupted(conn: &Connection) -> Result<Vec<ImportId>> {
+    let mut stmt =
+        conn.prepare("SELECT id FROM imports WHERE state IN ('preparing', 'running') ORDER BY id")?;
+    let ids = stmt
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(ids)
+}
+
+/// Closes a finished or stopped import's report: its records go (the
+/// account's record of imported emails stays). One under way must be
+/// stopped first.
+pub fn dismiss(conn: &Connection, id: ImportId) -> Result<()> {
+    let row = import(conn, id)?;
+    if !matches!(row.state, ImportState::Done | ImportState::Stopped) {
+        return Err(CoreError::Invalid(
+            "stop the import before closing it".into(),
+        ));
+    }
+    conn.execute("DELETE FROM imports WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// Where an import stands, without the email being sent (`run` adds it).
+/// Read from the running counts kept with each mailbox, so it costs the
+/// same however large the import.
+pub fn progress(conn: &Connection, id: ImportId) -> Result<ImportProgress> {
+    let (account_id, source, state, reason, detail, prepared, started, finished) = conn
+        .query_row(
+            "SELECT account_id, source, state, pause_reason, pause_detail, prepared_bytes,
+                    started_at, finished_at
+             FROM imports WHERE id = ?1",
+            [id],
+            |r| {
+                Ok((
+                    r.get::<_, AccountId>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, i64>(5)?,
+                    r.get::<_, i64>(6)?,
+                    r.get::<_, Option<i64>>(7)?,
+                ))
+            },
+        )
+        .optional()?
+        .ok_or_else(|| CoreError::NotFound(format!("import {}", id.0)))?;
+    let mut stmt = conn.prepare(
+        "SELECT path_json, label, emails, done, skipped, bytes, bytes_done
+         FROM import_mailboxes WHERE import_id = ?1 ORDER BY position",
+    )?;
+    let counted = stmt
+        .query_map([id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, i64>(5)?,
+                r.get::<_, i64>(6)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut progress = ImportProgress {
+        id,
+        account_id,
+        source_name: mbox::file_name(Path::new(&source)),
+        state: parse_state(&state),
+        pause_reason: reason.as_deref().map(parse_reason),
+        pause_detail: detail,
+        waiting: false,
+        emails: 0,
+        done: 0,
+        skipped: 0,
+        bytes: 0,
+        bytes_done: 0,
+        current: None,
+        mailboxes: Vec::new(),
+        prepared_bytes: prepared as u64,
+        started_at: started,
+        finished_at: finished,
+    };
+    for (path, label, emails, done, skipped, bytes, bytes_done) in counted {
+        progress.emails += emails as u32;
+        progress.done += done as u32;
+        progress.skipped += skipped as u32;
+        progress.bytes += bytes as u64;
+        progress.bytes_done += bytes_done as u64;
+        progress.mailboxes.push(MailboxProgress {
+            path: serde_json::from_str(&path).map_err(json_error)?,
+            label,
+            emails: emails as u32,
+            done: done as u32,
+            skipped: skipped as u32,
+        });
+    }
+    Ok(progress)
+}
+
+/// What an email's headers say, for the screen: subject, sender and date.
+pub fn summary(raw: &[u8]) -> (Option<String>, Option<String>, Option<i64>) {
+    let Some(message) = MessageParser::new().parse_headers(raw) else {
+        return (None, None, None);
+    };
+    let from = message.from().and_then(|list| {
+        list.mailboxes()
+            .next()
+            .and_then(|m| m.name().or(m.address()).map(str::to_string))
+    });
+    (
+        message.subject().map(str::to_string),
+        from,
+        message.date().map(|d| d.to_timestamp() * 1000),
+    )
+}
+
+/// Records an import whose task was cut off while preparing or running as
+/// paused (for the person to resume), so it never shows as running with
+/// nothing behind it.
+pub fn pause_unfinished(conn: &Connection, id: ImportId) -> Result<()> {
+    conn.execute(
+        "UPDATE imports SET state = 'paused', pause_reason = ?2, pause_detail = NULL
+         WHERE id = ?1 AND state IN ('preparing', 'running')",
+        params![id, reason_str(PauseReason::Asked)],
+    )?;
+    Ok(())
+}
+
+/// The emails an import skipped, for its report. Their subjects and
+/// senders are read from the export after the cache is let go, and only
+/// from an email whose bytes still match its fingerprint (an export
+/// replaced since shows none rather than another email's). Run it off the
+/// async threads: it reads every skipped email in full.
+pub fn skipped(db: &Db, id: ImportId) -> Result<Vec<SkippedEmail>> {
+    let rows = {
+        let conn = db.conn();
+        let boxes = mailboxes(&conn, id)?;
+        let mut stmt = conn.prepare(
+            "SELECT id, mailbox_id, byte_start, byte_len, digest, skip_reason, skip_detail
+             FROM import_items
+             WHERE import_id = ?1 AND state = 'skipped' ORDER BY position",
+        )?;
+        let rows = stmt
+            .query_map([id], |r| {
+                Ok((
+                    r.get::<_, ImportItemId>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, Vec<u8>>(4)?,
+                    r.get::<_, Option<String>>(5)?,
+                    r.get::<_, Option<String>>(6)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows.into_iter()
+            .map(|(item, mailbox, start, len, digest, reason, detail)| {
+                let found = boxes.iter().find(|b| b.id == mailbox);
+                (
+                    item,
+                    found.map(|b| (b.file.clone(), b.path.clone())),
+                    Span {
+                        offset: start as u64,
+                        len: len as u64,
+                    },
+                    digest,
+                    reason,
+                    detail,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    Ok(rows
+        .into_iter()
+        .map(|(item, mailbox, span, digest, reason, detail)| {
+            let (subject, from, date) = mailbox
+                .as_ref()
+                .filter(|(file, _)| mbox::check(file, span, &digest).is_ok())
+                .and_then(|(file, _)| mbox::read_start(file, span, HEADER_BYTES).ok())
+                .map(|raw| summary(&raw))
+                .unwrap_or_default();
+            SkippedEmail {
+                id: item,
+                mailbox: mailbox.map(|(_, path)| path).unwrap_or_default(),
+                subject,
+                from,
+                date,
+                bytes: span.len,
+                reason: reason
+                    .as_deref()
+                    .map(parse_skip)
+                    .unwrap_or(SkipReason::Refused),
+                detail,
+            }
+        })
+        .collect())
+}
+
+/// An email's place in its mbox file and the fingerprint of its bytes.
+pub(crate) type Located = (Span, Vec<u8>);
+
+/// The first email recorded for each of an import's mailboxes (none for a
+/// mailbox not read yet), to check a new place holds the same export.
+pub(crate) fn first_emails(
+    conn: &Connection,
+    id: ImportId,
+) -> Result<Vec<(MailboxRow, Option<Located>)>> {
+    let mut out = Vec::new();
+    for mailbox in mailboxes(conn, id)? {
+        let first = conn
+            .query_row(
+                "SELECT byte_start, byte_len, digest FROM import_items
+                 WHERE mailbox_id = ?1 ORDER BY position LIMIT 1",
+                [mailbox.id],
+                |r| {
+                    Ok((
+                        Span {
+                            offset: r.get::<_, i64>(0)? as u64,
+                            len: r.get::<_, i64>(1)? as u64,
+                        },
+                        r.get::<_, Vec<u8>>(2)?,
+                    ))
+                },
+            )
+            .optional()?;
+        out.push((mailbox, first));
+    }
+    Ok(out)
+}
+
+/// Points an import at its export's new place: `files` are its mailboxes'
+/// new mbox files, by mailbox.
+pub(crate) fn relocate(
+    conn: &mut Connection,
+    id: ImportId,
+    source: &str,
+    files: &[(i64, PathBuf)],
+) -> Result<()> {
+    let tx = conn.transaction()?;
+    for (mailbox, file) in files {
+        tx.execute(
+            "UPDATE import_mailboxes SET file = ?2 WHERE id = ?1 AND import_id = ?3",
+            params![mailbox, file.to_string_lossy(), id],
+        )?;
+    }
+    tx.execute(
+        "UPDATE imports SET source = ?2 WHERE id = ?1",
+        params![id, source],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Where a skipped email is in the export, and its fingerprint, to save
+/// it as a file ([`mbox::read_checked`], read without the cache's lock).
+pub fn skipped_email(conn: &Connection, item: ImportItemId) -> Result<(PathBuf, Span, Vec<u8>)> {
+    conn.query_row(
+        "SELECT m.file, i.byte_start, i.byte_len, i.digest FROM import_items i
+         JOIN import_mailboxes m ON m.id = i.mailbox_id
+         WHERE i.id = ?1 AND i.state = 'skipped'",
+        [item],
+        |r| {
+            Ok((
+                PathBuf::from(r.get::<_, String>(0)?),
+                Span {
+                    offset: r.get::<_, i64>(1)? as u64,
+                    len: r.get::<_, i64>(2)? as u64,
+                },
+                r.get::<_, Vec<u8>>(3)?,
+            ))
+        },
+    )
+    .optional()?
+    .ok_or_else(|| CoreError::NotFound("that email".into()))
+}
+
+/// Saves the email at `span` into `dir` as an `.eml` file named after its
+/// subject, and returns where. It is copied a line at a time into a hidden
+/// file in `dir` and given its name only once its bytes matched the
+/// fingerprint, so an email of any size takes little memory and a replaced
+/// export leaves nothing behind. Run it off the async threads.
+pub fn save_email(path: &Path, span: Span, fingerprint: &[u8], dir: &Path) -> Result<PathBuf> {
+    let failed = |e: std::io::Error| CoreError::Other(format!("could not save the email: {e}"));
+    let mut temp = tempfile::Builder::new()
+        .prefix(".import-")
+        .suffix(".partial")
+        .tempfile_in(dir)
+        .map_err(failed)?;
+    {
+        let mut out = std::io::BufWriter::new(temp.as_file_mut());
+        mbox::copy_checked(path, span, fingerprint, &mut out)?;
+        std::io::Write::flush(&mut out).map_err(failed)?;
+    }
+    let (subject, _, _) = summary(&mbox::read_start(path, span, HEADER_BYTES)?);
+    let name = crate::mail::original::file_name(subject.as_deref());
+    let target = crate::attachments::unique_path(dir, &name);
+    temp.persist_noclobber(&target)
+        .map_err(|e| failed(e.error))?;
+    Ok(target)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::{accounts, Db};
+    use crate::import::LabelStyle;
+
+    #[test]
+    fn an_email_over_gmails_limit_is_skipped_and_left_out_of_the_bytes() {
+        let db = Db::open_in_memory().unwrap();
+        let account = accounts::upsert(
+            &db.conn(),
+            &accounts::NewAccount {
+                google_sub: "a",
+                email: "maya.chen@x.example",
+                display_name: None,
+                avatar_url: None,
+                oauth_client: "default",
+            },
+        )
+        .unwrap()
+        .id;
+        let new = NewImport {
+            account_id: account,
+            source: "/exports/Inbox.mbox".into(),
+            mailboxes: vec![vec!["Inbox".into()]],
+            options: ImportOptions {
+                labels: LabelStyle::Nested,
+                top_to_inbox: true,
+                mark_read: true,
+            },
+        };
+        let mut conn = db.conn();
+        let id = create(
+            &mut conn,
+            &new,
+            &[(vec!["Inbox".into()], "/exports/Inbox.mbox/mbox".into())],
+        )
+        .unwrap();
+        let mailbox = mailboxes(&conn, id).unwrap()[0].id;
+        // A task cut off mid-run (an account being removed) is left
+        // paused, never running with nothing behind it; a finished one stays.
+        set_state(&conn, id, ImportState::Running, None, None).unwrap();
+        pause_unfinished(&conn, id).unwrap();
+        assert_eq!(import(&conn, id).unwrap().state, ImportState::Paused);
+        set_state(&conn, id, ImportState::Done, None, None).unwrap();
+        pause_unfinished(&conn, id).unwrap();
+        assert_eq!(import(&conn, id).unwrap().state, ImportState::Done);
+        set_state(&conn, id, ImportState::Running, None, None).unwrap();
+        let email = |offset, len| Found {
+            span: Span { offset, len },
+            digest: [offset as u8; 32],
+        };
+        add_items(
+            &mut conn,
+            id,
+            mailbox,
+            0,
+            &[email(0, 100), email(200, MAX_EMAIL + 1)],
+        )
+        .unwrap();
+        let progress = progress(&conn, id).unwrap();
+        assert_eq!((progress.emails, progress.skipped), (2, 1));
+        assert_eq!((progress.bytes, progress.bytes_done), (100, 0));
+        assert_eq!(progress.source_name, "Inbox.mbox");
+        drop(conn);
+        let skipped = skipped(&db, id).unwrap();
+        assert_eq!(skipped[0].reason, SkipReason::TooLarge);
+        assert_eq!(skipped[0].subject, None);
+    }
+}

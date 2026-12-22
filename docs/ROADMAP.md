@@ -13598,23 +13598,43 @@ Releasing).*
         either nested by its path (`Projects/Taxes`) or flat (`Taxes`), the
         person's choice. The exporting app's top folder (Inbox) is left out
         of the label names, since it only existed to show folders in that
-        app. Whether the emails in that top folder get Gmail's Inbox label
-        is left to the mockups.
+        app. The emails in that top folder go to Gmail's Inbox by default,
+        or are archived (the screens below).
       - Clear progress: count the emails and bytes first, then show both
         as they upload, with the current email and the time left. Progress
         follows bytes, since a few large attachments take most of the time.
       - An email too large for Gmail's upload limit (150 MB for the whole
         encoded email), or one Gmail refuses, is skipped and listed at the
-        end with its reason, so none goes missing silently. Large emails
-        use the resumable upload.
+        end with its reason, so none goes missing silently. Every email
+        goes through the resumable upload.
       - An import that stops (quit, sleep, a lost connection) picks up
         where it left off, and running it again never adds an email twice:
         the app keeps its own record of what it imported, since Gmail
-        doesn't reliably skip duplicates.
+        doesn't reliably skip duplicates. Gmail forgets an unfinished
+        upload after about a week, so an email cut off
+        mid-upload and not resumed by then is sent again.
       Effort: medium (parse mbox, keep to the quota, the label choice, a
       progress sheet). The privacy policy and Settings → Privacy say that
       a file the person picks is uploaded to their Gmail.
       *(moved from "Later / unscheduled" → Gmail and Google features, owner, 2026-12-21)*
+      Screens agreed with the owner (2026-12-21): a sheet to choose the
+      account, the export and its mailboxes, the label style, whether the
+      top Inbox's emails go to Gmail's Inbox or are archived (Inbox by
+      default), and whether imported emails are marked read (on by
+      default); a progress sheet that minimizes to a tab at the bottom
+      right like a new message, and goes on after a quit; a report listing
+      the emails not imported, each with a Save… button for an `.eml` copy.
+      It starts from File → Import Mail… and ⌘K.
+      - [x] The engine (`mail_core::import`, its commands): finding the
+            mailboxes of an export, reading mbox files, the labels, sending
+            with `messages.import` through a resumable upload (in 8 MiB
+            pieces), and the cache's record of each email. An import goes
+            on after a quit or a lost connection by asking Gmail how the
+            email in flight ended, and an email already imported into the
+            account only gets its labels added. No screen yet.
+      - [ ] The screens, the menu item and ⌘K; Settings → Privacy says an
+            export the person picks is uploaded to their Gmail; demo mode's
+            made-up Google answers imports, for pictures.
 
 ### Bugs
 
@@ -13833,6 +13853,15 @@ Releasing).*
         data); a `docs/FEATURES.md` line, and a card line if a card covers
         the list or the reader. Demo mode has made-up photos (drawn avatars,
         `demo/photos`) for most of its people and for the account itself.
+      - Import: the policy's list of what leaves the computer says an
+        export the person chooses is uploaded to their own Gmail, and its
+        list of what is stored adds the import's record (each email's place
+        in the export and Gmail's answer when it refused an email or a
+        label, until the report is closed; a fingerprint of each imported
+        email and Gmail's ID for it, and the address of an upload until it
+        ends, deleted with the account and by Delete all data); a feature
+        card and a `docs/FEATURES.md` line,
+        with pictures of the three sheets in demo mode.
 
 ## 1.0.0
 

@@ -90,6 +90,8 @@ pub struct AppState {
     older: Mutex<HashMap<(AccountId, String), OlderCursor>>,
     /// The Subscriptions view's fill-ins under way, per account.
     pub fills: Mutex<HashMap<AccountId, mail_core::subscriptions::FillProgress>>,
+    /// Imports running now (`crate::import`).
+    pub imports: Mutex<crate::import::Imports>,
     /// Tells the window an account changed (e.g. the permissions its
     /// sign-in carries), so it re-reads the account list.
     accounts_changed: Arc<dyn Fn() + Send + Sync>,
@@ -135,6 +137,7 @@ impl AppState {
             sign_in_cancel: tokio::sync::Notify::new(),
             older: Mutex::new(HashMap::new()),
             fills: Mutex::new(HashMap::new()),
+            imports: Mutex::new(Default::default()),
             accounts_changed,
             demo: None,
             demo_sign_out: None,

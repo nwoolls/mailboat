@@ -784,3 +784,75 @@ CREATE TABLE IF NOT EXISTS contact_photos (
   UNIQUE (account_id, email)
 );
 "#;
+
+/// Imports of an Apple Mail export into Gmail (`import`). `imports` is one
+/// import: the account, what was picked, its options, where it stands and
+/// whether the export has been read (`prepared`). `import_mailboxes` are the
+/// mailboxes chosen, with the label each gets and running counts for the
+/// progress. `import_items` is each email's place in its mbox file, a
+/// fingerprint of its bytes and its state (`pending`, `sending` once Gmail
+/// gave it an upload address, `done` with Gmail's ID, `skipped` with why).
+/// These go when the person closes the import's report.
+/// `imported_emails` keeps, per account, the fingerprint of each email
+/// imported and Gmail's ID for it, so no email is ever imported twice, and
+/// `import_uploads` the address of an upload begun and not yet known to
+/// have ended, so a later run (of this import or another) asks Gmail how it
+/// ended before sending the email again. Both go with the account.
+pub const MIGRATION_V42: &str = r#"
+CREATE TABLE IF NOT EXISTS imports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  options_json TEXT NOT NULL,
+  state TEXT NOT NULL,
+  pause_reason TEXT,
+  pause_detail TEXT,
+  prepared INTEGER NOT NULL DEFAULT 0,
+  prepared_bytes INTEGER NOT NULL DEFAULT 0,
+  started_at INTEGER NOT NULL,
+  finished_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS import_mailboxes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  import_id INTEGER NOT NULL REFERENCES imports(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  path_json TEXT NOT NULL,
+  file TEXT NOT NULL,
+  label TEXT,
+  inbox INTEGER NOT NULL,
+  label_id TEXT,
+  emails INTEGER NOT NULL DEFAULT 0,
+  bytes INTEGER NOT NULL DEFAULT 0,
+  done INTEGER NOT NULL DEFAULT 0,
+  skipped INTEGER NOT NULL DEFAULT 0,
+  bytes_done INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS import_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  import_id INTEGER NOT NULL REFERENCES imports(id) ON DELETE CASCADE,
+  mailbox_id INTEGER NOT NULL REFERENCES import_mailboxes(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  byte_start INTEGER NOT NULL,
+  byte_len INTEGER NOT NULL,
+  digest BLOB NOT NULL,
+  state TEXT NOT NULL,
+  gmail_id TEXT,
+  skip_reason TEXT,
+  skip_detail TEXT
+);
+CREATE INDEX IF NOT EXISTS import_items_next ON import_items (import_id, position)
+  WHERE state IN ('pending', 'sending');
+CREATE INDEX IF NOT EXISTS import_items_mailbox ON import_items (mailbox_id);
+CREATE TABLE IF NOT EXISTS imported_emails (
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  digest BLOB NOT NULL,
+  gmail_message_id TEXT NOT NULL,
+  PRIMARY KEY (account_id, digest)
+);
+CREATE TABLE IF NOT EXISTS import_uploads (
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  digest BLOB NOT NULL,
+  upload_url TEXT NOT NULL,
+  PRIMARY KEY (account_id, digest)
+);
+"#;
