@@ -221,6 +221,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             updates::update_check,
             updates::update_install,
             updates::whats_new_page,
+            updates::whats_new_at_start,
             startup::startup_problem,
             startup::cache_reset_notice,
             startup::cache_reset_notice_dismiss,
@@ -548,9 +549,9 @@ pub fn run() {
             state.resume_all_accounts()?;
             let secrets_for_license = state.secrets.clone();
             app.manage(state);
-            app.manage(updates::UpdatesEnabled(
-                mode.is_normal() && !cfg!(debug_assertions),
-            ));
+            let updates_enabled = mode.is_normal() && !cfg!(debug_assertions);
+            app.manage(updates::whats_new_due(updates_enabled, &db));
+            app.manage(updates::UpdatesEnabled(updates_enabled));
             updates::watch(app.handle().clone());
             sync_demo_changes(app.handle());
             open_window(app, mode)?;

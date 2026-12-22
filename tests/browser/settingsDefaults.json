@@ -32,5 +32,6 @@
   },
   "autoCheckUpdates": true,
   "updateChannel": "stable",
+  "showWhatsNew": true,
   "inboxCategories": []
 }

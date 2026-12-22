@@ -287,6 +287,14 @@ export const CLAIMS: Claim[] = [
     lines: ["auto_check_updates: true,"],
   },
   {
+    says: [
+      "The app opens it by itself the first time it starts after an update, which you can turn off in Settings → About.",
+    ],
+    file: SETTINGS_RS,
+    item: APP_DEFAULT,
+    lines: ["show_whats_new: true,"],
+  },
+  {
     // The "about once a day" is this constant, not the on/off setting above.
     says: [
       "When it starts and about once a day, the app fetches one small file from <site>, which passes it on to GitHub, so both see your IP address.",

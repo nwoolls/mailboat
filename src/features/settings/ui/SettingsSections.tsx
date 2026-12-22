@@ -184,6 +184,26 @@ export function GeneralSection() {
           />
         </Row>
         <Row
+          label="Show what’s new after an update"
+          description={`The first time the app starts after an update, it shows that version’s page from ${APP_NAME}’s website, which sees your IP address and that version.`}
+        >
+          <Toggle
+            label="Show what’s new after an update"
+            on={settings?.showWhatsNew ?? true}
+            disabled={!settings}
+            onChange={(showWhatsNew) =>
+              settings &&
+              save.mutate(
+                { ...settings, showWhatsNew },
+                {
+                  onError: (e) =>
+                    showToast({ tone: "error", message: `Couldn’t save: ${errorText(e)}` }),
+                },
+              )
+            }
+          />
+        </Row>
+        <Row
           label="Open-source licenses"
           description={`${APP_NAME} is built with open-source packages. These are their licenses.`}
         >

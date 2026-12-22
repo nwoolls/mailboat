@@ -842,6 +842,19 @@ const answer = (cmd: string, args: unknown): unknown => {
         throw { kind: "network", message: "error sending request" };
       return "/tests/browser/fixtures/whats-new.html";
     }
+    case "whats_new_at_start": {
+      // `&start=page`: this start owes the page and found it; `&start=held`:
+      // the answer waits for `window.__releaseStart()`. The app answers
+      // once per start, so a second ask gets nothing.
+      record("whats_new_at_start");
+      const how = new URLSearchParams(location.search).get("start");
+      const w = window as unknown as { __startAsked?: boolean; __releaseStart?: () => void };
+      if (!how || w.__startAsked) return null;
+      w.__startAsked = true;
+      const url = "/tests/browser/fixtures/whats-new.html";
+      if (how === "held") return new Promise((done) => (w.__releaseStart = () => done(url)));
+      return url;
+    }
     case "link_open":
       // `&link=fail`: the system couldn't open it.
       if (new URLSearchParams(location.search).get("link") === "fail")

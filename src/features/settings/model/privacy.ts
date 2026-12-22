@@ -151,12 +151,19 @@ export function leavesRows(
       // The update check's file carries no version; a What's new page's
       // address names its version (`mail_core::whats_new`).
       gets: "A request for a small file, with no mail and not the app's version. Installing an update downloads it from GitHub. What's new shows a version's page from the website, which sees that version.",
-      when: settings.autoCheckUpdates
-        ? "At launch and about once a day, and when you press Check for updates, install or open What's new."
-        : "When you press Check for updates, install an update or open What's new.",
+      when:
+        (settings.autoCheckUpdates
+          ? "At launch and about once a day, and when you press Check for updates, install or open What's new."
+          : "When you press Check for updates, install an update or open What's new.") +
+        (settings.showWhatsNew
+          ? " What's new also opens by itself the first time the app starts after an update."
+          : ""),
       now:
         (settings.autoCheckUpdates ? "Checking automatically" : "Not checking automatically") +
-        (settings.updateChannel === "beta" ? ", on the Beta channel." : "."),
+        (settings.updateChannel === "beta" ? ", on the Beta channel." : ".") +
+        (settings.showWhatsNew
+          ? " Showing what's new after an update."
+          : " Not showing what's new after an update."),
       change: { section: "general", label: "General" },
     },
     {

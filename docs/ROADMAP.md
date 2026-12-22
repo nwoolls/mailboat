@@ -13456,7 +13456,7 @@ Releasing).*
       through the existing send path; the command-line tool and REST
       clients wait until that is in use.
 
-- [ ] What's new in an available update *(owner idea, 2026-11-08; maybe for
+- [x] What's new in an available update *(owner idea, 2026-11-08; maybe for
       the Polish Spike, not likely)*: when the update notice says a version
       is available, let the person read what changed in it before installing.
       The Tauri updater supports release notes: its manifest (`latest.json`)
@@ -13565,10 +13565,13 @@ Releasing).*
             → About, the Help menu and ⌘K; the main window's `frame-src`
             widened to the What's new pages only; the couldn't-load state;
             Settings → Privacy and the policy's What's new line
-      - [ ] Automatically at start: the last version run, kept in settings;
+      - [x] Automatically at start: the last version run, kept in settings;
             the beta-to-version mapping; a check that the page is there
             before the sheet opens; the switch and its row on the Privacy
-            page; the policy's "Update checks"
+            page; the policy's "Update checks" *(the last version is a key
+            of its own beside the settings; "loaded" is the website
+            answering that the page is there, since the frame can't be
+            looked into; release builds only, like the update check)*
 
 ### Import
 

@@ -751,6 +751,13 @@ export const commands = {
 	 */
 	whatsNewPage: (version: string) => typedError<string | null, AppError>(__TAURI_INVOKE("whats_new_page", { version })),
 	/**
+	 *  The running version's What's new page, when this start owes it and
+	 *  the website has it; it is then recorded as shown. A page the website
+	 *  doesn't have, or a website that can't be reached, is quiet: the page
+	 *  stays due and is looked for again at the next start.
+	 */
+	whatsNewAtStart: () => typedError<string | null, AppError>(__TAURI_INVOKE("whats_new_at_start")),
+	/**
 	 *  What kept the mail cache from opening, if anything. The window asks
 	 *  first and shows only that problem when there is one.
 	 */
@@ -1003,6 +1010,11 @@ export type AppSettings_Deserialize = {
 	 */
 	updateChannel?: UpdateChannel,
 	/**
+	 *  Show the version's What's new page, from the app's website, the
+	 *  first time the app starts after an update (`whats_new::due_at_start`).
+	 */
+	showWhatsNew?: boolean,
+	/**
 	 *  Gmail's categories as Inbox tabs, per account (Settings → Viewing).
 	 *  Off for an account until chosen: Gmail doesn't tell other apps
 	 *  whether its tabs are on, and sorts mail into categories either way.
@@ -1060,6 +1072,11 @@ export type AppSettings_Serialize = {
 	 *  finished release newer than the one installed.
 	 */
 	updateChannel: UpdateChannel,
+	/**
+	 *  Show the version's What's new page, from the app's website, the
+	 *  first time the app starts after an update (`whats_new::due_at_start`).
+	 */
+	showWhatsNew: boolean,
 	/**
 	 *  Gmail's categories as Inbox tabs, per account (Settings → Viewing).
 	 *  Off for an account until chosen: Gmail doesn't tell other apps

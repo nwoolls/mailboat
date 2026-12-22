@@ -105,6 +105,49 @@ test("Settings → About shows what's new in the running version", async ({ page
   await expect(sheet).toBeHidden();
 });
 
+test("the first start after an update opens the running version's page by itself", async ({
+  page,
+}) => {
+  await page.goto(open("update=none&start=page"));
+  const sheet = page.getByRole("dialog", { name: `What’s new in ${brand.name} 0.1.0` });
+  await expect(sheet).toBeVisible();
+  // The page the app already found, not asked for again.
+  await expect(sheet.locator("iframe")).toHaveAttribute(
+    "src",
+    "/tests/browser/fixtures/whats-new.html",
+  );
+  await expect(sheet.getByRole("button", { name: "Install and restart" })).toHaveCount(0);
+  const calls = await order(page);
+  expect(calls).toContain("whats_new_at_start");
+  expect(calls.filter((c) => c.startsWith("whats_new_page"))).toEqual([]);
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await expect(sheet).toBeHidden();
+});
+
+test("a start that owes no page opens nothing", async ({ page }) => {
+  await page.goto(open("update=none"));
+  await expect.poll(() => order(page)).toContain("whats_new_at_start");
+  await expect(page.getByText("Version 0.1.0")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("the first start's page never replaces a sheet already open", async ({ page }) => {
+  await page.goto(open("update=found&start=held"));
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await page
+    .getByRole("status", { name: "Update available" })
+    .getByRole("button", { name: "What’s new" })
+    .click();
+  const offered = page.getByRole("dialog", { name: `What’s new in ${brand.name} 0.2.0` });
+  await expect(offered).toBeVisible();
+  await expect.poll(() => order(page)).toContain("whats_new_at_start");
+  await page.evaluate(() => (window as unknown as { __releaseStart: () => void }).__releaseStart());
+  // The start's answer has been handled once the next frame has painted.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
+  await expect(offered).toBeVisible();
+  await expect(offered.getByRole("button", { name: "Install and restart" })).toBeVisible();
+});
+
 test("a page that isn't there says so, with the release notes on GitHub", async ({ page }) => {
   await page.goto(open("update=none&page=missing"));
   await page.getByRole("button", { name: "What’s new in 0.1.0" }).click();

@@ -167,6 +167,9 @@ pub struct AppSettings {
     /// again never goes back to an older version: it only waits for a
     /// finished release newer than the one installed.
     pub update_channel: UpdateChannel,
+    /// Show the version's What's new page, from the app's website, the
+    /// first time the app starts after an update (`whats_new::due_at_start`).
+    pub show_whats_new: bool,
     /// Gmail's categories as Inbox tabs, per account (Settings → Viewing).
     /// Off for an account until chosen: Gmail doesn't tell other apps
     /// whether its tabs are on, and sorts mail into categories either way.
@@ -307,6 +310,7 @@ impl Default for AppSettings {
             mcp: McpSettings::default(),
             auto_check_updates: true,
             update_channel: UpdateChannel::Stable,
+            show_whats_new: true,
             inbox_categories: Vec::new(),
         }
     }
@@ -392,6 +396,7 @@ mod tests {
         "imageCacheMb",
         "autoCheckUpdates",
         "updateChannel",
+        "showWhatsNew",
         "ai.listSummaries",
         "ai.readerSummary",
         "ai.readerProvider",
@@ -492,6 +497,7 @@ mod tests {
             image_cache_mb: 1000,
             auto_check_updates: false,
             update_channel: UpdateChannel::Beta,
+            show_whats_new: false,
             ai: AiSettings {
                 connected: vec![AiProvider::Claude],
                 list_summaries: None,

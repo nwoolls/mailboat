@@ -3,10 +3,12 @@ import { useSyncExternalStore } from "react";
 /**
  * What the What's new sheet shows, if it's open: the version on offer,
  * from the update notice (with Install and restart), or the version that's
- * running, from Settings → About, the Help menu or ⌘K. One sheet for the
- * whole window, so any of them can open it.
+ * running, from Settings → About, the Help menu, ⌘K or the first start
+ * after an update. One sheet for the whole window, so any of them can open
+ * it. `url` is the page when it was already found (at start), so it isn't
+ * asked for twice.
  */
-export type WhatsNewRequest = { from: "notice"; version: string } | { from: "app" };
+export type WhatsNewRequest = { from: "notice"; version: string } | { from: "app"; url?: string };
 
 let request: WhatsNewRequest | null = null;
 const listeners = new Set<() => void>();
@@ -27,6 +29,11 @@ export function useWhatsNew(): WhatsNewRequest | null {
 
 export function openWhatsNew(next: WhatsNewRequest) {
   set(next);
+}
+
+/** Opens the sheet unless it's already open: the first start's page waits for nothing. */
+export function openWhatsNewIfClosed(next: WhatsNewRequest) {
+  if (request === null) set(next);
 }
 
 export function closeWhatsNew() {
