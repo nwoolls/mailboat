@@ -173,6 +173,12 @@ export function tabLines(
   p: ImportProgress,
   left: string | null,
 ): { title: string; detail: string } {
+  const lines = importLines(p, left);
+  // A test run sends nothing, so the tab never passes for an import.
+  return p.testRun ? { ...lines, title: `Test run · ${lines.title}` } : lines;
+}
+
+function importLines(p: ImportProgress, left: string | null): { title: string; detail: string } {
   const emails = `${p.done.toLocaleString("en-US")} of ${count(p.emails, "email")}`;
   switch (p.state) {
     case "preparing":

@@ -3,11 +3,13 @@
 //!
 //! Apple Mail's Export Mailbox writes a folder named after the mailbox with
 //! `.mbox` on the end, holding a file named `mbox` (the emails) and a
-//! `table_of_contents` for Mail itself. With "Export all subfolders", each
-//! subfolder is written the same way inside its parent's folder. To be safe
-//! with other layouts, a plain folder holding `.mbox` folders counts as a
-//! level of the tree too, and a file ending in `.mbox` counts as a mailbox
-//! of its own (how other mail apps export one).
+//! `table_of_contents` for Mail itself. Mail writes each selected mailbox
+//! that way, side by side, and a subfolder's `.mbox` inside a plain folder
+//! named after its parent (`Inbox/Child.mbox` next to `Inbox.mbox`), so a
+//! plain folder holding `.mbox` folders counts as a level of the tree. A
+//! subfolder's `.mbox` inside its parent's `.mbox` folder (an older layout)
+//! is read too, and a file ending in `.mbox` counts as a mailbox of its own
+//! (how other mail apps export one).
 //!
 //! Mail splits a large mailbox into parts of about 2 GB: `Inbox.mbox`,
 //! `Inbox 2.mbox`, `Inbox 3.mbox`, each holding different emails. A mailbox
@@ -65,6 +67,12 @@ pub fn find(picked: &Path) -> Result<Vec<FoundMailbox>> {
 pub fn find_all(picked: &Path) -> Result<Found> {
     let meta = std::fs::metadata(picked)
         .map_err(|e| CoreError::NotFound(format!("{}: {e}", super::mbox::file_name(picked))))?;
+    // Mail renames it when it's done, so this path is soon gone.
+    if has_mbox_extension(picked) && is_partial(picked) {
+        return Err(CoreError::Invalid(
+            "Mail is still exporting this mailbox: choose it again once Mail has finished".into(),
+        ));
+    }
     let mut walk_state = Walk::default();
     let mut beside = None;
     if meta.is_file() {
@@ -175,6 +183,36 @@ fn others_beside(picked: &Path) -> Option<(PathBuf, u32)> {
         .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
         .count() as u32;
     (others > 0).then(|| (folder.to_path_buf(), others))
+}
+
+/// Whether the folder beside a picked mailbox may be opened up for Add
+/// all: never a whole disk or a mounted volume's top, whose scan would
+/// reach far past what the person picked.
+pub fn may_open_beside(folder: &Path) -> bool {
+    // Resolved first: `/Volumes/Macintosh HD` is a link to the whole disk.
+    let Ok(folder) = std::fs::canonicalize(folder) else {
+        return false;
+    };
+    let Some(parent) = folder.parent() else {
+        return false;
+    };
+    !mount_root(&folder, parent)
+}
+
+#[cfg(unix)]
+fn mount_root(folder: &Path, parent: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (std::fs::metadata(folder), std::fs::metadata(parent)) {
+        (Ok(f), Ok(p)) => f.dev() != p.dev(),
+        // Unreadable: not opened up.
+        _ => true,
+    }
+}
+
+#[cfg(not(unix))]
+fn mount_root(_folder: &Path, _parent: &Path) -> bool {
+    // A drive's top has no parent, which `may_open_beside` already refuses.
+    false
 }
 
 /// A mailbox Mail is still writing: `Name.partial.mbox`.
@@ -436,6 +474,38 @@ mod tests {
         let found = find_all(root.path()).unwrap();
         assert!(found.mailboxes.is_empty());
         assert_eq!(found.still_exporting, 1);
+    }
+
+    #[test]
+    fn only_an_ordinary_folder_beside_a_pick_is_opened_up() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("Export");
+        std::fs::create_dir(&folder).unwrap();
+        assert!(may_open_beside(&folder));
+        assert!(!may_open_beside(Path::new("/")));
+        assert!(!may_open_beside(&root.path().join("gone")));
+        // A link to the whole disk, as `/Volumes/Macintosh HD` is.
+        #[cfg(unix)]
+        {
+            let disk = root.path().join("Disk");
+            std::os::unix::fs::symlink("/", &disk).unwrap();
+            assert!(!may_open_beside(&disk));
+        }
+        // A mounted volume's top.
+        #[cfg(target_os = "macos")]
+        assert!(!may_open_beside(Path::new("/dev")));
+    }
+
+    #[test]
+    fn a_mailbox_still_being_exported_cant_be_picked_on_its_own() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("Inbox.partial.mbox");
+        mailbox(&folder);
+        let refused = find_all(&folder).unwrap_err();
+        assert!(refused.to_string().contains("still exporting"), "{refused}");
+        let file = root.path().join("Sent.partial.mbox");
+        std::fs::write(&file, "From a@x.example Mon Jan  1 00:00:00 2024\n\nHi\n").unwrap();
+        assert!(find_all(&file).is_err());
     }
 
     #[test]

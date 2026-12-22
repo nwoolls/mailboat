@@ -448,10 +448,16 @@ const TEST_RUN_ID: &str = "test-run";
 /// no label; nothing is kept that a real import would take for an email
 /// already in Gmail. It's decided when the import is made ([`create`]) and
 /// kept with it, so it stays a test run when resumed.
+///
+/// Set at all, it's a test run: a value that isn't a number of milliseconds
+/// (`5ms`, empty) means no pause, never a real import by mistake.
 pub fn test_run_from_env() -> Option<Duration> {
     let name = format!("{}_IMPORT_TEST_RUN", crate::brand::ENV_PREFIX);
-    let ms: u64 = std::env::var(name).ok()?.trim().parse().ok()?;
-    Some(Duration::from_millis(ms))
+    std::env::var_os(name).map(|value| test_run_pause(&value.to_string_lossy()))
+}
+
+fn test_run_pause(value: &str) -> Duration {
+    Duration::from_millis(value.trim().parse().unwrap_or(0))
 }
 
 async fn ensure_labels(
@@ -588,19 +594,20 @@ async fn send_one(
         return skip("The email is empty.");
     }
 
-    // A test run: the email counts as done, and its entry in the record of
-    // emails in Gmail goes at once, so a real import later sends it.
+    // A test run: the email counts as done without touching the record of
+    // emails in Gmail, so a real import later sends what it would have.
     if let Some(pause) = row.test_run {
-        tokio::time::sleep(pause).await;
-        store::mark_done(
-            &mut db.conn(),
-            row.account_id,
-            id,
-            item.id,
-            &item.digest,
-            TEST_RUN_ID,
-        )?;
-        store::forget_imported(&db.conn(), row.account_id, &item.digest)?;
+        // In short steps, so Pause and Stop are heard during a long pause;
+        // then the email stays to send, as one cut off mid-upload does.
+        let until = tokio::time::Instant::now() + pause;
+        while tokio::time::Instant::now() < until {
+            if control.wish() != Wish::Go {
+                return Err(Stop::Asked);
+            }
+            let left = until - tokio::time::Instant::now();
+            tokio::time::sleep(left.min(Duration::from_millis(100))).await;
+        }
+        store::mark_test_done(&mut db.conn(), id, item.id, TEST_RUN_ID)?;
         return Ok(());
     }
 
@@ -739,6 +746,14 @@ async fn refused(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_test_run_value_that_isnt_a_number_still_means_a_test_run() {
+        assert_eq!(test_run_pause("250"), Duration::from_millis(250));
+        assert_eq!(test_run_pause(" 40 "), Duration::from_millis(40));
+        assert_eq!(test_run_pause("5ms"), Duration::ZERO);
+        assert_eq!(test_run_pause(""), Duration::ZERO);
+    }
 
     #[test]
     fn waits_grow_to_five_minutes() {

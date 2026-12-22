@@ -37,6 +37,10 @@ pub struct Imports {
     /// The commands read only what was chosen here, never a path the page
     /// makes up.
     chosen: HashSet<PathBuf>,
+    /// The folder a mailbox chosen in the dialog sits in, when other
+    /// exports are there too (the sheet's Add all). Kept apart from
+    /// `chosen`, so reading one never opens up the folder above it.
+    beside: HashSet<PathBuf>,
     /// Accounts being removed (`None`: all data being deleted): no task
     /// starts for them meanwhile.
     closing: Vec<Option<AccountId>>,
@@ -48,10 +52,12 @@ struct Task {
     handle: tauri::async_runtime::JoinHandle<()>,
 }
 
-/// `source` if the person chose it in the dialog.
+/// `source` if the person chose it in the dialog, or it's the folder such
+/// a choice sits in, offered with Add all.
 fn chosen(state: &AppState, source: &str) -> CmdResult<PathBuf> {
     let path = PathBuf::from(source);
-    if state.imports.lock().unwrap().chosen.contains(&path) {
+    let imports = state.imports.lock().unwrap();
+    if imports.chosen.contains(&path) || imports.beside.contains(&path) {
         Ok(path)
     } else {
         Err(CoreError::Invalid("choose the export again".into()).into())
@@ -264,18 +270,21 @@ pub async fn import_preview(
     source: String,
 ) -> CmdResult<ExportPreview> {
     let source = chosen(&state, &source)?;
-    let preview = tauri::async_runtime::spawn_blocking(move || import::preview(&source))
+    let picked = state.imports.lock().unwrap().chosen.contains(&source);
+    let mut preview = tauri::async_runtime::spawn_blocking(move || import::preview(&source))
         .await
         .map_err(|e| CoreError::Other(format!("reading the export: {e}")))??;
-    // The folder a single picked mailbox sits in, when other exports are
-    // there too: the sheet offers to add them, which reads that folder.
-    if let Some(beside) = &preview.beside {
-        state
-            .imports
-            .lock()
-            .unwrap()
-            .chosen
-            .insert(PathBuf::from(&beside.folder));
+    // The folder a mailbox chosen in the dialog sits in, when other exports
+    // are there too: the sheet offers to add them, which reads that folder.
+    // Only one step up from a real choice, and never a whole disk or a
+    // mounted volume's top.
+    let folder = preview.beside.as_ref().map(|b| PathBuf::from(&b.folder));
+    match folder {
+        Some(folder) if picked && import::export::may_open_beside(&folder) => {
+            state.imports.lock().unwrap().beside.insert(folder);
+        }
+        Some(_) => preview.beside = None,
+        None => {}
     }
     Ok(preview)
 }

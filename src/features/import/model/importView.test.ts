@@ -164,6 +164,7 @@ describe("the minimized tab", () => {
       title: "Reading the export",
       detail: "2.5 MB read",
     });
+    expect(tabLines(progress({ testRun: true }), null).title).toBe("Test run · Importing · 57%");
   });
 });
 

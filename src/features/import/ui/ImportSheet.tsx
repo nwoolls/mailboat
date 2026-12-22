@@ -225,10 +225,11 @@ function Choose({
   const hasTop = mailboxes.some((m) => m.topInbox && chosen.has(pathKey(m.path)));
   const stillExporting = preview.data?.stillExporting ?? 0;
   const beside = preview.data?.beside ?? null;
-  // Reads the export again, or reads another folder in its place.
+  // Reads the export again, keeping what was left out (a mailbox found
+  // since is chosen), or reads another folder in its place.
   const read = (path: string) => {
     setPicked((was) => ({ source: path, n: (was?.n ?? 0) + 1 }));
-    setOff(new Set());
+    if (path !== source) setOff(new Set());
   };
 
   const start = async () => {
@@ -703,7 +704,13 @@ function Progress({
                       : "text-content/40"
                 }`}
               >
-                {state === "done" ? "Done" : state === "uploading" ? "Uploading" : "Waiting"}
+                {state === "done"
+                  ? "Done"
+                  : state === "uploading"
+                    ? p.testRun
+                      ? "Checking"
+                      : "Uploading"
+                    : "Waiting"}
               </span>
             </li>
           ))}
@@ -766,10 +773,14 @@ function Progress({
             });
           }}
         >
-          <p>
-            The {count(p.done, "email")} already imported stay in Gmail. The rest aren’t sent.
-            Importing the same export again later adds only the emails not yet imported.
-          </p>
+          {p.testRun ? (
+            <p>This is a test run: nothing has been sent to Gmail, and nothing will be.</p>
+          ) : (
+            <p>
+              The {count(p.done, "email")} already imported stay in Gmail. The rest aren’t sent.
+              Importing the same export again later adds only the emails not yet imported.
+            </p>
+          )}
         </ConfirmDialog>
       )}
     </>
@@ -807,12 +818,15 @@ function Report({
         </span>
         <div className="min-w-0 flex-1">
           <h2 id="import-title" className="text-base font-semibold">
-            {stopped
-              ? `Import stopped: ${p.done.toLocaleString("en-US")} of ${count(p.emails, "email")} imported`
-              : `${p.done.toLocaleString("en-US")} of ${count(p.emails, "email")} imported`}
+            {`${stopped ? (p.testRun ? "Test run stopped: " : "Import stopped: ") : ""}${p.done.toLocaleString("en-US")} of ${count(p.emails, "email")} ${p.testRun ? "checked" : "imported"}`}
           </h2>
           <p className="mt-1 text-content/60">
-            {[`Into ${account?.email ?? "Gmail"} from ${p.sourceName}`, took && `took ${took}`]
+            {[
+              p.testRun
+                ? `Test run for ${account?.email ?? "Gmail"} from ${p.sourceName}: nothing was sent`
+                : `Into ${account?.email ?? "Gmail"} from ${p.sourceName}`,
+              took && `took ${took}`,
+            ]
               .filter(Boolean)
               .join(" · ")}
           </p>
@@ -901,7 +915,7 @@ function Report({
             </div>
           </section>
         )}
-        {!stopped && (
+        {!stopped && !p.testRun && (
           <p className="text-[12px] text-content/60">
             Emails Gmail refused for a temporary reason (a busy server, a dropped connection) were
             retried until they were imported, so they aren’t listed.

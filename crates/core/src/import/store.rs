@@ -486,6 +486,29 @@ pub(crate) fn mark_done(
     Ok(())
 }
 
+/// A test run's email counts as done, with only this import's own
+/// counts changed: the account's record of emails in Gmail and any upload
+/// begun earlier are left as they are, so a real import later finds what
+/// it would have found without the test run.
+pub(crate) fn mark_test_done(
+    conn: &mut Connection,
+    import: ImportId,
+    item: ImportItemId,
+    stand_in: &str,
+) -> Result<()> {
+    let tx = conn.transaction()?;
+    finish_item(
+        &tx,
+        import,
+        item,
+        "state = 'done', gmail_id = ?3",
+        &[&stand_in],
+        "done",
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// Records that Gmail has the email (an upload found finished), without
 /// marking it done: its labels are reconciled next, as for any email the
 /// account already has, and if that fails the ID isn't lost.
@@ -875,6 +898,26 @@ mod tests {
     use super::*;
     use crate::db::{accounts, Db};
     use crate::import::LabelStyle;
+
+    #[test]
+    fn options_saved_before_test_runs_still_load() {
+        let stored =
+            stored_options(r#"{"labels":"nested","topToInbox":true,"markRead":true}"#).unwrap();
+        assert_eq!(stored.test_run_ms, None);
+        assert_eq!(
+            stored.options,
+            ImportOptions {
+                labels: LabelStyle::Nested,
+                top_to_inbox: true,
+                mark_read: true,
+            }
+        );
+        let test_run = stored_options(
+            r#"{"labels":"flat","topToInbox":false,"markRead":false,"testRunMs":0}"#,
+        )
+        .unwrap();
+        assert_eq!(test_run.test_run_ms, Some(0));
+    }
 
     #[test]
     fn a_part_of_a_split_mailbox_goes_where_its_first_part_goes() {

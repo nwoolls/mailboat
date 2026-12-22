@@ -101,11 +101,56 @@ test("a mailbox in parts goes to one place; exports beside it and still running 
   ).toBeVisible();
   await expect(sheet.getByText("2 more mailboxes are in the same folder.")).toBeVisible();
 
-  const previews = async () => (await order(page)).filter((o) => o === "import_preview").length;
+  const previews = async () => (await order(page)).filter((o) => o.startsWith("import_preview"));
+  const picked = "import_preview /Users/x/Desktop/Exported Mail/Inbox.mbox";
+  // Check again reads the same pick.
   await sheet.getByRole("button", { name: "Check again" }).click();
-  await expect.poll(previews).toBe(2);
+  await expect.poll(previews).toEqual([picked, picked]);
+  await expect(mailboxes.getByText("part 2", { exact: true })).toBeVisible();
+  // Add all reads the folder it's in, and lists that folder's mailboxes.
   await sheet.getByRole("button", { name: "Add all" }).click();
-  await expect.poll(previews).toBe(3);
+  await expect
+    .poll(previews)
+    .toEqual([picked, picked, "import_preview /Users/x/Desktop/Exported Mail"]);
+  await expect(mailboxes.getByText("Fernhill", { exact: true })).toBeVisible();
+  await expect(mailboxes.getByText("part 2", { exact: true })).toHaveCount(0);
+  await expect(sheet.getByText("2 more mailboxes are in the same folder.")).toHaveCount(0);
+});
+
+test("Check again keeps the mailboxes left out, and Import leaves them out", async ({ page }) => {
+  const sheet = await openImport(page, "&importParts");
+  await sheet.getByRole("button", { name: "Choose…" }).click();
+  const mailboxes = sheet.getByRole("group", { name: "Mailboxes" });
+  // The header's checkbox, then the Inbox and its part 2.
+  const part = mailboxes.getByRole("checkbox").nth(2);
+  await part.uncheck();
+  await sheet.getByRole("button", { name: "Check again" }).click();
+  await expect
+    .poll(async () => (await order(page)).filter((o) => o.startsWith("import_preview")).length)
+    .toBe(2);
+  await expect(part).not.toBeChecked();
+  await expect(mailboxes.getByRole("checkbox").nth(1)).toBeChecked();
+  await sheet.getByRole("button", { name: /^Import \d/ }).click();
+  const started = (await order(page)).find((o) => o.startsWith("import_start "));
+  expect(JSON.parse(started!.slice("import_start ".length)).mailboxes).toEqual([["Inbox"]]);
+});
+
+test("counting an export's emails shows a bar that keeps still with less motion", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const sheet = await openImport(page, "&importHeld=preview");
+  await sheet.getByRole("button", { name: "Choose…" }).click();
+  const bar = sheet.getByRole("progressbar", { name: "Counting the emails" });
+  await expect(bar).toBeVisible();
+  expect(
+    await bar.evaluate((el) => (el as HTMLElement).getAnimations({ subtree: true }).length),
+  ).toBe(0);
+  await page.evaluate(() =>
+    (window as unknown as { __releaseImport: () => void }).__releaseImport(),
+  );
+  await expect(bar).toHaveCount(0);
+  await expect(sheet.getByText("Fernhill", { exact: true })).toBeVisible();
 });
 
 test("the header's checkbox chooses all mailboxes or none", async ({ page }) => {
@@ -163,6 +208,45 @@ test("a test run says so on the sheet, and a real one doesn't", async ({ page })
   const real = await openImport(page);
   await expect(real.getByRole("button", { name: "Choose…" })).toBeVisible();
   await expect(real.getByText(line)).toHaveCount(0);
+});
+
+test("an import kept as a test run says so, though the app wasn't started for one", async ({
+  page,
+}) => {
+  await page.goto(
+    "/tests/browser/harness.html?mode=shell&importEvents&importRunning&importStoredTestRun",
+  );
+  const tab = page.locator("[data-import-tab]");
+  await expect(tab).toContainText("Test run · Importing");
+  await tab.locator("button").first().click();
+  const going = page.getByRole("dialog", { name: /Importing into/ });
+  await expect(
+    going
+      .getByRole("status")
+      .filter({ hasText: "Test run: emails are read and counted, but nothing is sent to Gmail." }),
+  ).toBeVisible();
+  await expect(going.getByText("Checking", { exact: true }).first()).toBeVisible();
+  await expect(going.getByText("Uploading", { exact: true })).toHaveCount(0);
+  await going.getByRole("button", { name: "Stop import…" }).click();
+  const confirm = page.getByRole("dialog", { name: "Stop the import?" });
+  await expect(confirm).toContainText(
+    "This is a test run: nothing has been sent to Gmail, and nothing will be.",
+  );
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+
+  // Its report says what was checked, and nothing about Gmail retrying.
+  await progress(page, {
+    state: "done",
+    done: 60,
+    skipped: 0,
+    bytesDone: 100_000_000,
+    current: null,
+    finishedAt: Date.now(),
+  });
+  const report = page.getByRole("dialog", { name: "60 of 61 emails checked" });
+  await expect(report).toBeVisible();
+  await expect(report).toContainText("nothing was sent");
+  await expect(report.getByText(/retried until they were imported/)).toHaveCount(0);
 });
 
 test("the report lists an email that wasn't imported, and saves it", async ({ page }) => {
@@ -244,7 +328,8 @@ test("an event that comes before Import's answer isn't undone by it", async ({ p
 
 test("picking the same export again reads it again", async ({ page }) => {
   const sheet = await openImport(page);
-  const reads = async () => (await order(page)).filter((o) => o === "import_preview").length;
+  const reads = async () =>
+    (await order(page)).filter((o) => o.startsWith("import_preview")).length;
   await sheet.getByRole("button", { name: "Choose…" }).click();
   await expect(sheet.getByText("Fernhill", { exact: true })).toBeVisible();
   expect(await reads()).toBe(1);

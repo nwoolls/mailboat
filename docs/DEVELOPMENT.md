@@ -160,11 +160,13 @@ MAILBOAT_IMPORT_TEST_RUN=5 bun tauri dev
 File → Import Mail… then works as usual on a real export and a real
 account, with one difference: nothing is sent to Gmail. The export is read
 and every email is fingerprinted and recorded, the progress, pause, stop,
-minimized tab and report all run, and each email counts as done after the
-number of milliseconds given (`0` for none; 5 takes a few minutes for tens
-of thousands of emails). No label is made, and nothing is kept that a later
-real import would take for an email already in Gmail. Every screen of the
-import says it's a test run, and the sync log notes it. A test run stays one
+minimized tab and report all run, and each email that would be sent counts
+as done after the number of milliseconds given (`0` for none; 5 takes a few minutes for tens
+of thousands of emails). Set to anything else, it's still a test run, with
+no pause. No label is made, and the account's record of what's already in
+Gmail is left as it was, so a later real import sends what it would have.
+Every screen of the import, the minimized tab, the Stop question and the
+report say it's a test run, and the sync log notes it. A test run stays one
 when it's resumed, even after the app is started again without the variable;
 only imports started while it's set are test runs.
 
