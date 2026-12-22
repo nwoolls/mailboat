@@ -357,6 +357,17 @@ impl Respond for FakeGmail {
 }
 
 fn start(db: &Db, account: AccountId, source: &Path, opts: ImportOptions) -> ImportId {
+    start_as(db, account, source, opts, None)
+}
+
+/// [`start`], as a test run when `test_run` is given.
+fn start_as(
+    db: &Db,
+    account: AccountId,
+    source: &Path,
+    opts: ImportOptions,
+    test_run: Option<Duration>,
+) -> ImportId {
     run::create(
         db,
         &NewImport {
@@ -365,6 +376,7 @@ fn start(db: &Db, account: AccountId, source: &Path, opts: ImportOptions) -> Imp
             mailboxes: all_paths(),
             options: opts,
         },
+        test_run,
     )
     .unwrap()
 }
@@ -825,6 +837,7 @@ async fn closing_the_report_keeps_the_record_and_a_second_import_adds_nothing() 
             mailboxes: all_paths(),
             options: options(),
         },
+        None,
     );
     assert!(again.is_err());
     let (gmail, _) = client(&server.uri());
@@ -1055,6 +1068,7 @@ async fn a_label_made_meanwhile_is_found_and_one_gmail_refuses_pauses() {
             mailboxes: vec![vec!["Inbox".into(), "Clients".into()]],
             options: options(),
         },
+        None,
     )
     .unwrap();
     let (gmail, _) = client(&server.uri());
@@ -1416,4 +1430,203 @@ fn the_preview_counts_each_mailbox_and_names_its_label_both_ways() {
             ),
         ]
     );
+}
+
+#[tokio::test]
+async fn a_test_run_sends_nothing_and_a_real_import_after_it_sends_everything() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = export(
+        dir.path(),
+        &email("One", "1"),
+        &email("Two", "2"),
+        &email("Three", "3"),
+    );
+    let server = MockServer::start().await;
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let account = add_account(&db);
+
+    // Nothing is mounted: any request to Gmail would fail the run.
+    let id = start_as(&db, account, &source, options(), Some(Duration::ZERO));
+    assert!(import::progress(&db.conn(), id).unwrap().test_run);
+    // Paused at once, then resumed: it's still a test run, as it would be
+    // after the app was started again without one asked for.
+    let (gmail, _) = client(&server.uri());
+    let (report, _) = collector();
+    let paused = Arc::new(Control::default());
+    paused.pause();
+    within(run::run(db.clone(), gmail, id, paused, report))
+        .await
+        .unwrap();
+    assert_eq!(
+        import::progress(&db.conn(), id).unwrap().state,
+        ImportState::Paused
+    );
+    let (gmail, _) = client(&server.uri());
+    let (report, _) = collector();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
+    let progress = import::progress(&db.conn(), id).unwrap();
+    assert!(progress.test_run);
+    assert_eq!(progress.state, ImportState::Done);
+    assert_eq!(
+        (progress.emails, progress.done, progress.skipped),
+        (3, 3, 0)
+    );
+    assert!(server.received_requests().await.unwrap().is_empty());
+
+    // A real import of the same export afterwards sends every email: the
+    // test run left nothing saying they're in Gmail already.
+    import::dismiss(&db.conn(), id).unwrap();
+    mount_labels(&server).await;
+    let fake = FakeGmail::mount(&server).await;
+    let id = start(&db, account, &source, options());
+    assert!(!import::progress(&db.conn(), id).unwrap().test_run);
+    let (gmail, _) = client(&server.uri());
+    let (report, _) = collector();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
+    assert_eq!(fake.added().len(), 3);
+    assert_eq!(
+        import::progress(&db.conn(), id).unwrap().state,
+        ImportState::Done
+    );
+    // Never asked about the test run's stand-in, as an email in Gmail.
+    let asked: Vec<String> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.url.path().to_string())
+        .collect();
+    assert!(!asked.iter().any(|p| p.contains("test-run")), "{asked:?}");
+}
+
+#[tokio::test]
+async fn a_long_test_run_pause_hears_pause_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = export(
+        dir.path(),
+        &email("One", "1"),
+        &email("Two", "2"),
+        &email("Three", "3"),
+    );
+    let server = MockServer::start().await;
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let account = add_account(&db);
+    let id = start_as(
+        &db,
+        account,
+        &source,
+        options(),
+        Some(Duration::from_secs(600)),
+    );
+    let (gmail, _) = client(&server.uri());
+    let (report, _) = collector();
+    let control = Arc::new(Control::default());
+    let task = tokio::spawn(run::run(db.clone(), gmail, id, control.clone(), report));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    control.pause();
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .expect("the pause wasn't heard")
+        .unwrap()
+        .unwrap();
+    let progress = import::progress(&db.conn(), id).unwrap();
+    assert_eq!((progress.state, progress.done), (ImportState::Paused, 0));
+}
+
+/// Rows of (digest, Gmail ID or upload URL).
+type Entries = Vec<(Vec<u8>, String)>;
+
+/// What the account keeps about emails in Gmail: every entry of the record
+/// of imported emails and of uploads begun, in order.
+fn ledger(db: &Db) -> (Entries, Entries) {
+    let conn = db.conn();
+    let rows = |sql: &str| -> Entries {
+        let mut stmt = conn.prepare(sql).unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    };
+    (
+        rows("SELECT digest, gmail_message_id FROM imported_emails ORDER BY digest"),
+        rows("SELECT digest, upload_url FROM import_uploads ORDER BY digest"),
+    )
+}
+
+#[tokio::test]
+async fn a_test_run_leaves_what_a_real_import_recorded_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = export(
+        dir.path(),
+        &email("One", "1"),
+        &email("Two", "2"),
+        &email("Three", "3"),
+    );
+    let server = MockServer::start().await;
+    mount_labels(&server).await;
+    let fake = FakeGmail::mount(&server).await;
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let account = add_account(&db);
+
+    // A real import first, then an upload begun and not yet confirmed.
+    let id = start(&db, account, &source, options());
+    let (gmail, _) = client(&server.uri());
+    let (report, _) = collector();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
+    assert_eq!(fake.added().len(), 3);
+    import::dismiss(&db.conn(), id).unwrap();
+    db.conn()
+        .execute(
+            "INSERT INTO import_uploads (account_id, digest, upload_url)
+             SELECT account_id, digest, 'https://upload.example/one'
+             FROM imported_emails ORDER BY digest LIMIT 1",
+            [],
+        )
+        .unwrap();
+    let before = ledger(&db);
+    assert_eq!((before.0.len(), before.1.len()), (3, 1));
+    let asked = server.received_requests().await.unwrap().len();
+
+    // A test run of the same export changes none of it and asks Gmail
+    // nothing.
+    let id = start_as(&db, account, &source, options(), Some(Duration::ZERO));
+    let (gmail, _) = client(&server.uri());
+    let (report, _) = collector();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
+    let progress = import::progress(&db.conn(), id).unwrap();
+    assert_eq!((progress.state, progress.done), (ImportState::Done, 3));
+    assert_eq!(ledger(&db), before);
+    assert_eq!(server.received_requests().await.unwrap().len(), asked);
 }

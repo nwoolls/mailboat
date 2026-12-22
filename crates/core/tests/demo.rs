@@ -994,6 +994,7 @@ Made-up text.\n\n",
                 mark_read: true,
             },
         },
+        None,
     )
     .unwrap();
     tokio::time::timeout(

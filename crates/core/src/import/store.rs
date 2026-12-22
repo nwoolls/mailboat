@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use mail_parser::MessageParser;
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
 
 use super::mbox::{self, Found, Span};
 use super::{
@@ -73,11 +74,28 @@ fn json_error(e: serde_json::Error) -> CoreError {
     CoreError::Other(format!("import record: {e}"))
 }
 
+/// What's kept in `imports.options_json`: the person's choices, and for a
+/// test run, the pause per email (`run::test_run_from_env`).
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredOptions {
+    #[serde(flatten)]
+    options: ImportOptions,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    test_run_ms: Option<u64>,
+}
+
+fn stored_options(json: &str) -> Result<StoredOptions> {
+    serde_json::from_str(json).map_err(json_error)
+}
+
 /// An import's own row.
 #[derive(Debug, Clone)]
 pub(crate) struct ImportRow {
     pub account_id: AccountId,
     pub options: ImportOptions,
+    /// A test run, with its pause per email: nothing goes to Gmail.
+    pub test_run: Option<std::time::Duration>,
     pub state: ImportState,
     /// The export has been read and every email recorded.
     pub prepared: bool,
@@ -99,9 +117,11 @@ pub(crate) fn import(conn: &Connection, id: ImportId) -> Result<ImportRow> {
     .optional()?
     .ok_or_else(|| CoreError::NotFound(format!("import {}", id.0)))
     .and_then(|(account_id, options, state, prepared)| {
+        let stored = stored_options(&options)?;
         Ok(ImportRow {
             account_id,
-            options: serde_json::from_str(&options).map_err(json_error)?,
+            options: stored.options,
+            test_run: stored.test_run_ms.map(std::time::Duration::from_millis),
             state: parse_state(&state),
             prepared,
         })
@@ -120,13 +140,14 @@ pub(crate) struct MailboxRow {
     pub label_id: Option<String>,
 }
 
-/// Records a new import of these mailboxes (path and mbox file), still to
-/// be prepared. Only one import is kept at a time: a new one waits until
-/// the last one's report is closed.
+/// Records a new import of these mailboxes, still to be prepared. Only one
+/// import is kept at a time: a new one waits until the last one's report is
+/// closed.
 pub(crate) fn create(
     conn: &mut Connection,
     new: &NewImport,
-    mailboxes: &[(Vec<String>, PathBuf)],
+    mailboxes: &[super::export::FoundMailbox],
+    test_run: Option<std::time::Duration>,
 ) -> Result<ImportId> {
     if active(conn)?.is_some() {
         return Err(CoreError::Invalid(
@@ -140,22 +161,27 @@ pub(crate) fn create(
         params![
             new.account_id,
             new.source,
-            serde_json::to_string(&new.options).map_err(json_error)?,
+            serde_json::to_string(&StoredOptions {
+                options: new.options,
+                test_run_ms: test_run.map(|d| d.as_millis() as u64),
+            })
+            .map_err(json_error)?,
             now_millis()
         ],
     )?;
     let id = ImportId(tx.last_insert_rowid());
-    for (position, (path, file)) in mailboxes.iter().enumerate() {
+    for (position, m) in mailboxes.iter().enumerate() {
         tx.execute(
             "INSERT INTO import_mailboxes (import_id, position, path_json, file, label, inbox)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
                 id,
                 position as i64,
-                serde_json::to_string(path).map_err(json_error)?,
-                file.to_string_lossy(),
-                label_for(path, new.options.labels),
-                is_top_inbox(path),
+                serde_json::to_string(&m.path).map_err(json_error)?,
+                m.file.to_string_lossy(),
+                // A part of a split mailbox goes where its first part goes.
+                label_for(&m.label_path, new.options.labels),
+                is_top_inbox(&m.label_path),
             ],
         )?;
     }
@@ -460,6 +486,29 @@ pub(crate) fn mark_done(
     Ok(())
 }
 
+/// A test run's email counts as done, with only this import's own
+/// counts changed: the account's record of emails in Gmail and any upload
+/// begun earlier are left as they are, so a real import later finds what
+/// it would have found without the test run.
+pub(crate) fn mark_test_done(
+    conn: &mut Connection,
+    import: ImportId,
+    item: ImportItemId,
+    stand_in: &str,
+) -> Result<()> {
+    let tx = conn.transaction()?;
+    finish_item(
+        &tx,
+        import,
+        item,
+        "state = 'done', gmail_id = ?3",
+        &[&stand_in],
+        "done",
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// Records that Gmail has the email (an upload found finished), without
 /// marking it done: its labels are reconciled next, as for any email the
 /// account already has, and if that fails the ID isn't lost.
@@ -566,10 +615,10 @@ pub fn dismiss(conn: &Connection, id: ImportId) -> Result<()> {
 /// Read from the running counts kept with each mailbox, so it costs the
 /// same however large the import.
 pub fn progress(conn: &Connection, id: ImportId) -> Result<ImportProgress> {
-    let (account_id, source, state, reason, detail, prepared, started, finished) = conn
+    let (account_id, source, state, reason, detail, prepared, started, finished, options) = conn
         .query_row(
             "SELECT account_id, source, state, pause_reason, pause_detail, prepared_bytes,
-                    started_at, finished_at
+                    started_at, finished_at, options_json
              FROM imports WHERE id = ?1",
             [id],
             |r| {
@@ -582,6 +631,7 @@ pub fn progress(conn: &Connection, id: ImportId) -> Result<ImportProgress> {
                     r.get::<_, i64>(5)?,
                     r.get::<_, i64>(6)?,
                     r.get::<_, Option<i64>>(7)?,
+                    r.get::<_, String>(8)?,
                 ))
             },
         )
@@ -622,6 +672,7 @@ pub fn progress(conn: &Connection, id: ImportId) -> Result<ImportProgress> {
         prepared_bytes: prepared as u64,
         started_at: started,
         finished_at: finished,
+        test_run: stored_options(&options)?.test_run_ms.is_some(),
     };
     for (path, label, emails, done, skipped, bytes, bytes_done) in counted {
         progress.emails += emails as u32;
@@ -849,6 +900,83 @@ mod tests {
     use crate::import::LabelStyle;
 
     #[test]
+    fn options_saved_before_test_runs_still_load() {
+        let stored =
+            stored_options(r#"{"labels":"nested","topToInbox":true,"markRead":true}"#).unwrap();
+        assert_eq!(stored.test_run_ms, None);
+        assert_eq!(
+            stored.options,
+            ImportOptions {
+                labels: LabelStyle::Nested,
+                top_to_inbox: true,
+                mark_read: true,
+            }
+        );
+        let test_run = stored_options(
+            r#"{"labels":"flat","topToInbox":false,"markRead":false,"testRunMs":0}"#,
+        )
+        .unwrap();
+        assert_eq!(test_run.test_run_ms, Some(0));
+    }
+
+    #[test]
+    fn a_part_of_a_split_mailbox_goes_where_its_first_part_goes() {
+        let db = Db::open_in_memory().unwrap();
+        let account = accounts::upsert(
+            &db.conn(),
+            &accounts::NewAccount {
+                google_sub: "a",
+                email: "maya.chen@x.example",
+                display_name: None,
+                avatar_url: None,
+                oauth_client: "default",
+            },
+        )
+        .unwrap()
+        .id;
+        let found = |path: &[&str], label_path: &[&str], part| super::super::export::FoundMailbox {
+            path: path.iter().map(|s| s.to_string()).collect(),
+            label_path: label_path.iter().map(|s| s.to_string()).collect(),
+            file: format!("/exports/{}.mbox/mbox", path.join("/")).into(),
+            part,
+        };
+        let chosen = [
+            found(&["Inbox"], &["Inbox"], None),
+            found(&["Inbox 2"], &["Inbox"], Some(2)),
+            found(&["Inbox", "Clients 2"], &["Inbox", "Clients"], Some(2)),
+        ];
+        let new = NewImport {
+            account_id: account,
+            source: "/exports".into(),
+            mailboxes: chosen.iter().map(|m| m.path.clone()).collect(),
+            options: ImportOptions {
+                labels: LabelStyle::Nested,
+                top_to_inbox: true,
+                mark_read: false,
+            },
+        };
+        let mut conn = db.conn();
+        let id = create(&mut conn, &new, &chosen, None).unwrap();
+        let rows: Vec<(Vec<String>, Option<String>, bool)> = mailboxes(&conn, id)
+            .unwrap()
+            .into_iter()
+            .map(|m| (m.path, m.label, m.inbox))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (vec!["Inbox".to_string()], None, true),
+                (vec!["Inbox 2".to_string()], None, true),
+                (
+                    vec!["Inbox".to_string(), "Clients 2".to_string()],
+                    Some("Clients".to_string()),
+                    false
+                ),
+            ]
+        );
+    }
+
+    #[test]
     fn an_email_over_gmails_limit_is_skipped_and_left_out_of_the_bytes() {
         let db = Db::open_in_memory().unwrap();
         let account = accounts::upsert(
@@ -877,7 +1005,13 @@ mod tests {
         let id = create(
             &mut conn,
             &new,
-            &[(vec!["Inbox".into()], "/exports/Inbox.mbox/mbox".into())],
+            &[super::super::export::FoundMailbox {
+                path: vec!["Inbox".into()],
+                label_path: vec!["Inbox".into()],
+                file: "/exports/Inbox.mbox/mbox".into(),
+                part: None,
+            }],
+            None,
         )
         .unwrap();
         let mailbox = mailboxes(&conn, id).unwrap()[0].id;

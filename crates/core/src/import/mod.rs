@@ -44,8 +44,12 @@ pub const MAX_EMAIL: u64 = 150 * 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewMailbox {
-    /// Its name and the names of the folders it's in, outermost first.
+    /// Its name and the names of the folders it's in, outermost first, as
+    /// the export names them (this is how the import refers to it).
     pub path: Vec<String>,
+    /// The name to show: as the person gave it in Mail (`A/C` for Mail's
+    /// `A÷C`), without a part's number.
+    pub name: String,
     pub emails: u32,
     pub bytes: u64,
     /// Emails over [`MAX_EMAIL`], which will be skipped.
@@ -54,6 +58,12 @@ pub struct PreviewMailbox {
     /// for the top Inbox), so the screen shows the names the import uses.
     pub nested_label: Option<String>,
     pub flat_label: Option<String>,
+    /// Which part it is (2, 3, …) of a mailbox Mail split into parts; its
+    /// emails go where the first part's go.
+    pub part: Option<u32>,
+    /// It's the export's top Inbox (or a part of it): its emails go to
+    /// Gmail's Inbox, or are archived, instead of getting a label.
+    pub top_inbox: bool,
 }
 
 /// What an export holds, before anything is imported.
@@ -63,6 +73,20 @@ pub struct ExportPreview {
     /// The name of what was picked, for the screen.
     pub name: String,
     pub mailboxes: Vec<PreviewMailbox>,
+    /// Mailboxes Mail is still exporting, left out.
+    pub still_exporting: u32,
+    /// Other exports saved in the same folder as a single picked mailbox.
+    pub beside: Option<Beside>,
+}
+
+/// Exports saved next to the one picked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Beside {
+    /// The folder holding them all, to pick instead.
+    pub folder: String,
+    /// How many others are there.
+    pub count: u32,
 }
 
 /// How mailboxes become Gmail labels.
@@ -185,6 +209,8 @@ pub struct ImportProgress {
     pub prepared_bytes: u64,
     pub started_at: i64,
     pub finished_at: Option<i64>,
+    /// A test run: nothing is sent to Gmail (`run::test_run_from_env`).
+    pub test_run: bool,
 }
 
 /// An email that wasn't imported, for the report.
@@ -280,24 +306,32 @@ pub fn parents(label: &str) -> Vec<String> {
 /// Counts the emails in each mailbox of `source` (reading every byte, but
 /// fingerprinting nothing), for the screen that chooses what to import.
 pub fn preview(source: &std::path::Path) -> crate::error::Result<ExportPreview> {
-    let found = export::find(source)?;
-    let mut mailboxes = Vec::with_capacity(found.len());
-    for mailbox in found {
+    let found = export::find_all(source)?;
+    let mut mailboxes = Vec::with_capacity(found.mailboxes.len());
+    for mailbox in found.mailboxes {
         let emails = mbox::scan(&mailbox.file, false, |_| true)?;
         // As the import names them (`store::create`).
-        let label = |style| label_for(&mailbox.path, style);
+        let label = |style| label_for(&mailbox.label_path, style);
         mailboxes.push(PreviewMailbox {
             nested_label: label(LabelStyle::Nested),
             flat_label: label(LabelStyle::Flat),
             emails: emails.len() as u32,
             bytes: emails.iter().map(|e| e.span.len).sum(),
             too_large: emails.iter().filter(|e| e.span.len > MAX_EMAIL).count() as u32,
+            part: mailbox.part,
+            top_inbox: is_top_inbox(&mailbox.label_path),
+            name: mailbox.label_path.last().cloned().unwrap_or_default(),
             path: mailbox.path,
         });
     }
     Ok(ExportPreview {
         name: mbox::file_name(source),
         mailboxes,
+        still_exporting: found.still_exporting,
+        beside: found.beside.map(|(folder, count)| Beside {
+            folder: folder.to_string_lossy().into_owned(),
+            count,
+        }),
     })
 }
 
@@ -307,6 +341,16 @@ mod tests {
 
     fn p(path: &str) -> Vec<String> {
         path.split('/').map(String::from).collect()
+    }
+
+    #[test]
+    fn a_slash_in_a_mailboxs_name_does_not_nest_its_label() {
+        // Mail's `A÷C.mbox`, put back to `A/C` by `export`.
+        let path = vec!["Inbox".to_string(), "Sent 1/1/22".to_string()];
+        assert_eq!(
+            label_for(&path, LabelStyle::Nested).as_deref(),
+            Some("Sent 1-1-22")
+        );
     }
 
     #[test]

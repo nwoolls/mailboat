@@ -37,6 +37,10 @@ pub struct Imports {
     /// The commands read only what was chosen here, never a path the page
     /// makes up.
     chosen: HashSet<PathBuf>,
+    /// The folder a mailbox chosen in the dialog sits in, when other
+    /// exports are there too (the sheet's Add all). Kept apart from
+    /// `chosen`, so reading one never opens up the folder above it.
+    beside: HashSet<PathBuf>,
     /// Accounts being removed (`None`: all data being deleted): no task
     /// starts for them meanwhile.
     closing: Vec<Option<AccountId>>,
@@ -48,10 +52,12 @@ struct Task {
     handle: tauri::async_runtime::JoinHandle<()>,
 }
 
-/// `source` if the person chose it in the dialog.
+/// `source` if the person chose it in the dialog, or it's the folder such
+/// a choice sits in, offered with Add all.
 fn chosen(state: &AppState, source: &str) -> CmdResult<PathBuf> {
     let path = PathBuf::from(source);
-    if state.imports.lock().unwrap().chosen.contains(&path) {
+    let imports = state.imports.lock().unwrap();
+    if imports.chosen.contains(&path) || imports.beside.contains(&path) {
         Ok(path)
     } else {
         Err(CoreError::Invalid("choose the export again".into()).into())
@@ -228,7 +234,7 @@ pub async fn import_choose(app: AppHandle) -> CmdResult<Option<String>> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()
-        .set_title("Choose a mailbox exported from Apple Mail")
+        .set_title("Choose an Apple Mail export: a mailbox, or the folder holding several")
         .pick_folder(move |folder| {
             let _ = tx.send(folder);
         });
@@ -246,6 +252,15 @@ pub async fn import_choose(app: AppHandle) -> CmdResult<Option<String>> {
     Ok(Some(text))
 }
 
+/// Whether imports in this run of the app are test runs, which send
+/// nothing to Gmail (the app was started with `<PREFIX>_IMPORT_TEST_RUN`
+/// set; see `run::test_run_from_env`).
+#[tauri::command]
+#[specta::specta]
+pub fn import_test_run() -> bool {
+    run::test_run_from_env().is_some()
+}
+
 /// The mailboxes in an export and how many emails each holds. Reads the
 /// whole export, so it can take a few seconds for a large one.
 #[tauri::command]
@@ -255,9 +270,22 @@ pub async fn import_preview(
     source: String,
 ) -> CmdResult<ExportPreview> {
     let source = chosen(&state, &source)?;
-    let preview = tauri::async_runtime::spawn_blocking(move || import::preview(&source))
+    let picked = state.imports.lock().unwrap().chosen.contains(&source);
+    let mut preview = tauri::async_runtime::spawn_blocking(move || import::preview(&source))
         .await
         .map_err(|e| CoreError::Other(format!("reading the export: {e}")))??;
+    // The folder a mailbox chosen in the dialog sits in, when other exports
+    // are there too: the sheet offers to add them, which reads that folder.
+    // Only one step up from a real choice, and never a whole disk or a
+    // mounted volume's top.
+    let folder = preview.beside.as_ref().map(|b| PathBuf::from(&b.folder));
+    match folder {
+        Some(folder) if picked && import::export::may_open_beside(&folder) => {
+            state.imports.lock().unwrap().beside.insert(folder);
+        }
+        Some(_) => preview.beside = None,
+        None => {}
+    }
     Ok(preview)
 }
 
@@ -273,9 +301,18 @@ pub async fn import_start(
     // Only accounts the app has, signed in.
     mail_core::db::accounts::get(&state.db.conn(), request.account_id)?;
     state.gmail_for(request.account_id)?;
+    // A test run when the app was started with one asked for; kept with
+    // the import, so it stays one when resumed (`run::test_run_from_env`).
+    let test_run = run::test_run_from_env();
+    if test_run.is_some() {
+        state.sync_log.write(
+            request.account_id,
+            "import test run: nothing is sent to Gmail",
+        );
+    }
     let id = {
         let db = state.db.clone();
-        tauri::async_runtime::spawn_blocking(move || run::create(&db, &request))
+        tauri::async_runtime::spawn_blocking(move || run::create(&db, &request, test_run))
             .await
             .map_err(|e| CoreError::Other(format!("starting the import: {e}")))??
     };

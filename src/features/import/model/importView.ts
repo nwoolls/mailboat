@@ -13,9 +13,19 @@ export function pathKey(path: string[]): string {
   return JSON.stringify(path);
 }
 
-/** Whether a mailbox is the export's top Inbox (`import::is_top_inbox`). */
-export function isTopInbox(path: string[]): boolean {
-  return path.length === 1 && path[0]!.toLowerCase() === "inbox";
+/** The line under the mailboxes when Mail is still writing some of them. */
+export function stillExportingLine(mailboxes: number): string {
+  const which = mailboxes === 1 ? "1 mailbox" : `${mailboxes.toLocaleString("en-US")} mailboxes`;
+  return `Mail is still exporting ${which}. Choose the folder again when it’s done to include ${mailboxes === 1 ? "it" : "them"}.`;
+}
+
+/** The line offering the other exports saved beside a single picked one. */
+export function besideLine(mailboxes: number): string {
+  const which =
+    mailboxes === 1
+      ? "1 more mailbox is"
+      : `${mailboxes.toLocaleString("en-US")} more mailboxes are`;
+  return `${which} in the same folder.`;
 }
 
 /** What the Gmail label column shows for a mailbox, with the choices made. */
@@ -26,8 +36,7 @@ export function labelShown(
 ): { text: string; muted: boolean } {
   const label = style === "nested" ? mailbox.nestedLabel : mailbox.flatLabel;
   if (label) return { text: label, muted: false };
-  if (isTopInbox(mailbox.path))
-    return { text: topToInbox ? "Inbox" : "None, archived", muted: true };
+  if (mailbox.topInbox) return { text: topToInbox ? "Inbox" : "None, archived", muted: true };
   return { text: "None", muted: true };
 }
 
@@ -164,6 +173,12 @@ export function tabLines(
   p: ImportProgress,
   left: string | null,
 ): { title: string; detail: string } {
+  const lines = importLines(p, left);
+  // A test run sends nothing, so the tab never passes for an import.
+  return p.testRun ? { ...lines, title: `Test run · ${lines.title}` } : lines;
+}
+
+function importLines(p: ImportProgress, left: string | null): { title: string; detail: string } {
   const emails = `${p.done.toLocaleString("en-US")} of ${count(p.emails, "email")}`;
   switch (p.state) {
     case "preparing":

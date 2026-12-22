@@ -27,7 +27,8 @@ import {
   count,
   emailDate,
   finished,
-  isTopInbox,
+  besideLine,
+  stillExportingLine,
   labelShown,
   mailboxStates,
   pathKey,
@@ -86,6 +87,16 @@ function Sheet({
   }, []);
   const accounts = useAccounts().data ?? [];
   const wide = progress !== null && finished(progress) && progress.skipped > 0;
+  // A test run sends nothing to Gmail, said on every screen so it's never
+  // taken for a real import: the import's own record once it's made, and
+  // before that, whether the app was started for test runs.
+  const startsTestRun = useQuery({
+    queryKey: ["importTestRun"],
+    queryFn: () => commands.importTestRun(),
+    enabled: IS_TAURI && progress === null,
+    staleTime: Infinity,
+  }).data;
+  const testRun = progress ? progress.testRun : startsTestRun === true;
   return (
     <dialog
       ref={ref}
@@ -108,6 +119,14 @@ function Sheet({
         wide ? "w-[min(55rem,calc(100vw-4rem))]" : "w-[min(41rem,calc(100vw-4rem))]"
       }`}
     >
+      {testRun && (
+        <p
+          role="status"
+          className="mx-5 mt-4 -mb-2 rounded-md bg-warn/15 px-2.5 py-1.5 text-[12px] text-warn-ink"
+        >
+          Test run: emails are read and counted, but nothing is sent to Gmail.
+        </p>
+      )}
       {progress === null ? (
         <Choose accounts={accounts} selectedAccount={selectedAccount} />
       ) : finished(progress) ? (
@@ -122,10 +141,13 @@ function Sheet({
 function Header({
   title,
   subtitle,
+  note,
   children,
 }: {
   title: string;
   subtitle: string;
+  /** A second line under the subtitle. */
+  note?: string;
   children?: React.ReactNode;
 }) {
   return (
@@ -135,6 +157,7 @@ function Header({
           {title}
         </h2>
         <p className="mt-1 text-content/60">{subtitle}</p>
+        {note && <p className="mt-1 text-content/60">{note}</p>}
       </div>
       {children}
     </header>
@@ -179,7 +202,7 @@ function Choose({
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const [labels, setLabels] = useState<LabelStyle>("nested");
   const [topToInbox, setTopToInbox] = useState(true);
-  const [markRead, setMarkRead] = useState(true);
+  const [markRead, setMarkRead] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -187,10 +210,7 @@ function Choose({
     setError(null);
     try {
       const path = await unwrap(commands.importChoose());
-      if (path) {
-        setPicked((was) => ({ source: path, n: (was?.n ?? 0) + 1 }));
-        setOff(new Set());
-      }
+      if (path) read(path);
     } catch (e) {
       setError(errorText(e));
     }
@@ -198,10 +218,19 @@ function Choose({
 
   const mailboxes = preview.data?.mailboxes ?? [];
   const chosen = new Set(mailboxes.map((m) => pathKey(m.path)).filter((k) => !off.has(k)));
+  const allChosen = mailboxes.length > 0 && chosen.size === mailboxes.length;
   const totals = preview.data ? selection(preview.data, chosen) : null;
   const line = totals ? selectionLine(totals) : null;
   const sending = totals ? totals.emails - totals.tooLarge : 0;
-  const hasTop = mailboxes.some((m) => isTopInbox(m.path) && chosen.has(pathKey(m.path)));
+  const hasTop = mailboxes.some((m) => m.topInbox && chosen.has(pathKey(m.path)));
+  const stillExporting = preview.data?.stillExporting ?? 0;
+  const beside = preview.data?.beside ?? null;
+  // Reads the export again, keeping what was left out (a mailbox found
+  // since is chosen), or reads another folder in its place.
+  const read = (path: string) => {
+    setPicked((was) => ({ source: path, n: (was?.n ?? 0) + 1 }));
+    if (path !== source) setOff(new Set());
+  };
 
   const start = async () => {
     if (!into || !source) return;
@@ -230,6 +259,7 @@ function Choose({
       <Header
         title="Import mail into Gmail"
         subtitle="Emails from an Apple Mail export are added to the account you choose, with their original dates."
+        note="In Mail, select a mailbox and any subfolders you want, then choose Mailbox → Export Mailbox. Mail saves each one as its own .mbox; choose the folder they were saved in."
       />
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
         <div className="grid grid-cols-[6rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5">
@@ -282,68 +312,134 @@ function Choose({
           </p>
         )}
         {source && preview.isPending && (
-          <p className="text-content/60">
-            Counting the emails in each mailbox. A large export takes a few seconds.
-          </p>
+          <div className="flex flex-col gap-2">
+            <p className="text-content/60">
+              Counting the emails in each mailbox. A large export takes a few seconds.
+            </p>
+            <div
+              role="progressbar"
+              aria-label="Counting the emails"
+              className="h-2 overflow-hidden rounded bg-content/[0.08]"
+            >
+              <div className="bar-unknown h-2 rounded bg-accent" />
+            </div>
+          </div>
         )}
         {mailboxes.length > 0 && (
           <div
             role="group"
             aria-label="Mailboxes"
-            className="flex flex-col gap-0.5 rounded-lg bg-content/[0.03] p-1.5 ring-1 ring-content/[0.06]"
+            // Only the list scrolls: it gives up height first, so the
+            // account and export above it and the choices and Import below
+            // stay in view (the body still scrolls in a very short window).
+            className="flex min-h-32 flex-col gap-0.5 rounded-lg bg-content/[0.03] p-1.5 ring-1 ring-content/[0.06]"
           >
             <div className="grid h-6 grid-cols-[minmax(0,1fr)_5rem_5rem_10rem] items-center px-2.5 text-[11px] text-content/50">
-              <span>Mailbox</span>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  aria-label="All mailboxes"
+                  checked={allChosen}
+                  // Some chosen: a dash, as lists of checkboxes show it.
+                  ref={(el) => {
+                    if (el) el.indeterminate = !allChosen && chosen.size > 0;
+                  }}
+                  onChange={() =>
+                    setOff(allChosen ? new Set(mailboxes.map((m) => pathKey(m.path))) : new Set())
+                  }
+                  className="m-0 accent-accent"
+                />
+                Mailbox
+              </label>
               <span className="text-right">Emails</span>
               <span className="text-right">Size</span>
               <span className="pl-4">Gmail label</span>
             </div>
-            {mailboxes.map((m) => {
-              const key = pathKey(m.path);
-              const on = chosen.has(key);
-              const label = labelShown(m, labels, topToInbox);
-              return (
-                <label
-                  key={key}
-                  className="grid h-[30px] grid-cols-[minmax(0,1fr)_5rem_5rem_10rem] items-center rounded-md px-2.5 hover:bg-content/[0.04]"
-                >
-                  <span
-                    className="flex min-w-0 items-center gap-2"
-                    style={{ paddingLeft: (m.path.length - 1) * 22 }}
+            <div className="-mr-1 flex min-h-0 flex-col gap-0.5 overflow-y-auto pr-1">
+              {mailboxes.map((m) => {
+                const key = pathKey(m.path);
+                const on = chosen.has(key);
+                const label = labelShown(m, labels, topToInbox);
+                return (
+                  <label
+                    key={key}
+                    className="grid h-[30px] grid-cols-[minmax(0,1fr)_5rem_5rem_10rem] items-center rounded-md px-2.5 hover:bg-content/[0.04]"
                   >
-                    <input
-                      type="checkbox"
-                      checked={on}
-                      onChange={() => {
-                        const next = new Set(off);
-                        if (on) next.add(key);
-                        else next.delete(key);
-                        setOff(next);
-                      }}
-                      className="m-0 accent-accent"
-                    />
-                    <span className="truncate">{m.path[m.path.length - 1]}</span>
-                    {m.tooLarge > 0 && (
-                      <span
-                        title="Larger than Gmail's 150 MB limit, so they'll be skipped"
-                        className="shrink-0 rounded-full bg-warn/15 px-1.5 text-[11px] text-warn-ink"
-                      >
-                        {m.tooLarge.toLocaleString("en-US")} too large
-                      </span>
-                    )}
-                  </span>
-                  <span className="text-right text-content/60 tabular-nums">
-                    {m.emails.toLocaleString("en-US")}
-                  </span>
-                  <span className="text-right text-content/60 tabular-nums">
-                    {formatSize(m.bytes)}
-                  </span>
-                  <span className={`truncate pl-4 ${!on || label.muted ? "text-content/45" : ""}`}>
-                    {on ? label.text : "—"}
-                  </span>
-                </label>
-              );
-            })}
+                    <span
+                      className="flex min-w-0 items-center gap-2"
+                      style={{ paddingLeft: (m.path.length - 1) * 22 }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        onChange={() => {
+                          const next = new Set(off);
+                          if (on) next.add(key);
+                          else next.delete(key);
+                          setOff(next);
+                        }}
+                        className="m-0 accent-accent"
+                      />
+                      <span className="truncate">{m.name}</span>
+                      {m.part !== null && (
+                        <span
+                          title="Mail exports a large mailbox in parts. This one goes where the first part goes."
+                          className="shrink-0 text-[12px] text-content/55"
+                        >
+                          part {m.part}
+                        </span>
+                      )}
+                      {m.tooLarge > 0 && (
+                        <span
+                          title="Larger than Gmail's 150 MB limit, so they'll be skipped"
+                          className="shrink-0 rounded-full bg-warn/15 px-1.5 text-[11px] text-warn-ink"
+                        >
+                          {m.tooLarge.toLocaleString("en-US")} too large
+                        </span>
+                      )}
+                    </span>
+                    <span className="text-right text-content/60 tabular-nums">
+                      {m.emails.toLocaleString("en-US")}
+                    </span>
+                    <span className="text-right text-content/60 tabular-nums">
+                      {formatSize(m.bytes)}
+                    </span>
+                    <span
+                      className={`truncate pl-4 ${!on || label.muted ? "text-content/45" : ""}`}
+                    >
+                      {on ? label.text : "—"}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {beside && (
+          <div className="-mt-1.5 flex items-center gap-2.5 px-2">
+            <span className="flex-1 text-[12px] text-content/60">{besideLine(beside.count)}</span>
+            <button
+              type="button"
+              className={`${BUTTON} h-6 text-[12px]`}
+              onClick={() => read(beside.folder)}
+            >
+              Add all
+            </button>
+          </div>
+        )}
+        {stillExporting > 0 && source && (
+          <div className="-mt-1.5 flex items-center gap-2.5 px-2">
+            <span className="flex-1 text-[12px] text-content/60">
+              {stillExportingLine(stillExporting)}
+            </span>
+            <button
+              type="button"
+              className={`${BUTTON} h-6 text-[12px]`}
+              onClick={() => read(source)}
+            >
+              Check again
+            </button>
           </div>
         )}
 
@@ -608,7 +704,13 @@ function Progress({
                       : "text-content/40"
                 }`}
               >
-                {state === "done" ? "Done" : state === "uploading" ? "Uploading" : "Waiting"}
+                {state === "done"
+                  ? "Done"
+                  : state === "uploading"
+                    ? p.testRun
+                      ? "Checking"
+                      : "Uploading"
+                    : "Waiting"}
               </span>
             </li>
           ))}
@@ -671,10 +773,14 @@ function Progress({
             });
           }}
         >
-          <p>
-            The {count(p.done, "email")} already imported stay in Gmail. The rest aren’t sent.
-            Importing the same export again later adds only the emails not yet imported.
-          </p>
+          {p.testRun ? (
+            <p>This is a test run: nothing has been sent to Gmail, and nothing will be.</p>
+          ) : (
+            <p>
+              The {count(p.done, "email")} already imported stay in Gmail. The rest aren’t sent.
+              Importing the same export again later adds only the emails not yet imported.
+            </p>
+          )}
         </ConfirmDialog>
       )}
     </>
@@ -712,12 +818,15 @@ function Report({
         </span>
         <div className="min-w-0 flex-1">
           <h2 id="import-title" className="text-base font-semibold">
-            {stopped
-              ? `Import stopped: ${p.done.toLocaleString("en-US")} of ${count(p.emails, "email")} imported`
-              : `${p.done.toLocaleString("en-US")} of ${count(p.emails, "email")} imported`}
+            {`${stopped ? (p.testRun ? "Test run stopped: " : "Import stopped: ") : ""}${p.done.toLocaleString("en-US")} of ${count(p.emails, "email")} ${p.testRun ? "checked" : "imported"}`}
           </h2>
           <p className="mt-1 text-content/60">
-            {[`Into ${account?.email ?? "Gmail"} from ${p.sourceName}`, took && `took ${took}`]
+            {[
+              p.testRun
+                ? `Test run for ${account?.email ?? "Gmail"} from ${p.sourceName}: nothing was sent`
+                : `Into ${account?.email ?? "Gmail"} from ${p.sourceName}`,
+              took && `took ${took}`,
+            ]
               .filter(Boolean)
               .join(" · ")}
           </p>
@@ -806,7 +915,7 @@ function Report({
             </div>
           </section>
         )}
-        {!stopped && (
+        {!stopped && !p.testRun && (
           <p className="text-[12px] text-content/60">
             Emails Gmail refused for a temporary reason (a busy server, a dropped connection) were
             retried until they were imported, so they aren’t listed.

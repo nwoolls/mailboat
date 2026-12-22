@@ -344,6 +344,12 @@ export const commands = {
 	 *  whole export, so it can take a few seconds for a large one.
 	 */
 	importPreview: (source: string) => typedError<ExportPreview, AppError>(__TAURI_INVOKE("import_preview", { source })),
+	/**
+	 *  Whether imports in this run of the app are test runs, which send
+	 *  nothing to Gmail (the app was started with `<PREFIX>_IMPORT_TEST_RUN`
+	 *  set; see `run::test_run_from_env`).
+	 */
+	importTestRun: () => __TAURI_INVOKE<boolean>("import_test_run"),
 	/**  Starts importing the chosen mailboxes, in the background. */
 	importStart: (request: NewImport) => typedError<ImportProgress, AppError>(__TAURI_INVOKE("import_start", { request })),
 	/**
@@ -374,6 +380,8 @@ export const commands = {
 	preparedBytes: number,
 	startedAt: number,
 	finishedAt: number | null,
+	/**  A test run: nothing is sent to Gmail (`run::test_run_from_env`). */
+	testRun: boolean,
 } | null, AppError>(__TAURI_INVOKE("import_status")),
 	/**  Pauses an import after the email being sent. */
 	importPause: (id: ImportId) => typedError<null, AppError>(__TAURI_INVOKE("import_pause", { id })),
@@ -1215,6 +1223,14 @@ export type AutoValue =
 /**  Today's date. */
 "today";
 
+/**  Exports saved next to the one picked. */
+export type Beside = {
+	/**  The folder holding them all, to pick instead. */
+	folder: string,
+	/**  How many others are there. */
+	count: number,
+};
+
 /**  What the app keeps on this Mac, for Settings → Advanced. */
 export type CacheSize = {
 	/**
@@ -1489,6 +1505,10 @@ export type ExportPreview = {
 	/**  The name of what was picked, for the screen. */
 	name: string,
 	mailboxes: PreviewMailbox[],
+	/**  Mailboxes Mail is still exporting, left out. */
+	stillExporting: number,
+	/**  Other exports saved in the same folder as a single picked mailbox. */
+	beside: Beside | null,
 };
 
 /**  What a field holds, which decides how it's asked for. */
@@ -1635,6 +1655,8 @@ export type ImportProgress = {
 	preparedBytes: number,
 	startedAt: number,
 	finishedAt: number | null,
+	/**  A test run: nothing is sent to Gmail (`run::test_run_from_env`). */
+	testRun: boolean,
 };
 
 /**
@@ -2332,8 +2354,16 @@ export type PolarPage = "checkout" | "portal";
 
 /**  One mailbox of an export, counted (`preview`). */
 export type PreviewMailbox = {
-	/**  Its name and the names of the folders it's in, outermost first. */
+	/**
+	 *  Its name and the names of the folders it's in, outermost first, as
+	 *  the export names them (this is how the import refers to it).
+	 */
 	path: string[],
+	/**
+	 *  The name to show: as the person gave it in Mail (`A/C` for Mail's
+	 *  `A÷C`), without a part's number.
+	 */
+	name: string,
 	emails: number,
 	bytes: number,
 	/**  Emails over [`MAX_EMAIL`], which will be skipped. */
@@ -2344,6 +2374,16 @@ export type PreviewMailbox = {
 	 */
 	nestedLabel: string | null,
 	flatLabel: string | null,
+	/**
+	 *  Which part it is (2, 3, …) of a mailbox Mail split into parts; its
+	 *  emails go where the first part's go.
+	 */
+	part: number | null,
+	/**
+	 *  It's the export's top Inbox (or a part of it): its emails go to
+	 *  Gmail's Inbox, or are archived, instead of getting a label.
+	 */
+	topInbox: boolean,
 };
 
 /**  Whether a provider can be used now, and if not, what to do about it. */
