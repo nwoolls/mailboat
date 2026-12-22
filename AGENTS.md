@@ -113,10 +113,12 @@ How this is enforced:
   (that section says how), and so does the version's What's new page
   (`website/whats-new/<version>/`), since the app shows it before the
   release docs merge. The release session (each beta and the stable)
-  curates the notes, checks the new features show in demo mode, takes their
-  screenshots and loops, and puts them on that page; the release docs pull
-  request then reuses them (`docs/DEVELOPMENT.md` → Releasing → What's new
-  pages; owner, 2026-12-21).
+  curates the notes, checks that everything the page mentions (smaller
+  changes too) can be shown in demo mode and makes it showable in the same
+  pull request where it can't (owner, 2026-12-22), takes screenshots and
+  loops where a picture helps, adds them to `gallery.sh`, and puts them on
+  that page; the release docs pull request then reuses them
+  (`docs/DEVELOPMENT.md` → Releasing → What's new pages; owner, 2026-12-21).
 - `website/`: the public site. Its feature cards and `website/privacy.html`
   must match what the app does, because Google's verification reads the
   policy against the app. A change to what leaves the device, the Google

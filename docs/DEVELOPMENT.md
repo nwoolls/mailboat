@@ -1192,10 +1192,18 @@ release docs.
   for each beta and for the stable release (A beta, step 3; A stable
   release, step 3), along with the rest of its work there:
   - curate the release notes;
-  - check that each new feature can be shown in demo mode (`bun run demo`),
-    and make it showable if it can't;
-  - take its screenshots and loops in demo mode
-    (`scripts/screenshots/README.md`);
+  - go through everything the page mentions, the smaller changes
+    included, and check that each can be shown in demo mode
+    (`bun run demo`). Where one can't, make it showable in the same pull
+    request: made-up data in `demo/mail.json`, or a demo-only path in the
+    code where the real one would show the computer's own files or need a
+    real service (0.7.0's Import Mail… picks a made-up export, and the
+    demo's Gmail paces the import so its progress can be seen). Pictures
+    and the trailers depend on it, whether or not this version pictures
+    the item;
+  - take screenshots and loops in demo mode where a picture helps
+    (`scripts/screenshots/README.md`), and add each one to `gallery.sh`
+    so a later release can take it again;
   - put the text and pictures on the page.
 
   Each beta adds what it brings, so the page and its pictures are complete
