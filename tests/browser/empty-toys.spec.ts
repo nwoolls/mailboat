@@ -59,7 +59,10 @@ test("the pond ripples where it's clicked, then settles", async ({ page }) => {
       lit++;
       if (d[i + 3] === d[i + 7] && d[i] === d[i + 4]) same++;
     }
-    return { sharp: c.width >= c.clientWidth, share: same / Math.max(1, lit) };
+    return {
+      sharp: c.width >= c.clientWidth,
+      share: same / Math.max(1, lit),
+    };
   });
   expect(blocky.sharp).toBe(true);
   expect(blocky.share).toBeGreaterThan(0.6);
@@ -242,7 +245,10 @@ for (const [name, query, layerClass] of LAYERS) {
     expect(await fades(page)).toEqual([]);
     // The list empties, as when its last email is archived.
     await page.evaluate(async () => {
-      const w = window as unknown as { __rows: boolean; __invalidateLists: () => Promise<void> };
+      const w = window as unknown as {
+        __rows: boolean;
+        __invalidateLists: () => Promise<void>;
+      };
       w.__rows = false;
       await w.__invalidateLists();
     });
@@ -417,7 +423,9 @@ test("going from one empty view to another keeps the empty state during the read
   await nav.getByRole("button", { name: "Drafts", exact: true }).click();
   // The Inbox's words stay while Drafts is read, then Drafts' own.
   await expect(page.getByText("All caught up")).toBeVisible();
-  await expect(page.getByText("All caught up")).toHaveCount(0, { timeout: 3000 });
+  await expect(page.getByText("All caught up")).toHaveCount(0, {
+    timeout: 3000,
+  });
   await expect(page.locator(".empty-words")).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __blank: number }).__blank)).toBe(0);
 });
@@ -530,7 +538,9 @@ test.describe("on a light page", () => {
       await page.evaluate(() =>
         window.dispatchEvent(new CustomEvent("app:screensaver", { detail: "starfield" })),
       );
-      await expect(page.locator("canvas.screensaver")).toBeVisible({ timeout: 500 });
+      await expect(page.locator("canvas.screensaver")).toBeVisible({
+        timeout: 500,
+      });
     }).toPass({ timeout: 10_000 });
     await expect(page.locator(".empty-toy")).toHaveCount(0);
     await page.waitForTimeout(300);
@@ -561,11 +571,16 @@ test.describe("on a light page", () => {
       await page.evaluate(() =>
         window.dispatchEvent(new CustomEvent("app:screensaver", { detail: "starfield" })),
       );
-      await expect(page.locator("canvas.screensaver")).toBeVisible({ timeout: 500 });
+      await expect(page.locator("canvas.screensaver")).toBeVisible({
+        timeout: 500,
+      });
     }).toPass({ timeout: 10_000 });
     await expect(page.locator(".empty-rise")).toHaveAttribute("data-scene-night", "");
     await page.evaluate(async () => {
-      const w = window as unknown as { __synced: boolean; __invalidateAll: () => Promise<void> };
+      const w = window as unknown as {
+        __synced: boolean;
+        __invalidateAll: () => Promise<void>;
+      };
       w.__synced = true;
       await w.__invalidateAll();
     });
@@ -588,4 +603,25 @@ test.describe("on a light page", () => {
     await expect(page.locator("canvas.screensaver")).toHaveCount(0);
     await expect(page.locator("[data-scene-night]")).toHaveCount(0);
   });
+});
+
+/**
+ * The vacation banner is a light tint: over a toy, Sky's clouds drifted
+ * behind its text (owner, 2026-12-21). Over a toy it sits on a frosted
+ * card; over the plain list it stays the tint alone.
+ */
+test("the vacation banner is frosted over a toy, and only there", async ({ page }) => {
+  const frost = () =>
+    page
+      .getByRole("status")
+      .filter({ hasText: "Vacation responder" })
+      .evaluate((el) => getComputedStyle(el).backdropFilter);
+
+  await page.goto("/tests/browser/harness.html?mode=shell&vacation=on&toy=sky&hour=18");
+  await expect(page.locator(".empty-toy")).toBeVisible();
+  expect(await frost()).toContain("blur");
+
+  await page.goto("/tests/browser/harness.html?mode=shell&vacation=on&rows=1");
+  await expect(page.getByRole("status").filter({ hasText: "Vacation responder" })).toBeVisible();
+  expect(await frost()).toBe("none");
 });
