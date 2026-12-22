@@ -11,9 +11,10 @@
 //! imported into each account (`imported_emails`, a fingerprint of the
 //! email and the ID Gmail gave it) means an email is never added twice: a
 //! second copy, in another mailbox or a later import, only gets its labels
-//! added to the email Gmail already has. The one email that may have gone in
-//! without an answer (the app quit or the connection broke while it
-//! uploaded) is looked up by its Message-ID before it's sent again.
+//! added to the email Gmail already has. Each email goes up through a
+//! resumable upload whose address is kept, so after a quit or a broken
+//! connection the import asks Gmail how that upload ended rather than
+//! sending the email again.
 //!
 //! What's kept is the export's path, its mailbox names and the place of
 //! each email in it, not the emails: subjects and senders are read from the
@@ -30,7 +31,7 @@ use specta::Type;
 
 use crate::model::{AccountId, ImportId, ImportItemId};
 
-pub use store::{active, dismiss, interrupted, item_source, progress, skipped, summary};
+pub use store::{active, dismiss, interrupted, progress, skipped, skipped_email, summary};
 
 /// The largest email Gmail takes (150 MB, Google's limit for
 /// `messages.import`). A larger one is listed as skipped.
@@ -110,8 +111,10 @@ pub enum PauseReason {
     Asked,
     /// The export isn't where it was (moved, renamed, a drive unplugged).
     SourceMissing,
-    /// The account must sign in again.
+    /// The account must sign in again (or Gmail refused the app access).
     SignIn,
+    /// Gmail refused to make a mailbox's label; the detail is its answer.
+    LabelRefused,
 }
 
 /// Why an email wasn't imported.
@@ -122,8 +125,6 @@ pub enum SkipReason {
     TooLarge,
     /// Gmail refused it; the detail is Gmail's answer.
     Refused,
-    /// The export couldn't be read there (cut off, or changed since).
-    Unreadable,
 }
 
 /// One mailbox's part of an import.
@@ -160,6 +161,8 @@ pub struct ImportProgress {
     pub source_name: String,
     pub state: ImportState,
     pub pause_reason: Option<PauseReason>,
+    /// What Gmail said, when it refused a label.
+    pub pause_detail: Option<String>,
     /// Gmail can't be reached: it tries again by itself.
     pub waiting: bool,
     pub emails: u32,
@@ -273,7 +276,7 @@ pub fn preview(source: &std::path::Path) -> crate::error::Result<ExportPreview> 
     let found = export::find(source)?;
     let mut mailboxes = Vec::with_capacity(found.len());
     for mailbox in found {
-        let emails = mbox::scan(&mailbox.file, false, |_| {})?;
+        let emails = mbox::scan(&mailbox.file, false, |_| true)?;
         mailboxes.push(PreviewMailbox {
             path: mailbox.path,
             emails: emails.len() as u32,

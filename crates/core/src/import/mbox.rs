@@ -20,7 +20,8 @@ use aws_lc_rs::digest;
 use crate::error::{CoreError, Result};
 
 /// Where one email lies in its mbox file: the bytes after its From_ line,
-/// up to (not including) the empty line before the next one.
+/// up to (not including) the empty line that separates it from the next
+/// one (or ends the file).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Span {
     pub offset: u64,
@@ -48,21 +49,28 @@ pub(crate) fn file_name(path: &Path) -> String {
 
 /// Every email in the file, in order, with a fingerprint of each when
 /// `fingerprint` is set (it reads every byte through SHA-256, so counting
-/// alone leaves it off). `progress` hears the bytes read so far.
-pub fn scan(path: &Path, fingerprint: bool, mut progress: impl FnMut(u64)) -> Result<Vec<Found>> {
+/// alone leaves it off). `progress` hears the bytes read so far, and stops
+/// the scan (`CoreError::Cancelled`) by answering false.
+///
+/// The separator is one empty line: an email's own trailing empty lines,
+/// past the one before the next From_ line, stay part of it.
+pub fn scan(
+    path: &Path,
+    fingerprint: bool,
+    mut progress: impl FnMut(u64) -> bool,
+) -> Result<Vec<Found>> {
     let file = File::open(path).map_err(|e| io_error(path, e))?;
     let mut reader = BufReader::with_capacity(1 << 20, file);
     let mut found = Vec::new();
     let mut line = Vec::with_capacity(256);
     let mut pos: u64 = 0;
-    // The email being read: where it starts, and its bytes so far up to the
-    // last line that wasn't empty (a trailing empty line belongs to the
-    // separator, not the email).
+    // The email being read: where it starts and its fingerprint so far.
     let mut current: Option<(u64, digest::Context)> = None;
-    let mut content_end: u64 = 0;
-    // Empty lines seen since the last non-empty line, not yet known to be
-    // part of the email; fed to the fingerprint when more text follows.
-    let mut pending_blank: Vec<u8> = Vec::new();
+    // Its last line, not yet fingerprinted: if a From_ line follows, it's
+    // the separator and not part of the email. `held_start` is where it
+    // begins.
+    let mut held: Vec<u8> = Vec::with_capacity(256);
+    let mut held_start: u64 = 0;
     let mut previous_blank = true;
     let mut last_report = 0u64;
     loop {
@@ -73,38 +81,45 @@ pub fn scan(path: &Path, fingerprint: bool, mut progress: impl FnMut(u64)) -> Re
         if read == 0 {
             break;
         }
+        let line_start = pos;
         pos += read as u64;
         if pos - last_report >= 8 << 20 {
             last_report = pos;
-            progress(pos);
+            if !progress(pos) {
+                return Err(CoreError::Cancelled);
+            }
         }
         if previous_blank && line.starts_with(b"From ") {
             if let Some((offset, ctx)) = current.take() {
-                found.push(finish(offset, content_end, ctx));
+                // `held` is the empty line before this one: the separator.
+                found.push(finish(offset, held_start, ctx));
             }
             current = Some((pos, digest::Context::new(&digest::SHA256)));
-            content_end = pos;
-            pending_blank.clear();
+            held.clear();
+            held_start = pos;
             previous_blank = false;
             continue;
         }
-        let blank = is_blank(&line);
+        previous_blank = is_blank(&line);
         if let Some((_, ctx)) = current.as_mut() {
-            if blank {
-                pending_blank.extend_from_slice(&line);
-            } else {
-                if fingerprint {
-                    ctx.update(&pending_blank);
-                    ctx.update(&line);
-                }
-                pending_blank.clear();
-                content_end = pos;
+            if fingerprint {
+                ctx.update(&held);
             }
+            std::mem::swap(&mut held, &mut line);
+            held_start = line_start;
         }
-        previous_blank = blank;
     }
-    if let Some((offset, ctx)) = current.take() {
-        found.push(finish(offset, content_end, ctx));
+    if let Some((offset, mut ctx)) = current.take() {
+        // A last empty line ends the file the way a separator would.
+        let end = if is_blank(&held) {
+            held_start
+        } else {
+            if fingerprint {
+                ctx.update(&held);
+            }
+            pos
+        };
+        found.push(finish(offset, end, ctx));
     }
     progress(pos);
     Ok(found)
@@ -130,6 +145,24 @@ fn is_blank(line: &[u8]) -> bool {
 /// each line that begins `>From ` (or `>>From `, and so on). Fails when the
 /// file is shorter than the span (it changed since it was scanned).
 pub fn read(path: &Path, span: Span) -> Result<Vec<u8>> {
+    Ok(unescape(&read_raw(path, span)?))
+}
+
+/// [`read`], checking first that the bytes are the ones [`scan`]
+/// fingerprinted: a file replaced or changed since (another export moved
+/// into its place) fails rather than giving another email.
+pub fn read_checked(path: &Path, span: Span, fingerprint: &[u8]) -> Result<Vec<u8>> {
+    let raw = read_raw(path, span)?;
+    if digest::digest(&digest::SHA256, &raw).as_ref() != fingerprint {
+        return Err(CoreError::Invalid(format!(
+            "{} changed since it was read",
+            file_name(path)
+        )));
+    }
+    Ok(unescape(&raw))
+}
+
+fn read_raw(path: &Path, span: Span) -> Result<Vec<u8>> {
     let mut file = File::open(path).map_err(|e| io_error(path, e))?;
     file.seek(SeekFrom::Start(span.offset))
         .map_err(|e| io_error(path, e))?;
@@ -137,7 +170,7 @@ pub fn read(path: &Path, span: Span) -> Result<Vec<u8>> {
         .map_err(|_| CoreError::Invalid("email too large to read".into()))?;
     let mut raw = vec![0u8; len];
     file.read_exact(&mut raw).map_err(|e| io_error(path, e))?;
-    Ok(unescape(&raw))
+    Ok(raw)
 }
 
 /// The first part of the email at `span` (its headers, usually), at most
@@ -192,7 +225,7 @@ Body\n\
     #[test]
     fn finds_each_email_and_reads_it_unescaped() {
         let f = write(TWO);
-        let found = scan(f.path(), true, |_| {}).unwrap();
+        let found = scan(f.path(), true, |_| true).unwrap();
         assert_eq!(found.len(), 2);
         let first = read(f.path(), found[0].span).unwrap();
         assert_eq!(
@@ -202,9 +235,56 @@ Body\n\
         let second = read(f.path(), found[1].span).unwrap();
         assert_eq!(
             String::from_utf8(second).unwrap(),
-            "Subject: Second\n\nBody\n"
+            "Subject: Second\n\nBody\n\n"
         );
         assert_ne!(found[0].digest, found[1].digest);
+    }
+
+    #[test]
+    fn only_the_separator_is_left_out_of_an_email() {
+        // An email with no body keeps the empty line after its headers, and
+        // one whose body ends in empty lines keeps all but the separator.
+        let f = write(
+            "From a@x.example Mon Jan  1 00:00:00 2024\r\nSubject: A\r\n\r\n\r\n\
+From b@x.example Mon Jan  1 00:00:00 2024\r\nSubject: B\r\n\r\nText\r\n\r\n\r\n\r\n\
+From c@x.example Mon Jan  1 00:00:00 2024\r\nSubject: C\r\n\r\nEnd\r\n",
+        );
+        let found = scan(f.path(), true, |_| true).unwrap();
+        let bytes: Vec<Vec<u8>> = found
+            .iter()
+            .map(|e| read(f.path(), e.span).unwrap())
+            .collect();
+        assert_eq!(
+            bytes,
+            [
+                b"Subject: A\r\n\r\n".to_vec(),
+                b"Subject: B\r\n\r\nText\r\n\r\n\r\n".to_vec(),
+                b"Subject: C\r\n\r\nEnd\r\n".to_vec(),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_fingerprint_is_of_the_bytes_read_and_a_changed_file_fails() {
+        let f = write(TWO);
+        let found = scan(f.path(), true, |_| true).unwrap();
+        for email in &found {
+            assert!(read_checked(f.path(), email.span, &email.digest).is_ok());
+        }
+        // Another export in its place, the same length.
+        let other = TWO.replace("First", "Fifth");
+        std::fs::write(f.path(), other).unwrap();
+        assert!(read_checked(f.path(), found[0].span, &found[0].digest).is_err());
+        assert!(read_checked(f.path(), found[1].span, &found[1].digest).is_ok());
+    }
+
+    #[test]
+    fn a_scan_stops_when_asked() {
+        let f = write(&"From a@x.example Mon Jan  1 00:00:00 2024\nX\n\n".repeat(400_000));
+        assert!(matches!(
+            scan(f.path(), false, |_| false),
+            Err(CoreError::Cancelled)
+        ));
     }
 
     #[test]
@@ -212,7 +292,7 @@ Body\n\
         let f = write(
             "From a@x.example Mon Jan  1 00:00:00 2024\nSubject: One\n\nText\nFrom here on it continues\n",
         );
-        let found = scan(f.path(), false, |_| {}).unwrap();
+        let found = scan(f.path(), false, |_| true).unwrap();
         assert_eq!(found.len(), 1);
     }
 
@@ -222,8 +302,8 @@ Body\n\
         let b = write(&format!(
             "From x@x.example Wed Jan  3 00:00:00 2024\nSubject: Other\n\nX\n\n{TWO}"
         ));
-        let fa = scan(a.path(), true, |_| {}).unwrap();
-        let fb = scan(b.path(), true, |_| {}).unwrap();
+        let fa = scan(a.path(), true, |_| true).unwrap();
+        let fb = scan(b.path(), true, |_| true).unwrap();
         assert_eq!(fa[0].digest, fb[1].digest);
         assert_eq!(fa[1].digest, fb[2].digest);
     }
@@ -231,7 +311,7 @@ Body\n\
     #[test]
     fn crlf_files_and_a_missing_final_newline_work() {
         let f = write("From a@x.example Mon Jan  1 00:00:00 2024\r\nSubject: One\r\n\r\nText");
-        let found = scan(f.path(), false, |_| {}).unwrap();
+        let found = scan(f.path(), false, |_| true).unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(
             read(f.path(), found[0].span).unwrap(),
@@ -242,13 +322,13 @@ Body\n\
     #[test]
     fn an_empty_file_has_no_emails() {
         let f = write("");
-        assert!(scan(f.path(), true, |_| {}).unwrap().is_empty());
+        assert!(scan(f.path(), true, |_| true).unwrap().is_empty());
     }
 
     #[test]
     fn a_file_that_shrank_since_the_scan_fails_to_read() {
         let f = write(TWO);
-        let found = scan(f.path(), false, |_| {}).unwrap();
+        let found = scan(f.path(), false, |_| true).unwrap();
         f.as_file().set_len(10).unwrap();
         assert!(read(f.path(), found[1].span).is_err());
     }

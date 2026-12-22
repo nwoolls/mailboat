@@ -13587,8 +13587,8 @@ Releasing).*
         either nested by its path (`Projects/Taxes`) or flat (`Taxes`), the
         person's choice. The exporting app's top folder (Inbox) is left out
         of the label names, since it only existed to show folders in that
-        app. Whether the emails in that top folder get Gmail's Inbox label
-        is left to the mockups.
+        app. The emails in that top folder go to Gmail's Inbox by default,
+        or are archived (the screens below).
       - Clear progress: count the emails and bytes first, then show both
         as they upload, with the current email and the time left. Progress
         follows bytes, since a few large attachments take most of the time.
@@ -13614,9 +13614,11 @@ Releasing).*
       It starts from File → Import Mail… and ⌘K.
       - [x] The engine (`mail_core::import`, its commands): finding the
             mailboxes of an export, reading mbox files, the labels, sending
-            with `messages.import` (in pieces over 5 MB), and the cache's
-            record of each email, which resumes an import after a quit and
-            keeps an email from going in twice. No screen yet.
+            with `messages.import` through a resumable upload (in 8 MiB
+            pieces), and the cache's record of each email. An import goes
+            on after a quit or a lost connection by asking Gmail how the
+            email in flight ended, and an email already imported into the
+            account only gets its labels added. No screen yet.
       - [ ] The screens, the menu item and ⌘K; Settings → Privacy says an
             export the person picks is uploaded to their Gmail; demo mode's
             made-up Google answers imports, for pictures.
@@ -13826,9 +13828,10 @@ Releasing).*
       - Import: the policy's list of what leaves the computer says an
         export the person chooses is uploaded to their own Gmail, and its
         list of what is stored adds the import's record (each email's place
-        in the export, until the report is closed; a fingerprint of each
-        imported email and Gmail's ID for it, deleted with the account and
-        by Delete all data); a feature card and a `docs/FEATURES.md` line,
+        in the export, the address of its upload while it's under way, and
+        Gmail's answer when it refused an email or a label, until the report
+        is closed; a fingerprint of each imported email and Gmail's ID for
+        it, deleted with the account and by Delete all data); a feature card and a `docs/FEATURES.md` line,
         with pictures of the three sheets in demo mode.
 
 ## 1.0.0

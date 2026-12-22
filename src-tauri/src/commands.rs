@@ -356,6 +356,8 @@ pub async fn account_remove(
     // Wait for the worker to end first, so a sync in flight can't write
     // into the account while its rows are being deleted.
     state.supervisor.stop_and_wait(account_id).await;
+    // An import into it ends too, mid-upload if need be.
+    crate::import::end_tasks(&state, Some(account_id)).await;
     state.forget_account(account_id);
     // The demo's Google is made up: there is no sign-in to end.
     let endpoint = state
@@ -409,6 +411,8 @@ pub async fn data_delete_all(
     let _signing_in = take_sign_in_lock(&state).await;
     // Nothing from an AI request may be written into what is being deleted.
     ai.stop_all();
+    // Nor from an import, which ends before any sign-in does.
+    crate::import::end_tasks(&state, None).await;
     let all = accounts::list(&state.db.conn())?;
     // The demo's Google is made up: there is no sign-in to end.
     let mut revoked = true;

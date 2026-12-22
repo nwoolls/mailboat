@@ -22,7 +22,7 @@ pub struct FoundMailbox {
     pub file: PathBuf,
 }
 
-/// Deepest folder level looked into, so a link loop can't run forever.
+/// Deepest folder level looked into.
 const MAX_DEPTH: usize = 32;
 
 /// Every mailbox in `picked`, parents before their subfolders, siblings in
@@ -32,6 +32,11 @@ pub fn find(picked: &Path) -> Result<Vec<FoundMailbox>> {
         .map_err(|e| CoreError::NotFound(format!("{}: {e}", super::mbox::file_name(picked))))?;
     let mut found = Vec::new();
     if meta.is_file() {
+        if !has_mbox_extension(picked) {
+            return Err(CoreError::Invalid(
+                "choose a mailbox Apple Mail exported (a folder ending in .mbox)".into(),
+            ));
+        }
         found.push(FoundMailbox {
             path: vec![stem(picked)],
             file: picked.to_path_buf(),
@@ -67,7 +72,12 @@ fn walk(dir: &Path, prefix: &[String], depth: usize, found: &mut Vec<FoundMailbo
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    let mut entries: Vec<PathBuf> = entries.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+    // Links are left alone, so nothing outside what was picked is read.
+    let mut entries: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_ok_and(|t| !t.is_symlink()))
+        .map(|e| e.path())
+        .collect();
     // By name without `.mbox`, a mailbox before a plain folder of the same
     // name, so a parent comes before what's inside it.
     entries.sort_by_key(|p| (stem(p).to_lowercase(), !has_mbox_extension(p)));
@@ -179,6 +189,26 @@ mod tests {
         let found = find(&file).unwrap();
         assert_eq!(paths(&found), ["Archive"]);
         assert_eq!(found[0].file, file);
+    }
+
+    #[test]
+    fn a_file_must_be_an_mbox_and_links_are_not_followed() {
+        let root = tempfile::tempdir().unwrap();
+        let notes = root.path().join("notes.txt");
+        std::fs::write(&notes, "").unwrap();
+        assert!(matches!(find(&notes), Err(CoreError::Invalid(_))));
+
+        let outside = tempfile::tempdir().unwrap();
+        mailbox(&outside.path().join("Elsewhere.mbox"));
+        let picked = root.path().join("Inbox.mbox");
+        mailbox(&picked);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(
+            outside.path().join("Elsewhere.mbox"),
+            picked.join("Linked.mbox"),
+        )
+        .unwrap();
+        assert_eq!(paths(&find(&picked).unwrap()), ["Inbox"]);
     }
 
     #[test]

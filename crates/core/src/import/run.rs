@@ -2,14 +2,18 @@
 //! email ("preparing"), making the labels, then sending the emails one at a
 //! time, in the export's order. One at a time keeps to the account's quota
 //! (`messages.import` costs 25 units, so the pacer allows about three a
-//! second) and lets a stop land between two emails.
+//! second) and lets a pause or stop land between two emails (or two pieces
+//! of a large one).
+//!
+//! Each email goes up through a resumable upload whose address is kept
+//! with it (`import_items.upload_url`) before any of it is sent. An import
+//! that goes on after a quit or a failure asks Gmail how that upload ended:
+//! finished (the email is recorded as done), partly there (the rest is
+//! sent) or unknown to Gmail (it expired: the email is sent afresh).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
-
-use mail_parser::MessageParser;
 
 use super::store::{self, MailboxRow};
 use super::{
@@ -24,28 +28,69 @@ use crate::gmail::GmailClient;
 /// large one.
 pub type Report = Arc<dyn Fn(ImportProgress) + Send + Sync>;
 
-/// What the person asked a running import to do. Checked between emails
-/// (and while waiting for Gmail), so a pause or stop lands within one email.
+/// What the person asked a running import to do, and whether its task has
+/// ended. The task writes its last state and marks itself ended under the
+/// same lock, so a pause, stop or resume asked meanwhile either reaches the
+/// task or finds it ended (and then acts on the cache itself), never
+/// neither.
 #[derive(Debug, Default)]
-pub struct Control(AtomicU8);
+pub struct Control(Mutex<Asked>);
 
-const GO: u8 = 0;
-const PAUSE: u8 = 1;
-const STOP: u8 = 2;
+#[derive(Debug, Default, Clone, Copy)]
+struct Asked {
+    wish: Wish,
+    ended: bool,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Wish {
+    #[default]
+    Go,
+    Pause,
+    Stop,
+}
 
 impl Control {
-    pub fn pause(&self) {
-        let _ = self
-            .0
-            .compare_exchange(GO, PAUSE, Ordering::SeqCst, Ordering::SeqCst);
+    fn lock(&self) -> std::sync::MutexGuard<'_, Asked> {
+        self.0.lock().unwrap()
     }
 
-    pub fn stop(&self) {
-        self.0.store(STOP, Ordering::SeqCst);
+    /// Asks the import to pause after the email (or piece) being sent.
+    /// False when its task has ended.
+    pub fn pause(&self) -> bool {
+        let mut asked = self.lock();
+        if asked.wish == Wish::Go {
+            asked.wish = Wish::Pause;
+        }
+        !asked.ended
     }
 
-    fn asked(&self) -> u8 {
-        self.0.load(Ordering::SeqCst)
+    /// Asks the import to stop after the email (or piece) being sent.
+    /// False when its task has ended: the caller marks it stopped
+    /// ([`mark_stopped`]).
+    pub fn stop(&self) -> bool {
+        let mut asked = self.lock();
+        asked.wish = Wish::Stop;
+        !asked.ended
+    }
+
+    /// Takes back a pause the task hasn't acted on yet. False when its
+    /// task has ended, so the caller starts a new one.
+    pub fn go_on(&self) -> bool {
+        let mut asked = self.lock();
+        if asked.wish == Wish::Pause {
+            asked.wish = Wish::Go;
+        }
+        !asked.ended
+    }
+
+    /// Whether the task has ended.
+    pub fn ended(&self) -> bool {
+        self.lock().ended
+    }
+
+    fn wish(&self) -> Wish {
+        self.lock().wish
     }
 }
 
@@ -65,15 +110,23 @@ pub fn create(db: &Db, new: &NewImport) -> Result<ImportId> {
     store::create(&mut db.conn(), new, &chosen)
 }
 
-/// Marks a paused import stopped (one that's running stops through its
-/// [`Control`]).
+/// Marks an import stopped whose task has ended (one that's running stops
+/// through its [`Control`]). A finished one stays finished.
 pub fn mark_stopped(db: &Db, id: ImportId) -> Result<()> {
-    store::set_state(&db.conn(), id, ImportState::Stopped, None)
+    let conn = db.conn();
+    if store::import(&conn, id)?.state == ImportState::Done {
+        return Ok(());
+    }
+    store::set_state(&conn, id, ImportState::Stopped, None, None)
 }
 
-/// Points a paused import at its export's new place, checking that every
-/// mailbox it imports is there.
+/// Points a paused import at its export's new place, checking that it's
+/// the same export: every mailbox there, holding the same emails. The
+/// caller makes sure its task has ended.
 pub fn relocate(db: &Db, id: ImportId, source: &str) -> Result<()> {
+    if store::import(&db.conn(), id)?.state != ImportState::Paused {
+        return Err(CoreError::Invalid("pause the import first".into()));
+    }
     let found: Vec<_> = export::find(std::path::Path::new(source))?
         .into_iter()
         .map(|m| (m.path, m.file))
@@ -85,27 +138,36 @@ pub fn relocate(db: &Db, id: ImportId, source: &str) -> Result<()> {
 enum Stop {
     /// Gmail can't be reached or is busy: wait, then try the same email.
     Wait,
-    /// The account must sign in again.
+    /// The person paused or stopped it partway through an email.
+    Asked,
+    /// The account must sign in again, or Gmail refused the app access.
     SignIn,
-    /// The export isn't where it was.
+    /// The export isn't where it was, or isn't the export it was.
     SourceMissing,
-    /// Something here broke (the cache): end the run; it goes on at the
-    /// next start.
+    /// Gmail refused to make a label: its answer.
+    Label(String),
+    /// Something here broke (the cache).
     Fatal(CoreError),
 }
 
 impl From<CoreError> for Stop {
     fn from(e: CoreError) -> Self {
         match e {
-            CoreError::Auth(_) | CoreError::MissingMailPermission(_) => Stop::SignIn,
+            CoreError::Auth(_)
+            | CoreError::MissingMailPermission(_)
+            | CoreError::Api {
+                status: 401 | 403, ..
+            } => Stop::SignIn,
+            CoreError::Cancelled => Stop::Asked,
             CoreError::Db(_) | CoreError::Other(_) | CoreError::Invalid(_) => Stop::Fatal(e),
             _ => Stop::Wait,
         }
     }
 }
 
-/// Gmail's answer when it refuses an email for what it is (malformed, too
-/// large), which a retry won't change. Anything else is waited out.
+/// Gmail's answer when it refuses a request for what it holds (an email
+/// that's malformed or too large, a label name it won't take), which a
+/// retry won't change. Anything else is waited out or paused on.
 fn refusal(e: &CoreError) -> Option<String> {
     match e {
         CoreError::Api {
@@ -134,21 +196,45 @@ fn emit(db: &Db, id: ImportId, current: Option<CurrentEmail>, waiting: bool, rep
     }
 }
 
-fn set_state(
-    db: &Db,
-    id: ImportId,
+/// How a run ended: the state to record.
+#[derive(Debug, Clone)]
+struct End {
     state: ImportState,
     reason: Option<PauseReason>,
-    report: &Report,
-) -> Result<()> {
-    store::set_state(&db.conn(), id, state, reason)?;
-    emit(db, id, None, false, report);
-    Ok(())
+    detail: Option<String>,
 }
 
-/// Runs (or goes on with) an import until it's done, paused or stopped.
-/// Errors are the cache's own; everything about Gmail or the export ends
-/// in a state the progress shows.
+impl End {
+    fn paused(reason: PauseReason) -> Self {
+        End {
+            state: ImportState::Paused,
+            reason: Some(reason),
+            detail: None,
+        }
+    }
+
+    fn of(state: ImportState) -> Self {
+        End {
+            state,
+            reason: None,
+            detail: None,
+        }
+    }
+}
+
+/// What the person asked for, if it ends the run.
+fn asked(control: &Control) -> Option<End> {
+    match control.wish() {
+        Wish::Go => None,
+        Wish::Pause => Some(End::paused(PauseReason::Asked)),
+        Wish::Stop => Some(End::of(ImportState::Stopped)),
+    }
+}
+
+/// Runs (or goes on with) an import until it's done, paused or stopped,
+/// then records how it ended and marks its [`Control`] ended. A failure of
+/// the cache leaves it paused, so it can be resumed; the error is returned
+/// for the log.
 pub async fn run(
     db: Arc<Db>,
     gmail: GmailClient,
@@ -156,99 +242,119 @@ pub async fn run(
     control: Arc<Control>,
     report: Report,
 ) -> Result<()> {
+    let result = drive(&db, &gmail, id, &control, &report).await;
+    let end = match &result {
+        Ok(end) => end.clone(),
+        Err(_) => Some(End::paused(PauseReason::Asked)),
+    };
+    let written = {
+        let mut asked = control.lock();
+        asked.ended = true;
+        match end {
+            None => Ok(()),
+            Some(end) => {
+                let end = if asked.wish == Wish::Stop && end.state != ImportState::Done {
+                    End::of(ImportState::Stopped)
+                } else {
+                    end
+                };
+                store::set_state(&db.conn(), id, end.state, end.reason, end.detail.as_deref())
+            }
+        }
+    };
+    emit(&db, id, None, false, &report);
+    result.and(written)
+}
+
+/// The run itself. `None` when there was nothing to do (already finished).
+async fn drive(
+    db: &Arc<Db>,
+    gmail: &GmailClient,
+    id: ImportId,
+    control: &Arc<Control>,
+    report: &Report,
+) -> Result<Option<End>> {
     let row = store::import(&db.conn(), id)?;
     if matches!(row.state, ImportState::Done | ImportState::Stopped) {
-        return Ok(());
+        return Ok(None);
+    }
+    if let Some(end) = asked(control) {
+        return Ok(Some(end));
     }
     let boxes = store::mailboxes(&db.conn(), id)?;
     if boxes.iter().any(|b| !b.file.is_file()) {
-        return set_state(
-            &db,
-            id,
-            ImportState::Paused,
-            Some(PauseReason::SourceMissing),
-            &report,
-        );
+        return Ok(Some(End::paused(PauseReason::SourceMissing)));
     }
-    if row.state == ImportState::Preparing {
-        store::set_state(&db.conn(), id, ImportState::Preparing, None)?;
+    if !row.prepared {
+        store::set_state(&db.conn(), id, ImportState::Preparing, None, None)?;
+        emit(db, id, None, false, report);
         let prepared = {
             let db = db.clone();
             let boxes = boxes.clone();
+            let control = control.clone();
             let report = report.clone();
-            tokio::task::spawn_blocking(move || prepare(&db, id, &boxes, &report))
+            tokio::task::spawn_blocking(move || prepare(&db, id, &boxes, &control, &report))
                 .await
                 .map_err(|e| CoreError::Other(format!("preparing the import: {e}")))?
         };
-        if let Err(e) = prepared {
-            // An export that can't be read now (moved during the read).
-            if boxes.iter().any(|b| !b.file.is_file()) {
-                return set_state(
-                    &db,
-                    id,
-                    ImportState::Paused,
-                    Some(PauseReason::SourceMissing),
-                    &report,
-                );
+        match prepared {
+            Ok(()) => {}
+            Err(CoreError::Cancelled) => {
+                return Ok(Some(
+                    asked(control).unwrap_or(End::paused(PauseReason::Asked)),
+                ))
             }
-            return Err(e);
+            // An export that can't be read now (moved during the read).
+            Err(_) if boxes.iter().any(|b| !b.file.is_file()) => {
+                return Ok(Some(End::paused(PauseReason::SourceMissing)))
+            }
+            Err(e) => return Err(e),
         }
     }
-    set_state(&db, id, ImportState::Running, None, &report)?;
+    // Labels found in an earlier run may have been deleted or renamed in
+    // Gmail meanwhile: look them up again.
+    store::clear_label_ids(&db.conn(), id)?;
+    store::set_state(&db.conn(), id, ImportState::Running, None, None)?;
+    emit(db, id, None, false, report);
     let mut failures = 0u32;
     loop {
-        match control.asked() {
-            PAUSE => {
-                return set_state(
-                    &db,
-                    id,
-                    ImportState::Paused,
-                    Some(PauseReason::Asked),
-                    &report,
-                )
-            }
-            STOP => return set_state(&db, id, ImportState::Stopped, None, &report),
-            _ => {}
-        }
-        let step = match ensure_labels(&db, &gmail, id).await {
+        let step = match ensure_labels(db, gmail, id).await {
             Ok(boxes) => {
+                // Checked right before an email goes, after the labels.
+                if let Some(end) = asked(control) {
+                    return Ok(Some(end));
+                }
                 // Bound first: a lock taken in the `match` header would be
                 // held across the send's awaits.
                 let next = store::next_item(&db.conn(), id)?;
                 match next {
-                    Some(item) => send_one(&db, &gmail, id, &row, &boxes, item, &report).await,
-                    None => return set_state(&db, id, ImportState::Done, None, &report),
+                    Some(item) => {
+                        send_one(db, gmail, id, &row, &boxes, item, control, report).await
+                    }
+                    None => return Ok(Some(End::of(ImportState::Done))),
                 }
             }
             Err(stop) => Err(stop),
         };
         match step {
             Ok(()) => failures = 0,
+            // The loop's next turn ends the run.
+            Err(Stop::Asked) => {}
             Err(Stop::Wait) => {
                 failures += 1;
-                emit(&db, id, None, true, &report);
+                emit(db, id, None, true, report);
                 let until = tokio::time::Instant::now() + backoff(failures);
-                while tokio::time::Instant::now() < until && control.asked() == GO {
+                while tokio::time::Instant::now() < until && control.wish() == Wish::Go {
                     tokio::time::sleep(Duration::from_millis(500)).await;
                 }
             }
-            Err(Stop::SignIn) => {
-                return set_state(
-                    &db,
-                    id,
-                    ImportState::Paused,
-                    Some(PauseReason::SignIn),
-                    &report,
-                )
-            }
-            Err(Stop::SourceMissing) => {
-                return set_state(
-                    &db,
-                    id,
-                    ImportState::Paused,
-                    Some(PauseReason::SourceMissing),
-                    &report,
-                )
+            Err(Stop::SignIn) => return Ok(Some(End::paused(PauseReason::SignIn))),
+            Err(Stop::SourceMissing) => return Ok(Some(End::paused(PauseReason::SourceMissing))),
+            Err(Stop::Label(detail)) => {
+                return Ok(Some(End {
+                    detail: Some(detail),
+                    ..End::paused(PauseReason::LabelRefused)
+                }))
             }
             Err(Stop::Fatal(e)) => return Err(e),
         }
@@ -256,15 +362,27 @@ pub async fn run(
 }
 
 /// Reads each chosen mailbox once, recording every email's place and
-/// fingerprint. Run off the async threads: an export can be gigabytes.
-fn prepare(db: &Db, id: ImportId, boxes: &[MailboxRow], report: &Report) -> Result<()> {
+/// fingerprint. Run off the async threads: an export can be gigabytes. A
+/// pause or stop ends it early (`CoreError::Cancelled`); it starts over
+/// when the import goes on.
+fn prepare(
+    db: &Db,
+    id: ImportId,
+    boxes: &[MailboxRow],
+    control: &Control,
+    report: &Report,
+) -> Result<()> {
     store::clear_items(&db.conn(), id)?;
     let mut position = 0i64;
     let mut read_before = 0u64;
     for mailbox in boxes {
         let found = mbox::scan(&mailbox.file, true, |pos| {
+            if control.wish() != Wish::Go {
+                return false;
+            }
             let _ = store::set_prepared(&db.conn(), id, read_before + pos);
             emit(db, id, None, false, report);
+            true
         })?;
         read_before += std::fs::metadata(&mailbox.file)
             .map(|m| m.len())
@@ -273,7 +391,7 @@ fn prepare(db: &Db, id: ImportId, boxes: &[MailboxRow], report: &Report) -> Resu
         store::set_prepared(&db.conn(), id, read_before)?;
         position += found.len() as i64;
     }
-    Ok(())
+    store::set_prepared_done(&db.conn(), id)
 }
 
 /// Gives every mailbox that needs one its Gmail label, using a label the
@@ -315,10 +433,20 @@ async fn ensure_labels(
                                 .await?
                                 .labels
                                 .into_iter()
-                                .find(|l| l.name.eq_ignore_ascii_case(&name))
+                                .find(|l| l.name.to_lowercase() == name.to_lowercase())
                                 .map(|l| l.id)
-                                .ok_or(Stop::Wait)?,
-                            Err(e) => return Err(e.into()),
+                                .ok_or_else(|| {
+                                    Stop::Label(format!(
+                                        "{name}: Gmail says a label by this name exists, \
+                                         but doesn't list it"
+                                    ))
+                                })?,
+                            Err(e) => {
+                                return Err(match refusal(&e) {
+                                    Some(message) => Stop::Label(format!("{name}: {message}")),
+                                    None => e.into(),
+                                })
+                            }
                         };
                         known.insert(name.to_lowercase(), made.clone());
                         made
@@ -334,6 +462,7 @@ async fn ensure_labels(
 }
 
 /// Sends one email (or, if the account already has it, adds its labels).
+#[allow(clippy::too_many_arguments)]
 async fn send_one(
     db: &Db,
     gmail: &GmailClient,
@@ -341,6 +470,7 @@ async fn send_one(
     row: &store::ImportRow,
     boxes: &[MailboxRow],
     item: store::ItemRow,
+    control: &Control,
     report: &Report,
 ) -> std::result::Result<(), Stop> {
     let Some(mailbox) = boxes.iter().find(|b| b.id == item.mailbox_id) else {
@@ -348,13 +478,10 @@ async fn send_one(
             "import mailbox missing".into(),
         )));
     };
-    let raw = match mbox::read(&mailbox.file, item.span) {
-        Ok(raw) => raw,
-        Err(_) if !mailbox.file.is_file() => return Err(Stop::SourceMissing),
-        Err(_) => {
-            store::mark_skipped(&db.conn(), item.id, SkipReason::Unreadable, None)?;
-            return Ok(());
-        }
+    // Moved, or no longer the export it was (changed or replaced since it
+    // was read): the person points the import at it again.
+    let Ok(raw) = mbox::read_checked(&mailbox.file, item.span, &item.digest) else {
+        return Err(Stop::SourceMissing);
     };
     let mut labels: Vec<&str> = Vec::new();
     if let Some(label) = &mailbox.label_id {
@@ -376,83 +503,130 @@ async fn send_one(
     };
     emit(db, id, Some(current.clone()), false, report);
 
-    // Imported before (in another mailbox, or an earlier import): add this
-    // mailbox's labels to the copy Gmail has.
-    let known = store::imported(&db.conn(), row.account_id, &item.digest)?;
-    if let Some(gmail_id) = known {
-        let added = if labels.is_empty() {
-            Ok(())
-        } else {
-            gmail.modify_message(&gmail_id, &labels, &[]).await
-        };
-        match added {
-            Ok(()) => {
-                store::mark_done(
-                    &mut db.conn(),
-                    row.account_id,
-                    item.id,
-                    &item.digest,
-                    &gmail_id,
-                )?;
-                return Ok(());
-            }
-            // Deleted from Gmail since: import it again.
-            Err(CoreError::NotFound(_)) => {
-                store::forget_imported(&db.conn(), row.account_id, &item.digest)?;
-            }
-            Err(e) => return Err(e.into()),
-        }
+    let skip = |detail: &str| -> std::result::Result<(), Stop> {
+        store::mark_skipped(
+            &mut db.conn(),
+            id,
+            item.id,
+            SkipReason::Refused,
+            Some(detail),
+        )?;
+        Ok(())
+    };
+    if raw.is_empty() {
+        return skip("The email is empty.");
     }
 
-    // It was being sent when the import last stopped: Gmail may have it.
-    if item.uncertain {
-        let message_id = MessageParser::new()
-            .parse_headers(&raw)
-            .and_then(|m| m.message_id().map(str::to_string));
-        if let Some(message_id) = message_id {
-            let found = gmail
-                .search_message_ids(&format!("rfc822msgid:{message_id}"), None, 1)
-                .await?;
-            if let Some(found) = found.messages.first() {
-                store::mark_done(
-                    &mut db.conn(),
-                    row.account_id,
-                    item.id,
-                    &item.digest,
-                    &found.id,
-                )?;
-                return Ok(());
+    let (session, resume) = match &item.upload_url {
+        // Begun before: Gmail may have some or all of it.
+        Some(url) => (url.clone(), true),
+        None => {
+            // Imported before (in another mailbox, or an earlier import):
+            // add this mailbox's labels to the copy Gmail has.
+            let known = store::imported(&db.conn(), row.account_id, &item.digest)?;
+            if let Some(gmail_id) = known {
+                let there = if labels.is_empty() {
+                    gmail
+                        .message_headers(&gmail_id, &["Message-ID"])
+                        .await
+                        .map(|_| ())
+                } else {
+                    gmail.modify_message(&gmail_id, &labels, &[]).await
+                };
+                match there {
+                    Ok(()) => {
+                        store::mark_done(
+                            &mut db.conn(),
+                            row.account_id,
+                            id,
+                            item.id,
+                            &item.digest,
+                            &gmail_id,
+                        )?;
+                        return Ok(());
+                    }
+                    // Deleted from Gmail since: import it again.
+                    Err(CoreError::NotFound(_)) => {
+                        store::forget_imported(&db.conn(), row.account_id, &item.digest)?;
+                    }
+                    Err(e) => return Err(e.into()),
+                }
             }
+            let url = match gmail.import_session(&labels, raw.len()).await {
+                Ok(url) => url,
+                Err(e) => return refused(db, gmail, id, &item, &labels, e).await,
+            };
+            store::mark_sending(&db.conn(), item.id, &url)?;
+            (url, false)
         }
-    }
-
-    store::mark_sending(&db.conn(), item.id)?;
+    };
     let progress = |sent: u64| {
+        if control.wish() != Wish::Go {
+            return false;
+        }
         let now = CurrentEmail {
             sent,
             ..current.clone()
         };
         emit(db, id, Some(now), false, report);
+        true
     };
-    match gmail.import_message(&raw, &labels, &progress).await {
+    match gmail.import_upload(&session, &raw, resume, &progress).await {
         Ok(done) => {
             store::mark_done(
                 &mut db.conn(),
                 row.account_id,
+                id,
                 item.id,
                 &item.digest,
                 &done.id,
             )?;
             Ok(())
         }
-        Err(e) => match refusal(&e) {
-            Some(detail) => {
-                store::mark_skipped(&db.conn(), item.id, SkipReason::Refused, Some(&detail))?;
-                Ok(())
-            }
-            None => Err(e.into()),
-        },
+        // The upload expired (a week or more since it began): send afresh.
+        Err(CoreError::NotFound(_)) => {
+            store::reset_item(&db.conn(), item.id)?;
+            Ok(())
+        }
+        Err(e) => refused(db, gmail, id, &item, &labels, e).await,
     }
+}
+
+/// After Gmail answered an email's upload with `e`: a refusal of the
+/// email skips it, with Gmail's answer. Gmail refuses a label deleted
+/// meanwhile the same way, so the labels are checked first; if one is
+/// gone, they're looked up (or made) again and the email is sent afresh.
+async fn refused(
+    db: &Db,
+    gmail: &GmailClient,
+    id: ImportId,
+    item: &store::ItemRow,
+    labels: &[&str],
+    e: CoreError,
+) -> std::result::Result<(), Stop> {
+    let Some(detail) = refusal(&e) else {
+        return Err(e.into());
+    };
+    let there: Vec<String> = gmail
+        .labels()
+        .await?
+        .labels
+        .into_iter()
+        .map(|l| l.id)
+        .collect();
+    if labels.iter().any(|l| !there.iter().any(|t| t == l)) {
+        store::clear_label_ids(&db.conn(), id)?;
+        store::reset_item(&db.conn(), item.id)?;
+        return Ok(());
+    }
+    store::mark_skipped(
+        &mut db.conn(),
+        id,
+        item.id,
+        SkipReason::Refused,
+        Some(&detail),
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -477,6 +651,8 @@ mod tests {
         assert!(refusal(&api(400)).is_some());
         assert!(refusal(&api(500)).is_none());
         assert!(refusal(&api(403)).is_none());
+        assert!(matches!(Stop::from(api(403)), Stop::SignIn));
+        assert!(matches!(Stop::from(api(503)), Stop::Wait));
         assert!(refusal(&CoreError::Network("timed out".into())).is_none());
     }
 }

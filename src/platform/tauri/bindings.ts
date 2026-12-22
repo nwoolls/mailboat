@@ -357,6 +357,8 @@ export const commands = {
 	sourceName: string,
 	state: ImportState,
 	pauseReason: PauseReason | null,
+	/**  What Gmail said, when it refused a label. */
+	pauseDetail: string | null,
 	/**  Gmail can't be reached: it tries again by itself. */
 	waiting: boolean,
 	emails: number,
@@ -1592,6 +1594,8 @@ export type ImportProgress = {
 	sourceName: string,
 	state: ImportState,
 	pauseReason: PauseReason | null,
+	/**  What Gmail said, when it refused a label. */
+	pauseDetail: string | null,
 	/**  Gmail can't be reached: it tries again by itself. */
 	waiting: boolean,
 	emails: number,
@@ -2267,8 +2271,10 @@ export type PauseReason =
 "asked" | 
 /**  The export isn't where it was (moved, renamed, a drive unplugged). */
 "sourceMissing" | 
-/**  The account must sign in again. */
-"signIn";
+/**  The account must sign in again (or Gmail refused the app access). */
+"signIn" | 
+/**  Gmail refused to make a mailbox's label; the detail is its answer. */
+"labelRefused";
 
 /**  Optional Google permissions, by the feature that needs them. */
 export type Permission = 
@@ -2668,9 +2674,7 @@ export type SkipReason =
 /**  Over [`MAX_EMAIL`]. */
 "tooLarge" | 
 /**  Gmail refused it; the detail is Gmail's answer. */
-"refused" | 
-/**  The export couldn't be read there (cut off, or changed since). */
-"unreadable";
+"refused";
 
 /**  An email that wasn't imported, for the report. */
 export type SkippedEmail = {

@@ -6,15 +6,14 @@
 //! where it stands. If the app quits, the next start goes on with it
 //! (`resume_interrupted`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use mail_core::error::CoreError;
 use mail_core::import::run::{self, Control};
-use mail_core::import::{
-    self, ExportPreview, ImportProgress, ImportState, NewImport, SkippedEmail,
-};
-use mail_core::model::{ImportId, ImportItemId};
+use mail_core::import::{self, ExportPreview, ImportProgress, NewImport, SkippedEmail};
+use mail_core::model::{AccountId, ImportId, ImportItemId};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager, State};
@@ -28,28 +27,50 @@ use crate::state::AppState;
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct ImportProgressEvent(pub ImportProgress);
 
-/// The imports running now, and the latest progress each reported (which
-/// has the email being sent, which the cache doesn't keep).
+/// The imports' tasks, the latest progress each reported (which has the
+/// email being sent, which the cache doesn't keep), and the exports the
+/// person chose in the dialog.
 #[derive(Default)]
 pub struct Imports {
-    running: HashMap<ImportId, Arc<Control>>,
+    running: HashMap<ImportId, Task>,
     latest: HashMap<ImportId, ImportProgress>,
+    /// The commands read only what was chosen here, never a path the page
+    /// makes up.
+    chosen: HashSet<PathBuf>,
 }
 
-/// Starts (or goes on with) an import on its own task, unless it's already
-/// running.
+struct Task {
+    account: AccountId,
+    control: Arc<Control>,
+    handle: tauri::async_runtime::JoinHandle<()>,
+}
+
+/// `source` if the person chose it in the dialog.
+fn chosen(state: &AppState, source: &str) -> CmdResult<PathBuf> {
+    let path = PathBuf::from(source);
+    if state.imports.lock().unwrap().chosen.contains(&path) {
+        Ok(path)
+    } else {
+        Err(CoreError::Invalid("choose the export again".into()).into())
+    }
+}
+
+/// Starts (or goes on with) an import on its own task. If its task is
+/// still running, it carries on (a pause it hasn't acted on yet is taken
+/// back).
 fn spawn(app: &AppHandle, id: ImportId) -> CmdResult<()> {
     let state = app.state::<AppState>();
     let account = import::progress(&state.db.conn(), id)?.account_id;
     let gmail = state.gmail_for(account)?;
-    let control = Arc::new(Control::default());
+    let mut imports = state.imports.lock().unwrap();
+    if imports
+        .running
+        .get(&id)
+        .is_some_and(|task| task.control.go_on())
     {
-        let mut imports = state.imports.lock().unwrap();
-        if imports.running.contains_key(&id) {
-            return Ok(());
-        }
-        imports.running.insert(id, control.clone());
+        return Ok(());
     }
+    let control = Arc::new(Control::default());
     let report: run::Report = Arc::new({
         let app = app.clone();
         move |progress: ImportProgress| {
@@ -63,19 +84,62 @@ fn spawn(app: &AppHandle, id: ImportId) -> CmdResult<()> {
             let _ = ImportProgressEvent(progress).emit(&app);
         }
     });
-    let app = app.clone();
-    let db = state.db.clone();
-    tauri::async_runtime::spawn(async move {
-        let result = run::run(db, gmail, id, control, report).await;
-        let state = app.state::<AppState>();
-        if let Err(e) = &result {
-            state
-                .sync_log
-                .write(account, &format!("import stopped: {}", e.for_log()));
+    let handle = tauri::async_runtime::spawn({
+        let app = app.clone();
+        let db = state.db.clone();
+        let control = control.clone();
+        async move {
+            let result = run::run(db, gmail, id, control.clone(), report).await;
+            let state = app.state::<AppState>();
+            if let Err(e) = &result {
+                state
+                    .sync_log
+                    .write(account, &format!("import paused: {}", e.for_log()));
+            }
+            let mut imports = state.imports.lock().unwrap();
+            if imports
+                .running
+                .get(&id)
+                .is_some_and(|task| Arc::ptr_eq(&task.control, &control))
+            {
+                imports.running.remove(&id);
+            }
         }
-        state.imports.lock().unwrap().running.remove(&id);
     });
+    imports.running.insert(
+        id,
+        Task {
+            account,
+            control,
+            handle,
+        },
+    );
     Ok(())
+}
+
+/// Ends the import tasks of `account` (every account's, with `None`) at
+/// once, mid-upload if need be, before its records are deleted: nothing
+/// more may reach Gmail for it, or be written for it here.
+pub async fn end_tasks(state: &AppState, account: Option<AccountId>) {
+    let tasks: Vec<Task> = {
+        let mut imports = state.imports.lock().unwrap();
+        let ids: Vec<ImportId> = imports
+            .running
+            .iter()
+            .filter(|(_, task)| account.is_none_or(|a| task.account == a))
+            .map(|(id, _)| *id)
+            .collect();
+        ids.iter()
+            .filter_map(|id| {
+                imports.latest.remove(id);
+                imports.running.remove(id)
+            })
+            .collect()
+    };
+    for task in tasks {
+        task.handle.abort();
+        let _ = task.handle.await;
+    }
 }
 
 /// Goes on with an import the app was running when it last quit.
@@ -86,7 +150,7 @@ pub fn resume_interrupted(app: &AppHandle) {
         if let Err(e) = spawn(app, id) {
             let account = import::progress(&state.db.conn(), id)
                 .map(|p| p.account_id)
-                .unwrap_or(mail_core::model::AccountId(0));
+                .unwrap_or(AccountId(0));
             state
                 .sync_log
                 .write(account, &format!("import couldn't go on: {}", e.message));
@@ -107,22 +171,32 @@ pub async fn import_choose(app: AppHandle) -> CmdResult<Option<String>> {
         .pick_folder(move |folder| {
             let _ = tx.send(folder);
         });
-    let picked = rx.await.ok().flatten();
-    Ok(picked
-        .and_then(|p| p.into_path().ok())
-        .map(|p| p.to_string_lossy().into_owned()))
+    let picked = rx.await.ok().flatten().and_then(|p| p.into_path().ok());
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let text = picked.to_string_lossy().into_owned();
+    app.state::<AppState>()
+        .imports
+        .lock()
+        .unwrap()
+        .chosen
+        .insert(picked);
+    Ok(Some(text))
 }
 
 /// The mailboxes in an export and how many emails each holds. Reads the
 /// whole export, so it can take a few seconds for a large one.
 #[tauri::command]
 #[specta::specta]
-pub async fn import_preview(source: String) -> CmdResult<ExportPreview> {
-    let preview = tauri::async_runtime::spawn_blocking(move || {
-        import::preview(std::path::Path::new(&source))
-    })
-    .await
-    .map_err(|e| CoreError::Other(format!("reading the export: {e}")))??;
+pub async fn import_preview(
+    state: State<'_, AppState>,
+    source: String,
+) -> CmdResult<ExportPreview> {
+    let source = chosen(&state, &source)?;
+    let preview = tauri::async_runtime::spawn_blocking(move || import::preview(&source))
+        .await
+        .map_err(|e| CoreError::Other(format!("reading the export: {e}")))??;
     Ok(preview)
 }
 
@@ -134,15 +208,22 @@ pub async fn import_start(
     state: State<'_, AppState>,
     request: NewImport,
 ) -> CmdResult<ImportProgress> {
-    // Only accounts the app has.
+    chosen(&state, &request.source)?;
+    // Only accounts the app has, signed in.
     mail_core::db::accounts::get(&state.db.conn(), request.account_id)?;
+    state.gmail_for(request.account_id)?;
     let id = {
         let db = state.db.clone();
         tauri::async_runtime::spawn_blocking(move || run::create(&db, &request))
             .await
             .map_err(|e| CoreError::Other(format!("starting the import: {e}")))??
     };
-    spawn(&app, id)?;
+    if let Err(e) = spawn(&app, id) {
+        // Not left behind to block the next import or start at launch.
+        let _ =
+            run::mark_stopped(&state.db, id).and_then(|()| import::dismiss(&state.db.conn(), id));
+        return Err(e);
+    }
     Ok(import::progress(&state.db.conn(), id)?)
 }
 
@@ -154,27 +235,26 @@ pub async fn import_status(state: State<'_, AppState>) -> CmdResult<Option<Impor
     let Some(id) = import::active(&state.db.conn())? else {
         return Ok(None);
     };
-    let mut progress = import::progress(&state.db.conn(), id)?;
+    let progress = import::progress(&state.db.conn(), id)?;
     let imports = state.imports.lock().unwrap();
-    if imports.running.contains_key(&id) {
-        if let Some(latest) = imports.latest.get(&id) {
-            progress.current = latest.current.clone();
-            progress.waiting = latest.waiting;
-            if let Some(current) = &progress.current {
-                progress.bytes_done += current.sent;
-            }
-        }
+    // While it runs, the task's last report is the whole picture (the
+    // email being sent counted once); the cache may be a step ahead of it.
+    let running = imports
+        .running
+        .get(&id)
+        .is_some_and(|task| !task.control.ended());
+    match imports.latest.get(&id) {
+        Some(latest) if running => Ok(Some(latest.clone())),
+        _ => Ok(Some(progress)),
     }
-    Ok(Some(progress))
 }
 
 /// Pauses an import after the email being sent.
 #[tauri::command]
 #[specta::specta]
 pub async fn import_pause(state: State<'_, AppState>, id: ImportId) -> CmdResult<()> {
-    let control = state.imports.lock().unwrap().running.get(&id).cloned();
-    if let Some(control) = control {
-        control.pause();
+    if let Some(task) = state.imports.lock().unwrap().running.get(&id) {
+        task.control.pause();
     }
     Ok(())
 }
@@ -194,7 +274,17 @@ pub async fn import_resume(app: AppHandle, id: ImportId) -> CmdResult<()> {
 pub async fn import_relocate(app: AppHandle, id: ImportId, source: String) -> CmdResult<()> {
     {
         let state = app.state::<AppState>();
-        run::relocate(&state.db, id, &source)?;
+        let source = chosen(&state, &source)?;
+        // Held so no task starts meanwhile.
+        let imports = state.imports.lock().unwrap();
+        if imports
+            .running
+            .get(&id)
+            .is_some_and(|task| !task.control.ended())
+        {
+            return Err(CoreError::Invalid("pause the import first".into()).into());
+        }
+        run::relocate(&state.db, id, &source.to_string_lossy())?;
     }
     spawn(&app, id)
 }
@@ -204,16 +294,15 @@ pub async fn import_relocate(app: AppHandle, id: ImportId, source: String) -> Cm
 #[tauri::command]
 #[specta::specta]
 pub async fn import_stop(state: State<'_, AppState>, id: ImportId) -> CmdResult<()> {
-    let control = state.imports.lock().unwrap().running.get(&id).cloned();
-    match control {
-        Some(control) => control.stop(),
-        // Paused: nothing is running to hear it.
-        None => {
-            let progress = import::progress(&state.db.conn(), id)?;
-            if progress.state != ImportState::Done {
-                run::mark_stopped(&state.db, id)?;
-            }
-        }
+    // Held so no task starts meanwhile.
+    let imports = state.imports.lock().unwrap();
+    let heard = imports
+        .running
+        .get(&id)
+        .is_some_and(|task| task.control.stop());
+    // Paused (or its task just ended): nothing is running to hear it.
+    if !heard {
+        run::mark_stopped(&state.db, id)?;
     }
     Ok(())
 }
@@ -253,10 +342,9 @@ pub async fn import_save_email(
         .downloads_dir
         .clone()
         .ok_or_else(|| CoreError::Config("couldn't find the Downloads folder".into()))?;
-    let (file, span) = import::item_source(&state.db.conn(), item)?;
-    let raw = import::mbox::read(&file, span)?;
+    let raw = import::skipped_email(&state.db.conn(), item)?;
     let (subject, _, _) = import::summary(&raw);
-    let name = format!("{}.eml", subject.as_deref().unwrap_or("Email"));
+    let name = mail_core::mail::original::file_name(subject.as_deref());
     let target = mail_core::attachments::unique_path(&downloads, &name);
     std::fs::write(&target, &raw)
         .map_err(|e| CoreError::Other(format!("could not save to Downloads: {e}")))?;
