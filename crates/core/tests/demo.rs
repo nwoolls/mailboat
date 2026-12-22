@@ -20,6 +20,7 @@ fn quick() -> Timing {
     Timing {
         reply_after: Duration::from_millis(50),
         arrivals: 0.002,
+        imports: Duration::ZERO,
     }
 }
 

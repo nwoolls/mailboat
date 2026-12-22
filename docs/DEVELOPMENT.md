@@ -91,6 +91,9 @@ Newer features to try in the demo:
   then says the demo installs nothing; no update is fetched.
   `MAILBOAT_DEMO_UPDATE_AFTER=<seconds>` changes when the notice
   comes, and `=off` leaves it out (the screenshots do).
+  `MAILBOAT_DEMO_WHATS_NEW=1` shows the version's What's new page when the
+  demo starts, as the first start after an update does (once the page is
+  on the website).
 
 The made-up mail lives in `demo/mail.json` (reserved `.example` addresses
 only). Like the clean start below, the demo keeps to its own folder
@@ -1192,10 +1195,18 @@ release docs.
   for each beta and for the stable release (A beta, step 3; A stable
   release, step 3), along with the rest of its work there:
   - curate the release notes;
-  - check that each new feature can be shown in demo mode (`bun run demo`),
-    and make it showable if it can't;
-  - take its screenshots and loops in demo mode
-    (`scripts/screenshots/README.md`);
+  - go through everything the page mentions, the smaller changes
+    included, and check that each can be shown in demo mode
+    (`bun run demo`). Where one can't, make it showable in the same pull
+    request: made-up data in `demo/mail.json`, or a demo-only path in the
+    code where the real one would show the computer's own files or need a
+    real service (0.7.0's Import Mail… picks a made-up export, and the
+    demo's Gmail paces the import so its progress can be seen). Pictures
+    and the trailers depend on it, whether or not this version pictures
+    the item;
+  - take screenshots and loops in demo mode where a picture helps
+    (`scripts/screenshots/README.md`), and add each one to `gallery.sh`
+    so a later release can take it again;
   - put the text and pictures on the page.
 
   Each beta adds what it brings, so the page and its pictures are complete
@@ -1210,8 +1221,10 @@ release docs.
   page in a frame without scripts, where an image's animation plays and a
   video doesn't (`check:website` refuses a `<video>` there). To make one
   from a demo-mode clip, take its frames with `ffmpeg` and join them with
-  `img2webp -loop 0 -lossy` (Homebrew's `webp`). Give each loop a still for people who ask for less motion, with no script: `<picture><source media="(prefers-reduced-motion: reduce)" srcset="still.webp" /><img src="loop.webp" alt="…" /></picture>`. There's no zoom on a picture in the app, so
-  size each to read at the sheet's width. Start from an earlier version's page. It says
+  `img2webp -loop 3 -lossy` (Homebrew's `webp`): it plays three times and stops on its last frame, since a reader can't pause it in the sheet. Give each loop a still for people who ask for less motion, with no script: `<picture><source media="(prefers-reduced-motion: reduce)" srcset="still.webp" /><img src="loop.webp" alt="…" /></picture>`. There's no zoom on a picture in the app, so
+  size each to read at the sheet's width: a whole-window shot is too small
+  there, so crop to the part that shows the feature, from the full-size
+  capture (`scripts/screenshots/README.md`). Start from an earlier version's page. It says
   only what the version does, in the same words for both routes (paid and
   free), and pictures only demo mode.
 - The release docs pull request after the stable release (below) reuses

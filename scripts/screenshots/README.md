@@ -13,12 +13,20 @@ the desktop. Each shot is 1600x900 (16:9): good for the README and for a post.
 - Xcode command line tools (the Swift compiler), `bun`, Playwright's Chromium
   (`bunx playwright install chromium`, which draws the sunset), and Python 3 with
   Pillow (`optimize.py`). The loops also need `ffmpeg` (`brew install ffmpeg`).
-- A main display at 1x, as on a 2560x1440 monitor. On a Retina main display
-  the pictures come out twice the size, and `find_button.py` (which finds the
-  AI loop's Replace button) needs its coordinates doubled.
+- A main display with room for the 1424x820 window below the menu bar, at
+  any scale: a 2560x1440 monitor or a laptop's own screen. `geometry.sh`
+  works out where everything goes. On a big display the window sits at
+  640,300. On a smaller one it is centered, and the part of the 1600x900
+  shot that falls off the screen is filled in from the same wallpaper
+  (`fit.py`). A Retina capture is scaled to 1600x900, and its full-size
+  capture stays in `$OUT/capture.png` (stills) and
+  `$OUT/loops/<name>-raw.mov` (loops), for crops that need to stay sharp.
 - macOS permissions for the app that runs the scripts (Terminal, iTerm, an
   editor): **Screen & System Audio Recording** (to capture) and
-  **Accessibility** (to click and type). If a capture says "could not create
+  **Accessibility** (to click and type). Keys, clicks and window moves go
+  through the compiled helpers (`ui`, `click`), not System Events: on macOS 27
+  `osascript` may not get the Accessibility permission of the app that runs
+  it, while the helpers do. The screen must be on and unlocked. If a capture says "could not create
   image", the entry in Settings may be stale (the app was rebuilt): remove it
   and add the app again.
 
@@ -32,6 +40,7 @@ OUT=/tmp/shots scripts/screenshots/gallery.sh dark     # every picture but hero 
 OUT=/tmp/shots scripts/screenshots/gallery.sh light    # the same, light
 OUT=/tmp/shots scripts/screenshots/gallery.sh dark rules vacation   # just some
 OUT=/tmp/shots scripts/screenshots/gallery.sh dark loop_bubbles loop_swipe loop_koi loop_jellyfish loop_write_with_ai   # the loops
+OUT=/tmp/shots scripts/screenshots/gallery.sh dark loop_unsubscribe loop_import   # 0.7.0's: each changes the demo's mail, so start a fresh demo first
 ```
 
 The demo offers a made-up update about 20 seconds after it opens, and the
@@ -94,8 +103,12 @@ python3 scripts/screenshots/social.py docs/images/hero-dark.png docs/images/soci
 
 | File | What it does |
 |---|---|
+| `geometry.sh` | Where the window and the shot go on the main display (sourced by the others) |
+| `fit.py` | Makes the 1600x900 picture from the part of the shot that was on the screen, in points |
+| `ui.swift` | Keys, typing, bringing the demo forward and placing its window, without System Events |
+| `screen.swift` | The main display's size, the room below the menu bar, and its scale, for `geometry.sh` |
 | `build.sh` | Compiles the helpers, draws the sunset (`wallpapers/sunset.svg`) and takes a frame of Sonoma |
-| `place.sh` | Finds the demo (the process started with `--demo`, never an installed copy) and puts its window at 640,300, 1424x820 |
+| `place.sh` | Finds the demo (the process started with `--demo`, never an installed copy) and puts its 1424x820 window where `geometry.sh` says |
 | `shoot.sh` | One picture: backdrop window, pointer out of the way, region capture |
 | `gallery.sh` | One function per feature: the clicks to get there, then `shoot` |
 | `install.sh` | Copies the pictures and the loops into the repository; each PNG is recompressed without changing a pixel (`optimize.py`) and carries the plain sRGB profile |
@@ -113,8 +126,9 @@ Add a `feature_<name>` function to `gallery.sh` (use `settings <page>`,
 `pclick x y` in the window's own coordinates, `sclick x y` in shot coordinates,
 `key`, `scrolldown`, then `shoot <name>`; a loop uses `record <name> <most seconds> <command>`),
 add its name to the `features` list, and run it for `dark` and `light`. To find positions, capture just the app's
-region of the window (`screencapture -R 640,300,1424,820 /tmp/w.png`) and
-read them off the picture: a point at (x,y) there is `pclick x y`. (The
+region of the window (`screencapture -R <WX>,<WY>,1424,820 /tmp/w.png`, with
+`WX` and `WY` from `geometry.sh`; halve a Retina capture) and read them off
+the picture: a point at (x,y) there is `pclick x y`. (The
 older `click` uses window-capture coordinates and lands 10px low; it is
 fine on big targets and missed small ones such as a row's ⋮.)
 

@@ -565,7 +565,7 @@ pub fn run() {
             let secrets_for_license = state.secrets.clone();
             app.manage(state);
             let updates_enabled = mode.is_normal() && !cfg!(debug_assertions);
-            app.manage(updates::whats_new_start(updates_enabled, &db));
+            app.manage(updates::whats_new_start(updates_enabled, mode == mode::Mode::Demo, &db));
             app.manage(updates::UpdatesEnabled(updates_enabled));
             updates::watch(app.handle().clone());
             sync_demo_changes(app.handle());

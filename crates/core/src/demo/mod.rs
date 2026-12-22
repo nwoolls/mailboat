@@ -6,6 +6,7 @@
 //! faked: the message lands in Sent, and the person you wrote to answers.
 
 mod data;
+mod export;
 mod mailbox;
 mod search;
 mod server;
@@ -15,6 +16,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 pub use data::DemoData;
+pub use export::write_export;
 pub use server::{FakeGoogle, OnChange, Summary, Timing};
 
 use crate::auth::tokens::LicenseGate;

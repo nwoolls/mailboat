@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.7.0-beta.0
+
+### New
+
+- **Unsubscribe from a mailing list from the email itself.** The button beside Details asks first, then sends the list's own unsubscribe request or email, or opens its page in your browser.
+- **Subscriptions.** A view in the sidebar lists the mailing lists you can unsubscribe from that sent you mail in the last 30 days, busiest first, each with its Unsubscribe button.
+- **Contact photos.** Your Google contacts' photos show beside their names in the conversation list and the reader, and your own Google profile picture on the emails and drafts you write.
+- **Import Mail…** (in the File menu and ⌘K) adds emails from an Apple Mail export to a Gmail account, with its mailboxes as Gmail labels, and keeps going in the background while you use the app.
+- **What's new in the app.** The update notice's What's new, Settings → About, the Help menu and ⌘K show the version's page from the website in a sheet. After an update, the app shows it when it starts, once that version's page is on the website; you can turn this off in Settings → About.
+- **AI apps can label and archive.** AI apps such as Claude can label and archive conversations, each allowed per account in Settings → AI → AI apps.
+
+### Reading and writing
+
+- A translation shown above an email is saved like a summary, so it shows again after the app restarts.
+- In the composer and the template editor, Tab from To skips the Cc and Bcc buttons (and, in a reply, the reply-kind menu) on its way to the subject or the text, as in Gmail. ⇧⌘C and ⇧⌘B (Ctrl+Shift+C and Ctrl+Shift+B on Windows and Linux) open Cc and Bcc with the cursor in them, as clicking them now does too, and block quote moves to ⇧⌘9.
+- Return (or ↓) in the search box now waits for Gmail's results when nothing in the cache matches, then moves to them.
+
+### Fixes
+
+- Drafts, in the sidebar's count and in the list, leaves out drafts in Spam or Trash, so a draft left in a conversation that went to Spam no longer shows a count with nothing to open.
+- Signing an account in again can no longer be undone by an older sign-in that was still finishing in the background.
+- On Linux, a notification service that stops answering no longer holds up later notifications or taking them back, and one that takes its place is used right away.
+- The shipment card now shows for emails that name the carrier in parentheses after "Tracking number", or that label a number in a carrier's format "Shipping number".
+- Settings → Rules now has numbered pages, like the AI apps log, so you can go straight to a page, and in a narrow window the page buttons wrap instead of being cut off.
+- The vacation responder's banner stays easy to read over the toys in an empty view.
+
+### Security and privacy
+
+- Email images downloaded by the app no longer go through a proxy, which could let an image reach a device on your own network.
+
 ## 0.6.0
 
 ### New

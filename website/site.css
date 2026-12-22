@@ -760,6 +760,16 @@ section {
   font-size: 19px;
   color: var(--muted);
 }
+.doc.whats-new figure {
+  margin: 24px 0 40px;
+}
+.doc.whats-new figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
 .doc .earlier {
   margin-top: 48px;
   font-size: 15px;

@@ -361,7 +361,10 @@ impl WhatsNewStart {
 /// Decides this start's page. Only where updates are checked (a release
 /// build run normally): a development build or the demo neither shows the
 /// page nor records a version.
-pub fn whats_new_start(enabled: bool, db: &mail_core::db::Db) -> WhatsNewStart {
+pub fn whats_new_start(enabled: bool, demo: bool, db: &mail_core::db::Db) -> WhatsNewStart {
+    if demo {
+        return WhatsNewStart::new(demo_whats_new_at_start());
+    }
     let due = enabled && {
         let conn = db.conn();
         let show = mail_core::settings::load(&conn)
@@ -606,6 +609,15 @@ fn demo_offer_after() -> Option<Duration> {
             .or(Some(DEMO_OFFER_AFTER)),
         Err(_) => Some(DEMO_OFFER_AFTER),
     }
+}
+
+/// Whether the demo shows its version's What's new page at start, as the
+/// first start after an update does, so that start can be pictured:
+/// `<prefix>_DEMO_WHATS_NEW=1`. Off by default, since the page would sit
+/// over every other picture. Nothing is recorded outside the demo's folder.
+fn demo_whats_new_at_start() -> bool {
+    let name = format!("{}_DEMO_WHATS_NEW", mail_core::brand::ENV_PREFIX);
+    std::env::var(name).is_ok_and(|v| v.trim() == "1")
 }
 
 /// Offers the demo's update once, if looking for updates is on.
