@@ -986,6 +986,10 @@ stable release (below), and only when the owner says to.
 5. Tag, build and publish (steps below), with the tag `v` plus the version
    from step 3 (`v0.2.0-beta.0`, then `v0.2.0-beta.1`, and so on). A tag
    that already exists is never moved or forced: make a new version instead.
+6. After publishing, do the release's "On the first beta" items in
+   `docs/ROADMAP.md`, if it has any: checks of features that only a release
+   build runs, which the tests can't fully cover. Tick each one that passes;
+   one that fails is a bug for the release.
 
 While beta mode is on, every pull request still adds a changeset, as always.
 
