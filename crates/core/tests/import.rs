@@ -150,6 +150,8 @@ struct GmailState {
     hold: Duration,
     /// A piece has reached Gmail (its answer may still be held).
     piece_seen: bool,
+    /// Asking how an upload went is refused: access was taken away.
+    forbidden: bool,
 }
 
 /// A stand-in for Gmail's resumable `messages.import`.
@@ -173,6 +175,12 @@ impl FakeGmail {
         Mock::given(method("PUT"))
             .and(path_regex(r"^/session/\d+$"))
             .respond_with(fake.clone())
+            .mount(server)
+            .await;
+        // Answers for the emails it added, below any a test mounts itself.
+        Mock::given(path_regex(r"^/gmail/v1/users/me/messages/m\d+(/modify)?$"))
+            .respond_with(FakeMessages(fake.clone()))
+            .with_priority(10)
             .mount(server)
             .await;
         fake
@@ -202,6 +210,33 @@ fn gmail_error(status: u16, message: &str) -> ResponseTemplate {
     ResponseTemplate::new(status).set_body_json(serde_json::json!({
         "error": { "code": status, "message": message, "errors": [] }
     }))
+}
+
+/// `messages.get` and `messages.modify` for the emails a [`FakeGmail`]
+/// added; any other is not found.
+struct FakeMessages(FakeGmail);
+
+impl Respond for FakeMessages {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let id = request
+            .url
+            .path()
+            .trim_end_matches("/modify")
+            .rsplit('/')
+            .next()
+            .unwrap()
+            .to_string();
+        let known = self
+            .0
+            .state()
+            .uploads
+            .iter()
+            .any(|u| u.id.as_deref() == Some(id.as_str()));
+        if !known {
+            return gmail_error(404, "Requested entity was not found.");
+        }
+        ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": id, "threadId": id }))
+    }
 }
 
 impl Respond for FakeGmail {
@@ -257,6 +292,7 @@ impl Respond for FakeGmail {
         let hold = state.hold;
         let refuse = state.refuse.clone();
         let refuse_upload = state.refuse_upload;
+        let forbidden = state.forbidden;
         let upload = &mut state.uploads[n - 1];
         let answer = |upload: &Upload| match &upload.id {
             Some(id) => ResponseTemplate::new(200)
@@ -272,6 +308,12 @@ impl Respond for FakeGmail {
             })),
             _ => ResponseTemplate::new(status),
         };
+        if range.starts_with("bytes */") && forbidden {
+            return ResponseTemplate::new(403).set_body_json(serde_json::json!({
+                "error": { "code": 403, "message": "Insufficient Permission",
+                    "errors": [{ "reason": "insufficientPermissions" }] }
+            }));
+        }
         if range.starts_with("bytes */") {
             return match fault {
                 Some((status, _)) => failed(status),
@@ -481,7 +523,7 @@ async fn an_email_gmail_refuses_is_listed_and_the_rest_go_on() {
     assert_eq!(progress.state, ImportState::Done);
     assert_eq!((progress.done, progress.skipped), (1, 1));
     assert_eq!(progress.bytes_done, progress.bytes);
-    let skipped = import::skipped(&db.conn(), id).unwrap();
+    let skipped = import::skipped(&db, id).unwrap();
     assert_eq!(skipped.len(), 1);
     assert_eq!(skipped[0].reason, SkipReason::Refused);
     assert_eq!(skipped[0].subject.as_deref(), Some("Broken"));
@@ -494,9 +536,20 @@ async fn an_email_gmail_refuses_is_listed_and_the_rest_go_on() {
         .contains("Invalid message"));
     // Only a skipped email can be read back to save it.
     let (file, span, digest) = import::skipped_email(&db.conn(), skipped[0].id).unwrap();
-    assert!(import::mbox::read_checked(&file, span, &digest)
+    let saved = import::save_email(&file, span, &digest, dir.path()).unwrap();
+    assert_eq!(saved.file_name().unwrap(), "Broken.eml");
+    assert!(std::fs::read(&saved)
         .unwrap()
         .starts_with(b"From: Priya Raman"));
+    // The export changed in place (same length): no headers shown, and
+    // nothing saved.
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replacen("Broken", "Brokem", 1)).unwrap();
+    let skipped = import::skipped(&db, id).unwrap();
+    assert_eq!(skipped[0].subject, None);
+    let saves = std::fs::read_dir(dir.path()).unwrap().count();
+    assert!(import::save_email(&file, span, &digest, dir.path()).is_err());
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), saves);
 }
 
 /// Fails rather than hangs when a run doesn't end.
@@ -1191,6 +1244,123 @@ async fn an_upload_found_finished_later_gets_its_mailboxs_label_as_it_is() {
         .expect(1)
         .mount(&server)
         .await;
+    let (report, _) = collector();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
+    assert_eq!(import::progress(&db.conn(), id).unwrap().done, 1);
+    assert_eq!(fake.state().uploads.len(), 1);
+}
+
+#[tokio::test]
+async fn a_pause_while_gmail_cant_list_labels_ends_the_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = export(dir.path(), "", &email("Board deck", "b"), "");
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/labels"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&server)
+        .await;
+    let fake = FakeGmail::mount(&server).await;
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let account = add_account(&db);
+    let id = start(&db, account, &source, options());
+    let (gmail, _) = client(&server.uri());
+    run_until_waiting(&db, &gmail, id).await;
+    assert!(fake.state().uploads.is_empty());
+}
+
+#[tokio::test]
+async fn a_finished_upload_whose_label_gmail_refuses_is_listed_not_sent_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = export(dir.path(), "", &email("Board deck", "b"), "");
+    let server = MockServer::start().await;
+    // The label exists (and is listed); Gmail just won't add it.
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/labels"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "labels": [
+                { "id": "INBOX", "name": "INBOX", "type": "system" },
+                { "id": "L:Clients", "name": "Clients", "type": "user" }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/labels"))
+        .respond_with(LabelByName)
+        .mount(&server)
+        .await;
+    let fake = FakeGmail::mount(&server).await;
+    fake.state().faults = VecDeque::from([(503, true), (503, false)]);
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let account = add_account(&db);
+    let id = start(&db, account, &source, options());
+    let (gmail, _) = client(&server.uri());
+    run_until_waiting(&db, &gmail, id).await;
+    fake.state().faults.clear();
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/messages/m1/modify"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+            "error": { "code": 400, "message": "Invalid label" }
+        })))
+        .mount(&server)
+        .await;
+    let (report, _) = collector();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
+    let progress = import::progress(&db.conn(), id).unwrap();
+    assert_eq!((progress.done, progress.skipped), (0, 1));
+    assert_eq!(fake.state().uploads.len(), 1);
+}
+
+#[tokio::test]
+async fn access_taken_away_during_a_pause_asks_to_sign_in_and_keeps_the_upload() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = export(dir.path(), &email("One", "1"), "", "");
+    let server = MockServer::start().await;
+    mount_labels(&server).await;
+    let fake = FakeGmail::mount(&server).await;
+    fake.state().faults = VecDeque::from([(503, false), (503, false)]);
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let account = add_account(&db);
+    let id = start(&db, account, &source, options());
+    let (gmail, _) = client(&server.uri());
+    run_until_waiting(&db, &gmail, id).await;
+    {
+        let mut state = fake.state();
+        state.faults.clear();
+        state.forbidden = true;
+    }
+    let (report, _) = collector();
+    within(run::run(
+        db.clone(),
+        gmail.clone(),
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
+    let paused = import::progress(&db.conn(), id).unwrap();
+    assert_eq!(paused.state, ImportState::Paused);
+    assert_eq!(paused.pause_reason, Some(PauseReason::SignIn));
+    // Signed in again: the same upload goes on.
+    fake.state().forbidden = false;
     let (report, _) = collector();
     within(run::run(
         db.clone(),

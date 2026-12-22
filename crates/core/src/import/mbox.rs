@@ -12,7 +12,7 @@
 //! files accepts.
 
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use aws_lc_rs::digest;
@@ -191,6 +191,45 @@ pub fn check(path: &Path, span: Span, fingerprint: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Writes the email at `span` to `out`, unescaped like [`read`], a line at
+/// a time, so an email of any size takes little memory. Fails, having
+/// written some or all of it, if the bytes don't match `fingerprint`: the
+/// caller throws away what was written.
+pub fn copy_checked(
+    path: &Path,
+    span: Span,
+    fingerprint: &[u8],
+    out: &mut impl Write,
+) -> Result<()> {
+    let mut file = File::open(path).map_err(|e| io_error(path, e))?;
+    file.seek(SeekFrom::Start(span.offset))
+        .map_err(|e| io_error(path, e))?;
+    let mut reader = BufReader::with_capacity(1 << 20, file.take(span.len));
+    let mut ctx = digest::Context::new(&digest::SHA256);
+    let mut line = Vec::new();
+    let mut read = 0u64;
+    loop {
+        line.clear();
+        let n = reader
+            .read_until(b'\n', &mut line)
+            .map_err(|e| io_error(path, e))?;
+        if n == 0 {
+            break;
+        }
+        read += n as u64;
+        ctx.update(&line);
+        out.write_all(&unescape(&line))
+            .map_err(|e| CoreError::Other(format!("could not write the email: {e}")))?;
+    }
+    if read != span.len || ctx.finish().as_ref() != fingerprint {
+        return Err(CoreError::Invalid(format!(
+            "{} changed since it was read",
+            file_name(path)
+        )));
+    }
+    Ok(())
+}
+
 fn read_raw(path: &Path, span: Span) -> Result<Vec<u8>> {
     let mut file = File::open(path).map_err(|e| io_error(path, e))?;
     file.seek(SeekFrom::Start(span.offset))
@@ -230,7 +269,6 @@ fn unescape(raw: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
 
     fn write(content: &str) -> tempfile::NamedTempFile {
         let mut f = tempfile::NamedTempFile::new().unwrap();
@@ -312,10 +350,18 @@ From c@x.example Mon Jan  1 00:00:00 2024\r\nSubject: C\r\n\r\nEnd\r\n",
     #[test]
     fn a_scan_stops_when_asked() {
         let f = write(&"From a@x.example Mon Jan  1 00:00:00 2024\nX\n\n".repeat(400_000));
+        let size = std::fs::metadata(f.path()).unwrap().len();
+        let mut heard = Vec::new();
         assert!(matches!(
-            scan(f.path(), false, |_| false),
+            scan(f.path(), false, |pos| {
+                heard.push(pos);
+                false
+            }),
             Err(CoreError::Cancelled)
         ));
+        // Asked after the first MiB, long before the end.
+        assert_eq!(heard.len(), 1);
+        assert!(heard[0] < size / 2, "heard only at {}", heard[0]);
         // A file under a MiB hears it at its end.
         let small = write(TWO);
         assert!(matches!(
@@ -368,5 +414,22 @@ From c@x.example Mon Jan  1 00:00:00 2024\r\nSubject: C\r\n\r\nEnd\r\n",
         let found = scan(f.path(), false, |_| true).unwrap();
         f.as_file().set_len(10).unwrap();
         assert!(read(f.path(), found[1].span).is_err());
+    }
+
+    #[test]
+    fn a_copy_is_unescaped_and_refused_when_the_bytes_changed() {
+        let f = write(TWO);
+        let found = scan(f.path(), true, |_| true).unwrap();
+        let mut out = Vec::new();
+        copy_checked(f.path(), found[0].span, &found[0].digest, &mut out).unwrap();
+        assert_eq!(
+            out,
+            read_checked(f.path(), found[0].span, &found[0].digest).unwrap()
+        );
+        assert!(String::from_utf8(out.clone())
+            .unwrap()
+            .contains("\nFrom the start"));
+        let mut out = Vec::new();
+        assert!(copy_checked(f.path(), found[0].span, &found[1].digest, &mut out).is_err());
     }
 }

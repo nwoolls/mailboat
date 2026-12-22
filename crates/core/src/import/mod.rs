@@ -31,7 +31,10 @@ use specta::Type;
 
 use crate::model::{AccountId, ImportId, ImportItemId};
 
-pub use store::{active, dismiss, interrupted, progress, skipped, skipped_email, summary};
+pub use store::{
+    active, dismiss, interrupted, pause_unfinished, progress, save_email, skipped, skipped_email,
+    summary,
+};
 
 /// The largest email Gmail takes (150 MB, Google's limit for
 /// `messages.import`). A larger one is listed as skipped.

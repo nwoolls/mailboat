@@ -5,11 +5,13 @@
 //! second) and lets a pause or stop land between two emails (or two pieces
 //! of a large one).
 //!
-//! Each email goes up through a resumable upload whose address is kept
-//! with it (`import_items.upload_url`) before any of it is sent. An import
-//! that goes on after a quit or a failure asks Gmail how that upload ended:
-//! finished (the email is recorded as done), partly there (the rest is
-//! sent) or unknown to Gmail (it expired: the email is sent afresh).
+//! Each email goes up through a resumable upload whose address is written
+//! down with the account (`import_uploads`) before any of it is sent. An
+//! import that goes on after a quit or a failure asks Gmail how that upload
+//! ended: finished (Gmail's ID is kept, and the email gets its labels as
+//! they are now, like any email the account already has), partly there
+//! (the rest is sent) or unknown to Gmail (it expired: the email is sent
+//! afresh).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -349,9 +351,13 @@ async fn drive(
     emit(db, id, None, false, report);
     let mut failures = 0u32;
     loop {
+        // Checked before the labels too, which may wait on Gmail.
+        if let Some(end) = asked(control) {
+            return Ok(Some(end));
+        }
         let step = match ensure_labels(db, gmail, id).await {
             Ok(boxes) => {
-                // Checked right before an email goes, after the labels.
+                // Checked again right before an email goes.
                 if let Some(end) = asked(control) {
                     return Ok(Some(end));
                 }
@@ -608,26 +614,15 @@ async fn send_one(
         true
     };
     match gmail.import_upload(&session, &raw, resume, &progress).await {
+        // Begun in an earlier run, perhaps with the mailbox's label since
+        // deleted and made again: keep Gmail's ID, and give the email its
+        // labels as they are now, as for any email the account already has
+        // (next turn).
+        Ok(done) if resume => {
+            store::remember_import(&mut db.conn(), row.account_id, &item.digest, &done.id)?;
+            Ok(())
+        }
         Ok(done) => {
-            // Begun in an earlier run, perhaps with the mailbox's label
-            // since deleted and made again: give it the label as it is.
-            if let (true, Some(label)) = (resume, &mailbox.label_id) {
-                match gmail.modify_message(&done.id, &[label], &[]).await {
-                    Ok(()) => {}
-                    // Deleted again at once: import it afresh.
-                    Err(CoreError::NotFound(_)) => {
-                        store::forget_upload(&db.conn(), row.account_id, &item.digest)?;
-                        return Ok(());
-                    }
-                    // The label gone again: look it up, then ask once more
-                    // (the upload is still recorded, so nothing is sent).
-                    Err(e) if refusal(&e).is_some() => {
-                        store::clear_label_ids(&db.conn(), id)?;
-                        return Ok(());
-                    }
-                    Err(e) => return Err(e.into()),
-                }
-            }
             store::mark_done(
                 &mut db.conn(),
                 row.account_id,

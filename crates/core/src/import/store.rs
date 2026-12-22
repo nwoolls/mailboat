@@ -10,7 +10,7 @@ use super::{
     is_top_inbox, label_for, ImportOptions, ImportProgress, ImportState, MailboxProgress,
     NewImport, PauseReason, SkipReason, SkippedEmail, MAX_EMAIL,
 };
-use crate::db::now_millis;
+use crate::db::{now_millis, Db};
 use crate::error::{CoreError, Result};
 use crate::model::{AccountId, ImportId, ImportItemId};
 
@@ -460,6 +460,29 @@ pub(crate) fn mark_done(
     Ok(())
 }
 
+/// Records that Gmail has the email (an upload found finished), without
+/// marking it done: its labels are reconciled next, as for any email the
+/// account already has, and if that fails the ID isn't lost.
+pub(crate) fn remember_import(
+    conn: &mut Connection,
+    account: AccountId,
+    digest: &[u8],
+    gmail_id: &str,
+) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute(
+        "INSERT INTO imported_emails (account_id, digest, gmail_message_id) VALUES (?1, ?2, ?3)
+         ON CONFLICT (account_id, digest) DO UPDATE SET gmail_message_id = excluded.gmail_message_id",
+        params![account, digest, gmail_id],
+    )?;
+    tx.execute(
+        "DELETE FROM import_uploads WHERE account_id = ?1 AND digest = ?2",
+        params![account, digest],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
 pub(crate) fn mark_skipped(
     conn: &mut Connection,
     import: ImportId,
@@ -634,45 +657,78 @@ pub fn summary(raw: &[u8]) -> (Option<String>, Option<String>, Option<i64>) {
     )
 }
 
-/// The emails an import skipped, with what their headers say (read from
-/// the export; none when it's no longer there).
-pub fn skipped(conn: &Connection, id: ImportId) -> Result<Vec<SkippedEmail>> {
-    let boxes = mailboxes(conn, id)?;
-    let mut stmt = conn.prepare(
-        "SELECT id, mailbox_id, byte_start, byte_len, skip_reason, skip_detail FROM import_items
-         WHERE import_id = ?1 AND state = 'skipped' ORDER BY position",
+/// Records an import whose task was cut off while preparing or running as
+/// paused (for the person to resume), so it never shows as running with
+/// nothing behind it.
+pub fn pause_unfinished(conn: &Connection, id: ImportId) -> Result<()> {
+    conn.execute(
+        "UPDATE imports SET state = 'paused', pause_reason = ?2, pause_detail = NULL
+         WHERE id = ?1 AND state IN ('preparing', 'running')",
+        params![id, reason_str(PauseReason::Asked)],
     )?;
-    let rows = stmt
-        .query_map([id], |r| {
-            Ok((
-                r.get::<_, ImportItemId>(0)?,
-                r.get::<_, i64>(1)?,
-                r.get::<_, i64>(2)?,
-                r.get::<_, i64>(3)?,
-                r.get::<_, Option<String>>(4)?,
-                r.get::<_, Option<String>>(5)?,
-            ))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(())
+}
+
+/// The emails an import skipped, for its report. Their subjects and
+/// senders are read from the export after the cache is let go, and only
+/// from an email whose bytes still match its fingerprint (an export
+/// replaced since shows none rather than another email's). Run it off the
+/// async threads: it reads every skipped email in full.
+pub fn skipped(db: &Db, id: ImportId) -> Result<Vec<SkippedEmail>> {
+    let rows = {
+        let conn = db.conn();
+        let boxes = mailboxes(&conn, id)?;
+        let mut stmt = conn.prepare(
+            "SELECT id, mailbox_id, byte_start, byte_len, digest, skip_reason, skip_detail
+             FROM import_items
+             WHERE import_id = ?1 AND state = 'skipped' ORDER BY position",
+        )?;
+        let rows = stmt
+            .query_map([id], |r| {
+                Ok((
+                    r.get::<_, ImportItemId>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, Vec<u8>>(4)?,
+                    r.get::<_, Option<String>>(5)?,
+                    r.get::<_, Option<String>>(6)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows.into_iter()
+            .map(|(item, mailbox, start, len, digest, reason, detail)| {
+                let found = boxes.iter().find(|b| b.id == mailbox);
+                (
+                    item,
+                    found.map(|b| (b.file.clone(), b.path.clone())),
+                    Span {
+                        offset: start as u64,
+                        len: len as u64,
+                    },
+                    digest,
+                    reason,
+                    detail,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
     Ok(rows
         .into_iter()
-        .map(|(item, mailbox, start, len, reason, detail)| {
-            let found = boxes.iter().find(|b| b.id == mailbox);
-            let span = Span {
-                offset: start as u64,
-                len: len as u64,
-            };
-            let (subject, from, date) = found
-                .and_then(|b| mbox::read_start(&b.file, span, HEADER_BYTES).ok())
+        .map(|(item, mailbox, span, digest, reason, detail)| {
+            let (subject, from, date) = mailbox
+                .as_ref()
+                .filter(|(file, _)| mbox::check(file, span, &digest).is_ok())
+                .and_then(|(file, _)| mbox::read_start(file, span, HEADER_BYTES).ok())
                 .map(|raw| summary(&raw))
                 .unwrap_or_default();
             SkippedEmail {
                 id: item,
-                mailbox: found.map(|b| b.path.clone()).unwrap_or_default(),
+                mailbox: mailbox.map(|(_, path)| path).unwrap_or_default(),
                 subject,
                 from,
                 date,
-                bytes: len as u64,
+                bytes: span.len,
                 reason: reason
                     .as_deref()
                     .map(parse_skip)
@@ -761,6 +817,31 @@ pub fn skipped_email(conn: &Connection, item: ImportItemId) -> Result<(PathBuf, 
     .ok_or_else(|| CoreError::NotFound("that email".into()))
 }
 
+/// Saves the email at `span` into `dir` as an `.eml` file named after its
+/// subject, and returns where. It is copied a line at a time into a hidden
+/// file in `dir` and given its name only once its bytes matched the
+/// fingerprint, so an email of any size takes little memory and a replaced
+/// export leaves nothing behind. Run it off the async threads.
+pub fn save_email(path: &Path, span: Span, fingerprint: &[u8], dir: &Path) -> Result<PathBuf> {
+    let failed = |e: std::io::Error| CoreError::Other(format!("could not save the email: {e}"));
+    let mut temp = tempfile::Builder::new()
+        .prefix(".import-")
+        .suffix(".partial")
+        .tempfile_in(dir)
+        .map_err(failed)?;
+    {
+        let mut out = std::io::BufWriter::new(temp.as_file_mut());
+        mbox::copy_checked(path, span, fingerprint, &mut out)?;
+        std::io::Write::flush(&mut out).map_err(failed)?;
+    }
+    let (subject, _, _) = summary(&mbox::read_start(path, span, HEADER_BYTES)?);
+    let name = crate::mail::original::file_name(subject.as_deref());
+    let target = crate::attachments::unique_path(dir, &name);
+    temp.persist_noclobber(&target)
+        .map_err(|e| failed(e.error))?;
+    Ok(target)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -800,6 +881,15 @@ mod tests {
         )
         .unwrap();
         let mailbox = mailboxes(&conn, id).unwrap()[0].id;
+        // A task cut off mid-run (an account being removed) is left
+        // paused, never running with nothing behind it; a finished one stays.
+        set_state(&conn, id, ImportState::Running, None, None).unwrap();
+        pause_unfinished(&conn, id).unwrap();
+        assert_eq!(import(&conn, id).unwrap().state, ImportState::Paused);
+        set_state(&conn, id, ImportState::Done, None, None).unwrap();
+        pause_unfinished(&conn, id).unwrap();
+        assert_eq!(import(&conn, id).unwrap().state, ImportState::Done);
+        set_state(&conn, id, ImportState::Running, None, None).unwrap();
         let email = |offset, len| Found {
             span: Span { offset, len },
             digest: [offset as u8; 32],
@@ -816,7 +906,8 @@ mod tests {
         assert_eq!((progress.emails, progress.skipped), (2, 1));
         assert_eq!((progress.bytes, progress.bytes_done), (100, 0));
         assert_eq!(progress.source_name, "Inbox.mbox");
-        let skipped = skipped(&conn, id).unwrap();
+        drop(conn);
+        let skipped = skipped(&db, id).unwrap();
         assert_eq!(skipped[0].reason, SkipReason::TooLarge);
         assert_eq!(skipped[0].subject, None);
     }

@@ -149,7 +149,7 @@ impl Drop for Closing<'_> {
 /// starts for it until the returned guard is dropped; hold it until the
 /// deletion is done.
 pub async fn end_tasks(state: &AppState, account: Option<AccountId>) -> Closing<'_> {
-    let tasks: Vec<Task> = {
+    let tasks: Vec<(ImportId, Task)> = {
         let mut imports = state.imports.lock().unwrap();
         imports.closing.push(account);
         let ids: Vec<ImportId> = imports
@@ -161,16 +161,19 @@ pub async fn end_tasks(state: &AppState, account: Option<AccountId>) -> Closing<
         ids.iter()
             .filter_map(|id| {
                 imports.latest.remove(id);
-                imports.running.remove(id)
+                imports.running.remove(id).map(|task| (*id, task))
             })
             .collect()
     };
-    for task in tasks {
+    for (id, task) in tasks {
         // Heard by a preparation already running on its own thread, which
         // the abort can't reach.
         task.control.stop();
         task.handle.abort();
         let _ = task.handle.await;
+        // Cut off before it could record how it ended: paused, so that if
+        // the removal fails, the import can still be resumed or stopped.
+        let _ = import::pause_unfinished(&state.db.conn(), id);
     }
     Closing { state, account }
 }
@@ -357,7 +360,7 @@ pub async fn import_skipped(
     id: ImportId,
 ) -> CmdResult<Vec<SkippedEmail>> {
     let db = state.db.clone();
-    let skipped = tauri::async_runtime::spawn_blocking(move || import::skipped(&db.conn(), id))
+    let skipped = tauri::async_runtime::spawn_blocking(move || import::skipped(&db, id))
         .await
         .map_err(|e| CoreError::Other(format!("reading the export: {e}")))??;
     Ok(skipped)
@@ -379,17 +382,12 @@ pub async fn import_save_email(
     // Read without the cache's lock, off the async threads: a skipped email
     // can be larger than Gmail takes.
     let saved = tauri::async_runtime::spawn_blocking(move || -> CmdResult<String> {
-        let raw = import::mbox::read_checked(&file, span, &digest)?;
-        let (subject, _, _) = import::summary(&raw);
-        let name = mail_core::mail::original::file_name(subject.as_deref());
-        let target = mail_core::attachments::unique_path(&downloads, &name);
-        std::fs::write(&target, &raw)
-            .map_err(|e| CoreError::Other(format!("could not save to Downloads: {e}")))?;
+        let target = import::save_email(&file, span, &digest, &downloads)?;
         crate::files::quarantine(&target);
         Ok(target
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or(name))
+            .unwrap_or_default())
     })
     .await
     .map_err(|e| CoreError::Other(format!("saving the email: {e}")))??;

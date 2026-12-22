@@ -791,6 +791,11 @@ impl GmailClient {
                 404 | 410 => Err(CoreError::NotFound("the upload expired".into())),
                 status => {
                     let body = response.text().await.unwrap_or_default();
+                    // Access taken away (not a rate limit): the person has
+                    // to act, so say so rather than wait. The upload is kept.
+                    if status == 403 && !is_retryable(status, &body) {
+                        return Err(api_error(status, &body));
+                    }
                     Err(CoreError::Network(format!(
                         "asking how an upload went: HTTP {status}: {}",
                         diagnostic(&body)
