@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0-beta.1
+
+### Import from Apple Mail
+
+- Reads an export the way Apple Mail writes it: a mailbox Mail split into parts imports as one, mailbox names show the slashes Mail swapped out, and a mailbox Mail is still exporting is left out.
+- Offers the other exports saved beside the one you picked, and says how to export subfolders.
+- Shows a bar while it counts the emails, scrolls only the list of mailboxes, and has a checkbox to choose every mailbox or none.
+- Imported emails are no longer marked as read unless you ask.
+
 ## 0.7.0-beta.0
 
 ### New
