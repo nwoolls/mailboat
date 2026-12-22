@@ -17,6 +17,7 @@ vi.mock("../../platform/tauri/bindings", () => ({
     subscriptionsFillEvent: { listen: listen("subscriptionsFill") },
     accountsChangedEvent: { listen: listen("accounts") },
     identitiesChangedEvent: { listen: listen("identities") },
+    importProgressEvent: { listen: listen("import") },
   },
 }));
 
@@ -30,6 +31,23 @@ function Listen() {
 }
 
 describe("useMailEvents", () => {
+  it("keeps the import's status current, and reads the labels again once it ends", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(["labels", { kind: "all" }], []);
+    render(
+      <QueryClientProvider client={qc}>
+        <Listen />
+      </QueryClientProvider>,
+    );
+    const send = listeners.import as unknown as (e: { payload: object }) => void;
+    send({ payload: { id: 3, state: "running", done: 1 } });
+    expect(qc.getQueryData(["importStatus"])).toMatchObject({ id: 3, done: 1 });
+    expect(qc.getQueryState(["labels", { kind: "all" }])?.isInvalidated).toBe(false);
+    send({ payload: { id: 3, state: "done", done: 2 } });
+    expect(qc.getQueryData(["importStatus"])).toMatchObject({ state: "done" });
+    expect(qc.getQueryState(["labels", { kind: "all" }])?.isInvalidated).toBe(true);
+  });
+
   // Code review R9-02: when mail changed, the screen kept its own copy of a
   // conversation's AI summary and reply ideas, so it went on showing ones
   // that covered a deleted email, and reply ideas missed new mail.

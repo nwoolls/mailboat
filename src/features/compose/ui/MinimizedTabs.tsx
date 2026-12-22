@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Account } from "../../../platform/tauri/bindings";
 import { ClearIcon } from "../../../shared/ui/icons";
 import type { ComposeEntry } from "../model/composeState";
@@ -8,24 +9,28 @@ import { closeKeepingDraft, expandCard } from "./useCompose";
 /**
  * Minimised new messages, side by side along the bottom right (left of
  * the open card, if there is one). Clicking a tab opens it as the card,
- * growing out of the tab.
+ * growing out of the tab. `extra` (the minimized import) comes first, at
+ * the right end of the row.
  */
 export function MinimizedTabs({
   entries,
   accounts,
   besideCard,
+  extra,
 }: {
   entries: ComposeEntry[];
   accounts: Account[];
   /** The card is open at the lower right: start left of it. */
   besideCard: boolean;
+  extra?: ReactNode;
 }) {
-  if (entries.length === 0) return null;
+  if (entries.length === 0 && !extra) return null;
   return (
     <div
       className="fixed bottom-4 z-40 flex max-w-[calc(100vw-2rem)] flex-row-reverse gap-2"
       style={{ right: besideCard ? "calc(min(500px, 100vw - 2rem) + 1.5rem)" : "1rem" }}
     >
+      {extra}
       {entries.map(({ draft }) => {
         const account = accounts.find((a) => a.id === draft.accountId);
         const title = draft.subject.trim() || "New message";

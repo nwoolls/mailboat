@@ -2338,6 +2338,12 @@ export type PreviewMailbox = {
 	bytes: number,
 	/**  Emails over [`MAX_EMAIL`], which will be skipped. */
 	tooLarge: number,
+	/**
+	 *  The Gmail label its emails would get with each label style (none
+	 *  for the top Inbox), so the screen shows the names the import uses.
+	 */
+	nestedLabel: string | null,
+	flatLabel: string | null,
 };
 
 /**  Whether a provider can be used now, and if not, what to do about it. */

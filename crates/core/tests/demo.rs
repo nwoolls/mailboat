@@ -935,3 +935,214 @@ async fn prepare_gives_each_account_made_up_photos_and_a_picture() {
             .is_some_and(|u| u.starts_with("data:image/png;base64,")));
     }
 }
+
+/// Demo mode's Google takes imports as Gmail does (a resumable upload), so
+/// the import's screens can be pictured: the emails land with their own
+/// dates, labeled, read, and the top Inbox's in the Inbox.
+#[tokio::test]
+async fn an_export_imports_into_the_demo_account_with_its_labels_and_dates() {
+    use mail_core::import::run::{self, Control};
+    use mail_core::import::{ImportOptions, ImportState, LabelStyle, NewImport};
+    use std::sync::Arc;
+
+    let (google, data) = start().await;
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let email = &data.accounts[0].email;
+    let id = add_account(&db, email);
+    let gmail = demo::client(http(), &google, email);
+    sync(&db, &gmail, id).await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Inbox.mbox");
+    let mail = |subject: &str, date: &str| {
+        format!(
+            "From priya@x.example Mon Mar  4 09:00:00 2019\n\
+From: Priya Raman <priya@x.example>\n\
+To: {email}\n\
+Subject: {subject}\n\
+Message-ID: <{}@x.example>\n\
+Date: {date}\n\
+\n\
+Made-up text.\n\n",
+            subject.replace(' ', "-")
+        )
+    };
+    std::fs::create_dir_all(root.join("Receipts.mbox")).unwrap();
+    std::fs::write(
+        root.join("mbox"),
+        mail("Old picnic plans", "Mon, 4 Mar 2019 09:00:00 +0000"),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("Receipts.mbox/mbox"),
+        mail("Hardware store receipt", "Tue, 5 Mar 2019 10:00:00 +0000"),
+    )
+    .unwrap();
+    let import = run::create(
+        &db,
+        &NewImport {
+            account_id: id,
+            source: root.to_string_lossy().into_owned(),
+            mailboxes: vec![
+                vec!["Inbox".into()],
+                vec!["Inbox".into(), "Receipts".into()],
+            ],
+            options: ImportOptions {
+                labels: LabelStyle::Nested,
+                top_to_inbox: true,
+                mark_read: true,
+            },
+        },
+    )
+    .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(20),
+        run::run(
+            db.clone(),
+            gmail.clone(),
+            import,
+            Arc::new(Control::default()),
+            Arc::new(|_| {}),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let progress = mail_core::import::progress(&db.conn(), import).unwrap();
+    assert_eq!(progress.state, ImportState::Done);
+    assert_eq!((progress.done, progress.skipped), (2, 0));
+
+    sync(&db, &gmail, id).await;
+    let picnic = subject_in(&inbox(&db), "Old picnic plans").clone();
+    assert!(!picnic.unread);
+    assert_eq!(picnic.last_message_at, 1_551_690_000_000);
+    let receipts = query::user_labels(&db.conn(), &AccountFilter::Only(vec![id]))
+        .unwrap()
+        .into_iter()
+        .find(|l| l.name == "Receipts")
+        .expect("the Receipts label was made");
+    let labeled = view(
+        &db,
+        MailView::UserLabel {
+            label_id: receipts.id,
+        },
+    );
+    let receipt = subject_in(&labeled, "Hardware store receipt");
+    assert!(!receipt.in_inbox);
+}
+
+/// Demo mode's resumable upload keeps to Gmail's rules for pieces: a piece
+/// out of order is left out, a status probe says how much arrived, a piece
+/// whose range doesn't match its bytes or the upload is refused, and the
+/// email is added only once every byte is there.
+#[tokio::test]
+async fn the_demo_upload_takes_pieces_in_order_and_only_whole() {
+    let (google, data) = start().await;
+    let email = &data.accounts[0].email;
+    let client = http();
+    let raw = b"From: Priya Raman <priya@x.example>\r\nSubject: Pieces\r\nDate: Mon, 4 Mar 2019 09:00:00 +0000\r\n\r\nMade-up text.\r\n";
+    let total = raw.len();
+    let auth = format!("Bearer {email}");
+    let started = client
+        .post(format!(
+            "{}/upload/gmail/v1/users/me/messages/import?uploadType=resumable",
+            google.base_url()
+        ))
+        .header("authorization", &auth)
+        .header("x-upload-content-length", total.to_string())
+        .json(&serde_json::json!({ "labelIds": ["INBOX"] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(started.status(), 200);
+    let session = started.headers()["location"].to_str().unwrap().to_string();
+    let put = |range: String, body: Vec<u8>, to: String| {
+        let request = client
+            .put(to)
+            .header("authorization", &auth)
+            .header("content-range", range)
+            .body(body);
+        async move { request.send().await.unwrap() }
+    };
+    let has = |r: &reqwest::Response| {
+        r.headers()
+            .get("range")
+            .map(|v| v.to_str().unwrap().to_string())
+    };
+    let split = 20;
+
+    // The second piece first: left out, nothing has arrived.
+    let r = put(
+        format!("bytes {split}-{}/{total}", total - 1),
+        raw[split..].to_vec(),
+        session.clone(),
+    )
+    .await;
+    assert_eq!((r.status().as_u16(), has(&r)), (308, None));
+    let r = put(
+        format!("bytes 0-{}/{total}", split - 1),
+        raw[..split].to_vec(),
+        session.clone(),
+    )
+    .await;
+    assert_eq!(
+        (r.status().as_u16(), has(&r)),
+        (308, Some(format!("bytes=0-{}", split - 1)))
+    );
+    // Asking how much arrived changes nothing.
+    let r = put(format!("bytes */{total}"), Vec::new(), session.clone()).await;
+    assert_eq!(
+        (r.status().as_u16(), has(&r)),
+        (308, Some(format!("bytes=0-{}", split - 1)))
+    );
+    // A piece with more bytes than its range names, or another total.
+    let mut long = raw[split..].to_vec();
+    long.extend_from_slice(b"extra");
+    let r = put(
+        format!("bytes {split}-{}/{total}", total - 1),
+        long,
+        session.clone(),
+    )
+    .await;
+    assert_eq!(r.status(), 400);
+    let r = put(
+        format!("bytes {split}-{}/{}", total - 1, total + 1),
+        raw[split..].to_vec(),
+        session.clone(),
+    )
+    .await;
+    assert_eq!(r.status(), 400);
+    // A question with another total, or a range that can't be read.
+    let r = put(
+        format!("bytes */{}", total + 1),
+        Vec::new(),
+        session.clone(),
+    )
+    .await;
+    assert_eq!(r.status(), 400);
+    let r = put("bytes 0-x/9".into(), Vec::new(), session.clone()).await;
+    assert_eq!(r.status(), 400);
+    // A session that was never started.
+    let r = put(
+        format!("bytes 0-{}/{total}", total - 1),
+        raw.to_vec(),
+        format!("{}/upload-session/99", google.base_url()),
+    )
+    .await;
+    assert_eq!(r.status(), 404);
+
+    // The rest, in order: the email is added, and asking again gives it back.
+    let r = put(
+        format!("bytes {split}-{}/{total}", total - 1),
+        raw[split..].to_vec(),
+        session.clone(),
+    )
+    .await;
+    assert_eq!(r.status(), 200);
+    let added: serde_json::Value = r.json().await.unwrap();
+    assert!(added["id"].is_string());
+    let r = put(format!("bytes */{total}"), Vec::new(), session.clone()).await;
+    assert_eq!(r.status(), 200);
+    let again: serde_json::Value = r.json().await.unwrap();
+    assert_eq!(again["id"], added["id"]);
+}

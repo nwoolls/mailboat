@@ -19,6 +19,7 @@ import type {
   ContactPhotoId,
   FillProgress,
   AppSettings,
+  ImportProgress,
   MailView,
   MessageId,
   MessageMeta,
@@ -46,6 +47,14 @@ import { signInReturns } from "../../features/mailbox/model/signInReturns";
 import { type Selection, selectionKey, toListQuery } from "../../features/mailbox/model/views";
 import { keepReadRows, type ListData, withKept } from "../../features/mailbox/model/unreadList";
 import { withProgress } from "../../features/subscriptions/model/subscriptions";
+import {
+  forgetImport,
+  importAnswerCurrent,
+  importAsked,
+  importWritten,
+  isForgotten,
+  notePace,
+} from "../../features/import/ui/importStore";
 
 /**
  * What a reply's quote and a reopened draft show hang on the image rule
@@ -118,6 +127,8 @@ export const keys = {
   aiStatus: ["aiStatus"] as const,
   codexCheck: ["codexCheck"] as const,
   aiUsage: ["aiUsage"] as const,
+  importStatus: ["importStatus"] as const,
+  importSkipped: (id: number) => ["importSkipped", id] as const,
 };
 
 export function useAccounts() {
@@ -459,6 +470,66 @@ export function useSubscriptionsFill(accounts: AccountFilter): {
     };
   }, [filterKey]);
   return { fills: mine.fills, ready: mine.ready, failed: mine.failed };
+}
+
+/**
+ * The import kept now (under way, paused, or finished with its report
+ * open), or null. `useMailEvents` keeps it current from the import's
+ * progress events.
+ */
+export function useImportStatus() {
+  const qc = useQueryClient();
+  return useQuery({
+    queryKey: keys.importStatus,
+    queryFn: async () => {
+      const at = importAsked();
+      const status = await unwrap(commands.importStatus());
+      // Something newer came while it was asked: keep that.
+      if (!importAnswerCurrent(at))
+        return qc.getQueryData<ImportProgress | null>(keys.importStatus) ?? null;
+      importWritten();
+      return status;
+    },
+    enabled: IS_TAURI,
+  });
+}
+
+/** Writes the import's status: an event, an answer still current, Done. */
+export function setImportStatus(qc: QueryClient, status: ImportProgress | null) {
+  importWritten();
+  qc.setQueryData(keys.importStatus, status);
+}
+
+/**
+ * Closes a finished import's report. A late event about it is ignored
+ * from then on, and the status is cleared only if it's still this import.
+ */
+export async function dismissImport(qc: QueryClient, id: number) {
+  await unwrap(commands.importDismiss(id));
+  forgetImport(id);
+  if (qc.getQueryData<ImportProgress | null>(keys.importStatus)?.id === id)
+    setImportStatus(qc, null);
+}
+
+/**
+ * After an import was stopped while paused: no run is left to send the
+ * event, so its state, the labels and the skipped list are read again.
+ */
+export async function importEnded(qc: QueryClient, id: number) {
+  await Promise.all([
+    qc.invalidateQueries({ queryKey: keys.importStatus }),
+    qc.invalidateQueries({ queryKey: ["labels"] }),
+    qc.invalidateQueries({ queryKey: keys.importSkipped(id) }),
+  ]);
+}
+
+/** The emails an import didn't import, for its report. */
+export function useImportSkipped(id: number | null) {
+  return useQuery({
+    queryKey: keys.importSkipped(id ?? 0),
+    queryFn: () => unwrap(commands.importSkipped(id!)),
+    enabled: IS_TAURI && id !== null,
+  });
 }
 
 /** Every address mail can be sent from (accounts and their Gmail aliases). */
@@ -1380,6 +1451,18 @@ export function useMailEvents() {
       // or not, so it never reopens on an old answer.
       events.subscriptionsFillEvent.listen(() => {
         void qc.invalidateQueries({ queryKey: ["subscriptions"] });
+      }),
+      // The import's progress, after each email and each piece of a large
+      // one. Once it ends, the labels it made are read again, and its report
+      // reads the emails it didn't import.
+      events.importProgressEvent.listen(({ payload }) => {
+        if (isForgotten(payload.id)) return;
+        notePace(payload);
+        setImportStatus(qc, payload);
+        if (payload.state === "done" || payload.state === "stopped") {
+          void qc.invalidateQueries({ queryKey: ["labels"] });
+          void qc.invalidateQueries({ queryKey: keys.importSkipped(payload.id) });
+        }
       }),
       events.accountsChangedEvent.listen(() => {
         void qc.invalidateQueries({ queryKey: keys.accounts });

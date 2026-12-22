@@ -100,7 +100,8 @@ export function leavesRows(
       gets: "Your mail and drafts, contacts and meeting invitations, and your search words, typed or saved, when a search reaches past the mail stored here.",
       // `contact_photos`: the photos are downloaded from Google's image
       // host after a sync pass, once the contacts are read.
-      when: "When the app syncs (a sync also downloads your contacts' photos), when you act on mail, and when a list or search reaches older mail.",
+      // `mail_core::import`: an export's emails go to the account chosen.
+      when: "When the app syncs (a sync also downloads your contacts' photos), when you act on mail or import emails from an export, and when a list or search reaches older mail.",
       now: "Always, for every account you add.",
       change: null,
     },

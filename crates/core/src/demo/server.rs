@@ -59,6 +59,18 @@ struct State {
     /// Conversations still to arrive (account, conversation, seconds),
     /// once the clock starts.
     pending: Vec<(String, Conversation, u64)>,
+    /// Imports begun (`messages.import`, resumable): session N is at N - 1.
+    uploads: Vec<ImportUpload>,
+}
+
+/// An email being imported, as Gmail's resumable upload takes it.
+struct ImportUpload {
+    account: String,
+    labels: BTreeSet<String>,
+    total: usize,
+    got: Vec<u8>,
+    /// Once every byte is in: the email added.
+    added: Option<Value>,
 }
 
 #[derive(Clone)]
@@ -82,6 +94,7 @@ impl FakeGoogle {
             replies: HashMap::new(),
             summaries: Vec::new(),
             pending: Vec::new(),
+            uploads: Vec::new(),
         };
         for (n, account) in data.accounts.iter().enumerate() {
             let mut mailbox = Mailbox::new(&account.email, &account.name, n as u64);
@@ -250,15 +263,151 @@ impl FakeGoogle {
         let mut parts = request_line.split_whitespace();
         let method = parts.next().unwrap_or_default().to_string();
         let target = parts.next().unwrap_or("/").to_string();
-        let (status, content_type, payload) = self.respond(&method, &target, &headers, &body);
+        let (status, content_type, payload, extra) =
+            match self.import_upload(&method, &target, &headers, &body) {
+                Some(reply) => reply,
+                None => {
+                    let (status, content_type, payload) =
+                        self.respond(&method, &target, &headers, &body);
+                    (status, content_type, payload, String::new())
+                }
+            };
         let head = format!(
-            "HTTP/1.1 {status} {}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 {status} {}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n",
             reason(status),
             payload.len()
         );
         socket.write_all(head.as_bytes()).await?;
         socket.write_all(&payload).await?;
         socket.shutdown().await
+    }
+
+    /// Importing mail (`messages.import`): Gmail's resumable upload. The
+    /// first request gives the labels and the size and gets the session's
+    /// address (`Location`); each piece after it is a `PUT` there, answered
+    /// with what has arrived (308 and `Range`) until the email is whole.
+    /// `None` for any other request. The extra header lines come back as
+    /// one string.
+    fn import_upload(
+        &self,
+        method: &str,
+        target: &str,
+        headers: &HashMap<String, String>,
+        body: &[u8],
+    ) -> Option<(u16, String, Vec<u8>, String)> {
+        let path = target.split('?').next().unwrap_or_default();
+        let account = headers
+            .get("authorization")
+            .and_then(|a| a.strip_prefix("Bearer "))
+            .unwrap_or_default()
+            .to_string();
+        let plain = |reply| {
+            let (status, kind, payload) = json_reply(reply);
+            Some((status, kind, payload, String::new()))
+        };
+        if method == "POST" && path == "/upload/gmail/v1/users/me/messages/import" {
+            if !target.contains("uploadType=resumable") {
+                return None;
+            }
+            let metadata: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+            let labels = metadata["labelIds"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|l| l.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let total = headers
+                .get("x-upload-content-length")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
+            let mut state = self.state.lock().unwrap();
+            if !state.mailboxes.contains_key(&account) {
+                return plain(Err(error(401, "Not signed in")));
+            }
+            state.uploads.push(ImportUpload {
+                account,
+                labels,
+                total,
+                got: Vec::new(),
+                added: None,
+            });
+            let location = format!("{}/upload-session/{}", self.base_url, state.uploads.len());
+            return Some((
+                200,
+                "application/json; charset=UTF-8".into(),
+                b"{}".to_vec(),
+                format!("Location: {location}\r\n"),
+            ));
+        }
+        let n: usize = path.strip_prefix("/upload-session/")?.parse().ok()?;
+        if method != "PUT" {
+            return plain(Err(error(404, "Not found")));
+        }
+        let range = headers.get("content-range").cloned().unwrap_or_default();
+        let mut state = self.state.lock().unwrap();
+        let Some(upload) = state.uploads.get_mut(n.wrapping_sub(1)) else {
+            return plain(Err(error(404, "Not found")));
+        };
+        if upload.account != account {
+            return plain(Err(error(401, "Not signed in")));
+        }
+        // A piece (`bytes A-B/N`), or a question of how much has arrived
+        // (`bytes */N`, with no body). As Gmail does, both must say the size
+        // the upload began with, and a piece must hold exactly the bytes it
+        // names; one that starts anywhere but the end of what arrived is
+        // left out. Anything else is refused.
+        let refused = || plain(Err(error(400, "Content-Range doesn't match the upload")));
+        let Some((span, total)) = range.strip_prefix("bytes ").and_then(|r| r.split_once('/'))
+        else {
+            return refused();
+        };
+        if total.parse() != Ok(upload.total) {
+            return refused();
+        }
+        if span == "*" {
+            if !body.is_empty() {
+                return refused();
+            }
+        } else {
+            let Some((from, to)) = span
+                .split_once('-')
+                .and_then(|(f, t)| Some((f.parse::<usize>().ok()?, t.parse::<usize>().ok()?)))
+            else {
+                return refused();
+            };
+            if to < from || to >= upload.total || to - from + 1 != body.len() {
+                return refused();
+            }
+            if from == upload.got.len() && upload.added.is_none() {
+                upload.got.extend_from_slice(body);
+            }
+        }
+        if let Some(added) = &upload.added {
+            return plain(Ok(added.clone()));
+        }
+        if upload.got.len() < upload.total {
+            let has = match upload.got.len() {
+                0 => String::new(),
+                len => format!("Range: bytes=0-{}\r\n", len - 1),
+            };
+            return Some((308, "text/plain".into(), Vec::new(), has));
+        }
+        let raw = std::mem::take(&mut upload.got);
+        let labels = std::mem::take(&mut upload.labels);
+        let date = mail_parser::MessageParser::new()
+            .parse_headers(&raw)
+            .and_then(|m| m.date().map(|d| d.to_timestamp()))
+            .filter(|&t| t > 0)
+            .map_or_else(|| now_millis() as u64, |t| t as u64 * 1000);
+        let mb = state.mailboxes.get_mut(&account)?;
+        let (id, thread_id) = mb.add(raw, None, labels.clone(), date);
+        let added = json!({ "id": id, "threadId": thread_id, "labelIds": labels });
+        state.uploads[n - 1].added = Some(added.clone());
+        drop(state);
+        self.changed(&account);
+        plain(Ok(added))
     }
 
     fn respond(
@@ -1010,6 +1159,7 @@ fn reason(status: u16) -> &'static str {
         400 => "Bad Request",
         401 => "Unauthorized",
         404 => "Not Found",
+        308 => "Resume Incomplete",
         409 => "Conflict",
         _ => "Error",
     }
