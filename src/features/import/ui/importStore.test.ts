@@ -25,17 +25,25 @@ const report = (over: Partial<ImportProgress>): ImportProgress => ({
 
 describe("the time left", () => {
   it("is timed from this run: a pause, a wait or another import starts afresh", () => {
-    notePace(report({ bytesDone: 0 }), 0);
-    notePace(report({ bytesDone: 50_000_000 }), 60_000);
-    // Half in a minute: a minute to go.
-    expect(leftFor(report({ bytesDone: 50_000_000 }))).toBe("About a minute left");
-
+    let t = 0;
     for (const stop of [{ state: "paused" as const }, { waiting: true }, { id: 2 }]) {
-      notePace(report({ bytesDone: 0 }), 0);
-      notePace(report({ bytesDone: 50_000_000, ...stop }), 60_000);
-      // Going again: this run began just now, too soon to tell.
-      notePace(report({ bytesDone: 50_000_000 }), 61_000);
-      expect(leftFor(report({ bytesDone: 50_000_000 })), JSON.stringify(stop)).toBeNull();
+      // A run of its own: a quarter in a minute, three minutes to go.
+      t += 1_000_000;
+      notePace(report({ state: "preparing" }), t);
+      notePace(report({ bytesDone: 0 }), t);
+      notePace(report({ bytesDone: 25_000_000 }), t + 60_000);
+      expect(leftFor(report({ bytesDone: 25_000_000 })), JSON.stringify(stop)).toBe(
+        "About 3 minutes left",
+      );
+
+      notePace(report({ bytesDone: 25_000_000, ...stop }), t + 120_000);
+      // Going again, after a long gap: timed from now, not from the start
+      // (which would make it look four times slower).
+      notePace(report({ bytesDone: 25_000_000 }), t + 600_000);
+      notePace(report({ bytesDone: 50_000_000 }), t + 660_000);
+      expect(leftFor(report({ bytesDone: 50_000_000 })), JSON.stringify(stop)).toBe(
+        "About 2 minutes left",
+      );
     }
   });
 });

@@ -13650,8 +13650,9 @@ Releasing).*
             on after a quit or a lost connection by asking Gmail how the
             email in flight ended, and an email already imported into the
             account only gets its labels added.
-      - [x] The screens, the menu item and ⌘K; Settings → Privacy says an
-            export the person picks is uploaded to their Gmail; demo mode's
+      - [x] The screens, the menu item and ⌘K; Settings → Privacy says the
+            emails of the mailboxes the person picks from an export are
+            uploaded to their Gmail; demo mode's
             made-up Google answers imports, for pictures. The sheet names
             each mailbox's label as the import will make it (the engine's
             preview gives both styles), and the minimized import sits at
@@ -13874,8 +13875,9 @@ Releasing).*
         data); a `docs/FEATURES.md` line, and a card line if a card covers
         the list or the reader. Demo mode has made-up photos (drawn avatars,
         `demo/photos`) for most of its people and for the account itself.
-      - Import: the policy's list of what leaves the computer says an
-        export the person chooses is uploaded to their own Gmail, and its
+      - Import: the policy's list of what leaves the computer says the
+        emails of the mailboxes the person chooses from an export are
+        uploaded to their own Gmail, and its
         list of what is stored adds the import's record (each email's place
         in the export and Gmail's answer when it refused an email or a
         label, until the report is closed; a fingerprint of each imported

@@ -353,26 +353,32 @@ impl FakeGoogle {
         if upload.account != account {
             return plain(Err(error(401, "Not signed in")));
         }
-        // A piece (`bytes A-B/N`), unless it only asks how much has
-        // arrived (`bytes */N`). As Gmail does, a piece must say the size
-        // the upload began with and hold exactly the bytes it names; one
-        // that starts anywhere but the end of what arrived is left out.
-        let piece = range.strip_prefix("bytes ").and_then(|r| {
-            let (span, total) = r.split_once('/')?;
-            let (from, to) = span.split_once('-')?;
-            Some((
-                from.parse::<usize>().ok()?,
-                to.parse::<usize>().ok()?,
-                total,
-            ))
-        });
-        if let Some((from, to, total)) = piece {
-            let fits = total.parse() == Ok(upload.total)
-                && to >= from
-                && to < upload.total
-                && to - from + 1 == body.len();
-            if !fits {
-                return plain(Err(error(400, "Content-Range doesn't match the upload")));
+        // A piece (`bytes A-B/N`), or a question of how much has arrived
+        // (`bytes */N`, with no body). As Gmail does, both must say the size
+        // the upload began with, and a piece must hold exactly the bytes it
+        // names; one that starts anywhere but the end of what arrived is
+        // left out. Anything else is refused.
+        let refused = || plain(Err(error(400, "Content-Range doesn't match the upload")));
+        let Some((span, total)) = range.strip_prefix("bytes ").and_then(|r| r.split_once('/'))
+        else {
+            return refused();
+        };
+        if total.parse() != Ok(upload.total) {
+            return refused();
+        }
+        if span == "*" {
+            if !body.is_empty() {
+                return refused();
+            }
+        } else {
+            let Some((from, to)) = span
+                .split_once('-')
+                .and_then(|(f, t)| Some((f.parse::<usize>().ok()?, t.parse::<usize>().ok()?)))
+            else {
+                return refused();
+            };
+            if to < from || to >= upload.total || to - from + 1 != body.len() {
+                return refused();
             }
             if from == upload.got.len() && upload.added.is_none() {
                 upload.got.extend_from_slice(body);

@@ -64,7 +64,10 @@ export function selectionLine(s: { emails: number; bytes: number; tooLarge: numb
   };
 }
 
-/** The share uploaded, by size: a few large emails take most of the time. */
+/**
+ * The share done, by size: a few large emails take most of the time. It
+ * counts what was sent, skipped, or found already in Gmail.
+ */
 export function percent(p: Pick<ImportProgress, "bytes" | "bytesDone">): number {
   if (p.bytes <= 0) return 0;
   // Multiplied first, so 57% of the way is 57, not 56.99…

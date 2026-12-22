@@ -10,8 +10,9 @@ import {
 import { IS_TAURI, unwrap } from "../../../platform/tauri/ipc";
 import { imeKey } from "../../../shared/lib/platform";
 import {
+  dismissImport,
   importEnded,
-  keys,
+  setImportStatus,
   useAccounts,
   useImportSkipped,
   useImportStatus,
@@ -37,7 +38,13 @@ import {
   skipText,
   tookText,
 } from "../model/importView";
-import { closeImport, forgetImport, leftFor, useImportOpen } from "./importStore";
+import {
+  closeImport,
+  importAnswerCurrent,
+  importAsked,
+  leftFor,
+  useImportOpen,
+} from "./importStore";
 
 const BUTTON =
   "h-7 rounded-md px-3 bg-selection hover:bg-selection-strong disabled:opacity-50 text-[12px]";
@@ -201,6 +208,7 @@ function Choose({
     setBusy(true);
     setError(null);
     try {
+      const at = importAsked();
       const started = await unwrap(
         commands.importStart({
           accountId: into.id,
@@ -209,10 +217,8 @@ function Choose({
           options: { labels, topToInbox, markRead },
         }),
       );
-      // A progress event may have come first, and is newer.
-      qc.setQueryData<ImportProgress | null>(keys.importStatus, (now) =>
-        now?.id === started.id ? now : started,
-      );
+      // Unless an event came first (it's newer), or Done already closed it.
+      if (importAnswerCurrent(at)) setImportStatus(qc, started);
     } catch (e) {
       setError(errorText(e));
       setBusy(false);
@@ -410,10 +416,15 @@ function Choose({
         <button
           type="button"
           className={PRIMARY}
-          disabled={busy || !into || sending === 0}
+          disabled={busy || !into || !totals || totals.emails === 0}
           onClick={() => void start()}
         >
-          {sending > 0 ? `Import ${count(sending, "email")}` : "Import"}
+          {/* Only emails too large for Gmail: the report lists them, to save. */}
+          {sending > 0
+            ? `Import ${count(sending, "email")}`
+            : totals?.emails
+              ? "Continue"
+              : "Import"}
         </button>
       </Footer>
     </>
@@ -422,11 +433,15 @@ function Choose({
 
 function useAct() {
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const act = (run: () => Promise<unknown>) => {
     setError(null);
-    run().catch((e: unknown) => setError(errorText(e)));
+    setBusy(true);
+    run()
+      .catch((e: unknown) => setError(errorText(e)))
+      .finally(() => setBusy(false));
   };
-  return { error, act };
+  return { error, busy, act };
 }
 
 /** The import under way (or paused), until it ends. */
@@ -489,7 +504,7 @@ function Progress({
             </div>
             <div
               role="progressbar"
-              aria-label="Uploaded"
+              aria-label="Done"
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={percent(p)}
@@ -676,15 +691,12 @@ function Report({
 }) {
   const qc = useQueryClient();
   const skipped = useImportSkipped(p.skipped > 0 ? p.id : null);
-  const { error, act } = useAct();
+  const { error, busy, act } = useAct();
   const took = p.finishedAt === null ? null : tookText(p.finishedAt - p.startedAt);
   const stopped = p.state === "stopped";
   const done = () =>
     act(async () => {
-      await unwrap(commands.importDismiss(p.id));
-      // A late event about it mustn't bring it back.
-      forgetImport(p.id);
-      qc.setQueryData(keys.importStatus, null);
+      await dismissImport(qc, p.id);
       closeImport();
     });
   const save = (id: number) =>
@@ -734,11 +746,12 @@ function Report({
             <div
               role="table"
               aria-label="Emails not imported"
-              className="flex flex-col overflow-hidden rounded-lg ring-1 ring-content/[0.08]"
+              // Scrolls sideways in a narrow window, so Save stays in reach.
+              className="flex flex-col overflow-x-auto rounded-lg ring-1 ring-content/[0.08]"
             >
               <div
                 role="row"
-                className="grid h-7 grid-cols-[minmax(0,1.4fr)_7rem_6rem_7.5rem_minmax(0,1.3fr)_4.5rem] items-center gap-2.5 bg-content/[0.03] px-3 text-[11px] text-content/50"
+                className="grid h-7 min-w-[44rem] grid-cols-[minmax(0,1.4fr)_7rem_6rem_7.5rem_minmax(0,1.3fr)_4.5rem] items-center gap-2.5 bg-content/[0.03] px-3 text-[11px] text-content/50"
               >
                 <span role="columnheader">Email</span>
                 <span role="columnheader">From</span>
@@ -755,7 +768,7 @@ function Report({
                   <div
                     key={s.id}
                     role="row"
-                    className="grid min-h-11 grid-cols-[minmax(0,1.4fr)_7rem_6rem_7.5rem_minmax(0,1.3fr)_4.5rem] items-center gap-2.5 border-t border-content/[0.06] px-3 py-1.5"
+                    className="grid min-h-11 min-w-[44rem] grid-cols-[minmax(0,1.4fr)_7rem_6rem_7.5rem_minmax(0,1.3fr)_4.5rem] items-center gap-2.5 border-t border-content/[0.06] px-3 py-1.5"
                   >
                     <span role="cell" className="truncate">
                       {s.subject || "(no subject)"}
@@ -807,7 +820,7 @@ function Report({
       </div>
       <Footer>
         <span className="flex-1" />
-        <button type="button" className={PRIMARY} onClick={done}>
+        <button type="button" className={PRIMARY} disabled={busy} onClick={done}>
           Done
         </button>
       </Footer>

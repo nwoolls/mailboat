@@ -1112,6 +1112,16 @@ async fn the_demo_upload_takes_pieces_in_order_and_only_whole() {
     )
     .await;
     assert_eq!(r.status(), 400);
+    // A question with another total, or a range that can't be read.
+    let r = put(
+        format!("bytes */{}", total + 1),
+        Vec::new(),
+        session.clone(),
+    )
+    .await;
+    assert_eq!(r.status(), 400);
+    let r = put("bytes 0-x/9".into(), Vec::new(), session.clone()).await;
+    assert_eq!(r.status(), 400);
     // A session that was never started.
     let r = put(
         format!("bytes 0-{}/{total}", total - 1),

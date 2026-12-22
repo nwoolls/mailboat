@@ -14,6 +14,16 @@ let open = false;
 let tabFocus = false;
 /** Imports whose report was closed: a late event about one is ignored. */
 const forgotten = new Set<number>();
+/**
+ * The order of what's said about the import: each request to Rust for it
+ * (its status, Import) takes a number when it's sent, and each write to the
+ * cache (an event, an answer, Done) the next one. An answer is used only if
+ * nothing was written since its request went out, so a slow answer never
+ * undoes a newer event (a report going back to running, a closed import
+ * coming back).
+ */
+let ticks = 0;
+let written = 0;
 let pace: (Pace & { id: number }) | null = null;
 /** When the latest report came, the time left is worked out at. */
 let latest = 0;
@@ -80,4 +90,19 @@ export function forgetImport(id: number) {
 /** Whether an import's report was closed, so its events are stale. */
 export function isForgotten(id: number): boolean {
   return forgotten.has(id);
+}
+
+/** A request about the import goes out: the number its answer is checked by. */
+export function importAsked(): number {
+  return ++ticks;
+}
+
+/** Whether the answer to a request sent at `at` is still the newest word. */
+export function importAnswerCurrent(at: number): boolean {
+  return at > written;
+}
+
+/** Something was written to the import's status. */
+export function importWritten() {
+  written = ++ticks;
 }

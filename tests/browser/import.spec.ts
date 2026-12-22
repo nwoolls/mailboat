@@ -103,7 +103,14 @@ test("the report lists an email that wasn't imported, and saves it", async ({ pa
   const report = page.getByRole("dialog", { name: /60 of 61 emails imported/ });
   await expect(report).toBeVisible();
   await expect(report.getByText("Too large: ")).toBeVisible();
-  await report.getByRole("button", { name: /Save “Scans from the open house”/ }).click();
+  // In the narrowest window the table scrolls sideways: Save stays in reach.
+  await page.setViewportSize({ width: 420, height: 700 });
+  const save = report.getByRole("button", { name: /Save “Scans from the open house”/ });
+  const table = report.getByRole("table", { name: "Emails not imported" });
+  await table.hover();
+  await page.mouse.wheel(600, 0);
+  await expect(save).toBeInViewport();
+  await save.click();
   await expect(
     page.getByText("Saved to Downloads as “Scans from the open house.eml”"),
   ).toBeVisible();
@@ -178,4 +185,62 @@ test("an event after Done doesn't bring the import back", async ({ page }) => {
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   );
   await expect(page.locator("[data-import-tab]")).toHaveCount(0);
+});
+
+/** Two frames: React has drawn what the last answer or event changed. */
+const frames = (page: Page) =>
+  page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+
+const ENDED = { state: "done", done: 61, bytesDone: 100_000_000, current: null };
+
+test("a status read answered after the import ended doesn't undo its end", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto(
+    "/tests/browser/harness.html?mode=shell&importEvents&importRunning&importHeld=status",
+  );
+  await expect(page.getByRole("button", { name: "New message" })).toBeEnabled();
+  // The read at start is held, as it stood (running); the end comes first.
+  const tab = page.locator("[data-import-tab]");
+  await expect(async () => {
+    await progress(page, { ...ENDED, finishedAt: Date.now() });
+    await expect(tab).toContainText("Import finished", { timeout: 500 });
+  }).toPass();
+  await page.evaluate(() =>
+    (window as unknown as { __releaseImport: () => void }).__releaseImport(),
+  );
+  await expect.poll(() => order(page)).toContain("import_status answered");
+  await frames(page);
+  await expect(tab).toContainText("Import finished");
+});
+
+test("Import's answer after Done doesn't bring the import back", async ({ page }) => {
+  const sheet = await openImport(page, "&importHeld=start");
+  await sheet.getByRole("button", { name: "Choose…" }).click();
+  await sheet.getByRole("button", { name: /^Import \d+ emails$/ }).click();
+  // The answer waits; the import's end comes first, and Done closes it.
+  await progress(page, { ...ENDED, finishedAt: Date.now() });
+  const report = page.getByRole("dialog", { name: /61 of 61 emails imported/ });
+  await report.getByRole("button", { name: "Done" }).click();
+  await expect(report).toBeHidden();
+  await page.evaluate(() =>
+    (window as unknown as { __releaseImport: () => void }).__releaseImport(),
+  );
+  await expect.poll(() => order(page)).toContain("import_start answered");
+  await frames(page);
+  await expect(page.locator("[data-import-tab]")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a mailbox of only emails too large for Gmail can still go on, to the report", async ({
+  page,
+}) => {
+  const sheet = await openImport(page, "&importTooLarge");
+  await sheet.getByRole("button", { name: "Choose…" }).click();
+  await expect(sheet.getByText("2 over 150 MB, will be skipped")).toBeVisible();
+  await sheet.getByRole("button", { name: "Continue" }).click();
+  await expect
+    .poll(async () => (await order(page)).some((o) => o.startsWith("import_start ")))
+    .toBe(true);
 });

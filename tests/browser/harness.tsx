@@ -515,6 +515,57 @@ const IMPORT_MAILBOXES = [
     flatLabel: "Fernhill",
   },
 ];
+/** An import of the chosen mailboxes, just begun. */
+function harnessImport(accountId: number, mailboxes: string[][]): HarnessImport {
+  const chosen = IMPORT_MAILBOXES.filter((m) =>
+    mailboxes.some((p) => p.join("/") === m.path.join("/")),
+  );
+  return {
+    id: 1,
+    accountId,
+    sourceName: "Exported Mail",
+    state: "running",
+    pauseReason: null,
+    pauseDetail: null,
+    waiting: false,
+    emails: chosen.reduce((n, m) => n + m.emails, 0),
+    done: 0,
+    skipped: 0,
+    bytes: 100_000_000,
+    bytesDone: 0,
+    current: {
+      subject: "Your order is on its way",
+      from: "Priya Raman",
+      date: 1_551_690_000_000,
+      bytes: 40_000,
+      sent: 0,
+    },
+    mailboxes: chosen.map((m) => ({
+      path: m.path,
+      label: m.nestedLabel,
+      emails: m.emails,
+      done: 0,
+      skipped: 0,
+    })),
+    preparedBytes: 0,
+    startedAt: Date.now(),
+    finishedAt: null,
+  };
+}
+/**
+ * `&importHeld=status` or `=start`: that answer, as it stood when asked,
+ * waits for `window.__releaseImport()`; `import_status answered` (or
+ * `import_start answered`) is recorded once it's given.
+ */
+function heldImport(name: "status" | "start", answer: HarnessImport | null) {
+  if (new URLSearchParams(location.search).get("importHeld") !== name) return answer;
+  return new Promise((done) => {
+    (window as unknown as { __releaseImport: () => void }).__releaseImport = () => {
+      done(answer);
+      record(`import_${name} answered`);
+    };
+  });
+}
 /** The import last closed with Done, for a test's late event about it. */
 let importClosed: HarnessImport | null = null;
 function sendImport(patch: Record<string, unknown>) {
@@ -525,6 +576,12 @@ function sendImport(patch: Record<string, unknown>) {
   return emit("import-progress-event", next);
 }
 (window as unknown as { __importProgress: typeof sendImport }).__importProgress = sendImport;
+// `&importRunning`: an import is under way when the app starts.
+if (new URLSearchParams(location.search).has("importRunning"))
+  importNow = harnessImport(
+    1,
+    IMPORT_MAILBOXES.map((m) => m.path),
+  );
 
 /** `&summary=live`: the AI summary and mail events behave as in the app. */
 const summaryLive = new URLSearchParams(location.search).get("summary") === "live";
@@ -946,11 +1003,26 @@ const answer = (cmd: string, args: unknown): unknown => {
       return new Promise((done) => setTimeout(() => done({ version: "0.2.0" }), 150));
     }
     case "import_status":
-      return importNow;
+      return heldImport("status", importNow);
     case "import_choose":
       return "/Users/x/Desktop/Exported Mail";
     case "import_preview":
       record("import_preview");
+      // `&importTooLarge`: a mailbox whose every email is over Gmail's limit.
+      if (new URLSearchParams(location.search).has("importTooLarge"))
+        return {
+          name: "Exported Mail",
+          mailboxes: [
+            {
+              path: ["Inbox", "Scans"],
+              emails: 2,
+              bytes: 400_000_000,
+              tooLarge: 2,
+              nestedLabel: "Scans",
+              flatLabel: "Scans",
+            },
+          ],
+        };
       return { name: "Exported Mail", mailboxes: IMPORT_MAILBOXES };
     case "import_start": {
       const { request } = args as {
@@ -959,47 +1031,14 @@ const answer = (cmd: string, args: unknown): unknown => {
       record(
         `import_start ${JSON.stringify({ accountId: request.accountId, mailboxes: request.mailboxes, options: request.options })}`,
       );
-      const chosen = IMPORT_MAILBOXES.filter((m) =>
-        request.mailboxes.some((p) => p.join("/") === m.path.join("/")),
-      );
-      importNow = {
-        id: 1,
-        accountId: request.accountId,
-        sourceName: "Exported Mail",
-        state: "running",
-        pauseReason: null,
-        pauseDetail: null,
-        waiting: false,
-        emails: chosen.reduce((n, m) => n + m.emails, 0),
-        done: 0,
-        skipped: 0,
-        bytes: 100_000_000,
-        bytesDone: 0,
-        current: {
-          subject: "Your order is on its way",
-          from: "Priya Raman",
-          date: 1_551_690_000_000,
-          bytes: 40_000,
-          sent: 0,
-        },
-        mailboxes: chosen.map((m) => ({
-          path: m.path,
-          label: m.nestedLabel,
-          emails: m.emails,
-          done: 0,
-          skipped: 0,
-        })),
-        preparedBytes: 0,
-        startedAt: Date.now(),
-        finishedAt: null,
-      };
+      importNow = harnessImport(request.accountId, request.mailboxes);
       // `&importEarly`: the import's first event comes before this answer,
       // which then says where it stood when it began (older).
       if (new URLSearchParams(location.search).has("importEarly")) {
         const first = importNow;
         return sendImport({ done: 3, bytesDone: 9_000_000 }).then(() => first);
       }
-      return importNow;
+      return heldImport("start", importNow);
     }
     case "import_pause":
       record("import_pause");

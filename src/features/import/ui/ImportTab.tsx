@@ -1,11 +1,12 @@
+import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type Account, commands } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
-import { keys, useImportStatus } from "../../../shared/lib/queries";
+import { dismissImport, useImportStatus } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
 import { ClearIcon, PauseIcon, PlayIcon } from "../../../shared/ui/icons";
 import { finished, percent, tabLines } from "../model/importView";
-import { forgetImport, leftFor, openImport, takeTabFocus, useImportOpen } from "./importStore";
+import { leftFor, openImport, takeTabFocus, useImportOpen } from "./importStore";
 
 function fail(e: unknown) {
   showToast({ message: e instanceof Error ? e.message : String(e), tone: "error" });
@@ -23,6 +24,7 @@ const ICON =
 export function ImportTab({ accounts }: { accounts: Account[] }) {
   const qc = useQueryClient();
   const open = useImportOpen();
+  const [closing, setClosing] = useState(false);
   const p = useImportStatus().data;
   if (open || !p) return null;
   const account = accounts.find((a) => a.id === p.accountId);
@@ -54,14 +56,13 @@ export function ImportTab({ accounts }: { accounts: Account[] }) {
             aria-label="Close"
             title="Close"
             className={ICON}
-            onClick={() =>
-              unwrap(commands.importDismiss(p.id))
-                .then(() => {
-                  forgetImport(p.id);
-                  qc.setQueryData(keys.importStatus, null);
-                })
+            disabled={closing}
+            onClick={() => {
+              setClosing(true);
+              dismissImport(qc, p.id)
                 .catch(fail)
-            }
+                .finally(() => setClosing(false));
+            }}
           >
             <ClearIcon size={14} />
           </button>
