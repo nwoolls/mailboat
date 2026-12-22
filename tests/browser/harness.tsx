@@ -850,8 +850,8 @@ const answer = (cmd: string, args: unknown): unknown => {
         },
       ];
     }
-    case "app_info":
-      return {
+    case "app_info": {
+      const info = {
         iconChoices: [],
         version: "0.1.0",
         // Settings → Accounts' color choices (made-up colors).
@@ -859,6 +859,14 @@ const answer = (cmd: string, args: unknown): unknown => {
           ? ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6"]
           : [],
       };
+      // `&appInfo=held`: the answer waits for `window.__releaseAppInfo()`.
+      if (new URLSearchParams(location.search).get("appInfo") === "held")
+        return new Promise((done) => {
+          (window as unknown as { __releaseAppInfo?: () => void }).__releaseAppInfo = () =>
+            done(info);
+        });
+      return info;
+    }
     case "third_party_notices": {
       // `&notices=missing`: a build without the file; `&notices=fail`: it can't be read.
       const notices = new URLSearchParams(location.search).get("notices");
@@ -894,6 +902,23 @@ const answer = (cmd: string, args: unknown): unknown => {
         throw { kind: "network", message: "error sending request" };
       return "/tests/browser/fixtures/whats-new.html";
     }
+    case "whats_new_at_start": {
+      // `&start=page`: this start owes the page and found it; `&start=held`:
+      // the answer waits for `window.__releaseStart()`. As the app does, every
+      // ask gets the page until `whats_new_shown`.
+      record("whats_new_at_start");
+      const how = new URLSearchParams(location.search).get("start");
+      const w = window as unknown as { __startShown?: boolean; __releaseStart?: () => void };
+      if (!how || w.__startShown) return null;
+      const url = "/tests/browser/fixtures/whats-new.html";
+      if (how === "held") return new Promise((done) => (w.__releaseStart = () => done(url)));
+      return url;
+    }
+    case "whats_new_shown":
+      // Noted with whether the sheet was on screen when it was said.
+      (window as unknown as { __startShown?: boolean }).__startShown = true;
+      record(`whats_new_shown ${document.querySelector("dialog[open]") ? "open" : "closed"}`);
+      return null;
     case "link_open":
       // `&link=fail`: the system couldn't open it.
       if (new URLSearchParams(location.search).get("link") === "fail")

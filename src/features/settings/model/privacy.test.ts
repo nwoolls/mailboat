@@ -19,6 +19,7 @@ function settings(over: Partial<AppSettings> = {}): AppSettings {
     imageCacheMb: 500,
     autoCheckUpdates: true,
     updateChannel: "stable",
+    showWhatsNew: true,
     ai: {
       listSummaries: "apple",
       readerSummary: "auto",
@@ -137,15 +138,28 @@ describe("what leaves the computer", () => {
     );
   });
 
-  it("follows the update setting and channel", () => {
-    expect(row(settings(), "updates").when).toBe(
-      "At launch and about once a day, and when you press Check for updates, install or open What's new.",
+  it("follows the update settings and channel", () => {
+    const on = row(settings(), "updates");
+    expect(on.when).toBe(
+      "At launch and about once a day, and when you press Check for updates, install or open What's new. After an update, it also asks for the new version's What's new page at start, until it finds it, and shows it once.",
     );
-    const off = row(settings({ autoCheckUpdates: false, updateChannel: "beta" }), "updates");
+    expect(on.now).toBe("Checking automatically. Showing what's new after an update.");
+    const off = row(
+      settings({ autoCheckUpdates: false, updateChannel: "beta", showWhatsNew: false }),
+      "updates",
+    );
     expect(off.when).toBe(
       "When you press Check for updates, install an update or open What's new.",
     );
-    expect(off.now).toBe("Not checking automatically, on the Beta channel.");
+    expect(off.now).toBe(
+      "Not checking automatically, on the Beta channel. Not showing what's new after an update.",
+    );
+    // Each follows its own switch.
+    const mixed = row(settings({ autoCheckUpdates: false, showWhatsNew: true }), "updates");
+    expect(mixed.when).toBe(
+      "When you press Check for updates, install an update or open What's new. After an update, it also asks for the new version's What's new page at start, until it finds it, and shows it once.",
+    );
+    expect(mixed.now).toBe("Not checking automatically. Showing what's new after an update.");
   });
 
   it("counts only existing accounts, and drafts only where mail can also be read", () => {

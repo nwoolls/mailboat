@@ -7,7 +7,13 @@ import { useAppInfo, useWhatsNewPage } from "../../../shared/lib/queries";
 import { ClearIcon } from "../../../shared/ui/icons";
 import { pageVersion, releaseNotesUrl, whatsNewSubtitle } from "../model/update";
 import { installUpdate, putOffUpdate, useUpdateState } from "./updateStore";
-import { closeWhatsNew, openWhatsNew, useWhatsNew, type WhatsNewRequest } from "./whatsNewStore";
+import {
+  closeWhatsNew,
+  openWhatsNew,
+  openWhatsNewIfClosed,
+  useWhatsNew,
+  type WhatsNewRequest,
+} from "./whatsNewStore";
 
 const BUTTON =
   "h-7 rounded-md px-3 bg-selection hover:bg-selection-strong disabled:opacity-50 text-[12px]";
@@ -22,11 +28,24 @@ const PRIMARY =
  * The page is asked for first (`whats_new_page`), since the frame can't be
  * looked into to tell a missing page from a loaded one; when it can't be
  * had, the sheet says so, with Try again and the release notes on GitHub.
+ * The first time the app starts after an update it opens by itself, when
+ * the app says so (`whats_new_at_start`): only once the page was found,
+ * and never over a sheet already open.
  */
 export function WhatsNewSheet() {
   const request = useWhatsNew();
   const running = useAppInfo().data?.version;
   const update = useUpdateState();
+  useEffect(() => {
+    // The app stays quiet when the page isn't there. The page counts as
+    // shown once the sheet has opened with it (below), or right away when
+    // a sheet was already open: the person is reading What's new.
+    void unwrap(commands.whatsNewAtStart())
+      .then((url) => {
+        if (url && !openWhatsNewIfClosed(url)) return unwrap(commands.whatsNewShown());
+      })
+      .catch(() => {});
+  }, []);
   if (request === null) return null;
   // From the notice, the version on offer now: a look that finds a newer
   // one while the sheet is open moves the sheet to it, so Later and Install
@@ -37,10 +56,13 @@ export function WhatsNewSheet() {
         ? update.version
         : request.version
       : running;
-  // Keyed, so each version asks for its page afresh.
+  // Keyed, so each version asks for its page afresh. A page found at
+  // start is keyed by its address, so the running version arriving after
+  // it doesn't mount the sheet and its frame again (review).
+  const found = request.from === "app" ? request.url : undefined;
   return (
     <Sheet
-      key={version ?? ""}
+      key={found ?? version ?? ""}
       request={request}
       version={version}
       running={running}
@@ -67,7 +89,9 @@ function Sheet({
   canInstall: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const page = useWhatsNewPage(version);
+  // A page found at start isn't asked for again.
+  const found = request.from === "app" ? request.url : undefined;
+  const page = useWhatsNewPage(found === undefined ? version : undefined);
   // A newer version the sheet moved to stays its version if the offer
   // then leaves "available" (a look starting), rather than going back to
   // the one it opened on (review).
@@ -88,13 +112,20 @@ function Sheet({
     el?.showModal();
     return () => el?.close();
   }, []);
+  // After the sheet opened (effects run in order): the page found at start
+  // is on screen, so it isn't shown at start again. `found` is part of the
+  // key, so this runs once per sheet.
+  useEffect(() => {
+    if (found !== undefined && ref.current?.open)
+      void unwrap(commands.whatsNewShown()).catch(() => {});
+  }, [found]);
 
   const offered = request.from === "notice";
   const shown = version === undefined ? null : (pageVersion(version) ?? version);
   const title = shown ? `What’s new in ${APP_NAME} ${shown}` : `What’s new in ${APP_NAME}`;
   // "Ready to install" only while this version is the one on offer.
   const subtitle = whatsNewSubtitle(running, offered && canInstall);
-  const url = page.data ?? null;
+  const url = found ?? page.data ?? null;
   const failed = page.isError || page.data === null;
   const notes = version === undefined ? null : releaseNotesUrl(REPOSITORY, version);
 

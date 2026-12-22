@@ -105,6 +105,77 @@ test("Settings → About shows what's new in the running version", async ({ page
   await expect(sheet).toBeHidden();
 });
 
+test("the first start after an update opens the running version's page by itself", async ({
+  page,
+}) => {
+  await page.goto(open("update=none&start=page"));
+  const sheet = page.getByRole("dialog", { name: `What’s new in ${brand.name} 0.1.0` });
+  await expect(sheet).toBeVisible();
+  // The page the app already found, not asked for again.
+  await expect(sheet.locator("iframe")).toHaveAttribute(
+    "src",
+    "/tests/browser/fixtures/whats-new.html",
+  );
+  await expect(sheet.getByRole("button", { name: "Install and restart" })).toHaveCount(0);
+  // Shown, so the app records it.
+  // Said once the sheet is on screen, not before.
+  await expect.poll(() => order(page)).toContain("whats_new_shown open");
+  const calls = await order(page);
+  expect(calls).not.toContain("whats_new_shown closed");
+  expect(calls.indexOf("whats_new_at_start")).toBeLessThan(calls.indexOf("whats_new_shown open"));
+  expect(calls.filter((c) => c.startsWith("whats_new_page"))).toEqual([]);
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await expect(sheet).toBeHidden();
+});
+
+test("the start's page keeps its frame when the running version arrives after it", async ({
+  page,
+}) => {
+  await page.goto(open("update=none&start=page&appInfo=held"));
+  const sheet = page.getByRole("dialog", { name: `What’s new in ${brand.name}` });
+  await expect(sheet).toBeVisible();
+  const frame = await sheet.locator("iframe").elementHandle();
+  await page.waitForFunction(
+    () =>
+      typeof (window as unknown as { __releaseAppInfo?: unknown }).__releaseAppInfo === "function",
+  );
+  await page.evaluate(() =>
+    (window as unknown as { __releaseAppInfo: () => void }).__releaseAppInfo(),
+  );
+  await expect(
+    page.getByRole("dialog", { name: `What’s new in ${brand.name} 0.1.0` }),
+  ).toBeVisible();
+  // The same frame, not a new one loading the page again.
+  expect(await frame!.evaluate((el) => el.isConnected)).toBe(true);
+});
+
+test("a start that owes no page opens nothing", async ({ page }) => {
+  await page.goto(open("update=none"));
+  await expect.poll(() => order(page)).toContain("whats_new_at_start");
+  await expect(page.getByText("Version 0.1.0")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect((await order(page)).filter((c) => c.startsWith("whats_new_shown"))).toEqual([]);
+});
+
+test("the first start's page never replaces a sheet already open", async ({ page }) => {
+  await page.goto(open("update=found&start=held"));
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await page
+    .getByRole("status", { name: "Update available" })
+    .getByRole("button", { name: "What’s new" })
+    .click();
+  const offered = page.getByRole("dialog", { name: `What’s new in ${brand.name} 0.2.0` });
+  await expect(offered).toBeVisible();
+  await expect.poll(() => order(page)).toContain("whats_new_at_start");
+  await page.evaluate(() => (window as unknown as { __releaseStart: () => void }).__releaseStart());
+  // The start's answer has been handled once the next frame has painted.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
+  await expect(offered).toBeVisible();
+  await expect(offered.getByRole("button", { name: "Install and restart" })).toBeVisible();
+  // It still counts as shown: the person is reading What's new.
+  await expect.poll(() => order(page)).toContain("whats_new_shown open");
+});
+
 test("a page that isn't there says so, with the release notes on GitHub", async ({ page }) => {
   await page.goto(open("update=none&page=missing"));
   await page.getByRole("button", { name: "What’s new in 0.1.0" }).click();
