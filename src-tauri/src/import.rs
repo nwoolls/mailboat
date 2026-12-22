@@ -228,7 +228,7 @@ pub async fn import_choose(app: AppHandle) -> CmdResult<Option<String>> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()
-        .set_title("Choose a mailbox exported from Apple Mail")
+        .set_title("Choose an Apple Mail export: a mailbox, or the folder holding several")
         .pick_folder(move |folder| {
             let _ = tx.send(folder);
         });
@@ -246,6 +246,15 @@ pub async fn import_choose(app: AppHandle) -> CmdResult<Option<String>> {
     Ok(Some(text))
 }
 
+/// Whether imports in this run of the app are test runs, which send
+/// nothing to Gmail (the app was started with `<PREFIX>_IMPORT_TEST_RUN`
+/// set; see `run::test_run_from_env`).
+#[tauri::command]
+#[specta::specta]
+pub fn import_test_run() -> bool {
+    run::test_run_from_env().is_some()
+}
+
 /// The mailboxes in an export and how many emails each holds. Reads the
 /// whole export, so it can take a few seconds for a large one.
 #[tauri::command]
@@ -258,6 +267,16 @@ pub async fn import_preview(
     let preview = tauri::async_runtime::spawn_blocking(move || import::preview(&source))
         .await
         .map_err(|e| CoreError::Other(format!("reading the export: {e}")))??;
+    // The folder a single picked mailbox sits in, when other exports are
+    // there too: the sheet offers to add them, which reads that folder.
+    if let Some(beside) = &preview.beside {
+        state
+            .imports
+            .lock()
+            .unwrap()
+            .chosen
+            .insert(PathBuf::from(&beside.folder));
+    }
     Ok(preview)
 }
 
@@ -273,9 +292,18 @@ pub async fn import_start(
     // Only accounts the app has, signed in.
     mail_core::db::accounts::get(&state.db.conn(), request.account_id)?;
     state.gmail_for(request.account_id)?;
+    // A test run when the app was started with one asked for; kept with
+    // the import, so it stays one when resumed (`run::test_run_from_env`).
+    let test_run = run::test_run_from_env();
+    if test_run.is_some() {
+        state.sync_log.write(
+            request.account_id,
+            "import test run: nothing is sent to Gmail",
+        );
+    }
     let id = {
         let db = state.db.clone();
-        tauri::async_runtime::spawn_blocking(move || run::create(&db, &request))
+        tauri::async_runtime::spawn_blocking(move || run::create(&db, &request, test_run))
             .await
             .map_err(|e| CoreError::Other(format!("starting the import: {e}")))??
     };

@@ -290,6 +290,27 @@ html.resizing iframe {
   }
 }
 
+/* A bar for work of unknown length (counting an export's emails): a short
+   stretch slides across and starts again. With reduced motion it stands
+   still, a third of the way in. */
+.bar-unknown {
+  width: 35%;
+  animation: bar-unknown 1.4s var(--motion-ease-out) infinite;
+}
+@keyframes bar-unknown {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(290%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar-unknown {
+    animation: none;
+  }
+}
+
 /* Side panels slide open and closed: the wrapper animates its size, the
    content fades and drifts in from its own side. Off while a splitter
    drags (the panel should track the pointer exactly) and for people who

@@ -486,35 +486,47 @@ let importNow: HarnessImport | null = null;
 const IMPORT_MAILBOXES = [
   {
     path: ["Inbox"],
+    name: "Inbox",
     emails: 40,
     bytes: 52_000_000,
     tooLarge: 0,
     nestedLabel: null,
     flatLabel: null,
+    part: null,
+    topInbox: true,
   },
   {
     path: ["Inbox", "Receipts"],
+    name: "Receipts",
     emails: 12,
     bytes: 190_000_000,
     tooLarge: 1,
     nestedLabel: "Receipts",
     flatLabel: "Receipts",
+    part: null,
+    topInbox: false,
   },
   {
     path: ["Inbox", "Clients"],
+    name: "Clients",
     emails: 6,
     bytes: 8_000_000,
     tooLarge: 0,
     nestedLabel: "Clients",
     flatLabel: "Clients",
+    part: null,
+    topInbox: false,
   },
   {
     path: ["Inbox", "Clients", "Fernhill"],
+    name: "Fernhill",
     emails: 3,
     bytes: 2_000_000,
     tooLarge: 0,
     nestedLabel: "Clients/Fernhill",
     flatLabel: "Fernhill",
+    part: null,
+    topInbox: false,
   },
 ];
 /** An import of the chosen mailboxes, just begun. */
@@ -552,6 +564,7 @@ function harnessImport(accountId: number, mailboxes: string[][]): HarnessImport 
     preparedBytes: 0,
     startedAt: Date.now(),
     finishedAt: null,
+    testRun: new URLSearchParams(location.search).has("importTestRun"),
   };
 }
 /**
@@ -1008,6 +1021,9 @@ const answer = (cmd: string, args: unknown): unknown => {
       return heldImport("status", importNow);
     case "import_choose":
       return "/Users/x/Desktop/Exported Mail";
+    case "import_test_run":
+      // `&importTestRun`: the app was started for test runs.
+      return new URLSearchParams(location.search).has("importTestRun");
     case "import_preview":
       record("import_preview");
       // `&importTooLarge`: a mailbox whose every email is over Gmail's limit.
@@ -1017,15 +1033,54 @@ const answer = (cmd: string, args: unknown): unknown => {
           mailboxes: [
             {
               path: ["Inbox", "Scans"],
+              name: "Scans",
               emails: 2,
               bytes: 400_000_000,
               tooLarge: 2,
               nestedLabel: "Scans",
               flatLabel: "Scans",
+              part: null,
+              topInbox: false,
             },
           ],
+          stillExporting: 0,
+          beside: null,
         };
-      return { name: "Exported Mail", mailboxes: IMPORT_MAILBOXES };
+      // `&importMany`: more mailboxes than the sheet has room for.
+      if (new URLSearchParams(location.search).has("importMany"))
+        return {
+          name: "Exported Mail",
+          mailboxes: [
+            IMPORT_MAILBOXES[0],
+            ...Array.from({ length: 60 }, (_, i) => ({
+              ...IMPORT_MAILBOXES[2],
+              path: ["Inbox", `Folder ${i + 1}`],
+              name: `Folder ${i + 1}`,
+              nestedLabel: `Folder ${i + 1}`,
+              flatLabel: `Folder ${i + 1}`,
+            })),
+          ],
+          stillExporting: 0,
+          beside: null,
+        };
+      // `&importParts`: one picked mailbox, split by Mail into parts, with
+      // other exports beside it and one still being written.
+      if (new URLSearchParams(location.search).has("importParts"))
+        return {
+          name: "Inbox.mbox",
+          mailboxes: [
+            { ...IMPORT_MAILBOXES[0], path: ["Inbox"] },
+            { ...IMPORT_MAILBOXES[0], path: ["Inbox 2"], name: "Inbox", emails: 30, part: 2 },
+          ],
+          stillExporting: 1,
+          beside: { folder: "/Users/x/Desktop/Exported Mail", count: 2 },
+        };
+      return {
+        name: "Exported Mail",
+        mailboxes: IMPORT_MAILBOXES,
+        stillExporting: 0,
+        beside: null,
+      };
     case "import_start": {
       const { request } = args as {
         request: { accountId: number; mailboxes: string[][]; options: unknown };

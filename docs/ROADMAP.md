@@ -13789,6 +13789,30 @@ Releasing).*
       buttons now wrap onto a second line in a narrow window; before, its
       last buttons were cut off, in the AI log too.
 
+- [x] Import read an export from Apple Mail's own layout poorly *(owner,
+      2026-12-22)*. Mail exports only the mailboxes selected, writes each
+      as its own `.mbox` side by side, splits a large one into parts of
+      about 2 GB (`Inbox`, `Inbox 2`, `Inbox 3`), and names one it's still
+      writing `….partial`. So exporting the Inbox alone left its subfolders
+      out, a part became a label named `Inbox 2`, and a half-written
+      mailbox showed up to import. Now the sheet says, under its title, to
+      select a mailbox and any subfolders in Mail, export, and choose the
+      folder Mail saved them in; the folder picker's title says a mailbox
+      or the folder holding several can be chosen. A part shows as its
+      mailbox's name with "part 2" and goes where the first part goes. A
+      mailbox still being written is left out, with a line saying so and
+      Check again. Picking one `.mbox` with others beside it offers Add
+      all. Mail writes a `/` in a mailbox's name as `÷` (a file name can't
+      hold one); the sheet shows the `/` again, and the label gets `-`, as
+      Gmail reads `/` as nesting. A bar moves while the emails are counted,
+      which takes a while for a large export. A checkbox in the list's
+      header chooses every mailbox or none, and only the list scrolls, so
+      the controls above and below it stay in view. A test run
+      (`MAILBOAT_IMPORT_TEST_RUN`, `docs/DEVELOPMENT.md`) goes through a
+      whole import without sending anything to Gmail. "Mark imported emails as
+      read" now starts off. A hint shown only
+      for a one-mailbox export was mocked up and not picked.
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'

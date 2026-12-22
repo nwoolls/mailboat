@@ -20,6 +20,7 @@ const report = (over: Partial<ImportProgress>): ImportProgress => ({
   preparedBytes: 0,
   startedAt: 0,
   finishedAt: null,
+  testRun: false,
   ...over,
 });
 

@@ -127,6 +127,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::subscriptions_fill,
             import::import_choose,
             import::import_preview,
+            import::import_test_run,
             import::import_start,
             import::import_status,
             import::import_pause,

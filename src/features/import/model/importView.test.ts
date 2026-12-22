@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ImportProgress, PreviewMailbox } from "../../../platform/tauri/bindings";
 import {
+  besideLine,
   labelShown,
   leftText,
   mailboxStates,
@@ -12,16 +13,20 @@ import {
   skipText,
   tabLines,
   timeLeft,
+  stillExportingLine,
   tookText,
 } from "./importView";
 
 const box = (path: string[], o: Partial<PreviewMailbox> = {}): PreviewMailbox => ({
   path,
+  name: path[path.length - 1]!,
   emails: 10,
   bytes: 1_000_000,
   tooLarge: 0,
   nestedLabel: path.length > 1 ? path.slice(1).join("/") : null,
   flatLabel: path.length > 1 ? path[path.length - 1]! : null,
+  part: null,
+  topInbox: path.length === 1 && path[0] === "Inbox",
   ...o,
 });
 
@@ -43,6 +48,7 @@ const progress = (o: Partial<ImportProgress> = {}): ImportProgress => ({
   preparedBytes: 0,
   startedAt: 0,
   finishedAt: null,
+  testRun: false,
   ...o,
 });
 
@@ -54,6 +60,22 @@ describe("the label column", () => {
     const top = box(["Inbox"]);
     expect(labelShown(top, "nested", true)).toEqual({ text: "Inbox", muted: true });
     expect(labelShown(top, "nested", false)).toEqual({ text: "None, archived", muted: true });
+    // A part of the Inbox Mail split off goes where the Inbox goes.
+    const part = box(["Inbox 2"], { name: "Inbox", part: 2, topInbox: true });
+    expect(labelShown(part, "nested", true)).toEqual({ text: "Inbox", muted: true });
+  });
+});
+
+describe("the lines under the mailboxes", () => {
+  it("say how many are still exporting, or are beside the pick", () => {
+    expect(stillExportingLine(1)).toBe(
+      "Mail is still exporting 1 mailbox. Choose the folder again when it’s done to include it.",
+    );
+    expect(stillExportingLine(3)).toBe(
+      "Mail is still exporting 3 mailboxes. Choose the folder again when it’s done to include them.",
+    );
+    expect(besideLine(1)).toBe("1 more mailbox is in the same folder.");
+    expect(besideLine(1200)).toBe("1,200 more mailboxes are in the same folder.");
   });
 });
 
@@ -61,6 +83,8 @@ describe("the chosen mailboxes", () => {
   it("adds up only the chosen ones, with what's too large", () => {
     const preview = {
       name: "Inbox.mbox",
+      stillExporting: 0,
+      beside: null,
       mailboxes: [
         box(["Inbox"], { emails: 642, bytes: 1_130_000_000 }),
         box(["Inbox", "Travel"], { emails: 88, bytes: 640_000_000, tooLarge: 1 }),

@@ -36,7 +36,9 @@ pub type Report = Arc<dyn Fn(ImportProgress) + Send + Sync>;
 /// task or finds it ended (and then acts on the cache itself), never
 /// neither.
 #[derive(Debug, Default)]
-pub struct Control(Mutex<Asked>);
+pub struct Control {
+    asked: Mutex<Asked>,
+}
 
 #[derive(Debug, Default, Clone, Copy)]
 struct Asked {
@@ -54,7 +56,7 @@ enum Wish {
 
 impl Control {
     fn lock(&self) -> std::sync::MutexGuard<'_, Asked> {
-        self.0.lock().unwrap()
+        self.asked.lock().unwrap()
     }
 
     /// Asks the import to pause after the email (or piece) being sent.
@@ -98,18 +100,17 @@ impl Control {
 
 /// Records a new import: finds the chosen mailboxes in the export and
 /// checks the choice. The caller then runs it ([`run`]).
-pub fn create(db: &Db, new: &NewImport) -> Result<ImportId> {
+pub fn create(db: &Db, new: &NewImport, test_run: Option<Duration>) -> Result<ImportId> {
     let source = std::path::Path::new(&new.source);
     let found = export::find(source)?;
     let chosen: Vec<_> = found
         .into_iter()
         .filter(|m| new.mailboxes.contains(&m.path))
-        .map(|m| (m.path, m.file))
         .collect();
     if chosen.is_empty() {
         return Err(CoreError::Invalid("choose at least one mailbox".into()));
     }
-    store::create(&mut db.conn(), new, &chosen)
+    store::create(&mut db.conn(), new, &chosen, test_run)
 }
 
 /// Marks an import stopped whose task has ended (one that's running stops
@@ -355,7 +356,7 @@ async fn drive(
         if let Some(end) = asked(control) {
             return Ok(Some(end));
         }
-        let step = match ensure_labels(db, gmail, id).await {
+        let step = match ensure_labels(db, gmail, id, row.test_run.is_some()).await {
             Ok(boxes) => {
                 // Checked again right before an email goes.
                 if let Some(end) = asked(control) {
@@ -437,12 +438,42 @@ fn prepare(
 /// Gives every mailbox that needs one its Gmail label, using a label the
 /// account already has by that name, and making the parents of a nested
 /// one first so Gmail shows it under them.
+/// Stands in for Gmail's IDs in a test run.
+const TEST_RUN_ID: &str = "test-run";
+
+/// A test run asked for when the app started: `<PREFIX>_IMPORT_TEST_RUN` set
+/// to the milliseconds each email takes (`0` for none). A test run reads,
+/// fingerprints and records the export as a real import does, and counts
+/// each email done after that pause, but sends nothing to Gmail and makes
+/// no label; nothing is kept that a real import would take for an email
+/// already in Gmail. It's decided when the import is made ([`create`]) and
+/// kept with it, so it stays a test run when resumed.
+pub fn test_run_from_env() -> Option<Duration> {
+    let name = format!("{}_IMPORT_TEST_RUN", crate::brand::ENV_PREFIX);
+    let ms: u64 = std::env::var(name).ok()?.trim().parse().ok()?;
+    Some(Duration::from_millis(ms))
+}
+
 async fn ensure_labels(
     db: &Db,
     gmail: &GmailClient,
     id: ImportId,
+    test_run: bool,
 ) -> std::result::Result<Vec<MailboxRow>, Stop> {
     let boxes = store::mailboxes(&db.conn(), id)?;
+    // A test run makes no labels: each mailbox gets a stand-in, kept with
+    // this import only.
+    if test_run {
+        let mut done = Vec::with_capacity(boxes.len());
+        for mut mailbox in boxes {
+            if mailbox.label.is_some() && mailbox.label_id.is_none() {
+                store::set_label_id(&db.conn(), mailbox.id, TEST_RUN_ID)?;
+                mailbox.label_id = Some(TEST_RUN_ID.into());
+            }
+            done.push(mailbox);
+        }
+        return Ok(done);
+    }
     if boxes
         .iter()
         .all(|b| b.label.is_none() || b.label_id.is_some())
@@ -555,6 +586,22 @@ async fn send_one(
     };
     if raw.is_empty() {
         return skip("The email is empty.");
+    }
+
+    // A test run: the email counts as done, and its entry in the record of
+    // emails in Gmail goes at once, so a real import later sends it.
+    if let Some(pause) = row.test_run {
+        tokio::time::sleep(pause).await;
+        store::mark_done(
+            &mut db.conn(),
+            row.account_id,
+            id,
+            item.id,
+            &item.digest,
+            TEST_RUN_ID,
+        )?;
+        store::forget_imported(&db.conn(), row.account_id, &item.digest)?;
+        return Ok(());
     }
 
     // Begun before (by this import or an earlier one): Gmail may have
