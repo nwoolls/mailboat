@@ -13699,6 +13699,12 @@ Releasing).*
       `.github/dependabot.yml`): once this is fixed, remove the ignore and
       take the newer Playwright.
 
+- [x] The vacation banner was hard to read over a toy *(owner,
+      2026-12-21)*. It's a light tint, so with an empty view the scene
+      showed through it, and Sky's clouds drifted behind its text. Over a
+      toy it now sits on a frosted card in the window's own color, keeping
+      its tint. The plain list and the screensavers look as before.
+
 - [x] Drafts in the sidebar counted a draft that the Drafts list didn't
       show *(owner, 2026-12-21)*. A reply started in a conversation that
       then went to Spam keeps its draft there, marked Spam. The count left
