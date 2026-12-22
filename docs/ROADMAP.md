@@ -13763,6 +13763,15 @@ Releasing).*
       a draft counts, and lists its conversation, only when the draft
       itself is outside Spam and Trash.
 
+- [x] Settings → Rules paged with plain Previous and Next buttons, while
+      Settings → AI's request log has numbered pages *(owner,
+      2026-12-21)*. Rules now use the same pager (`shared/ui/Pager`), so you
+      can go straight to a page. Each account's rules are all loaded at
+      once and paged in the app, so the number of pages is always known.
+      No other list in the app pages with Previous and Next. The pager's
+      buttons now wrap onto a second line in a narrow window; before, its
+      last buttons were cut off, in the AI log too.
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'

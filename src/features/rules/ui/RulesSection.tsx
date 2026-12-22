@@ -3,6 +3,7 @@ import type { Account, AccountRules, LabelId, Rule } from "../../../platform/tau
 import { useDeleteRule, useLabels, useRules } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
+import { Pager } from "../../../shared/ui/Pager";
 import { AccountAvatar } from "../../accounts/ui/AccountAvatar";
 import { useSignIn } from "../../accounts/ui/useSignIn";
 import { Button, Group, Row } from "../../settings/ui/controls";
@@ -182,16 +183,16 @@ function AccountRulesGroup({
             </Row>
           ))}
           {page.pages > 1 && (
-            <div className="flex items-center gap-2 px-4 py-2.5 text-[12px] text-content/55">
-              <span className="flex-1 tabular-nums">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
+              <span className="mr-auto text-[12px] text-muted tabular-nums">
                 {page.from}–{page.to} of {page.total}
               </span>
-              <Button onClick={() => goTo(page.page - 1)} disabled={page.page === 0}>
-                Previous
-              </Button>
-              <Button onClick={() => goTo(page.page + 1)} disabled={page.page === page.pages - 1}>
-                Next
-              </Button>
+              <Pager
+                label={`Rules for ${account.email}`}
+                page={page.page}
+                last={page.pages - 1}
+                onChange={goTo}
+              />
             </div>
           )}
         </>
