@@ -8,6 +8,7 @@ mod email_menu;
 mod error;
 mod events;
 mod files;
+mod import;
 mod jump_list;
 mod keep_running;
 mod license;
@@ -124,6 +125,17 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::message_unsubscribe,
             commands::subscriptions_list,
             commands::subscriptions_fill,
+            import::import_choose,
+            import::import_preview,
+            import::import_start,
+            import::import_status,
+            import::import_pause,
+            import::import_resume,
+            import::import_relocate,
+            import::import_stop,
+            import::import_dismiss,
+            import::import_skipped,
+            import::import_save_email,
             commands::send_again_source,
             commands::contacts_hide,
             commands::contacts_unhide,
@@ -231,6 +243,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             SyncProgressEvent,
             MailChangedEvent,
             SubscriptionsFillEvent,
+            import::ImportProgressEvent,
             IdentitiesChangedEvent,
             OpenSettingsEvent,
             AccountsChangedEvent,
@@ -322,6 +335,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         // The app updating itself (src/updates.rs): Rust only, no web permission.
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .manage(mail_handler::MailtoQueue::default())
         .manage(jump_list::ViewRequest::default())
         .manage(menu::MenuBar::default())
@@ -564,6 +578,8 @@ pub fn run() {
                 license::watch(app.handle().clone(), db.clone(), secrets_for_license.clone());
             }
             badge::watch(app.handle().clone(), db.clone());
+            // An import the app was running when it last quit goes on.
+            import::resume_interrupted(app.handle());
             // After the plugin restored it: fully on a connected display.
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window_place::keep_on_screen(&window);

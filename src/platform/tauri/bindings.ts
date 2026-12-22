@@ -335,6 +335,71 @@ export const commands = {
 	 */
 	subscriptionsFill: (accounts: AccountFilter) => typedError<FillProgress[], AppError>(__TAURI_INVOKE("subscriptions_fill", { accounts })),
 	/**
+	 *  Asks the person to choose an export (a folder ending in `.mbox`, as
+	 *  Apple Mail's Export Mailbox writes). `None` if they cancel.
+	 */
+	importChoose: () => typedError<string | null, AppError>(__TAURI_INVOKE("import_choose")),
+	/**
+	 *  The mailboxes in an export and how many emails each holds. Reads the
+	 *  whole export, so it can take a few seconds for a large one.
+	 */
+	importPreview: (source: string) => typedError<ExportPreview, AppError>(__TAURI_INVOKE("import_preview", { source })),
+	/**  Starts importing the chosen mailboxes, in the background. */
+	importStart: (request: NewImport) => typedError<ImportProgress, AppError>(__TAURI_INVOKE("import_start", { request })),
+	/**
+	 *  The import kept now, if any: under way, paused, or finished with its
+	 *  report still open.
+	 */
+	importStatus: () => typedError<{
+	id: ImportId,
+	accountId: AccountId,
+	/**  The name of what was picked. */
+	sourceName: string,
+	state: ImportState,
+	pauseReason: PauseReason | null,
+	/**  Gmail can't be reached: it tries again by itself. */
+	waiting: boolean,
+	emails: number,
+	done: number,
+	skipped: number,
+	/**  The bytes of every email that will be sent (too large ones left out). */
+	bytes: number,
+	/**  The bytes sent so far, the email being sent included. */
+	bytesDone: number,
+	current: CurrentEmail | null,
+	mailboxes: MailboxProgress[],
+	/**  While preparing: how much of the export has been read. */
+	preparedBytes: number,
+	startedAt: number,
+	finishedAt: number | null,
+} | null, AppError>(__TAURI_INVOKE("import_status")),
+	/**  Pauses an import after the email being sent. */
+	importPause: (id: ImportId) => typedError<null, AppError>(__TAURI_INVOKE("import_pause", { id })),
+	/**
+	 *  Goes on with a paused import (after the export is back, or the account
+	 *  signed in again).
+	 */
+	importResume: (id: ImportId) => typedError<null, AppError>(__TAURI_INVOKE("import_resume", { id })),
+	/**
+	 *  Points a paused import at its export's new place (moved, renamed, or
+	 *  on a drive plugged in again) and goes on with it.
+	 */
+	importRelocate: (id: ImportId, source: string) => typedError<null, AppError>(__TAURI_INVOKE("import_relocate", { id, source })),
+	/**
+	 *  Stops an import for good after the email being sent; what went in stays
+	 *  in Gmail.
+	 */
+	importStop: (id: ImportId) => typedError<null, AppError>(__TAURI_INVOKE("import_stop", { id })),
+	/**  Closes a finished or stopped import's report, forgetting it. */
+	importDismiss: (id: ImportId) => typedError<null, AppError>(__TAURI_INVOKE("import_dismiss", { id })),
+	/**  The emails an import skipped, and why. */
+	importSkipped: (id: ImportId) => typedError<SkippedEmail[], AppError>(__TAURI_INVOKE("import_skipped", { id })),
+	/**
+	 *  Saves a skipped email from the export to Downloads as an `.eml` file
+	 *  (named after its subject) and returns the file name it got.
+	 */
+	importSaveEmail: (item: ImportItemId) => typedError<string, AppError>(__TAURI_INVOKE("import_save_email", { item })),
+	/**
 	 *  What Send again needs from the first email you sent in a conversation
 	 *  (recipients with Bcc, subject, body, files), fetched with its own
 	 *  account's credentials.
@@ -779,6 +844,7 @@ export const events = {
 	aiTextEvent: makeEvent<AiTextEvent>("ai-text-event"),
 	emailMenuEvent: makeEvent<EmailMenuEvent>("email-menu-event"),
 	identitiesChangedEvent: makeEvent<IdentitiesChangedEvent>("identities-changed-event"),
+	importProgressEvent: makeEvent<ImportProgressEvent>("import-progress-event"),
 	licenseChangedEvent: makeEvent<LicenseChangedEvent>("license-changed-event"),
 	mailChangedEvent: makeEvent<MailChangedEvent>("mail-changed-event"),
 	mailtoEvent: makeEvent<MailtoEvent>("mailto-event"),
@@ -1251,6 +1317,16 @@ export type CountShown =
 /**  None. */
 "none";
 
+/**  The email being sent, for the screen. */
+export type CurrentEmail = {
+	subject: string | null,
+	from: string | null,
+	/**  Its `Date` header, in milliseconds. */
+	date: number | null,
+	bytes: number,
+	sent: number,
+};
+
 /**  What deleting everything did that can fail without stopping it. */
 export type DataDeleted = {
 	/**
@@ -1374,6 +1450,13 @@ export type EmptiedSpam = {
 	failed: number,
 };
 
+/**  What an export holds, before anything is imported. */
+export type ExportPreview = {
+	/**  The name of what was picked, for the screen. */
+	name: string,
+	mailboxes: PreviewMailbox[],
+};
+
 /**  What a field holds, which decides how it's asked for. */
 export type FieldKind = 
 /**  One line of text. */
@@ -1478,6 +1561,58 @@ export type ImageSender = {
 	name: string | null,
 };
 
+export type ImportId = number;
+
+export type ImportItemId = number;
+
+export type ImportOptions = {
+	labels: LabelStyle,
+	/**
+	 *  The emails in a top mailbox named Inbox go to Gmail's Inbox; when
+	 *  off, they're archived (in All Mail with no label).
+	 */
+	topToInbox: boolean,
+	/**  Imported emails are marked read; when off, they arrive unread. */
+	markRead: boolean,
+};
+
+/**  Where an import stands. */
+export type ImportProgress = {
+	id: ImportId,
+	accountId: AccountId,
+	/**  The name of what was picked. */
+	sourceName: string,
+	state: ImportState,
+	pauseReason: PauseReason | null,
+	/**  Gmail can't be reached: it tries again by itself. */
+	waiting: boolean,
+	emails: number,
+	done: number,
+	skipped: number,
+	/**  The bytes of every email that will be sent (too large ones left out). */
+	bytes: number,
+	/**  The bytes sent so far, the email being sent included. */
+	bytesDone: number,
+	current: CurrentEmail | null,
+	mailboxes: MailboxProgress[],
+	/**  While preparing: how much of the export has been read. */
+	preparedBytes: number,
+	startedAt: number,
+	finishedAt: number | null,
+};
+
+/**
+ *  Where the import stands (sent after each email, and each piece of a
+ *  large one).
+ */
+export type ImportProgressEvent = ImportProgress;
+
+export type ImportState = 
+/**  Reading the export to find each email. */
+"preparing" | "running" | "paused" | 
+/**  Stopped by the person before the end. */
+"stopped" | "done";
+
 export type Importance = "leave" | "always" | "never";
 
 /**
@@ -1576,6 +1711,13 @@ export type LabelSidebar =
 "showIfUnread" | 
 /**  Not with the other labels (`labelHide`): in the sidebar's Hidden fold. */
 "hide";
+
+/**  How mailboxes become Gmail labels. */
+export type LabelStyle = 
+/**  By path: `Clients/Fernhill`, which Gmail shows under `Clients`. */
+"nested" | 
+/**  The mailbox's own name: `Fernhill`. */
+"flat";
 
 /**
  *  How many conversations under one label (system or user, in one account)
@@ -1715,6 +1857,16 @@ export type MailView =
  *  will show.
  */
 { kind: "savedSearchDraft"; query: string };
+
+/**  One mailbox's part of an import. */
+export type MailboxProgress = {
+	path: string[],
+	/**  The Gmail label its emails get (none for an Inbox at the top). */
+	label: string | null,
+	emails: number,
+	done: number,
+	skipped: number,
+};
 
 /**
  *  What a `mailto:` link fills in. Recipients are kept as written (a
@@ -1864,6 +2016,16 @@ export type Moment =
  *  (e.g. Outlook's "Eastern Standard Time"), or none (floating).
  */
 { kind: "local"; time: string; zone: string | null };
+
+/**  An import to start. */
+export type NewImport = {
+	accountId: AccountId,
+	/**  What was picked: an export folder or an mbox file. */
+	source: string,
+	/**  The mailboxes chosen, by path (as `PreviewMailbox::path`). */
+	mailboxes: string[][],
+	options: ImportOptions,
+};
 
 export type NoticePackage = {
 	name: string,
@@ -2091,6 +2253,15 @@ export type OutsideRule = {
  */
 export type PackageKind = "rust" | "javascript" | "library";
 
+/**  Why an import paused. */
+export type PauseReason = 
+/**  The person paused it. */
+"asked" | 
+/**  The export isn't where it was (moved, renamed, a drive unplugged). */
+"sourceMissing" | 
+/**  The account must sign in again. */
+"signIn";
+
 /**  Optional Google permissions, by the feature that needs them. */
 export type Permission = 
 /**  Address suggestions from Google Contacts. */
@@ -2120,6 +2291,16 @@ export type PlanLimit = {
 
 /**  One of Polar's pages, as this build knows it (`license_open`). */
 export type PolarPage = "checkout" | "portal";
+
+/**  One mailbox of an export, counted (`preview`). */
+export type PreviewMailbox = {
+	/**  Its name and the names of the folders it's in, outermost first. */
+	path: string[],
+	emails: number,
+	bytes: number,
+	/**  Emails over [`MAX_EMAIL`], which will be skipped. */
+	tooLarge: number,
+};
 
 /**  Whether a provider can be used now, and if not, what to do about it. */
 export type ProviderState = { state: "ready"; 
@@ -2472,6 +2653,28 @@ export type SizeComparison = "larger" | "smaller";
 export type SizeLimit = {
 	comparison: SizeComparison,
 	bytes: number,
+};
+
+/**  Why an email wasn't imported. */
+export type SkipReason = 
+/**  Over [`MAX_EMAIL`]. */
+"tooLarge" | 
+/**  Gmail refused it; the detail is Gmail's answer. */
+"refused" | 
+/**  The export couldn't be read there (cut off, or changed since). */
+"unreadable";
+
+/**  An email that wasn't imported, for the report. */
+export type SkippedEmail = {
+	id: ImportItemId,
+	mailbox: string[],
+	subject: string | null,
+	from: string | null,
+	date: number | null,
+	bytes: number,
+	reason: SkipReason,
+	/**  Gmail's answer, when it refused the email. */
+	detail: string | null,
 };
 
 /**

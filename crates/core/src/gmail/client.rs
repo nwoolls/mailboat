@@ -95,6 +95,18 @@ impl RetryPolicy {
 /// pacer's 200-unit burst holds, so the batch is charged in full.
 pub const BATCH_SIZE: usize = 5;
 
+/// The largest email [`GmailClient::import_message`] sends in one request.
+pub const IMPORT_MULTIPART_MAX: usize = 5 * 1024 * 1024;
+
+/// How long one import upload (an email, or a piece of a large one) may
+/// take, over the client's usual limit: on a slow connection a few
+/// megabytes take minutes.
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// The piece size of a resumable import (a multiple of 256 KiB, as Google
+/// asks).
+pub const IMPORT_CHUNK: usize = 8 * 1024 * 1024;
+
 /// Receives diagnostic lines (rate limits, retries) for the sync log.
 pub type Logger = Arc<dyn Fn(&str) + Send + Sync>;
 
@@ -583,6 +595,166 @@ impl GmailClient {
         .await
     }
 
+    /// `messages.import`: adds a complete email to the mailbox with
+    /// `labels`, as if it had arrived, dated by its own `Date` header, and
+    /// never put in Spam. Emails up to
+    /// [`IMPORT_MULTIPART_MAX`] go in one request; larger ones (Gmail takes
+    /// up to 150 MB) use a resumable upload in [`IMPORT_CHUNK`] pieces, and
+    /// `progress` hears the bytes Gmail has as each piece lands.
+    ///
+    /// Like inserting, only retried when Google certainly didn't act: after
+    /// a timeout or a server error the email may be in, so the caller looks
+    /// it up before trying again (`import::run`).
+    pub async fn import_message(
+        &self,
+        raw: &[u8],
+        labels: &[&str],
+        progress: &(dyn Fn(u64) + Send + Sync),
+    ) -> Result<MessageRef> {
+        let metadata = serde_json::json!({ "labelIds": labels });
+        let query = "&internalDateSource=dateHeader&neverMarkSpam=true&processForCalendar=false";
+        if raw.len() <= IMPORT_MULTIPART_MAX {
+            let done: MessageRef = self
+                .upload_with(
+                    cost::MESSAGES_IMPORT,
+                    Method::POST,
+                    "messages/import",
+                    query,
+                    &metadata,
+                    raw,
+                    Retry::OnlyUnsent,
+                )
+                .await?;
+            progress(raw.len() as u64);
+            return Ok(done);
+        }
+        let start = format!(
+            "{}/upload/gmail/v1/users/me/messages/import?uploadType=resumable{query}",
+            self.base_url
+        );
+        let total = raw.len().to_string();
+        let response = self
+            .send_with(
+                cost::MESSAGES_IMPORT,
+                || {
+                    self.http
+                        .post(&start)
+                        .header("X-Upload-Content-Type", "message/rfc822")
+                        .header("X-Upload-Content-Length", &total)
+                        .json(&metadata)
+                },
+                Retry::Transient,
+            )
+            .await?;
+        let session = response
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string)
+            .ok_or_else(|| CoreError::Other("Gmail gave no upload address".into()))?;
+        let mut sent = 0usize;
+        let mut failures = 0u32;
+        loop {
+            let end = (sent + IMPORT_CHUNK).min(raw.len());
+            let token = self.tokens.access_token().await?;
+            let result = self
+                .http
+                .put(&session)
+                .timeout(UPLOAD_TIMEOUT)
+                .bearer_auth(token)
+                .header(
+                    "Content-Range",
+                    format!("bytes {sent}-{}/{}", end - 1, raw.len()),
+                )
+                .body(raw[sent..end].to_vec())
+                .send()
+                .await;
+            let response = match result {
+                Ok(r) => r,
+                Err(e) => {
+                    // The piece may or may not have landed: ask Gmail how
+                    // much it has, and go on from there.
+                    failures += 1;
+                    if failures > self.retry.max_retries {
+                        return Err(net_error(e));
+                    }
+                    tokio::time::sleep(self.retry.delay(failures - 1, None)).await;
+                    match self.upload_status(&session, raw.len()).await? {
+                        UploadStatus::Done(done) => {
+                            progress(raw.len() as u64);
+                            return Ok(done);
+                        }
+                        UploadStatus::Has(n) => {
+                            sent = n;
+                            continue;
+                        }
+                    }
+                }
+            };
+            match response.status().as_u16() {
+                200 | 201 => {
+                    progress(raw.len() as u64);
+                    return response.json().await.map_err(net_error);
+                }
+                308 => {
+                    // No Range means Gmail has none of it yet.
+                    sent = received(&response).unwrap_or(0);
+                    failures = 0;
+                    progress(sent as u64);
+                }
+                401 => self.tokens.invalidate().await,
+                status @ (500 | 502 | 503 | 504) => {
+                    failures += 1;
+                    if failures > self.retry.max_retries {
+                        let body = response.text().await.unwrap_or_default();
+                        return Err(api_error(status, &body));
+                    }
+                    tokio::time::sleep(self.retry.delay(failures - 1, None)).await;
+                    match self.upload_status(&session, raw.len()).await? {
+                        UploadStatus::Done(done) => {
+                            progress(raw.len() as u64);
+                            return Ok(done);
+                        }
+                        UploadStatus::Has(n) => sent = n,
+                    }
+                }
+                status => {
+                    let body = response.text().await.unwrap_or_default();
+                    return Err(match status {
+                        404 | 410 => CoreError::Network("the upload expired".into()),
+                        _ => api_error(status, &body),
+                    });
+                }
+            }
+        }
+    }
+
+    /// How much of a resumable upload Gmail has, or its result if it has
+    /// it all.
+    async fn upload_status(&self, session: &str, total: usize) -> Result<UploadStatus> {
+        let token = self.tokens.access_token().await?;
+        let response = self
+            .http
+            .put(session)
+            .bearer_auth(token)
+            .header("Content-Range", format!("bytes */{total}"))
+            .body(Vec::new())
+            .send()
+            .await
+            .map_err(net_error)?;
+        match response.status().as_u16() {
+            200 | 201 => Ok(UploadStatus::Done(
+                response.json().await.map_err(net_error)?,
+            )),
+            308 => Ok(UploadStatus::Has(received(&response).unwrap_or(0))),
+            404 | 410 => Err(CoreError::Network("the upload expired".into())),
+            status => {
+                let body = response.text().await.unwrap_or_default();
+                Err(api_error(status, &body))
+            }
+        }
+    }
+
     /// `drafts.create`: saves a new draft (in `thread_id`'s conversation).
     /// A retried create could leave a second draft, so like sending it
     /// only retries when Google certainly didn't act.
@@ -714,8 +886,24 @@ impl GmailClient {
         raw: &[u8],
         retry: Retry,
     ) -> Result<T> {
+        self.upload_with(units, method, path, "", metadata, raw, retry)
+            .await
+    }
+
+    /// [`Self::upload`] with more query parameters (`&name=value…`).
+    #[allow(clippy::too_many_arguments)]
+    async fn upload_with<T: DeserializeOwned>(
+        &self,
+        units: u32,
+        method: Method,
+        path: &str,
+        query: &str,
+        metadata: &serde_json::Value,
+        raw: &[u8],
+        retry: Retry,
+    ) -> Result<T> {
         let url = format!(
-            "{}/upload/gmail/v1/users/me/{path}?uploadType=multipart",
+            "{}/upload/gmail/v1/users/me/{path}?uploadType=multipart{query}",
             self.base_url
         );
         let boundary = format!("upload_boundary_{:016x}", fastrand::u64(..));
@@ -730,10 +918,17 @@ impl GmailClient {
             .send_with(
                 units,
                 || {
-                    self.http
+                    let request = self
+                        .http
                         .request(method.clone(), &url)
                         .header("Content-Type", &content_type)
-                        .body(body.clone())
+                        .body(body.clone());
+                    // Only imports wait longer; sending keeps its limit.
+                    if path == "messages/import" {
+                        request.timeout(UPLOAD_TIMEOUT)
+                    } else {
+                        request
+                    }
                 },
                 retry,
             )
@@ -1058,6 +1253,20 @@ fn thread_message(thread_id: Option<&str>) -> serde_json::Value {
         Some(thread) => serde_json::json!({ "threadId": thread }),
         None => serde_json::json!({}),
     }
+}
+
+/// Where a resumable upload stands.
+enum UploadStatus {
+    Done(MessageRef),
+    /// The bytes Gmail has so far.
+    Has(usize),
+}
+
+/// The bytes a resumable upload's `308` says Gmail has (`Range: bytes=0-N`).
+fn received(response: &Response) -> Option<usize> {
+    let range = response.headers().get("range")?.to_str().ok()?;
+    let last: usize = range.rsplit('-').next()?.trim().parse().ok()?;
+    Some(last + 1)
 }
 
 /// Which failures a request may be sent again after.

@@ -37,6 +37,8 @@ id_type!(DraftId);
 id_type!(TemplateId);
 id_type!(SavedSearchId);
 id_type!(ContactPhotoId);
+id_type!(ImportId);
+id_type!(ImportItemId);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]

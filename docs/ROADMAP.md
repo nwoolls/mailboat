@@ -13603,6 +13603,22 @@ Releasing).*
       progress sheet). The privacy policy and Settings → Privacy say that
       a file the person picks is uploaded to their Gmail.
       *(moved from "Later / unscheduled" → Gmail and Google features, owner, 2026-12-21)*
+      Screens agreed with the owner (2026-12-21): a sheet to choose the
+      account, the export and its mailboxes, the label style, whether the
+      top Inbox's emails go to Gmail's Inbox or are archived (Inbox by
+      default), and whether imported emails are marked read (on by
+      default); a progress sheet that minimizes to a tab at the bottom
+      right like a new message, and goes on after a quit; a report listing
+      the emails not imported, each with a Save… button for an `.eml` copy.
+      It starts from File → Import Mail… and ⌘K.
+      - [x] The engine (`mail_core::import`, its commands): finding the
+            mailboxes of an export, reading mbox files, the labels, sending
+            with `messages.import` (in pieces over 5 MB), and the cache's
+            record of each email, which resumes an import after a quit and
+            keeps an email from going in twice. No screen yet.
+      - [ ] The screens, the menu item and ⌘K; Settings → Privacy says an
+            export the person picks is uploaded to their Gmail; demo mode's
+            made-up Google answers imports, for pictures.
 
 ### Bugs
 
@@ -13806,6 +13822,13 @@ Releasing).*
         data); a `docs/FEATURES.md` line, and a card line if a card covers
         the list or the reader. Demo mode has made-up photos (drawn avatars,
         `demo/photos`) for most of its people and for the account itself.
+      - Import: the policy's list of what leaves the computer says an
+        export the person chooses is uploaded to their own Gmail, and its
+        list of what is stored adds the import's record (each email's place
+        in the export, until the report is closed; a fingerprint of each
+        imported email and Gmail's ID for it, deleted with the account and
+        by Delete all data); a feature card and a `docs/FEATURES.md` line,
+        with pictures of the three sheets in demo mode.
 
 ## 1.0.0
 
