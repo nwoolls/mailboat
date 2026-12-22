@@ -353,13 +353,28 @@ impl FakeGoogle {
         if upload.account != account {
             return plain(Err(error(401, "Not signed in")));
         }
-        // A piece, unless it only asks how much has arrived (`bytes */N`).
-        if let Some(start) = range
-            .strip_prefix("bytes ")
-            .and_then(|r| r.split('-').next())
-            .and_then(|s| s.parse::<usize>().ok())
-        {
-            if start == upload.got.len() && upload.added.is_none() {
+        // A piece (`bytes A-B/N`), unless it only asks how much has
+        // arrived (`bytes */N`). As Gmail does, a piece must say the size
+        // the upload began with and hold exactly the bytes it names; one
+        // that starts anywhere but the end of what arrived is left out.
+        let piece = range.strip_prefix("bytes ").and_then(|r| {
+            let (span, total) = r.split_once('/')?;
+            let (from, to) = span.split_once('-')?;
+            Some((
+                from.parse::<usize>().ok()?,
+                to.parse::<usize>().ok()?,
+                total,
+            ))
+        });
+        if let Some((from, to, total)) = piece {
+            let fits = total.parse() == Ok(upload.total)
+                && to >= from
+                && to < upload.total
+                && to - from + 1 == body.len();
+            if !fits {
+                return plain(Err(error(400, "Content-Range doesn't match the upload")));
+            }
+            if from == upload.got.len() && upload.added.is_none() {
                 upload.got.extend_from_slice(body);
             }
         }

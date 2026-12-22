@@ -1030,3 +1030,109 @@ Made-up text.\n\n",
     let receipt = subject_in(&labeled, "Hardware store receipt");
     assert!(!receipt.in_inbox);
 }
+
+/// Demo mode's resumable upload keeps to Gmail's rules for pieces: a piece
+/// out of order is left out, a status probe says how much arrived, a piece
+/// whose range doesn't match its bytes or the upload is refused, and the
+/// email is added only once every byte is there.
+#[tokio::test]
+async fn the_demo_upload_takes_pieces_in_order_and_only_whole() {
+    let (google, data) = start().await;
+    let email = &data.accounts[0].email;
+    let client = http();
+    let raw = b"From: Priya Raman <priya@x.example>\r\nSubject: Pieces\r\nDate: Mon, 4 Mar 2019 09:00:00 +0000\r\n\r\nMade-up text.\r\n";
+    let total = raw.len();
+    let auth = format!("Bearer {email}");
+    let started = client
+        .post(format!(
+            "{}/upload/gmail/v1/users/me/messages/import?uploadType=resumable",
+            google.base_url()
+        ))
+        .header("authorization", &auth)
+        .header("x-upload-content-length", total.to_string())
+        .json(&serde_json::json!({ "labelIds": ["INBOX"] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(started.status(), 200);
+    let session = started.headers()["location"].to_str().unwrap().to_string();
+    let put = |range: String, body: Vec<u8>, to: String| {
+        let request = client
+            .put(to)
+            .header("authorization", &auth)
+            .header("content-range", range)
+            .body(body);
+        async move { request.send().await.unwrap() }
+    };
+    let has = |r: &reqwest::Response| {
+        r.headers()
+            .get("range")
+            .map(|v| v.to_str().unwrap().to_string())
+    };
+    let split = 20;
+
+    // The second piece first: left out, nothing has arrived.
+    let r = put(
+        format!("bytes {split}-{}/{total}", total - 1),
+        raw[split..].to_vec(),
+        session.clone(),
+    )
+    .await;
+    assert_eq!((r.status().as_u16(), has(&r)), (308, None));
+    let r = put(
+        format!("bytes 0-{}/{total}", split - 1),
+        raw[..split].to_vec(),
+        session.clone(),
+    )
+    .await;
+    assert_eq!(
+        (r.status().as_u16(), has(&r)),
+        (308, Some(format!("bytes=0-{}", split - 1)))
+    );
+    // Asking how much arrived changes nothing.
+    let r = put(format!("bytes */{total}"), Vec::new(), session.clone()).await;
+    assert_eq!(
+        (r.status().as_u16(), has(&r)),
+        (308, Some(format!("bytes=0-{}", split - 1)))
+    );
+    // A piece with more bytes than its range names, or another total.
+    let mut long = raw[split..].to_vec();
+    long.extend_from_slice(b"extra");
+    let r = put(
+        format!("bytes {split}-{}/{total}", total - 1),
+        long,
+        session.clone(),
+    )
+    .await;
+    assert_eq!(r.status(), 400);
+    let r = put(
+        format!("bytes {split}-{}/{}", total - 1, total + 1),
+        raw[split..].to_vec(),
+        session.clone(),
+    )
+    .await;
+    assert_eq!(r.status(), 400);
+    // A session that was never started.
+    let r = put(
+        format!("bytes 0-{}/{total}", total - 1),
+        raw.to_vec(),
+        format!("{}/upload-session/99", google.base_url()),
+    )
+    .await;
+    assert_eq!(r.status(), 404);
+
+    // The rest, in order: the email is added, and asking again gives it back.
+    let r = put(
+        format!("bytes {split}-{}/{total}", total - 1),
+        raw[split..].to_vec(),
+        session.clone(),
+    )
+    .await;
+    assert_eq!(r.status(), 200);
+    let added: serde_json::Value = r.json().await.unwrap();
+    assert!(added["id"].is_string());
+    let r = put(format!("bytes */{total}"), Vec::new(), session.clone()).await;
+    assert_eq!(r.status(), 200);
+    let again: serde_json::Value = r.json().await.unwrap();
+    assert_eq!(again["id"], added["id"]);
+}

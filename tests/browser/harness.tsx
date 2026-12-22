@@ -515,10 +515,14 @@ const IMPORT_MAILBOXES = [
     flatLabel: "Fernhill",
   },
 ];
+/** The import last closed with Done, for a test's late event about it. */
+let importClosed: HarnessImport | null = null;
 function sendImport(patch: Record<string, unknown>) {
-  if (!importNow) return Promise.resolve();
-  importNow = { ...importNow, ...patch };
-  return emit("import-progress-event", importNow);
+  const base = importNow ?? importClosed;
+  if (!base) return Promise.resolve();
+  const next = { ...base, ...patch };
+  if (importNow) importNow = next;
+  return emit("import-progress-event", next);
 }
 (window as unknown as { __importProgress: typeof sendImport }).__importProgress = sendImport;
 
@@ -946,13 +950,14 @@ const answer = (cmd: string, args: unknown): unknown => {
     case "import_choose":
       return "/Users/x/Desktop/Exported Mail";
     case "import_preview":
+      record("import_preview");
       return { name: "Exported Mail", mailboxes: IMPORT_MAILBOXES };
     case "import_start": {
       const { request } = args as {
         request: { accountId: number; mailboxes: string[][]; options: unknown };
       };
       record(
-        `import_start ${JSON.stringify({ mailboxes: request.mailboxes, options: request.options })}`,
+        `import_start ${JSON.stringify({ accountId: request.accountId, mailboxes: request.mailboxes, options: request.options })}`,
       );
       const chosen = IMPORT_MAILBOXES.filter((m) =>
         request.mailboxes.some((p) => p.join("/") === m.path.join("/")),
@@ -988,6 +993,12 @@ const answer = (cmd: string, args: unknown): unknown => {
         startedAt: Date.now(),
         finishedAt: null,
       };
+      // `&importEarly`: the import's first event comes before this answer,
+      // which then says where it stood when it began (older).
+      if (new URLSearchParams(location.search).has("importEarly")) {
+        const first = importNow;
+        return sendImport({ done: 3, bytesDone: 9_000_000 }).then(() => first);
+      }
       return importNow;
     }
     case "import_pause":
@@ -1000,10 +1011,15 @@ const answer = (cmd: string, args: unknown): unknown => {
       return null;
     case "import_stop":
       record("import_stop");
-      void sendImport({ state: "stopped", finishedAt: Date.now(), current: null });
+      // As Rust: a paused import has no run to send the event; the stop is
+      // only written, for `import_status` to say.
+      if (importNow?.state === "paused")
+        importNow = { ...importNow, state: "stopped", finishedAt: Date.now(), current: null };
+      else void sendImport({ state: "stopped", finishedAt: Date.now(), current: null });
       return null;
     case "import_dismiss":
       record("import_dismiss");
+      importClosed = importNow;
       importNow = null;
       return null;
     case "import_skipped":

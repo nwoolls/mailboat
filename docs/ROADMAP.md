@@ -13649,7 +13649,7 @@ Releasing).*
             pieces), and the cache's record of each email. An import goes
             on after a quit or a lost connection by asking Gmail how the
             email in flight ended, and an email already imported into the
-            account only gets its labels added. No screen yet.
+            account only gets its labels added.
       - [x] The screens, the menu item and ⌘K; Settings → Privacy says an
             export the person picks is uploaded to their Gmail; demo mode's
             made-up Google answers imports, for pictures. The sheet names

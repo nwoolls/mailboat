@@ -5,7 +5,7 @@ import { keys, useImportStatus } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
 import { ClearIcon, PauseIcon, PlayIcon } from "../../../shared/ui/icons";
 import { finished, percent, tabLines } from "../model/importView";
-import { leftFor, openImport, useImportOpen } from "./importStore";
+import { forgetImport, leftFor, openImport, takeTabFocus, useImportOpen } from "./importStore";
 
 function fail(e: unknown) {
   showToast({ message: e instanceof Error ? e.message : String(e), tone: "error" });
@@ -37,6 +37,10 @@ export function ImportTab({ accounts }: { accounts: Account[] }) {
       <button
         type="button"
         title="Show the import"
+        // Back from the sheet: the focus comes here, where it left from.
+        ref={(el) => {
+          if (el && takeTabFocus()) el.focus();
+        }}
         onClick={openImport}
         className="flex h-full min-w-0 flex-1 flex-col justify-center pl-3 text-left"
       >
@@ -52,7 +56,10 @@ export function ImportTab({ accounts }: { accounts: Account[] }) {
             className={ICON}
             onClick={() =>
               unwrap(commands.importDismiss(p.id))
-                .then(() => qc.setQueryData(keys.importStatus, null))
+                .then(() => {
+                  forgetImport(p.id);
+                  qc.setQueryData(keys.importStatus, null);
+                })
                 .catch(fail)
             }
           >

@@ -10,6 +10,10 @@ import { type Pace, timeLeft } from "../model/importView";
  * on; so does an import the app picks up again at start.
  */
 let open = false;
+/** The sheet closed: the tab it minimized to takes the focus. */
+let tabFocus = false;
+/** Imports whose report was closed: a late event about one is ignored. */
+const forgotten = new Set<number>();
 let pace: (Pace & { id: number }) | null = null;
 /** When the latest report came, the time left is worked out at. */
 let latest = 0;
@@ -30,12 +34,14 @@ export function useImportOpen(): boolean {
 
 export function openImport() {
   open = true;
+  tabFocus = false;
   changed();
 }
 
 /** Minimized or closed: an import under way goes on, shown as a tab. */
 export function closeImport() {
   open = false;
+  tabFocus = true;
   changed();
 }
 
@@ -57,4 +63,21 @@ export function notePace(p: ImportProgress, now = Date.now()) {
  */
 export function leftFor(p: ImportProgress): string | null {
   return timeLeft(p, pace?.id === p.id ? pace : null, latest);
+}
+
+/** Once, after the sheet closed: whether the tab should take the focus. */
+export function takeTabFocus(): boolean {
+  const take = tabFocus;
+  tabFocus = false;
+  return take;
+}
+
+/** The import's report was closed (`import_dismiss`). */
+export function forgetImport(id: number) {
+  forgotten.add(id);
+}
+
+/** Whether an import's report was closed, so its events are stale. */
+export function isForgotten(id: number): boolean {
+  return forgotten.has(id);
 }

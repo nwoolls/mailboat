@@ -46,7 +46,7 @@ import { signInReturns } from "../../features/mailbox/model/signInReturns";
 import { type Selection, selectionKey, toListQuery } from "../../features/mailbox/model/views";
 import { keepReadRows, type ListData, withKept } from "../../features/mailbox/model/unreadList";
 import { withProgress } from "../../features/subscriptions/model/subscriptions";
-import { notePace } from "../../features/import/ui/importStore";
+import { isForgotten, notePace } from "../../features/import/ui/importStore";
 
 /**
  * What a reply's quote and a reopened draft show hang on the image rule
@@ -478,6 +478,18 @@ export function useImportStatus() {
 }
 
 /** The emails an import didn't import, for its report. */
+/**
+ * After an import was stopped while paused: no run is left to send the
+ * event, so its state, the labels and the skipped list are read again.
+ */
+export async function importEnded(qc: QueryClient, id: number) {
+  await Promise.all([
+    qc.invalidateQueries({ queryKey: keys.importStatus }),
+    qc.invalidateQueries({ queryKey: ["labels"] }),
+    qc.invalidateQueries({ queryKey: keys.importSkipped(id) }),
+  ]);
+}
+
 export function useImportSkipped(id: number | null) {
   return useQuery({
     queryKey: keys.importSkipped(id ?? 0),
@@ -1410,6 +1422,7 @@ export function useMailEvents() {
       // one. Once it ends, the labels it made are read again, and its report
       // reads the emails it didn't import.
       events.importProgressEvent.listen(({ payload }) => {
+        if (isForgotten(payload.id)) return;
         notePace(payload);
         qc.setQueryData(keys.importStatus, payload);
         if (payload.state === "done" || payload.state === "stopped") {

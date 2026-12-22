@@ -9,7 +9,13 @@ import {
 } from "../../../platform/tauri/bindings";
 import { IS_TAURI, unwrap } from "../../../platform/tauri/ipc";
 import { imeKey } from "../../../shared/lib/platform";
-import { keys, useAccounts, useImportSkipped, useImportStatus } from "../../../shared/lib/queries";
+import {
+  importEnded,
+  keys,
+  useAccounts,
+  useImportSkipped,
+  useImportStatus,
+} from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
 import { AccountDot } from "../../../shared/ui/AccountDot";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
@@ -31,7 +37,7 @@ import {
   skipText,
   tookText,
 } from "../model/importView";
-import { closeImport, leftFor, useImportOpen } from "./importStore";
+import { closeImport, forgetImport, leftFor, useImportOpen } from "./importStore";
 
 const BUTTON =
   "h-7 rounded-md px-3 bg-selection hover:bg-selection-strong disabled:opacity-50 text-[12px]";
@@ -78,12 +84,16 @@ function Sheet({
       ref={ref}
       aria-labelledby="import-title"
       onCancel={(e) => {
+        // Only this sheet's own: React passes a dialog inside it (Stop
+        // import's confirmation) up the tree too.
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         closeImport();
       }}
       onKeyDown={(e) => {
         // As in the other sheets: the web view can keep Esc for itself.
         if (e.key !== "Escape" || e.defaultPrevented || imeKey(e)) return;
+        if ((e.target as Element).closest("dialog") !== e.currentTarget) return;
         e.preventDefault();
         closeImport();
       }}
@@ -146,13 +156,17 @@ function Choose({
     accounts.find((a) => a.id === accountId) ??
     accounts.find((a) => a.id === selectedAccount) ??
     accounts[0];
-  const [source, setSource] = useState<string | null>(null);
+  // What was picked, and how many picks so far: picking the same export
+  // again reads it again, since it may have changed in between.
+  const [picked, setPicked] = useState<{ source: string; n: number } | null>(null);
+  const source = picked?.source ?? null;
   const preview = useQuery({
-    queryKey: ["importPreview", source],
+    queryKey: ["importPreview", source, picked?.n],
     queryFn: () => unwrap(commands.importPreview(source!)),
     enabled: IS_TAURI && source !== null,
     retry: false,
     staleTime: Infinity,
+    gcTime: 0,
   });
   // Mailboxes left out, by path: every one is chosen to begin with.
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
@@ -165,9 +179,9 @@ function Choose({
   const choose = async () => {
     setError(null);
     try {
-      const picked = await unwrap(commands.importChoose());
-      if (picked) {
-        setSource(picked);
+      const path = await unwrap(commands.importChoose());
+      if (path) {
+        setPicked((was) => ({ source: path, n: (was?.n ?? 0) + 1 }));
         setOff(new Set());
       }
     } catch (e) {
@@ -195,7 +209,10 @@ function Choose({
           options: { labels, topToInbox, markRead },
         }),
       );
-      qc.setQueryData(keys.importStatus, started);
+      // A progress event may have come first, and is newer.
+      qc.setQueryData<ImportProgress | null>(keys.importStatus, (now) =>
+        now?.id === started.id ? now : started,
+      );
     } catch (e) {
       setError(errorText(e));
       setBusy(false);
@@ -236,7 +253,12 @@ function Choose({
           <span className="text-content/60">From</span>
           <span className="flex min-w-0 items-center gap-2">
             <span className={`min-w-0 truncate ${preview.data ? "" : "text-content/50"}`}>
-              {preview.data?.name ?? (source ? "Reading the export…" : "No export chosen")}
+              {preview.data?.name ??
+                (preview.isError
+                  ? "Couldn’t read the export"
+                  : source
+                    ? "Reading the export…"
+                    : "No export chosen")}
             </span>
             <button
               type="button"
@@ -415,6 +437,7 @@ function Progress({
   progress: ImportProgress;
   account: Account | undefined;
 }) {
+  const qc = useQueryClient();
   const [stopping, setStopping] = useState(false);
   const { error, act } = useAct();
   const started = new Date(p.startedAt).toLocaleTimeString("en-US", {
@@ -460,7 +483,7 @@ function Progress({
             <div className="flex items-baseline gap-3">
               <span className="text-[28px] font-semibold tabular-nums">{percent(p)}%</span>
               <span className="flex-1 text-content/60">
-                {formatSize(p.bytesDone)} of {formatSize(p.bytes)} uploaded
+                {formatSize(p.bytesDone)} of {formatSize(p.bytes)} done
               </span>
               {!paused && !p.waiting && left && <span>{left}</span>}
             </div>
@@ -625,7 +648,12 @@ function Progress({
           onCancel={() => setStopping(false)}
           onConfirm={() => {
             setStopping(false);
-            act(() => unwrap(commands.importStop(p.id)));
+            // A paused import has no run to report that it stopped:
+            // read where it stands once the stop is written.
+            act(async () => {
+              await unwrap(commands.importStop(p.id));
+              await importEnded(qc, p.id);
+            });
           }}
         >
           <p>
@@ -649,12 +677,13 @@ function Report({
   const qc = useQueryClient();
   const skipped = useImportSkipped(p.skipped > 0 ? p.id : null);
   const { error, act } = useAct();
-  const labels = p.mailboxes.filter((m) => m.label !== null).length;
   const took = p.finishedAt === null ? null : tookText(p.finishedAt - p.startedAt);
   const stopped = p.state === "stopped";
   const done = () =>
     act(async () => {
       await unwrap(commands.importDismiss(p.id));
+      // A late event about it mustn't bring it back.
+      forgetImport(p.id);
       qc.setQueryData(keys.importStatus, null);
       closeImport();
     });
@@ -676,11 +705,7 @@ function Report({
               : `${p.done.toLocaleString("en-US")} of ${count(p.emails, "email")} imported`}
           </h2>
           <p className="mt-1 text-content/60">
-            {[
-              `Into ${account?.email ?? "Gmail"} from ${p.sourceName}`,
-              took && `${formatSize(p.bytesDone)} in ${took}`,
-              labels > 0 && count(labels, "label"),
-            ]
+            {[`Into ${account?.email ?? "Gmail"} from ${p.sourceName}`, took && `took ${took}`]
               .filter(Boolean)
               .join(" · ")}
           </p>
@@ -768,10 +793,12 @@ function Report({
             </div>
           </section>
         )}
-        <p className="text-[12px] text-content/60">
-          Emails Gmail refused for a temporary reason (a busy server, a dropped connection) were
-          retried until they were imported, so they aren’t listed.
-        </p>
+        {!stopped && (
+          <p className="text-[12px] text-content/60">
+            Emails Gmail refused for a temporary reason (a busy server, a dropped connection) were
+            retried until they were imported, so they aren’t listed.
+          </p>
+        )}
         {error && (
           <p role="alert" className="text-danger">
             {error}

@@ -20,9 +20,9 @@ const progress = (page: Page, patch: Record<string, unknown>) =>
     patch,
   );
 
-async function openImport(page: Page) {
+async function openImport(page: Page, extra = "") {
   await page.setViewportSize({ width: 1200, height: 800 });
-  await page.goto("/tests/browser/harness.html?mode=shell&importEvents");
+  await page.goto(`/tests/browser/harness.html?mode=shell&importEvents${extra}`);
   await expect(page.getByRole("button", { name: "New message" })).toBeEnabled();
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await page.keyboard.press("Meta+k");
@@ -53,16 +53,19 @@ test("chooses mailboxes and labels, then imports in the background", async ({ pa
 
   const started = (await order(page)).find((o) => o.startsWith("import_start "));
   expect(JSON.parse(started!.slice("import_start ".length))).toEqual({
+    accountId: 1,
     mailboxes: [["Inbox"], ["Inbox", "Receipts"], ["Inbox", "Clients"]],
     options: { labels: "flat", topToInbox: true, markRead: true },
   });
   const going = page.getByRole("dialog", { name: /Importing into/ });
   await expect(going.getByText("Your order is on its way")).toBeVisible();
 
-  // Escape minimizes: the import goes on, as a tab at the bottom right.
+  // Escape minimizes: the import goes on, as a tab at the bottom right,
+  // which takes the focus.
   await page.keyboard.press("Escape");
   await expect(going).toBeHidden();
   const tab = page.locator("[data-import-tab]");
+  await expect(tab.getByTitle("Show the import")).toBeFocused();
   await expect(tab).toContainText("Importing · 0%");
   await progress(page, { bytesDone: 57_000_000, done: 30 });
   await expect(tab).toContainText("Importing · 57%");
@@ -110,4 +113,69 @@ test("the report lists an email that wasn't imported, and saves it", async ({ pa
   await expect(report).toBeHidden();
   await expect(tab).toBeHidden();
   expect(await order(page)).toContain("import_dismiss");
+});
+
+test("stopping a paused import shows its report", async ({ page }) => {
+  const sheet = await openImport(page);
+  await sheet.getByRole("button", { name: "Choose…" }).click();
+  await sheet.getByRole("button", { name: /^Import \d+ emails$/ }).click();
+  const going = page.getByRole("dialog", { name: /Importing into/ });
+  await going.getByRole("button", { name: "Pause" }).click();
+  await expect(going.getByRole("button", { name: "Resume" })).toBeVisible();
+
+  await going.getByRole("button", { name: "Stop import…" }).click();
+  const confirm = page.getByRole("dialog", { name: "Stop the import?" });
+  await expect(confirm).toBeVisible();
+  // Escape closes the question only, not the sheet under it.
+  await page.keyboard.press("Escape");
+  await expect(confirm).toBeHidden();
+  await expect(going).toBeVisible();
+
+  await going.getByRole("button", { name: "Stop import…" }).click();
+  await confirm.getByRole("button", { name: "Stop import" }).click();
+  // Rust sends no event for a paused import: the sheet reads it again.
+  await expect(
+    page.getByRole("dialog", { name: /^Import stopped: 0 of 61 emails imported/ }),
+  ).toBeVisible();
+});
+
+test("an event that comes before Import's answer isn't undone by it", async ({ page }) => {
+  const sheet = await openImport(page, "&importEarly");
+  await sheet.getByRole("button", { name: "Choose…" }).click();
+  await sheet.getByRole("button", { name: /^Import \d+ emails$/ }).click();
+  const going = page.getByRole("dialog", { name: /Importing into/ });
+  await expect(going.getByText("9 MB of 100 MB done")).toBeVisible();
+  await expect(going).toContainText("3 of 61 emails");
+});
+
+test("picking the same export again reads it again", async ({ page }) => {
+  const sheet = await openImport(page);
+  const reads = async () => (await order(page)).filter((o) => o === "import_preview").length;
+  await sheet.getByRole("button", { name: "Choose…" }).click();
+  await expect(sheet.getByText("Fernhill", { exact: true })).toBeVisible();
+  expect(await reads()).toBe(1);
+  await sheet.getByRole("button", { name: "Choose…" }).click();
+  await expect.poll(reads).toBe(2);
+});
+
+test("an event after Done doesn't bring the import back", async ({ page }) => {
+  const sheet = await openImport(page);
+  await sheet.getByRole("button", { name: "Choose…" }).click();
+  await sheet.getByRole("button", { name: /^Import \d+ emails$/ }).click();
+  await progress(page, {
+    state: "done",
+    done: 61,
+    bytesDone: 100_000_000,
+    current: null,
+    finishedAt: Date.now(),
+  });
+  const report = page.getByRole("dialog", { name: /61 of 61 emails imported/ });
+  await report.getByRole("button", { name: "Done" }).click();
+  await expect(report).toBeHidden();
+  // The harness still holds the import: a late event about it.
+  await progress(page, { done: 61 });
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  await expect(page.locator("[data-import-tab]")).toHaveCount(0);
 });
