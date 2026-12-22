@@ -48,7 +48,7 @@ check_window() {
     || { echo "the demo window is not at its place (run place.sh): not clicking anything; it is at:"; "$OUT/bin/windows" "$name" | awk -v p="$pid" '$1==p'; exit 1; }
 }
 focus() { check_window; "$OUT/bin/ui" front "$pid"; sleep 0.6; }
-key() { "$OUT/bin/ui" key "$1" ${2:+$2}; sleep "${3:-1}"; }
+key() { "$OUT/bin/ui" key "$1" ${2:+$2} || echo "the ui helper refused key $1"; sleep "${3:-1}"; }
 esc() { keycode 53; sleep 0.8; }
 click() { "$OUT/bin/click" $((WX - 56 + $1)) $((WY - 28 + $2)); sleep "${3:-1.5}"; }   # capture coordinates
 # A real click (with a click count, which WebKit needs for `click`), in window coordinates.
@@ -437,7 +437,7 @@ feature_licenses() { settings general; pclick 1059 777 1.8; shoot licenses; pcli
 # Loops for 0.5.0 (the release trailer and FEATURES.md).
 saved_steps() {
   pclick 84 330 1.6; pclick 84 358 1.6; pclick 84 386 1.8   # Travel in Inbox, From Maya, Fernhill
-  pclick 1380 60 1.4; key " is:starred" "" 2.2              # Edit, narrowed to the starred one
+  pclick 1380 60 1.4; typing " is:starred"; sleep 2.2        # Edit, narrowed to the starred one
   pclick 1217 60 1.2                                         # Cancel
 }
 # Search options, as a loop: the form opens, From is typed a letter at a time

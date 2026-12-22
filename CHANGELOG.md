@@ -7,7 +7,7 @@
 - **Unsubscribe from a mailing list from the email itself.** The button beside Details asks first, then sends the list's own unsubscribe request or email, or opens its page in your browser.
 - **Subscriptions.** A view in the sidebar lists the mailing lists you can unsubscribe from that sent you mail in the last 30 days, busiest first, each with its Unsubscribe button.
 - **Contact photos.** Your Google contacts' photos show beside their names in the conversation list and the reader, and your own Google profile picture on the emails and drafts you write.
-- **Import Mail…** (in the File menu and ⌘K) adds emails from an Apple Mail export to a Gmail account, with the mailboxes inside its Inbox as Gmail labels, and keeps going in the background while you use the app.
+- **Import Mail…** (in the File menu and ⌘K) adds emails from an Apple Mail export to a Gmail account, with its mailboxes as Gmail labels, and keeps going in the background while you use the app.
 - **What's new in the app.** The update notice's What's new, Settings → About, the Help menu and ⌘K show the version's page from the website in a sheet. After an update, the app shows it when it starts, once that version's page is on the website; you can turn this off in Settings → About.
 - **AI apps can label and archive.** AI apps such as Claude can label and archive conversations, each allowed per account in Settings → AI → AI apps.
 

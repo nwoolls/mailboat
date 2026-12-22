@@ -91,6 +91,9 @@ Newer features to try in the demo:
   then says the demo installs nothing; no update is fetched.
   `MAILBOAT_DEMO_UPDATE_AFTER=<seconds>` changes when the notice
   comes, and `=off` leaves it out (the screenshots do).
+  `MAILBOAT_DEMO_WHATS_NEW=1` shows the version's What's new page when the
+  demo starts, as the first start after an update does (once the page is
+  on the website).
 
 The made-up mail lives in `demo/mail.json` (reserved `.example` addresses
 only). Like the clean start below, the demo keeps to its own folder
@@ -1218,7 +1221,7 @@ release docs.
   page in a frame without scripts, where an image's animation plays and a
   video doesn't (`check:website` refuses a `<video>` there). To make one
   from a demo-mode clip, take its frames with `ffmpeg` and join them with
-  `img2webp -loop 0 -lossy` (Homebrew's `webp`). Give each loop a still for people who ask for less motion, with no script: `<picture><source media="(prefers-reduced-motion: reduce)" srcset="still.webp" /><img src="loop.webp" alt="…" /></picture>`. There's no zoom on a picture in the app, so
+  `img2webp -loop 3 -lossy` (Homebrew's `webp`): it plays three times and stops on its last frame, since a reader can't pause it in the sheet. Give each loop a still for people who ask for less motion, with no script: `<picture><source media="(prefers-reduced-motion: reduce)" srcset="still.webp" /><img src="loop.webp" alt="…" /></picture>`. There's no zoom on a picture in the app, so
   size each to read at the sheet's width: a whole-window shot is too small
   there, so crop to the part that shows the feature, from the full-size
   capture (`scripts/screenshots/README.md`). Start from an earlier version's page. It says
