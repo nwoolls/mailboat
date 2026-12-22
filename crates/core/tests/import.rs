@@ -1374,3 +1374,46 @@ async fn access_taken_away_during_a_pause_asks_to_sign_in_and_keeps_the_upload()
     assert_eq!(import::progress(&db.conn(), id).unwrap().done, 1);
     assert_eq!(fake.state().uploads.len(), 1);
 }
+
+#[test]
+fn the_preview_counts_each_mailbox_and_names_its_label_both_ways() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = export(
+        dir.path(),
+        &format!("{}{}", email("Invoice", "a"), email("Receipt", "r")),
+        &email("Board deck", "b"),
+        &email("Site visit", "s"),
+    );
+    let preview = import::preview(&source).unwrap();
+    assert_eq!(preview.name, "Inbox.mbox");
+    let rows: Vec<_> = preview
+        .mailboxes
+        .iter()
+        .map(|m| {
+            (
+                m.path.join("/"),
+                m.emails,
+                m.nested_label.clone(),
+                m.flat_label.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("Inbox".into(), 2, None, None),
+            (
+                "Inbox/Clients".into(),
+                1,
+                Some("Clients".into()),
+                Some("Clients".into())
+            ),
+            (
+                "Inbox/Clients/Fernhill".into(),
+                1,
+                Some("Clients/Fernhill".into()),
+                Some("Fernhill".into())
+            ),
+        ]
+    );
+}

@@ -15,6 +15,7 @@ const GROUPS: Partial<Record<CommandId, string>> = {
   new: "Mail",
   search: "Mail",
   sync: "Mail",
+  import: "Mail",
   sidebar: "View",
   reader: "View",
   shortcuts: "View",

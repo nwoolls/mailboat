@@ -472,6 +472,56 @@ function record(name: string) {
   (w.__order ??= []).push(name);
 }
 
+/**
+ * File → Import Mail… (`features/import`): a made-up export, and the import
+ * it starts. `import_start` records its request as `import_start <json>`; a
+ * test moves the import on with `window.__importProgress(patch)`, which
+ * sends Rust's progress event with the patch applied (`&importEvents`).
+ */
+const importEvents = new URLSearchParams(location.search).has("importEvents");
+type HarnessImport = Record<string, unknown> & { id: number; state: string };
+let importNow: HarnessImport | null = null;
+const IMPORT_MAILBOXES = [
+  {
+    path: ["Inbox"],
+    emails: 40,
+    bytes: 52_000_000,
+    tooLarge: 0,
+    nestedLabel: null,
+    flatLabel: null,
+  },
+  {
+    path: ["Inbox", "Receipts"],
+    emails: 12,
+    bytes: 190_000_000,
+    tooLarge: 1,
+    nestedLabel: "Receipts",
+    flatLabel: "Receipts",
+  },
+  {
+    path: ["Inbox", "Clients"],
+    emails: 6,
+    bytes: 8_000_000,
+    tooLarge: 0,
+    nestedLabel: "Clients",
+    flatLabel: "Clients",
+  },
+  {
+    path: ["Inbox", "Clients", "Fernhill"],
+    emails: 3,
+    bytes: 2_000_000,
+    tooLarge: 0,
+    nestedLabel: "Clients/Fernhill",
+    flatLabel: "Fernhill",
+  },
+];
+function sendImport(patch: Record<string, unknown>) {
+  if (!importNow) return Promise.resolve();
+  importNow = { ...importNow, ...patch };
+  return emit("import-progress-event", importNow);
+}
+(window as unknown as { __importProgress: typeof sendImport }).__importProgress = sendImport;
+
 /** `&summary=live`: the AI summary and mail events behave as in the app. */
 const summaryLive = new URLSearchParams(location.search).get("summary") === "live";
 const mailtoLate = new URLSearchParams(location.search).get("mailto") === "late";
@@ -891,6 +941,87 @@ const answer = (cmd: string, args: unknown): unknown => {
         return new Promise((done) => (h.__releaseCheck = () => done({ version: "0.2.0" })));
       return new Promise((done) => setTimeout(() => done({ version: "0.2.0" }), 150));
     }
+    case "import_status":
+      return importNow;
+    case "import_choose":
+      return "/Users/x/Desktop/Exported Mail";
+    case "import_preview":
+      return { name: "Exported Mail", mailboxes: IMPORT_MAILBOXES };
+    case "import_start": {
+      const { request } = args as {
+        request: { accountId: number; mailboxes: string[][]; options: unknown };
+      };
+      record(
+        `import_start ${JSON.stringify({ mailboxes: request.mailboxes, options: request.options })}`,
+      );
+      const chosen = IMPORT_MAILBOXES.filter((m) =>
+        request.mailboxes.some((p) => p.join("/") === m.path.join("/")),
+      );
+      importNow = {
+        id: 1,
+        accountId: request.accountId,
+        sourceName: "Exported Mail",
+        state: "running",
+        pauseReason: null,
+        pauseDetail: null,
+        waiting: false,
+        emails: chosen.reduce((n, m) => n + m.emails, 0),
+        done: 0,
+        skipped: 0,
+        bytes: 100_000_000,
+        bytesDone: 0,
+        current: {
+          subject: "Your order is on its way",
+          from: "Priya Raman",
+          date: 1_551_690_000_000,
+          bytes: 40_000,
+          sent: 0,
+        },
+        mailboxes: chosen.map((m) => ({
+          path: m.path,
+          label: m.nestedLabel,
+          emails: m.emails,
+          done: 0,
+          skipped: 0,
+        })),
+        preparedBytes: 0,
+        startedAt: Date.now(),
+        finishedAt: null,
+      };
+      return importNow;
+    }
+    case "import_pause":
+      record("import_pause");
+      void sendImport({ state: "paused", pauseReason: "asked" });
+      return null;
+    case "import_resume":
+      record("import_resume");
+      void sendImport({ state: "running", pauseReason: null });
+      return null;
+    case "import_stop":
+      record("import_stop");
+      void sendImport({ state: "stopped", finishedAt: Date.now(), current: null });
+      return null;
+    case "import_dismiss":
+      record("import_dismiss");
+      importNow = null;
+      return null;
+    case "import_skipped":
+      return [
+        {
+          id: 7,
+          mailbox: ["Inbox", "Receipts"],
+          subject: "Scans from the open house",
+          from: "Jordan Park",
+          date: 1_551_690_000_000,
+          bytes: 180_000_000,
+          reason: "tooLarge",
+          detail: null,
+        },
+      ];
+    case "import_save_email":
+      record(`import_save_email ${(args as { item: number }).item}`);
+      return "Scans from the open house.eml";
     case "whats_new_page": {
       const { version } = args as { version: string };
       record(`whats_new_page ${version}`);
@@ -2143,7 +2274,8 @@ mockIPC(
       mailtoLate ||
       syncEvents ||
       subscriptionsFillEvents ||
-      offerEvents,
+      offerEvents ||
+      importEvents,
   },
 );
 

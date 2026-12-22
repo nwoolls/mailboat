@@ -50,6 +50,10 @@ pub struct PreviewMailbox {
     pub bytes: u64,
     /// Emails over [`MAX_EMAIL`], which will be skipped.
     pub too_large: u32,
+    /// The Gmail label its emails would get with each label style (none
+    /// for the top Inbox), so the screen shows the names the import uses.
+    pub nested_label: Option<String>,
+    pub flat_label: Option<String>,
 }
 
 /// What an export holds, before anything is imported.
@@ -280,11 +284,15 @@ pub fn preview(source: &std::path::Path) -> crate::error::Result<ExportPreview> 
     let mut mailboxes = Vec::with_capacity(found.len());
     for mailbox in found {
         let emails = mbox::scan(&mailbox.file, false, |_| true)?;
+        // As the import names them (`store::create`).
+        let label = |style| label_for(&mailbox.path, style);
         mailboxes.push(PreviewMailbox {
-            path: mailbox.path,
+            nested_label: label(LabelStyle::Nested),
+            flat_label: label(LabelStyle::Flat),
             emails: emails.len() as u32,
             bytes: emails.iter().map(|e| e.span.len).sum(),
             too_large: emails.iter().filter(|e| e.span.len > MAX_EMAIL).count() as u32,
+            path: mailbox.path,
         });
     }
     Ok(ExportPreview {

@@ -151,14 +151,15 @@ describe("with no account left", () => {
       ),
     );
 
-  it("turns off writing and syncing, and nothing else", () => {
+  it("turns off writing, syncing and importing, and nothing else", () => {
     const some = enabled(true);
     const off = enabled(false);
-    expect(off.new).toBe(false);
-    expect(off.sync).toBe(false);
-    expect(some.new).toBe(true);
-    expect(some.sync).toBe(true);
-    for (const id of Object.keys(some).filter((key) => key !== "new" && key !== "sync"))
+    const needAccount = ["new", "sync", "import"];
+    for (const id of needAccount) {
+      expect(off[id], id).toBe(false);
+      expect(some[id], id).toBe(true);
+    }
+    for (const id of Object.keys(some).filter((key) => !needAccount.includes(key)))
       expect(off[id], id).toBe(some[id]);
   });
 });
@@ -178,6 +179,10 @@ describe("menu bar", () => {
 
   it("puts What's new in macOS's Help menu", () => {
     expect(MENU_BAR.find((m) => m.title === "Help")?.items).toEqual(["whatsNew"]);
+  });
+
+  it("puts Import Mail… in the File menu", () => {
+    expect(MENU_BAR.find((m) => m.title === "File")?.items).toContain("import");
   });
 
   it("shows shortcuts as macOS does", () => {

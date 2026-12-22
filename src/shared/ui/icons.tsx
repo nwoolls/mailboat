@@ -99,6 +99,7 @@ import Translate from "@hugeicons/core-free-icons/TranslateIcon";
 import ArrowUp02 from "@hugeicons/core-free-icons/ArrowUp02Icon";
 import Stop from "@hugeicons/core-free-icons/StopIcon";
 import Pause from "@hugeicons/core-free-icons/PauseIcon";
+import Play from "@hugeicons/core-free-icons/PlayIcon";
 
 /**
  * The app's icons: Hugeicons outline set, as MonoCode uses. Each icon is
@@ -119,6 +120,7 @@ export const OutsideIcon = wrap(Globe02);
 export const InfoIcon = wrap(InformationCircle);
 /** Sync stopped on purpose (the paid route without a license). */
 export const PauseIcon = wrap(Pause);
+export const PlayIcon = wrap(Play);
 export const AddIcon = wrap(Add01);
 // A stack, so All Mail doesn't look like Unread or "Mark as unread".
 export const AllMailIcon = wrap(Mails);

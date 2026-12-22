@@ -13650,9 +13650,12 @@ Releasing).*
             on after a quit or a lost connection by asking Gmail how the
             email in flight ended, and an email already imported into the
             account only gets its labels added. No screen yet.
-      - [ ] The screens, the menu item and ⌘K; Settings → Privacy says an
+      - [x] The screens, the menu item and ⌘K; Settings → Privacy says an
             export the person picks is uploaded to their Gmail; demo mode's
-            made-up Google answers imports, for pictures.
+            made-up Google answers imports, for pictures. The sheet names
+            each mailbox's label as the import will make it (the engine's
+            preview gives both styles), and the minimized import sits at
+            the right end of the row of minimized new messages.
 
 ### Bugs
 
@@ -13879,7 +13882,10 @@ Releasing).*
         email and Gmail's ID for it, and the address of an upload until it
         ends, deleted with the account and by Delete all data); a feature
         card and a `docs/FEATURES.md` line,
-        with pictures of the three sheets in demo mode.
+        with pictures of the three sheets in demo mode. The pictures need a
+        made-up Apple Mail export to pick (made-up people and subjects, a
+        few nested mailboxes, an email over 150 MB to show a skip), made
+        for the session and never from real mail.
 
 ## 1.0.0
 

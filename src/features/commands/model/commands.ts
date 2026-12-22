@@ -56,6 +56,7 @@ export type AppCommandId =
   | "shortcuts"
   | "subscriptions"
   | "whatsNew"
+  | "import"
   | GoToId;
 
 export type GoToId = `go:${"i" | "u" | "s" | "t" | "d" | "e" | "a"}`;
@@ -237,6 +238,8 @@ export function appCommands(o: {
     { id: "subscriptions", title: "Go to Subscriptions", enabled: true },
     // This version's page, in a sheet (`features/updates`).
     { id: "whatsNew", title: `What’s new in ${APP_NAME}`, enabled: true },
+    // An Apple Mail export into Gmail (`features/import`).
+    { id: "import", title: "Import Mail…", enabled: hasAccounts },
   ];
 }
 
@@ -249,7 +252,7 @@ export type MenuSpec = { title: string; items: (CommandId | "-")[] };
  * are the app's.
  */
 export const MENU_BAR: MenuSpec[] = [
-  { title: "File", items: ["new", "-", "print"] },
+  { title: "File", items: ["new", "-", "import", "-", "print"] },
   { title: "View", items: ["sidebar", "reader", "-", "palette", "shortcuts"] },
   {
     title: "Mailbox",

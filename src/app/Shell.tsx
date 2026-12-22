@@ -200,6 +200,9 @@ import { openWhatsNew } from "../features/updates/ui/whatsNewStore";
 import { CacheResetNotice } from "../features/cache/ui/CacheResetNotice";
 import { useUpdateEvents } from "../features/updates/ui/updateStore";
 import { MinimizedTabs } from "../features/compose/ui/MinimizedTabs";
+import { ImportSheet } from "../features/import/ui/ImportSheet";
+import { ImportTab } from "../features/import/ui/ImportTab";
+import { openImport } from "../features/import/ui/importStore";
 import { ReplyArea } from "../features/compose/ui/ReplyArea";
 import { asEditorHtml } from "../features/compose/ui/RichEditor";
 import { SaveAsTemplateDialog } from "../features/templates/ui/ComposerTemplates";
@@ -1803,6 +1806,9 @@ export function Shell() {
       case "whatsNew":
         openWhatsNew({ from: "app" });
         return;
+      case "import":
+        openImport();
+        return;
       default: {
         const view = goToView(id.slice(3));
         if (view) goTo({ accounts: baseSelection.accounts, view });
@@ -2847,10 +2853,18 @@ export function Shell() {
         />
       </div>
       <WhatsNewSheet />
+      <ImportSheet
+        selectedAccount={
+          baseSelection.accounts.kind === "only" && baseSelection.accounts.ids.length === 1
+            ? baseSelection.accounts.ids[0]!
+            : null
+        }
+      />
       <MinimizedTabs
         entries={composeState.cards.filter((c) => c.minimized)}
         accounts={accountList}
         besideCard={openCard !== undefined && cardSpot === "bottom-right"}
+        extra={<ImportTab accounts={accountList} />}
       />
       {rowMenu && menuRows.length > 0 && (
         <Menu anchor={rowMenu.at} onClose={() => setRowMenu(null)} label="Conversation">

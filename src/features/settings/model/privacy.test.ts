@@ -131,6 +131,11 @@ describe("what leaves the computer", () => {
     expect(row(settings(), "google").when).toContain("a sync also downloads your contacts' photos");
   });
 
+  // `mail_core::import`: the emails of an export go to the account chosen.
+  it("says importing an export sends its emails to Google", () => {
+    expect(row(settings(), "google").when).toContain("import emails from an export");
+  });
+
   it("says a search can reach Google, and that updates carry no mail", () => {
     expect(row(settings(), "google").gets).toContain("your search words, typed or saved");
     expect(row(settings(), "updates").gets).toBe(
