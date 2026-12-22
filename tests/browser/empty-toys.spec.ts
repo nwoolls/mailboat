@@ -611,17 +611,30 @@ test.describe("on a light page", () => {
  * card; over the plain list it stays the tint alone.
  */
 test("the vacation banner is frosted over a toy, and only there", async ({ page }) => {
-  const frost = () =>
-    page
-      .getByRole("status")
-      .filter({ hasText: "Vacation responder" })
-      .evaluate((el) => getComputedStyle(el).backdropFilter);
+  const banner = () => page.getByRole("status").filter({ hasText: "Vacation responder" });
+  const frost = () => banner().evaluate((el) => getComputedStyle(el).backdropFilter);
+  // How opaque the banner's own background is (0–255), whatever syntax the
+  // computed color comes in: painted on a pixel and read back.
+  const alpha = () =>
+    banner().evaluate((el) => {
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      ctx.fillStyle = getComputedStyle(el).backgroundColor;
+      ctx.fillRect(0, 0, 1, 1);
+      return ctx.getImageData(0, 0, 1, 1).data[3]!;
+    });
 
-  await page.goto("/tests/browser/harness.html?mode=shell&vacation=on&toy=sky&hour=18");
-  await expect(page.locator(".empty-toy")).toBeVisible();
-  expect(await frost()).toContain("blur");
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.goto("/tests/browser/harness.html?mode=shell&vacation=on&toy=sky&hour=18");
+    await expect(page.locator(".empty-toy")).toBeVisible();
+    expect(await frost()).toContain("blur");
+    // A mostly opaque card, so the scene can't show through the text.
+    expect(await alpha()).toBeGreaterThan(200);
 
-  await page.goto("/tests/browser/harness.html?mode=shell&vacation=on&rows=1");
-  await expect(page.getByRole("status").filter({ hasText: "Vacation responder" })).toBeVisible();
-  expect(await frost()).toBe("none");
+    await page.goto("/tests/browser/harness.html?mode=shell&vacation=on&rows=1");
+    await expect(banner()).toBeVisible();
+    expect(await frost()).toBe("none");
+    // The plain list keeps the light tint.
+    expect(await alpha()).toBeLessThan(60);
+  }
 });
