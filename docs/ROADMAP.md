@@ -13699,6 +13699,12 @@ Releasing).*
       `.github/dependabot.yml`): once this is fixed, remove the ignore and
       take the newer Playwright.
 
+- [x] Drafts in the sidebar counted a draft that the Drafts list didn't
+      show *(owner, 2026-12-21)*. A reply started in a conversation that
+      then went to Spam keeps its draft there, marked Spam. The list leaves
+      out Spam and Trash, but the count left out only Trash. The count now
+      leaves out both, so the two agree.
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'

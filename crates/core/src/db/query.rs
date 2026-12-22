@@ -1083,7 +1083,8 @@ pub fn user_labels(conn: &Connection, accounts: &AccountFilter) -> Result<Vec<La
 /// per account; unified counts (All Inboxes) are sums of these. Like the
 /// views, every label but Spam and Trash leaves out trashed and spam
 /// conversations. Drafts is the exception: its count is how many drafts
-/// are saved (as Gmail shows it), unread or not, leaving out trashed ones.
+/// are saved (as Gmail shows it), unread or not, leaving out those in Spam
+/// or Trash, which the Drafts list doesn't show either.
 pub fn unread_counts(conn: &Connection, accounts: &AccountFilter) -> Result<Vec<LabelUnread>> {
     let (filter, values): (String, Vec<Value>) = match accounts {
         AccountFilter::All => (String::new(), vec![]),
@@ -1114,7 +1115,8 @@ pub fn unread_counts(conn: &Connection, accounts: &AccountFilter) -> Result<Vec<
            JOIN message_labels ml ON ml.label_id = l.id AND ml.account_id = l.account_id
            WHERE l.kind = 'system' AND l.gmail_label_id = 'DRAFT' {filter}
              AND NOT EXISTS (SELECT 1 FROM message_labels mt JOIN labels lt ON lt.id = mt.label_id
-                             WHERE mt.message_id = ml.message_id AND lt.gmail_label_id = 'TRASH')
+                             WHERE mt.message_id = ml.message_id AND lt.kind = 'system'
+                               AND lt.gmail_label_id IN ('SPAM', 'TRASH'))
            GROUP BY l.id
          ) ORDER BY 2, 1"
     );
