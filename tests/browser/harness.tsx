@@ -88,6 +88,8 @@
  *                                 view and search),
  *                                 `&accounts=0` for none; removing the
  *                                 account (`account_remove`) empties the list
+ *     &vacation=on                (shell) the vacation responder is on, so
+ *                                 its banner shows above the list
  *     &license=<state>             (shell) the account is on the paid route,
  *                                 its license in that state (see
  *                                 `harnessLicense`)
@@ -349,7 +351,9 @@ const emailChanges = new Map<
 const unsubscribeParam = new URLSearchParams(location.search).get("unsubscribe");
 let unsubscribeFailed = false;
 (
-  window as unknown as { __setUnsubscribe?: (id: number, state: { state: string }) => void }
+  window as unknown as {
+    __setUnsubscribe?: (id: number, state: { state: string }) => void;
+  }
 ).__setUnsubscribe = (id, state) =>
   emailChanges.set(id, { ...emailChanges.get(id), unsubscribe: state });
 function withUnsubscribe<T extends { id: number }>(messages: T[]): T[] {
@@ -449,10 +453,17 @@ const subscriptionsParams = new URLSearchParams(location.search);
 const subscriptionsFillEvents = subscriptionsParams.get("subscriptionsFill") === "1";
 if (subscriptionsFillEvents)
   (
-    window as unknown as { __fillStep: (done: number, failed?: boolean) => Promise<void> }
+    window as unknown as {
+      __fillStep: (done: number, failed?: boolean) => Promise<void>;
+    }
   ).__fillStep = (done, failed = false) => {
     subscriptionsFound = true;
-    return emit("subscriptions-fill-event", { accountId: 1, done, total: 120, failed });
+    return emit("subscriptions-fill-event", {
+      accountId: 1,
+      done,
+      total: 120,
+      failed,
+    });
   };
 
 /** The commands that matter to a test, in the order they were called. */
@@ -529,7 +540,10 @@ if (summaryLive)
     lastSyncAt: Date.now(),
   });
 
-type FakeImageRule = { policy: string; sender: { email: string; name: string | null } | null };
+type FakeImageRule = {
+  policy: string;
+  sender: { email: string; name: string | null } | null;
+};
 
 /**
  * The image rule the fake Rust side answers for quotes and reopened
@@ -544,7 +558,10 @@ const imageRule = (source: number | null): FakeImageRule => {
   };
   if (source === null) return w.__defaultImageRule ?? { policy: "loadedByDefault", sender: null };
   return (
-    w.__imageRule ?? { policy: "loadedByDefault", sender: { email: maya.email, name: maya.name } }
+    w.__imageRule ?? {
+      policy: "loadedByDefault",
+      sender: { email: maya.email, name: maya.name },
+    }
   );
 };
 const ruleLoads = (rule: FakeImageRule) =>
@@ -562,14 +579,22 @@ const ruleLoads = (rule: FakeImageRule) =>
  * changed: `archived=true:3,5` (none for a change refused outright).
  */
 function threadsChanged(ids: number[], what: string) {
-  const w = window as unknown as { __refuseThreads?: number[]; __threadsSent?: string[] };
+  const w = window as unknown as {
+    __refuseThreads?: number[];
+    __threadsSent?: string[];
+  };
   const refused = ids.filter((id) => w.__refuseThreads?.includes(id));
   w.__refuseThreads = w.__refuseThreads?.filter((id) => !refused.includes(id));
   const changed = ids.filter((id) => !refused.includes(id));
   const error = { kind: "network", message: "Gmail refused the change" };
   if (refused.length > 0 && changed.length === 0) throw error;
   (w.__threadsSent ??= []).push(`${what}:${changed.join(",")}`);
-  return { changed, refused, error: refused.length > 0 ? error : null, labels: [] };
+  return {
+    changed,
+    refused,
+    error: refused.length > 0 ? error : null,
+    labels: [],
+  };
 }
 
 /**
@@ -635,7 +660,11 @@ const shellAccounts = () => {
       : list;
   return shellLicense === null
     ? pictured
-    : pictured.map((a) => ({ ...a, oauthClient: shellClient, moving: movingIds.has(a.id) }));
+    : pictured.map((a) => ({
+        ...a,
+        oauthClient: shellClient,
+        moving: movingIds.has(a.id),
+      }));
 };
 
 // `window.__setLicenseState(state)`: a check changed the license's state
@@ -701,7 +730,10 @@ const answer = (cmd: string, args: unknown): unknown => {
       record(`sync_now:${JSON.stringify((args as { accountIds: unknown }).accountIds)}`);
       return null;
     case "account_add": {
-      const { paid, loginHint } = args as { paid: boolean | null; loginHint: string | null };
+      const { paid, loginHint } = args as {
+        paid: boolean | null;
+        loginHint: string | null;
+      };
       record(`account_add:${String(paid)}`);
       // An account waiting to move signs in on the new route.
       const moved = () => {
@@ -733,8 +765,16 @@ const answer = (cmd: string, args: unknown): unknown => {
         };
       if (!paid) {
         if (onboardingParams.get("switch") === "offline")
-          throw { kind: "network", message: "network error: Polar couldn't be reached" };
-        harnessLicense = { ...harnessLicense, state: "none", displayKey: null, email: null };
+          throw {
+            kind: "network",
+            message: "network error: Polar couldn't be reached",
+          };
+        harnessLicense = {
+          ...harnessLicense,
+          state: "none",
+          displayKey: null,
+          email: null,
+        };
       }
       shellClient = paid ? "paid" : "default";
       for (const a of shellAccounts()) movingIds.add(a.id);
@@ -744,7 +784,10 @@ const answer = (cmd: string, args: unknown): unknown => {
       record(`license_open:${String((args as { page: string }).page)}`);
       // `&browser=0`: the browser can't be opened.
       if (onboardingParams.get("browser") === "0")
-        return Promise.reject({ kind: "other", message: "could not open the browser" });
+        return Promise.reject({
+          kind: "other",
+          message: "could not open the browser",
+        });
       // `&browser=held`: each answer waits for `__releaseBrowser(n)`, the
       // nth call's (from 0), in whatever order the test picks.
       if (onboardingParams.get("browser") === "held") {
@@ -767,8 +810,14 @@ const answer = (cmd: string, args: unknown): unknown => {
       record("oauth_client_save");
       // As Rust's check: a Web client is refused, with the reason.
       if (String((args as { text: string }).text).includes('"web"'))
-        throw { kind: "invalid", message: 'invalid input: This is a "Web application" client.' };
-      return { clientId: "1234-abc.apps.googleusercontent.com", projectId: "mail-k3x9qa" };
+        throw {
+          kind: "invalid",
+          message: 'invalid input: This is a "Web application" client.',
+        };
+      return {
+        clientId: "1234-abc.apps.googleusercontent.com",
+        projectId: "mail-k3x9qa",
+      };
     case "sync_status_list": {
       const signedOutHere = harnessMode === "signedout" || onboardingParams.has("signedOut");
       // `window.__synced = true`: the first sync finishes mid-test (then
@@ -834,7 +883,10 @@ const answer = (cmd: string, args: unknown): unknown => {
         };
       if (found === "none") return null;
       // `window.__holdCheck = true`: the look waits for `__releaseCheck()`.
-      const h = window as unknown as { __holdCheck?: boolean; __releaseCheck?: () => void };
+      const h = window as unknown as {
+        __holdCheck?: boolean;
+        __releaseCheck?: () => void;
+      };
       if (h.__holdCheck)
         return new Promise((done) => (h.__releaseCheck = () => done({ version: "0.2.0" })));
       return new Promise((done) => setTimeout(() => done({ version: "0.2.0" }), 150));
@@ -931,7 +983,10 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "template_create":
     case "template_update": {
-      const { id, input } = args as { id?: number; input: (typeof templates)[number] };
+      const { id, input } = args as {
+        id?: number;
+        input: (typeof templates)[number];
+      };
       const saved = {
         ...input,
         id: id ?? Math.max(0, ...templates.map((t) => t.id)) + 1,
@@ -956,7 +1011,12 @@ const answer = (cmd: string, args: unknown): unknown => {
     case "saved_search_rename":
     case "saved_search_set_search": {
       // Rust's own check: a search longer than 1000 characters is refused.
-      const a = args as { id: number; name?: string; query?: string; account?: number | null };
+      const a = args as {
+        id: number;
+        name?: string;
+        query?: string;
+        account?: number | null;
+      };
       if ((a.query?.length ?? 0) > 1000)
         throw { kind: "invalid", message: "That search is too long." };
       const old = savedSearches.find((f) => f.id === a.id)!;
@@ -1034,8 +1094,11 @@ const answer = (cmd: string, args: unknown): unknown => {
       // (`window.__order`). A text with `from:maya` lists only Maya's
       // conversations, so a test can see the list follow the text.
       {
-        const q = (args as { query: ListArgs & { accounts: { kind: string; ids?: number[] } } })
-          .query;
+        const q = (
+          args as {
+            query: ListArgs & { accounts: { kind: string; ids?: number[] } };
+          }
+        ).query;
         const v = q.view as unknown as {
           kind: string;
           query?: string;
@@ -1111,7 +1174,10 @@ const answer = (cmd: string, args: unknown): unknown => {
         if (view.kind === "inboxCategory")
           return { threads: inCategory(view.category!), nextCursor: null };
         if (view.kind === "system" && view.label === "inbox")
-          return { threads: categorized().map((c) => c.thread), nextCursor: null };
+          return {
+            threads: categorized().map((c) => c.thread),
+            nextCursor: null,
+          };
       }
       // `?mode=shell&rows=1`: the demo's Inbox, for every view and search.
       // `window.__rows = true` turns them on mid-test, as if mail arrived;
@@ -1172,7 +1238,11 @@ const answer = (cmd: string, args: unknown): unknown => {
       }
       const result = threadsChanged(
         a.threadIds,
-        Object.entries({ starred: a.starred, read: a.read, archived: a.archived })
+        Object.entries({
+          starred: a.starred,
+          read: a.read,
+          archived: a.archived,
+        })
           .filter(([, v]) => v !== undefined)
           .map(([k, v]) => `${k}=${String(v)}`)
           .join(","),
@@ -1196,7 +1266,11 @@ const answer = (cmd: string, args: unknown): unknown => {
       // Undo. The conversation last opened has the demo's emails, with the
       // labels the app gave them; any other has two emails of its own
       // (its ID times 1000, plus 1 and 2), so Undo's changes to it show.
-      const a = args as { threadIds: number[]; add: number[]; remove: number[] };
+      const a = args as {
+        threadIds: number[];
+        add: number[];
+        remove: number[];
+      };
       record(`threads_change_labels:${a.threadIds.join(",")}`);
       const result = threadsChanged(a.threadIds, "labels");
       const changed: {
@@ -1216,12 +1290,24 @@ const answer = (cmd: string, args: unknown): unknown => {
           const messages = ids.filter((m) => !has(m, label));
           const alreadyOn = messages.length < ids.length;
           if (messages.length)
-            changed.push({ thread: id, label, added: true, messages, alreadyOn });
+            changed.push({
+              thread: id,
+              label,
+              added: true,
+              messages,
+              alreadyOn,
+            });
         }
         for (const label of a.remove) {
           const messages = ids.filter((m) => has(m, label));
           if (messages.length)
-            changed.push({ thread: id, label, added: false, messages, alreadyOn: false });
+            changed.push({
+              thread: id,
+              label,
+              added: false,
+              messages,
+              alreadyOn: false,
+            });
         }
         for (const m of ids) {
           const now = emailChanges.get(m) ?? {};
@@ -1285,7 +1371,10 @@ const answer = (cmd: string, args: unknown): unknown => {
       // for any other text nothing. `window.__holdGmailSearch()` holds a
       // search's answer until the test calls `window.__releaseGmailSearch()`.
       if (view?.kind === "search") {
-        const g = window as unknown as { __gmailHeld?: (() => void)[]; __gmailFound?: boolean };
+        const g = window as unknown as {
+          __gmailHeld?: (() => void)[];
+          __gmailFound?: boolean;
+        };
         const gmailAnswer = () => {
           if ((view as { text?: string }).text !== GMAIL_ONLY)
             return { added: 0, exhausted: true, failed: 0 };
@@ -1315,7 +1404,13 @@ const answer = (cmd: string, args: unknown): unknown => {
       const w = window as unknown as { __mailtoQueue?: unknown[] };
       if (mailtoLate && !w.__mailtoQueue) {
         w.__mailtoQueue = [
-          { to: ["maya@x.example"], cc: [], bcc: [], subject: "Sent from a link", body: "" },
+          {
+            to: ["maya@x.example"],
+            cc: [],
+            bcc: [],
+            subject: "Sent from a link",
+            body: "",
+          },
         ];
         void emit("mailto-event", null);
         return [];
@@ -1346,7 +1441,9 @@ const answer = (cmd: string, args: unknown): unknown => {
       if (cmd === "label_set_on_conversations") l.onConversations = a.show!;
       return null;
     }
-    case "vacation_list":
+    case "vacation_list": {
+      // `&vacation=on`: the responder is on, so the banner shows above the list.
+      const on = new URLSearchParams(location.search).get("vacation") === "on";
       // A one-line reply, so most of the message box is empty.
       return [
         {
@@ -1354,7 +1451,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           state: {
             kind: "ready",
             settings: {
-              enabled: false,
+              enabled: on,
               subject: "Away",
               bodyHtml: "<p>Back Monday</p>",
               bodyText: "Back Monday",
@@ -1364,10 +1461,11 @@ const answer = (cmd: string, args: unknown): unknown => {
               end: null,
             },
             canLimitToDomain: false,
-            active: false,
+            active: on,
           },
         },
       ];
+    }
     case "rules_list":
       return [
         {
@@ -1465,7 +1563,12 @@ const answer = (cmd: string, args: unknown): unknown => {
       // Marks the text with the language asked for.
       const { text, target } = args as { text: string; target: string };
       const out = `[${target}] ${text}`;
-      return { text: out, html: `<p>${out}</p>`, source: "en", by: "Apple Translation" };
+      return {
+        text: out,
+        html: `<p>${out}</p>`,
+        source: "en",
+        by: "Apple Translation",
+      };
     }
     case "ai_translation_languages":
       return ["de", "fr", "fr-CA"];
@@ -1484,7 +1587,10 @@ const answer = (cmd: string, args: unknown): unknown => {
       // `window.__holdThreads = true`: the next conversation asked for
       // answers only when the test calls `window.__releaseThreads()`, so the
       // last one stays up, dimmed, as while a slow one loads.
-      const w = window as unknown as { __holdThreads?: boolean; __releaseThreads?: () => void };
+      const w = window as unknown as {
+        __holdThreads?: boolean;
+        __releaseThreads?: () => void;
+      };
       if (w.__holdThreads) {
         w.__holdThreads = false;
         return new Promise((done) => {
@@ -1500,7 +1606,10 @@ const answer = (cmd: string, args: unknown): unknown => {
       // after a sync deleted them elsewhere (then `window.__invalidateAll()`).
       const dropped = (window as unknown as { __droppedMessages?: number[] }).__droppedMessages;
       const kept = dropped
-        ? { ...detail, messages: detail.messages.filter((m) => !dropped.includes(m.id)) }
+        ? {
+            ...detail,
+            messages: detail.messages.filter((m) => !dropped.includes(m.id)),
+          }
         : detail;
       const messages = withUnsubscribe(kept.messages).map((m) => ({
         ...m,
@@ -1522,7 +1631,12 @@ const answer = (cmd: string, args: unknown): unknown => {
       const unread = shellChanges.get(id)?.unread ?? row?.unread ?? detail.thread.unread;
       return {
         ...shown,
-        thread: { ...detail.thread, id, unread, accountId: at < 0 ? 1 : accountOfRow(at) },
+        thread: {
+          ...detail.thread,
+          id,
+          unread,
+          accountId: at < 0 ? 1 : accountOfRow(at),
+        },
       };
     }
     case "message_unsubscribe_fill": {
@@ -1727,7 +1841,10 @@ const answer = (cmd: string, args: unknown): unknown => {
         __senderChoices?: { email: string; allow: boolean }[];
         __imageRule?: FakeImageRule;
       };
-      (w.__senderChoices ??= []).push({ email: choice.senderEmail, allow: choice.allow });
+      (w.__senderChoices ??= []).push({
+        email: choice.senderEmail,
+        allow: choice.allow,
+      });
       const rule = w.__imageRule;
       if (rule?.sender?.email === choice.senderEmail && rule.policy !== "blockedInSpam")
         w.__imageRule = {
@@ -1745,7 +1862,10 @@ const answer = (cmd: string, args: unknown): unknown => {
         if (s.includes("t.x.example")) return { kind: "tracker" };
         if (s.includes("192.168.")) return { kind: "local" };
         if (/^(https?:)?\/\//.test(s))
-          return { kind: "remote", url: src.trim().replace(/^(https?:)?\/\//i, "https://") };
+          return {
+            kind: "remote",
+            url: src.trim().replace(/^(https?:)?\/\//i, "https://"),
+          };
         return { kind: "other" };
       });
     case "draft_open":
@@ -1792,7 +1912,13 @@ const answer = (cmd: string, args: unknown): unknown => {
       // moment's round trip.
       return new Promise((done) =>
         setTimeout(
-          () => done({ threadId: shownThread(), text: SUMMARY, provider: "apple", createdAt: 0 }),
+          () =>
+            done({
+              threadId: shownThread(),
+              text: SUMMARY,
+              provider: "apple",
+              createdAt: 0,
+            }),
           250,
         ),
       );
@@ -1907,7 +2033,9 @@ const answer = (cmd: string, args: unknown): unknown => {
 };
 
 function smtpSaved(): { id: number; isDefault: boolean }[] {
-  const w = window as unknown as { __smtp?: { id: number; isDefault: boolean }[] };
+  const w = window as unknown as {
+    __smtp?: { id: number; isDefault: boolean }[];
+  };
   return (w.__smtp ??= []);
 }
 
@@ -2107,7 +2235,11 @@ function categoryCounts() {
     if (c.thread.unread) n.unread += 1;
     counts.set(c.category, n);
   }
-  return [...counts].map(([category, n]) => ({ accountId: account.id, category, ...n }));
+  return [...counts].map(([category, n]) => ({
+    accountId: account.id,
+    category,
+    ...n,
+  }));
 }
 
 /** Whether the list asked for is one of `window.__rowsIn`'s views. */
@@ -2142,7 +2274,9 @@ const client = new QueryClient({
 // Changes the templates the fake backend lists (call `__invalidateAll` after
 // to have the app ask again).
 (
-  window as unknown as { __setTemplates: (f: (ts: typeof templates) => typeof templates) => void }
+  window as unknown as {
+    __setTemplates: (f: (ts: typeof templates) => typeof templates) => void;
+  }
 ).__setTemplates = (f) => {
   templates = f(templates);
 };

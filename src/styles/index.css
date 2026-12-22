@@ -399,6 +399,21 @@ html.resizing .panel-slide {
     transform: translate(-26%, 18%) scale(1.06);
   }
 }
+/* A banner above the list (the vacation responder's) is a light tint,
+   so over a toy the scene showed through it: Sky's clouds drifted behind
+   its text. Over a toy it sits on a frosted card of the window's own
+   color, keeping its tint. The plain list and the screensavers keep the
+   tint alone. */
+.panel:has(.empty-toy) .scene-banner {
+  background-color: color-mix(
+    in oklab,
+    var(--color-warn) 10%,
+    color-mix(in oklab, var(--color-background-base) 85%, transparent)
+  );
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
 /* What plays behind an empty list (the glow, in any style, or a toy such as
    the sky) eases in when the list empties, instead of appearing at once
    (owner, 2026-11-19), a little behind the words. "backwards" only: once it

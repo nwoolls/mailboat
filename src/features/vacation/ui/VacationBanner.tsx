@@ -33,7 +33,7 @@ export function VacationBanner({
           <div
             key={id}
             role="status"
-            className="flex items-center gap-2 rounded-lg bg-warn/10 px-3 py-1.5 text-xs text-content/80"
+            className="scene-banner flex items-center gap-2 rounded-lg bg-warn/10 px-3 py-1.5 text-xs text-content/80"
           >
             <VacationIcon size={14} className="shrink-0 text-warn" />
             {accounts.length > 1 && <AccountDot account={account} />}
