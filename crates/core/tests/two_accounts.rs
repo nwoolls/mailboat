@@ -810,6 +810,23 @@ fn drafts_count_saved_drafts_per_account() {
         )
         .unwrap();
     }
+    // A, mixed: an email in the Inbox with a reply draft in Spam, and one
+    // with a reply draft in Trash. Neither draft counts or lists.
+    for (t, m, draft, label) in [("t5", "m5", "d5", "SPAM"), ("t6", "m6", "d6", "TRASH")] {
+        let mut mixed = thread(t, m, "maya@x.example", "Hello", 1_000, &["INBOX"]);
+        mixed.messages.extend(
+            thread(
+                t,
+                draft,
+                "me@x.example",
+                "Re: Hello",
+                2_000,
+                &["DRAFT", label],
+            )
+            .messages,
+        );
+        store::upsert_thread(&mut db.conn(), a.id, &mixed).unwrap();
+    }
     let all = query::unread_counts(&db.conn(), &AccountFilter::All).unwrap();
     let drafts = |account: AccountId| {
         all.iter()

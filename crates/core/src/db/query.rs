@@ -301,8 +301,10 @@ fn list(
     match &query.view {
         MailView::System { label } => {
             // Matches the system label in every account: this is what makes
-            // INBOX/STARRED/... unified views.
-            clauses.push(if visible {
+            // INBOX/STARRED/... unified views. Drafts asks the draft itself
+            // to be outside Spam and Trash, as the sidebar's count does: a
+            // conversation's other emails don't put its Spam draft there.
+            clauses.push(if visible || matches!(label, SystemLabel::Draft) {
                 VISIBLE_SYSTEM_LABEL.into()
             } else {
                 "EXISTS (SELECT 1 FROM thread_labels tl JOIN labels l ON l.id = tl.label_id

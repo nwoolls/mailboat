@@ -13701,9 +13701,11 @@ Releasing).*
 
 - [x] Drafts in the sidebar counted a draft that the Drafts list didn't
       show *(owner, 2026-12-21)*. A reply started in a conversation that
-      then went to Spam keeps its draft there, marked Spam. The list leaves
-      out Spam and Trash, but the count left out only Trash. The count now
-      leaves out both, so the two agree.
+      then went to Spam keeps its draft there, marked Spam. The count left
+      out only drafts in Trash, and the list went by the conversation, not
+      the draft, so a conversation with another email outside Spam still
+      listed its Spam draft. Both now take a draft only when the draft
+      itself is outside Spam and Trash, so they agree.
 
 ### If there's room
 
