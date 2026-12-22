@@ -986,6 +986,10 @@ stable release (below), and only when the owner says to.
 5. Tag, build and publish (steps below), with the tag `v` plus the version
    from step 3 (`v0.2.0-beta.0`, then `v0.2.0-beta.1`, and so on). A tag
    that already exists is never moved or forced: make a new version instead.
+6. After publishing, do the release's "On the first beta" items in
+   `docs/ROADMAP.md`, if it has any: checks of features that only a release
+   build runs, which the tests can't fully cover. Tick each one that passes;
+   one that fails is a bug for the release.
 
 While beta mode is on, every pull request still adds a changeset, as always.
 
@@ -1178,8 +1182,9 @@ From 0.7.0, every version has a page on the website,
 `website/whats-new/<major>.<minor>.<patch>/index.html`, served at
 `getmailboat.app/whats-new/0.7.0/`. The app shows it in a sheet in its
 window: the update notice's What's new shows the version it offers, and the
-first start after an update shows the version now running (a beta shows the
-page of the version it leads to, on every beta). So the page has to be on the
+first start after an update shows the version now running, unless that's
+turned off in Settings → About (a beta shows the page of the version it leads
+to, on every beta; a start that can't find the page tries again at the next). So the page has to be on the
 site before a release or a beta reaches anyone, unlike the rest of the
 release docs.
 

@@ -115,6 +115,7 @@ export function GeneralSection() {
   const settings = useAppSettings().data;
   const save = useSaveAppSettings();
   const update = useUpdateState();
+  const whatsNewDescription = useId();
   const [showingLicenses, setShowingLicenses] = useState(false);
   return (
     <>
@@ -175,6 +176,28 @@ export function GeneralSection() {
               settings &&
               save.mutate(
                 { ...settings, autoCheckUpdates },
+                {
+                  onError: (e) =>
+                    showToast({ tone: "error", message: `Couldn’t save: ${errorText(e)}` }),
+                },
+              )
+            }
+          />
+        </Row>
+        <Row
+          label="Show what’s new after an update"
+          description={`After an update, the app asks ${APP_NAME}’s website for the new version’s page when it starts, until it finds it, and shows it once. The website sees your IP address and that version.`}
+          descriptionId={whatsNewDescription}
+        >
+          <Toggle
+            label="Show what’s new after an update"
+            describedBy={whatsNewDescription}
+            on={settings?.showWhatsNew ?? true}
+            disabled={!settings}
+            onChange={(showWhatsNew) =>
+              settings &&
+              save.mutate(
+                { ...settings, showWhatsNew },
                 {
                   onError: (e) =>
                     showToast({ tone: "error", message: `Couldn’t save: ${errorText(e)}` }),

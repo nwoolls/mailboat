@@ -13456,7 +13456,7 @@ Releasing).*
       through the existing send path; the command-line tool and REST
       clients wait until that is in use.
 
-- [ ] What's new in an available update *(owner idea, 2026-11-08; maybe for
+- [x] What's new in an available update *(owner idea, 2026-11-08; maybe for
       the Polish Spike, not likely)*: when the update notice says a version
       is available, let the person read what changed in it before installing.
       The Tauri updater supports release notes: its manifest (`latest.json`)
@@ -13565,10 +13565,21 @@ Releasing).*
             → About, the Help menu and ⌘K; the main window's `frame-src`
             widened to the What's new pages only; the couldn't-load state;
             Settings → Privacy and the policy's What's new line
-      - [ ] Automatically at start: the last version run, kept in settings;
+      - [x] Automatically at start: the last version recorded, kept beside the settings;
             the beta-to-version mapping; a check that the page is there
             before the sheet opens; the switch and its row on the Privacy
-            page; the policy's "Update checks"
+            page; the policy's "Update checks" *("loaded" is the website
+            answering that the page is there and the window opening the
+            sheet, since the frame can't be looked into; release builds
+            only, like the update check)*
+- [ ] On the first beta: try What's new at start. It runs only in a
+      release build, so the tests fake the app's side of it. After
+      publishing 0.7.0-beta.0:
+      1. Install it over 0.6.0. The What's new sheet opens by itself at
+         the first start, once, showing the 0.7.0 page.
+      2. Quit and start the app again. The sheet doesn't open.
+      3. Turn off "Show what's new after an update" in Settings → About,
+         then install the next beta. The sheet doesn't open.
 
 ### Import
 
@@ -13718,6 +13729,21 @@ Releasing).*
       stays on 1.65.2 meanwhile (`package.json`, and an ignore in
       `.github/dependabot.yml`): once this is fixed, remove the ignore and
       take the newer Playwright.
+
+- [x] The vacation banner was hard to read over a toy *(owner,
+      2026-12-21)*. It's a light tint, so with an empty view the scene
+      showed through it, and Sky's clouds drifted behind its text. Over a
+      toy it now sits on a frosted card in the window's own color, keeping
+      its tint. The plain list and the screensavers look as before.
+
+- [x] Drafts in the sidebar counted a draft that the Drafts list didn't
+      show *(owner, 2026-12-21)*. A reply started in a conversation that
+      then went to Spam keeps its draft there, marked Spam. The count left
+      out only drafts in Trash, and the list went by the conversation, not
+      the draft, so a conversation with another email outside Spam still
+      listed its Spam draft. The count and the list now use the same rule:
+      a draft counts, and lists its conversation, only when the draft
+      itself is outside Spam and Trash.
 
 ### If there's room
 

@@ -287,6 +287,14 @@ export const CLAIMS: Claim[] = [
     lines: ["auto_check_updates: true,"],
   },
   {
+    says: [
+      "After an update, the app asks the site for the new version's page when it starts, until it finds it, and shows it once.",
+    ],
+    file: SETTINGS_RS,
+    item: APP_DEFAULT,
+    lines: ["show_whats_new: true,"],
+  },
+  {
     // The "about once a day" is this constant, not the on/off setting above.
     says: [
       "When it starts and about once a day, the app fetches one small file from <site>, which passes it on to GitHub, so both see your IP address.",
@@ -506,6 +514,7 @@ const TOKENS_RS = "crates/core/src/auth/tokens.rs";
 const MODE_RS = "src-tauri/src/mode.rs";
 const COMMANDS_RS = "src-tauri/src/commands.rs";
 const QUERY_RS = "crates/core/src/db/query.rs";
+const WHATS_NEW_RS = "crates/core/src/whats_new.rs";
 const MCP_FOLDER = "crates/core/src/mcp/";
 
 /** A function the sentence rests on, and its whole text (`codeText`). */
@@ -680,6 +689,26 @@ export const BEHAVIORS: Behavior[] = [
         ? undefined
         : `the policy says the check doesn't send the version or kind of computer, but the updater's address ${filled} has a placeholder the updater fills in`;
     },
+  },
+  {
+    // When a version's page is due at start, and what the window gets.
+    says: [
+      "After an update, the app asks the site for the new version's page when it starts, until it finds it, and shows it once.",
+    ],
+    code: [
+      {
+        file: WHATS_NEW_RS,
+        item: "pub fn due_at_start(",
+        exact:
+          'pub fn due_at_start(conn:&Connection,version:&str,show:bool)->Result<bool>{let due=match seen(conn)?{Some(last)=>last!=version,None=>conn.query_row("SELECT EXISTS(SELECT 1 FROM accounts)",[],|r|{r.get::<_,bool>(0)})?,};if!due||!show{if seen(conn)?.as_deref()!=Some(version){mark_seen(conn,version)?;}return Ok(false);}Ok(true)}',
+      },
+      {
+        file: UPDATES_RS,
+        item: "pub async fn whats_new_at_start(",
+        exact:
+          "pub async fn whats_new_at_start(app:AppHandle)->CmdResult<Option<String>>{let Some(start)=app.try_state::<WhatsNewStart>()else{return Ok(None);};if whats_new_switched_off(&app,&start)?{return Ok(None);}let found=match start.ask(){Ask::Nothing=>return Ok(None),Ask::Have(url)=>return Ok(Some(url)),Ask::Look=>mail_core::whats_new::find_page(mail_core::brand::VERSION).await,};if whats_new_switched_off(&app,&start)?{return Ok(None);}Ok(match found{Ok(Some(url))=>start.found(url),_=>match start.ask(){Ask::Have(url)=>Some(url),_=>None,},})}",
+      },
+    ],
   },
 ];
 
