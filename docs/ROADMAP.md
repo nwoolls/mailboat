@@ -13704,8 +13704,9 @@ Releasing).*
       then went to Spam keeps its draft there, marked Spam. The count left
       out only drafts in Trash, and the list went by the conversation, not
       the draft, so a conversation with another email outside Spam still
-      listed its Spam draft. Both now take a draft only when the draft
-      itself is outside Spam and Trash, so they agree.
+      listed its Spam draft. The count and the list now use the same rule:
+      a draft counts, and lists its conversation, only when the draft
+      itself is outside Spam and Trash.
 
 ### If there's room
 
