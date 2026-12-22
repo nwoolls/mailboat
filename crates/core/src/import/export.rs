@@ -45,8 +45,7 @@ pub fn find(picked: &Path) -> Result<Vec<FoundMailbox>> {
     }
     if is_mbox_dir(picked) {
         let name = stem(picked);
-        let file = picked.join("mbox");
-        if file.is_file() {
+        if let Some(file) = mbox_file(picked) {
             found.push(FoundMailbox {
                 path: vec![name.clone()],
                 file,
@@ -65,6 +64,15 @@ pub fn find(picked: &Path) -> Result<Vec<FoundMailbox>> {
     Ok(found)
 }
 
+/// The `mbox` file inside an exported mailbox's folder, if it's a file of
+/// its own (a link to one elsewhere isn't followed).
+fn mbox_file(dir: &Path) -> Option<PathBuf> {
+    let file = dir.join("mbox");
+    std::fs::symlink_metadata(&file)
+        .is_ok_and(|m| m.file_type().is_file())
+        .then_some(file)
+}
+
 fn walk(dir: &Path, prefix: &[String], depth: usize, found: &mut Vec<FoundMailbox>) {
     if depth > MAX_DEPTH {
         return;
@@ -72,16 +80,17 @@ fn walk(dir: &Path, prefix: &[String], depth: usize, found: &mut Vec<FoundMailbo
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    // Links are left alone, so nothing outside what was picked is read.
-    let mut entries: Vec<PathBuf> = entries
+    // Links are left alone, so nothing outside what was picked is read
+    // (each email read later is also checked against its fingerprint).
+    let mut entries: Vec<(PathBuf, std::fs::FileType)> = entries
         .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_ok_and(|t| !t.is_symlink()))
-        .map(|e| e.path())
+        .filter_map(|e| e.file_type().ok().map(|t| (e.path(), t)))
+        .filter(|(_, t)| !t.is_symlink())
         .collect();
     // By name without `.mbox`, a mailbox before a plain folder of the same
     // name, so a parent comes before what's inside it.
-    entries.sort_by_key(|p| (stem(p).to_lowercase(), !has_mbox_extension(p)));
-    for entry in entries {
+    entries.sort_by_key(|(p, _)| (stem(p).to_lowercase(), !has_mbox_extension(p)));
+    for (entry, kind) in entries {
         let name = entry
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -90,11 +99,10 @@ fn walk(dir: &Path, prefix: &[String], depth: usize, found: &mut Vec<FoundMailbo
             continue;
         }
         let mut path = prefix.to_vec();
-        if entry.is_dir() {
-            if is_mbox_dir(&entry) {
+        if kind.is_dir() {
+            if has_mbox_extension(&entry) {
                 path.push(stem(&entry));
-                let file = entry.join("mbox");
-                if file.is_file() {
+                if let Some(file) = mbox_file(&entry) {
                     found.push(FoundMailbox {
                         path: path.clone(),
                         file,
@@ -105,7 +113,7 @@ fn walk(dir: &Path, prefix: &[String], depth: usize, found: &mut Vec<FoundMailbo
                 path.push(name);
                 walk(&entry, &path, depth + 1, found);
             }
-        } else if entry.is_file() && has_mbox_extension(&entry) {
+        } else if kind.is_file() && has_mbox_extension(&entry) {
             path.push(stem(&entry));
             found.push(FoundMailbox { path, file: entry });
         }
@@ -203,11 +211,21 @@ mod tests {
         let picked = root.path().join("Inbox.mbox");
         mailbox(&picked);
         #[cfg(unix)]
-        std::os::unix::fs::symlink(
-            outside.path().join("Elsewhere.mbox"),
-            picked.join("Linked.mbox"),
-        )
-        .unwrap();
+        {
+            std::os::unix::fs::symlink(
+                outside.path().join("Elsewhere.mbox"),
+                picked.join("Linked.mbox"),
+            )
+            .unwrap();
+            // A mailbox whose emails are a link to a file elsewhere.
+            let linked = picked.join("Payload.mbox");
+            std::fs::create_dir_all(&linked).unwrap();
+            std::os::unix::fs::symlink(
+                outside.path().join("Elsewhere.mbox/mbox"),
+                linked.join("mbox"),
+            )
+            .unwrap();
+        }
         assert_eq!(paths(&find(&picked).unwrap()), ["Inbox"]);
     }
 

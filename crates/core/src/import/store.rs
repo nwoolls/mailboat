@@ -320,16 +320,13 @@ pub(crate) struct ItemRow {
     pub mailbox_id: i64,
     pub span: Span,
     pub digest: Vec<u8>,
-    /// The address of the upload begun for it: Gmail may have some or all
-    /// of it.
-    pub upload_url: Option<String>,
 }
 
 /// The next email to import, in the export's order.
 pub(crate) fn next_item(conn: &Connection, id: ImportId) -> Result<Option<ItemRow>> {
     Ok(conn
         .query_row(
-            "SELECT id, mailbox_id, byte_start, byte_len, digest, upload_url FROM import_items
+            "SELECT id, mailbox_id, byte_start, byte_len, digest FROM import_items
              WHERE import_id = ?1 AND state IN ('pending', 'sending')
              ORDER BY position LIMIT 1",
             [id],
@@ -342,30 +339,56 @@ pub(crate) fn next_item(conn: &Connection, id: ImportId) -> Result<Option<ItemRo
                         len: r.get::<_, i64>(3)? as u64,
                     },
                     digest: r.get(4)?,
-                    upload_url: r.get(5)?,
                 })
             },
         )
         .optional()?)
 }
 
+/// The upload begun for this email in the account and not yet known to
+/// have ended, by this import or an earlier one.
+pub(crate) fn upload(
+    conn: &Connection,
+    account: AccountId,
+    digest: &[u8],
+) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT upload_url FROM import_uploads WHERE account_id = ?1 AND digest = ?2",
+            params![account, digest],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 /// Gmail gave the email an upload address: from now on it may have it.
-pub(crate) fn mark_sending(conn: &Connection, item: ImportItemId, upload_url: &str) -> Result<()> {
-    conn.execute(
-        "UPDATE import_items SET state = 'sending', upload_url = ?2
-         WHERE id = ?1 AND state IN ('pending', 'sending')",
-        params![item, upload_url],
+pub(crate) fn mark_sending(
+    conn: &mut Connection,
+    account: AccountId,
+    item: ImportItemId,
+    digest: &[u8],
+    upload_url: &str,
+) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute(
+        "INSERT INTO import_uploads (account_id, digest, upload_url) VALUES (?1, ?2, ?3)
+         ON CONFLICT (account_id, digest) DO UPDATE SET upload_url = excluded.upload_url",
+        params![account, digest, upload_url],
     )?;
+    tx.execute(
+        "UPDATE import_items SET state = 'sending' WHERE id = ?1 AND state IN ('pending', 'sending')",
+        [item],
+    )?;
+    tx.commit()?;
     Ok(())
 }
 
-/// Forgets an upload Gmail no longer has (it expired) or that can't finish
-/// (its labels are gone): the email is sent afresh.
-pub(crate) fn reset_item(conn: &Connection, item: ImportItemId) -> Result<()> {
+/// Forgets an upload Gmail no longer has (it expired) or that must start
+/// again (its labels changed): the email is sent afresh.
+pub(crate) fn forget_upload(conn: &Connection, account: AccountId, digest: &[u8]) -> Result<()> {
     conn.execute(
-        "UPDATE import_items SET state = 'pending', upload_url = NULL
-         WHERE id = ?1 AND state IN ('pending', 'sending')",
-        [item],
+        "DELETE FROM import_uploads WHERE account_id = ?1 AND digest = ?2",
+        params![account, digest],
     )?;
     Ok(())
 }
@@ -385,7 +408,7 @@ fn finish_item(
     all.extend_from_slice(values);
     let changed = tx.execute(
         &format!(
-            "UPDATE import_items SET {set}, upload_url = NULL
+            "UPDATE import_items SET {set}
              WHERE id = ?1 AND import_id = ?2 AND state IN ('pending', 'sending')"
         ),
         all.as_slice(),
@@ -424,6 +447,10 @@ pub(crate) fn mark_done(
     )? {
         return Ok(());
     }
+    tx.execute(
+        "DELETE FROM import_uploads WHERE account_id = ?1 AND digest = ?2",
+        params![account, digest],
+    )?;
     tx.execute(
         "INSERT INTO imported_emails (account_id, digest, gmail_message_id) VALUES (?1, ?2, ?3)
          ON CONFLICT (account_id, digest) DO UPDATE SET gmail_message_id = excluded.gmail_message_id",
@@ -656,31 +683,18 @@ pub fn skipped(conn: &Connection, id: ImportId) -> Result<Vec<SkippedEmail>> {
         .collect())
 }
 
-/// Points an import at its export's new place: each of its mailboxes must
-/// be found there, by the same path, holding the same emails (the first
-/// email recorded for each, checked against its fingerprint; every email is
-/// checked again as it's sent).
-pub(crate) fn relocate(
-    conn: &mut Connection,
+/// An email's place in its mbox file and the fingerprint of its bytes.
+pub(crate) type Located = (Span, Vec<u8>);
+
+/// The first email recorded for each of an import's mailboxes (none for a
+/// mailbox not read yet), to check a new place holds the same export.
+pub(crate) fn first_emails(
+    conn: &Connection,
     id: ImportId,
-    source: &str,
-    found: &[(Vec<String>, PathBuf)],
-) -> Result<()> {
-    let boxes = mailboxes(conn, id)?;
-    let wrong = |mailbox: &MailboxRow| {
-        CoreError::Invalid(format!(
-            "this isn't the export the import started from (mailbox {})",
-            mailbox.path.join("/")
-        ))
-    };
-    let tx = conn.transaction()?;
-    for mailbox in boxes {
-        let file = found
-            .iter()
-            .find(|(path, _)| *path == mailbox.path)
-            .map(|(_, file)| file)
-            .ok_or_else(|| wrong(&mailbox))?;
-        let first = tx
+) -> Result<Vec<(MailboxRow, Option<Located>)>> {
+    let mut out = Vec::new();
+    for mailbox in mailboxes(conn, id)? {
+        let first = conn
             .query_row(
                 "SELECT byte_start, byte_len, digest FROM import_items
                  WHERE mailbox_id = ?1 ORDER BY position LIMIT 1",
@@ -696,12 +710,24 @@ pub(crate) fn relocate(
                 },
             )
             .optional()?;
-        if let Some((span, digest)) = first {
-            mbox::read_checked(file, span, &digest).map_err(|_| wrong(&mailbox))?;
-        }
+        out.push((mailbox, first));
+    }
+    Ok(out)
+}
+
+/// Points an import at its export's new place: `files` are its mailboxes'
+/// new mbox files, by mailbox.
+pub(crate) fn relocate(
+    conn: &mut Connection,
+    id: ImportId,
+    source: &str,
+    files: &[(i64, PathBuf)],
+) -> Result<()> {
+    let tx = conn.transaction()?;
+    for (mailbox, file) in files {
         tx.execute(
-            "UPDATE import_mailboxes SET file = ?2 WHERE id = ?1",
-            params![mailbox.id, file.to_string_lossy()],
+            "UPDATE import_mailboxes SET file = ?2 WHERE id = ?1 AND import_id = ?3",
+            params![mailbox, file.to_string_lossy(), id],
         )?;
     }
     tx.execute(
@@ -712,29 +738,27 @@ pub(crate) fn relocate(
     Ok(())
 }
 
-/// A skipped email, read from the export (checked against its
-/// fingerprint), to save it as a file.
-pub fn skipped_email(conn: &Connection, item: ImportItemId) -> Result<Vec<u8>> {
-    let (file, span, digest) = conn
-        .query_row(
-            "SELECT m.file, i.byte_start, i.byte_len, i.digest FROM import_items i
-             JOIN import_mailboxes m ON m.id = i.mailbox_id
-             WHERE i.id = ?1 AND i.state = 'skipped'",
-            [item],
-            |r| {
-                Ok((
-                    PathBuf::from(r.get::<_, String>(0)?),
-                    Span {
-                        offset: r.get::<_, i64>(1)? as u64,
-                        len: r.get::<_, i64>(2)? as u64,
-                    },
-                    r.get::<_, Vec<u8>>(3)?,
-                ))
-            },
-        )
-        .optional()?
-        .ok_or_else(|| CoreError::NotFound("that email".into()))?;
-    mbox::read_checked(&file, span, &digest)
+/// Where a skipped email is in the export, and its fingerprint, to save
+/// it as a file ([`mbox::read_checked`], read without the cache's lock).
+pub fn skipped_email(conn: &Connection, item: ImportItemId) -> Result<(PathBuf, Span, Vec<u8>)> {
+    conn.query_row(
+        "SELECT m.file, i.byte_start, i.byte_len, i.digest FROM import_items i
+         JOIN import_mailboxes m ON m.id = i.mailbox_id
+         WHERE i.id = ?1 AND i.state = 'skipped'",
+        [item],
+        |r| {
+            Ok((
+                PathBuf::from(r.get::<_, String>(0)?),
+                Span {
+                    offset: r.get::<_, i64>(1)? as u64,
+                    len: r.get::<_, i64>(2)? as u64,
+                },
+                r.get::<_, Vec<u8>>(3)?,
+            ))
+        },
+    )
+    .optional()?
+    .ok_or_else(|| CoreError::NotFound("that email".into()))
 }
 
 #[cfg(test)]

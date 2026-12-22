@@ -37,6 +37,9 @@ pub struct Imports {
     /// The commands read only what was chosen here, never a path the page
     /// makes up.
     chosen: HashSet<PathBuf>,
+    /// Accounts being removed (`None`: all data being deleted): no task
+    /// starts for them meanwhile.
+    closing: Vec<Option<AccountId>>,
 }
 
 struct Task {
@@ -63,6 +66,13 @@ fn spawn(app: &AppHandle, id: ImportId) -> CmdResult<()> {
     let account = import::progress(&state.db.conn(), id)?.account_id;
     let gmail = state.gmail_for(account)?;
     let mut imports = state.imports.lock().unwrap();
+    if imports
+        .closing
+        .iter()
+        .any(|c| c.is_none_or(|a| a == account))
+    {
+        return Err(CoreError::Invalid("the account is being removed".into()).into());
+    }
     if imports
         .running
         .get(&id)
@@ -117,12 +127,31 @@ fn spawn(app: &AppHandle, id: ImportId) -> CmdResult<()> {
     Ok(())
 }
 
+/// Keeps import tasks from starting for an account being removed (or for
+/// any, while all data is deleted) until dropped.
+pub struct Closing<'a> {
+    state: &'a AppState,
+    account: Option<AccountId>,
+}
+
+impl Drop for Closing<'_> {
+    fn drop(&mut self) {
+        let mut imports = self.state.imports.lock().unwrap();
+        if let Some(at) = imports.closing.iter().position(|c| *c == self.account) {
+            imports.closing.remove(at);
+        }
+    }
+}
+
 /// Ends the import tasks of `account` (every account's, with `None`) at
 /// once, mid-upload if need be, before its records are deleted: nothing
-/// more may reach Gmail for it, or be written for it here.
-pub async fn end_tasks(state: &AppState, account: Option<AccountId>) {
+/// more may reach Gmail for it, or be written for it here. No new task
+/// starts for it until the returned guard is dropped; hold it until the
+/// deletion is done.
+pub async fn end_tasks(state: &AppState, account: Option<AccountId>) -> Closing<'_> {
     let tasks: Vec<Task> = {
         let mut imports = state.imports.lock().unwrap();
+        imports.closing.push(account);
         let ids: Vec<ImportId> = imports
             .running
             .iter()
@@ -137,9 +166,13 @@ pub async fn end_tasks(state: &AppState, account: Option<AccountId>) {
             .collect()
     };
     for task in tasks {
+        // Heard by a preparation already running on its own thread, which
+        // the abort can't reach.
+        task.control.stop();
         task.handle.abort();
         let _ = task.handle.await;
     }
+    Closing { state, account }
 }
 
 /// Goes on with an import the app was running when it last quit.
@@ -342,15 +375,23 @@ pub async fn import_save_email(
         .downloads_dir
         .clone()
         .ok_or_else(|| CoreError::Config("couldn't find the Downloads folder".into()))?;
-    let raw = import::skipped_email(&state.db.conn(), item)?;
-    let (subject, _, _) = import::summary(&raw);
-    let name = mail_core::mail::original::file_name(subject.as_deref());
-    let target = mail_core::attachments::unique_path(&downloads, &name);
-    std::fs::write(&target, &raw)
-        .map_err(|e| CoreError::Other(format!("could not save to Downloads: {e}")))?;
-    crate::files::quarantine(&target);
-    Ok(target
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or(name))
+    let (file, span, digest) = import::skipped_email(&state.db.conn(), item)?;
+    // Read without the cache's lock, off the async threads: a skipped email
+    // can be larger than Gmail takes.
+    let saved = tauri::async_runtime::spawn_blocking(move || -> CmdResult<String> {
+        let raw = import::mbox::read_checked(&file, span, &digest)?;
+        let (subject, _, _) = import::summary(&raw);
+        let name = mail_core::mail::original::file_name(subject.as_deref());
+        let target = mail_core::attachments::unique_path(&downloads, &name);
+        std::fs::write(&target, &raw)
+            .map_err(|e| CoreError::Other(format!("could not save to Downloads: {e}")))?;
+        crate::files::quarantine(&target);
+        Ok(target
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or(name))
+    })
+    .await
+    .map_err(|e| CoreError::Other(format!("saving the email: {e}")))??;
+    Ok(saved)
 }

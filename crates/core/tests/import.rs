@@ -142,6 +142,8 @@ struct GmailState {
     expired: HashSet<usize>,
     /// An email whose text holds this is refused when it's complete.
     refuse: Option<String>,
+    /// An upload (by number) refused when it's complete.
+    refuse_upload: Option<usize>,
     /// A label Gmail refuses to begin an upload with, once.
     refuse_label: Option<String>,
     /// How long each piece's answer is held.
@@ -254,6 +256,7 @@ impl Respond for FakeGmail {
         };
         let hold = state.hold;
         let refuse = state.refuse.clone();
+        let refuse_upload = state.refuse_upload;
         let upload = &mut state.uploads[n - 1];
         let answer = |upload: &Upload| match &upload.id {
             Some(id) => ResponseTemplate::new(200)
@@ -262,11 +265,25 @@ impl Respond for FakeGmail {
             None => ResponseTemplate::new(308)
                 .insert_header("Range", format!("bytes=0-{}", upload.got.len() - 1)),
         };
+        let failed = |status: u16| match status {
+            403 => ResponseTemplate::new(403).set_body_json(serde_json::json!({
+                "error": { "code": 403, "message": "Rate limit exceeded",
+                           "errors": [{ "reason": "userRateLimitExceeded" }] }
+            })),
+            _ => ResponseTemplate::new(status),
+        };
         if range.starts_with("bytes */") {
             return match fault {
-                Some((status, _)) => ResponseTemplate::new(status),
+                Some((status, _)) => failed(status),
                 None => answer(upload),
             };
+        }
+        if request
+            .headers
+            .get("content-type")
+            .is_none_or(|t| t != "message/rfc822")
+        {
+            return gmail_error(400, "Media type missing");
         }
         let first: usize = range
             .trim_start_matches("bytes ")
@@ -280,14 +297,16 @@ impl Respond for FakeGmail {
             upload.got.extend_from_slice(&request.body);
             if upload.got.len() == upload.total {
                 let text = String::from_utf8_lossy(&upload.got);
-                if refuse.as_ref().is_some_and(|r| text.contains(r.as_str())) {
+                if refuse.as_ref().is_some_and(|r| text.contains(r.as_str()))
+                    || refuse_upload == Some(n)
+                {
                     return gmail_error(400, "Invalid message");
                 }
                 upload.id = Some(format!("m{n}"));
             }
         }
         let response = match fault {
-            Some((status, _)) => ResponseTemplate::new(status),
+            Some((status, _)) => failed(status),
             None => answer(upload),
         };
         state.piece_seen = true;
@@ -335,9 +354,15 @@ async fn imports_each_mailbox_with_its_label_and_never_twice() {
     let id = start(&db, account, &source, options());
     let (gmail, _) = client(&server.uri());
     let (report, seen) = collector();
-    run::run(db.clone(), gmail, id, Arc::new(Control::default()), report)
-        .await
-        .unwrap();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
 
     let progress = import::progress(&db.conn(), id).unwrap();
     assert_eq!(progress.state, ImportState::Done);
@@ -411,9 +436,15 @@ async fn archived_and_unread_when_asked_and_flat_labels() {
     let id = start(&db, account, &source, opts);
     let (gmail, _) = client(&server.uri());
     let (report, _) = collector();
-    run::run(db.clone(), gmail, id, Arc::new(Control::default()), report)
-        .await
-        .unwrap();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
     let added = fake.added();
     assert_eq!(added[0].0, serde_json::json!(["UNREAD"]));
     assert_eq!(added[1].0, serde_json::json!(["L:Fernhill", "UNREAD"]));
@@ -437,9 +468,15 @@ async fn an_email_gmail_refuses_is_listed_and_the_rest_go_on() {
     let id = start(&db, account, &source, options());
     let (gmail, _) = client(&server.uri());
     let (report, _) = collector();
-    run::run(db.clone(), gmail, id, Arc::new(Control::default()), report)
-        .await
-        .unwrap();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
     let progress = import::progress(&db.conn(), id).unwrap();
     assert_eq!(progress.state, ImportState::Done);
     assert_eq!((progress.done, progress.skipped), (1, 1));
@@ -456,7 +493,8 @@ async fn an_email_gmail_refuses_is_listed_and_the_rest_go_on() {
         .unwrap()
         .contains("Invalid message"));
     // Only a skipped email can be read back to save it.
-    assert!(import::skipped_email(&db.conn(), skipped[0].id)
+    let (file, span, digest) = import::skipped_email(&db.conn(), skipped[0].id).unwrap();
+    assert!(import::mbox::read_checked(&file, span, &digest)
         .unwrap()
         .starts_with(b"From: Priya Raman"));
 }
@@ -490,7 +528,7 @@ async fn run_until_waiting(db: &Arc<Db>, gmail: &mail_core::gmail::GmailClient, 
         "never waited"
     );
     control.pause();
-    task.await.unwrap().unwrap();
+    within(task).await.unwrap().unwrap();
     let paused = import::progress(&db.conn(), id).unwrap();
     assert_eq!(paused.state, ImportState::Paused);
     assert_eq!(paused.pause_reason, Some(PauseReason::Asked));
@@ -515,9 +553,15 @@ async fn an_upload_whose_answer_was_lost_is_asked_about_not_sent_again() {
 
     // Going on asks Gmail how that upload ended: it has the email.
     let (report, _) = collector();
-    run::run(db.clone(), gmail, id, Arc::new(Control::default()), report)
-        .await
-        .unwrap();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
     let done = import::progress(&db.conn(), id).unwrap();
     assert_eq!(done.state, ImportState::Done);
     assert_eq!(done.done, 1);
@@ -550,9 +594,15 @@ async fn an_expired_upload_is_sent_afresh() {
         state.expired.insert(1);
     }
     let (report, _) = collector();
-    run::run(db.clone(), gmail, id, Arc::new(Control::default()), report)
-        .await
-        .unwrap();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
     assert_eq!(import::progress(&db.conn(), id).unwrap().done, 1);
     assert_eq!(fake.state().uploads.len(), 2);
     assert_eq!(fake.added().len(), 1);
@@ -573,13 +623,13 @@ async fn a_moved_export_pauses_the_import_and_it_goes_on_once_back() {
     std::fs::rename(&source, &elsewhere).unwrap();
     let (gmail, _) = client(&server.uri());
     let (report, _) = collector();
-    run::run(
+    within(run::run(
         db.clone(),
         gmail.clone(),
         id,
         Arc::new(Control::default()),
         report,
-    )
+    ))
     .await
     .unwrap();
     let progress = import::progress(&db.conn(), id).unwrap();
@@ -588,9 +638,15 @@ async fn a_moved_export_pauses_the_import_and_it_goes_on_once_back() {
 
     std::fs::rename(&elsewhere, &source).unwrap();
     let (report, _) = collector();
-    run::run(db.clone(), gmail, id, Arc::new(Control::default()), report)
-        .await
-        .unwrap();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
     let progress = import::progress(&db.conn(), id).unwrap();
     assert_eq!(progress.state, ImportState::Done);
     assert_eq!((progress.emails, progress.done), (1, 1));
@@ -613,13 +669,13 @@ async fn another_export_in_its_place_is_not_sent_or_accepted() {
     let id = start(&db, account, &source, options());
     let (gmail, _) = client(&server.uri());
     let (report, _) = collector();
-    run::run(
+    within(run::run(
         db.clone(),
         gmail.clone(),
         id,
         Arc::new(Control::default()),
         report,
-    )
+    ))
     .await
     .unwrap();
     let progress = import::progress(&db.conn(), id).unwrap();
@@ -630,13 +686,13 @@ async fn another_export_in_its_place_is_not_sent_or_accepted() {
     let mbox = source.join("mbox");
     std::fs::write(&mbox, original.replace("First", "Fifth")).unwrap();
     let (report, _) = collector();
-    run::run(
+    within(run::run(
         db.clone(),
         gmail.clone(),
         id,
         Arc::new(Control::default()),
         report,
-    )
+    ))
     .await
     .unwrap();
     let progress = import::progress(&db.conn(), id).unwrap();
@@ -647,9 +703,15 @@ async fn another_export_in_its_place_is_not_sent_or_accepted() {
     std::fs::write(&mbox, &original).unwrap();
     run::relocate(&db, id, &source.to_string_lossy()).unwrap();
     let (report, _) = collector();
-    run::run(db.clone(), gmail, id, Arc::new(Control::default()), report)
-        .await
-        .unwrap();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
     assert_eq!(import::progress(&db.conn(), id).unwrap().done, 2);
 }
 
@@ -714,13 +776,13 @@ async fn closing_the_report_keeps_the_record_and_a_second_import_adds_nothing() 
     assert!(again.is_err());
     let (gmail, _) = client(&server.uri());
     let (report, _) = collector();
-    run::run(
+    within(run::run(
         db.clone(),
         gmail.clone(),
         id,
         Arc::new(Control::default()),
         report,
-    )
+    ))
     .await
     .unwrap();
     import::dismiss(&db.conn(), id).unwrap();
@@ -735,9 +797,15 @@ async fn closing_the_report_keeps_the_record_and_a_second_import_adds_nothing() 
         .mount(&server)
         .await;
     let (report, _) = collector();
-    run::run(db.clone(), gmail, id, Arc::new(Control::default()), report)
-        .await
-        .unwrap();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
     assert_eq!(import::progress(&db.conn(), id).unwrap().done, 1);
     assert_eq!(fake.state().uploads.len(), 1);
 }
@@ -759,13 +827,13 @@ async fn an_email_deleted_from_gmail_since_is_imported_again() {
     let id = start(&db, account, &source, opts);
     let (gmail, _) = client(&server.uri());
     let (report, _) = collector();
-    run::run(
+    within(run::run(
         db.clone(),
         gmail.clone(),
         id,
         Arc::new(Control::default()),
         report,
-    )
+    ))
     .await
     .unwrap();
     import::dismiss(&db.conn(), id).unwrap();
@@ -777,9 +845,15 @@ async fn an_email_deleted_from_gmail_since_is_imported_again() {
         .await;
     let id = start(&db, account, &source, opts);
     let (report, _) = collector();
-    run::run(db.clone(), gmail, id, Arc::new(Control::default()), report)
-        .await
-        .unwrap();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
     assert_eq!(import::progress(&db.conn(), id).unwrap().done, 1);
     assert_eq!(fake.added().len(), 2);
 }
@@ -806,9 +880,15 @@ async fn a_large_email_goes_in_pieces_and_a_lost_piece_is_sent_again() {
     let id = start(&db, account, &source, options());
     let (gmail, _) = client(&server.uri());
     let (report, seen) = collector();
-    run::run(db.clone(), gmail, id, Arc::new(Control::default()), report)
-        .await
-        .unwrap();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
     assert_eq!(import::progress(&db.conn(), id).unwrap().done, 1);
     let state = fake.state();
     let total = state.uploads[0].total;
@@ -848,9 +928,15 @@ async fn a_label_deleted_meanwhile_is_made_again_not_blamed_on_the_email() {
     let id = start(&db, account, &source, options());
     let (gmail, _) = client(&server.uri());
     let (report, _) = collector();
-    run::run(db.clone(), gmail, id, Arc::new(Control::default()), report)
-        .await
-        .unwrap();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
     let progress = import::progress(&db.conn(), id).unwrap();
     assert_eq!((progress.done, progress.skipped), (1, 0));
     let made = server
@@ -920,13 +1006,13 @@ async fn a_label_made_meanwhile_is_found_and_one_gmail_refuses_pauses() {
     .unwrap();
     let (gmail, _) = client(&server.uri());
     let (report, _) = collector();
-    run::run(
+    within(run::run(
         db.clone(),
         gmail.clone(),
         id,
         Arc::new(Control::default()),
         report,
-    )
+    ))
     .await
     .unwrap();
     assert_eq!(fake.added()[0].0, serde_json::json!(["Lx"]));
@@ -949,4 +1035,172 @@ async fn a_label_made_meanwhile_is_found_and_one_gmail_refuses_pauses() {
     assert_eq!(progress.pause_reason, Some(PauseReason::LabelRefused));
     let detail = progress.pause_detail.unwrap();
     assert!(detail.contains("Clients/Fernhill") && detail.contains("Invalid label name"));
+}
+
+#[tokio::test]
+async fn an_upload_left_unknown_by_a_stopped_import_is_asked_about_by_the_next() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = export(dir.path(), &email("Maybe in", "maybe"), "", "");
+    let server = MockServer::start().await;
+    mount_labels(&server).await;
+    let fake = FakeGmail::mount(&server).await;
+    // Gmail takes the email, but its answer is lost and it's down after.
+    fake.state().faults = VecDeque::from([(503, true), (503, false)]);
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let account = add_account(&db);
+    let id = start(&db, account, &source, options());
+    let (gmail, _) = client(&server.uri());
+    run_until_waiting(&db, &gmail, id).await;
+    // Stopped and its report closed before Gmail could be asked.
+    run::mark_stopped(&db, id).unwrap();
+    import::dismiss(&db.conn(), id).unwrap();
+    fake.state().faults.clear();
+
+    let id = start(&db, account, &source, options());
+    let (report, _) = collector();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
+    assert_eq!(import::progress(&db.conn(), id).unwrap().done, 1);
+    assert_eq!(fake.state().uploads.len(), 1, "began a second upload");
+    assert_eq!(fake.added().len(), 1);
+}
+
+#[tokio::test]
+async fn a_refusal_of_an_upload_begun_earlier_begins_a_new_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = export(dir.path(), "", &email("Board deck", "b"), "");
+    let server = MockServer::start().await;
+    mount_labels(&server).await;
+    let fake = FakeGmail::mount(&server).await;
+    fake.state().faults = VecDeque::from([(503, false), (503, false)]);
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let account = add_account(&db);
+    let id = start(&db, account, &source, options());
+    let (gmail, _) = client(&server.uri());
+    run_until_waiting(&db, &gmail, id).await;
+    // Meanwhile its label was deleted and made again: Gmail refuses the
+    // upload begun with the old one.
+    {
+        let mut state = fake.state();
+        state.faults.clear();
+        state.refuse_upload = Some(1);
+    }
+    let (report, _) = collector();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
+    let progress = import::progress(&db.conn(), id).unwrap();
+    assert_eq!((progress.done, progress.skipped), (1, 0));
+    assert_eq!(fake.state().uploads.len(), 2);
+}
+
+#[tokio::test]
+async fn a_resume_takes_back_a_stop_not_yet_recorded() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = export(
+        dir.path(),
+        &format!("{}{}", email("One", "1"), email("Two", "2")),
+        "",
+        "",
+    );
+    let server = MockServer::start().await;
+    mount_labels(&server).await;
+    let fake = FakeGmail::mount(&server).await;
+    fake.state().hold = Duration::from_millis(300);
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let account = add_account(&db);
+    let id = start(&db, account, &source, options());
+    let (gmail, _) = client(&server.uri());
+    let control = Arc::new(Control::default());
+    let (report, _) = collector();
+    let task = tokio::spawn(run::run(db.clone(), gmail, id, control.clone(), report));
+    for _ in 0..500 {
+        if fake.state().piece_seen {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(control.stop());
+    assert!(control.go_on(), "the task had already ended");
+    within(task).await.unwrap().unwrap();
+    let progress = import::progress(&db.conn(), id).unwrap();
+    assert_eq!(progress.state, ImportState::Done);
+    assert_eq!(progress.done, 2);
+}
+
+#[tokio::test]
+async fn a_rate_limit_on_a_piece_is_waited_out_not_a_sign_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = export(dir.path(), &email("One", "1"), "", "");
+    let server = MockServer::start().await;
+    mount_labels(&server).await;
+    let fake = FakeGmail::mount(&server).await;
+    fake.state().faults = VecDeque::from([(403, false)]);
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let account = add_account(&db);
+    let id = start(&db, account, &source, options());
+    let (gmail, _) = client(&server.uri());
+    let (report, _) = collector();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
+    let progress = import::progress(&db.conn(), id).unwrap();
+    assert_eq!(progress.state, ImportState::Done);
+    assert_eq!(fake.added().len(), 1);
+}
+
+#[tokio::test]
+async fn an_upload_found_finished_later_gets_its_mailboxs_label_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = export(dir.path(), "", &email("Board deck", "b"), "");
+    let server = MockServer::start().await;
+    mount_labels(&server).await;
+    let fake = FakeGmail::mount(&server).await;
+    fake.state().faults = VecDeque::from([(503, true), (503, false)]);
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let account = add_account(&db);
+    let id = start(&db, account, &source, options());
+    let (gmail, _) = client(&server.uri());
+    run_until_waiting(&db, &gmail, id).await;
+    fake.state().faults.clear();
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/messages/m1/modify"))
+        .and(body_partial_json(
+            serde_json::json!({ "addLabelIds": ["L:Clients"] }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": "m1" })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (report, _) = collector();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
+    assert_eq!(import::progress(&db.conn(), id).unwrap().done, 1);
+    assert_eq!(fake.state().uploads.len(), 1);
 }

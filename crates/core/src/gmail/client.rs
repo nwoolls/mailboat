@@ -642,8 +642,9 @@ impl GmailClient {
     ///
     /// A piece that fails or gets no clear answer is followed by asking
     /// Gmail how much it has; tries that move nothing on are limited. An
-    /// upload Gmail no longer knows (they expire after about a week) is
-    /// `CoreError::NotFound`.
+    /// upload Gmail no longer knows (they expire after about a week), or an
+    /// address that isn't Google's, is `CoreError::NotFound`: the caller
+    /// begins a new one.
     pub async fn import_upload(
         &self,
         session: &str,
@@ -651,77 +652,54 @@ impl GmailClient {
         resume: bool,
         progress: &(dyn Fn(u64) -> bool + Send + Sync),
     ) -> Result<MessageRef> {
+        // Checked again here: the address comes from the cache.
+        if !upload_address_allowed(&self.base_url, session) {
+            return Err(CoreError::NotFound("not a Google upload address".into()));
+        }
         let total = raw.len();
         let mut sent = 0usize;
-        if resume {
-            match self.upload_status(session, total).await? {
-                UploadStatus::Done(done) => {
-                    progress(total as u64);
-                    return Ok(done);
-                }
-                UploadStatus::Has(n) => sent = n.min(total),
-            }
-        }
+        // Ask Gmail first: the upload was begun before.
+        let mut ask = resume;
         let mut stalled = 0u32;
         let mut refreshed = false;
         loop {
+            if ask {
+                match self.upload_status(session, total).await? {
+                    UploadStatus::Done(done) => {
+                        progress(total as u64);
+                        return Ok(done);
+                    }
+                    UploadStatus::Has(n) => sent = n,
+                }
+                ask = false;
+            }
             if !progress(sent as u64) {
                 return Err(CoreError::Cancelled);
             }
             let before = sent;
-            let end = (sent + IMPORT_CHUNK).min(total);
-            let token = self.tokens.access_token().await?;
-            let result = self
-                .http
-                .put(session)
-                .timeout(UPLOAD_TIMEOUT)
-                .bearer_auth(token)
-                .header(
-                    "Content-Range",
-                    format!("bytes {sent}-{}/{total}", end.saturating_sub(1)),
-                )
-                .body(raw[sent..end].to_vec())
-                .send()
-                .await;
-            let unclear = match result {
-                Err(_) => true,
-                Ok(response) => match response.status().as_u16() {
-                    200 | 201 => {
+            let mut wait = None;
+            if sent >= total {
+                // Gmail says it has every byte but gave no result: ask again
+                // rather than send an empty piece.
+                ask = true;
+            } else {
+                match self.put_piece(session, raw, sent).await? {
+                    Piece::Done(done) => {
                         progress(total as u64);
-                        return response.json().await.map_err(net_error);
+                        return Ok(done);
                     }
-                    308 => {
-                        // No Range means Gmail has none of it yet.
-                        sent = received(&response).unwrap_or(0).min(total);
-                        false
-                    }
-                    401 if !refreshed => {
+                    Piece::Has(n) => sent = n,
+                    Piece::SignIn(_) if !refreshed => {
                         self.tokens.invalidate().await;
                         refreshed = true;
-                        false
                     }
-                    401 => {
-                        let body = response.text().await.unwrap_or_default();
-                        return Err(CoreError::Auth(error_message(&body)));
+                    Piece::SignIn(message) => return Err(CoreError::Auth(message)),
+                    Piece::Unclear(after) => {
+                        ask = true;
+                        wait = after;
                     }
-                    404 | 410 => return Err(CoreError::NotFound("the upload expired".into())),
-                    // Busy, or no answer in time: Gmail may have the piece.
-                    408 | 429 | 500..=599 => {
-                        let status = response.status().as_u16();
-                        let body = response.text().await.unwrap_or_default();
-                        self.log(&format!(
-                            "import upload: HTTP {status}, asking how much Gmail has: {}",
-                            diagnostic(&body)
-                        ));
-                        true
-                    }
-                    // A refusal (of the email, or of the account).
-                    status => {
-                        let body = response.text().await.unwrap_or_default();
-                        return Err(api_error(status, &body));
-                    }
-                },
-            };
+                }
+            }
             if sent > before {
                 stalled = 0;
                 continue;
@@ -730,21 +708,59 @@ impl GmailClient {
             if stalled > self.retry.max_retries {
                 return Err(CoreError::Network("the upload stopped moving on".into()));
             }
-            tokio::time::sleep(self.retry.delay(stalled - 1, None)).await;
-            if unclear {
-                match self.upload_status(session, total).await? {
-                    UploadStatus::Done(done) => {
-                        progress(total as u64);
-                        return Ok(done);
-                    }
-                    UploadStatus::Has(n) => sent = n.min(total),
+            tokio::time::sleep(self.retry.delay(stalled - 1, wait)).await;
+        }
+    }
+
+    /// Sends the piece of `raw` from `sent` to the upload at `session`.
+    async fn put_piece(&self, session: &str, raw: &[u8], sent: usize) -> Result<Piece> {
+        let total = raw.len();
+        let end = (sent + IMPORT_CHUNK).min(total);
+        let token = self.tokens.access_token().await?;
+        let result = self
+            .http
+            .put(session)
+            .timeout(UPLOAD_TIMEOUT)
+            .bearer_auth(token)
+            .header("Content-Type", "message/rfc822")
+            .header("Content-Range", format!("bytes {sent}-{}/{total}", end - 1))
+            .body(raw[sent..end].to_vec())
+            .send()
+            .await;
+        let Ok(response) = result else {
+            // No answer: Gmail may have the piece.
+            return Ok(Piece::Unclear(None));
+        };
+        let status = response.status().as_u16();
+        let after = retry_after(&response);
+        match status {
+            200 | 201 => Ok(Piece::Done(response.json().await.map_err(net_error)?)),
+            308 => Ok(Piece::Has(received(&response, total)?)),
+            401 => {
+                let body = response.text().await.unwrap_or_default();
+                Ok(Piece::SignIn(error_message(&body)))
+            }
+            404 | 410 => Err(CoreError::NotFound("the upload expired".into())),
+            _ => {
+                let body = response.text().await.unwrap_or_default();
+                // Busy, or no answer in time: Gmail may have the piece.
+                if status == 408 || is_retryable(status, &body) {
+                    self.log(&format!(
+                        "import upload: HTTP {status}, asking how much Gmail has: {}",
+                        diagnostic(&body)
+                    ));
+                    Ok(Piece::Unclear(after))
+                } else {
+                    // A refusal (of the email, or of the account).
+                    Err(api_error(status, &body))
                 }
             }
         }
     }
 
     /// How much of a resumable upload Gmail has, or its result if it has
-    /// it all.
+    /// it all. Anything but a clear answer is a failure to reach Gmail (to
+    /// wait out), never a refusal of the email.
     async fn upload_status(&self, session: &str, total: usize) -> Result<UploadStatus> {
         let mut refreshed = false;
         loop {
@@ -762,7 +778,7 @@ impl GmailClient {
                 200 | 201 => Ok(UploadStatus::Done(
                     response.json().await.map_err(net_error)?,
                 )),
-                308 => Ok(UploadStatus::Has(received(&response).unwrap_or(0))),
+                308 => Ok(UploadStatus::Has(received(&response, total)?)),
                 401 if !refreshed => {
                     self.tokens.invalidate().await;
                     refreshed = true;
@@ -773,16 +789,12 @@ impl GmailClient {
                     Err(CoreError::Auth(error_message(&body)))
                 }
                 404 | 410 => Err(CoreError::NotFound("the upload expired".into())),
-                status @ (408 | 429 | 500..=599) => {
-                    let body = response.text().await.unwrap_or_default();
-                    Err(CoreError::Network(format!(
-                        "HTTP {status}: {}",
-                        diagnostic(&body)
-                    )))
-                }
                 status => {
                     let body = response.text().await.unwrap_or_default();
-                    Err(api_error(status, &body))
+                    Err(CoreError::Network(format!(
+                        "asking how an upload went: HTTP {status}: {}",
+                        diagnostic(&body)
+                    )))
                 }
             };
         }
@@ -1286,11 +1298,45 @@ fn upload_address_allowed(base: &str, session: &str) -> bool {
                 .is_some_and(|h| h == "googleapis.com" || h.ends_with(".googleapis.com")))
 }
 
-/// The bytes a resumable upload's `308` says Gmail has (`Range: bytes=0-N`).
-fn received(response: &Response) -> Option<usize> {
-    let range = response.headers().get("range")?.to_str().ok()?;
-    let last: usize = range.rsplit('-').next()?.trim().parse().ok()?;
-    Some(last + 1)
+/// What one piece of a resumable upload got.
+enum Piece {
+    Done(MessageRef),
+    /// The bytes Gmail has so far.
+    Has(usize),
+    /// The sign-in was refused: Gmail's message.
+    SignIn(String),
+    /// No clear answer: ask Gmail how much it has (after `Retry-After`).
+    Unclear(Option<Duration>),
+}
+
+fn retry_after(response: &Response) -> Option<Duration> {
+    response
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map(Duration::from_secs)
+}
+
+/// The bytes a resumable upload's `308` says Gmail has: none without a
+/// `Range` header, else `bytes=0-N` with N inside the upload. Anything else
+/// is a failure to reach Gmail properly, never a count to trust.
+fn received(response: &Response, total: usize) -> Result<usize> {
+    let Some(range) = response.headers().get("range") else {
+        return Ok(0);
+    };
+    let last = range
+        .to_str()
+        .ok()
+        .and_then(|r| r.strip_prefix("bytes=0-"))
+        .and_then(|n| n.trim().parse::<usize>().ok())
+        .filter(|&n| n < total);
+    match last {
+        Some(n) => Ok(n + 1),
+        None => Err(CoreError::Network(
+            "Gmail answered the upload with an unexpected range".into(),
+        )),
+    }
 }
 
 /// Which failures a request may be sent again after.
@@ -1423,6 +1469,38 @@ pub(crate) fn net_error(e: reqwest::Error) -> CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_googles_upload_addresses_are_used() {
+        let base = "https://gmail.googleapis.com";
+        assert!(upload_address_allowed(
+            base,
+            "https://gmail.googleapis.com/upload/x?upload_id=1"
+        ));
+        assert!(upload_address_allowed(
+            base,
+            "https://www.googleapis.com/upload/x"
+        ));
+        assert!(!upload_address_allowed(
+            base,
+            "http://www.googleapis.com/upload/x"
+        ));
+        assert!(!upload_address_allowed(
+            base,
+            "https://googleapis.com.example/x"
+        ));
+        assert!(!upload_address_allowed(base, "https://x.example/x"));
+        assert!(!upload_address_allowed(base, "not an address"));
+        // A stand-in on this computer, in tests.
+        assert!(upload_address_allowed(
+            "http://127.0.0.1:9000",
+            "http://127.0.0.1:9000/session/1"
+        ));
+        assert!(!upload_address_allowed(
+            "http://127.0.0.1:9000",
+            "http://127.0.0.1:9001/session/1"
+        ));
+    }
 
     /// Proxy pages and malformed JSON can echo request paths and queries.
     /// Neither returned errors nor diagnostic detail may copy those bodies.

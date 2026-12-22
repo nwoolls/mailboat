@@ -791,12 +791,13 @@ CREATE TABLE IF NOT EXISTS contact_photos (
 /// mailboxes chosen, with the label each gets and running counts for the
 /// progress. `import_items` is each email's place in its mbox file, a
 /// fingerprint of its bytes and its state (`pending`, `sending` once Gmail
-/// gave it an upload address, kept in `upload_url` so a resumed import asks
-/// Gmail how that upload ended, `done` with Gmail's ID, `skipped` with
-/// why). These go when the person closes the import's report.
+/// gave it an upload address, `done` with Gmail's ID, `skipped` with why).
+/// These go when the person closes the import's report.
 /// `imported_emails` keeps, per account, the fingerprint of each email
-/// imported and Gmail's ID for it, so no email is ever imported twice; it
-/// goes with the account.
+/// imported and Gmail's ID for it, so no email is ever imported twice, and
+/// `import_uploads` the address of an upload begun and not yet known to
+/// have ended, so a later run (of this import or another) asks Gmail how it
+/// ended before sending the email again. Both go with the account.
 pub const MIGRATION_V42: &str = r#"
 CREATE TABLE IF NOT EXISTS imports (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -835,7 +836,6 @@ CREATE TABLE IF NOT EXISTS import_items (
   byte_len INTEGER NOT NULL,
   digest BLOB NOT NULL,
   state TEXT NOT NULL,
-  upload_url TEXT,
   gmail_id TEXT,
   skip_reason TEXT,
   skip_detail TEXT
@@ -847,6 +847,12 @@ CREATE TABLE IF NOT EXISTS imported_emails (
   account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   digest BLOB NOT NULL,
   gmail_message_id TEXT NOT NULL,
+  PRIMARY KEY (account_id, digest)
+);
+CREATE TABLE IF NOT EXISTS import_uploads (
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  digest BLOB NOT NULL,
+  upload_url TEXT NOT NULL,
   PRIMARY KEY (account_id, digest)
 );
 "#;

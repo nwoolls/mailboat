@@ -49,8 +49,9 @@ pub(crate) fn file_name(path: &Path) -> String {
 
 /// Every email in the file, in order, with a fingerprint of each when
 /// `fingerprint` is set (it reads every byte through SHA-256, so counting
-/// alone leaves it off). `progress` hears the bytes read so far, and stops
-/// the scan (`CoreError::Cancelled`) by answering false.
+/// alone leaves it off). `progress` hears the bytes read so far, every MiB
+/// and at the end, and stops the scan (`CoreError::Cancelled`) by answering
+/// false.
 ///
 /// The separator is one empty line: an email's own trailing empty lines,
 /// past the one before the next From_ line, stay part of it.
@@ -83,7 +84,7 @@ pub fn scan(
         }
         let line_start = pos;
         pos += read as u64;
-        if pos - last_report >= 8 << 20 {
+        if pos - last_report >= 1 << 20 {
             last_report = pos;
             if !progress(pos) {
                 return Err(CoreError::Cancelled);
@@ -121,7 +122,9 @@ pub fn scan(
         };
         found.push(finish(offset, end, ctx));
     }
-    progress(pos);
+    if !progress(pos) {
+        return Err(CoreError::Cancelled);
+    }
     Ok(found)
 }
 
@@ -160,6 +163,32 @@ pub fn read_checked(path: &Path, span: Span, fingerprint: &[u8]) -> Result<Vec<u
         )));
     }
     Ok(unescape(&raw))
+}
+
+/// Checks that the bytes at `span` are the ones [`scan`] fingerprinted,
+/// reading them a piece at a time (an email can be larger than Gmail
+/// takes).
+pub fn check(path: &Path, span: Span, fingerprint: &[u8]) -> Result<()> {
+    let mut file = File::open(path).map_err(|e| io_error(path, e))?;
+    file.seek(SeekFrom::Start(span.offset))
+        .map_err(|e| io_error(path, e))?;
+    let mut ctx = digest::Context::new(&digest::SHA256);
+    let mut left = span.len;
+    let mut buf = vec![0u8; 1 << 20];
+    while left > 0 {
+        let want = buf.len().min(usize::try_from(left).unwrap_or(usize::MAX));
+        file.read_exact(&mut buf[..want])
+            .map_err(|e| io_error(path, e))?;
+        ctx.update(&buf[..want]);
+        left -= want as u64;
+    }
+    if ctx.finish().as_ref() != fingerprint {
+        return Err(CoreError::Invalid(format!(
+            "{} changed since it was read",
+            file_name(path)
+        )));
+    }
+    Ok(())
 }
 
 fn read_raw(path: &Path, span: Span) -> Result<Vec<u8>> {
@@ -276,6 +305,8 @@ From c@x.example Mon Jan  1 00:00:00 2024\r\nSubject: C\r\n\r\nEnd\r\n",
         std::fs::write(f.path(), other).unwrap();
         assert!(read_checked(f.path(), found[0].span, &found[0].digest).is_err());
         assert!(read_checked(f.path(), found[1].span, &found[1].digest).is_ok());
+        assert!(check(f.path(), found[0].span, &found[0].digest).is_err());
+        assert!(check(f.path(), found[1].span, &found[1].digest).is_ok());
     }
 
     #[test]
@@ -283,6 +314,12 @@ From c@x.example Mon Jan  1 00:00:00 2024\r\nSubject: C\r\n\r\nEnd\r\n",
         let f = write(&"From a@x.example Mon Jan  1 00:00:00 2024\nX\n\n".repeat(400_000));
         assert!(matches!(
             scan(f.path(), false, |_| false),
+            Err(CoreError::Cancelled)
+        ));
+        // A file under a MiB hears it at its end.
+        let small = write(TWO);
+        assert!(matches!(
+            scan(small.path(), false, |_| false),
             Err(CoreError::Cancelled)
         ));
     }

@@ -74,11 +74,11 @@ impl Control {
         !asked.ended
     }
 
-    /// Takes back a pause the task hasn't acted on yet. False when its
-    /// task has ended, so the caller starts a new one.
+    /// Takes back a pause or stop the task hasn't recorded yet: it carries
+    /// on. False when its task has ended, so the caller starts a new one.
     pub fn go_on(&self) -> bool {
         let mut asked = self.lock();
-        if asked.wish == Wish::Pause {
+        if !asked.ended {
             asked.wish = Wish::Go;
         }
         !asked.ended
@@ -121,17 +121,35 @@ pub fn mark_stopped(db: &Db, id: ImportId) -> Result<()> {
 }
 
 /// Points a paused import at its export's new place, checking that it's
-/// the same export: every mailbox there, holding the same emails. The
-/// caller makes sure its task has ended.
+/// the same export: every mailbox there, holding the same emails (the first
+/// email recorded for each, checked against its fingerprint; every email is
+/// checked again as it's sent). The export is read without the cache's
+/// lock. The caller makes sure its task has ended.
 pub fn relocate(db: &Db, id: ImportId, source: &str) -> Result<()> {
     if store::import(&db.conn(), id)?.state != ImportState::Paused {
         return Err(CoreError::Invalid("pause the import first".into()));
     }
-    let found: Vec<_> = export::find(std::path::Path::new(source))?
-        .into_iter()
-        .map(|m| (m.path, m.file))
-        .collect();
-    store::relocate(&mut db.conn(), id, source, &found)
+    let found = export::find(std::path::Path::new(source))?;
+    let first = store::first_emails(&db.conn(), id)?;
+    let mut files = Vec::with_capacity(first.len());
+    for (mailbox, first) in first {
+        let wrong = || {
+            CoreError::Invalid(format!(
+                "this isn't the export the import started from (mailbox {})",
+                mailbox.path.join("/")
+            ))
+        };
+        let file = found
+            .iter()
+            .find(|m| m.path == mailbox.path)
+            .map(|m| m.file.clone())
+            .ok_or_else(wrong)?;
+        if let Some((span, digest)) = first {
+            mbox::check(&file, span, &digest).map_err(|_| wrong())?;
+        }
+        files.push((mailbox.id, file));
+    }
+    store::relocate(&mut db.conn(), id, source, &files)
 }
 
 /// Why a step couldn't finish.
@@ -202,6 +220,9 @@ struct End {
     state: ImportState,
     reason: Option<PauseReason>,
     detail: Option<String>,
+    /// The person asked for it (a pause or stop), so a resume taken before
+    /// it's recorded undoes it.
+    asked: bool,
 }
 
 impl End {
@@ -210,6 +231,7 @@ impl End {
             state: ImportState::Paused,
             reason: Some(reason),
             detail: None,
+            asked: false,
         }
     }
 
@@ -218,17 +240,19 @@ impl End {
             state,
             reason: None,
             detail: None,
+            asked: false,
         }
     }
 }
 
 /// What the person asked for, if it ends the run.
 fn asked(control: &Control) -> Option<End> {
-    match control.wish() {
-        Wish::Go => None,
-        Wish::Pause => Some(End::paused(PauseReason::Asked)),
-        Wish::Stop => Some(End::of(ImportState::Stopped)),
-    }
+    let end = match control.wish() {
+        Wish::Go => return None,
+        Wish::Pause => End::paused(PauseReason::Asked),
+        Wish::Stop => End::of(ImportState::Stopped),
+    };
+    Some(End { asked: true, ..end })
 }
 
 /// Runs (or goes on with) an import until it's done, paused or stopped,
@@ -242,15 +266,20 @@ pub async fn run(
     control: Arc<Control>,
     report: Report,
 ) -> Result<()> {
-    let result = drive(&db, &gmail, id, &control, &report).await;
-    let end = match &result {
-        Ok(end) => end.clone(),
-        Err(_) => Some(End::paused(PauseReason::Asked)),
-    };
-    let written = {
+    loop {
+        let result = drive(&db, &gmail, id, &control, &report).await;
+        let end = match &result {
+            Ok(end) => end.clone(),
+            Err(_) => Some(End::paused(PauseReason::Asked)),
+        };
         let mut asked = control.lock();
+        // Resumed after the run decided to pause or stop for the person,
+        // before that was recorded: carry on.
+        if asked.wish == Wish::Go && end.as_ref().is_some_and(|e| e.asked) {
+            continue;
+        }
         asked.ended = true;
-        match end {
+        let written = match end {
             None => Ok(()),
             Some(end) => {
                 let end = if asked.wish == Wish::Stop && end.state != ImportState::Done {
@@ -260,10 +289,11 @@ pub async fn run(
                 };
                 store::set_state(&db.conn(), id, end.state, end.reason, end.detail.as_deref())
             }
-        }
-    };
-    emit(&db, id, None, false, &report);
-    result.and(written)
+        };
+        drop(asked);
+        emit(&db, id, None, false, &report);
+        return result.and(written);
+    }
 }
 
 /// The run itself. `None` when there was nothing to do (already finished).
@@ -299,16 +329,17 @@ async fn drive(
         };
         match prepared {
             Ok(()) => {}
+            // Asked to pause or stop (or resumed meanwhile, and the run
+            // goes on).
             Err(CoreError::Cancelled) => {
-                return Ok(Some(
-                    asked(control).unwrap_or(End::paused(PauseReason::Asked)),
-                ))
+                return Ok(Some(asked(control).unwrap_or(End {
+                    asked: true,
+                    ..End::paused(PauseReason::Asked)
+                })))
             }
-            // An export that can't be read now (moved during the read).
-            Err(_) if boxes.iter().any(|b| !b.file.is_file()) => {
-                return Ok(Some(End::paused(PauseReason::SourceMissing)))
-            }
-            Err(e) => return Err(e),
+            Err(e @ CoreError::Db(_)) => return Err(e),
+            // An export that can't be read now (moved, or unreadable).
+            Err(_) => return Ok(Some(End::paused(PauseReason::SourceMissing))),
         }
     }
     // Labels found in an earlier run may have been deleted or renamed in
@@ -376,6 +407,9 @@ fn prepare(
     let mut position = 0i64;
     let mut read_before = 0u64;
     for mailbox in boxes {
+        if control.wish() != Wish::Go {
+            return Err(CoreError::Cancelled);
+        }
         let found = mbox::scan(&mailbox.file, true, |pos| {
             if control.wish() != Wish::Go {
                 return false;
@@ -517,9 +551,11 @@ async fn send_one(
         return skip("The email is empty.");
     }
 
-    let (session, resume) = match &item.upload_url {
-        // Begun before: Gmail may have some or all of it.
-        Some(url) => (url.clone(), true),
+    // Begun before (by this import or an earlier one): Gmail may have
+    // some or all of it.
+    let begun = store::upload(&db.conn(), row.account_id, &item.digest)?;
+    let (session, resume) = match begun {
+        Some(url) => (url, true),
         None => {
             // Imported before (in another mailbox, or an earlier import):
             // add this mailbox's labels to the copy Gmail has.
@@ -549,14 +585,14 @@ async fn send_one(
                     Err(CoreError::NotFound(_)) => {
                         store::forget_imported(&db.conn(), row.account_id, &item.digest)?;
                     }
-                    Err(e) => return Err(e.into()),
+                    Err(e) => return refused(db, gmail, id, row, &item, &labels, e).await,
                 }
             }
             let url = match gmail.import_session(&labels, raw.len()).await {
                 Ok(url) => url,
-                Err(e) => return refused(db, gmail, id, &item, &labels, e).await,
+                Err(e) => return refused(db, gmail, id, row, &item, &labels, e).await,
             };
-            store::mark_sending(&db.conn(), item.id, &url)?;
+            store::mark_sending(&mut db.conn(), row.account_id, item.id, &item.digest, &url)?;
             (url, false)
         }
     };
@@ -573,6 +609,25 @@ async fn send_one(
     };
     match gmail.import_upload(&session, &raw, resume, &progress).await {
         Ok(done) => {
+            // Begun in an earlier run, perhaps with the mailbox's label
+            // since deleted and made again: give it the label as it is.
+            if let (true, Some(label)) = (resume, &mailbox.label_id) {
+                match gmail.modify_message(&done.id, &[label], &[]).await {
+                    Ok(()) => {}
+                    // Deleted again at once: import it afresh.
+                    Err(CoreError::NotFound(_)) => {
+                        store::forget_upload(&db.conn(), row.account_id, &item.digest)?;
+                        return Ok(());
+                    }
+                    // The label gone again: look it up, then ask once more
+                    // (the upload is still recorded, so nothing is sent).
+                    Err(e) if refusal(&e).is_some() => {
+                        store::clear_label_ids(&db.conn(), id)?;
+                        return Ok(());
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            }
             store::mark_done(
                 &mut db.conn(),
                 row.account_id,
@@ -583,23 +638,32 @@ async fn send_one(
             )?;
             Ok(())
         }
-        // The upload expired (a week or more since it began): send afresh.
+        // The upload expired (a week or more since it began), or its
+        // address isn't one to use: send afresh.
         Err(CoreError::NotFound(_)) => {
-            store::reset_item(&db.conn(), item.id)?;
+            store::forget_upload(&db.conn(), row.account_id, &item.digest)?;
             Ok(())
         }
-        Err(e) => refused(db, gmail, id, &item, &labels, e).await,
+        // Refused at the end of an upload begun in an earlier run: its
+        // labels may be ones since deleted. Begin a new one with the labels
+        // as they are; only a refusal of that one skips the email.
+        Err(e) if resume && refusal(&e).is_some() => {
+            store::forget_upload(&db.conn(), row.account_id, &item.digest)?;
+            Ok(())
+        }
+        Err(e) => refused(db, gmail, id, row, &item, &labels, e).await,
     }
 }
 
-/// After Gmail answered an email's upload with `e`: a refusal of the
-/// email skips it, with Gmail's answer. Gmail refuses a label deleted
-/// meanwhile the same way, so the labels are checked first; if one is
-/// gone, they're looked up (or made) again and the email is sent afresh.
+/// After Gmail answered a request for an email with `e`: a refusal skips
+/// the email, with Gmail's answer. Gmail refuses a label deleted meanwhile
+/// the same way, so the labels are checked first; if one is gone, they're
+/// looked up (or made) again and the email is sent afresh.
 async fn refused(
     db: &Db,
     gmail: &GmailClient,
     id: ImportId,
+    row: &store::ImportRow,
     item: &store::ItemRow,
     labels: &[&str],
     e: CoreError,
@@ -607,6 +671,8 @@ async fn refused(
     let Some(detail) = refusal(&e) else {
         return Err(e.into());
     };
+    // Whatever upload there was can't finish now.
+    store::forget_upload(&db.conn(), row.account_id, &item.digest)?;
     let there: Vec<String> = gmail
         .labels()
         .await?
@@ -616,7 +682,6 @@ async fn refused(
         .collect();
     if labels.iter().any(|l| !there.iter().any(|t| t == l)) {
         store::clear_label_ids(&db.conn(), id)?;
-        store::reset_item(&db.conn(), item.id)?;
         return Ok(());
     }
     store::mark_skipped(

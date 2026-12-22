@@ -13594,12 +13594,14 @@ Releasing).*
         follows bytes, since a few large attachments take most of the time.
       - An email too large for Gmail's upload limit (150 MB for the whole
         encoded email), or one Gmail refuses, is skipped and listed at the
-        end with its reason, so none goes missing silently. Large emails
-        use the resumable upload.
+        end with its reason, so none goes missing silently. Every email
+        goes through the resumable upload.
       - An import that stops (quit, sleep, a lost connection) picks up
         where it left off, and running it again never adds an email twice:
         the app keeps its own record of what it imported, since Gmail
-        doesn't reliably skip duplicates.
+        doesn't reliably skip duplicates. Gmail forgets an unfinished
+        upload after about a week, so an email cut off
+        mid-upload and not resumed by then is sent again.
       Effort: medium (parse mbox, keep to the quota, the label choice, a
       progress sheet). The privacy policy and Settings → Privacy say that
       a file the person picks is uploaded to their Gmail.
@@ -13828,10 +13830,11 @@ Releasing).*
       - Import: the policy's list of what leaves the computer says an
         export the person chooses is uploaded to their own Gmail, and its
         list of what is stored adds the import's record (each email's place
-        in the export, the address of its upload while it's under way, and
-        Gmail's answer when it refused an email or a label, until the report
-        is closed; a fingerprint of each imported email and Gmail's ID for
-        it, deleted with the account and by Delete all data); a feature card and a `docs/FEATURES.md` line,
+        in the export and Gmail's answer when it refused an email or a
+        label, until the report is closed; a fingerprint of each imported
+        email and Gmail's ID for it, and the address of an upload until it
+        ends, deleted with the account and by Delete all data); a feature
+        card and a `docs/FEATURES.md` line,
         with pictures of the three sheets in demo mode.
 
 ## 1.0.0
