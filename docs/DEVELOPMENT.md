@@ -85,11 +85,11 @@ Newer features to try in the demo:
 - **The update notice.** About 20 seconds after the demo opens, if Settings
   → About → "Check for updates automatically" is on (it is at first), the
   notice offers an update; "Check for updates" offers it at any time. The
-  version offered is the app's own, so What's new opens that version's
-  release page, which exists once the version is published (a branch
-  already at the next, unpublished version opens a missing page). Install
-  shows a made-up download, then says the demo installs nothing. Nothing is
-  fetched. `MAILBOAT_DEMO_UPDATE_AFTER=<seconds>` changes when the notice
+  version offered is the app's own, so What's new shows that version's page
+  from the website, as outside the demo (a branch whose version has no page
+  yet shows "Couldn't load what's new"). Install shows a made-up download,
+  then says the demo installs nothing; no update is fetched.
+  `MAILBOAT_DEMO_UPDATE_AFTER=<seconds>` changes when the notice
   comes, and `=off` leaves it out (the screenshots do).
 
 The made-up mail lives in `demo/mail.json` (reserved `.example` addresses
@@ -1200,9 +1200,13 @@ release docs.
   version (or a beta of one) from 0.7.0 on that has no page.
 - It is more than the changelog: headings, a few sentences for a bigger
   feature, the release's pictures and loops where they help, and a
-  "Smaller changes" list. Pictures go in the page's folder; loops go in
-  `website/video/`, the only folder served with the byte ranges the Mac's
-  web view needs to play a video (`website/README.md`). Start from an earlier version's page. It says
+  "Smaller changes" list. Pictures go in the page's folder, and so do
+  loops, as animated WebP images (`<img>`), not videos: the app shows the
+  page in a frame without scripts, where an image's animation plays and a
+  video doesn't (`check:website` refuses a `<video>` there). To make one
+  from a demo-mode clip, take its frames with `ffmpeg` and join them with
+  `img2webp -loop 0 -lossy` (Homebrew's `webp`). Give each loop a still for people who ask for less motion, with no script: `<picture><source media="(prefers-reduced-motion: reduce)" srcset="still.webp" /><img src="loop.webp" alt="…" /></picture>`. There's no zoom on a picture in the app, so
+  size each to read at the sheet's width. Start from an earlier version's page. It says
   only what the version does, in the same words for both routes (paid and
   free), and pictures only demo mode.
 - The release docs pull request after the stable release (below) reuses
@@ -1212,7 +1216,8 @@ release docs.
   button above it. The site's other pages refuse to be framed, so every link
   from a What's new page that leads elsewhere opens in a new window
   (`target="_blank" rel="noopener"`); `check:website` checks that, and that
-  `website/_headers` lets only the app's window frame `/whats-new/*`.
+  `website/_headers` lets only the app's window, and the dev server for a
+  development build, frame `/whats-new/*`.
 
 ### Release docs
 

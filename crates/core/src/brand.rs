@@ -11,6 +11,9 @@ pub const SHORT_NAME: &str = env!("BRAND_SHORT_NAME");
 pub const ID: &str = env!("BRAND_ID");
 /// Starts the environment variables people can set (`<PREFIX>_GOOGLE_…`).
 pub const ENV_PREFIX: &str = env!("BRAND_ENV_PREFIX");
+/// The app's website (`https://` and the host, no trailing slash): the
+/// update server and each version's What's new page (`whats_new`).
+pub const WEBSITE: &str = env!("BRAND_WEBSITE");
 
 /// The app's version, from `package.json` (the one place it is written;
 /// `tauri.conf.json` points at it too). Releases bump it with Changesets.
@@ -71,5 +74,12 @@ mod tests {
         assert!(parts
             .iter()
             .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')));
+        let host = WEBSITE
+            .strip_prefix("https://")
+            .expect("the website is HTTPS");
+        assert!(
+            !host.is_empty() && !host.contains(['/', ':', '?', '#']),
+            "the website is https:// and a host only, got {WEBSITE}"
+        );
     }
 }

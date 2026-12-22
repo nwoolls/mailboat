@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   canCheck,
   describeUpdate,
+  pageVersion,
   percent,
   releaseNotesUrl,
   showNotice,
   type UpdateState,
+  whatsNewSubtitle,
 } from "./update";
 
 const available: UpdateState = { kind: "available", version: "0.2.0" };
@@ -98,5 +100,27 @@ describe("releaseNotesUrl", () => {
   it("is nothing for a version that isn't one", () => {
     for (const odd of ["", "latest", "0.3", "1.0.0/../../x", "1.0.0?q=1", "1.0.0 "])
       expect(releaseNotesUrl(repo, odd)).toBeNull();
+  });
+});
+
+describe("pageVersion", () => {
+  it("is the version, or for a beta the version it leads to", () => {
+    expect(pageVersion("0.7.0")).toBe("0.7.0");
+    expect(pageVersion("0.8.0-beta.2")).toBe("0.8.0");
+    expect(pageVersion("1.0.0-rc.1+build.5")).toBe("1.0.0");
+    expect(pageVersion("1.0.0+build.5")).toBe("1.0.0");
+  });
+  it("is nothing for a version that isn't one", () => {
+    for (const odd of ["", "latest", "0.7", "v0.7.0", "0.7.0-", "0.7.0/../x", "0.7.0 "])
+      expect(pageVersion(odd)).toBeNull();
+  });
+});
+
+describe("whatsNewSubtitle", () => {
+  it("says which version you have, and when this one is on offer", () => {
+    expect(whatsNewSubtitle("0.7.0", false)).toBe("You have 0.7.0.");
+    expect(whatsNewSubtitle("0.7.0", true)).toBe("Ready to install. You have 0.7.0.");
+    expect(whatsNewSubtitle(undefined, true)).toBe("Ready to install.");
+    expect(whatsNewSubtitle(undefined, false)).toBeNull();
   });
 });

@@ -25,6 +25,8 @@ import { dismissToast, useToast } from "../../src/shared/lib/toast";
 import { Toast } from "../../src/shared/ui/Toast";
 
 import { UpdateNotice } from "../../src/features/updates/ui/UpdateNotice";
+import { WhatsNewSheet } from "../../src/features/updates/ui/WhatsNewSheet";
+import { checkForUpdates, useUpdateEvents } from "../../src/features/updates/ui/updateStore";
 import { SettingsPage } from "../../src/features/settings/ui/SettingsPage";
 import type { SettingsSectionId } from "../../src/features/settings/model/sections";
 import { Sidebar } from "../../src/features/accounts/ui/Sidebar";
@@ -132,6 +134,8 @@ export function Harness({
         <div className="fixed top-12 right-3 z-50">
           <UpdateNotice />
         </div>
+        <WhatsNewSheet />
+        <UpdateEvents />
         <HarnessToast />
       </div>
     );
@@ -398,3 +402,13 @@ function harnessRecord(name: string) {
   const w = window as unknown as { __order?: string[] };
   (w.__order ??= []).push(name);
 }
+
+/** Rust's update events, as the Shell listens for them (`&offerEvents=1`). */
+function UpdateEvents() {
+  useUpdateEvents();
+  return null;
+}
+
+// A look started while the sheet covers Settings' button.
+(window as unknown as { __checkForUpdates?: () => Promise<void> }).__checkForUpdates =
+  checkForUpdates;

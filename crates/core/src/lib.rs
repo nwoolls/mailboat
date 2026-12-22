@@ -40,6 +40,7 @@ pub mod sync;
 pub mod templates;
 pub mod unsubscribe;
 pub mod vacation;
+pub mod whats_new;
 
 pub use error::{CoreError, Result};
 pub use reqwest;

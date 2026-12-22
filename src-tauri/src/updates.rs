@@ -281,6 +281,17 @@ pub async fn update_check(app: AppHandle) -> CmdResult<Option<UpdateInfo>> {
     Ok(look(&app).await?.as_ref().map(info))
 }
 
+/// The address of the What's new page for `version` (a beta's is the page
+/// of the version it leads to), if the website has it: `None` when the
+/// website says there's no such page. The window shows the page in a frame
+/// only once this found it, since it can't see inside the frame to tell a
+/// missing page from a loaded one (`mail_core::whats_new`).
+#[tauri::command]
+#[specta::specta]
+pub async fn whats_new_page(version: String) -> CmdResult<Option<String>> {
+    Ok(mail_core::whats_new::find_page(&version).await?)
+}
+
 /// Downloads the newer version, checks its signature, installs it and
 /// starts it. Progress goes to the window as events.
 #[tauri::command]
@@ -412,9 +423,10 @@ pub fn watch(app: AppHandle) {
 }
 
 /// Demo mode shows the update notice with nothing behind it: it offers an
-/// update, its What's new opens the release notes of the app's own version
-/// (a real page), and Install shows a made-up download, then says the demo
-/// installs nothing. Nothing is fetched and the app isn't touched, so what
+/// update of the app's own version, whose What's new shows that version's
+/// real page from the website, and Install shows a made-up download, then
+/// says the demo installs nothing. No update is fetched and the app isn't
+/// touched, so what
 /// the notice looks like can be shown (owner, 2026-11-20). Outside the demo,
 /// none of this runs.
 fn is_demo(app: &AppHandle) -> bool {
@@ -422,8 +434,8 @@ fn is_demo(app: &AppHandle) -> bool {
         .is_some_and(|s| s.demo.is_some())
 }
 
-/// The update the demo offers: the app's own version, whose release page
-/// exists, for What's new.
+/// The update the demo offers: the app's own version, whose What's new page
+/// is on the website once the version pull request has merged.
 fn demo_update() -> UpdateInfo {
     UpdateInfo {
         version: mail_core::brand::VERSION.to_string(),

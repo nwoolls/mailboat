@@ -102,8 +102,9 @@ import { describeImageCache, IMAGE_CACHE_SIZES } from "../model/imageCache";
 import { APP_NAME } from "../../../shared/lib/brand";
 import { leavesRows, staysOnThisComputer } from "../model/privacy";
 import type { SettingsSectionId } from "../model/sections";
-import { canCheck, describeUpdate } from "../../updates/model/update";
+import { canCheck, describeUpdate, pageVersion } from "../../updates/model/update";
 import { checkForUpdates, installUpdate, useUpdateState } from "../../updates/ui/updateStore";
+import { openWhatsNew } from "../../updates/ui/whatsNewStore";
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -119,7 +120,13 @@ export function GeneralSection() {
     <>
       <SystemGroup />
       <Group title="About">
-        <Row label={`${APP_NAME}`} description={info ? `Version ${info.version}` : undefined} />
+        <Row label={`${APP_NAME}`} description={info ? `Version ${info.version}` : undefined}>
+          {info && (
+            <Button onClick={() => openWhatsNew({ from: "app" })}>
+              What’s new in {pageVersion(info.version) ?? info.version}
+            </Button>
+          )}
+        </Row>
         <Row label="Updates" description={describeUpdate(update)}>
           {update.kind === "available" ? (
             <Button onClick={() => void installUpdate()}>Install and restart</Button>

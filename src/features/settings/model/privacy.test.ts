@@ -133,16 +133,18 @@ describe("what leaves the computer", () => {
   it("says a search can reach Google, and that updates carry no mail", () => {
     expect(row(settings(), "google").gets).toContain("your search words, typed or saved");
     expect(row(settings(), "updates").gets).toBe(
-      "A request for a small file, with no mail and not the app's version. Installing an update downloads it from GitHub.",
+      "A request for a small file, with no mail and not the app's version. Installing an update downloads it from GitHub. What's new shows a version's page from the website, which sees that version.",
     );
   });
 
   it("follows the update setting and channel", () => {
     expect(row(settings(), "updates").when).toBe(
-      "At launch and about once a day, and when you press Check for updates or install.",
+      "At launch and about once a day, and when you press Check for updates, install or open What's new.",
     );
     const off = row(settings({ autoCheckUpdates: false, updateChannel: "beta" }), "updates");
-    expect(off.when).toBe("When you press Check for updates or install an update.");
+    expect(off.when).toBe(
+      "When you press Check for updates, install an update or open What's new.",
+    );
     expect(off.now).toBe("Not checking automatically, on the Beta channel.");
   });
 

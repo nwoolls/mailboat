@@ -176,6 +176,10 @@ describe("menu bar", () => {
     expect(new Set(listed).size).toBe(listed.length);
   });
 
+  it("puts What's new in macOS's Help menu", () => {
+    expect(MENU_BAR.find((m) => m.title === "Help")?.items).toEqual(["whatsNew"]);
+  });
+
   it("shows shortcuts as macOS does", () => {
     expect(accelLabel("Shift+Cmd+R", true)).toBe("⇧⌘R");
     expect(accelLabel("Ctrl+Cmd+A", true)).toBe("⌃⌘A");

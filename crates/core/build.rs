@@ -15,6 +15,7 @@ fn main() {
         ("shortName", "BRAND_SHORT_NAME"),
         ("id", "BRAND_ID"),
         ("envPrefix", "BRAND_ENV_PREFIX"),
+        ("website", "BRAND_WEBSITE"),
     ] {
         let value = brand[key]
             .as_str()

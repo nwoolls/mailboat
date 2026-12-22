@@ -38,7 +38,8 @@ serves the clips in `video/` with byte ranges (below).
   scripts or `style` attributes. No page may be framed (`frame-ancestors
   'none'`), except the What's new pages: their rule, `/whats-new/*`, takes
   the site's policy off and sets it again with `frame-ancestors` naming the
-  app's window, and nothing else changed.
+  app's window (and the dev server, `localhost:1420`, so a development
+  build can show them), and the rest of the policy the same.
 - `fonts/`: Inter and Geist Mono (Latin), self-hosted so visitors' browsers
   never contact Google. Both are under the SIL Open Font License (the
   `OFL-*.txt` files).
