@@ -40,6 +40,7 @@ OUT=/tmp/shots scripts/screenshots/gallery.sh dark     # every picture but hero 
 OUT=/tmp/shots scripts/screenshots/gallery.sh light    # the same, light
 OUT=/tmp/shots scripts/screenshots/gallery.sh dark rules vacation   # just some
 OUT=/tmp/shots scripts/screenshots/gallery.sh dark loop_bubbles loop_swipe loop_koi loop_jellyfish loop_write_with_ai   # the loops
+OUT=/tmp/shots scripts/screenshots/gallery.sh dark loop_unsubscribe loop_import   # 0.7.0's: each changes the demo's mail, so start a fresh demo first
 ```
 
 The demo offers a made-up update about 20 seconds after it opens, and the

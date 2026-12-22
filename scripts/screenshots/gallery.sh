@@ -482,13 +482,21 @@ feature_loop_unsubscribe() {
   sclick 977 60 1.2   # clear the search: main_view's popup click would land on Save search
 }
 
+# Import Mail…: in demo mode Choose… picks a made-up Apple Mail export (three
+# mailboxes) and the demo's Gmail takes each email slowly enough to watch the
+# progress. The import adds its emails to the demo, so the loop goes last.
+open_import() { focus; esc; dismiss_toast; key k command 1.2; typing "Import"; sleep 0.8; keycode 36; sleep 2; pclick 984 438 2.5; }   # Choose…
+feature_import() { open_import; shoot import; pclick 858 606 1; }   # Cancel
+import_steps() { pclick 958 606 0.3; "$OUT/bin/mouse" "$PARK_X" "$PARK_Y"; sleep 14; }   # Import 34 emails, then the progress to the report
+feature_loop_import() { open_import; record import 22 import_steps; shoot import-report; }
+
 features=("$@")
 # The order matters a little: the toys and the screensaver last, since they change settings.
 # `hero` and `codes` are not in it: they need the sign-in popup (KEEP_TOAST=1),
 # which every other feature dismisses. Take them on their own (README).
 [ ${#features[@]} -gt 0 ] || features=( inbox categories conversation invitation shipment palette shortcuts search
   saved_searches email_menu person_card compose_image licenses
-  search_options mail_server writing_style mute contact_photos subscriptions
+  search_options mail_server writing_style mute contact_photos subscriptions import
   rules vacation signatures ai ai_apps appearance keyboard list privacy notifications outside labels templates send_again
   toybox screensaver_settings bubbles sky screensaver screensaver_ascii
   write_with_ai )   # last: its discard click does not always work, and a draft would stay open
