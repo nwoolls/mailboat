@@ -235,7 +235,7 @@ impl Respond for FakeMessages {
         if !known {
             return gmail_error(404, "Requested entity was not found.");
         }
-        ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": id, "threadId": id }))
+        ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": id }))
     }
 }
 
@@ -295,8 +295,7 @@ impl Respond for FakeGmail {
         let forbidden = state.forbidden;
         let upload = &mut state.uploads[n - 1];
         let answer = |upload: &Upload| match &upload.id {
-            Some(id) => ResponseTemplate::new(200)
-                .set_body_json(serde_json::json!({ "id": id, "threadId": "t" })),
+            Some(id) => ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": id })),
             None if upload.got.is_empty() => ResponseTemplate::new(308),
             None => ResponseTemplate::new(308)
                 .insert_header("Range", format!("bytes=0-{}", upload.got.len() - 1)),

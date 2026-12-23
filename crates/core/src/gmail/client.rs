@@ -11,9 +11,9 @@ use serde::de::DeserializeOwned;
 use super::batch;
 use super::pacer::{cost, QuotaPacer};
 use super::types::{
-    AttachmentBody, DraftList, DraftRef, ErrorEnvelope, Filter, FilterList, HistoryList, LabelList,
-    Message, MessageList, MessageRef, PeoplePage, Profile, RawMessage, SendAs, SendAsList, Thread,
-    ThreadList, Vacation,
+    AttachmentBody, DraftList, DraftRef, ErrorEnvelope, Filter, FilterList, HistoryList,
+    ImportedRef, LabelList, Message, MessageList, MessageRef, PeoplePage, Profile, RawMessage,
+    SendAs, SendAsList, Thread, ThreadList, Vacation,
 };
 use crate::error::{CoreError, Result};
 
@@ -181,7 +181,7 @@ impl GmailClient {
         self
     }
 
-    fn log(&self, line: &str) {
+    pub(crate) fn log(&self, line: &str) {
         if let Some(log) = &self.log {
             log(line);
         }
@@ -651,7 +651,7 @@ impl GmailClient {
         raw: &[u8],
         resume: bool,
         progress: &(dyn Fn(u64) -> bool + Send + Sync),
-    ) -> Result<MessageRef> {
+    ) -> Result<ImportedRef> {
         // Checked again here: the address comes from the cache.
         if !upload_address_allowed(&self.base_url, session) {
             return Err(CoreError::NotFound("not a Google upload address".into()));
@@ -734,7 +734,7 @@ impl GmailClient {
         let status = response.status().as_u16();
         let after = retry_after(&response);
         match status {
-            200 | 201 => Ok(Piece::Done(response.json().await.map_err(net_error)?)),
+            200 | 201 => Ok(Piece::Done(self.finished(response).await?)),
             308 => Ok(Piece::Has(received(&response, total)?)),
             401 => {
                 let body = response.text().await.unwrap_or_default();
@@ -758,6 +758,45 @@ impl GmailClient {
         }
     }
 
+    /// Reads the email Gmail added at the end of an upload. When its
+    /// answer can't be read, the log gets the answer's shape (type, size,
+    /// field names), never its values.
+    async fn finished(&self, response: Response) -> Result<ImportedRef> {
+        let status = response.status().as_u16();
+        let header = |name: &str| {
+            response
+                .headers()
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("none")
+                .to_string()
+        };
+        let (kind, encoding) = (header("content-type"), header("content-encoding"));
+        let body = response.bytes().await.map_err(net_error)?;
+        match serde_json::from_slice::<ImportedRef>(&body) {
+            Ok(done) => Ok(done),
+            Err(e) => {
+                let shape = match serde_json::from_slice::<serde_json::Value>(&body) {
+                    Ok(serde_json::Value::Object(map)) => {
+                        let keys: Vec<&str> = map.keys().map(String::as_str).collect();
+                        format!("JSON fields [{}]", keys.join(", "))
+                    }
+                    Ok(_) => "JSON, not an object".into(),
+                    Err(_) => "not JSON".into(),
+                };
+                self.log(&format!(
+                    "import upload: HTTP {status} answer unreadable ({:?}): {} bytes, \
+                     type {kind}, encoding {encoding}, {shape}",
+                    e.classify(),
+                    body.len()
+                ));
+                Err(CoreError::Network(
+                    "Gmail's answer to the upload couldn't be read".into(),
+                ))
+            }
+        }
+    }
+
     /// How much of a resumable upload Gmail has, or its result if it has
     /// it all. Anything but a clear answer is a failure to reach Gmail (to
     /// wait out), never a refusal of the email.
@@ -775,9 +814,7 @@ impl GmailClient {
                 .await
                 .map_err(net_error)?;
             return match response.status().as_u16() {
-                200 | 201 => Ok(UploadStatus::Done(
-                    response.json().await.map_err(net_error)?,
-                )),
+                200 | 201 => Ok(UploadStatus::Done(self.finished(response).await?)),
                 308 => Ok(UploadStatus::Has(received(&response, total)?)),
                 401 if !refreshed => {
                     self.tokens.invalidate().await;
@@ -1284,7 +1321,7 @@ fn thread_message(thread_id: Option<&str>) -> serde_json::Value {
 
 /// Where a resumable upload stands.
 enum UploadStatus {
-    Done(MessageRef),
+    Done(ImportedRef),
     /// The bytes Gmail has so far.
     Has(usize),
 }
@@ -1305,7 +1342,7 @@ fn upload_address_allowed(base: &str, session: &str) -> bool {
 
 /// What one piece of a resumable upload got.
 enum Piece {
-    Done(MessageRef),
+    Done(ImportedRef),
     /// The bytes Gmail has so far.
     Has(usize),
     /// The sign-in was refused: Gmail's message.

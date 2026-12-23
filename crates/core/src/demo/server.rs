@@ -409,8 +409,9 @@ impl FakeGoogle {
             .filter(|&t| t > 0)
             .map_or_else(|| now_millis() as u64, |t| t as u64 * 1000);
         let mb = state.mailboxes.get_mut(&account)?;
-        let (id, thread_id) = mb.add(raw, None, labels.clone(), date);
-        let added = json!({ "id": id, "threadId": thread_id, "labelIds": labels });
+        let (id, _) = mb.add(raw, None, labels.clone(), date);
+        // Gmail answers an import with the email's ID alone.
+        let added = json!({ "id": id });
         state.uploads[n - 1].added = Some(added.clone());
         drop(state);
         self.changed(&account);
