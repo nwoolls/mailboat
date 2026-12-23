@@ -106,3 +106,20 @@ export function importAnswerCurrent(at: number): boolean {
 export function importWritten() {
   written = ++ticks;
 }
+
+/**
+ * The finished mailboxes hidden in the import's progress (those done when
+ * Hide done was clicked), or null while they show. Kept for that import
+ * only, through minimizing and a report going back to progress; another
+ * import starts with them shown.
+ */
+let hiddenDone: { id: number; keys: ReadonlySet<string> } | null = null;
+
+export function useHiddenDone(id: number): ReadonlySet<string> | null {
+  return useSyncExternalStore(subscribe, () => (hiddenDone?.id === id ? hiddenDone.keys : null));
+}
+
+export function setHiddenDone(id: number, keys: ReadonlySet<string> | null) {
+  hiddenDone = keys === null ? null : { id, keys };
+  changed();
+}

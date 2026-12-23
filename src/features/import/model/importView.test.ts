@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ImportProgress, PreviewMailbox } from "../../../platform/tauri/bindings";
 import {
   besideLine,
+  copiesLine,
   labelShown,
   leftText,
   mailboxStates,
@@ -10,6 +11,8 @@ import {
   percent,
   selection,
   selectionLine,
+  showsUpload,
+  shownMailboxes,
   skipText,
   tabLines,
   timeLeft,
@@ -40,12 +43,14 @@ const progress = (o: Partial<ImportProgress> = {}): ImportProgress => ({
   waiting: false,
   emails: 1809,
   done: 897,
+  inGmail: 897,
   skipped: 1,
   bytes: 3_000_000_000,
   bytesDone: 1_710_000_000,
   current: null,
   mailboxes: [],
   preparedBytes: 0,
+  prepared: true,
   startedAt: 0,
   finishedAt: null,
   testRun: false,
@@ -138,10 +143,25 @@ describe("progress", () => {
       done,
       skipped,
     });
-    const states = (running: boolean) =>
-      mailboxStates([m(5, 5), m(3, 2, 1), m(4, 1), m(2, 0)], running).map((r) => r.state);
-    expect(states(true)).toEqual(["done", "done", "uploading", "waiting"]);
-    expect(states(false)).toEqual(["done", "done", "waiting", "waiting"]);
+    const states = (state: ImportProgress["state"]) =>
+      mailboxStates([m(5, 5), m(3, 2, 1), m(4, 1), m(2, 0)], state, true).map((r) => r.state);
+    expect(states("running")).toEqual(["done", "done", "uploading", "waiting"]);
+    expect(states("paused")).toEqual(["done", "done", "waiting", "waiting"]);
+  });
+
+  it("marks none done until the export has been read through, paused or not", () => {
+    const m = (emails: number) => ({ path: ["Inbox"], label: null, emails, done: 0, skipped: 0 });
+    // Counted so far, and not reached yet (no emails counted).
+    for (const state of ["preparing", "paused"] as const)
+      expect(mailboxStates([m(40), m(0)], state, false).map((r) => r.state)).toEqual([
+        "waiting",
+        "waiting",
+      ]);
+    // Read through: an empty mailbox is done.
+    expect(mailboxStates([m(40), m(0)], "paused", true).map((r) => r.state)).toEqual([
+      "waiting",
+      "done",
+    ]);
   });
 });
 
@@ -194,5 +214,60 @@ describe("why it's paused and why an email was skipped", () => {
       why: "Gmail refused it",
       more: "Gmail’s answer: Invalid message",
     });
+  });
+
+  it("says why an email with no sender, or nothing in it, was skipped", () => {
+    expect(skipText("noSender", 1000, null)).toEqual({
+      why: "No sender",
+      more: "Gmail needs a From line to import an email",
+    });
+    expect(skipText("empty", 0, null)).toEqual({
+      why: "Empty",
+      more: "The email has nothing in it",
+    });
+  });
+});
+
+describe("copiesLine", () => {
+  it("says how many emails Gmail has when some were copies", () => {
+    expect(copiesLine({ done: 61, inGmail: 59, testRun: false })).toBe(
+      "In Gmail as 59 emails: 2 were copies of another.",
+    );
+    expect(copiesLine({ done: 1200, inGmail: 1199, testRun: false })).toBe(
+      "In Gmail as 1,199 emails: 1 was a copy of another.",
+    );
+  });
+  it("says nothing without copies, or in a test run", () => {
+    expect(copiesLine({ done: 61, inGmail: 61, testRun: false })).toBeNull();
+    expect(copiesLine({ done: 61, inGmail: 0, testRun: true })).toBeNull();
+  });
+});
+
+describe("showsUpload", () => {
+  it("shows the bar only for an email sent in more than one piece", () => {
+    expect(showsUpload(8 * 1024 * 1024)).toBe(false);
+    expect(showsUpload(8 * 1024 * 1024 + 1)).toBe(true);
+  });
+});
+
+describe("shownMailboxes", () => {
+  const row = (name: string, state: "done" | "uploading" | "waiting") => ({
+    mailbox: { path: ["Inbox", name], label: name, emails: 1, done: 0, skipped: 0 },
+    state,
+  });
+  const rows = [row("A", "done"), row("B", "done"), row("C", "uploading")];
+  it("shows every row while done ones aren't hidden", () => {
+    expect(shownMailboxes(rows, null).map((r) => [r.mailbox.label, r.leaving])).toEqual([
+      ["A", false],
+      ["B", false],
+      ["C", false],
+    ]);
+  });
+  it("leaves out the ones hidden, and marks one done since as leaving", () => {
+    const hidden = new Set([pathKey(["Inbox", "A"])]);
+    expect(shownMailboxes(rows, hidden).map((r) => [r.mailbox.label, r.leaving])).toEqual([
+      ["B", true],
+      ["C", false],
+    ]);
   });
 });

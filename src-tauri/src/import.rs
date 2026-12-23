@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use mail_core::error::CoreError;
+use mail_core::gmail::GmailClient;
 use mail_core::import::run::{self, Control};
 use mail_core::import::{self, ExportPreview, ImportProgress, NewImport, SkippedEmail};
 use mail_core::model::{AccountId, ImportId, ImportItemId};
@@ -67,16 +68,32 @@ fn chosen(state: &AppState, source: &str) -> CmdResult<PathBuf> {
 /// Starts (or goes on with) an import on its own task. If its task is
 /// still running, it carries on (a pause it hasn't acted on yet is taken
 /// back).
+/// Whether the account (or every account) is being removed.
+fn closing(imports: &Imports, account: AccountId) -> bool {
+    imports
+        .closing
+        .iter()
+        .any(|c| c.is_none_or(|a| a == account))
+}
+
 fn spawn(app: &AppHandle, id: ImportId) -> CmdResult<()> {
     let state = app.state::<AppState>();
     let account = import::progress(&state.db.conn(), id)?.account_id;
     let gmail = state.gmail_for(account)?;
     let mut imports = state.imports.lock().unwrap();
-    if imports
-        .closing
-        .iter()
-        .any(|c| c.is_none_or(|a| a == account))
-    {
+    start(app, &mut imports, id, account, gmail)
+}
+
+/// Starts the import's task, with the imports' lock held by the caller.
+fn start(
+    app: &AppHandle,
+    imports: &mut Imports,
+    id: ImportId,
+    account: AccountId,
+    gmail: GmailClient,
+) -> CmdResult<()> {
+    let state = app.state::<AppState>();
+    if closing(imports, account) {
         return Err(CoreError::Invalid("the account is being removed".into()).into());
     }
     if imports
@@ -426,6 +443,33 @@ pub async fn import_skipped(
         .await
         .map_err(|e| CoreError::Other(format!("reading the export: {e}")))??;
     Ok(skipped)
+}
+
+/// Imports a skipped email that has no sender, with a stand-in one
+/// (`import::sender::STAND_IN`), as the person asked from a finished
+/// import's report. The import runs again for that one email, and its
+/// report then counts it.
+#[tauri::command]
+#[specta::specta]
+pub async fn import_with_stand_in(app: AppHandle, item: ImportItemId) -> CmdResult<()> {
+    let state = app.state::<AppState>();
+    // What the run needs is checked before the report is changed, so a
+    // refusal leaves it as it was.
+    let account = import::item_account(&state.db.conn(), item)?;
+    let gmail = state.gmail_for(account)?;
+    // Held from the checks until the task is registered, so no other
+    // task, Stop or account removal comes in between.
+    let mut imports = state.imports.lock().unwrap();
+    if closing(&imports, account) {
+        return Err(CoreError::Invalid("the account is being removed".into()).into());
+    }
+    // One import at a time: a finished one's task may not have marked
+    // itself ended yet.
+    if imports.running.values().any(|task| !task.control.ended()) {
+        return Err(CoreError::Invalid("the import is still running".into()).into());
+    }
+    let id = import::import_with_stand_in(&mut state.db.conn(), item)?;
+    start(&app, &mut imports, id, account, gmail)
 }
 
 /// Saves a skipped email from the export to Downloads as an `.eml` file

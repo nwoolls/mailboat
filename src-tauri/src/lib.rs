@@ -137,6 +137,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             import::import_dismiss,
             import::import_skipped,
             import::import_save_email,
+            import::import_with_stand_in,
             commands::send_again_source,
             commands::contacts_hide,
             commands::contacts_unhide,

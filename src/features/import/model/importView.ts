@@ -1,6 +1,7 @@
 import type {
   ExportPreview,
   ImportProgress,
+  ImportState,
   LabelStyle,
   MailboxProgress,
   PreviewMailbox,
@@ -130,12 +131,17 @@ export type MailboxState = "done" | "uploading" | "waiting";
 /**
  * Each mailbox's line in the progress sheet: done once every email is
  * imported or skipped; the first one that isn't is the one uploading (the
- * import goes through them in order), the rest wait.
+ * import goes through them in order), the rest wait. Until the export has
+ * been read through (`prepared`), every mailbox waits, paused or not: one
+ * not counted yet has no emails so far, which isn't the same as done.
  */
 export function mailboxStates(
   mailboxes: MailboxProgress[],
-  running: boolean,
+  state: ImportState,
+  prepared: boolean,
 ): { mailbox: MailboxProgress; state: MailboxState }[] {
+  if (!prepared) return mailboxes.map((mailbox) => ({ mailbox, state: "waiting" }));
+  const running = state === "running";
   let found = false;
   return mailboxes.map((mailbox) => {
     if (mailbox.done + mailbox.skipped >= mailbox.emails) return { mailbox, state: "done" };
@@ -211,12 +217,57 @@ export function skipText(
   why: string;
   more: string;
 } {
-  return reason === "tooLarge"
-    ? { why: `Too large: ${formatSize(bytes)}`, more: "Gmail’s limit is 150 MB" }
-    : {
+  switch (reason) {
+    case "tooLarge":
+      return { why: `Too large: ${formatSize(bytes)}`, more: "Gmail’s limit is 150 MB" };
+    case "noSender":
+      return { why: "No sender", more: "Gmail needs a From line to import an email" };
+    case "empty":
+      return { why: "Empty", more: "The email has nothing in it" };
+    default:
+      return {
         why: "Gmail refused it",
         more: detail ? `Gmail’s answer: ${detail}` : "Gmail gave no reason",
       };
+  }
+}
+
+/**
+ * How many emails the import's done ones are in Gmail, when some were
+ * copies of one another (the same email, which Gmail keeps once). Null
+ * when there were none, and in a test run.
+ */
+export function copiesLine(p: Pick<ImportProgress, "done" | "inGmail" | "testRun">): string | null {
+  const copies = p.done - p.inGmail;
+  if (p.testRun || copies <= 0) return null;
+  return `In Gmail as ${count(p.inGmail, "email")}: ${
+    copies === 1 ? "1 was a copy" : `${copies.toLocaleString("en-US")} were copies`
+  } of another.`;
+}
+
+/**
+ * An email large enough to go up in more than one piece (the import's
+ * pieces are 8 MiB, `IMPORT_CHUNK`), so a bar shows how far it's got.
+ * A smaller one goes in one step, and its bar would only flash.
+ */
+export function showsUpload(bytes: number): boolean {
+  return bytes > 8 * 1024 * 1024;
+}
+
+/**
+ * The mailbox rows the progress sheet shows. With finished mailboxes
+ * hidden, those already done when they were hidden (`doneWhenHidden`)
+ * are left out; one that finishes later stays, marked to leave after a
+ * moment (`leaving`), so the list doesn't jump under the pointer.
+ */
+export function shownMailboxes<T extends { mailbox: MailboxProgress; state: MailboxState }>(
+  rows: T[],
+  hidden: ReadonlySet<string> | null,
+): (T & { leaving: boolean })[] {
+  return rows.flatMap((row): (T & { leaving: boolean })[] => {
+    if (hidden === null || row.state !== "done") return [{ ...row, leaving: false }];
+    return hidden.has(pathKey(row.mailbox.path)) ? [] : [{ ...row, leaving: true }];
+  });
 }
 
 /** A date from the email's own headers, for the report and progress. */

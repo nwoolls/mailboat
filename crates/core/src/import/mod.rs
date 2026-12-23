@@ -24,6 +24,7 @@
 pub mod export;
 pub mod mbox;
 pub mod run;
+pub mod sender;
 mod store;
 
 use serde::{Deserialize, Serialize};
@@ -32,8 +33,8 @@ use specta::Type;
 use crate::model::{AccountId, ImportId, ImportItemId};
 
 pub use store::{
-    active, dismiss, interrupted, pause_unfinished, progress, save_email, skipped, skipped_email,
-    summary,
+    active, dismiss, import_with_stand_in, interrupted, item_account, pause_unfinished, progress,
+    save_email, skipped, skipped_email, summary,
 };
 
 /// The largest email Gmail takes (150 MB, Google's limit for
@@ -156,6 +157,11 @@ pub enum SkipReason {
     TooLarge,
     /// Gmail refused it; the detail is Gmail's answer.
     Refused,
+    /// It has no `From` header, which Gmail needs ([`sender`]). The person
+    /// can have it imported with a stand-in sender.
+    NoSender,
+    /// It has no bytes at all.
+    Empty,
 }
 
 /// One mailbox's part of an import.
@@ -199,6 +205,11 @@ pub struct ImportProgress {
     pub emails: u32,
     pub done: u32,
     pub skipped: u32,
+    /// How many emails the done ones are in Gmail: fewer when some were
+    /// copies of one another (the same email, which Gmail keeps once).
+    /// Counted once the import has ended; until then, and in a test run,
+    /// the same as `done`.
+    pub in_gmail: u32,
     /// The bytes of every email that will be sent (too large ones left out).
     pub bytes: u64,
     /// The bytes sent so far, the email being sent included.
@@ -207,6 +218,10 @@ pub struct ImportProgress {
     pub mailboxes: Vec<MailboxProgress>,
     /// While preparing: how much of the export has been read.
     pub prepared_bytes: u64,
+    /// Every email of the export has been found and counted. Until then a
+    /// mailbox's counts are only what was found so far (one not reached
+    /// yet has none), paused or not.
+    pub prepared: bool,
     pub started_at: i64,
     pub finished_at: Option<i64>,
     /// A test run: nothing is sent to Gmail (`run::test_run_from_env`).

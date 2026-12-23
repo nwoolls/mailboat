@@ -225,8 +225,9 @@ test("an import kept as a test run says so, though the app wasn't started for on
       .getByRole("status")
       .filter({ hasText: "Test run: emails are read and counted, but nothing is sent to Gmail." }),
   ).toBeVisible();
-  await expect(going.getByText("Checking", { exact: true }).first()).toBeVisible();
-  await expect(going.getByText("Uploading", { exact: true })).toHaveCount(0);
+  // The mailbox under way reads as in a real import; the banner says
+  // nothing is sent.
+  await expect(going.getByText("Uploading", { exact: true }).first()).toBeVisible();
   await going.getByRole("button", { name: "Stop import…" }).click();
   const confirm = page.getByRole("dialog", { name: "Stop the import?" });
   await expect(confirm).toContainText(
@@ -415,4 +416,214 @@ test("a mailbox of only emails too large for Gmail can still go on, to the repor
   await expect
     .poll(async () => (await order(page)).some((o) => o.startsWith("import_start ")))
     .toBe(true);
+});
+
+test("the steps for exporting from Mail open in place", async ({ page }) => {
+  const sheet = await openImport(page);
+  // With one account there's none to pick: the sheet starts on Choose…,
+  // not on the link before it.
+  await expect(sheet.getByRole("button", { name: "Choose…" })).toBeFocused();
+  // It says what it reads: Apple Mail's exports, for now.
+  await expect(sheet.getByText("Apple Mail (.mbox)", { exact: true })).toBeVisible();
+  const how = sheet.getByRole("button", { name: "How to export" });
+  await expect(how).toHaveAttribute("aria-expanded", "false");
+  // It names the steps only while they're there.
+  await expect(how).not.toHaveAttribute("aria-controls");
+  await expect(sheet.getByRole("list")).toHaveCount(0);
+  await how.click();
+  const hide = sheet.getByRole("button", { name: "Hide steps" });
+  await expect(hide).toHaveAttribute("aria-expanded", "true");
+  await expect(hide).toHaveAttribute("aria-controls", "import-steps");
+  await expect(sheet.locator("#import-steps li")).toHaveCount(3);
+  await hide.click();
+  await expect(sheet.locator("#import-steps")).toHaveCount(0);
+});
+
+test("Hide done hides finished mailboxes, and one finishing after it leaves on its own", async ({
+  page,
+}) => {
+  const sheet = await openImport(page);
+  await sheet.getByRole("button", { name: "Choose…" }).click();
+  await sheet.getByRole("button", { name: /^Import \d+ emails$/ }).click();
+  const going = page.getByRole("dialog", { name: /Importing into/ });
+  const list = going.getByRole("list", { name: "Mailboxes" });
+  await expect(list.getByRole("listitem")).toHaveCount(4);
+  // Nothing done yet: nothing to hide.
+  await expect(going.getByRole("button", { name: "Hide done" })).toHaveCount(0);
+
+  const mailboxes = (done: number[]) =>
+    [40, 12, 6, 3].map((emails, i) => ({
+      path: [
+        ["Inbox"],
+        ["Inbox", "Receipts"],
+        ["Inbox", "Clients"],
+        ["Inbox", "Clients", "Fernhill"],
+      ][i],
+      label: null,
+      emails,
+      done: done.includes(i) ? emails : 0,
+      skipped: 0,
+    }));
+  await progress(page, { done: 40, mailboxes: mailboxes([0]) });
+  await expect(going.getByText("1 of 4 done")).toBeVisible();
+  await going.getByRole("button", { name: "Hide done" }).click();
+  await expect(list.getByRole("listitem")).toHaveCount(3);
+  await expect(list.getByText("Inbox", { exact: true })).toHaveCount(0);
+  const show = going.getByRole("button", { name: "Show 1 done" });
+  await expect(show).toBeVisible();
+
+  // Receipts finishes while done ones are hidden: it stays a moment, marked
+  // to leave, rather than vanishing under the pointer.
+  await progress(page, { done: 52, mailboxes: mailboxes([0, 1]) });
+  const receipts = list.getByRole("listitem").filter({ hasText: "Receipts" });
+  await expect(receipts).toHaveClass(/import-row-leaving/);
+  // Then it goes by itself.
+  await expect(receipts).toBeHidden();
+
+  // Minimized and opened again, done ones are still hidden. Clients
+  // finishes while the sheet is closed.
+  await page.getByRole("button", { name: "Minimize", exact: true }).first().click();
+  await expect(going).toBeHidden();
+  await progress(page, { done: 58, mailboxes: mailboxes([0, 1, 2]) });
+  // Every mailbox row the list shows, recorded from the page's changes,
+  // rows taken out again too: in development React runs the sheet's
+  // closing cleanup once as it opens, which takes a row shown by mistake
+  // out again before anything else can look.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __rowsSeen: string[] }).__rowsSeen = seen;
+    const note = (node: Node) => {
+      if (!(node instanceof Element)) return;
+      const rows = node.matches("li") ? [node] : [...node.querySelectorAll("li")];
+      for (const li of rows)
+        if (li.closest('[aria-label="Mailboxes"]') || node.matches("li"))
+          seen.push(li.textContent ?? "");
+    };
+    new MutationObserver((records) => {
+      for (const r of records) {
+        r.addedNodes.forEach(note);
+        r.removedNodes.forEach(note);
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.locator("[data-import-tab]").getByTitle("Show the import").click();
+  await expect(going).toBeVisible();
+  const rowsSeen = await page.evaluate(
+    () => (window as unknown as { __rowsSeen: string[] }).__rowsSeen,
+  );
+  expect(rowsSeen.length).toBeGreaterThan(0);
+  expect(rowsSeen.filter((text) => text.includes("Clients"))).toEqual([]);
+  await expect(list.getByText("Inbox", { exact: true })).toHaveCount(0);
+  // Receipts, which left while it was open, doesn't come back to leave
+  // again, and Clients, which finished while it was closed, never showed.
+  // (Counted in the page, hidden rows too: a row that left again would stay
+  // there, hidden.)
+  await expect(list.locator("li").filter({ hasText: "Receipts" })).toHaveCount(0);
+  await going.getByRole("button", { name: "Show 3 done" }).click();
+  await expect(list.getByRole("listitem")).toHaveCount(4);
+  await expect(list.locator(".import-row-leaving")).toHaveCount(0);
+  await expect(going.getByRole("button", { name: "Hide done" })).toBeVisible();
+});
+
+test("the report says how many emails are in Gmail when some were copies", async ({ page }) => {
+  const sheet = await openImport(page);
+  await sheet.getByRole("button", { name: "Choose…" }).click();
+  await sheet.getByRole("button", { name: /^Import \d+ emails$/ }).click();
+  await progress(page, {
+    state: "done",
+    done: 61,
+    inGmail: 59,
+    bytesDone: 100_000_000,
+    current: null,
+    finishedAt: Date.now(),
+  });
+  const report = page.getByRole("dialog", { name: /61 of 61 emails imported/ });
+  await expect(report).toContainText("In Gmail as 59 emails: 2 were copies of another.");
+  await expect(report).toContainText(
+    "Gmail groups emails into conversations by default, so its list shows fewer.",
+  );
+});
+
+test("an email with no sender can be imported anyway, after a confirm", async ({ page }) => {
+  const sheet = await openImport(page, "&importNoSender");
+  await sheet.getByRole("button", { name: "Choose…" }).click();
+  await sheet.getByRole("button", { name: /^Import \d+ emails$/ }).click();
+  await progress(page, {
+    state: "done",
+    done: 59,
+    skipped: 2,
+    bytesDone: 100_000_000,
+    current: null,
+    finishedAt: Date.now(),
+  });
+  const report = page.getByRole("dialog", { name: /59 of 61 emails imported/ });
+  await expect(report.getByText("No sender", { exact: true })).toBeVisible();
+  // Only the email with no sender offers it; the one too large doesn't.
+  await expect(report.getByRole("button", { name: /anyway$/ })).toHaveCount(1);
+  await report.getByRole("button", { name: "Import “Minutes from Tuesday” anyway" }).click();
+  const confirm = page.getByRole("dialog", { name: "Import with an unknown sender?" });
+  await expect(confirm).toContainText("“Unknown sender”");
+  await confirm.getByRole("button", { name: "Import", exact: true }).click();
+  await expect.poll(() => order(page)).toContain("import_with_stand_in 8");
+  // The import runs again for that email, then its report comes back
+  // with only the email still not imported.
+  await expect(page.getByRole("dialog", { name: /Importing into/ })).toBeVisible();
+  await progress(page, { state: "done", done: 60, skipped: 1, finishedAt: Date.now() });
+  const after = page.getByRole("dialog", { name: /60 of 61 emails imported/ });
+  await expect(after.getByText("Too large: ")).toBeVisible();
+  await expect(after.getByText("No sender", { exact: true })).toHaveCount(0);
+  await expect(after.getByRole("button", { name: /anyway$/ })).toHaveCount(0);
+});
+
+test("a test run's report doesn't offer to import an email anyway", async ({ page }) => {
+  const sheet = await openImport(page, "&importNoSender&importTestRun");
+  await sheet.getByRole("button", { name: "Choose…" }).click();
+  await sheet.getByRole("button", { name: /^Import \d+ emails$/ }).click();
+  await progress(page, {
+    state: "done",
+    done: 59,
+    skipped: 2,
+    bytesDone: 100_000_000,
+    current: null,
+    finishedAt: Date.now(),
+  });
+  const report = page.getByRole("dialog", { name: /59 of 61 emails checked/ });
+  await expect(report.getByText("No sender", { exact: true })).toBeVisible();
+  await expect(report.getByRole("button", { name: /anyway$/ })).toHaveCount(0);
+});
+
+test("no mailbox shows as done until the export has been read through, paused too", async ({
+  page,
+}) => {
+  const sheet = await openImport(page);
+  await sheet.getByRole("button", { name: "Choose…" }).click();
+  await sheet.getByRole("button", { name: /^Import \d+ emails$/ }).click();
+  const going = page.getByRole("dialog", { name: /Importing into/ });
+  const list = going.getByRole("list", { name: "Mailboxes" });
+  // Paused while reading: the first mailbox counted so far, the others
+  // not reached (no emails yet).
+  const counted = (emails: number[]) =>
+    [["Inbox"], ["Inbox", "Receipts"], ["Inbox", "Clients"], ["Inbox", "Clients", "Fernhill"]].map(
+      (path, i) => ({ path, label: null, emails: emails[i] ?? 0, done: 0, skipped: 0 }),
+    );
+  for (const state of ["preparing", "paused"]) {
+    await progress(page, {
+      state,
+      prepared: false,
+      pauseReason: state === "paused" ? "asked" : null,
+      current: null,
+      mailboxes: counted([40]),
+    });
+    await expect(going.getByText("0 of 4 done")).toBeVisible();
+    await expect(list.getByText("Done", { exact: true })).toHaveCount(0);
+    await expect(going.getByRole("button", { name: "Hide done" })).toHaveCount(0);
+  }
+  // Read through: an empty mailbox is done.
+  await progress(page, { state: "paused", prepared: true, mailboxes: counted([40, 12, 6, 0]) });
+  await expect(going.getByText("1 of 4 done")).toBeVisible();
+});
+
+test("with several accounts the sheet starts on the account to import into", async ({ page }) => {
+  const sheet = await openImport(page, "&accounts=2");
+  await expect(sheet.getByRole("combobox", { name: "Account" })).toBeFocused();
 });
