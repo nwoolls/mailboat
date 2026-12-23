@@ -737,7 +737,10 @@ gh secret set BETA_PAID_GOOGLE_CLIENT_JSON --env release ... < client_secret_…
 The same pick step passes the channel's Polar store to the build (see below
 for what each setting does): `PAID_POLAR_ORGANIZATION`, `PAID_POLAR_API`,
 `PAID_POLAR_CHECKOUT` and `PAID_POLAR_PORTAL` for the stable channel, and the
-same names with `BETA_` before them for the beta channel. They're variables of
+same names with `BETA_` before them for the beta channel. Give the beta
+channel the same values as the stable one: betas use the real store, since
+with the sandbox anyone could stay on betas and never pay (owner,
+2026-12-23). They're variables of
 the `release` environment, not secrets, since an organization ID and two
 public pages aren't secret. A variable left unset stays out of the build.
 Without an organization, a build checks no license and never uses the paid
@@ -750,6 +753,9 @@ checkout link can contain `&`:
 gh variable set PAID_POLAR_ORGANIZATION --env release --body "ORGANIZATION_ID"
 gh variable set PAID_POLAR_CHECKOUT --env release --body "CHECKOUT_LINK"
 gh variable set PAID_POLAR_PORTAL --env release --body "CUSTOMER_PORTAL"
+gh variable set BETA_PAID_POLAR_ORGANIZATION --env release --body "ORGANIZATION_ID"
+gh variable set BETA_PAID_POLAR_CHECKOUT --env release --body "CHECKOUT_LINK"
+gh variable set BETA_PAID_POLAR_PORTAL --env release --body "CUSTOMER_PORTAL"
 ```
 
 To build the paid client into a copy on your own machine, copy the client's

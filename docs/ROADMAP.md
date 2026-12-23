@@ -4170,8 +4170,10 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       *(2026-12-19: the release workflow passes them, per channel, from
       the `release` environment's variables (`PAID_POLAR_*` for stable,
       `BETA_PAID_POLAR_*` for beta; `scripts/paid-client.sh pick`). Left:
-      setting them, once the store is ready, and deciding whether betas
-      use the real store or the sandbox)*
+      setting them, once the store is ready)*
+      *(owner, 2026-12-23: betas use the real store, the same values in
+      `BETA_PAID_POLAR_*` as in `PAID_POLAR_*`. With the sandbox, anyone
+      could stay on the Beta channel and never pay.)*
 - [ ] An ended subscription (canceled anywhere, failed payment, trial
       over), after the grace: stop using the paid client, keep mail
       readable, pause sync and sending, and a calm banner offering
@@ -13611,6 +13613,9 @@ Releasing).*
       2. Quit and start the app again. The sheet doesn't open.
       3. Turn off "Show what's new after an update" in Settings → About,
          then install the next beta. The sheet doesn't open.
+      *(owner, 2026-12-23: steps 1 and 2 hold, on every 0.7.0 beta so far:
+      the sheet opens by itself at the first start of each one. Left:
+      step 3.)*
 
 ### Import
 
