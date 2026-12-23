@@ -480,18 +480,46 @@ test("Hide done hides finished mailboxes, and one finishing after it leaves on i
   // Then it goes by itself.
   await expect(receipts).toBeHidden();
 
-  // Minimized and opened again, done ones are still hidden.
+  // Minimized and opened again, done ones are still hidden. Clients
+  // finishes while the sheet is closed.
   await page.getByRole("button", { name: "Minimize", exact: true }).first().click();
   await expect(going).toBeHidden();
+  await progress(page, { done: 58, mailboxes: mailboxes([0, 1, 2]) });
+  // Every mailbox row the list shows, recorded from the page's changes,
+  // rows taken out again too: in development React runs the sheet's
+  // closing cleanup once as it opens, which takes a row shown by mistake
+  // out again before anything else can look.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __rowsSeen: string[] }).__rowsSeen = seen;
+    const note = (node: Node) => {
+      if (!(node instanceof Element)) return;
+      const rows = node.matches("li") ? [node] : [...node.querySelectorAll("li")];
+      for (const li of rows)
+        if (li.closest('[aria-label="Mailboxes"]') || node.matches("li"))
+          seen.push(li.textContent ?? "");
+    };
+    new MutationObserver((records) => {
+      for (const r of records) {
+        r.addedNodes.forEach(note);
+        r.removedNodes.forEach(note);
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
   await page.locator("[data-import-tab]").getByTitle("Show the import").click();
   await expect(going).toBeVisible();
+  const rowsSeen = await page.evaluate(
+    () => (window as unknown as { __rowsSeen: string[] }).__rowsSeen,
+  );
+  expect(rowsSeen.length).toBeGreaterThan(0);
+  expect(rowsSeen.filter((text) => text.includes("Clients"))).toEqual([]);
   await expect(list.getByText("Inbox", { exact: true })).toHaveCount(0);
   // Receipts, which left while it was open, doesn't come back to leave
-  // again.
+  // again, and Clients, which finished while it was closed, never showed.
   // (Counted in the page, hidden rows too: a row that left again would stay
   // there, hidden.)
   await expect(list.locator("li").filter({ hasText: "Receipts" })).toHaveCount(0);
-  await going.getByRole("button", { name: "Show 2 done" }).click();
+  await going.getByRole("button", { name: "Show 3 done" }).click();
   await expect(list.getByRole("listitem")).toHaveCount(4);
   await expect(list.locator(".import-row-leaving")).toHaveCount(0);
   await expect(going.getByRole("button", { name: "Hide done" })).toBeVisible();

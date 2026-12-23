@@ -125,9 +125,11 @@ pub fn mark_stopped(db: &Db, id: ImportId) -> Result<()> {
 }
 
 /// Points a paused import at its export's new place, checking that it's
-/// the same export: every mailbox there, holding the same emails (the first
-/// email recorded for each, checked against its fingerprint; every email is
-/// checked again as it's sent). The export is read without the cache's
+/// the same export: every mailbox still to go through there, holding the
+/// same emails (the first email recorded for each, checked against its
+/// fingerprint; every email is checked again as it's sent). A mailbox
+/// finished before (when one email is taken up again from the report)
+/// isn't needed and keeps its old place. The export is read without the cache's
 /// lock. The caller makes sure its task has ended.
 pub fn relocate(db: &Db, id: ImportId, source: &str) -> Result<()> {
     if store::import(&db.conn(), id)?.state != ImportState::Paused {
@@ -136,7 +138,7 @@ pub fn relocate(db: &Db, id: ImportId, source: &str) -> Result<()> {
     let found = export::find(std::path::Path::new(source))?;
     let first = store::first_emails(&db.conn(), id)?;
     let mut files = Vec::with_capacity(first.len());
-    for (mailbox, first) in first {
+    for (mailbox, first) in first.into_iter().filter(|(m, _)| m.left) {
         let wrong = || {
             CoreError::Invalid(format!(
                 "this isn't the export the import started from (mailbox {})",

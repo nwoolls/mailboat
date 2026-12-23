@@ -13851,7 +13851,7 @@ Releasing).*
       that several emails became one in Gmail ("1 was a copy"). Demo
       mode's export gets a duplicate email so the case can be shown.
       Picked (owner, 2026-12-23): the report only, kept short: "In Gmail
-      as 2,237: 4 were copies", that Gmail groups emails into
+      as N: K were copies", that Gmail groups emails into
       conversations by default, and an "In Gmail" column per mailbox.
       Built without the column, to keep it short: the report says "In
       Gmail as N emails: K were copies of another." when some were (the
@@ -13944,7 +13944,8 @@ Releasing).*
       first is kept and the rest dropped; an upload an earlier version
       began goes on with the email as it began it. Import anyway reads
       only the mailboxes with emails left, so another mailbox's moved
-      export or deleted label doesn't stop it or come back. Demo mode's export has
+      export or deleted label doesn't stop it or come back, and Locate…
+      needs only those mailboxes in the export's new place. Demo mode's export has
       no such email yet: the release session adds one if the What's new
       page shows it.
 

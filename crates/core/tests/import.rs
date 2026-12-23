@@ -2165,3 +2165,53 @@ async fn import_anyway_touches_only_that_emails_mailbox() {
         before
     );
 }
+
+#[tokio::test]
+async fn import_anyway_can_locate_an_export_without_its_finished_mailboxes() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = export(
+        dir.path(),
+        &email_from("Draft", "d", ""),
+        &email("Board deck", "b"),
+        "",
+    );
+    let server = MockServer::start().await;
+    mount_labels(&server).await;
+    let fake = FakeGmail::mount(&server).await;
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let account = add_account(&db);
+    let id = start(&db, account, &source, options());
+    let (gmail, _) = client(&server.uri());
+    let run_once = || {
+        let (report, _) = collector();
+        within(run::run(
+            db.clone(),
+            gmail.clone(),
+            id,
+            Arc::new(Control::default()),
+            report,
+        ))
+    };
+    run_once().await.unwrap();
+    let skipped = import::skipped(&db, id).unwrap();
+    assert_eq!(skipped[0].reason, SkipReason::NoSender);
+
+    // The Inbox's export was moved, without the finished Clients mailbox.
+    let moved = dir.path().join("moved/Inbox.mbox");
+    std::fs::create_dir_all(&moved).unwrap();
+    std::fs::rename(source.join("mbox"), moved.join("mbox")).unwrap();
+    std::fs::write(moved.join("table_of_contents"), "").unwrap();
+    std::fs::remove_dir_all(&source).unwrap();
+    import::import_with_stand_in(&mut db.conn(), skipped[0].id).unwrap();
+    run_once().await.unwrap();
+    let progress = import::progress(&db.conn(), id).unwrap();
+    assert_eq!(progress.pause_reason, Some(PauseReason::SourceMissing));
+
+    // Locate takes it: only the mailbox with an email left must be there.
+    run::relocate(&db, id, &moved.to_string_lossy()).unwrap();
+    run_once().await.unwrap();
+    let progress = import::progress(&db.conn(), id).unwrap();
+    assert_eq!(progress.state, ImportState::Done);
+    assert_eq!((progress.done, progress.skipped), (2, 0));
+    assert_eq!(fake.added().len(), 2);
+}

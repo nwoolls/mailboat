@@ -870,4 +870,6 @@ ALTER TABLE import_items ADD COLUMN add_sender INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE import_uploads ADD COLUMN shaped INTEGER NOT NULL DEFAULT 0;
 UPDATE import_items SET skip_reason = 'empty', skip_detail = NULL
   WHERE state = 'skipped' AND skip_reason = 'refused' AND skip_detail = 'The email is empty.';
+CREATE INDEX IF NOT EXISTS import_items_mailbox_left ON import_items (mailbox_id)
+  WHERE state IN ('pending', 'sending');
 "#;

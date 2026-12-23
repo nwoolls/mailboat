@@ -142,8 +142,10 @@ pub(crate) struct MailboxRow {
     /// The export's top Inbox.
     pub inbox: bool,
     pub label_id: Option<String>,
-    /// Emails still to send in it (pending or begun). An empty mailbox
-    /// counts until the import first ends, so it still gets its label.
+    /// Whether it's still to be gone through: every mailbox until the
+    /// import first ends (so each named one gets its label, even if none
+    /// of its emails can go), then only one with emails pending or begun
+    /// (one taken up again from the report).
     pub left: bool,
 }
 
@@ -199,11 +201,10 @@ pub(crate) fn create(
 pub(crate) fn mailboxes(conn: &Connection, id: ImportId) -> Result<Vec<MailboxRow>> {
     let mut stmt = conn.prepare(
         "SELECT id, path_json, file, label, inbox, label_id,
-                EXISTS (SELECT 1 FROM import_items i WHERE i.mailbox_id = import_mailboxes.id
-                        AND i.state IN ('pending', 'sending'))
-                OR (NOT EXISTS (SELECT 1 FROM import_items i
-                                WHERE i.mailbox_id = import_mailboxes.id)
-                    AND (SELECT finished_at FROM imports WHERE id = ?1) IS NULL)
+                CASE WHEN (SELECT finished_at FROM imports WHERE id = ?1) IS NULL THEN 1
+                     ELSE EXISTS (SELECT 1 FROM import_items i
+                                  WHERE i.mailbox_id = import_mailboxes.id
+                                  AND i.state IN ('pending', 'sending')) END
          FROM import_mailboxes WHERE import_id = ?1 ORDER BY position",
     )?;
     let rows = stmt
@@ -955,8 +956,6 @@ pub(crate) fn relocate(
     Ok(())
 }
 
-/// Where a skipped email is in the export, and its fingerprint, to save
-/// it as a file ([`mbox::read_checked`], read without the cache's lock).
 /// The account an import's email is imported into.
 pub fn item_account(conn: &Connection, item: ImportItemId) -> Result<AccountId> {
     conn.query_row(
@@ -969,6 +968,8 @@ pub fn item_account(conn: &Connection, item: ImportItemId) -> Result<AccountId> 
     .ok_or_else(|| CoreError::NotFound("that email".into()))
 }
 
+/// Where a skipped email is in the export, and its fingerprint, to save
+/// it as a file ([`mbox::read_checked`], read without the cache's lock).
 pub fn skipped_email(conn: &Connection, item: ImportItemId) -> Result<(PathBuf, Span, Vec<u8>)> {
     conn.query_row(
         "SELECT m.file, i.byte_start, i.byte_len, i.digest FROM import_items i
@@ -1096,6 +1097,65 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_mailbox_of_only_skipped_emails_is_gone_through_until_the_import_ends() {
+        let db = Db::open_in_memory().unwrap();
+        let account = accounts::upsert(
+            &db.conn(),
+            &accounts::NewAccount {
+                google_sub: "a",
+                email: "maya.chen@x.example",
+                display_name: None,
+                avatar_url: None,
+                oauth_client: "default",
+            },
+        )
+        .unwrap()
+        .id;
+        let new = NewImport {
+            account_id: account,
+            source: "/exports/Inbox.mbox".into(),
+            mailboxes: vec![vec!["Inbox".into(), "Clients".into()]],
+            options: ImportOptions {
+                labels: LabelStyle::Nested,
+                top_to_inbox: true,
+                mark_read: true,
+            },
+        };
+        let mut conn = db.conn();
+        let id = create(
+            &mut conn,
+            &new,
+            &[super::super::export::FoundMailbox {
+                path: vec!["Inbox".into(), "Clients".into()],
+                label_path: vec!["Inbox".into(), "Clients".into()],
+                file: "/exports/Inbox.mbox/Clients.mbox/mbox".into(),
+                part: None,
+            }],
+            None,
+        )
+        .unwrap();
+        let mailbox = mailboxes(&conn, id).unwrap()[0].id;
+        add_items(
+            &mut conn,
+            id,
+            mailbox,
+            0,
+            &[Found {
+                span: Span {
+                    offset: 0,
+                    len: MAX_EMAIL + 1,
+                },
+                digest: [1; 32],
+            }],
+        )
+        .unwrap();
+        // Nothing of it can go, but its label is still made.
+        assert!(mailboxes(&conn, id).unwrap()[0].left);
+        set_state(&conn, id, ImportState::Done, None, None).unwrap();
+        assert!(!mailboxes(&conn, id).unwrap()[0].left);
     }
 
     #[test]

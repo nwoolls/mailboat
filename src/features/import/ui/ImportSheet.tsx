@@ -609,6 +609,12 @@ function Progress({
   const preparing = p.state === "preparing";
   const current = p.current;
   const rows = mailboxStates(p.mailboxes, p.state, p.prepared);
+  // Done when the sheet opened: with done ones hidden, those that finished
+  // while it was closed count as gone too, rather than showing to leave.
+  const [doneAtOpen] = useState(() =>
+    rows.filter((r) => r.state === "done").map((r) => pathKey(r.mailbox.path)),
+  );
+  const gone = hidden && new Set([...hidden, ...doneAtOpen]);
   // Closed (minimized, or the report shown) while done ones are hidden:
   // the ones that finished meanwhile count as gone, so they don't come
   // back to leave again when it opens.
@@ -774,7 +780,7 @@ function Progress({
             )}
           </div>
           <ul aria-label="Mailboxes" className="flex min-h-0 flex-col overflow-y-auto px-1.5 pb-1">
-            {shownMailboxes(rows, hidden).map(({ mailbox, state, leaving }) => (
+            {shownMailboxes(rows, gone).map(({ mailbox, state, leaving }) => (
               <li
                 key={pathKey(mailbox.path)}
                 className={`grid h-7 shrink-0 grid-cols-[1.1rem_minmax(0,1fr)_8rem_5rem] items-center gap-2 border-b border-content/5 px-1 ${
