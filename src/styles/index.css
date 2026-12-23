@@ -311,6 +311,28 @@ html.resizing iframe {
   }
 }
 
+/* A mailbox that finishes while finished ones are hidden (the import's
+   progress) stays a moment with its check, then folds away, so the list
+   doesn't jump under the pointer. Hidden from screen readers once gone.
+   With reduced motion it still waits, then goes at once. */
+.import-row-leaving {
+  overflow: hidden;
+  animation: import-row-leave 0.2s var(--motion-ease-out) 2s forwards;
+}
+@keyframes import-row-leave {
+  to {
+    height: 0;
+    opacity: 0;
+    border-width: 0;
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .import-row-leaving {
+    animation-duration: 1ms;
+  }
+}
+
 /* Side panels slide open and closed: the wrapper animates its size, the
    content fades and drifts in from its own side. Off while a splitter
    drags (the panel should track the pointer exactly) and for people who
