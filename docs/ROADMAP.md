@@ -14158,6 +14158,25 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       Proton through its Bridge) stay out, as the 2026-10-24 survey decided
       in its "Not for Mailboat" list.
 
+- [ ] Leave an account out of the unified folders *(owner, 2026-12-23)*:
+      a setting per account in Settings → Accounts. The account keeps
+      syncing and keeps its own section in the sidebar, but its mail
+      stays out of the unified Inbox, Starred and the other unified
+      views, and out of their unread counts. Still to decide with the
+      owner: whether it also stays out of notifications, the Dock badge
+      and search across all accounts. The unified views are one query
+      with an account filter (`mail_core::db::query`), so this would
+      narrow the filter rather than add a second path.
+
+- [ ] Turn an account off without removing it *(owner, 2026-12-23)*: a
+      setting per account in Settings → Accounts. An account that's off
+      stops syncing and drops out of the sidebar, the unified views,
+      notifications, search and AI apps, and keeps its sign-in and cache,
+      so turning it back on picks up from its history cursor (or a full
+      resync if Gmail has expired it) without signing in again. Still to
+      decide with the owner: whether the cache is kept or cleared while
+      it's off, and what Settings → Privacy says about it.
+
 - Uninstalling on Windows: *moved to 0.7.0 (2026-12-17)*
 
 - Sign-in codes kept out of clipboard history and sync: *moved to
