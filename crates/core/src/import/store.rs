@@ -650,10 +650,10 @@ pub fn dismiss(conn: &Connection, id: ImportId) -> Result<()> {
 /// Read from the running counts kept with each mailbox, so it costs the
 /// same however large the import.
 pub fn progress(conn: &Connection, id: ImportId) -> Result<ImportProgress> {
-    let (account_id, source, state, reason, detail, prepared, started, finished, options) = conn
-        .query_row(
+    let (account_id, source, state, reason, detail, prepared, started, finished, options, read) =
+        conn.query_row(
             "SELECT account_id, source, state, pause_reason, pause_detail, prepared_bytes,
-                    started_at, finished_at, options_json
+                    started_at, finished_at, options_json, prepared
              FROM imports WHERE id = ?1",
             [id],
             |r| {
@@ -667,6 +667,7 @@ pub fn progress(conn: &Connection, id: ImportId) -> Result<ImportProgress> {
                     r.get::<_, i64>(6)?,
                     r.get::<_, Option<i64>>(7)?,
                     r.get::<_, String>(8)?,
+                    r.get::<_, bool>(9)?,
                 ))
             },
         )
@@ -722,6 +723,7 @@ pub fn progress(conn: &Connection, id: ImportId) -> Result<ImportProgress> {
         current: None,
         mailboxes: Vec::new(),
         prepared_bytes: prepared as u64,
+        prepared: read,
         started_at: started,
         finished_at: finished,
         test_run,

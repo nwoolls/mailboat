@@ -89,6 +89,9 @@ function Sheet({
   useEffect(() => {
     const el = ref.current;
     el?.showModal();
+    // Opening focuses the first control (the link to the export steps):
+    // start on the one marked instead, the account on the first screen.
+    el?.querySelector<HTMLElement>("[data-initial-focus]")?.focus();
     return () => el?.close();
   }, []);
   const accounts = useAccounts().data ?? [];
@@ -265,26 +268,37 @@ function Choose({
     <>
       <Header
         title="Import mail into Gmail"
-        subtitle="Adds emails from an Apple Mail export to the account you choose, with their original dates."
+        subtitle="Adds emails from an export to the account you choose, with their original dates."
         note={
           <>
-            <button
-              type="button"
-              aria-expanded={steps}
-              aria-controls={steps ? "import-steps" : undefined}
-              onClick={() => setSteps(!steps)}
-              className="mt-1 text-accent hover:underline"
-            >
-              {steps ? "Hide steps" : "How to export from Mail"}
-            </button>
+            {/* What it reads, one chip per kind of export: only Apple
+                Mail's for now, made on a Mac whatever this computer is. */}
+            <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+              <span className="text-content/60">Reads</span>
+              <span className="rounded-full border border-content/10 bg-content/[0.06] px-2 text-[12px]">
+                Apple Mail (.mbox)
+              </span>
+              <button
+                type="button"
+                aria-expanded={steps}
+                aria-controls={steps ? "import-steps" : undefined}
+                onClick={() => setSteps(!steps)}
+                className="text-accent hover:underline"
+              >
+                {steps ? "Hide steps" : "How to export"}
+              </button>
+            </div>
             {steps && (
               <ol
                 id="import-steps"
                 className="mt-2 flex list-decimal flex-col gap-1 rounded-lg bg-content/[0.04] py-2.5 pr-3 pl-8 text-[12px] text-content/75"
               >
-                <li>In Mail, select a mailbox and any subfolders you want.</li>
+                <li>On a Mac, in Apple Mail, select a mailbox and any subfolders you want.</li>
                 <li>Choose Mailbox → Export Mailbox. Mail saves each one as its own .mbox.</li>
-                <li>Here, choose the folder they were saved in.</li>
+                <li>
+                  Here, choose the folder they were saved in. On Windows or Linux, copy the folder
+                  to this computer first.
+                </li>
               </ol>
             )}
           </>
@@ -297,6 +311,7 @@ function Choose({
             <label className="flex items-center gap-2">
               <AccountDot account={into} />
               <select
+                data-initial-focus
                 aria-label="Account"
                 value={into?.id ?? ""}
                 onChange={(e) => setAccountId(Number(e.target.value))}
@@ -327,6 +342,8 @@ function Choose({
             </span>
             <button
               type="button"
+              // With one account there's nothing to choose there.
+              data-initial-focus={accounts.length > 1 ? undefined : true}
               className={`${BUTTON} ml-auto shrink-0`}
               onClick={() => void choose()}
             >
@@ -591,7 +608,7 @@ function Progress({
   const paused = p.state === "paused";
   const preparing = p.state === "preparing";
   const current = p.current;
-  const rows = mailboxStates(p.mailboxes, p.state === "running");
+  const rows = mailboxStates(p.mailboxes, p.state, p.prepared);
   // Closed (minimized, or the report shown) while done ones are hidden:
   // the ones that finished meanwhile count as gone, so they don't come
   // back to leave again when it opens.
@@ -738,7 +755,7 @@ function Progress({
             {(doneCount > 0 || hidden !== null) && (
               <button
                 type="button"
-                className="ml-auto rounded px-1.5 text-accent hover:bg-selection"
+                className="-mr-1.5 ml-auto rounded px-1.5 text-accent hover:bg-selection"
                 onClick={() =>
                   setHiddenDone(
                     p.id,
@@ -795,13 +812,7 @@ function Progress({
                         : "text-content/40"
                   }`}
                 >
-                  {state === "done"
-                    ? "Done"
-                    : state === "uploading"
-                      ? p.testRun
-                        ? "Checking"
-                        : "Uploading"
-                      : "Waiting"}
+                  {state === "done" ? "Done" : state === "uploading" ? "Uploading" : "Waiting"}
                 </span>
               </li>
             ))}

@@ -50,6 +50,7 @@ const progress = (o: Partial<ImportProgress> = {}): ImportProgress => ({
   current: null,
   mailboxes: [],
   preparedBytes: 0,
+  prepared: true,
   startedAt: 0,
   finishedAt: null,
   testRun: false,
@@ -142,10 +143,25 @@ describe("progress", () => {
       done,
       skipped,
     });
-    const states = (running: boolean) =>
-      mailboxStates([m(5, 5), m(3, 2, 1), m(4, 1), m(2, 0)], running).map((r) => r.state);
-    expect(states(true)).toEqual(["done", "done", "uploading", "waiting"]);
-    expect(states(false)).toEqual(["done", "done", "waiting", "waiting"]);
+    const states = (state: ImportProgress["state"]) =>
+      mailboxStates([m(5, 5), m(3, 2, 1), m(4, 1), m(2, 0)], state, true).map((r) => r.state);
+    expect(states("running")).toEqual(["done", "done", "uploading", "waiting"]);
+    expect(states("paused")).toEqual(["done", "done", "waiting", "waiting"]);
+  });
+
+  it("marks none done until the export has been read through, paused or not", () => {
+    const m = (emails: number) => ({ path: ["Inbox"], label: null, emails, done: 0, skipped: 0 });
+    // Counted so far, and not reached yet (no emails counted).
+    for (const state of ["preparing", "paused"] as const)
+      expect(mailboxStates([m(40), m(0)], state, false).map((r) => r.state)).toEqual([
+        "waiting",
+        "waiting",
+      ]);
+    // Read through: an empty mailbox is done.
+    expect(mailboxStates([m(40), m(0)], "paused", true).map((r) => r.state)).toEqual([
+      "waiting",
+      "done",
+    ]);
   });
 });
 

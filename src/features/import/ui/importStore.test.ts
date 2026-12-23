@@ -19,6 +19,7 @@ const report = (over: Partial<ImportProgress>): ImportProgress => ({
   current: null,
   mailboxes: [],
   preparedBytes: 0,
+  prepared: true,
   startedAt: 0,
   finishedAt: null,
   testRun: false,

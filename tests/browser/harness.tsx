@@ -565,6 +565,7 @@ function harnessImport(accountId: number, mailboxes: string[][]): HarnessImport 
       skipped: 0,
     })),
     preparedBytes: 0,
+    prepared: true,
     startedAt: Date.now(),
     finishedAt: null,
     // `&importStoredTestRun`: the import is a test run (as kept with it)

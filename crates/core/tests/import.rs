@@ -1929,6 +1929,8 @@ async fn an_empty_email_is_listed_as_empty_without_asking_gmail() {
     let db = Arc::new(Db::open_in_memory().unwrap());
     let account = add_account(&db);
     let id = start(&db, account, &source, options());
+    // Not read through yet: the counts so far aren't the export's.
+    assert!(!import::progress(&db.conn(), id).unwrap().prepared);
     let (gmail, _) = client(&server.uri());
     let (report, _) = collector();
     within(run::run(
@@ -1943,6 +1945,7 @@ async fn an_empty_email_is_listed_as_empty_without_asking_gmail() {
     assert_eq!(fake.state().uploads.len(), 1);
     let progress = import::progress(&db.conn(), id).unwrap();
     assert_eq!((progress.done, progress.skipped), (1, 1));
+    assert!(progress.prepared);
     let skipped = import::skipped(&db, id).unwrap();
     assert_eq!(skipped[0].reason, SkipReason::Empty);
     assert_eq!(skipped[0].detail, None);

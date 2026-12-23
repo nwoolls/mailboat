@@ -13891,8 +13891,12 @@ Releasing).*
       folding "12 done" row, or an "All / Left to import" switch).
       Picked (owner, 2026-12-23): "Hide done" in a header row over the
       list ("Show 6 done" when hidden), for this import only (minimizing
-      keeps it); a mailbox
-      that finishes while done ones are hidden stays a moment first.
+      keeps it); a mailbox that finishes while done ones are hidden stays
+      a moment first. After trying it (owner, 2026-12-23): no mailbox
+      shows as done until the export has been read through, paused too
+      (one not counted yet has no emails, which read as done); the button
+      lines up with the rows; a test run's mailbox reads "Uploading", as
+      in a real import, where it read "Checking".
 - [x] Importing an email again changes more than its label *(owner,
       2026-12-22)*. An email already imported gets the mailbox's labels
       again (`run.rs`, `send_one`): its label, and also UNREAD (unless
@@ -13911,6 +13915,15 @@ Releasing).*
       Picked (owner, 2026-12-23): the one-line summary with a "How to
       export from Mail" link that opens the steps in place, which leaves
       room for other apps' steps later.
+      After trying it (owner, 2026-12-23): nothing said that only Apple
+      Mail's exports are read, and the app runs on Windows and Linux too.
+      Picked from mockups: the summary stays general, and a "Reads" line
+      under it names what's read as a chip ("Apple Mail (.mbox)"), with
+      the "How to export" link beside it; another kind of export later is
+      one more chip. The steps say the export is made on a Mac and copied
+      to this computer on Windows or Linux. The sheet starts on the
+      account to import into (on Choose… with one account), not on the
+      link.
 - [x] An email with no sender can't be imported *(owner, 2026-12-22)*.
       Gmail refuses an email without exactly one From header ("Expected a
       single 'From' header"), and the report shows it as "Gmail refused

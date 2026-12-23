@@ -218,6 +218,10 @@ pub struct ImportProgress {
     pub mailboxes: Vec<MailboxProgress>,
     /// While preparing: how much of the export has been read.
     pub prepared_bytes: u64,
+    /// Every email of the export has been found and counted. Until then a
+    /// mailbox's counts are only what was found so far (one not reached
+    /// yet has none), paused or not.
+    pub prepared: bool,
     pub started_at: i64,
     pub finished_at: Option<i64>,
     /// A test run: nothing is sent to Gmail (`run::test_run_from_env`).

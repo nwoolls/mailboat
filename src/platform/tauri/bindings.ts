@@ -385,6 +385,12 @@ export const commands = {
 	mailboxes: MailboxProgress[],
 	/**  While preparing: how much of the export has been read. */
 	preparedBytes: number,
+	/**
+	 *  Every email of the export has been found and counted. Until then a
+	 *  mailbox's counts are only what was found so far (one not reached
+	 *  yet has none), paused or not.
+	 */
+	prepared: boolean,
 	startedAt: number,
 	finishedAt: number | null,
 	/**  A test run: nothing is sent to Gmail (`run::test_run_from_env`). */
@@ -1674,6 +1680,12 @@ export type ImportProgress = {
 	mailboxes: MailboxProgress[],
 	/**  While preparing: how much of the export has been read. */
 	preparedBytes: number,
+	/**
+	 *  Every email of the export has been found and counted. Until then a
+	 *  mailbox's counts are only what was found so far (one not reached
+	 *  yet has none), paused or not.
+	 */
+	prepared: boolean,
 	startedAt: number,
 	finishedAt: number | null,
 	/**  A test run: nothing is sent to Gmail (`run::test_run_from_env`). */

@@ -1,6 +1,7 @@
 import type {
   ExportPreview,
   ImportProgress,
+  ImportState,
   LabelStyle,
   MailboxProgress,
   PreviewMailbox,
@@ -130,12 +131,17 @@ export type MailboxState = "done" | "uploading" | "waiting";
 /**
  * Each mailbox's line in the progress sheet: done once every email is
  * imported or skipped; the first one that isn't is the one uploading (the
- * import goes through them in order), the rest wait.
+ * import goes through them in order), the rest wait. Until the export has
+ * been read through (`prepared`), every mailbox waits, paused or not: one
+ * not counted yet has no emails so far, which isn't the same as done.
  */
 export function mailboxStates(
   mailboxes: MailboxProgress[],
-  running: boolean,
+  state: ImportState,
+  prepared: boolean,
 ): { mailbox: MailboxProgress; state: MailboxState }[] {
+  if (!prepared) return mailboxes.map((mailbox) => ({ mailbox, state: "waiting" }));
+  const running = state === "running";
   let found = false;
   return mailboxes.map((mailbox) => {
     if (mailbox.done + mailbox.skipped >= mailbox.emails) return { mailbox, state: "done" };
