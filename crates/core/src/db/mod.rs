@@ -249,6 +249,7 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         (40, schema::MIGRATION_V40),
         (41, schema::MIGRATION_V41),
         (42, schema::MIGRATION_V42),
+        (43, schema::MIGRATION_V43),
     ];
     for (version, sql) in steps {
         if current < *version {
@@ -305,6 +306,13 @@ pub(crate) fn undo_added_columns(conn: &Connection) {
     if !applied(41) {
         conn.execute_batch("ALTER TABLE google_contacts DROP COLUMN photo_url")
             .unwrap();
+    }
+    if !applied(43) {
+        conn.execute_batch(
+            "ALTER TABLE import_items DROP COLUMN add_sender;
+             ALTER TABLE import_uploads DROP COLUMN shaped;",
+        )
+        .unwrap();
     }
 }
 
@@ -392,7 +400,7 @@ mod tests {
         let versions: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(versions, 42);
+        assert_eq!(versions, 43);
         // Migration 22's columns, with Gmail's defaults.
         conn.execute("INSERT INTO accounts (id, google_sub, email, color, oauth_client, created_at) VALUES (1, 's', 'a@example.com', '#5b8def', 'default', 0)", []).unwrap();
         conn.execute("INSERT INTO labels (account_id, gmail_label_id, name, kind) VALUES (1, 'L', 'L', 'user')", []).unwrap();
@@ -474,6 +482,45 @@ mod tests {
         undo_added_columns(&conn);
         migrate(&mut conn).unwrap();
         assert_eq!(summaries_left(&conn), [(1, "full".to_string())]);
+    }
+
+    /// `MIGRATION_V43`: an empty email an earlier version listed as refused
+    /// gets its own reason; a real refusal stays one.
+    #[test]
+    fn upgrading_gives_an_empty_email_its_own_reason() {
+        let db = Db::open_in_memory().unwrap();
+        let mut conn = db.conn();
+        conn.execute_batch("DELETE FROM schema_migrations WHERE version >= 43")
+            .unwrap();
+        undo_added_columns(&conn);
+        conn.execute_batch(
+            "INSERT INTO accounts (id, google_sub, email, color, oauth_client, created_at)
+               VALUES (1, 's1', 'a@example.com', '#5b8def', 'default', 0);
+             INSERT INTO imports (id, account_id, source, options_json, state, started_at)
+               VALUES (1, 1, '/x', '{}', 'done', 0);
+             INSERT INTO import_mailboxes (id, import_id, position, path_json, file, inbox)
+               VALUES (1, 1, 0, '[\"Inbox\"]', '/x/mbox', 1);
+             INSERT INTO import_items (id, import_id, mailbox_id, position, byte_start, byte_len,
+                                       digest, state, skip_reason, skip_detail)
+               VALUES (1, 1, 1, 0, 0, 0, x'01', 'skipped', 'refused', 'The email is empty.'),
+                      (2, 1, 1, 1, 0, 9, x'02', 'skipped', 'refused', 'Invalid message');",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let rows: Vec<(String, Option<String>)> = conn
+            .prepare("SELECT skip_reason, skip_detail FROM import_items ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            [
+                ("empty".to_string(), None),
+                ("refused".to_string(), Some("Invalid message".to_string())),
+            ]
+        );
     }
 
     /// `MIGRATION_V28`: cached bodies that were decoded twice are fetched

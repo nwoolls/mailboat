@@ -483,6 +483,8 @@ function record(name: string) {
 const importEvents = new URLSearchParams(location.search).has("importEvents");
 type HarnessImport = Record<string, unknown> & { id: number; state: string };
 let importNow: HarnessImport | null = null;
+/** The email with no sender was imported anyway (`&importNoSender`). */
+let importedAnyway = false;
 const IMPORT_MAILBOXES = [
   {
     path: ["Inbox"],
@@ -544,6 +546,7 @@ function harnessImport(accountId: number, mailboxes: string[][]): HarnessImport 
     waiting: false,
     emails: chosen.reduce((n, m) => n + m.emails, 0),
     done: 0,
+    inGmail: 0,
     skipped: 0,
     bytes: 100_000_000,
     bytesDone: 0,
@@ -659,7 +662,9 @@ let importClosed: HarnessImport | null = null;
 function sendImport(patch: Record<string, unknown>) {
   const base = importNow ?? importClosed;
   if (!base) return Promise.resolve();
-  const next = { ...base, ...patch };
+  // As Rust: emails in Gmail follow the done ones unless the patch says
+  // otherwise (copies of one email counted once).
+  const next = { ...base, ...patch, inGmail: patch.inGmail ?? patch.done ?? base.inGmail };
   if (importNow) importNow = next;
   return emit("import-progress-event", next);
 }
@@ -1154,7 +1159,28 @@ const answer = (cmd: string, args: unknown): unknown => {
           reason: "tooLarge",
           detail: null,
         },
+        // `&importNoSender`: one more, with no From line, until it's
+        // imported anyway.
+        ...(new URLSearchParams(location.search).has("importNoSender") && !importedAnyway
+          ? [
+              {
+                id: 8,
+                mailbox: ["Inbox"],
+                subject: "Minutes from Tuesday",
+                from: null,
+                date: 1_551_690_000_000,
+                bytes: 12_000,
+                reason: "noSender",
+                detail: null,
+              },
+            ]
+          : []),
       ];
+    case "import_with_stand_in":
+      record(`import_with_stand_in ${(args as { item: number }).item}`);
+      importedAnyway = true;
+      void sendImport({ state: "running", finishedAt: null });
+      return 1;
     case "import_save_email":
       record(`import_save_email ${(args as { item: number }).item}`);
       return "Scans from the open house.eml";

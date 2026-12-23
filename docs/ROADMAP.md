@@ -13818,12 +13818,16 @@ Releasing).*
       or a mounted volume's top. "Mark imported emails as read" now starts
       off. A hint shown only
       for a one-mailbox export was mocked up and not picked.
-- [ ] Import's report says "Gmail refused it" for an empty email, which the
+- [x] Import's report says "Gmail refused it" for an empty email, which the
       app skips itself without asking Gmail *(review, 2026-12-22)*. It's
       counted as refused (`SkipReason::Refused`, detail "The email is
       empty."), so the report names Gmail. It needs a reason of its own, or
       wording that doesn't name Gmail. Found in review of the Apple Mail
       layout fix; real imports show it too.
+      Fixed: an empty email has a reason of its own (`SkipReason::Empty`,
+      "Empty: The email has nothing in it"), and the report doesn't name
+      Gmail for it; one listed as refused in a report kept across the
+      update gets it too.
 - [x] A real import never got past its first email *(owner, 2026-12-22)*.
       Gmail added the email, but its answer to the upload holds only the
       email's ID, and the app expected a conversation ID too. It took the
@@ -13835,7 +13839,7 @@ Releasing).*
       behind it, and an upload answer that can't be read logs its shape:
       its size, and its type, encoding and field names only when they're on
       a fixed list, never values.
-- [ ] Import's counts read as if half the emails were missing *(owner,
+- [x] Import's counts read as if half the emails were missing *(owner,
       2026-12-22)*. The import counts emails; Gmail's list counts
       conversations by default, so a finished mailbox can show far fewer
       in Gmail. With Conversation view off, a mailbox can still come out
@@ -13849,17 +13853,26 @@ Releasing).*
       Picked (owner, 2026-12-23): the report only, kept short: "In Gmail
       as 2,237: 4 were copies", that Gmail groups emails into
       conversations by default, and an "In Gmail" column per mailbox.
-- [ ] Only the mailbox list scrolls in the import's progress *(owner,
+      Built without the column, to keep it short: the report says "In
+      Gmail as N emails: K were copies of another." when some were (the
+      distinct Gmail IDs among the emails done, counted once the import
+      ends), and "Gmail groups emails into conversations by default, so
+      its list shows fewer." under its title. A test run says neither.
+      Demo mode's export has no copy yet: the release session adds one if
+      the What's new page shows it.
+- [x] Only the mailbox list scrolls in the import's progress *(owner,
       2026-12-22)*. Scrolling the list there moves the progress (the
       percentage, the bar and the current email) and the note under the
       list with it; the title, the progress and the footer should stay in
       view, as they do in the sheet before the import starts.
-- [ ] Rethink "Progress follows size, since large attachments take the
+      Built: the list sits in a box of its own under a header row and
+      scrolls inside it; it gives up height first.
+- [x] Rethink "Progress follows size, since large attachments take the
       longest" *(owner, 2026-12-22)*. It reads clunky. Options: drop it
       (the sizes beside the percentage already say it), "By size",
       "Percentage of size", or a tooltip on the percentage.
       Picked (owner, 2026-12-23): drop it.
-- [ ] The current email's progress bar never moves *(owner, 2026-12-22)*.
+- [x] The current email's progress bar never moves *(owner, 2026-12-22)*.
       Progress is reported after each 8 MiB piece of the upload
       (`IMPORT_CHUNK`), and nearly every email is one piece, so the bar
       goes from empty to done in a blink. Show it only for an email big
@@ -13867,26 +13880,29 @@ Releasing).*
       Tried in demo mode with a large made-up email and a slow upload.
       Picked (owner, 2026-12-23): the bar only for a big email, with its
       room always kept so nothing moves when it shows or goes.
-- [ ] Rework "the import picks up where it stopped, and no email is added
+- [x] Rework "the import picks up where it stopped, and no email is added
       twice" *(owner, 2026-12-22)*. Keep the reassurance, in plainer words,
       such as "it picks up where it stopped. Emails already imported are
       skipped."
       Picked (owner, 2026-12-23): that wording.
-- [ ] Show or hide finished mailboxes in the import's progress *(owner,
+- [x] Show or hide finished mailboxes in the import's progress *(owner,
       2026-12-22)*. A simple control that belongs to the list, shown by
       default. Mockups first (a "Hide done" button in the list's header, a
       folding "12 done" row, or an "All / Left to import" switch).
       Picked (owner, 2026-12-23): "Hide done" in a header row over the
-      list ("Show 6 done" when hidden), for this import only; a mailbox
+      list ("Show 6 done" when hidden), for this import only (minimizing
+      keeps it); a mailbox
       that finishes while done ones are hidden stays a moment first.
-- [ ] Importing an email again changes more than its label *(owner,
+- [x] Importing an email again changes more than its label *(owner,
       2026-12-22)*. An email already imported gets the mailbox's labels
       again (`run.rs`, `send_one`): its label, and also UNREAD (unless
       marked read) and INBOX (for the top Inbox), so a re-run marks read
       emails unread, brings archived ones back to the Inbox, and puts back
       a label removed in Gmail. An email already in Gmail should get only
       the mailbox's label, so running an import again changes nothing else.
-- [ ] Lighter text on the import sheet's first screen *(owner,
+      Built: an email already in Gmail gets only the mailbox's label, as it
+      is now; UNREAD and INBOX go only on a new upload.
+- [x] Lighter text on the import sheet's first screen *(owner,
       2026-12-22)*. The two paragraphs under the title (what it does, and
       how to export from Mail) read as a wall of text. Mockups first: one
       line plus short numbered steps, the steps behind a "How to export
@@ -13895,7 +13911,7 @@ Releasing).*
       Picked (owner, 2026-12-23): the one-line summary with a "How to
       export from Mail" link that opens the steps in place, which leaves
       room for other apps' steps later.
-- [ ] An email with no sender can't be imported *(owner, 2026-12-22)*.
+- [x] An email with no sender can't be imported *(owner, 2026-12-22)*.
       Gmail refuses an email without exactly one From header ("Expected a
       single 'From' header"), and the report shows it as "Gmail refused
       it" with Gmail's words. The app can tell before uploading, so
@@ -13906,6 +13922,18 @@ Releasing).*
       there are several. Mockup first; goes with the empty-email bug above.
       Picked (owner, 2026-12-23): as proposed, with a confirm before
       Import anyway.
+      Built: the app skips such an email before sending it ("No sender:
+      Gmail needs a From line to import an email"). Import anyway…, only
+      once the import is done and not in a test run, asks first, then
+      sends that one email again with the stand-in sender added at the
+      top; the report's finish time stays. Importing the same export again
+      only labels it, since Gmail has it. With several From lines, the
+      first is kept and the rest dropped; an upload an earlier version
+      began goes on with the email as it began it. Import anyway reads
+      only the mailboxes with emails left, so another mailbox's moved
+      export or deleted label doesn't stop it or come back. Demo mode's export has
+      no such email yet: the release session adds one if the What's new
+      page shows it.
 
 ### If there's room
 

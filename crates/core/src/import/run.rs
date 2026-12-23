@@ -8,8 +8,8 @@
 //! Each email goes up through a resumable upload whose address is written
 //! down with the account (`import_uploads`) before any of it is sent. An
 //! import that goes on after a quit or a failure asks Gmail how that upload
-//! ended: finished (Gmail's ID is kept, and the email gets its labels as
-//! they are now, like any email the account already has), partly there
+//! ended: finished (Gmail's ID is kept, and the email gets its mailbox's
+//! label as it is now, like any email the account already has), partly there
 //! (the rest is sent) or unknown to Gmail (it expired: the email is sent
 //! afresh).
 
@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use super::sender::{self, Senders};
 use super::store::{self, MailboxRow};
 use super::{
     export, mbox, parents, CurrentEmail, ImportId, ImportProgress, ImportState, NewImport,
@@ -315,8 +316,13 @@ async fn drive(
     if let Some(end) = asked(control) {
         return Ok(Some(end));
     }
+    // Once prepared, only the mailboxes with emails left are read again
+    // (Import anyway takes up one email, not the whole export).
     let boxes = store::mailboxes(&db.conn(), id)?;
-    if boxes.iter().any(|b| !b.file.is_file()) {
+    if boxes
+        .iter()
+        .any(|b| (!row.prepared || b.left) && !b.file.is_file())
+    {
         return Ok(Some(End::paused(PauseReason::SourceMissing)));
     }
     if !row.prepared {
@@ -487,9 +493,11 @@ async fn ensure_labels(
         }
         return Ok(done);
     }
+    // Only mailboxes with emails left need their label: one whose label
+    // was deleted after it finished isn't made again.
     if boxes
         .iter()
-        .all(|b| b.label.is_none() || b.label_id.is_some())
+        .all(|b| b.label.is_none() || b.label_id.is_some() || !b.left)
     {
         return Ok(boxes);
     }
@@ -502,7 +510,7 @@ async fn ensure_labels(
         .collect();
     let mut done = Vec::with_capacity(boxes.len());
     for mut mailbox in boxes {
-        if let (Some(label), None) = (&mailbox.label, &mailbox.label_id) {
+        if let (Some(label), None, true) = (&mailbox.label, &mailbox.label_id, mailbox.left) {
             let mut label_id = String::new();
             for name in parents(label).into_iter().chain([label.clone()]) {
                 label_id = match known.get(&name.to_lowercase()) {
@@ -564,13 +572,30 @@ async fn send_one(
     };
     // Moved, or no longer the export it was (changed or replaced since it
     // was read): the person points the import at it again.
-    let Ok(raw) = mbox::read_checked(&mailbox.file, item.span, &item.digest) else {
+    let Ok(read) = mbox::read_checked(&mailbox.file, item.span, &item.digest) else {
         return Err(Stop::SourceMissing);
     };
-    let mut labels: Vec<&str> = Vec::new();
-    if let Some(label) = &mailbox.label_id {
-        labels.push(label);
-    }
+    // Begun before (by this import or an earlier one): Gmail may have
+    // some or all of it. Bound first: no lock is held across an await.
+    let begun = store::upload(&db.conn(), row.account_id, &item.digest)?;
+    // Imported before (in another mailbox, or an earlier import).
+    let known = store::imported(&db.conn(), row.account_id, &item.digest)?;
+    // Gmail needs exactly one sender: of several, the first is kept; one
+    // with none goes only with the stand-in the person asked for (an
+    // upload of one was begun only with it). An upload an earlier version
+    // began goes on with the bytes it began with, as read.
+    let raw = match (&begun, sender::count(&read)) {
+        (Some(upload), _) if !upload.shaped => read,
+        (_, Senders::Several) => sender::first_only(&read),
+        (_, Senders::None) if item.add_sender || begun.is_some() => sender::with_sender(&read),
+        _ => read,
+    };
+    // An email Gmail already has gets only its mailbox's label: Inbox and
+    // unread were settled when it went in, and since then the person may
+    // have read or archived it (or removed a label), which importing the
+    // same export again must not undo.
+    let label_only: Vec<&str> = mailbox.label_id.as_deref().into_iter().collect();
+    let mut labels = label_only.clone();
     if mailbox.inbox && row.options.top_to_inbox {
         labels.push("INBOX");
     }
@@ -587,18 +612,20 @@ async fn send_one(
     };
     emit(db, id, Some(current.clone()), false, report);
 
-    let skip = |detail: &str| -> std::result::Result<(), Stop> {
-        store::mark_skipped(
-            &mut db.conn(),
-            id,
-            item.id,
-            SkipReason::Refused,
-            Some(detail),
-        )?;
+    // Ones Gmail would refuse, told apart here so the report says why in
+    // its own words.
+    let skip = |reason: SkipReason| -> std::result::Result<(), Stop> {
+        store::mark_skipped(&mut db.conn(), id, item.id, reason, None)?;
         Ok(())
     };
     if raw.is_empty() {
-        return skip("The email is empty.");
+        return skip(SkipReason::Empty);
+    }
+    // Unless Gmail has it already (imported with the stand-in before),
+    // which only needs its label.
+    let no_sender = sender::count(&raw) == Senders::None;
+    if no_sender && begun.is_none() && known.is_none() {
+        return skip(SkipReason::NoSender);
     }
 
     // A test run: the email counts as done without touching the record of
@@ -618,23 +645,19 @@ async fn send_one(
         return Ok(());
     }
 
-    // Begun before (by this import or an earlier one): Gmail may have
-    // some or all of it.
-    let begun = store::upload(&db.conn(), row.account_id, &item.digest)?;
     let (session, resume) = match begun {
-        Some(url) => (url, true),
+        Some(upload) => (upload.url, true),
         None => {
-            // Imported before (in another mailbox, or an earlier import):
-            // add this mailbox's labels to the copy Gmail has.
-            let known = store::imported(&db.conn(), row.account_id, &item.digest)?;
+            // Imported before: add this mailbox's label to the copy Gmail
+            // has.
             if let Some(gmail_id) = known {
-                let there = if labels.is_empty() {
+                let there = if label_only.is_empty() {
                     gmail
                         .message_headers(&gmail_id, &["Message-ID"])
                         .await
                         .map(|_| ())
                 } else {
-                    gmail.modify_message(&gmail_id, &labels, &[]).await
+                    gmail.modify_message(&gmail_id, &label_only, &[]).await
                 };
                 match there {
                     Ok(()) => {
@@ -648,11 +671,15 @@ async fn send_one(
                         )?;
                         return Ok(());
                     }
-                    // Deleted from Gmail since: import it again.
+                    // Deleted from Gmail since: import it again (one with no
+                    // sender only if the person asks again).
                     Err(CoreError::NotFound(_)) => {
                         store::forget_imported(&db.conn(), row.account_id, &item.digest)?;
+                        if no_sender {
+                            return skip(SkipReason::NoSender);
+                        }
                     }
-                    Err(e) => return refused(db, gmail, id, row, &item, &labels, e).await,
+                    Err(e) => return refused(db, gmail, id, row, &item, &label_only, e).await,
                 }
             }
             let url = match gmail.import_session(&labels, raw.len()).await {
@@ -677,8 +704,8 @@ async fn send_one(
     match gmail.import_upload(&session, &raw, resume, &progress).await {
         // Begun in an earlier run, perhaps with the mailbox's label since
         // deleted and made again: keep Gmail's ID, and give the email its
-        // labels as they are now, as for any email the account already has
-        // (next turn).
+        // mailbox's label as it is now, as for any email the account
+        // already has (next turn).
         Ok(done) if resume => {
             store::remember_import(&mut db.conn(), row.account_id, &item.digest, &done.id)?;
             Ok(())

@@ -12,6 +12,7 @@ const report = (over: Partial<ImportProgress>): ImportProgress => ({
   waiting: false,
   emails: 100,
   done: 0,
+  inGmail: 0,
   skipped: 0,
   bytes: 100_000_000,
   bytesDone: 0,

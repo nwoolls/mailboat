@@ -856,3 +856,18 @@ CREATE TABLE IF NOT EXISTS import_uploads (
   PRIMARY KEY (account_id, digest)
 );
 "#;
+
+/// An email skipped for having no `From` header can be imported with a
+/// stand-in sender when the person asks (`import::sender`): `add_sender`
+/// marks it. An upload begun from here on sends the email as the run now
+/// shapes it (one sender: `import::sender`); `shaped` marks it, so an
+/// upload an earlier version began goes on with the bytes it began with.
+/// An empty email an earlier version listed as refused, with its own
+/// words, gets the reason it now has, so a report kept across the update
+/// doesn't name Gmail for it.
+pub const MIGRATION_V43: &str = r#"
+ALTER TABLE import_items ADD COLUMN add_sender INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE import_uploads ADD COLUMN shaped INTEGER NOT NULL DEFAULT 0;
+UPDATE import_items SET skip_reason = 'empty', skip_detail = NULL
+  WHERE state = 'skipped' AND skip_reason = 'refused' AND skip_detail = 'The email is empty.';
+"#;

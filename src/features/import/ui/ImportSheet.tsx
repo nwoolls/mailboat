@@ -12,6 +12,7 @@ import { imeKey } from "../../../shared/lib/platform";
 import {
   dismissImport,
   importEnded,
+  keys,
   setImportStatus,
   useAccounts,
   useImportSkipped,
@@ -24,6 +25,7 @@ import { CheckIcon, MinimizeIcon } from "../../../shared/ui/icons";
 import { formatSize } from "../../reader/model/attachments";
 import { Segmented } from "../../settings/ui/controls";
 import {
+  copiesLine,
   count,
   emailDate,
   finished,
@@ -36,6 +38,8 @@ import {
   percent,
   selection,
   selectionLine,
+  showsUpload,
+  shownMailboxes,
   skipText,
   tookText,
 } from "../model/importView";
@@ -44,6 +48,8 @@ import {
   importAnswerCurrent,
   importAsked,
   leftFor,
+  setHiddenDone,
+  useHiddenDone,
   useImportOpen,
 } from "./importStore";
 
@@ -146,8 +152,8 @@ function Header({
 }: {
   title: string;
   subtitle: string;
-  /** A second line under the subtitle. */
-  note?: string;
+  /** What goes under the subtitle. */
+  note?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   return (
@@ -157,7 +163,7 @@ function Header({
           {title}
         </h2>
         <p className="mt-1 text-content/60">{subtitle}</p>
-        {note && <p className="mt-1 text-content/60">{note}</p>}
+        {note}
       </div>
       {children}
     </header>
@@ -205,6 +211,7 @@ function Choose({
   const [markRead, setMarkRead] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [steps, setSteps] = useState(false);
 
   const choose = async () => {
     setError(null);
@@ -258,8 +265,30 @@ function Choose({
     <>
       <Header
         title="Import mail into Gmail"
-        subtitle="Emails from an Apple Mail export are added to the account you choose, with their original dates."
-        note="In Mail, select a mailbox and any subfolders you want, then choose Mailbox → Export Mailbox. Mail saves each one as its own .mbox; choose the folder they were saved in."
+        subtitle="Adds emails from an Apple Mail export to the account you choose, with their original dates."
+        note={
+          <>
+            <button
+              type="button"
+              aria-expanded={steps}
+              aria-controls={steps ? "import-steps" : undefined}
+              onClick={() => setSteps(!steps)}
+              className="mt-1 text-accent hover:underline"
+            >
+              {steps ? "Hide steps" : "How to export from Mail"}
+            </button>
+            {steps && (
+              <ol
+                id="import-steps"
+                className="mt-2 flex list-decimal flex-col gap-1 rounded-lg bg-content/[0.04] py-2.5 pr-3 pl-8 text-[12px] text-content/75"
+              >
+                <li>In Mail, select a mailbox and any subfolders you want.</li>
+                <li>Choose Mailbox → Export Mailbox. Mail saves each one as its own .mbox.</li>
+                <li>Here, choose the folder they were saved in.</li>
+              </ol>
+            )}
+          </>
+        }
       />
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
         <div className="grid grid-cols-[6rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5">
@@ -550,6 +579,9 @@ function Progress({
 }) {
   const qc = useQueryClient();
   const [stopping, setStopping] = useState(false);
+  // Finished mailboxes hidden: the ones done when the person hid them.
+  // For this import only; each new one starts with them shown.
+  const hidden = useHiddenDone(p.id);
   const { error, act } = useAct();
   const started = new Date(p.startedAt).toLocaleTimeString("en-US", {
     hour: "numeric",
@@ -559,6 +591,25 @@ function Progress({
   const paused = p.state === "paused";
   const preparing = p.state === "preparing";
   const current = p.current;
+  const rows = mailboxStates(p.mailboxes, p.state === "running");
+  // Closed (minimized, or the report shown) while done ones are hidden:
+  // the ones that finished meanwhile count as gone, so they don't come
+  // back to leave again when it opens.
+  const latest = useRef({ hidden, done: [] as string[] });
+  useEffect(() => {
+    latest.current = {
+      hidden,
+      done: rows.filter((r) => r.state === "done").map((r) => pathKey(r.mailbox.path)),
+    };
+  });
+  useEffect(
+    () => () => {
+      const last = latest.current;
+      if (last.hidden !== null) setHiddenDone(p.id, new Set([...last.hidden, ...last.done]));
+    },
+    [p.id],
+  );
+  const doneCount = rows.filter((r) => r.state === "done").length;
   const locate = () =>
     act(async () => {
       const picked = await unwrap(commands.importChoose());
@@ -619,7 +670,6 @@ function Progress({
                   far
                 </span>
               )}
-              <span>Progress follows size, since large attachments take the longest</span>
             </div>
           </div>
         )}
@@ -651,8 +701,15 @@ function Progress({
                   .join(" · ")}
               </span>
             </div>
-            <div className="flex items-center gap-2.5">
-              <div className="h-1 flex-1 overflow-hidden rounded-sm bg-content/[0.08]">
+            {/* The bar only for an email that goes up in pieces; its room
+                stays either way, so nothing moves as emails go by. */}
+            <div className="flex h-4 items-center gap-2.5">
+              <div
+                aria-hidden={!showsUpload(current.bytes)}
+                className={`h-1 flex-1 overflow-hidden rounded-sm bg-content/[0.08] ${
+                  showsUpload(current.bytes) ? "" : "invisible"
+                }`}
+              >
                 <div
                   className="h-1 rounded-sm bg-accent/70"
                   style={{
@@ -661,65 +718,100 @@ function Progress({
                 />
               </div>
               <span className="text-[12px] text-content/60 tabular-nums">
-                {formatSize(current.sent)} of {formatSize(current.bytes)}
+                {showsUpload(current.bytes)
+                  ? `${formatSize(current.sent)} of ${formatSize(current.bytes)}`
+                  : formatSize(current.bytes)}
               </span>
             </div>
           </div>
         )}
 
-        <ul aria-label="Mailboxes" className="flex flex-col">
-          {mailboxStates(p.mailboxes, p.state === "running").map(({ mailbox, state }) => (
-            <li
-              key={pathKey(mailbox.path)}
-              className="grid h-7 grid-cols-[1.1rem_minmax(0,1fr)_8rem_5rem] items-center gap-2 border-b border-content/5 px-1"
-            >
-              <span
-                aria-hidden="true"
-                className={`text-center text-[12px] ${
-                  state === "done"
-                    ? "text-accent"
-                    : state === "uploading"
+        {/* Only the list scrolls: it gives up height first, so the
+            progress above it and the note and buttons below stay in view
+            (the body still scrolls in a very short window). */}
+        <div className="flex min-h-32 flex-col rounded-lg ring-1 ring-content/[0.06]">
+          <div className="flex h-7 shrink-0 items-center gap-2 border-b border-content/[0.08] px-2.5 text-[12px] text-content/55">
+            <span>Mailboxes</span>
+            <span>
+              {doneCount.toLocaleString("en-US")} of {rows.length.toLocaleString("en-US")} done
+            </span>
+            {(doneCount > 0 || hidden !== null) && (
+              <button
+                type="button"
+                className="ml-auto rounded px-1.5 text-accent hover:bg-selection"
+                onClick={() =>
+                  setHiddenDone(
+                    p.id,
+                    hidden === null
+                      ? new Set(
+                          rows
+                            .filter((r) => r.state === "done")
+                            .map((r) => pathKey(r.mailbox.path)),
+                        )
+                      : null,
+                  )
+                }
+              >
+                {hidden === null ? "Hide done" : `Show ${doneCount.toLocaleString("en-US")} done`}
+              </button>
+            )}
+          </div>
+          <ul aria-label="Mailboxes" className="flex min-h-0 flex-col overflow-y-auto px-1.5 pb-1">
+            {shownMailboxes(rows, hidden).map(({ mailbox, state, leaving }) => (
+              <li
+                key={pathKey(mailbox.path)}
+                className={`grid h-7 shrink-0 grid-cols-[1.1rem_minmax(0,1fr)_8rem_5rem] items-center gap-2 border-b border-content/5 px-1 ${
+                  leaving ? "import-row-leaving" : ""
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`text-center text-[12px] ${
+                    state === "done"
                       ? "text-accent"
-                      : "text-content/40"
-                }`}
-              >
-                {state === "done" ? "✓" : state === "uploading" ? "↑" : "·"}
-              </span>
-              <span
-                className={`truncate ${state === "waiting" ? "text-content/60" : ""}`}
-                style={{ paddingLeft: (mailbox.path.length - 1) * 18 }}
-              >
-                {mailbox.path[mailbox.path.length - 1]}
-              </span>
-              <span className="text-right text-content/60 tabular-nums">
-                {(mailbox.done + mailbox.skipped).toLocaleString("en-US")} of{" "}
-                {mailbox.emails.toLocaleString("en-US")}
-              </span>
-              <span
-                className={`text-right ${
-                  state === "uploading"
-                    ? "text-accent"
-                    : state === "done"
-                      ? "text-content/60"
-                      : "text-content/40"
-                }`}
-              >
-                {state === "done"
-                  ? "Done"
-                  : state === "uploading"
-                    ? p.testRun
-                      ? "Checking"
-                      : "Uploading"
-                    : "Waiting"}
-              </span>
-            </li>
-          ))}
-        </ul>
+                      : state === "uploading"
+                        ? "text-accent"
+                        : "text-content/40"
+                  }`}
+                >
+                  {state === "done" ? "✓" : state === "uploading" ? "↑" : "·"}
+                </span>
+                <span
+                  className={`truncate ${state === "waiting" ? "text-content/60" : ""}`}
+                  style={{ paddingLeft: (mailbox.path.length - 1) * 18 }}
+                >
+                  {mailbox.path[mailbox.path.length - 1]}
+                </span>
+                <span className="text-right text-content/60 tabular-nums">
+                  {(mailbox.done + mailbox.skipped).toLocaleString("en-US")} of{" "}
+                  {mailbox.emails.toLocaleString("en-US")}
+                </span>
+                <span
+                  className={`text-right ${
+                    state === "uploading"
+                      ? "text-accent"
+                      : state === "done"
+                        ? "text-content/60"
+                        : "text-content/40"
+                  }`}
+                >
+                  {state === "done"
+                    ? "Done"
+                    : state === "uploading"
+                      ? p.testRun
+                        ? "Checking"
+                        : "Uploading"
+                      : "Waiting"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
 
-        <p className="text-[12px] text-content/60">
+        <p className="shrink-0 text-[12px] text-content/60">
           Minimize this to keep using the app while it imports. If the app quits, the computer
-          sleeps or the connection drops, the import picks up where it stopped, and no email is
-          added twice.
+          sleeps or the connection drops, it picks up where it stopped. Emails already imported are
+          skipped.
         </p>
         {error && (
           <p role="alert" className="text-danger">
@@ -798,8 +890,20 @@ function Report({
   const qc = useQueryClient();
   const skipped = useImportSkipped(p.skipped > 0 ? p.id : null);
   const { error, busy, act } = useAct();
+  // The email with no sender the person is asked about, to import it
+  // with a stand-in one.
+  const [asking, setAsking] = useState<number | null>(null);
   const took = p.finishedAt === null ? null : tookText(p.finishedAt - p.startedAt);
   const stopped = p.state === "stopped";
+  const copies = copiesLine(p);
+  // Only a finished import takes one email up again: a stopped one would
+  // send the rest too.
+  // Nor does a test run, which sends nothing.
+  const anyway =
+    !stopped && !p.testRun && (skipped.data ?? []).some((s) => s.reason === "noSender");
+  const grid = anyway
+    ? "grid-cols-[minmax(0,1.4fr)_7rem_6rem_7.5rem_minmax(0,1.3fr)_10.5rem]"
+    : "grid-cols-[minmax(0,1.4fr)_7rem_6rem_7.5rem_minmax(0,1.3fr)_4.5rem]";
   const done = () =>
     act(async () => {
       await dismissImport(qc, p.id);
@@ -830,6 +934,12 @@ function Report({
               .filter(Boolean)
               .join(" · ")}
           </p>
+          {!p.testRun && p.done > 0 && (
+            <p className="mt-1 text-[12px] text-content/60">
+              {copies && <>{copies} </>}
+              Gmail groups emails into conversations by default, so its list shows fewer.
+            </p>
+          )}
         </div>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
@@ -860,7 +970,7 @@ function Report({
             >
               <div
                 role="row"
-                className="grid h-7 min-w-[44rem] grid-cols-[minmax(0,1.4fr)_7rem_6rem_7.5rem_minmax(0,1.3fr)_4.5rem] items-center gap-2.5 bg-content/[0.03] px-3 text-[11px] text-content/50"
+                className={`grid h-7 min-w-[44rem] ${grid} items-center gap-2.5 bg-content/[0.03] px-3 text-[11px] text-content/50`}
               >
                 <span role="columnheader">Email</span>
                 <span role="columnheader">From</span>
@@ -877,7 +987,7 @@ function Report({
                   <div
                     key={s.id}
                     role="row"
-                    className="grid min-h-11 min-w-[44rem] grid-cols-[minmax(0,1.4fr)_7rem_6rem_7.5rem_minmax(0,1.3fr)_4.5rem] items-center gap-2.5 border-t border-content/[0.06] px-3 py-1.5"
+                    className={`grid min-h-11 min-w-[44rem] ${grid} items-center gap-2.5 border-t border-content/[0.06] px-3 py-1.5`}
                   >
                     <span role="cell" className="truncate">
                       {s.subject || "(no subject)"}
@@ -892,14 +1002,25 @@ function Report({
                       {s.mailbox.slice(s.mailbox.length > 1 ? 1 : 0).join("/")}
                     </span>
                     <span role="cell" className="flex min-w-0 flex-col gap-0.5">
-                      <span className={s.reason === "tooLarge" ? "text-warn" : "text-danger"}>
+                      <span className={s.reason === "refused" ? "text-danger" : "text-warn"}>
                         {why.why}
                       </span>
                       <span title={why.more} className="truncate text-[11px] text-content/60">
                         {why.more}
                       </span>
                     </span>
-                    <span role="cell">
+                    <span role="cell" className="flex justify-end gap-1.5">
+                      {anyway && s.reason === "noSender" && (
+                        <button
+                          type="button"
+                          className="h-6 rounded-[5px] bg-content/[0.06] px-2 text-[12px] hover:bg-selection"
+                          aria-label={`Import “${s.subject || "(no subject)"}” anyway`}
+                          disabled={busy}
+                          onClick={() => setAsking(s.id)}
+                        >
+                          Import anyway…
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="h-6 rounded-[5px] bg-content/[0.06] px-2 text-[12px] hover:bg-selection"
@@ -933,6 +1054,29 @@ function Report({
           Done
         </button>
       </Footer>
+      {asking !== null && (
+        <ConfirmDialog
+          title="Import with an unknown sender?"
+          confirmLabel="Import"
+          onCancel={() => setAsking(null)}
+          onConfirm={() => {
+            const item = asking;
+            setAsking(null);
+            // Refused, it says why; the import is read again either way,
+            // so the sheet shows it as it now stands.
+            act(() =>
+              unwrap(commands.importWithStandIn(item)).finally(() =>
+                qc.invalidateQueries({ queryKey: keys.importStatus }),
+              ),
+            );
+          }}
+        >
+          <p>
+            Gmail needs a sender to import an email. This one goes in with “Unknown sender” as its
+            From. Everything else stays as it is in the export.
+          </p>
+        </ConfirmDialog>
+      )}
     </>
   );
 }

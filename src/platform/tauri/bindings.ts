@@ -370,6 +370,13 @@ export const commands = {
 	emails: number,
 	done: number,
 	skipped: number,
+	/**
+	 *  How many emails the done ones are in Gmail: fewer when some were
+	 *  copies of one another (the same email, which Gmail keeps once).
+	 *  Counted once the import has ended; until then, and in a test run,
+	 *  the same as `done`.
+	 */
+	inGmail: number,
 	/**  The bytes of every email that will be sent (too large ones left out). */
 	bytes: number,
 	/**  The bytes sent so far, the email being sent included. */
@@ -409,6 +416,13 @@ export const commands = {
 	 *  (named after its subject) and returns the file name it got.
 	 */
 	importSaveEmail: (item: ImportItemId) => typedError<string, AppError>(__TAURI_INVOKE("import_save_email", { item })),
+	/**
+	 *  Imports a skipped email that has no sender, with a stand-in one
+	 *  (`import::sender::STAND_IN`), as the person asked from a finished
+	 *  import's report. The import runs again for that one email, and its
+	 *  report then counts it.
+	 */
+	importWithStandIn: (item: ImportItemId) => typedError<null, AppError>(__TAURI_INVOKE("import_with_stand_in", { item })),
 	/**
 	 *  What Send again needs from the first email you sent in a conversation
 	 *  (recipients with Bcc, subject, body, files), fetched with its own
@@ -1645,6 +1659,13 @@ export type ImportProgress = {
 	emails: number,
 	done: number,
 	skipped: number,
+	/**
+	 *  How many emails the done ones are in Gmail: fewer when some were
+	 *  copies of one another (the same email, which Gmail keeps once).
+	 *  Counted once the import has ended; until then, and in a test run,
+	 *  the same as `done`.
+	 */
+	inGmail: number,
 	/**  The bytes of every email that will be sent (too large ones left out). */
 	bytes: number,
 	/**  The bytes sent so far, the email being sent included. */
@@ -2744,7 +2765,14 @@ export type SkipReason =
 /**  Over [`MAX_EMAIL`]. */
 "tooLarge" | 
 /**  Gmail refused it; the detail is Gmail's answer. */
-"refused";
+"refused" | 
+/**
+ *  It has no `From` header, which Gmail needs ([`sender`]). The person
+ *  can have it imported with a stand-in sender.
+ */
+"noSender" | 
+/**  It has no bytes at all. */
+"empty";
 
 /**  An email that wasn't imported, for the report. */
 export type SkippedEmail = {
