@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0-beta.2
+
+### Import from Apple Mail
+
+- Importing mail into Gmail no longer stalls on its first email with "Gmail can't be reached".
+
 ## 0.7.0-beta.1
 
 ### Import from Apple Mail
