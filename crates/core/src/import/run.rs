@@ -158,7 +158,8 @@ pub fn relocate(db: &Db, id: ImportId, source: &str) -> Result<()> {
 /// Why a step couldn't finish.
 enum Stop {
     /// Gmail can't be reached or is busy: wait, then try the same email.
-    Wait,
+    /// The error, for the log.
+    Wait(CoreError),
     /// The person paused or stopped it partway through an email.
     Asked,
     /// The account must sign in again, or Gmail refused the app access.
@@ -181,7 +182,7 @@ impl From<CoreError> for Stop {
             } => Stop::SignIn,
             CoreError::Cancelled => Stop::Asked,
             CoreError::Db(_) | CoreError::Other(_) | CoreError::Invalid(_) => Stop::Fatal(e),
-            _ => Stop::Wait,
+            _ => Stop::Wait(e),
         }
     }
 }
@@ -378,10 +379,16 @@ async fn drive(
             Ok(()) => failures = 0,
             // The loop's next turn ends the run.
             Err(Stop::Asked) => {}
-            Err(Stop::Wait) => {
+            Err(Stop::Wait(e)) => {
                 failures += 1;
+                let wait = backoff(failures);
+                gmail.log(&format!(
+                    "import: waiting {}s to try again ({failures} in a row): {}",
+                    wait.as_secs(),
+                    e.for_log()
+                ));
                 emit(db, id, None, true, report);
-                let until = tokio::time::Instant::now() + backoff(failures);
+                let until = tokio::time::Instant::now() + wait;
                 while tokio::time::Instant::now() < until && control.wish() == Wish::Go {
                     tokio::time::sleep(Duration::from_millis(500)).await;
                 }
@@ -774,7 +781,7 @@ mod tests {
         assert!(refusal(&api(500)).is_none());
         assert!(refusal(&api(403)).is_none());
         assert!(matches!(Stop::from(api(403)), Stop::SignIn));
-        assert!(matches!(Stop::from(api(503)), Stop::Wait));
+        assert!(matches!(Stop::from(api(503)), Stop::Wait(_)));
         assert!(refusal(&CoreError::Network("timed out".into())).is_none());
     }
 }

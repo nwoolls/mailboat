@@ -295,8 +295,7 @@ impl Respond for FakeGmail {
         let forbidden = state.forbidden;
         let upload = &mut state.uploads[n - 1];
         let answer = |upload: &Upload| match &upload.id {
-            Some(id) => ResponseTemplate::new(200)
-                .set_body_json(serde_json::json!({ "id": id, "threadId": "t" })),
+            Some(id) => ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": id })),
             None if upload.got.is_empty() => ResponseTemplate::new(308),
             None => ResponseTemplate::new(308)
                 .insert_header("Range", format!("bytes=0-{}", upload.got.len() - 1)),
@@ -1233,6 +1232,99 @@ async fn a_rate_limit_on_a_piece_is_waited_out_not_a_sign_in() {
     let progress = import::progress(&db.conn(), id).unwrap();
     assert_eq!(progress.state, ImportState::Done);
     assert_eq!(fake.added().len(), 1);
+}
+
+/// An answer at the end of an upload that isn't Gmail's usual one (from a
+/// proxy, say) is waited out and logged by its shape only: nothing from
+/// its headers, field names or values reaches the log or the error.
+#[tokio::test]
+async fn an_unreadable_answer_to_an_upload_is_waited_out_and_logged_by_shape() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = export(dir.path(), &email("Odd answer", "o"), "", "");
+    let server = MockServer::start().await;
+    mount_labels(&server).await;
+    Mock::given(method("POST"))
+        .and(path("/upload/gmail/v1/users/me/messages/import"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("Location", format!("{}/session/1", server.uri())),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/session/1"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("Content-Encoding", "made-up-secret-b")
+                .set_body_raw(
+                    r#"{"made-up-secret-c":"made-up-secret-d"}"#,
+                    "application/json; made-up-secret-a=1",
+                ),
+        )
+        .mount(&server)
+        .await;
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let account = add_account(&db);
+    let id = start(&db, account, &source, options());
+    let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+    let (gmail, _) = client(&server.uri());
+    let gmail = gmail.with_logger({
+        let lines = lines.clone();
+        Arc::new(move |line: &str| lines.lock().unwrap().push(line.to_string()))
+    });
+    run_until_waiting(&db, &gmail, id).await;
+    let lines = lines.lock().unwrap();
+    assert!(
+        lines.iter().any(|l| l.contains("answer unreadable")),
+        "{lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("import: waiting") && l.contains("couldn't be read")),
+        "{lines:?}"
+    );
+    assert!(!lines.iter().any(|l| l.contains("secret")), "{lines:?}");
+}
+
+/// With no labels to add (archived, read), the email found finished is
+/// only checked for in Gmail: its `messages.get` answer (with `threadId`,
+/// unlike the upload's) is read, and the email counts done.
+#[tokio::test]
+async fn an_upload_found_finished_later_with_no_labels_is_checked_and_done() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = export(dir.path(), &email("Plain", "p"), "", "");
+    let server = MockServer::start().await;
+    mount_labels(&server).await;
+    let fake = FakeGmail::mount(&server).await;
+    fake.state().faults = VecDeque::from([(503, true), (503, false)]);
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let account = add_account(&db);
+    let opts = ImportOptions {
+        labels: LabelStyle::Flat,
+        top_to_inbox: false,
+        mark_read: true,
+    };
+    let id = start(&db, account, &source, opts);
+    let (gmail, _) = client(&server.uri());
+    run_until_waiting(&db, &gmail, id).await;
+    fake.state().faults.clear();
+    let (report, _) = collector();
+    within(run::run(
+        db.clone(),
+        gmail,
+        id,
+        Arc::new(Control::default()),
+        report,
+    ))
+    .await
+    .unwrap();
+    let done = import::progress(&db.conn(), id).unwrap();
+    assert_eq!(done.state, ImportState::Done);
+    assert_eq!(done.done, 1);
+    let state = fake.state();
+    assert_eq!(state.uploads.len(), 1, "began a second upload");
+    assert_eq!(state.uploads[0].labels, serde_json::json!([]));
 }
 
 #[tokio::test]

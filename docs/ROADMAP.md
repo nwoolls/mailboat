@@ -13824,6 +13824,17 @@ Releasing).*
       empty."), so the report names Gmail. It needs a reason of its own, or
       wording that doesn't name Gmail. Found in review of the Apple Mail
       layout fix; real imports show it too.
+- [x] A real import never got past its first email *(owner, 2026-12-22)*.
+      Gmail added the email, but its answer to the upload holds only the
+      email's ID, and the app expected a conversation ID too. It took the
+      unreadable answer for a network failure, waited, asked again and got
+      the same answer, so the count stayed at 0 and "Gmail can't be
+      reached" never cleared. The fake Gmail in the tests (and demo mode)
+      answered with both IDs, so nothing caught it. Now the app reads the
+      ID alone, the fakes answer as Gmail does, each wait logs the error
+      behind it, and an upload answer that can't be read logs its shape:
+      its size, and its type, encoding and field names only when they're on
+      a fixed list, never values.
 
 ### If there's room
 

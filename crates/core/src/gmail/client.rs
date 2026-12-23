@@ -11,9 +11,9 @@ use serde::de::DeserializeOwned;
 use super::batch;
 use super::pacer::{cost, QuotaPacer};
 use super::types::{
-    AttachmentBody, DraftList, DraftRef, ErrorEnvelope, Filter, FilterList, HistoryList, LabelList,
-    Message, MessageList, MessageRef, PeoplePage, Profile, RawMessage, SendAs, SendAsList, Thread,
-    ThreadList, Vacation,
+    AttachmentBody, DraftList, DraftRef, ErrorEnvelope, Filter, FilterList, HistoryList,
+    ImportedRef, LabelList, Message, MessageList, MessageRef, PeoplePage, Profile, RawMessage,
+    SendAs, SendAsList, Thread, ThreadList, Vacation,
 };
 use crate::error::{CoreError, Result};
 
@@ -181,7 +181,7 @@ impl GmailClient {
         self
     }
 
-    fn log(&self, line: &str) {
+    pub(crate) fn log(&self, line: &str) {
         if let Some(log) = &self.log {
             log(line);
         }
@@ -651,7 +651,7 @@ impl GmailClient {
         raw: &[u8],
         resume: bool,
         progress: &(dyn Fn(u64) -> bool + Send + Sync),
-    ) -> Result<MessageRef> {
+    ) -> Result<ImportedRef> {
         // Checked again here: the address comes from the cache.
         if !upload_address_allowed(&self.base_url, session) {
             return Err(CoreError::NotFound("not a Google upload address".into()));
@@ -734,7 +734,7 @@ impl GmailClient {
         let status = response.status().as_u16();
         let after = retry_after(&response);
         match status {
-            200 | 201 => Ok(Piece::Done(response.json().await.map_err(net_error)?)),
+            200 | 201 => Ok(Piece::Done(self.finished(response).await?)),
             308 => Ok(Piece::Has(received(&response, total)?)),
             401 => {
                 let body = response.text().await.unwrap_or_default();
@@ -758,6 +758,35 @@ impl GmailClient {
         }
     }
 
+    /// Reads the email Gmail added at the end of an upload. When its
+    /// answer can't be read, the log gets its shape ([`answer_shape`]),
+    /// never its values.
+    async fn finished(&self, response: Response) -> Result<ImportedRef> {
+        let status = response.status().as_u16();
+        let header = |name: &str| {
+            response
+                .headers()
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string)
+        };
+        let (kind, encoding) = (header("content-type"), header("content-encoding"));
+        let body = response.bytes().await.map_err(net_error)?;
+        match serde_json::from_slice::<ImportedRef>(&body) {
+            Ok(done) => Ok(done),
+            Err(e) => {
+                self.log(&format!(
+                    "import upload: HTTP {status} answer unreadable ({:?}): {}",
+                    e.classify(),
+                    answer_shape(kind.as_deref(), encoding.as_deref(), &body)
+                ));
+                Err(CoreError::Network(
+                    "Gmail's answer to the upload couldn't be read".into(),
+                ))
+            }
+        }
+    }
+
     /// How much of a resumable upload Gmail has, or its result if it has
     /// it all. Anything but a clear answer is a failure to reach Gmail (to
     /// wait out), never a refusal of the email.
@@ -775,9 +804,7 @@ impl GmailClient {
                 .await
                 .map_err(net_error)?;
             return match response.status().as_u16() {
-                200 | 201 => Ok(UploadStatus::Done(
-                    response.json().await.map_err(net_error)?,
-                )),
+                200 | 201 => Ok(UploadStatus::Done(self.finished(response).await?)),
                 308 => Ok(UploadStatus::Has(received(&response, total)?)),
                 401 if !refreshed => {
                     self.tokens.invalidate().await;
@@ -1284,7 +1311,7 @@ fn thread_message(thread_id: Option<&str>) -> serde_json::Value {
 
 /// Where a resumable upload stands.
 enum UploadStatus {
-    Done(MessageRef),
+    Done(ImportedRef),
     /// The bytes Gmail has so far.
     Has(usize),
 }
@@ -1303,9 +1330,50 @@ fn upload_address_allowed(base: &str, session: &str) -> bool {
                 .is_some_and(|h| h == "googleapis.com" || h.ends_with(".googleapis.com")))
 }
 
+/// What an answer looks like, for the log: its size, and its content
+/// type, encoding and JSON field names from fixed lists. Anything else is
+/// "other" or only counted, since an answer that isn't Gmail's (a proxy's)
+/// could carry text from the request in any of them.
+fn answer_shape(kind: Option<&str>, encoding: Option<&str>, body: &[u8]) -> String {
+    const KINDS: &[&str] = &["application/json", "text/html", "text/plain"];
+    const ENCODINGS: &[&str] = &["gzip", "br", "deflate", "identity"];
+    const FIELDS: &[&str] = &["id", "threadId", "labelIds", "error", "kind"];
+    let known = |value: Option<&str>, list: &[&'static str]| match value {
+        None => "none",
+        Some(v) => {
+            let v = v
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            list.iter().find(|k| **k == v).copied().unwrap_or("other")
+        }
+    };
+    let fields = match serde_json::from_slice::<serde_json::Value>(body) {
+        Ok(serde_json::Value::Object(map)) => {
+            let named: Vec<&str> = FIELDS
+                .iter()
+                .copied()
+                .filter(|f| map.contains_key(*f))
+                .collect();
+            let others = map.len() - named.len();
+            format!("JSON fields [{}] and {others} other", named.join(", "))
+        }
+        Ok(_) => "JSON, not an object".into(),
+        Err(_) => "not JSON".into(),
+    };
+    format!(
+        "{} bytes, type {}, encoding {}, {fields}",
+        body.len(),
+        known(kind, KINDS),
+        known(encoding, ENCODINGS)
+    )
+}
+
 /// What one piece of a resumable upload got.
 enum Piece {
-    Done(MessageRef),
+    Done(ImportedRef),
     /// The bytes Gmail has so far.
     Has(usize),
     /// The sign-in was refused: Gmail's message.
@@ -1474,6 +1542,33 @@ pub(crate) fn net_error(e: reqwest::Error) -> CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answers_shape_names_only_what_is_on_its_lists() {
+        assert_eq!(
+            answer_shape(
+                Some("application/json; charset=UTF-8"),
+                None,
+                br#"{"id":"m1"}"#
+            ),
+            "11 bytes, type application/json, encoding none, JSON fields [id] and 0 other"
+        );
+        let body = br#"{"id":"m1","made-up-secret-key":"made-up-secret-value"}"#;
+        let shape = answer_shape(
+            Some("application/json; made-up-secret-param=1"),
+            Some("made-up-secret-encoding"),
+            body,
+        );
+        assert!(!shape.contains("secret"), "{shape}");
+        assert!(
+            shape.ends_with("type application/json, encoding other, JSON fields [id] and 1 other"),
+            "{shape}"
+        );
+        assert!(
+            answer_shape(Some("made-up/secret"), None, b"made-up secret text")
+                .ends_with("type other, encoding none, not JSON")
+        );
+    }
 
     #[test]
     fn only_googles_upload_addresses_are_used() {

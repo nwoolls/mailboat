@@ -182,6 +182,13 @@ pub struct MessageRef {
     pub thread_id: String,
 }
 
+/// The email `messages.import` added. Gmail's answer to the upload holds
+/// only its ID (no `threadId`, unlike `messages.send` and `insert`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct ImportedRef {
+    pub id: String,
+}
+
 /// A saved draft (`drafts.create` / `drafts.update`).
 #[derive(Debug, Clone, Deserialize)]
 pub struct DraftRef {
