@@ -13832,8 +13832,9 @@ Releasing).*
       reached" never cleared. The fake Gmail in the tests (and demo mode)
       answered with both IDs, so nothing caught it. Now the app reads the
       ID alone, the fakes answer as Gmail does, each wait logs the error
-      behind it, and an upload answer that can't be read logs its shape
-      (type, size, field names, never values).
+      behind it, and an upload answer that can't be read logs its shape:
+      its size, and its type, encoding and field names only when they're on
+      a fixed list, never values.
 
 ### If there's room
 
