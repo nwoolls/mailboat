@@ -10,13 +10,28 @@ import { replyTopShift } from "../../../shared/lib/replyFollow";
  * up from size changes, which drifted (the browser also scrolls on its
  * own when content shrinks at the bottom).
  *
- * Only while the reply is on screen. Opening together with the reply
- * (Reply with AI), the reply is still below the fold being scrolled into
- * view, and holding it there pinned it out of sight.
+ * Only while the reply is on screen, and not while `openedWithReply`
+ * says the panel is on the opening it had when the reply opened (Reply
+ * with AI). The reply is then being scrolled into view by its own form
+ * (`ComposeForm`, which keeps that flag until the first close), which also
+ * brings the assistant to the reader's top when the reply is too tall to
+ * show whole, and a hold would undo that every frame. Telling it by where
+ * the reply first appears wasn't enough: older WebKit laid it out below
+ * the fold, newer WebKit partly on screen, and the hold then left the
+ * reply's top well below the reader's top (docs/ROADMAP.md → 0.7.0 → Bugs).
  */
-export function InlineReveal({ open, children }: { open: boolean; children: React.ReactNode }) {
+export function InlineReveal({
+  open,
+  openedWithReply = false,
+  children,
+}: {
+  open: boolean;
+  openedWithReply?: boolean;
+  children: React.ReactNode;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
+    if (open && openedWithReply) return;
     const el = ref.current;
     const scroller = el?.closest(".reader-scroll");
     const reply = el?.nextElementSibling;
@@ -27,7 +42,7 @@ export function InlineReveal({ open, children }: { open: boolean; children: Reac
     // before the frames a stall held up) leaves its hold to finish, and the
     // next hold on the reply (opening or closing again, or React running
     // this effect twice in development) takes over from it.
-  }, [open]);
+  }, [open, openedWithReply]);
   return (
     // inert while it closes: it stays drawn for a moment, but can't be used.
     <div ref={ref} className="inline-reveal grid" data-open={open || undefined} inert={!open}>
