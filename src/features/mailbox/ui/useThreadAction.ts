@@ -23,9 +23,12 @@ import { keys, readAgainWhenIdle, refreshImageRules } from "../../../shared/lib/
 import { withEmailChange } from "../../reader/model/emailChanges";
 import { byAccount, mailChanges } from "../model/accountQueue";
 import {
+  actionVerb,
   changesOpenedEmails,
   labelUndo,
+  type StateBefore,
   type ThreadAction,
+  undoActions,
   withAction,
   withDetailAction,
 } from "../model/threadActions";
@@ -39,12 +42,14 @@ export type ActionVars = {
   action: ThreadAction;
   exact?: readonly LabelChanged[];
   /**
-   * For a move: whether Undo was pressed already, asked once Gmail has
-   * answered. The move then undoes itself before giving up its place in the
-   * account's queue, so a change made after Undo can't reach Gmail between
-   * the two.
+   * Whether Undo was pressed already, asked once Gmail has answered an
+   * account's part. That part then undoes itself before giving up its place
+   * in the account's queue, so a change made after Undo can't reach Gmail
+   * between the two.
    */
   undoPressed?: () => boolean;
+  /** Each conversation's row before the action, for that Undo (`undoActions`). */
+  before?: ReadonlyMap<ThreadId, StateBefore>;
   /** An Undo of `action`, a move: each email's labels put back as they were. */
   undoMove?: readonly MovedEmail[];
 };
@@ -61,10 +66,14 @@ export type ActionDone = {
   error: Error | null;
   labels: LabelChanged[];
   moved: MovedEmail[];
-  /** A move that undid itself (`undoPressed`), and why that failed. */
-  undone: boolean;
-  undoError: Error | null;
+  /** Those whose part undid itself (`undoPressed`), so Undo leaves them out. */
+  undone: ThreadId[];
+  /** Why an account's part couldn't undo itself. */
+  undoFailed: UndoFailed | null;
 };
+
+/** An Undo Gmail refused: "Couldn’t <verb>: <error>". */
+type UndoFailed = { verb: string; error: Error };
 
 const nothingDone = (): ActionDone => ({
   changed: [],
@@ -72,8 +81,8 @@ const nothingDone = (): ActionDone => ({
   error: null,
   labels: [],
   moved: [],
-  undone: false,
-  undoError: null,
+  undone: [],
+  undoFailed: null,
 });
 
 /** The emails an exact label Undo changes, with the labels it names. */
@@ -189,6 +198,60 @@ function send(ids: ThreadId[], action: ThreadAction): Promise<ThreadsChanged> {
 }
 
 /**
+ * Undoes what an account's part changed, one request after another. Each is
+ * sent even when an earlier one fails, as Mute's Undo is two actions. Runs
+ * inside the part's place in the queue, so it doesn't take one of its own.
+ */
+async function sendUndo(
+  action: ThreadAction,
+  done: ThreadsChanged,
+  before?: ReadonlyMap<ThreadId, StateBefore>,
+): Promise<UndoFailed | null> {
+  const steps: { verb: string; request: () => Promise<unknown> }[] =
+    action.kind === "move"
+      ? done.moved.length > 0
+        ? [
+            {
+              verb: "undo the move",
+              request: () => unwrap(commands.threadsUndoMove(done.moved)),
+            },
+          ]
+        : []
+      : action.kind === "labels"
+        ? exactUndo(done.labels, action).map((u) => ({
+            verb: actionVerb(action),
+            request: () => changeLabels(u),
+          }))
+        : undoActions(action, done.changed, before).map((undo) => ({
+            verb: actionVerb(undo.action),
+            request: async () => {
+              const { error } = await send(undo.ids, undo.action);
+              if (error) throw new IpcError(error);
+            },
+          }));
+  let failed: UndoFailed | null = null;
+  for (const { verb, request } of steps) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- in order, as Gmail gets every change
+      await request();
+    } catch (e) {
+      failed ??= { verb, error: e as Error };
+    }
+  }
+  return failed;
+}
+
+/** One step of an exact label Undo (`labelUndo`), sent to Rust. */
+const changeLabels = (u: ReturnType<typeof labelUndo>[number]) =>
+  unwrap(
+    commands.messagesChangeLabels(
+      u.ids,
+      u.add.map((l) => l.id),
+      u.remove.map((l) => l.id),
+    ),
+  );
+
+/**
  * Runs the action in Rust, split by account: each account's part waits
  * for that account's earlier changes (`mailChanges`), so Gmail gets them in
  * the order they were made. It answers with what changed (`ActionDone`);
@@ -197,7 +260,7 @@ function send(ids: ThreadId[], action: ThreadAction): Promise<ThreadsChanged> {
  */
 async function run(
   qc: QueryClient,
-  { ids, action, exact, undoMove, undoPressed }: ActionVars,
+  { ids, action, exact, undoMove, undoPressed, before }: ActionVars,
 ): Promise<ActionDone> {
   if (undoMove && action.kind === "move") {
     // A move is within one account, its label's.
@@ -214,14 +277,7 @@ async function run(
         // A label belongs to the conversation's account.
         mailChanges.run(
           (u.add[0] ?? u.remove[0])?.accountId ?? accountOf(qc, u.threadId) ?? null,
-          () =>
-            unwrap(
-              commands.messagesChangeLabels(
-                u.ids,
-                u.add.map((l) => l.id),
-                u.remove.map((l) => l.id),
-              ),
-            ),
+          () => changeLabels(u),
         ),
       ),
     );
@@ -239,17 +295,14 @@ async function run(
     if (stray)
       throw new Error(`label ${stray.id} belongs to an account with no selected conversation`);
   }
-  let undone = false;
-  let undoError: Error | null = null;
+  const undone: ThreadId[] = [];
+  let undoFailed: UndoFailed | null = null;
   const sendPart = async (part: ThreadId[], partAction: ThreadAction) => {
     const result = await send(part, partAction);
     if (undoPressed?.()) {
-      undone = true;
-      try {
-        if (result.moved.length > 0) await unwrap(commands.threadsUndoMove(result.moved));
-      } catch (e) {
-        undoError = e as Error;
-      }
+      undone.push(...result.changed);
+      const failed = await sendUndo(partAction, result, before);
+      undoFailed ??= failed;
     }
     return result;
   };
@@ -264,7 +317,7 @@ async function run(
       return [{ ids: part, request: mailChanges.run(account, () => sendPart(part, partAction)) }];
     }),
   );
-  return { ...done, undone, undoError };
+  return { ...done, undone, undoFailed };
 }
 
 /**

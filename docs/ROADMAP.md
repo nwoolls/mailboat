@@ -13700,7 +13700,7 @@ Releasing).*
 
 ### Bugs
 
-- [ ] Undo pressed before Gmail has answered can land after a later change
+- [x] Undo pressed before Gmail has answered can land after a later change
       *(found in the Move to review, 2026-12-24)*. Archive, Trash and the
       other actions on conversations send their Undo only once Gmail has
       answered the action, so a second change to the same conversation made
@@ -13708,6 +13708,11 @@ Releasing).*
       wait, leaves it in the Inbox. A move undoes itself before it gives up
       its place in the account's queue (`undoPressed` in
       `useThreadAction.ts`); the others could do the same.
+      *(Fixed 2026-12-24, branch `early-undo`: every action with an Undo
+      does what a move does, each account's part on its own. The line about
+      the Undo shows when it's pressed, so it no longer takes the place of
+      a later action's toast. What this leaves open is under "Later /
+      unscheduled" → Open bugs, "A change made after pressing Undo".)*
 
 - [x] In the label picker, Return on the focused Create button acts on the
       only label that matches instead *(found in the Move to review,
@@ -14449,6 +14454,12 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       the network inside the queue rather than in TanStack, which touches
       every change to mail, and the owner chose not to do it now
       (2026-12-12).
+      *(2026-12-24, branch `early-undo`: an action on conversations now
+      undoes itself inside its own place in the queue, without the queue
+      change above. Left: Undo pressed after one account has answered and
+      before another, where the first account's Undo still waits for the
+      second; Delete on a conversation's last email, which has an Undo of
+      its own; and changes to single emails, which weren't looked at.)*
 
 - [x] Esc doesn't put away a floating sidebar that came in under a resting
       pointer *(found 2026-11-16 in the Flaky Test Spike, through the

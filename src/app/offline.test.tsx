@@ -28,6 +28,14 @@ const answers: Record<string, unknown> = {
       { account: 1, thread: 1, gmailMessageId: "m1", added: ["Label_2"], removed: ["INBOX"] },
     ],
   } satisfies ThreadsChanged,
+  threadsChangeLabels: {
+    changed: [1],
+    refused: [],
+    error: null,
+    labels: [{ thread: 1, label: 2, added: true, messages: [11], alreadyOn: false }],
+    moved: [],
+  } satisfies ThreadsChanged,
+  messagesChangeLabels: null,
   threadsUndoMove: null,
   messagesSetRead: null,
   threadsLoadOlder: { added: 0, exhausted: true, failed: 0 } satisfies OlderLoaded,
@@ -137,6 +145,45 @@ describe("mail requests while the computer is offline", () => {
       ["threadsMoveToLabel", 2],
       ["threadsUndoMove", undefined],
       ["threadsMoveToLabel", 3],
+    ]);
+  });
+
+  // The same for the actions whose Undo is the inverse, and for labels,
+  // whose Undo names the emails that changed.
+  it("an action, its Undo and the action again go in that order", async () => {
+    onlineManager.setOnline(false);
+    const { result } = renderHook(() => useThreadAction(), { wrapper: wrapper() });
+    const label: Label = {
+      id: 2,
+      accountId: 1,
+      gmailLabelId: "Label_2",
+      name: "Label 2",
+      kind: "user",
+      colorBg: null,
+      colorFg: null,
+      sidebar: "show",
+      onConversations: true,
+    };
+    const ids = [1 as ThreadId];
+    const pressed = () => true;
+    act(() => {
+      const archive = { kind: "archive", archived: true } as const;
+      const add = { kind: "labels" as const, add: [label], remove: [] };
+      result.current.mutate({ ids, action: archive, undoPressed: pressed });
+      result.current.mutate({ ids, action: archive });
+      result.current.mutate({ ids, action: add, undoPressed: pressed });
+      result.current.mutate({ ids, action: add });
+    });
+    await waitFor(() => expect(result.current.isPaused).toBe(true));
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(called.mock.calls).toEqual([
+      ["threadsSetArchived", [1], true],
+      ["threadsSetArchived", [1], false],
+      ["threadsSetArchived", [1], true],
+      ["threadsChangeLabels", [1], [2], []],
+      ["messagesChangeLabels", [11], [], [2]],
+      ["threadsChangeLabels", [1], [2], []],
     ]);
   });
 

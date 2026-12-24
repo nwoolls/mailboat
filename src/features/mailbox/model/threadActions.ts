@@ -548,6 +548,18 @@ export function actionMessage(action: ThreadAction, count: number): string | nul
 /** The line after Undo of a move. */
 export const movedBackMessage = (count: number) => `${plural(count)} moved back`;
 
+/** The line for an Undo pressed before Gmail has answered the action. */
+export function undoMessage(
+  action: ThreadAction,
+  ids: readonly ThreadId[],
+  before?: ReadonlyMap<ThreadId, StateBefore>,
+): string | null {
+  if (action.kind === "move") return movedBackMessage(ids.length);
+  if (action.kind === "labels") return actionMessage(inverse(action), ids.length);
+  const last = undoActions(action, ids, before).at(-1);
+  return last ? actionMessage(last.action, last.ids.length) : null;
+}
+
 /** A menu item's words for what the action would do now. */
 export function actionLabel(action: ThreadAction): string {
   switch (action.kind) {
