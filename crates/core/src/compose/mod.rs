@@ -11,6 +11,7 @@ pub mod again;
 pub mod contacts;
 pub mod embedded;
 pub mod identities;
+pub mod kept;
 pub mod mime;
 pub mod outside;
 

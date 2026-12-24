@@ -210,6 +210,7 @@ import { ReplyArea } from "../features/compose/ui/ReplyArea";
 import { asEditorHtml } from "../features/compose/ui/RichEditor";
 import { SaveAsTemplateDialog } from "../features/templates/ui/ComposerTemplates";
 import {
+  restoreKeptDrafts,
   resumeThreadDraft,
   useCardSpot,
   useComposeActions,
@@ -433,6 +434,7 @@ const undoMoveFailed = (error: Error) =>
 export function Shell() {
   useMailEvents();
   useUpdateEvents();
+  useEffect(() => void restoreKeptDrafts(), []);
   useIgnoreStrayDrops();
   const accountsQuery = useAccounts();
   const setup = useOAuthSetup();

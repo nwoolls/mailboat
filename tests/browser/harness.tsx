@@ -748,6 +748,15 @@ if (summaryLive)
     lastSyncAt: Date.now(),
   });
 
+/** What Rust says once Google no longer accepts this copy's client. */
+const RETIRED = {
+  kind: "client_retired",
+  message: "An update is required to keep signing in to Google.",
+};
+
+const keptRows = (): Record<string, string> =>
+  JSON.parse(sessionStorage.getItem("kept") ?? "{}") as Record<string, string>;
+
 type FakeImageRule = {
   policy: string;
   sender: { email: string; name: string | null } | null;
@@ -1045,6 +1054,17 @@ const answer = (cmd: string, args: unknown): unknown => {
             lastSyncAt: Date.now(),
           },
         ];
+      // `&retired`: Google no longer accepts this copy's client.
+      if (onboardingParams.has("retired"))
+        return [
+          {
+            accountId: account.id,
+            status: "error",
+            errorKind: "client_retired",
+            errorMessage: RETIRED.message,
+            lastSyncAt: Date.now(),
+          },
+        ];
       return [
         {
           accountId: account.id,
@@ -1244,7 +1264,8 @@ const answer = (cmd: string, args: unknown): unknown => {
             signature: "<p>Alex Rivera, Northwind</p>",
           },
         ];
-      return [identity];
+      // `&ownServer`: the address sends through a mail server of its own.
+      return [{ ...identity, smtp: onboardingParams.has("ownServer") }];
     case "contacts_list":
       // `&contacts=demo`: the demo's people, less those taken out.
       if (new URLSearchParams(location.search).get("contacts") === "demo")
@@ -1867,7 +1888,11 @@ const answer = (cmd: string, args: unknown): unknown => {
         const delay = Number(new URLSearchParams(location.search).get("settingsDelay") ?? 0);
         return delay ? new Promise((done) => setTimeout(() => done(settings), delay)) : settings;
       }
-      return { ai: { writingProvider: "apple" } };
+      return {
+        ai: { writingProvider: "apple" },
+        // `&autoCheck=off`: looks for updates only when asked.
+        autoCheckUpdates: onboardingParams.get("autoCheck") !== "off",
+      };
     case "ai_status":
       // Settings pages: every kind of row (connected, not installed), so
       // their buttons are there to measure.
@@ -2228,6 +2253,24 @@ const answer = (cmd: string, args: unknown): unknown => {
           (window as unknown as { __draftInReplyTo?: string | null }).__draftInReplyTo ?? null,
         files: [],
       };
+    // Messages kept on this computer, in the tab's own storage: loading the
+    // page again stands for starting the app again.
+    case "kept_draft_save": {
+      const { id, draft } = args as { id: number | null; draft: string };
+      const rows = keptRows();
+      const keptId = id !== null && rows[id] !== undefined ? id : Object.keys(rows).length + 1;
+      sessionStorage.setItem("kept", JSON.stringify({ ...rows, [keptId]: draft }));
+      record("kept_draft_save");
+      return keptId;
+    }
+    case "kept_drafts_list":
+      return Object.entries(keptRows()).map(([id, draft]) => ({ id: Number(id), draft }));
+    case "kept_draft_delete": {
+      const { [(args as { id: number }).id]: _gone, ...rest } = keptRows();
+      sessionStorage.setItem("kept", JSON.stringify(rest));
+      record("kept_draft_delete");
+      return null;
+    }
     case "message_send":
       record("message_send");
       return null;
@@ -2237,6 +2280,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       (window as unknown as { __savedHtml?: string | null }).__savedHtml = (
         args as { message: { html: string | null } }
       ).message.html;
+      if (new URLSearchParams(location.search).has("retired")) throw RETIRED;
       if (new URLSearchParams(location.search).get("draftsave") === "fail")
         throw { kind: "network", message: "offline" };
       // As Rust: the saved draft is cached, and lists are told to refresh.

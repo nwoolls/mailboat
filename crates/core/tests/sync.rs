@@ -599,6 +599,76 @@ async fn new_mail_notifies_even_when_the_body_download_after_it_fails() {
     assert_eq!(events.new_mail.lock().unwrap().len(), 1, "no second call");
 }
 
+/// A copy whose paid client Google no longer accepts: passes go on, but the
+/// status stays "update required" between them, so the notice to update
+/// doesn't go and come back, until a pass works.
+#[tokio::test]
+async fn a_retired_client_keeps_its_status_while_passes_go_on() {
+    struct Retired(std::sync::atomic::AtomicBool);
+    #[async_trait::async_trait]
+    impl mail_core::gmail::TokenSource for Retired {
+        async fn access_token(&self) -> mail_core::Result<String> {
+            if self.0.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(mail_core::CoreError::ClientRetired("update".into()));
+            }
+            Ok("token".into())
+        }
+        async fn invalidate(&self) {}
+    }
+    let server = MockServer::start().await;
+    mount_mailbox(&server).await;
+    Mock::given(method("POST"))
+        .and(path("/batch/gmail/v1"))
+        .respond_with(initial_batch())
+        .mount(&server)
+        .await;
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let account = add_account(&db, "a");
+    let events = Arc::new(Recorder::default());
+    let supervisor = Supervisor::new(
+        tokio::runtime::Handle::current(),
+        db.clone(),
+        events.clone(),
+        config(),
+        WorkerTiming {
+            poll_interval: Duration::from_secs(3600),
+            error_retry: Duration::from_millis(10),
+            ..WorkerTiming::default()
+        },
+    );
+    let tokens = Arc::new(Retired(true.into()));
+    supervisor.start(
+        account,
+        mail_core::gmail::GmailClient::with_base_url(http(), tokens.clone(), &server.uri()),
+    );
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let failures = || {
+        let lines = events.lines.lock().unwrap();
+        lines
+            .iter()
+            .filter(|l| l.starts_with("sync failed (client_retired)"))
+            .count()
+    };
+    while failures() < 3 {
+        assert!(tokio::time::Instant::now() < deadline, "no third pass");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let seen = events.statuses.lock().unwrap().clone();
+    let syncing = seen
+        .iter()
+        .filter(|s| s.status == SyncStatus::Syncing)
+        .count();
+    assert_eq!(syncing, 1, "only the first pass says so: {seen:?}");
+    let state = store::sync_states(&db.conn()).unwrap().remove(0);
+    assert_eq!(state.error_kind.as_deref(), Some("client_retired"));
+
+    tokens.0.store(false, std::sync::atomic::Ordering::SeqCst);
+    while events.last_status(account) != Some(SyncStatus::Idle) {
+        assert!(tokio::time::Instant::now() < deadline, "never recovered");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 #[tokio::test]
 async fn one_failing_account_does_not_block_another() {
     // Account A's sign-in is revoked: every call is 401.

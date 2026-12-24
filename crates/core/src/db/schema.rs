@@ -873,3 +873,14 @@ UPDATE import_items SET skip_reason = 'empty', skip_detail = NULL
 CREATE INDEX IF NOT EXISTS import_items_mailbox_left ON import_items (mailbox_id)
   WHERE state IN ('pending', 'sending');
 "#;
+
+/// Messages being written that can't be saved to Gmail until the app is
+/// updated (`compose::kept`), as the window's own JSON. In the encrypted
+/// cache, only until Gmail has them; they go with their account.
+pub const MIGRATION_V44: &str = r#"
+CREATE TABLE IF NOT EXISTS kept_drafts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  draft_json TEXT NOT NULL
+);
+"#;

@@ -1,5 +1,6 @@
 import type { DraftId, MessageId, ThreadId } from "../../../platform/tauri/bindings";
 import { type Draft, hasChanges } from "./draft";
+import type { KeptDraft } from "./keptDraft";
 import { IpcError } from "../../../platform/tauri/ipc";
 
 /** A draft on screen, and how sending it is going. */
@@ -17,8 +18,12 @@ export type ComposeEntry = {
   focusKey: number;
   /** A new message folded down to a tab along the bottom. */
   minimized: boolean;
-  /** Saving to Gmail's Drafts, for the "Saving…" / "Saved" note. */
-  save: "saving" | "saved" | "failed" | null;
+  /**
+   * Saving to Gmail's Drafts, for the "Saving…" / "Saved" note. "kept":
+   * Gmail can't be reached until the app is updated, so it's kept on this
+   * computer (`keptDraft.ts`).
+   */
+  save: "saving" | "saved" | "kept" | "failed" | null;
   /** A reply popped out of its conversation into the floating card. */
   popped: boolean;
 };
@@ -198,6 +203,22 @@ export function reopen(
     return { ...state, cards: [...stepAside(state.cards), back] };
   const others = state.replies.filter((r) => r.draft.threadId !== e.draft.threadId);
   return { ...state, replies: [...others, back] };
+}
+
+/**
+ * Puts messages kept on this computer back on screen at start, all as
+ * cards: a reply too, so it's in sight without opening its conversation.
+ * One is open (the last that was), unless something is being written
+ * already; the rest are tabs along the bottom.
+ */
+export function restoreKept(state: ComposeState, kept: KeptDraft[]): ComposeState {
+  const last = openCardEntry(state) ? -1 : kept.findLastIndex((k) => !k.minimized);
+  const cards = kept.map((k, i) => ({
+    ...entry(k.draft),
+    popped: k.draft.kind !== "new",
+    minimized: i !== last,
+  }));
+  return { ...state, cards: [...state.cards, ...cards] };
 }
 
 /** Records a save to Gmail's Drafts; not an edit (the send error stays). */

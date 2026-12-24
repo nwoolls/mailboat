@@ -34,6 +34,7 @@ id_type!(MessageId);
 id_type!(LabelId);
 id_type!(AttachmentId);
 id_type!(DraftId);
+id_type!(KeptDraftId);
 id_type!(TemplateId);
 id_type!(SavedSearchId);
 id_type!(ContactPhotoId);

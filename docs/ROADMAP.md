@@ -4123,17 +4123,15 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       sign-in), so the composer offers "Try again, or send it" and the
       installer stops to keep the draft; the design should give a way to
       keep the edits before updating)*
-      *(2026-12-24: mockups for the owner, "Round 4" on the paid option's
-      design canvas; nothing is built yet. E1: a notice at the top right, "Update
-      to keep signing in", that looks for an update at once and offers
-      Install and restart. It has no Later and no close, since nothing
-      syncs until the update is installed, and the sidebar's sync line
-      says the same. If the check fails, it offers Try again and a link to
-      the download page. E2: a message being written then can't be saved
-      or sent; the proposal keeps its text on this computer and reopens it
-      after the restart, so Install no longer stops. Open for the owner: a
-      copy kept on this computer, or a Copy text button instead. Never
-      shown on the free route)*
+      *(2026-12-24: built, from the "Round 4" mockups the owner approved
+      with shorter wording. A notice at the top right says an update is
+      required to keep signing in to Google, looks for it at once and offers
+      Install and restart, with no Later; if none is found it offers Try
+      again and the download page. The accounts read "Update required". A
+      message being written is kept on this computer and opens again after
+      the update, so Install no longer stops for it. Never shown on the free
+      route. In the demo: `MAILBOAT_DEMO_PAID=update`. Left: the first
+      rotation)*
 - [ ] Polar store: monthly and yearly (yearly discounted), license keys
       for up to 3 devices, any number of accounts, a 14-day trial with no
       card, and 100% discount codes for free licenses (owner, friends,

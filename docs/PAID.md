@@ -251,10 +251,15 @@ people already using the free route.
 - The stable client's ID itself is never replaced, because that would sign
   every paying user out.
 - A build whose secret was disabled gets `invalid_client` from Google. The
-  app shows its own message for this ("Update to keep signing in", with
-  the update button) instead of a generic sign-in error. *(Built
-  2026-12-19: the message, wherever the sign-in or sync shows its error.
-  Left: the update button, which needs a design.)*
+  app shows its own message for this instead of a generic sign-in error
+  (built 2026-12-19). A notice at the top right says an update is required
+  to keep signing in, looks for it at once (or when asked, if automatic
+  checks are off) and offers Install and restart. It has no Later.
+- Such a build can't save a draft or send through Gmail either. A message
+  being written is kept in the encrypted cache on the computer instead, so
+  Install can go ahead. The updated app opens it again and saves it to
+  Gmail, then deletes the kept copy. *(Notice and kept messages built
+  2026-12-24.)*
 
 ### The website and legal
 

@@ -510,6 +510,14 @@ export const commands = {
 	 */
 	draftSave: (draft: number | null, message: OutgoingMessage) => typedError<DraftId, AppError>(__TAURI_INVOKE("draft_save", { draft, message })),
 	/**
+	 *  Keeps a message being written on this computer, while it can't be saved
+	 *  to Gmail until the app is updated (`compose::kept`).
+	 */
+	keptDraftSave: (id: number | null, account: AccountId, draft: string) => typedError<KeptDraftId, AppError>(__TAURI_INVOKE("kept_draft_save", { id, account, draft })),
+	/**  The messages kept on this computer, to open again at start. */
+	keptDraftsList: () => typedError<KeptDraft[], AppError>(__TAURI_INVOKE("kept_drafts_list")),
+	keptDraftDelete: (id: KeptDraftId) => typedError<null, AppError>(__TAURI_INVOKE("kept_draft_delete", { id })),
+	/**
 	 *  Deletes a saved draft (discarded), from Gmail too, and lists refresh
 	 *  (it leaves its conversation and Drafts at once).
 	 */
@@ -1760,6 +1768,15 @@ export type InviteKind =
 "cancel" | 
 /**  Someone answered an invitation you sent. */
 "reply";
+
+/**  A message kept on this computer. */
+export type KeptDraft = {
+	id: KeptDraftId,
+	/**  The window's JSON, as it was given. */
+	draft: string,
+};
+
+export type KeptDraftId = number;
 
 export type Label = {
 	id: LabelId,

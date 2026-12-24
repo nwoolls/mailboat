@@ -118,6 +118,26 @@ pub fn client_with_license(
     .with_pacer(QuotaPacer::unlimited())
 }
 
+/// A copy of the app whose paid client Google no longer accepts: every
+/// request stops as a real one's would.
+struct RetiredTokens;
+
+#[async_trait]
+impl TokenSource for RetiredTokens {
+    async fn access_token(&self) -> Result<String> {
+        Err(crate::CoreError::ClientRetired(
+            crate::auth::oauth::PAID_CLIENT_RETIRED.into(),
+        ))
+    }
+    async fn invalidate(&self) {}
+}
+
+/// As `client`, for the demo of an update that's required to sign in.
+pub fn client_retired(http: reqwest::Client, google: &FakeGoogle) -> GmailClient {
+    GmailClient::with_base_url(http, Arc::new(RetiredTokens), google.base_url())
+        .with_pacer(QuotaPacer::unlimited())
+}
+
 /// Adds the demo's addresses with their own mail server, unless an earlier
 /// run of the demo already did. Their passwords go to a store that is
 /// thrown away: the demo never signs in to a mail server.

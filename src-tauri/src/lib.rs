@@ -164,6 +164,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::message_text,
             commands::message_send,
             commands::draft_save,
+            commands::kept_draft_save,
+            commands::kept_drafts_list,
+            commands::kept_draft_delete,
             commands::draft_delete,
             commands::draft_open,
             commands::draft_discard,
@@ -521,13 +524,16 @@ pub fn run() {
                 // launch would, with no accounts and the paid option to try.
                 // `=ended`: its accounts are on the paid route and the
                 // subscription has ended, so their sync is paused.
+                // `=update`: they're on it, and this copy must be updated to
+                // keep signing in.
                 let paid_mode =
                     std::env::var(format!("{}_DEMO_PAID", mail_core::brand::ENV_PREFIX))
                         .unwrap_or_default();
                 let first_run = paid_mode == "first-run";
                 let ended = paid_mode == "ended";
+                let retired = paid_mode == "update";
                 let google = start_demo(&db, &state.http, first_run)?;
-                if ended {
+                if ended || retired {
                     mail_core::db::accounts::set_client_all(
                         &db.conn(),
                         mail_core::auth::paid::PAID_CLIENT,
@@ -535,8 +541,11 @@ pub fn run() {
                 }
                 let mut state = state.with_demo(google);
                 state.demo_first_run = first_run;
+                state.demo_client_retired = retired;
                 state.demo_license = Some(Arc::new(if ended {
                     license::DemoLicense::ended()
+                } else if retired {
+                    license::DemoLicense::active()
                 } else {
                     license::DemoLicense::new()
                 }));

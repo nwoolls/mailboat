@@ -6,6 +6,17 @@ export function indexAccounts(accounts: Account[]): AccountIndex {
   return new Map(accounts.map((a) => [a.id, a]));
 }
 
+/** The error kind of a copy Google no longer accepts (`CoreError::ClientRetired`). */
+const CLIENT_RETIRED = "client_retired";
+
+/**
+ * Whether this copy of the app must be updated to keep signing in to
+ * Google (docs/PAID.md → Rotating the secret). Never on the free route.
+ */
+export function updateRequired(states: readonly AccountSyncState[]): boolean {
+  return states.some((s) => s.errorKind === CLIENT_RETIRED);
+}
+
 /** Initial for the account avatar. */
 export function accountInitial(a: Pick<Account, "email" | "displayName">): string {
   return (a.displayName?.trim() || a.email).charAt(0).toUpperCase();
@@ -40,6 +51,8 @@ export function syncBadge(state: AccountSyncState | undefined, moving = false): 
       // The paid route without a license: stopped on purpose, and the
       // banner above the mail says why and what to do.
       if (state.errorKind === "license") return { tone: "paused", label: "Sync paused" };
+      // Google no longer accepts this copy: the update notice says it whole.
+      if (state.errorKind === CLIENT_RETIRED) return { tone: "warn", label: "Update required" };
       return { tone: "error", label: state.errorMessage ?? "Sync error" };
   }
 }

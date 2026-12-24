@@ -222,6 +222,20 @@ impl DemoLicense {
         demo
     }
 
+    /// `<prefix>_DEMO_PAID=update`: a subscription in good standing, as
+    /// Polar said just now.
+    pub fn active() -> Self {
+        let demo = Self::ended();
+        {
+            let mut info = demo.info.lock().unwrap();
+            let now = now_millis();
+            info.state = LicenseState::Active;
+            info.until = Some(now + license::GRACE);
+            info.checked_at = Some(now);
+        }
+        demo
+    }
+
     fn info(&self) -> LicenseInfo {
         self.info.lock().unwrap().clone()
     }

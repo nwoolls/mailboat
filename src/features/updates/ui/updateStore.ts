@@ -1,6 +1,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { commands, events } from "../../../platform/tauri/bindings";
 import { IS_TAURI, unwrap } from "../../../platform/tauri/ipc";
+import { useSyncStates } from "../../../shared/lib/queries";
+import { updateRequired } from "../../accounts/model/accounts";
 import { saveOpenDrafts } from "../../compose/ui/useCompose";
 import { canCheck, type UpdateState } from "../model/update";
 
@@ -34,6 +36,16 @@ export function usePutOffUpdates(): ReadonlySet<string> {
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
+}
+
+/** Whether this copy must be updated to keep signing in to Google. */
+export function useUpdateRequired(): boolean {
+  return updateRequired(useSyncStates().data ?? []);
+}
+
+/** Looks for an update unless one is found, being looked for or installed. */
+export async function lookIfNoneFound(): Promise<void> {
+  if (state.kind !== "available") await checkForUpdates();
 }
 
 /** "Check for updates". */

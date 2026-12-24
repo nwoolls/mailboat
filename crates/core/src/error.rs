@@ -48,11 +48,16 @@ pub enum CoreError {
     #[error("{0}")]
     License(String),
     /// The paid route can't sign in from here, for a reason a retry won't
-    /// fix on its own: a network that inspects secure connections, or a
-    /// copy of the app whose built-in client Google no longer accepts. The
+    /// fix on its own: a network that inspects secure connections. The
     /// message is the app's own, for people.
     #[error("{0}")]
     PaidRoute(String),
+    /// Google no longer accepts the paid client built into this copy of the
+    /// app (its secret was rotated): only an update helps. The window offers
+    /// it, and keeps messages being written on this computer meanwhile
+    /// (`compose::kept`). The message is the app's own, for people.
+    #[error("{0}")]
+    ClientRetired(String),
     #[error("{0}")]
     Other(String),
 }
@@ -76,6 +81,7 @@ impl CoreError {
             CoreError::MaybeSent(_) => "maybe_sent",
             CoreError::License(_) => "license",
             CoreError::PaidRoute(_) => "paid_route",
+            CoreError::ClientRetired(_) => "client_retired",
             CoreError::Other(_) => "other",
         }
     }
@@ -110,7 +116,11 @@ impl CoreError {
     /// route stopping (a network that inspects secure connections, or the
     /// license), which ends once the person moves or renews.
     pub fn may_pass(&self) -> bool {
-        self.is_transient() || matches!(self, CoreError::PaidRoute(_) | CoreError::License(_))
+        self.is_transient()
+            || matches!(
+                self,
+                CoreError::PaidRoute(_) | CoreError::ClientRetired(_) | CoreError::License(_)
+            )
     }
 
     /// Errors worth retrying later with backoff (as opposed to needing the
@@ -143,6 +153,7 @@ mod tests {
     fn the_paid_route_stopping_may_pass_but_is_not_transient() {
         for e in [
             CoreError::PaidRoute("x".into()),
+            CoreError::ClientRetired("x".into()),
             CoreError::License("x".into()),
         ] {
             assert!(e.may_pass(), "{e:?}");

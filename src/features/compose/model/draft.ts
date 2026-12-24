@@ -140,6 +140,11 @@ export type SendAgainNote = {
 
 let nextId = 1;
 
+/** The same message under an ID no other one on screen has. */
+export function withNewId(draft: Draft): Draft {
+  return { ...draft, id: nextId++ };
+}
+
 function identityAddress(i: Identity): Address {
   return { name: i.name, email: i.email };
 }
