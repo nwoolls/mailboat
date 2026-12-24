@@ -10,15 +10,15 @@ import { replyTopShift } from "../../../shared/lib/replyFollow";
  * up from size changes, which drifted (the browser also scrolls on its
  * own when content shrinks at the bottom).
  *
- * Only while the reply is on screen, and not when the panel opens
- * together with the reply (`openedWithReply`: Reply with AI). The reply is
- * then being scrolled into view by its own form (`ComposeForm`), which
- * also brings the assistant to the reader's top when the reply is too tall
- * to show whole, and a hold would undo that every frame. Telling it by
- * where the reply first appears wasn't enough: older WebKit laid it out
- * below the fold, newer WebKit partly on screen, and the hold then left the
+ * Only while the reply is on screen, and not while `openedWithReply`
+ * says the panel is on the opening it had when the reply opened (Reply
+ * with AI). The reply is then being scrolled into view by its own form
+ * (`ComposeForm`, which keeps that flag until the first close), which also
+ * brings the assistant to the reader's top when the reply is too tall to
+ * show whole, and a hold would undo that every frame. Telling it by where
+ * the reply first appears wasn't enough: older WebKit laid it out below
+ * the fold, newer WebKit partly on screen, and the hold then left the
  * reply's top well below the reader's top (docs/ROADMAP.md → 0.7.0 → Bugs).
- * Closing and opening it again later holds as usual.
  */
 export function InlineReveal({
   open,
@@ -30,13 +30,8 @@ export function InlineReveal({
   children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  // Whether this panel has closed since it mounted: until then, a panel
-  // that opened with its reply leaves the reply to its form. A ref, so
-  // React running the effect twice in development still skips both.
-  const closedOnce = useRef(false);
   useLayoutEffect(() => {
-    if (!open) closedOnce.current = true;
-    if (open && openedWithReply && !closedOnce.current) return;
+    if (open && openedWithReply) return;
     const el = ref.current;
     const scroller = el?.closest(".reader-scroll");
     const reply = el?.nextElementSibling;

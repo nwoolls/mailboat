@@ -1020,6 +1020,39 @@ test("Writing a reply scrolled part way: opening the assistant doesn't pull the 
 });
 
 /**
+ * Reply with AI, then the assistant closed until its panel is gone, then
+ * opened again (found in review): only the opening that came with the
+ * reply leaves the reply to its form; this one holds the reply's text
+ * where it was, as opening the assistant on any reply does. The reply is
+ * scrolled up from the end by hand first, so it doesn't stick to the end,
+ * which would keep the text in place without the hold.
+ */
+test("Reply with AI, assistant closed and opened again: the reply's text stays put", async ({
+  page,
+}) => {
+  await openReplyWithAi(page);
+  await page.getByRole("button", { name: "Write with AI" }).click();
+  // Gone from the page, not just closing (removed a moment after it closes).
+  await expect(page.locator(".inline-reveal")).toHaveCount(0);
+  await contentSettled(page, 'section[aria-label="Reply"]');
+  await page.evaluate(async () => {
+    const reader = document.querySelector<HTMLElement>(".reader-scroll")!;
+    // By hand, a little way up from the end, the reply's text still in view.
+    window.dispatchEvent(new WheelEvent("wheel"));
+    reader.scrollTop -= 80;
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  // Past the wheel's hand window, so the press below isn't read as a scroll.
+  await page.mouse.move(0, 0);
+  const form = page.locator('section[aria-label="Reply"] form[aria-label="Reply"]');
+  const before = (await form.boundingBox())!.y;
+  await page.getByRole("button", { name: "Write with AI" }).click();
+  await expect(page.locator(".inline-reveal[data-open]")).toHaveCount(1);
+  await contentSettled(page, 'section[aria-label="Reply"]');
+  expect(Math.abs((await form.boundingBox())!.y - before)).toBeLessThanOrEqual(2);
+});
+
+/**
  * Settings and back while writing a reply, scrolled up a little from it
  * (owner report, 2026-12-09). In a window whose sidebar is folded, Settings
  * shows its sections where the sidebar goes, so the hidden reader is
