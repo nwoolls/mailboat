@@ -2273,7 +2273,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       return Object.entries(keptRows()).map(([id, draft]) => ({
         id: Number(id),
         draft,
-        refs: { saved: null, resumedFrom: null, replyingTo: null, thread: null, parts: [] },
+        refs: { saved: null, resumedFrom: null, replyingTo: null, parts: [] },
       }));
     case "kept_draft_delete": {
       const { [(args as { id: number }).id]: _gone, ...rest } = keptRows();

@@ -1,4 +1,4 @@
-import type { DraftRefs, FoundRefs } from "../../../platform/tauri/bindings";
+import type { DraftRefs } from "../../../platform/tauri/bindings";
 import { type Draft, withNewId } from "./draft";
 
 /**
@@ -14,11 +14,7 @@ export type KeptDraft = {
   maybeSent: string | null;
 };
 
-/**
- * What the message refers to in the cache. Those rows can go before it's
- * read back and their IDs be given to others, so Rust notes what they are
- * in Gmail and finds them again (`withRefs`).
- */
+/** The rows of the cache the message refers to, which can go meanwhile. */
 export function draftRefs(draft: Draft): DraftRefs {
   return {
     saved: draft.savedId,
@@ -29,22 +25,18 @@ export function draftRefs(draft: Draft): DraftRefs {
 }
 
 /**
- * The message with what it refers to as it is now. What's gone is left
- * out: a draft is saved anew, and a reply goes as a message of its own.
+ * The message with only what's still there: a draft that's gone is saved
+ * anew, and a reply whose email is gone goes as a message of its own.
  */
-export function withRefs(draft: Draft, refs: FoundRefs): Draft {
-  const now = new Map(refs.parts.map((p) => [p.was, p.now]));
+export function withRefs(draft: Draft, refs: DraftRefs): Draft {
+  const there = new Set(refs.parts);
   return {
     ...draft,
     savedId: refs.saved,
     resumedFrom: refs.resumedFrom,
     replyingTo: refs.replyingTo,
-    threadId: refs.thread,
-    forwarded: draft.forwarded.flatMap((a) => {
-      const id = now.get(a.id);
-      return id === undefined ? [] : [{ ...a, id }];
-    }),
-    inlineImages: draft.inlineImages.flatMap((id) => now.get(id) ?? []),
+    forwarded: draft.forwarded.filter((a) => there.has(a.id)),
+    inlineImages: draft.inlineImages.filter((id) => there.has(id)),
   };
 }
 
@@ -87,7 +79,7 @@ function fits(value: unknown, like: unknown): boolean {
  * The message, with an ID of this run's own; null if it can't be read. A
  * field that's missing or of another kind than this version's starts empty.
  */
-export function readKept(json: string, refs: FoundRefs): KeptDraft | null {
+export function readKept(json: string, refs: DraftRefs): KeptDraft | null {
   try {
     const { draft, minimized, maybeSent } = JSON.parse(json) as Partial<KeptDraft>;
     if (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY, openCard, openCardEntry, restoreKept } from "./composeState";
-import type { FoundRefs } from "../../../platform/tauri/bindings";
+import type { DraftRefs } from "../../../platform/tauri/bindings";
 import { type Draft, newDraft, toOutgoing } from "./draft";
 import { lostFiles, readKept, writeKept } from "./keptDraft";
 
@@ -11,11 +11,10 @@ const draft = (change: Partial<Draft> = {}): Draft => ({
   ...change,
 });
 
-const NOTHING: FoundRefs = {
+const NOTHING: DraftRefs = {
   saved: null,
   resumedFrom: null,
   replyingTo: null,
-  thread: null,
   parts: [],
 };
 
@@ -23,7 +22,7 @@ describe("a message kept on this computer", () => {
   it("comes back as it was, under an ID of its own", () => {
     const was = draft({ kind: "reply", threadId: 7, html: "<p>Friday works</p>" });
     const kept = { draft: was, minimized: true, maybeSent: "It may have gone." };
-    const read = readKept(writeKept(kept), { ...NOTHING, thread: 7 });
+    const read = readKept(writeKept(kept), NOTHING);
     expect(read).toEqual({ ...kept, draft: { ...was, id: read?.draft.id } });
     expect(read?.draft.id).not.toBe(was.id);
   });
@@ -41,7 +40,7 @@ describe("a message kept on this computer", () => {
     expect(() => toOutgoing(read!.draft)).not.toThrow();
   });
 
-  it("refers to what's there now, and leaves out what's gone", () => {
+  it("keeps what's still there, and leaves out what's gone", () => {
     const file = (id: number) => ({
       id,
       messageId: 3,
@@ -61,18 +60,9 @@ describe("a message kept on this computer", () => {
       minimized: false,
       maybeSent: null,
     });
-    const parts = [
-      { was: 2, now: 12 },
-      { was: 9, now: 19 },
-    ];
-    const read = readKept(json, { ...NOTHING, saved: 15, parts })!;
-    expect(read.draft).toMatchObject({
-      savedId: 15,
-      replyingTo: null,
-      threadId: null,
-      inlineImages: [19],
-    });
-    expect(read.draft.forwarded.map((f) => f.id)).toEqual([12]);
+    const read = readKept(json, { ...NOTHING, saved: 5, parts: [2, 9] })!;
+    expect(read.draft).toMatchObject({ savedId: 5, replyingTo: null, inlineImages: [9] });
+    expect(read.draft.forwarded.map((f) => f.id)).toEqual([2]);
     expect(lostFiles(json, read)).toBe("A file from the original is gone, so it isn’t attached.");
   });
 

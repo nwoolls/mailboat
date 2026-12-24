@@ -1480,7 +1480,7 @@ export type DockBadge_Serialize = "inbox" |
 
 export type DraftId = number;
 
-/**  The rows a message refers to, as the window has them. */
+/**  The rows a message refers to. */
 export type DraftRefs = {
 	/**  The Gmail draft it's saved as. */
 	saved: DraftId | null,
@@ -1585,22 +1585,6 @@ export type FillProgress = {
 	 *  unknown, to ask again the next time the view opens.
 	 */
 	failed: boolean,
-};
-
-export type FoundPart = {
-	/**  Its ID in the kept JSON. */
-	was: AttachmentId,
-	now: AttachmentId,
-};
-
-/**  Where those rows are now; `None`, or not in `parts`, once gone. */
-export type FoundRefs = {
-	saved: DraftId | null,
-	resumedFrom: MessageId | null,
-	replyingTo: MessageId | null,
-	/**  The conversation of `replying_to`, else of `resumed_from`. */
-	thread: ThreadId | null,
-	parts: FoundPart[],
 };
 
 /**  An account's From addresses (Gmail "Send mail as") changed. */
@@ -1799,12 +1783,10 @@ export type InviteKind =
 /**  A message kept on this computer. */
 export type KeptDraft = {
 	id: KeptDraftId,
-	/**
-	 *  The window's JSON, as it was given. The rows it names are only
-	 *  good through `refs`.
-	 */
+	/**  The window's JSON, as it was given. */
 	draft: string,
-	refs: FoundRefs,
+	/**  What it refers to that's still there. */
+	refs: DraftRefs,
 };
 
 export type KeptDraftId = number;

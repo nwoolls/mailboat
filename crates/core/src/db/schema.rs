@@ -877,12 +877,30 @@ CREATE INDEX IF NOT EXISTS import_items_mailbox_left ON import_items (mailbox_id
 /// Messages being written that can't be saved to Gmail until the app is
 /// updated (`compose::kept`), as the window's own JSON. In the encrypted
 /// cache, only until Gmail has them; they go with their account.
+///
+/// Drafts and attachments never get an ID that was used before either, as
+/// emails and conversations (`MIGRATION_V26`): a message being written holds
+/// theirs, for as long as it's open or kept, and one deleted meanwhile must
+/// not come to mean another account's. Unlike there, an insert that would
+/// reuse one isn't refused: an older version on this cache must still sync.
 pub const MIGRATION_V44: &str = r#"
 CREATE TABLE IF NOT EXISTS kept_drafts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   draft_json TEXT NOT NULL,
-  -- What it refers to in Gmail, by Gmail's own IDs (`compose::kept`).
+  -- The rows it refers to (`compose::kept::DraftRefs`).
   refs_json TEXT NOT NULL
 );
+CREATE TRIGGER IF NOT EXISTS drafts_keep_last_id AFTER DELETE ON drafts
+WHEN OLD.id > COALESCE((SELECT last FROM row_ids WHERE name = 'drafts'), 0)
+BEGIN
+  INSERT INTO row_ids (name, last) VALUES ('drafts', OLD.id)
+  ON CONFLICT (name) DO UPDATE SET last = excluded.last;
+END;
+CREATE TRIGGER IF NOT EXISTS attachments_keep_last_id AFTER DELETE ON attachments
+WHEN OLD.id > COALESCE((SELECT last FROM row_ids WHERE name = 'attachments'), 0)
+BEGIN
+  INSERT INTO row_ids (name, last) VALUES ('attachments', OLD.id)
+  ON CONFLICT (name) DO UPDATE SET last = excluded.last;
+END;
 "#;

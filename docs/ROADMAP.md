@@ -13701,6 +13701,13 @@ Releasing).*
       its place in the account's queue (`undoPressed` in
       `useThreadAction.ts`); the others could do the same.
 
+- [ ] A draft open here and deleted or sent somewhere else can't be saved
+      again *(found in review, 2026-12-24)*. Its row stays in the cache
+      after Gmail has dropped the draft, so each save tries to replace a
+      draft that's gone and fails. The text stays on screen, and sending
+      isn't affected by this. When Gmail says the draft is gone, forget the
+      row and save the message as a new draft.
+
 - [ ] Text typed while an update downloads can be lost *(found in review,
       2026-12-24)*. Install and restart saves the open messages first, then
       downloads the update and restarts. What's typed after that is saved

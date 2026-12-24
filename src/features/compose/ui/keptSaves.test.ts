@@ -17,7 +17,7 @@ const refused = {
   status: "error",
   error: { kind: "client_retired", message: "An update is required." },
 };
-const NOTHING = { saved: null, resumedFrom: null, replyingTo: null, thread: null, parts: [] };
+const NOTHING = { saved: null, resumedFrom: null, replyingTo: null, parts: [] };
 
 const row = (id: number, account: number) => {
   const draft: Draft = {
@@ -68,4 +68,36 @@ it("a kept copy that couldn't be deleted goes with the next save", async () => {
   await restoreKeptDrafts();
   await expect(saveOpenDrafts()).resolves.toBe(true);
   expect(calls.keptDraftDelete.mock.calls).toEqual([[1], [1]]);
+});
+
+it("what's written while others are being saved is saved before an install", async () => {
+  const { restoreKeptDrafts, saveOpenDrafts, updateDraft } = await import("./useCompose");
+  const { withNewId } = await import("../model/draft");
+  calls.keptDraftsList.mockImplementation(() => ok([row(1, 1)]));
+  const saved: string[] = [];
+  const waiting: (() => void)[] = [];
+  calls.draftSave.mockImplementation(
+    (_id: unknown, message: { subject: string }) =>
+      new Promise((done) =>
+        waiting.push(() => {
+          saved.push(message.subject);
+          done({ status: "ok", data: 10 });
+        }),
+      ),
+  );
+  const next = async () => {
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    waiting.pop()!();
+  };
+  await restoreKeptDrafts();
+  await next();
+  const safe = saveOpenDrafts();
+  await vi.waitFor(() => expect(waiting).toHaveLength(1));
+  // IDs are given in order, so the restored message has the one before.
+  const id = withNewId(JSON.parse(row(1, 1).draft).draft as Draft).id;
+  for (let i = 0; i < id; i++) updateDraft(i, (d) => ({ ...d, subject: "Written later" }));
+  await next();
+  await next();
+  await expect(safe).resolves.toBe(true);
+  expect(saved.at(-1)).toBe("Written later");
 });

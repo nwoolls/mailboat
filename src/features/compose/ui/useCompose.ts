@@ -104,7 +104,11 @@ export function useViewport(): Size {
   return size;
 }
 
+/** Changes to drafts so far, to tell whether any came while others saved. */
+let edits = 0;
+
 export function updateDraft(id: number, change: (d: Draft) => Draft) {
+  edits += 1;
   set(S.updateDraft(state, id, change));
   const entry = S.entryById(state, id);
   if (entry && hasChanges(entry.draft)) scheduleSave(id);
@@ -299,15 +303,18 @@ function isRetired(e: unknown): boolean {
  * restarts to update: what was typed since the last save would be lost. Says
  * whether each is safe, in Gmail or kept on this computer. Messages just
  * closed or being sent finish first; one that fails is open again by then.
+ * Whatever is written, closed or sent meanwhile is saved or waited for too.
  */
 export async function saveOpenDrafts(): Promise<boolean> {
   if (unfinished.size > 0) {
     await Promise.all(unfinished);
     return saveOpenDrafts();
   }
+  const before = edits;
   const open = [...state.cards, ...state.replies].filter((e) => hasChanges(e.draft));
   const results = await Promise.all(open.map((e) => saveNow(e.draft.id)));
-  return results.every((how) => how !== "failed");
+  if (results.includes("failed")) return false;
+  return edits === before && unfinished.size === 0 ? true : saveOpenDrafts();
 }
 
 /**
@@ -444,7 +451,8 @@ export function closeDraft(id: number) {
   const s = slot(id);
   window.clearTimeout(s.timer);
   s.discarded = true;
-  void dropKept(id);
+  // After a save going on, which could still keep it.
+  track(Promise.resolve(s.running).then(() => dropKept(id)));
   set(S.close(state, id));
   forgetChat(id);
   finish(entry);
@@ -692,10 +700,11 @@ export function useComposeActions(accounts: Account[]) {
           showToast({ message: "Message sent" });
         })
         .catch((e: unknown) => {
-          // Only an update helps: kept here, which the note above it says.
+          // Only an update helps: said on the message, which is kept here.
           if (isRetired(e)) {
             const savedId = pending.savedId ?? entry.draft.savedId;
-            set(S.reopen(state, { ...entry, draft: { ...entry.draft, savedId } }));
+            const back = { ...entry, draft: { ...entry.draft, savedId } };
+            set(S.reopen(state, back, S.sendFailure(e).error));
             void saveNow(draft.id);
             return;
           }
