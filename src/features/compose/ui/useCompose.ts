@@ -32,7 +32,7 @@ import {
   withIdentity,
   withSelection,
 } from "../model/draft";
-import { readKept, writeKept } from "../model/keptDraft";
+import { draftRefs, lostFiles, readKept, writeKept } from "../model/keptDraft";
 import { replyTarget } from "../model/replyTarget";
 import { selectedInMessage } from "../../reader/ui/MessageFrame";
 import { draftFromMailto } from "../model/mailto";
@@ -158,18 +158,20 @@ function scheduleSave(id: number) {
 }
 
 /**
- * Google refused this copy of the app at the last try (`client_retired`), so
- * nothing reaches Gmail until it's updated: a save that then fails for any
- * reason (no connection, say) is kept here too.
+ * The accounts for which Google refused this copy of the app at the last
+ * try (`client_retired`), so nothing of theirs reaches Gmail until it's
+ * updated: a save that then fails for any reason (no connection, say) is
+ * kept here too. Another account's access can go on for up to an hour.
  */
-let clientRetired = false;
+const retired = new Set<AccountId>();
 
 /** Where each message kept on this computer is, by draft ID. */
 const kept = new Map<number, KeptDraftId>();
 
 /** Keeps a message on this computer, over its earlier copy there. */
-async function keep(entry: S.ComposeEntry): Promise<"kept" | "failed"> {
-  const { draft, minimized } = entry;
+async function keep(entry: S.ComposeEntry, savedId: DraftId | null): Promise<"kept" | "failed"> {
+  const { minimized, maybeSent } = entry;
+  const draft = { ...entry.draft, savedId };
   try {
     kept.set(
       draft.id,
@@ -177,7 +179,8 @@ async function keep(entry: S.ComposeEntry): Promise<"kept" | "failed"> {
         commands.keptDraftSave(
           kept.get(draft.id) ?? null,
           draft.accountId,
-          writeKept({ draft, minimized }),
+          writeKept({ draft, minimized, maybeSent }),
+          draftRefs(draft),
         ),
       ),
     );
@@ -187,13 +190,31 @@ async function keep(entry: S.ComposeEntry): Promise<"kept" | "failed"> {
   }
 }
 
-/** Gmail has it, or it was sent or discarded: no copy stays here. */
-function dropKept(id: number) {
+/**
+ * Gmail has it, or it was sent or discarded: no copy stays here. If it
+ * can't be deleted, the next save tries again.
+ */
+async function dropKept(id: number) {
   const keptId = kept.get(id);
   if (keptId === undefined) return;
-  kept.delete(id);
-  // One left behind only opens again at the next start.
-  void unwrap(commands.keptDraftDelete(keptId)).catch(() => {});
+  try {
+    await unwrap(commands.keptDraftDelete(keptId));
+    // Unless it was kept anew meanwhile.
+    if (kept.get(id) === keptId) kept.delete(id);
+  } catch {
+    // Left behind, it only opens again at the next start.
+  }
+}
+
+/**
+ * Saves of closed messages and sends still going on, Undo's wait included.
+ * They aren't on screen, so installing an update waits for them here.
+ */
+const unfinished = new Set<Promise<void>>();
+
+function track(work: Promise<void>) {
+  unfinished.add(work);
+  void work.finally(() => unfinished.delete(work));
 }
 
 let restored = false;
@@ -207,9 +228,10 @@ export async function restoreKeptDrafts() {
   restored = true;
   const rows = await unwrap(commands.keptDraftsList()).catch(() => []);
   const found = rows.flatMap((row) => {
-    const read = readKept(row.draft);
-    if (read) kept.set(read.draft.id, row.id);
-    return read ? [read] : [];
+    const read = readKept(row.draft, row.refs);
+    if (!read) return [];
+    kept.set(read.draft.id, row.id);
+    return [{ ...read, error: lostFiles(row.draft, read) }];
   });
   if (found.length === 0) return;
   set(S.restoreKept(state, found));
@@ -233,13 +255,14 @@ async function saveNow(id: number): Promise<Saved> {
   // A message kept here still is while its next save is on its way.
   if (entry.save !== "kept") set(S.setSaved(state, id, "saving"));
   const savedId = s.savedId ?? entry.draft.savedId;
+  const { accountId } = entry.draft;
   s.running = unwrap(
     commands.draftSave(savedId, toOutgoing(entry.draft, composingPrefs.get().style)),
   )
-    .then((saved): Saved => {
-      clientRetired = false;
+    .then(async (saved): Promise<Saved> => {
+      retired.delete(accountId);
       s.savedId = saved;
-      dropKept(id);
+      await dropKept(id);
       if (s.discarded) {
         void unwrap(commands.draftDelete(saved));
         return "gmail";
@@ -248,13 +271,15 @@ async function saveNow(id: number): Promise<Saved> {
       return "gmail";
     })
     .catch(async (e: unknown) => {
-      if (isRetired(e)) clientRetired = true;
+      if (isRetired(e)) retired.add(accountId);
+      const update = retired.has(accountId);
       // A copy here stays current whatever the reason, such as no connection
       // right after the update; "kept" alone asks for an update.
-      const copied = !s.discarded && (clientRetired || kept.has(id)) ? await keep(entry) : "failed";
-      const how = clientRetired ? copied : "failed";
+      const copied =
+        !s.discarded && (update || kept.has(id)) ? await keep(entry, savedId) : "failed";
+      const how = update ? copied : "failed";
       // Discarded while it was being kept.
-      if (s.discarded) dropKept(id);
+      if (s.discarded) await dropKept(id);
       else set(S.setSaved(state, id, how));
       return how;
     })
@@ -272,9 +297,14 @@ function isRetired(e: unknown): boolean {
 /**
  * Saves every open draft (new messages and replies) now, for before the app
  * restarts to update: what was typed since the last save would be lost. Says
- * whether each is safe, in Gmail or kept on this computer.
+ * whether each is safe, in Gmail or kept on this computer. Messages just
+ * closed or being sent finish first; one that fails is open again by then.
  */
 export async function saveOpenDrafts(): Promise<boolean> {
+  if (unfinished.size > 0) {
+    await Promise.all(unfinished);
+    return saveOpenDrafts();
+  }
   const open = [...state.cards, ...state.replies].filter((e) => hasChanges(e.draft));
   const results = await Promise.all(open.map((e) => saveNow(e.draft.id)));
   return results.every((how) => how !== "failed");
@@ -301,7 +331,7 @@ export function closeKeepingDraft(id: number) {
   finish(entry);
   set(S.close(state, id));
   forgetChat(id);
-  void saveNow(id).then((how) => {
+  const saving = saveNow(id).then((how) => {
     saves.delete(id);
     if (how === "gmail") showToast({ message: "Saved to Drafts" });
     else {
@@ -316,6 +346,7 @@ export function closeKeepingDraft(id: number) {
       );
     }
   });
+  track(saving);
 }
 
 /**
@@ -413,7 +444,7 @@ export function closeDraft(id: number) {
   const s = slot(id);
   window.clearTimeout(s.timer);
   s.discarded = true;
-  dropKept(id);
+  void dropKept(id);
   set(S.close(state, id));
   forgetChat(id);
   finish(entry);
@@ -642,6 +673,8 @@ export function useComposeActions(accounts: Account[]) {
     const holdMs = composingPrefs.get().undoSendSeconds * 1000;
     let undone = false;
     let started = false;
+    let over = () => {};
+    track(new Promise<void>((done) => (over = done)));
     const timer = window.setTimeout(() => {
       if (undone) return;
       started = true;
@@ -654,8 +687,8 @@ export function useComposeActions(accounts: Account[]) {
             commands.messageSend(toOutgoing({ ...draft, savedId }, composingPrefs.get().style)),
           );
         })
-        .then(() => {
-          dropKept(draft.id);
+        .then(async () => {
+          await dropKept(draft.id);
           showToast({ message: "Message sent" });
         })
         .catch((e: unknown) => {
@@ -668,8 +701,11 @@ export function useComposeActions(accounts: Account[]) {
           }
           const failed = S.sendFailure(e);
           set(S.reopen(state, entry, failed.error, failed.maybeSent));
+          // Its copy here must say that it may have been sent.
+          if (kept.has(draft.id)) void saveNow(draft.id);
           showToast({ tone: "error", message: failed.toast });
-        });
+        })
+        .finally(over);
     }, holdMs);
     showToast({
       message: "Sending…",
@@ -689,6 +725,7 @@ export function useComposeActions(accounts: Account[]) {
           window.clearTimeout(timer);
           const savedId = pending.savedId ?? entry.draft.savedId;
           set(S.reopen(state, { ...entry, draft: { ...entry.draft, savedId } }));
+          over();
         },
       },
     });

@@ -4215,6 +4215,9 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       *(2026-12-17: and that switching route also asks Google to end the
       old sign-in, and leaving the paid route tells Polar to free this
       computer's place, as removing an account and "Remove this Mac" do)*
+      *(2026-12-24: and that a message being written is kept on this
+      computer while an update is required, and that the update is then
+      looked for at once, not only at start and once a day)*
 - [ ] Website: today's message stays (free with your own Google Cloud
       project, same drawbacks); the paid option beside it, not the
       headline. Terms of sale and a refund policy before anyone pays
@@ -13697,6 +13700,13 @@ Releasing).*
       wait, leaves it in the Inbox. A move undoes itself before it gives up
       its place in the account's queue (`undoPressed` in
       `useThreadAction.ts`); the others could do the same.
+
+- [ ] Text typed while an update downloads can be lost *(found in review,
+      2026-12-24)*. Install and restart saves the open messages first, then
+      downloads the update and restarts. What's typed after that is saved
+      only by the usual autosave, 2.5 seconds after typing stops, so the
+      last words can miss it. Save once more after the download, before the
+      restart, which needs the download and the install to be two steps.
 
 - [ ] In the label picker, Return on the focused Create button acts on the
       only label that matches instead *(found in the Move to review,

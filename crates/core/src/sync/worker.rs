@@ -263,7 +263,14 @@ async fn run_worker(
             Err(e) => Err(e),
         };
 
-        client_retired = matches!(result, Err(CoreError::ClientRetired(_)));
+        // Offline or a busy Google says nothing about the client, so the
+        // notice stays through those too.
+        client_retired = match &result {
+            Err(e) => {
+                matches!(e, CoreError::ClientRetired(_)) || (client_retired && e.is_transient())
+            }
+            Ok(_) => false,
+        };
         // None = wait only for an explicit wake (needs the user).
         let wait: Option<Duration> = match result {
             Ok(outcome) => {
@@ -359,12 +366,16 @@ async fn run_worker(
                     // retry soon rather than backing off for minutes.
                     CoreError::RateLimited(_) => {
                         failures += 1;
-                        set_status(&db, &*events, account, SyncStatus::Backoff, Some(&e));
+                        if !client_retired {
+                            set_status(&db, &*events, account, SyncStatus::Backoff, Some(&e));
+                        }
                         Some(timing.backoff_base.min(timing.backoff_max))
                     }
                     e if e.is_transient() => {
                         failures += 1;
-                        set_status(&db, &*events, account, SyncStatus::Backoff, Some(e));
+                        if !client_retired {
+                            set_status(&db, &*events, account, SyncStatus::Backoff, Some(e));
+                        }
                         let exp = timing
                             .backoff_base
                             .saturating_mul(1u32 << (failures - 1).min(10));

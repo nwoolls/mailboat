@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY, openCard, openCardEntry, restoreKept } from "./composeState";
-import { type Draft, newDraft } from "./draft";
-import { readKept, writeKept } from "./keptDraft";
+import type { FoundRefs } from "../../../platform/tauri/bindings";
+import { type Draft, newDraft, toOutgoing } from "./draft";
+import { lostFiles, readKept, writeKept } from "./keptDraft";
 
 const draft = (change: Partial<Draft> = {}): Draft => ({
   ...newDraft([], 1, "me@x.example"),
@@ -10,31 +11,81 @@ const draft = (change: Partial<Draft> = {}): Draft => ({
   ...change,
 });
 
+const NOTHING: FoundRefs = {
+  saved: null,
+  resumedFrom: null,
+  replyingTo: null,
+  thread: null,
+  parts: [],
+};
+
 describe("a message kept on this computer", () => {
   it("comes back as it was, under an ID of its own", () => {
     const was = draft({ kind: "reply", threadId: 7, html: "<p>Friday works</p>" });
-    const read = readKept(writeKept({ draft: was, minimized: true }));
-    expect(read).toEqual({ draft: { ...was, id: read?.draft.id }, minimized: true });
+    const kept = { draft: was, minimized: true, maybeSent: "It may have gone." };
+    const read = readKept(writeKept(kept), { ...NOTHING, thread: 7 });
+    expect(read).toEqual({ ...kept, draft: { ...was, id: read?.draft.id } });
     expect(read?.draft.id).not.toBe(was.id);
   });
 
   it("fills in what the version that wrote it didn't have", () => {
     const { attachments: _a, cc: _c, ...older } = draft();
-    const read = readKept(JSON.stringify({ draft: older }));
+    const read = readKept(JSON.stringify({ draft: older }), NOTHING);
     expect(read?.draft).toMatchObject({ subject: "Cabin weekend", attachments: [], cc: [] });
     expect(read?.minimized).toBe(false);
   });
 
+  it("starts a field empty that isn't what this version has there", () => {
+    const read = readKept(JSON.stringify({ draft: { ...draft(), html: { doc: [] } } }), NOTHING);
+    expect(read?.draft).toMatchObject({ subject: "Cabin weekend", html: "" });
+    expect(() => toOutgoing(read!.draft)).not.toThrow();
+  });
+
+  it("refers to what's there now, and leaves out what's gone", () => {
+    const file = (id: number) => ({
+      id,
+      messageId: 3,
+      filename: `${id}.pdf`,
+      mimeType: "application/pdf",
+      size: 1,
+    });
+    const json = writeKept({
+      draft: draft({
+        kind: "forward",
+        savedId: 5,
+        replyingTo: 3,
+        threadId: 7,
+        forwarded: [file(1), file(2)],
+        inlineImages: [8, 9],
+      }),
+      minimized: false,
+      maybeSent: null,
+    });
+    const parts = [
+      { was: 2, now: 12 },
+      { was: 9, now: 19 },
+    ];
+    const read = readKept(json, { ...NOTHING, saved: 15, parts })!;
+    expect(read.draft).toMatchObject({
+      savedId: 15,
+      replyingTo: null,
+      threadId: null,
+      inlineImages: [19],
+    });
+    expect(read.draft.forwarded.map((f) => f.id)).toEqual([12]);
+    expect(lostFiles(json, read)).toBe("A file from the original is gone, so it isn’t attached.");
+  });
+
   it("is left alone when it can't be read", () => {
     for (const json of ["", "null", "{}", '{"draft":{"kind":"poem","accountId":1}}'])
-      expect(readKept(json)).toBeNull();
+      expect(readKept(json, NOTHING)).toBeNull();
   });
 
   it("opens as a card, a reply too, with one card open", () => {
     const kept = [
-      { draft: draft(), minimized: false },
-      { draft: draft({ kind: "reply", threadId: 7 }), minimized: false },
-      { draft: draft(), minimized: true },
+      { draft: draft(), minimized: false, maybeSent: null },
+      { draft: draft({ kind: "reply", threadId: 7 }), minimized: false, maybeSent: null },
+      { draft: draft(), minimized: true, maybeSent: null },
     ];
     const s = restoreKept(EMPTY, kept);
     expect(s.cards.map((c) => c.minimized)).toEqual([true, false, true]);

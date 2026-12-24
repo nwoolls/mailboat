@@ -7,7 +7,7 @@ export function indexAccounts(accounts: Account[]): AccountIndex {
 }
 
 /** The error kind of a copy Google no longer accepts (`CoreError::ClientRetired`). */
-const CLIENT_RETIRED = "client_retired";
+export const CLIENT_RETIRED = "client_retired";
 
 /**
  * Whether this copy of the app must be updated to keep signing in to

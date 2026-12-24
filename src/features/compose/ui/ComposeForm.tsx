@@ -46,7 +46,11 @@ import { dropLabel, splitFiles } from "../model/inlineImages";
 import { imagesPending } from "./pendingImages";
 import { composingPrefs } from "./composingPrefs";
 import { APP_NAME } from "../../../shared/lib/brand";
-import { installUpdate, useUpdateRequired, useUpdateState } from "../../updates/ui/updateStore";
+import {
+  installUpdate,
+  useAccountUpdateRequired,
+  useUpdateState,
+} from "../../updates/ui/updateStore";
 import { sameEmail } from "../model/addresses";
 import { useStuck } from "../../../shared/ui/useStuck";
 import { assistantGoal, stuckAfterScroll } from "../model/stickToEnd";
@@ -545,7 +549,7 @@ export function ComposeForm({
   // Google no longer accepts this copy of the app: nothing is saved, and
   // nothing sent but through the address's own mail server, until it's
   // updated.
-  const updateNeeded = useUpdateRequired();
+  const updateNeeded = useAccountUpdateRequired(draft.accountId);
   const updateFirst = updateNeeded || entry.save === "kept";
   const ownServer = identities.some(
     (i) => i.smtp && i.accountId === draft.accountId && sameEmail(i.email, draft.from.email),

@@ -82,6 +82,9 @@
  *                                 Sign-ins are recorded in `__order`
  *                                 (`account_add:true` for paid, `false` for own, `null` unchosen)
  *     &route=paid|own             the route already chosen
+ *     &retired                    Google no longer accepts this copy: the
+ *                                 sign-in says so, as syncing and saving a
+ *                                 draft do in the shell
  *     &signIn=held                the sign-in waits for `__releaseSignIn()`
  *     &browser=0                  Polar's pages can't be opened
  *     &browser=held               opening one waits for `__releaseBrowser(n)`
@@ -953,6 +956,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         loginHint: string | null;
       };
       record(`account_add:${String(paid)}`);
+      if (onboardingParams.has("retired")) throw RETIRED;
       // An account waiting to move signs in on the new route.
       const moved = () => {
         const found = shellAccounts().find((a) => a.email === loginHint && a.moving);
@@ -1055,7 +1059,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           },
         ];
       // `&retired`: Google no longer accepts this copy's client.
-      if (onboardingParams.has("retired"))
+      if (onboardingParams.has("retired") && shellAccounts().length > 0)
         return [
           {
             accountId: account.id,
@@ -2258,13 +2262,19 @@ const answer = (cmd: string, args: unknown): unknown => {
     case "kept_draft_save": {
       const { id, draft } = args as { id: number | null; draft: string };
       const rows = keptRows();
-      const keptId = id !== null && rows[id] !== undefined ? id : Object.keys(rows).length + 1;
+      const last = Number(sessionStorage.getItem("keptLast") ?? 0);
+      const keptId = id !== null && rows[id] !== undefined ? id : last + 1;
+      sessionStorage.setItem("keptLast", String(Math.max(last, keptId)));
       sessionStorage.setItem("kept", JSON.stringify({ ...rows, [keptId]: draft }));
       record("kept_draft_save");
       return keptId;
     }
     case "kept_drafts_list":
-      return Object.entries(keptRows()).map(([id, draft]) => ({ id: Number(id), draft }));
+      return Object.entries(keptRows()).map(([id, draft]) => ({
+        id: Number(id),
+        draft,
+        refs: { saved: null, resumedFrom: null, replyingTo: null, thread: null, parts: [] },
+      }));
     case "kept_draft_delete": {
       const { [(args as { id: number }).id]: _gone, ...rest } = keptRows();
       sessionStorage.setItem("kept", JSON.stringify(rest));
@@ -2280,6 +2290,17 @@ const answer = (cmd: string, args: unknown): unknown => {
       (window as unknown as { __savedHtml?: string | null }).__savedHtml = (
         args as { message: { html: string | null } }
       ).message.html;
+      // `&draftsave=held`: each save waits for `__releaseSaves()`.
+      if (new URLSearchParams(location.search).get("draftsave") === "held")
+        return new Promise((done, fail) => {
+          const w = window as unknown as { __releaseSaves?: () => void };
+          const before = w.__releaseSaves;
+          w.__releaseSaves = () => {
+            before?.();
+            if (onboardingParams.has("retired")) fail(RETIRED);
+            else done(1);
+          };
+        });
       if (new URLSearchParams(location.search).has("retired")) throw RETIRED;
       if (new URLSearchParams(location.search).get("draftsave") === "fail")
         throw { kind: "network", message: "offline" };

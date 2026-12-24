@@ -604,14 +604,19 @@ async fn new_mail_notifies_even_when_the_body_download_after_it_fails() {
 /// doesn't go and come back, until a pass works.
 #[tokio::test]
 async fn a_retired_client_keeps_its_status_while_passes_go_on() {
-    struct Retired(std::sync::atomic::AtomicBool);
+    // 0: refused; 1: offline; 2: accepted.
+    struct Retired(std::sync::atomic::AtomicU8);
     #[async_trait::async_trait]
     impl mail_core::gmail::TokenSource for Retired {
         async fn access_token(&self) -> mail_core::Result<String> {
-            if self.0.load(std::sync::atomic::Ordering::SeqCst) {
-                return Err(mail_core::CoreError::ClientRetired("update".into()));
+            match self.0.load(std::sync::atomic::Ordering::SeqCst) {
+                0 => Err(mail_core::CoreError::ClientRetired("update".into())),
+                1 => Err(mail_core::CoreError::Api {
+                    status: 503,
+                    message: "busy".into(),
+                }),
+                _ => Ok("token".into()),
             }
-            Ok("token".into())
         }
         async fn invalidate(&self) {}
     }
@@ -633,24 +638,30 @@ async fn a_retired_client_keeps_its_status_while_passes_go_on() {
         WorkerTiming {
             poll_interval: Duration::from_secs(3600),
             error_retry: Duration::from_millis(10),
+            backoff_base: Duration::from_millis(10),
+            backoff_max: Duration::from_millis(10),
             ..WorkerTiming::default()
         },
     );
-    let tokens = Arc::new(Retired(true.into()));
+    let tokens = Arc::new(Retired(0.into()));
     supervisor.start(
         account,
         mail_core::gmail::GmailClient::with_base_url(http(), tokens.clone(), &server.uri()),
     );
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    let failures = || {
+    let failures = |kind: &str| {
+        let start = format!("sync failed ({kind})");
         let lines = events.lines.lock().unwrap();
-        lines
-            .iter()
-            .filter(|l| l.starts_with("sync failed (client_retired)"))
-            .count()
+        lines.iter().filter(|l| l.starts_with(&start)).count()
     };
-    while failures() < 3 {
+    while failures("client_retired") < 3 {
         assert!(tokio::time::Instant::now() < deadline, "no third pass");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // Google not answering says nothing about the client.
+    tokens.0.store(1, std::sync::atomic::Ordering::SeqCst);
+    while failures("api") < 2 {
+        assert!(tokio::time::Instant::now() < deadline, "no busy pass");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     let seen = events.statuses.lock().unwrap().clone();
@@ -662,7 +673,7 @@ async fn a_retired_client_keeps_its_status_while_passes_go_on() {
     let state = store::sync_states(&db.conn()).unwrap().remove(0);
     assert_eq!(state.error_kind.as_deref(), Some("client_retired"));
 
-    tokens.0.store(false, std::sync::atomic::Ordering::SeqCst);
+    tokens.0.store(2, std::sync::atomic::Ordering::SeqCst);
     while events.last_status(account) != Some(SyncStatus::Idle) {
         assert!(tokio::time::Instant::now() < deadline, "never recovered");
         tokio::time::sleep(Duration::from_millis(10)).await;

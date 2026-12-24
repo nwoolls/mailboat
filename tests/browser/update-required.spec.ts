@@ -131,3 +131,79 @@ test("a kept message stays current while the updated app is offline", async ({ p
     .poll(() => page.evaluate(() => sessionStorage.getItem("kept")))
     .toContain("Cabin weekend in May");
 });
+
+test("still not updated, a kept message comes back once and stays kept", async ({ page }) => {
+  await open(page, "&retired&update=error");
+  await expect(await write(page)).toContainText("It’s kept on this computer");
+  for (let start = 0; start < 2; start++) {
+    await open(page, "&retired&update=error");
+    const card = page.getByRole("form", { name: "New message" });
+    await expect(card).toContainText("It’s kept on this computer");
+    await expect(card).toHaveCount(1);
+  }
+  const kept = await page.evaluate(() => sessionStorage.getItem("kept"));
+  expect(Object.keys(JSON.parse(kept!) as object)).toHaveLength(1);
+});
+
+test("Install waits for a message just closed", async ({ page }) => {
+  await open(page, "&retired&update=found&draftsave=held");
+  await expect(notice(page)).toContainText("is ready");
+  await write(page);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.poll(() => order(page)).toContain("draft_save");
+  await notice(page).getByRole("button", { name: "Install and restart" }).click();
+  await expect(notice(page)).toContainText("Downloading");
+  expect(await order(page)).not.toContain("update_install");
+  // The save is refused, so the message is kept, and only then installed.
+  const release = () =>
+    page.evaluate(() => (window as unknown as { __releaseSaves: () => void }).__releaseSaves());
+  await expect(async () => {
+    await release();
+    expect(await order(page)).toContain("update_install");
+  }).toPass();
+  const calls = await order(page);
+  expect(calls.indexOf("kept_draft_save")).toBeGreaterThan(-1);
+  expect(calls.indexOf("kept_draft_save")).toBeLessThan(calls.indexOf("update_install"));
+});
+
+test("Install waits for a message being sent", async ({ page }) => {
+  await open(page, "&retired&update=found&ownServer");
+  await expect(notice(page)).toContainText("is ready");
+  const card = await write(page);
+  await expect(card).toContainText("It’s kept on this computer");
+  await card.getByRole("combobox", { name: "To" }).fill("maya@chen.example");
+  await page.keyboard.press("Enter");
+  await card.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(card).toHaveCount(0);
+  await notice(page).getByRole("button", { name: "Install and restart" }).click();
+  await expect.poll(() => order(page), { timeout: 12_000 }).toContain("update_install");
+  const calls = await order(page);
+  expect(calls).toContain("message_send");
+  expect(calls.indexOf("message_send")).toBeLessThan(calls.indexOf("update_install"));
+  // Sent, so nothing opens again.
+  expect(await page.evaluate(() => sessionStorage.getItem("kept"))).toBe("{}");
+});
+
+test("a first sign-in that's refused offers the update too", async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "onboarding",
+      JSON.stringify({ stage: "accounts", path: null, done: [], route: "paid" }),
+    ),
+  );
+  await page.goto(
+    "/tests/browser/harness.html?mode=shell&accounts=0&configured=1&paid&retired&update=found",
+  );
+  await page
+    .getByRole("textbox", { name: "License key" })
+    .fill("A1B2C3D4-0000-4000-8000-000000000001");
+  await page.getByRole("button", { name: "Activate", exact: true }).click();
+  await page.getByRole("button", { name: "Add a Gmail account" }).click();
+  const signIn = page.getByRole("button", { name: "Sign in with Google" });
+  await expect(signIn).toBeVisible();
+  await expect(notice(page)).toHaveCount(0);
+  await signIn.click();
+  await expect(notice(page)).toContainText("0.2.0 is ready.");
+  // Its What's new opens in the app's window, which isn't there yet.
+  await expect(notice(page).getByRole("button", { name: "What’s new" })).toHaveCount(0);
+});

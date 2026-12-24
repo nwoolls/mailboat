@@ -8,7 +8,7 @@ import { pageVersion, percent, showNotice } from "../model/update";
 import {
   checkForUpdates,
   installUpdate,
-  lookIfNoneFound,
+  lookForNewest,
   putOffUpdate,
   usePutOffUpdates,
   useUpdateRequired,
@@ -51,6 +51,11 @@ export function UpdateNotice() {
   );
 }
 
+/** The same during onboarding, only when it's required (its What's new sheet isn't there). */
+export function RequiredUpdateNotice() {
+  return useUpdateRequired() ? <UpdateRequired whatsNew={false} /> : null;
+}
+
 const PRIMARY =
   "flex h-7 items-center rounded-md bg-accent px-2.5 text-[12px] font-medium text-white hover:brightness-110";
 const QUIET =
@@ -61,15 +66,14 @@ const QUIET =
  * update at once (unless looking is turned off in Settings → About: then
  * it takes a click) and stays until it's installed.
  */
-function UpdateRequired() {
+function UpdateRequired({ whatsNew = true }: { whatsNew?: boolean }) {
   const state = useUpdateState();
   const settings = useAppSettings();
   // Undefined until it's known; settings that can't be read leave it to the buttons.
   const automatic = settings.isError ? false : settings.data?.autoCheckUpdates;
-  // Once, when this appears (or the setting is known). An update already
-  // found, or one being installed, stands.
+  // Once, when this appears (or the setting is known).
   useEffect(() => {
-    if (automatic) void lookIfNoneFound();
+    if (automatic) void lookForNewest();
   }, [automatic]);
   return (
     <section
@@ -88,7 +92,7 @@ function UpdateRequired() {
             <div className="mt-1 text-[12px] text-content/85">
               {APP_NAME} {state.version} is ready.
             </div>
-            <Actions state={state} required />
+            <Actions state={state} required whatsNew={whatsNew} />
           </>
         ) : state.kind === "checking" || (state.kind === "idle" && automatic !== false) ? (
           <p className="mt-1 text-[12px] text-content/60">Looking for the update…</p>
@@ -130,9 +134,11 @@ function UpdateRequired() {
 function Actions({
   state,
   required = false,
+  whatsNew = true,
 }: {
   state: { version: string; error?: string };
   required?: boolean;
+  whatsNew?: boolean;
 }) {
   return (
     <>
@@ -146,7 +152,7 @@ function Actions({
             Later
           </button>
         )}
-        {pageVersion(state.version) && (
+        {whatsNew && pageVersion(state.version) && (
           <button
             type="button"
             onClick={() => openWhatsNew({ from: "notice", version: state.version })}

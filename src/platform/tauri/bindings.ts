@@ -513,7 +513,7 @@ export const commands = {
 	 *  Keeps a message being written on this computer, while it can't be saved
 	 *  to Gmail until the app is updated (`compose::kept`).
 	 */
-	keptDraftSave: (id: number | null, account: AccountId, draft: string) => typedError<KeptDraftId, AppError>(__TAURI_INVOKE("kept_draft_save", { id, account, draft })),
+	keptDraftSave: (id: number | null, account: AccountId, draft: string, refs: DraftRefs) => typedError<KeptDraftId, AppError>(__TAURI_INVOKE("kept_draft_save", { id, account, draft, refs })),
 	/**  The messages kept on this computer, to open again at start. */
 	keptDraftsList: () => typedError<KeptDraft[], AppError>(__TAURI_INVOKE("kept_drafts_list")),
 	keptDraftDelete: (id: KeptDraftId) => typedError<null, AppError>(__TAURI_INVOKE("kept_draft_delete", { id })),
@@ -1480,6 +1480,17 @@ export type DockBadge_Serialize = "inbox" |
 
 export type DraftId = number;
 
+/**  The rows a message refers to, as the window has them. */
+export type DraftRefs = {
+	/**  The Gmail draft it's saved as. */
+	saved: DraftId | null,
+	/**  The draft message it was reopened from. */
+	resumedFrom: MessageId | null,
+	replyingTo: MessageId | null,
+	/**  Files and images it carries along from received mail. */
+	parts: AttachmentId[],
+};
+
 /**
  *  What an image in the editor is, from its address as the web view
  *  decoded it (the editor parses a reopened draft itself, so this is the
@@ -1574,6 +1585,22 @@ export type FillProgress = {
 	 *  unknown, to ask again the next time the view opens.
 	 */
 	failed: boolean,
+};
+
+export type FoundPart = {
+	/**  Its ID in the kept JSON. */
+	was: AttachmentId,
+	now: AttachmentId,
+};
+
+/**  Where those rows are now; `None`, or not in `parts`, once gone. */
+export type FoundRefs = {
+	saved: DraftId | null,
+	resumedFrom: MessageId | null,
+	replyingTo: MessageId | null,
+	/**  The conversation of `replying_to`, else of `resumed_from`. */
+	thread: ThreadId | null,
+	parts: FoundPart[],
 };
 
 /**  An account's From addresses (Gmail "Send mail as") changed. */
@@ -1772,8 +1799,12 @@ export type InviteKind =
 /**  A message kept on this computer. */
 export type KeptDraft = {
 	id: KeptDraftId,
-	/**  The window's JSON, as it was given. */
+	/**
+	 *  The window's JSON, as it was given. The rows it names are only
+	 *  good through `refs`.
+	 */
 	draft: string,
+	refs: FoundRefs,
 };
 
 export type KeptDraftId = number;

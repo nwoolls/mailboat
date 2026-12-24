@@ -254,7 +254,8 @@ people already using the free route.
   app shows its own message for this instead of a generic sign-in error
   (built 2026-12-19). A notice at the top right says an update is required
   to keep signing in, looks for it at once (or when asked, if automatic
-  checks are off) and offers Install and restart. It has no Later.
+  checks are off) and offers Install and restart. It has no Later. It also
+  shows during setup, when the first sign-in is what Google refuses.
 - Such a build can't save a draft or send through Gmail either. A message
   being written is kept in the encrypted cache on the computer instead, so
   Install can go ahead. The updated app opens it again and saves it to

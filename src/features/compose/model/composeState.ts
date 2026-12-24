@@ -211,12 +211,17 @@ export function reopen(
  * One is open (the last that was), unless something is being written
  * already; the rest are tabs along the bottom.
  */
-export function restoreKept(state: ComposeState, kept: KeptDraft[]): ComposeState {
+export function restoreKept(
+  state: ComposeState,
+  kept: (KeptDraft & { error?: string | null })[],
+): ComposeState {
   const last = openCardEntry(state) ? -1 : kept.findLastIndex((k) => !k.minimized);
   const cards = kept.map((k, i) => ({
     ...entry(k.draft),
     popped: k.draft.kind !== "new",
     minimized: i !== last,
+    maybeSent: k.maybeSent,
+    error: k.error ?? null,
   }));
   return { ...state, cards: [...state.cards, ...cards] };
 }

@@ -11,7 +11,7 @@ use mail_core::calendar::{self, InviteCard};
 use mail_core::compose::again::SendAgainSource;
 use mail_core::compose::contacts::Contact;
 use mail_core::compose::identities::{self, Identity};
-use mail_core::compose::kept::KeptDraft;
+use mail_core::compose::kept::{DraftRefs, KeptDraft};
 use mail_core::compose::outside::OutsideRule;
 use mail_core::compose::{self, OpenedDraft, OutgoingMessage, ReplySource};
 use mail_core::db::{accounts, erase, query, store};
@@ -2177,8 +2177,15 @@ pub fn kept_draft_save(
     id: Option<KeptDraftId>,
     account: AccountId,
     draft: String,
+    refs: DraftRefs,
 ) -> CmdResult<KeptDraftId> {
-    Ok(compose::kept::save(&state.db.conn(), id, account, &draft)?)
+    Ok(compose::kept::save(
+        &state.db.conn(),
+        id,
+        account,
+        &draft,
+        &refs,
+    )?)
 }
 
 /// The messages kept on this computer, to open again at start.

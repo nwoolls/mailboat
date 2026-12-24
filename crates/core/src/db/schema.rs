@@ -881,6 +881,8 @@ pub const MIGRATION_V44: &str = r#"
 CREATE TABLE IF NOT EXISTS kept_drafts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  draft_json TEXT NOT NULL
+  draft_json TEXT NOT NULL,
+  -- What it refers to in Gmail, by Gmail's own IDs (`compose::kept`).
+  refs_json TEXT NOT NULL
 );
 "#;
