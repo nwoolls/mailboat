@@ -794,99 +794,6 @@ pub fn quote_clean(html: &str) -> String {
         .to_string()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{trim_signature, with_signature};
-
-    #[test]
-    fn signatures_lose_their_empty_tail_lines() {
-        assert_eq!(trim_signature("Jordan<br><br> "), "Jordan");
-        assert_eq!(
-            trim_signature("<div>Jordan</div><div><br></div><p>&nbsp;</p>"),
-            "<div>Jordan</div>"
-        );
-        assert_eq!(
-            trim_signature("<div>Jordan <b>W</b></div>"),
-            "<div>Jordan <b>W</b></div>"
-        );
-        assert_eq!(trim_signature("  <br>  "), "");
-    }
-
-    #[test]
-    fn a_signature_goes_under_a_blank_line_in_gmails_wrapper() {
-        let (text, html) = with_signature("Hi Sam", "<p>Hi Sam</p>", Some("<div>Jordan</div><br>"));
-        assert_eq!(text, "Hi Sam\n\nJordan");
-        assert_eq!(
-            html,
-            "<p>Hi Sam</p><div><br></div><div class=\"gmail_signature\"><div>Jordan</div></div>"
-        );
-        assert_eq!(
-            with_signature("Hi", "<p>Hi</p>", None),
-            ("Hi".to_string(), "<p>Hi</p>".to_string())
-        );
-    }
-
-    use super::*;
-
-    #[test]
-    fn attachments_over_gmails_limit_or_unreadable_are_refused() {
-        use base64::Engine;
-        let file = |bytes: usize| OutgoingAttachment {
-            filename: "a.bin".into(),
-            mime_type: "".into(),
-            data: base64::engine::general_purpose::STANDARD.encode(vec![0u8; bytes]),
-        };
-        let ok = decode_attachments(&[file(10)]).unwrap();
-        assert_eq!(ok[0].1, "application/octet-stream");
-        let big = decode_attachments(&[
-            file(MAX_ATTACHMENTS_BYTES / 2 + 1),
-            file(MAX_ATTACHMENTS_BYTES / 2),
-        ]);
-        assert!(matches!(big, Err(CoreError::Invalid(_))));
-        let bad = OutgoingAttachment {
-            data: "%%%".into(),
-            ..file(1)
-        };
-        assert!(matches!(
-            decode_attachments(&[bad]),
-            Err(CoreError::Invalid(_))
-        ));
-    }
-
-    #[test]
-    fn quoted_html_keeps_embedded_image_links() {
-        let clean = super::quote_clean(r#"<img src="cid:logo@x"><img src="javascript:x()">"#);
-        assert!(clean.contains(r#"src="cid:logo@x""#), "{clean}");
-        assert!(!clean.contains("javascript"), "{clean}");
-    }
-
-    #[test]
-    fn quoted_html_keeps_its_look_but_not_scripts() {
-        let clean = super::quote_clean(
-            r#"<style>.x{color:red}</style><table><tr><td style="color:blue" align="center">k</td></tr></table>"#,
-        );
-        assert!(
-            clean.contains(".x{color:red}") && clean.contains(r#"style="color:blue""#),
-            "{clean}"
-        );
-    }
-
-    #[test]
-    fn quoted_html_keeps_formatting_but_not_scripts() {
-        let clean = super::quote_clean(
-            r#"<table><tr><td><b>Hi</b></td></tr></table><script>x()</script><a href="https://x.example" onclick="y()">l</a>"#,
-        );
-        assert!(
-            clean.contains("<table>") && clean.contains("<b>Hi</b>"),
-            "{clean}"
-        );
-        assert!(
-            !clean.contains("script") && !clean.contains("onclick"),
-            "{clean}"
-        );
-    }
-}
-
 /// A saved draft opened for editing: what compose needs to resume it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -1163,4 +1070,97 @@ pub async fn discard_draft_message(db: &Db, gmail: &GmailClient, message: Messag
         Err(e) => return Err(e),
     }
     store::delete_messages(&mut db.conn(), account, &[gmail_message_id])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{trim_signature, with_signature};
+
+    #[test]
+    fn signatures_lose_their_empty_tail_lines() {
+        assert_eq!(trim_signature("Jordan<br><br> "), "Jordan");
+        assert_eq!(
+            trim_signature("<div>Jordan</div><div><br></div><p>&nbsp;</p>"),
+            "<div>Jordan</div>"
+        );
+        assert_eq!(
+            trim_signature("<div>Jordan <b>W</b></div>"),
+            "<div>Jordan <b>W</b></div>"
+        );
+        assert_eq!(trim_signature("  <br>  "), "");
+    }
+
+    #[test]
+    fn a_signature_goes_under_a_blank_line_in_gmails_wrapper() {
+        let (text, html) = with_signature("Hi Sam", "<p>Hi Sam</p>", Some("<div>Jordan</div><br>"));
+        assert_eq!(text, "Hi Sam\n\nJordan");
+        assert_eq!(
+            html,
+            "<p>Hi Sam</p><div><br></div><div class=\"gmail_signature\"><div>Jordan</div></div>"
+        );
+        assert_eq!(
+            with_signature("Hi", "<p>Hi</p>", None),
+            ("Hi".to_string(), "<p>Hi</p>".to_string())
+        );
+    }
+
+    use super::*;
+
+    #[test]
+    fn attachments_over_gmails_limit_or_unreadable_are_refused() {
+        use base64::Engine;
+        let file = |bytes: usize| OutgoingAttachment {
+            filename: "a.bin".into(),
+            mime_type: "".into(),
+            data: base64::engine::general_purpose::STANDARD.encode(vec![0u8; bytes]),
+        };
+        let ok = decode_attachments(&[file(10)]).unwrap();
+        assert_eq!(ok[0].1, "application/octet-stream");
+        let big = decode_attachments(&[
+            file(MAX_ATTACHMENTS_BYTES / 2 + 1),
+            file(MAX_ATTACHMENTS_BYTES / 2),
+        ]);
+        assert!(matches!(big, Err(CoreError::Invalid(_))));
+        let bad = OutgoingAttachment {
+            data: "%%%".into(),
+            ..file(1)
+        };
+        assert!(matches!(
+            decode_attachments(&[bad]),
+            Err(CoreError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn quoted_html_keeps_embedded_image_links() {
+        let clean = super::quote_clean(r#"<img src="cid:logo@x"><img src="javascript:x()">"#);
+        assert!(clean.contains(r#"src="cid:logo@x""#), "{clean}");
+        assert!(!clean.contains("javascript"), "{clean}");
+    }
+
+    #[test]
+    fn quoted_html_keeps_its_look_but_not_scripts() {
+        let clean = super::quote_clean(
+            r#"<style>.x{color:red}</style><table><tr><td style="color:blue" align="center">k</td></tr></table>"#,
+        );
+        assert!(
+            clean.contains(".x{color:red}") && clean.contains(r#"style="color:blue""#),
+            "{clean}"
+        );
+    }
+
+    #[test]
+    fn quoted_html_keeps_formatting_but_not_scripts() {
+        let clean = super::quote_clean(
+            r#"<table><tr><td><b>Hi</b></td></tr></table><script>x()</script><a href="https://x.example" onclick="y()">l</a>"#,
+        );
+        assert!(
+            clean.contains("<table>") && clean.contains("<b>Hi</b>"),
+            "{clean}"
+        );
+        assert!(
+            !clean.contains("script") && !clean.contains("onclick"),
+            "{clean}"
+        );
+    }
 }
