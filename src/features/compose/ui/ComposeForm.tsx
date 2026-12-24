@@ -218,6 +218,11 @@ export function ComposeForm({
   // the cursor in the assistant's box instead. Read through a ref, so
   // opening or closing the assistant later doesn't move the cursor here.
   const assistantOpen = useRef(assistant?.open ?? false);
+  // Whether the assistant opened together with this reply (Reply with AI,
+  // or a draft reopened with it open): the reply's own scroll below brings
+  // it into view, so the panel mustn't hold the reply where it first
+  // appeared (`InlineReveal`).
+  const [openedWithAssistant] = useState(() => assistant?.open ?? false);
   // Whether this opening of the assistant has already brought it into view
   // (below): once per opening, whatever else starts the reply sticking
   // again (`r` pressed in it); closing it starts afresh.
@@ -890,7 +895,11 @@ export function ComposeForm({
   // collapses on its side.
   return inline ? (
     <>
-      {panel && <InlineReveal open={assistant?.open ?? false}>{panel}</InlineReveal>}
+      {panel && (
+        <InlineReveal open={assistant?.open ?? false} openedWithReply={openedWithAssistant}>
+          {panel}
+        </InlineReveal>
+      )}
       {form}
     </>
   ) : (
