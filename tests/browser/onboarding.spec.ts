@@ -179,14 +179,16 @@ test("a build with the paid option asks which way to connect, row by row", async
 });
 
 test("each point stays level with the other card's, at any window width", async ({ page }) => {
+  // Without the entrance, which slides sideways: WebKit works out where a
+  // moving card is at each read, so two reads in one frame can differ by a
+  // fraction of a pixel, and one column read as two.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   // The window's smallest size, a middle one where lines wrap, and a wide one.
   for (const width of [420, 700, 1200]) {
     await page.setViewportSize({ width, height: 800 });
     await open(page, "stage=route&paid");
     const cards = page.locator("section");
     await expect(cards).toHaveCount(2);
-    // Both cards in one call, so in one frame: the cards rise in as the
-    // screen opens, and two calls a frame apart read two positions.
     const [paid = [], own = []] = await cards.evaluateAll((sections) =>
       sections.map((card) =>
         [...card.querySelectorAll("li")].map((li) => {

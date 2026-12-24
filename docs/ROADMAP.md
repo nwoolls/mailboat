@@ -7186,7 +7186,7 @@ the way, and one bug in the app caused flaky failures; all three are in
         150 ms, the old test failed 4 of 4 with the same error. The new
         one passed 12 of 12 (4 workers) and 4 of 4 on the slowed page.
 
-- [ ] `onboarding.spec.ts`: "each point stays level with the other card's, at
+- [x] `onboarding.spec.ts`: "each point stays level with the other card's, at
       any window width" (line 181).
       - 2026-12-22, local browser tests on the branch
         `changeset-release/0.7.0-beta` (no change to onboarding; the same
@@ -7198,6 +7198,15 @@ the way, and one bug in the app caused flaky failures; all three are in
         cards' entrance only moves them up, so it doesn't explain different
         left edges. The trace was lost when the test ran again; the next
         failure's trace is the place to start.
+      - Fixed 2026-12-24, branch `flaky-onboarding-width`, in the test. The
+        screen also slides in sideways (`.onb-stage`), and WebKit works out
+        where a moving card is at each read. Two reads in the same frame
+        differed by up to 0.2px in 5 of 12 runs, and the test compared the
+        cards' left edges exactly. The test now asks for less motion, which
+        turns the entrance off. With a pause of 20 ms after each read of a
+        card's position, the old test failed 12 of 12 with the same error,
+        and the new one passed 12 of 12. Without the pause, the new one
+        passed 20 of 20 (4 workers) and 4 of 4 on the slowed page.
 
 ## Bug backlog
 
