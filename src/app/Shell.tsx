@@ -427,6 +427,9 @@ type Peek = "closed" | "open" | "leaving" | "docking";
  */
 let templateRuns = 0;
 
+const undoMoveFailed = (error: Error) =>
+  showToast({ tone: "error", message: `Couldn’t undo the move: ${error.message}` });
+
 export function Shell() {
   useMailEvents();
   useUpdateEvents();
@@ -1293,9 +1296,12 @@ export function Shell() {
         if (undoWith) undoWith();
         else if (action.kind === "labels") undoLabels(done.labels, action, done.changed.length);
         else if (action.kind === "move") {
-          if (!undoPressed) undoMove();
-          if (done.changed.length > 0)
-            showToast({ message: movedBackMessage(done.changed.length) });
+          // Pressed before Gmail answered, the move has undone itself.
+          if (done.undoError) undoMoveFailed(done.undoError);
+          else if (!done.undone && done.moved.length > 0)
+            mutateThreads({ ids: done.changed, action, undoMove: done.moved }).catch(
+              undoMoveFailed,
+            );
         } else
           for (const undo of undoActions(action, done.changed, before))
             run(undo.action, undo.ids, true);
@@ -1307,22 +1313,14 @@ export function Shell() {
         if (restored.length > 0)
           setSelectedId((current) => selectionAfterUndo(openBefore, restored, current));
       };
-      // A move's Undo takes its place in the account's queue as soon as it's
-      // pressed, so a change made after it can't reach Gmail first.
-      let queued = () => {};
-      const isQueued = new Promise<void>((resolve) => {
-        queued = resolve;
-      });
-      const undoMove = () => {
-        mutateThreads({
-          ids,
-          action,
-          undoMove: { queued: isQueued, moved: done.then((result) => result?.moved ?? []) },
-        }).catch((error: Error) =>
-          showToast({ tone: "error", message: `Couldn’t undo the move: ${error.message}` }),
-        );
+      // Said as Undo is pressed, not once Gmail answers: by then the toast
+      // can be a later action's, with an Undo of its own. After the toast
+      // Undo was pressed on is dismissed, so this one stays.
+      const sayMovedBack = (count: number) => {
+        if (action.kind === "move")
+          queueMicrotask(() => showToast({ message: movedBackMessage(count) }));
       };
-      const done = mutateThreads({ ids, action, onQueued: () => queued() }).then(
+      const done = mutateThreads({ ids, action, undoPressed: () => undoPressed }).then(
         (result) => {
           // Undo pressed while Gmail was answering goes first, so the
           // refusal is the last thing said.
@@ -1348,6 +1346,7 @@ export function Shell() {
                         // do it as Undo runs), so the line Undo shows stays
                         // (code review).
                         queueMicrotask(() => undoOf(result));
+                        sayMovedBack(result.changed.length);
                         // Only a conversation that went through comes back.
                         reopen(leaving.filter((id) => result.changed.includes(id)));
                       },
@@ -1357,9 +1356,6 @@ export function Shell() {
           return result;
         },
         (error: Error) => {
-          // It may have failed before it was queued: an early Undo has nothing
-          // left to wait for.
-          queued();
           showToast({
             tone: "error",
             message: `Couldn’t ${actionVerb(action)}: ${error.message}`,
@@ -1376,7 +1372,7 @@ export function Shell() {
                 undo: true,
                 run: () => {
                   undoPressed = true;
-                  if (action.kind === "move") undoMove();
+                  sayMovedBack(ids.length);
                   void done.then((result) => {
                     if (result) undoOf(result);
                   });
@@ -2871,7 +2867,15 @@ export function Shell() {
           viewing={selection.view.kind === "userLabel" ? selection.view.labelId : null}
           targets={moveRows}
           onMove={(label) => act(moveTo(label, moveRows, moveLabels), moveIds)}
-          onAction={(action) => act(action, moveIds)}
+          onAction={(action) =>
+            act(
+              action,
+              // Those in the Inbox already stay as they are.
+              action.kind === "archive"
+                ? moveRows.filter((t) => !t.inInbox).map((t) => t.id)
+                : moveIds,
+            )
+          }
           onCreate={(name) => {
             if (moveAccount === undefined) return;
             unwrap(commands.labelCreate(moveAccount, name))

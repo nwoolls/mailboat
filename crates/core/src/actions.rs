@@ -648,8 +648,18 @@ pub async fn move_to_label(
     moved.retain(|m| applied.changed.contains(&m.thread));
     // A reply that reached Gmail before the move but not the cache moved
     // too, so without this Undo would leave it out of the Inbox, unseen.
-    // What it had isn't known; new mail is in the Inbox.
+    // What it had isn't known; new mail is in the Inbox. In a conversation
+    // that came out of Spam or the Trash it may have been there too, so there
+    // it stays where it was moved.
+    let hidden: BTreeSet<ThreadId> = moved
+        .iter()
+        .filter(|m| m.removed.iter().any(|l| l == SPAM || l == TRASH))
+        .map(|m| m.thread)
+        .collect();
     for (&thread, emails) in &applied.answers {
+        if hidden.contains(&thread) {
+            continue;
+        }
         for email in emails {
             let has = |l: &str| email.label_ids.iter().any(|x| x == l);
             let seen = known.get(&thread).is_some_and(|k| k.contains(&email.id));
@@ -691,7 +701,7 @@ pub async fn undo_move(
         let still = |account, labels: &[String]| -> Result<Vec<String>> {
             let mut kept = Vec::new();
             for l in labels {
-                if !l.starts_with("Label_") || store::has_label(&conn, account, l)? {
+                if !store::label_deleted(&conn, account, l)? {
                     kept.push(l.clone());
                 }
             }
@@ -907,7 +917,7 @@ async fn apply_messages(
         |before: &[(String, bool)], message: MessageId, except: Option<&str>| -> Result<()> {
             for (label, had) in before {
                 if except.is_none_or(|e| label != e) {
-                    match store::set_message_label(&mut db.conn(), message, label, *had) {
+                    match store::restore_message_label(&mut db.conn(), message, label, *had) {
                         Ok(()) | Err(CoreError::NotFound(_)) => {}
                         Err(e) => return Err(e),
                     }

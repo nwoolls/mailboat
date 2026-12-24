@@ -38,15 +38,15 @@ export type ActionVars = {
   ids: ThreadId[];
   action: ThreadAction;
   exact?: readonly LabelChanged[];
-  /** For a move: called once its request is in the account's queue. */
-  onQueued?: () => void;
   /**
-   * An Undo of `action`, a move: each email's labels put back as they were.
-   * It can be asked for before Gmail has answered the move: it takes its
-   * place in the queue right after it (`queued`), ahead of any later change,
-   * and waits there for what the move did (`moved`).
+   * For a move: whether Undo was pressed already, asked once Gmail has
+   * answered. The move then undoes itself before giving up its place in the
+   * account's queue, so a change made after Undo can't reach Gmail between
+   * the two.
    */
-  undoMove?: { queued: Promise<void>; moved: Promise<readonly MovedEmail[]> };
+  undoPressed?: () => boolean;
+  /** An Undo of `action`, a move: each email's labels put back as they were. */
+  undoMove?: readonly MovedEmail[];
 };
 
 /**
@@ -61,6 +61,9 @@ export type ActionDone = {
   error: Error | null;
   labels: LabelChanged[];
   moved: MovedEmail[];
+  /** A move that undid itself (`undoPressed`), and why that failed. */
+  undone: boolean;
+  undoError: Error | null;
 };
 
 const nothingDone = (): ActionDone => ({
@@ -69,6 +72,8 @@ const nothingDone = (): ActionDone => ({
   error: null,
   labels: [],
   moved: [],
+  undone: false,
+  undoError: null,
 });
 
 /** The emails an exact label Undo changes, with the labels it names. */
@@ -192,17 +197,13 @@ function send(ids: ThreadId[], action: ThreadAction): Promise<ThreadsChanged> {
  */
 async function run(
   qc: QueryClient,
-  { ids, action, exact, undoMove, onQueued }: ActionVars,
+  { ids, action, exact, undoMove, undoPressed }: ActionVars,
 ): Promise<ActionDone> {
   if (undoMove && action.kind === "move") {
-    // Behind the move itself, never ahead of it: waiting in the queue for
-    // something behind it would hold up the account's changes for good.
-    await undoMove.queued;
     // A move is within one account, its label's.
-    await mailChanges.run(action.to.accountId, async () => {
-      const moved = await undoMove.moved;
-      if (moved.length > 0) await unwrap(commands.threadsUndoMove([...moved]));
-    });
+    await mailChanges.run(action.to.accountId, () =>
+      unwrap(commands.threadsUndoMove([...undoMove])),
+    );
     return nothingDone();
   }
   if (exact) {
@@ -238,7 +239,21 @@ async function run(
     if (stray)
       throw new Error(`label ${stray.id} belongs to an account with no selected conversation`);
   }
-  const done = settleAll(
+  let undone = false;
+  let undoError: Error | null = null;
+  const sendPart = async (part: ThreadId[], partAction: ThreadAction) => {
+    const result = await send(part, partAction);
+    if (undoPressed?.()) {
+      undone = true;
+      try {
+        if (result.moved.length > 0) await unwrap(commands.threadsUndoMove(result.moved));
+      } catch (e) {
+        undoError = e as Error;
+      }
+    }
+    return result;
+  };
+  const done = await settleAll(
     [...parts].flatMap(([account, part]) => {
       let partAction = action;
       if (action.kind === "labels" && account !== null) {
@@ -246,11 +261,10 @@ async function run(
         partAction = { ...action, add: action.add.filter(own), remove: action.remove.filter(own) };
         if (partAction.add.length + partAction.remove.length === 0) return [];
       }
-      return [{ ids: part, request: mailChanges.run(account, () => send(part, partAction)) }];
+      return [{ ids: part, request: mailChanges.run(account, () => sendPart(part, partAction)) }];
     }),
   );
-  onQueued?.();
-  return done;
+  return { ...done, undone, undoError };
 }
 
 /**

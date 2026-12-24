@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Label, ThreadSummary } from "../../../platform/tauri/bindings";
 import { nextMenuIndex } from "../../../shared/lib/menuNavigation";
 import { imeKey } from "../../../shared/lib/platform";
@@ -44,6 +44,7 @@ export function MoveMenu({
   onClose: () => void;
 }) {
   const ref = usePickerPopover(anchor, follow, onClose);
+  const field = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [at, setAt] = useState(-1);
   const menu = moveMenu(targets, labels, viewing, text);
@@ -72,6 +73,8 @@ export function MoveMenu({
         e.key,
       );
       setAt(next);
+      // Return picks the highlighted place only from the field.
+      field.current?.focus();
       document.getElementById(optionId(next))?.scrollIntoView({ block: "nearest" });
     } else if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
       // Only from the field: a button the keyboard is on does its own.
@@ -90,6 +93,8 @@ export function MoveMenu({
         id={optionId(places.indexOf(place))}
         type="button"
         role="option"
+        // Reached with the arrow keys, from the field.
+        tabIndex={-1}
         aria-selected={place === highlighted}
         onClick={() => choose(place)}
         onPointerMove={() => setAt(places.indexOf(place))}
@@ -126,6 +131,7 @@ export function MoveMenu({
       style={{ inset: "auto", left: anchor.x, top: anchor.y }}
     >
       <input
+        ref={field}
         // Focus goes straight to the field so typing filters at once.
         autoFocus
         role="combobox"

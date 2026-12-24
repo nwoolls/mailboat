@@ -110,6 +110,7 @@ test("Undo pressed while Gmail still has the move goes before a later move", asy
   await move("Travel");
   await expect.poll(waiting).toEqual(["threads_move_to_label"]);
   await page.keyboard.press("z");
+  await expect(page.getByRole("status")).toContainText("Conversation moved back");
   // A second change in the same account, made after Undo.
   await conversations(page).nth(3).click();
   await move("Receipts");
@@ -119,6 +120,26 @@ test("Undo pressed while Gmail still has the move goes before a later move", asy
   await expect.poll(waiting).toEqual(["threads_undo_move"]);
   await releaseOne();
   await expect.poll(waiting).toEqual(["threads_move_to_label"]);
+  // The first move's Undo doesn't take the second one's away.
+  await expect(page.getByRole("status")).toContainText("moved to “Receipts”");
+  await page.keyboard.press("z");
+  await releaseOne();
+  await expect.poll(waiting).toEqual(["threads_undo_move"]);
+});
+
+test("the arrow keys go back to the field, so Return picks what they highlight", async ({
+  page,
+}) => {
+  await open(page);
+  await page.keyboard.press("v");
+  const field = menu(page).getByRole("combobox");
+  await expect(field).toBeFocused();
+  await page.keyboard.insertText("tra");
+  await menu(page).getByRole("button", { name: "Create “tra” and move" }).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status")).toContainText("Conversation moved to “Travel”");
 });
 
 test("Return on the focused Create button creates, not the one place that matches", async ({

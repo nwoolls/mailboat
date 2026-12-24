@@ -1841,3 +1841,64 @@ async fn undo_of_move_to_never_puts_on_a_label_made_since() {
     actions::undo_move(&db, gmail_for, &moved).await.unwrap();
     assert_eq!(email_labels(&db, t1), [["INBOX"], ["INBOX"]]);
 }
+
+/// What an unseen email had isn't known. In a conversation that came out of
+/// Spam or the Trash, Undo doesn't guess that it was in the Inbox.
+#[tokio::test]
+async fn undo_of_move_to_leaves_an_unseen_email_of_spam_or_trash_out_of_the_inbox() {
+    for hidden in ["SPAM", "TRASH"] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/gmail/v1/users/me/threads/t1/modify"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "id": "t1",
+                "messages": [{ "id": "m3", "threadId": "t1", "labelIds": ["Label_7"] }]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+            .mount(&server)
+            .await;
+        let db = Db::open_in_memory().unwrap();
+        let a = add_account(&db, "a");
+        let travel = create_label(&db, a, "Label_7", "Travel");
+        let t1 = load_t1_with(&db, a, [&[hidden], &[hidden]]);
+        let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+        let (_, moved) = actions::move_to_label(&db, gmail_for, &[t1], travel)
+            .await
+            .unwrap();
+        let emails: Vec<_> = moved.iter().map(|m| m.gmail_message_id.as_str()).collect();
+        assert_eq!(emails, ["m1", "m2"], "{hidden}");
+    }
+}
+
+/// A label deleted elsewhere while Gmail has the move isn't made again when
+/// Gmail refuses; the others go back on.
+#[tokio::test]
+async fn a_refused_move_to_never_brings_back_a_deleted_label() {
+    let server = MockServer::start().await;
+    let db = std::sync::Arc::new(Db::open_in_memory().unwrap());
+    let a = add_account(&db, "a");
+    let travel = create_label(&db, a, "Label_7", "Travel");
+    let t1 = load_t1_with(&db, a, [&["INBOX"], &["INBOX"]]);
+    let old = create_label(&db, a, "Label_8", "Old");
+    store::set_thread_label(&mut db.conn(), t1, "Label_8", true).unwrap();
+    let during = db.clone();
+    Mock::given(method("POST"))
+        .respond_with(move |_: &wiremock::Request| {
+            during
+                .conn()
+                .execute("DELETE FROM labels WHERE id = ?1", [old])
+                .unwrap();
+            ResponseTemplate::new(400)
+        })
+        .mount(&server)
+        .await;
+    let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+    actions::move_to_label(&db, gmail_for, &[t1], travel)
+        .await
+        .unwrap_err();
+    assert_eq!(email_labels(&db, t1), [["INBOX"], ["INBOX"]]);
+    assert!(store::label_deleted(&db.conn(), a, "Label_8").unwrap());
+}

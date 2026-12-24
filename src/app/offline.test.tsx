@@ -2,7 +2,13 @@ import { onlineManager, QueryClientProvider, useQuery } from "@tanstack/react-qu
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { MessageId, OlderLoaded, ThreadId, ThreadsChanged } from "../platform/tauri/bindings";
+import type {
+  Label,
+  MessageId,
+  OlderLoaded,
+  ThreadId,
+  ThreadsChanged,
+} from "../platform/tauri/bindings";
 
 // What each command the tests reach answers, as Rust would on success.
 const answers: Record<string, unknown> = {
@@ -13,6 +19,16 @@ const answers: Record<string, unknown> = {
     labels: [],
     moved: [],
   } satisfies ThreadsChanged,
+  threadsMoveToLabel: {
+    changed: [1],
+    refused: [],
+    error: null,
+    labels: [],
+    moved: [
+      { account: 1, thread: 1, gmailMessageId: "m1", added: ["Label_2"], removed: ["INBOX"] },
+    ],
+  } satisfies ThreadsChanged,
+  threadsUndoMove: null,
   messagesSetRead: null,
   threadsLoadOlder: { added: 0, exhausted: true, failed: 0 } satisfies OlderLoaded,
   cacheClear: null,
@@ -81,6 +97,47 @@ describe("mail requests while the computer is offline", () => {
     act(() => onlineManager.setOnline(true));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(called).toHaveBeenCalledWith("threadsSetArchived", [1], true);
+  });
+
+  // Independent review: Undo ran after the second move, and put the
+  // conversation back in the Inbox.
+  it("a move, its Undo and a second move go in that order", async () => {
+    onlineManager.setOnline(false);
+    const { result } = renderHook(() => useThreadAction(), { wrapper: wrapper() });
+    const to = (id: number): Label => ({
+      id,
+      accountId: 1,
+      gmailLabelId: `Label_${id}`,
+      name: `Label ${id}`,
+      kind: "user",
+      colorBg: null,
+      colorFg: null,
+      sidebar: "show",
+      onConversations: true,
+    });
+    const ids = [1 as ThreadId];
+    let pressed = false;
+    act(() => {
+      result.current.mutate({
+        ids,
+        action: { kind: "move", to: to(2), keep: [], fromSpamTrash: false },
+        undoPressed: () => pressed,
+      });
+      pressed = true;
+      result.current.mutate({
+        ids,
+        action: { kind: "move", to: to(3), keep: [], fromSpamTrash: false },
+      });
+    });
+    await waitFor(() => expect(result.current.isPaused).toBe(true));
+    expect(called).not.toHaveBeenCalled();
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(called.mock.calls.map(([name, , label]) => [name, label])).toEqual([
+      ["threadsMoveToLabel", 2],
+      ["threadsUndoMove", undefined],
+      ["threadsMoveToLabel", 3],
+    ]);
   });
 
   it("an email's change waits for the connection, then goes", async () => {

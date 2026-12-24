@@ -43,6 +43,8 @@ describe("moveMenu", () => {
       "Spam",
     ]);
     expect(names([row({ inInbox: false, inSpam: true })])).not.toContain("Spam");
+    // One of them can still go to the Inbox.
+    expect(names([row(), row({ inInbox: false })])).toContain("Inbox");
   });
 
   it("filters both, and offers a name nothing has", () => {

@@ -1424,10 +1424,14 @@ pub fn message_by_gmail_id(
         .optional()?)
 }
 
-/// Whether the account still has a label with this Gmail ID.
-pub fn has_label(conn: &Connection, account: AccountId, gmail_label_id: &str) -> Result<bool> {
+/// Whether this is a user label the account no longer has. Putting one back
+/// on an email would list it again, under its Gmail ID.
+pub fn label_deleted(conn: &Connection, account: AccountId, gmail_label_id: &str) -> Result<bool> {
+    if !gmail_label_id.starts_with("Label_") {
+        return Ok(false);
+    }
     Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM labels WHERE account_id = ?1 AND gmail_label_id = ?2)",
+        "SELECT NOT EXISTS (SELECT 1 FROM labels WHERE account_id = ?1 AND gmail_label_id = ?2)",
         params![account, gmail_label_id],
         |r| r.get(0),
     )?)
@@ -1485,9 +1489,28 @@ pub fn set_message_label(
     Ok(())
 }
 
-/// Puts a label back exactly as a snapshot recorded it (undo after a failed action).
+/// Puts one label of an email back as it was (undo after a failed action),
+/// unless the label has been deleted since.
+pub fn restore_message_label(
+    conn: &mut Connection,
+    message: MessageId,
+    gmail_label_id: &str,
+    present: bool,
+) -> Result<()> {
+    let (account, _, _) = message_ref(conn, message)?;
+    if label_deleted(conn, account, gmail_label_id)? {
+        return Ok(());
+    }
+    set_message_label(conn, message, gmail_label_id, present)
+}
+
+/// Puts a label back exactly as a snapshot recorded it (undo after a failed
+/// action), unless it has been deleted since.
 pub fn restore_label_snapshot(conn: &mut Connection, snapshot: &LabelSnapshot) -> Result<()> {
     let (account, _) = thread_gmail_ref(conn, snapshot.thread)?;
+    if label_deleted(conn, account, &snapshot.gmail_label_id)? {
+        return Ok(());
+    }
     let tx = conn.transaction()?;
     let label = label_id(&tx, account, &snapshot.gmail_label_id)?;
     tx.execute(

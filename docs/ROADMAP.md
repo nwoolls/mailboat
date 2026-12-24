@@ -13696,9 +13696,9 @@ Releasing).*
       other actions on conversations send their Undo only once Gmail has
       answered the action, so a second change to the same conversation made
       in between goes first: archive, Undo, archive again, all within the
-      wait, leaves it in the Inbox. Move to takes Undo's place in the
-      account's queue as it's pressed (`undoMove` in `useThreadAction.ts`);
-      the others could do the same.
+      wait, leaves it in the Inbox. A move undoes itself before it gives up
+      its place in the account's queue (`undoPressed` in
+      `useThreadAction.ts`); the others could do the same.
 
 - [ ] In the label picker, Return on the focused Create button acts on the
       only label that matches instead *(found in the Move to review,
@@ -14086,15 +14086,17 @@ Releasing).*
         Trash are listed when the conversation isn't there already, and do
         what their buttons do (owner: Gmail has Spam and Trash in both
         places too). Gmail's "Manage labels" is left out (owner).
-      - A toolbar button between Star and Labels, Move to… in the More,
-        right-click and Message menus and in ⌘K, and `v`, Gmail's key.
+      - A toolbar button between Star and Labels (in the More menu when it
+        doesn't fit), Move to… in the right-click and Message menus and in
+        ⌘K, and `v`, Gmail's key.
       - Labels belong to one account, so with conversations from several
         accounts chosen the menu says so in place of the labels, with Spam
         and Trash still under it.
       - One request a conversation (`threads.modify`; one in the Trash is
         taken out of it first). Undo gives each email back the labels it
         had, one request an email (`threads_undo_move`). Pressed before Gmail
-        has answered, it still goes ahead of any later change.
+        has answered, it runs as part of the move, ahead of any later change,
+        offline too.
       Permission: existing (`gmail.modify`).
 
 - [ ] Release docs: website, policy, `docs/FEATURES.md` and pictures for
