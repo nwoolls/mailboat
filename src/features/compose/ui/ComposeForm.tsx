@@ -94,6 +94,15 @@ const HAND_MS = 600;
 /** Keys that scroll the reader, or move the cursor in the reply and scroll it. */
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"]);
 
+/**
+ * Whether opening this form takes the cursor and the reader to it: always
+ * for a reply, and for a new message or a forward only when asked again
+ * (`focusKey`). One that opens in To (focusKey 0) leaves both alone.
+ */
+function takesReader(kind: string, focusKey: number): boolean {
+  return !((kind === "new" || kind === "forward") && focusKey === 0);
+}
+
 export function ComposeForm({
   entry,
   identities,
@@ -218,6 +227,18 @@ export function ComposeForm({
   // the cursor in the assistant's box instead. Read through a ref, so
   // opening or closing the assistant later doesn't move the cursor here.
   const assistantOpen = useRef(assistant?.open ?? false);
+  // Whether the assistant is still on the opening it had when this reply
+  // opened (Reply with AI, or a draft reopened with it open): the reply's
+  // own scroll below brings it into view then, so the panel mustn't hold
+  // the reply where it first appeared (`InlineReveal`). Kept here, with the
+  // form, rather than in the panel, which is removed a moment after it
+  // closes; from the first close on, the panel holds as usual. Only where
+  // that scroll runs (`takesReader`): otherwise the panel holds from the
+  // start.
+  const [openedWithAssistant, setOpenedWithAssistant] = useState(
+    () => (assistant?.open ?? false) && takesReader(draft.kind, entry.focusKey),
+  );
+  if (openedWithAssistant && !assistant?.open) setOpenedWithAssistant(false);
   // Whether this opening of the assistant has already brought it into view
   // (below): once per opening, whatever else starts the reply sticking
   // again (`r` pressed in it); closing it starts afresh.
@@ -227,7 +248,7 @@ export function ComposeForm({
     if (!assistantOpen.current) assistantAimed.current = false;
   });
   useEffect(() => {
-    if ((draft.kind === "new" || draft.kind === "forward") && entry.focusKey === 0) return;
+    if (!takesReader(draft.kind, entry.focusKey)) return;
     if (!editor) return;
     // (Pressing `r` again still goes to the text.)
     if (!(assistantOpen.current && entry.focusKey === 0))
@@ -890,7 +911,11 @@ export function ComposeForm({
   // collapses on its side.
   return inline ? (
     <>
-      {panel && <InlineReveal open={assistant?.open ?? false}>{panel}</InlineReveal>}
+      {panel && (
+        <InlineReveal open={assistant?.open ?? false} openedWithReply={openedWithAssistant}>
+          {panel}
+        </InlineReveal>
+      )}
       {form}
     </>
   ) : (
