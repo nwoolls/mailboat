@@ -1365,35 +1365,72 @@ pub fn thread_message_ids(conn: &Connection, thread: ThreadId) -> Result<Vec<Mes
 /// A label on an email.
 #[derive(Debug, Clone)]
 pub struct EmailLabel {
-    pub id: LabelId,
     pub gmail_label_id: String,
     pub kind: LabelKind,
 }
 
-/// A thread's emails, drafts left out (`thread_message_ids`), each with
-/// every label it has.
-pub fn thread_email_labels(
-    conn: &Connection,
-    thread: ThreadId,
-) -> Result<Vec<(MessageId, Vec<EmailLabel>)>> {
-    let mut stmt = conn.prepare(
-        "SELECT l.id, l.gmail_label_id, l.kind FROM message_labels ml
-         JOIN labels l ON l.id = ml.label_id WHERE ml.message_id = ?1 ORDER BY l.id",
+/// An email and every label it has.
+#[derive(Debug, Clone)]
+pub struct EmailLabels {
+    pub gmail_message_id: String,
+    pub draft: bool,
+    pub labels: Vec<EmailLabel>,
+}
+
+/// A thread's emails, drafts included, each with its labels.
+pub fn thread_email_labels(conn: &Connection, thread: ThreadId) -> Result<Vec<EmailLabels>> {
+    let mut emails = conn.prepare(&format!(
+        "SELECT m.id, m.gmail_message_id, NOT ({NOT_DRAFT}) FROM messages m
+         WHERE m.thread_id = ?1 ORDER BY m.id"
+    ))?;
+    let mut labels = conn.prepare(
+        "SELECT l.gmail_label_id, l.kind FROM message_labels ml
+         JOIN labels l ON l.id = ml.label_id WHERE ml.message_id = ?1 ORDER BY l.gmail_label_id",
     )?;
-    let mut emails = Vec::new();
-    for message in thread_message_ids(conn, thread)? {
-        let labels = stmt
-            .query_map([message], |r| {
-                Ok(EmailLabel {
-                    id: r.get(0)?,
-                    gmail_label_id: r.get(1)?,
-                    kind: LabelKind::parse(&r.get::<_, String>(2)?),
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        emails.push((message, labels));
-    }
-    Ok(emails)
+    let rows = emails
+        .query_map([thread], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<Vec<(MessageId, String, bool)>>>()?;
+    rows.into_iter()
+        .map(|(id, gmail_message_id, draft)| {
+            let labels = labels
+                .query_map([id], |r| {
+                    Ok(EmailLabel {
+                        gmail_label_id: r.get(0)?,
+                        kind: LabelKind::parse(&r.get::<_, String>(1)?),
+                    })
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(EmailLabels {
+                gmail_message_id,
+                draft,
+                labels,
+            })
+        })
+        .collect()
+}
+
+/// An account's cached email by its Gmail ID.
+pub fn message_by_gmail_id(
+    conn: &Connection,
+    account: AccountId,
+    gmail_message_id: &str,
+) -> Result<Option<MessageId>> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM messages WHERE account_id = ?1 AND gmail_message_id = ?2",
+            params![account, gmail_message_id],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Whether the account still has a label with this Gmail ID.
+pub fn has_label(conn: &Connection, account: AccountId, gmail_label_id: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM labels WHERE account_id = ?1 AND gmail_label_id = ?2)",
+        params![account, gmail_label_id],
+        |r| r.get(0),
+    )?)
 }
 
 /// The owning account, thread and Gmail ID of a local message.

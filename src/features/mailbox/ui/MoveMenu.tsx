@@ -66,8 +66,15 @@ export function MoveMenu({
       onClose();
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      setAt(nextMenuIndex(highlighted ? places.indexOf(highlighted) : -1, places.length, e.key));
-    } else if (e.key === "Enter") {
+      const next = nextMenuIndex(
+        highlighted ? places.indexOf(highlighted) : -1,
+        places.length,
+        e.key,
+      );
+      setAt(next);
+      document.getElementById(optionId(next))?.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
+      // Only from the field: a button the keyboard is on does its own.
       e.preventDefault();
       // With one match, Return picks it without arrowing to it first.
       const pick = highlighted ?? (places.length === 1 ? places[0] : undefined);

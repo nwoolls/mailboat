@@ -13691,6 +13691,20 @@ Releasing).*
 
 ### Bugs
 
+- [ ] Undo pressed before Gmail has answered can land after a later change
+      *(found in the Move to review, 2026-12-24)*. Archive, Trash and the
+      other actions on conversations send their Undo only once Gmail has
+      answered the action, so a second change to the same conversation made
+      in between goes first: archive, Undo, archive again, all within the
+      wait, leaves it in the Inbox. Move to takes Undo's place in the
+      account's queue as it's pressed (`undoMove` in `useThreadAction.ts`);
+      the others could do the same.
+
+- [ ] In the label picker, Return on the focused Create button acts on the
+      only label that matches instead *(found in the Move to review,
+      2026-12-24)*. Its key handler takes Return from anywhere in the
+      picker; Move to takes it only from the search field.
+
 - [x] Some shipping emails got no shipment card *(owner, 2026-12-19)*. One
       kind names the carrier in parentheses between the label and the
       number ("Tracking number (USPS)"); another labels the number
@@ -14079,7 +14093,8 @@ Releasing).*
         and Trash still under it.
       - One request a conversation (`threads.modify`; one in the Trash is
         taken out of it first). Undo gives each email back the labels it
-        had, one request an email (`threads_undo_move`).
+        had, one request an email (`threads_undo_move`). Pressed before Gmail
+        has answered, it still goes ahead of any later change.
       Permission: existing (`gmail.modify`).
 
 - [ ] Release docs: website, policy, `docs/FEATURES.md` and pictures for

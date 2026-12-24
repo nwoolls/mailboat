@@ -38,8 +38,15 @@ export type ActionVars = {
   ids: ThreadId[];
   action: ThreadAction;
   exact?: readonly LabelChanged[];
-  /** An Undo of `action`, a move: each email's labels put back as they were. */
-  undoMove?: readonly MovedEmail[];
+  /** For a move: called once its request is in the account's queue. */
+  onQueued?: () => void;
+  /**
+   * An Undo of `action`, a move: each email's labels put back as they were.
+   * It can be asked for before Gmail has answered the move: it takes its
+   * place in the queue right after it (`queued`), ahead of any later change,
+   * and waits there for what the move did (`moved`).
+   */
+  undoMove?: { queued: Promise<void>; moved: Promise<readonly MovedEmail[]> };
 };
 
 /**
@@ -185,13 +192,17 @@ function send(ids: ThreadId[], action: ThreadAction): Promise<ThreadsChanged> {
  */
 async function run(
   qc: QueryClient,
-  { ids, action, exact, undoMove }: ActionVars,
+  { ids, action, exact, undoMove, onQueued }: ActionVars,
 ): Promise<ActionDone> {
   if (undoMove && action.kind === "move") {
+    // Behind the move itself, never ahead of it: waiting in the queue for
+    // something behind it would hold up the account's changes for good.
+    await undoMove.queued;
     // A move is within one account, its label's.
-    await mailChanges.run(action.to.accountId, () =>
-      unwrap(commands.threadsUndoMove([...undoMove])),
-    );
+    await mailChanges.run(action.to.accountId, async () => {
+      const moved = await undoMove.moved;
+      if (moved.length > 0) await unwrap(commands.threadsUndoMove([...moved]));
+    });
     return nothingDone();
   }
   if (exact) {
@@ -227,7 +238,7 @@ async function run(
     if (stray)
       throw new Error(`label ${stray.id} belongs to an account with no selected conversation`);
   }
-  return settleAll(
+  const done = settleAll(
     [...parts].flatMap(([account, part]) => {
       let partAction = action;
       if (action.kind === "labels" && account !== null) {
@@ -238,6 +249,8 @@ async function run(
       return [{ ids: part, request: mailChanges.run(account, () => send(part, partAction)) }];
     }),
   );
+  onQueued?.();
+  return done;
 }
 
 /**

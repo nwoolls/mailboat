@@ -350,13 +350,18 @@ export function withDetailAction(
           ...detail.labels.filter((l) => l.id !== action.to.id && action.keep.includes(l.id)),
           action.to,
         ].toSorted((a, b) => a.name.localeCompare(b.name)),
-        messages: detail.messages.map((m) => ({
-          ...m,
-          labelIds: movedLabels(action, m.labelIds),
-          inInbox: false,
-          // Only a conversation wholly in the Trash comes out of it.
-          trashed: detail.thread.inTrash ? false : m.trashed,
-        })),
+        messages: detail.messages.map((m) =>
+          // Gmail gives a draft no label but its own.
+          m.draft
+            ? m
+            : {
+                ...m,
+                labelIds: movedLabels(action, m.labelIds),
+                inInbox: false,
+                // Only a conversation wholly in the Trash comes out of it.
+                trashed: detail.thread.inTrash ? false : m.trashed,
+              },
+        ),
       };
     default:
       return { ...detail, thread };

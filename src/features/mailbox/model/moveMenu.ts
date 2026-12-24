@@ -1,6 +1,6 @@
 import type { Label, ThreadSummary } from "../../../platform/tauri/bindings";
 import { filterLabels, newLabelName } from "./labelPicker";
-import { isMuteLabel } from "./mute";
+import { isMuteLabel, MUTE_LABEL } from "./mute";
 import { type ThreadAction, toggleFor } from "./threadActions";
 
 /** A place Move to lists: a label, or Inbox, Spam or Trash. */
@@ -39,7 +39,11 @@ export function moveMenu(
   add("Spam", spam?.kind === "spam" && spam.spam ? spam : null);
   const trash = toggleFor("trash", rows);
   add("Trash", trash?.kind === "trash" && trash.trashed ? trash : null);
-  const isPlace = ["inbox", "spam", "trash"].includes(text.trim().toLowerCase());
+  // Not names for a new label: the places, and the mute label's, which
+  // would mute what's moved there.
+  const taken = ["inbox", "spam", "trash", MUTE_LABEL.toLowerCase()].includes(
+    text.trim().toLowerCase(),
+  );
   return {
     spansAccounts,
     labels: spansAccounts
@@ -49,6 +53,6 @@ export function moveMenu(
           text,
         ).map((label) => ({ kind: "label", name: label.name, label })),
     system: all.filter((p) => words.every((w) => p.name.toLowerCase().includes(w))),
-    fresh: spansAccounts || isPlace ? null : newLabelName(labels, text),
+    fresh: spansAccounts || taken ? null : newLabelName(labels, text),
   };
 }

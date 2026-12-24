@@ -49,7 +49,8 @@ describe("moveMenu", () => {
     expect(names(undefined, "tra")).toEqual(["Travel", "Trash"]);
     expect(moveMenu([row()], labels, null, "Lisbon").fresh).toBe("Lisbon");
     expect(moveMenu([row()], labels, null, "travel").fresh).toBeNull();
-    // Gmail's own places aren't names for a label.
+    // Gmail's own places aren't names for a label, and Mute's would mute.
+    expect(moveMenu([row()], [], null, MUTE_LABEL.toLowerCase()).fresh).toBeNull();
     expect(moveMenu([row()], labels, null, "Inbox").fresh).toBeNull();
   });
 

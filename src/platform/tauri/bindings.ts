@@ -2117,13 +2117,16 @@ export type Moment =
 
 /**
  *  An email Move to changed, and the labels it gained and lost (user labels,
- *  and INBOX, SPAM or TRASH), so Undo can put back exactly those.
+ *  and INBOX, SPAM or TRASH), so Undo can put back exactly those. Labels go
+ *  by their Gmail IDs, within the account: the cache can give a deleted
+ *  label's own ID to a new one before Undo is pressed.
  */
 export type MovedEmail = {
+	account: AccountId,
 	thread: ThreadId,
-	message: MessageId,
-	added: LabelId[],
-	removed: LabelId[],
+	gmailMessageId: string,
+	added: string[],
+	removed: string[],
 };
 
 /**  An import to start. */

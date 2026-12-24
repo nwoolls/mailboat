@@ -21,7 +21,6 @@ import type {
   AccountId,
   Category,
   LabelChanged,
-  MovedEmail,
   MailView,
   MessageId,
   MessageMeta,
@@ -1216,18 +1215,6 @@ export function Shell() {
     },
     [mutateThreads],
   );
-  /** Undo of a move: each email gets the labels it had back. */
-  const undoMove = useCallback(
-    (moved: MovedEmail[], action: ThreadAction) => {
-      const ids = [...new Set(moved.map((m) => m.thread))];
-      if (ids.length === 0) return;
-      mutateThreads({ ids, action, undoMove: moved }).catch((error: Error) =>
-        showToast({ tone: "error", message: `Couldn’t undo the move: ${error.message}` }),
-      );
-      showToast({ message: movedBackMessage(ids.length) });
-    },
-    [mutateThreads],
-  );
   /**
    * Runs an action on the chosen conversations (or `ids`). If they leave
    * the current view, the next conversation is chosen as Settings → Viewing
@@ -1305,8 +1292,11 @@ export function Shell() {
         undone = true;
         if (undoWith) undoWith();
         else if (action.kind === "labels") undoLabels(done.labels, action, done.changed.length);
-        else if (action.kind === "move") undoMove(done.moved, action);
-        else
+        else if (action.kind === "move") {
+          if (!undoPressed) undoMove();
+          if (done.changed.length > 0)
+            showToast({ message: movedBackMessage(done.changed.length) });
+        } else
           for (const undo of undoActions(action, done.changed, before))
             run(undo.action, undo.ids, true);
       };
@@ -1317,7 +1307,22 @@ export function Shell() {
         if (restored.length > 0)
           setSelectedId((current) => selectionAfterUndo(openBefore, restored, current));
       };
-      const done = mutateThreads({ ids, action }).then(
+      // A move's Undo takes its place in the account's queue as soon as it's
+      // pressed, so a change made after it can't reach Gmail first.
+      let queued = () => {};
+      const isQueued = new Promise<void>((resolve) => {
+        queued = resolve;
+      });
+      const undoMove = () => {
+        mutateThreads({
+          ids,
+          action,
+          undoMove: { queued: isQueued, moved: done.then((result) => result?.moved ?? []) },
+        }).catch((error: Error) =>
+          showToast({ tone: "error", message: `Couldn’t undo the move: ${error.message}` }),
+        );
+      };
+      const done = mutateThreads({ ids, action, onQueued: () => queued() }).then(
         (result) => {
           // Undo pressed while Gmail was answering goes first, so the
           // refusal is the last thing said.
@@ -1352,6 +1357,9 @@ export function Shell() {
           return result;
         },
         (error: Error) => {
+          // It may have failed before it was queued: an early Undo has nothing
+          // left to wait for.
+          queued();
           showToast({
             tone: "error",
             message: `Couldn’t ${actionVerb(action)}: ${error.message}`,
@@ -1368,6 +1376,7 @@ export function Shell() {
                 undo: true,
                 run: () => {
                   undoPressed = true;
+                  if (action.kind === "move") undoMove();
                   void done.then((result) => {
                     if (result) undoOf(result);
                   });
@@ -1380,7 +1389,6 @@ export function Shell() {
     [
       mutateThreads,
       undoLabels,
-      undoMove,
       selection.view,
       threads,
       selectedId,

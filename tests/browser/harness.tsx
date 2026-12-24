@@ -1643,16 +1643,17 @@ const answer = (cmd: string, args: unknown): unknown => {
         moved: result.changed.flatMap((id) =>
           [1, 2].map((n) => ({
             thread: id,
-            message: id * 1000 + n,
-            added: [a.label],
-            removed: [],
+            account: 1,
+            gmailMessageId: `m${id * 1000 + n}`,
+            added: [`Label_${a.label}`],
+            removed: ["INBOX"],
           })),
         ),
       };
     }
     case "threads_undo_move": {
-      const { moved } = args as { moved: { thread: number; message: number }[] };
-      record(`threads_undo_move:${moved.map((m) => m.message).join(",")}`);
+      const { moved } = args as { moved: { thread: number; gmailMessageId: string }[] };
+      record(`threads_undo_move:${moved.map((m) => m.gmailMessageId).join(",")}`);
       for (const m of moved) movedThreads.delete(m.thread);
       return null;
     }
@@ -2403,7 +2404,7 @@ mockIPC(
     // which answers them all, in order, and ends the hold, so a test can
     // press Undo while the change is on its way. `window.__changesWaiting`
     // names the ones waiting (the command and its first argument).
-    if (/^(threads|messages)_(set|change)_/.test(cmd)) {
+    if (/^(threads|messages)_(set|change|move|undo)_/.test(cmd)) {
       const g = window as unknown as {
         __changesHeld?: (() => void)[];
         __changesWaiting?: string[];
@@ -2411,7 +2412,7 @@ mockIPC(
       if (g.__changesHeld) {
         const held = g.__changesHeld;
         const flag = Object.entries(args as Record<string, unknown>)
-          .filter(([k]) => k !== "threadIds" && k !== "messageIds")
+          .filter(([k]) => !["threadIds", "messageIds", "moved"].includes(k))
           .map(([k, v]) => `${k}=${String(v)}`)
           .join(",");
         g.__changesWaiting!.push(`${cmd}:${flag}`);

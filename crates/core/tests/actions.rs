@@ -1561,12 +1561,20 @@ fn email_labels(db: &Db, thread: ThreadId) -> Vec<Vec<String>> {
     store::thread_email_labels(&db.conn(), thread)
         .unwrap()
         .into_iter()
-        .map(|(_, labels)| {
-            let mut ids: Vec<String> = labels.into_iter().map(|l| l.gmail_label_id).collect();
+        .map(|email| {
+            let mut ids: Vec<String> = email.labels.into_iter().map(|l| l.gmail_label_id).collect();
             ids.sort();
             ids
         })
         .collect()
+}
+
+/// A `modify` request's path and body, as `asked` gives them.
+fn modify(what: &str, add: &[&str], remove: &[&str]) -> (String, serde_json::Value) {
+    (
+        format!("{what}/modify"),
+        serde_json::json!({ "addLabelIds": add, "removeLabelIds": remove }),
+    )
 }
 
 /// Accepts any change, for tests that read the requests back.
@@ -1632,22 +1640,21 @@ async fn move_to_replaces_every_label_in_one_request_and_undo_puts_each_email_ba
     );
     assert_eq!(
         asked(&server).await,
-        [(
-            "t1/modify".to_string(),
-            serde_json::json!({
-                "addLabelIds": ["Label_7"],
-                "removeLabelIds": ["INBOX", "Label_1", "Label_2"]
-            })
-        )]
+        [modify("t1", &["Label_7"], &["INBOX", "Label_1", "Label_2"])]
     );
 
     actions::undo_move(&db, gmail_for, &moved).await.unwrap();
     assert_eq!(email_labels(&db, t1), before);
-    let undo = asked(&server).await.split_off(1);
-    assert_eq!(undo.len(), 2, "one request an email");
-    // The second email had Travel before, so it keeps it.
-    let second = undo.iter().find(|(p, _)| p == "m2/modify").unwrap();
-    assert_eq!(second.1["removeLabelIds"], serde_json::json!([]));
+    // One request an email. The second had Travel before, so it keeps it.
+    let mut undo = asked(&server).await.split_off(1);
+    undo.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        undo,
+        [
+            modify("m1", &["INBOX", "Label_1"], &["Label_7"]),
+            modify("m2", &["INBOX", "Label_2"], &[]),
+        ]
+    );
 }
 
 #[tokio::test]
@@ -1672,6 +1679,13 @@ async fn move_to_takes_a_conversation_out_of_the_trash_and_spam_and_undo_returns
 
         actions::undo_move(&db, gmail_for, &moved).await.unwrap();
         assert_eq!(email_labels(&db, t1), [[place], [place]]);
+        assert_eq!(
+            asked(&server).await.split_off(calls.len()),
+            [
+                modify("m1", &[place], &["Label_7"]),
+                modify("m2", &[place], &["Label_7"])
+            ]
+        );
     }
 }
 
@@ -1689,6 +1703,11 @@ async fn move_to_leaves_the_deleted_emails_of_a_partly_trashed_conversation_ther
     assert_eq!(
         email_labels(&db, t1),
         [vec!["Label_7", "TRASH"], vec!["Label_7"]]
+    );
+    // Never untrashed.
+    assert_eq!(
+        asked(&server).await,
+        [modify("t1", &["Label_7"], &["INBOX"])]
     );
 }
 
@@ -1725,7 +1744,7 @@ async fn a_refused_move_to_puts_everything_back_but_keeps_a_finished_untrash() {
 }
 
 #[tokio::test]
-async fn move_to_refuses_another_accounts_conversation_and_a_system_label() {
+async fn move_to_refuses_another_accounts_conversation_and_labels_that_arent_places() {
     let server = MockServer::start().await;
     Mock::given(wiremock::matchers::any())
         .respond_with(ResponseTemplate::new(500))
@@ -1738,11 +1757,87 @@ async fn move_to_refuses_another_accounts_conversation_and_a_system_label() {
     let b_t1 = load_t1(&db, b);
     let travel = create_label(&db, a, "Label_7", "Travel");
     let inbox = label_id_of(&db, a, "INBOX");
+    let mute = create_label(&db, a, "Label_9", mail_core::mute::LABEL);
     let before = email_labels(&db, a_t1);
     let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
-    for (threads, label) in [(&[a_t1, b_t1][..], travel), (&[a_t1][..], inbox)] {
+    for (threads, label) in [
+        (&[a_t1, b_t1][..], travel),
+        (&[a_t1][..], inbox),
+        (&[a_t1][..], mute),
+    ] {
         let refused = actions::move_to_label(&db, gmail_for, threads, label).await;
         assert!(matches!(refused, Err(CoreError::Invalid(_))));
     }
     assert_eq!(email_labels(&db, a_t1), before);
+}
+
+/// A reply that reached Gmail but not the cache moves with the rest. Undo
+/// brings it back to the Inbox too, whether or not it has synced since.
+#[tokio::test]
+async fn undo_of_move_to_returns_a_reply_the_cache_had_not_seen() {
+    let server = MockServer::start().await;
+    let email = |id: &str, labels: &[&str]| serde_json::json!({ "id": id, "threadId": "t1", "labelIds": labels });
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/threads/t1/modify"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "t1",
+            "messages": [
+                email("m1", &["Label_7"]),
+                email("m2", &["Label_7"]),
+                email("m3", &["Label_7", "UNREAD"]),
+                // One sent from another device was never in the Inbox, and
+                // an unsent draft got no label.
+                email("m4", &["Label_7", "SENT"]),
+                email("m5", &["DRAFT"]),
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let travel = create_label(&db, a, "Label_7", "Travel");
+    let t1 = load_t1_with(&db, a, [&["INBOX"], &["INBOX"]]);
+    let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+    let (_, moved) = actions::move_to_label(&db, gmail_for, &[t1], travel)
+        .await
+        .unwrap();
+    actions::undo_move(&db, gmail_for, &moved).await.unwrap();
+    let mut undo = asked(&server).await.split_off(1);
+    undo.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        undo,
+        [
+            modify("m1", &["INBOX"], &["Label_7"]),
+            modify("m2", &["INBOX"], &["Label_7"]),
+            modify("m3", &["INBOX"], &["Label_7"]),
+            modify("m4", &[], &["Label_7"]),
+        ]
+    );
+}
+
+/// SQLite gives a deleted label's ID to the next one made, so Undo goes by
+/// Gmail's IDs: the new label isn't put on mail that never had it.
+#[tokio::test]
+async fn undo_of_move_to_never_puts_on_a_label_made_since() {
+    let server = accepting().await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let travel = create_label(&db, a, "Label_7", "Travel");
+    let t1 = load_t1_with(&db, a, [&["INBOX"], &["INBOX"]]);
+    let old = create_label(&db, a, "Label_8", "Old");
+    store::set_thread_label(&mut db.conn(), t1, "Label_8", true).unwrap();
+    let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+    let (_, moved) = actions::move_to_label(&db, gmail_for, &[t1], travel)
+        .await
+        .unwrap();
+    db.conn()
+        .execute("DELETE FROM labels WHERE id = ?1", [old])
+        .unwrap();
+    assert_eq!(create_label(&db, a, "Label_12", "New"), old, "ID reused");
+    actions::undo_move(&db, gmail_for, &moved).await.unwrap();
+    assert_eq!(email_labels(&db, t1), [["INBOX"], ["INBOX"]]);
 }

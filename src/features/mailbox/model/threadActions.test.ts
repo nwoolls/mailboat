@@ -772,9 +772,12 @@ describe("Move to a label", () => {
       messages: [
         { id: 1, labelIds: [7], inInbox: true, trashed: false },
         { id: 2, labelIds: [9], inInbox: true, trashed: true },
+        { id: 3, labelIds: [], inInbox: false, trashed: false, draft: true },
       ],
     } as unknown as ThreadDetail;
     const next = withDetailAction(detail, move())!;
+    // An unsent draft gets no label, as in Gmail.
+    expect(next.messages.pop()).toEqual(detail.messages[2]);
     expect(next.labels.map((l) => l.id).toSorted()).toEqual([8, 9]);
     expect(next.messages.map((m) => m.labelIds)).toEqual([[8], [9, 8]]);
     expect(next.messages.map((m) => [m.inInbox, m.trashed])).toEqual([

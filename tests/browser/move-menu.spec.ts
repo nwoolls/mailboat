@@ -64,12 +64,15 @@ test("a name no label has creates the label and moves there", async ({ page }) =
   await expect(menu(page).getByRole("button", { name: "Create “Lisbon” and move" })).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("status")).toContainText("Conversation moved to “Lisbon”");
+  // Sent for the label just made (the faked Rust side gives it ID 900).
+  await expect.poll(() => sent(page)).toEqual([expect.stringMatching(/^moved=900:\d+$/)]);
 });
 
 test("a right-clicked conversation moves without being opened", async ({ page }) => {
   await open(page);
   const third = conversations(page).nth(2);
   const id = (await third.getAttribute("id"))!;
+  const subject = await page.locator(".reader-scroll").getByRole("heading").first().textContent();
   await third.click({ button: "right" });
   await page
     .getByRole("menu", { name: "Conversation" })
@@ -78,4 +81,55 @@ test("a right-clicked conversation moves without being opened", async ({ page })
   await menu(page).getByRole("option", { name: "Receipts" }).click();
   await expect(page.locator(`[id="${id}"]`)).toHaveCount(0);
   await expect(page.getByRole("status")).toContainText("Conversation moved to “Receipts”");
+  await expect.poll(() => sent(page)).toHaveLength(1);
+  // The open one stays open, and stays chosen.
+  await expect(page.locator(".reader-scroll").getByRole("heading").first()).toHaveText(subject!);
+  await expect(conversations(page).first()).toHaveAttribute("aria-selected", "true");
+});
+
+test("Undo pressed while Gmail still has the move goes before a later move", async ({ page }) => {
+  // Opening a conversation sends no change of its own.
+  await page.addInitScript(() =>
+    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),
+  );
+  await open(page);
+  await page.evaluate(() => (window as unknown as { __holdChanges(): void }).__holdChanges());
+  const waiting = async () =>
+    (
+      await page.evaluate(
+        () => (window as unknown as { __changesWaiting: string[] }).__changesWaiting,
+      )
+    ).map((c) => c.split(":")[0]);
+  const releaseOne = () =>
+    page.evaluate(() => (window as unknown as { __releaseChange(): void }).__releaseChange());
+  const move = async (to: string) => {
+    await page.keyboard.press("v");
+    await expect(menu(page).getByRole("combobox")).toBeFocused();
+    await menu(page).getByRole("option", { name: to }).click();
+  };
+  await move("Travel");
+  await expect.poll(waiting).toEqual(["threads_move_to_label"]);
+  await page.keyboard.press("z");
+  // A second change in the same account, made after Undo.
+  await conversations(page).nth(3).click();
+  await move("Receipts");
+  await expect(page.getByRole("status")).toContainText("moved to “Receipts”");
+  expect(await waiting()).toEqual(["threads_move_to_label"]);
+  await releaseOne();
+  await expect.poll(waiting).toEqual(["threads_undo_move"]);
+  await releaseOne();
+  await expect.poll(waiting).toEqual(["threads_move_to_label"]);
+});
+
+test("Return on the focused Create button creates, not the one place that matches", async ({
+  page,
+}) => {
+  await open(page);
+  await page.keyboard.press("v");
+  await expect(menu(page).getByRole("combobox")).toBeFocused();
+  await page.keyboard.insertText("tras");
+  await expect(menu(page).getByRole("option")).toHaveCount(1);
+  await menu(page).getByRole("button", { name: "Create “tras” and move" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status")).toContainText("Conversation moved to “tras”");
 });

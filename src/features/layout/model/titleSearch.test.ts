@@ -8,9 +8,9 @@ import {
   searchPlacement,
 } from "./titleSearch";
 
-/** The macOS title bar: traffic lights and the sidebar button on the left, ten buttons on the right. */
+/** The macOS title bar: traffic lights and the sidebar button on the left, eleven buttons on the right. */
 const LEFT_END = 108;
-const RIGHT_GROUP = 332;
+const RIGHT_GROUP = 362;
 
 function place(bar: number) {
   const placed = searchPlacement(bar, LEFT_END, bar - RIGHT_GROUP);
@@ -62,7 +62,7 @@ describe("the title bar's search box", () => {
 
 describe("toolbar buttons moving into More", () => {
   // The macOS bar's right-hand buttons without the six that can move.
-  const fixed = 332 - 5 * 30;
+  const fixed = RIGHT_GROUP - OVERFLOW_ORDER.length * 30;
   const moved = (bar: number) => overflowCount(bar, LEFT_END, fixed, 30);
 
   it("moves none while everything fits", () => {
