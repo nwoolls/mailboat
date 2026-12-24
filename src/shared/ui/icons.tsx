@@ -21,6 +21,7 @@ import Attachment01 from "@hugeicons/core-free-icons/Attachment01Icon";
 import Cancel01 from "@hugeicons/core-free-icons/Cancel01Icon";
 import Delete02 from "@hugeicons/core-free-icons/Delete02Icon";
 import Download04 from "@hugeicons/core-free-icons/Download04Icon";
+import FolderMoveTo from "@hugeicons/core-free-icons/FolderMoveToIcon";
 import File01 from "@hugeicons/core-free-icons/File01Icon";
 import FileAttachment from "@hugeicons/core-free-icons/FileAttachmentIcon";
 import Note01 from "@hugeicons/core-free-icons/Note01Icon";
@@ -131,6 +132,8 @@ export const ChevronIcon = wrap(ArrowRight01);
 export const InboxIcon = wrap(Inbox);
 // Gmail's: an arrow going into the tray (the old one pointed out of it).
 export const MoveToInboxIcon = wrap(InboxDownload);
+/** Move to… (a label, Inbox, Spam or Trash). */
+export const MoveToIcon = wrap(FolderMoveTo);
 export const RestoreIcon = wrap(Undo02);
 export const SaveIcon = wrap(Download04);
 export const PreviewIcon = wrap(View);

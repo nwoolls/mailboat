@@ -911,6 +911,9 @@ pub struct ThreadsChanged {
     /// For a label change: the emails it changed in the conversations
     /// that went through, for an exact Undo (`label_changes`).
     pub labels: Vec<mail_core::actions::LabelChanged>,
+    /// For Move to: the emails it changed, for its Undo
+    /// (`threads_undo_move`).
+    pub moved: Vec<mail_core::actions::MovedEmail>,
 }
 
 impl From<mail_core::actions::Applied> for ThreadsChanged {
@@ -920,6 +923,7 @@ impl From<mail_core::actions::Applied> for ThreadsChanged {
             refused: applied.refused,
             error: applied.error.map(AppError::from),
             labels: Vec::new(),
+            moved: Vec::new(),
         }
     }
 }
@@ -1209,6 +1213,39 @@ pub async fn threads_change_labels(
         labels,
         ..applied.into()
     })
+}
+
+/// Move to: gives threads this user label in place of all their labels, the
+/// Inbox included. They must be in the label's account.
+#[tauri::command]
+#[specta::specta]
+pub async fn threads_move_to_label(
+    state: State<'_, AppState>,
+    thread_ids: Vec<ThreadId>,
+    label: LabelId,
+) -> CmdResult<ThreadsChanged> {
+    let (applied, moved) = mail_core::actions::move_to_label(
+        &state.db,
+        |account| state.gmail_for(account),
+        &thread_ids,
+        label,
+    )
+    .await?;
+    Ok(ThreadsChanged {
+        moved,
+        ..applied.into()
+    })
+}
+
+/// Undo of `threads_move_to_label`: each email's labels as they were.
+#[tauri::command]
+#[specta::specta]
+pub async fn threads_undo_move(
+    state: State<'_, AppState>,
+    moved: Vec<mail_core::actions::MovedEmail>,
+) -> CmdResult<()> {
+    mail_core::actions::undo_move(&state.db, |account| state.gmail_for(account), &moved).await?;
+    Ok(())
 }
 
 /// Marks emails read or unread, each alone rather than its whole

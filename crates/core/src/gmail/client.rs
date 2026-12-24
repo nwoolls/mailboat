@@ -991,12 +991,26 @@ impl GmailClient {
     }
 
     /// `threads.modify`: add/remove labels on every message of a thread.
-    pub async fn modify_thread(&self, id: &str, add: &[&str], remove: &[&str]) -> Result<()> {
+    /// Answers with the thread's emails as Gmail has them now, when its
+    /// answer lists them: they can include one the cache hasn't seen.
+    pub async fn modify_thread(
+        &self,
+        id: &str,
+        add: &[&str],
+        remove: &[&str],
+    ) -> Result<Vec<super::types::Message>> {
         let url = self.url(&format!("threads/{id}/modify"));
         let body = serde_json::json!({ "addLabelIds": add, "removeLabelIds": remove });
-        self.send_paid(cost::THREADS_MODIFY, || self.http.post(&url).json(&body))
+        let answer = self
+            .send_paid(cost::THREADS_MODIFY, || self.http.post(&url).json(&body))
             .await?;
-        Ok(())
+        // The change is made by now, so an answer that can't be read is not
+        // a failure.
+        Ok(answer
+            .json::<super::types::Thread>()
+            .await
+            .map(|t| t.messages)
+            .unwrap_or_default())
     }
 
     /// `threads.trash`: moves every message of a thread to the Trash.

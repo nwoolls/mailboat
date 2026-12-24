@@ -1362,6 +1362,81 @@ pub fn thread_message_ids(conn: &Connection, thread: ThreadId) -> Result<Vec<Mes
     Ok(ids)
 }
 
+/// A label on an email.
+#[derive(Debug, Clone)]
+pub struct EmailLabel {
+    pub gmail_label_id: String,
+    pub kind: LabelKind,
+}
+
+/// An email and every label it has.
+#[derive(Debug, Clone)]
+pub struct EmailLabels {
+    pub gmail_message_id: String,
+    pub draft: bool,
+    pub labels: Vec<EmailLabel>,
+}
+
+/// A thread's emails, drafts included, each with its labels.
+pub fn thread_email_labels(conn: &Connection, thread: ThreadId) -> Result<Vec<EmailLabels>> {
+    let mut emails = conn.prepare(&format!(
+        "SELECT m.id, m.gmail_message_id, NOT ({NOT_DRAFT}) FROM messages m
+         WHERE m.thread_id = ?1 ORDER BY m.id"
+    ))?;
+    let mut labels = conn.prepare(
+        "SELECT l.gmail_label_id, l.kind FROM message_labels ml
+         JOIN labels l ON l.id = ml.label_id WHERE ml.message_id = ?1 ORDER BY l.gmail_label_id",
+    )?;
+    let rows = emails
+        .query_map([thread], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<Vec<(MessageId, String, bool)>>>()?;
+    rows.into_iter()
+        .map(|(id, gmail_message_id, draft)| {
+            let labels = labels
+                .query_map([id], |r| {
+                    Ok(EmailLabel {
+                        gmail_label_id: r.get(0)?,
+                        kind: LabelKind::parse(&r.get::<_, String>(1)?),
+                    })
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(EmailLabels {
+                gmail_message_id,
+                draft,
+                labels,
+            })
+        })
+        .collect()
+}
+
+/// An account's cached email by its Gmail ID.
+pub fn message_by_gmail_id(
+    conn: &Connection,
+    account: AccountId,
+    gmail_message_id: &str,
+) -> Result<Option<MessageId>> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM messages WHERE account_id = ?1 AND gmail_message_id = ?2",
+            params![account, gmail_message_id],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Whether this is a user label the account no longer has. Putting one back
+/// on an email would list it again, under its Gmail ID.
+pub fn label_deleted(conn: &Connection, account: AccountId, gmail_label_id: &str) -> Result<bool> {
+    if !gmail_label_id.starts_with("Label_") {
+        return Ok(false);
+    }
+    Ok(conn.query_row(
+        "SELECT NOT EXISTS (SELECT 1 FROM labels WHERE account_id = ?1 AND gmail_label_id = ?2)",
+        params![account, gmail_label_id],
+        |r| r.get(0),
+    )?)
+}
+
 /// The owning account, thread and Gmail ID of a local message.
 pub fn message_ref(conn: &Connection, message: MessageId) -> Result<(AccountId, ThreadId, String)> {
     conn.query_row(
@@ -1414,9 +1489,28 @@ pub fn set_message_label(
     Ok(())
 }
 
-/// Puts a label back exactly as a snapshot recorded it (undo after a failed action).
+/// Puts one label of an email back as it was (undo after a failed action),
+/// unless the label has been deleted since.
+pub fn restore_message_label(
+    conn: &mut Connection,
+    message: MessageId,
+    gmail_label_id: &str,
+    present: bool,
+) -> Result<()> {
+    let (account, _, _) = message_ref(conn, message)?;
+    if label_deleted(conn, account, gmail_label_id)? {
+        return Ok(());
+    }
+    set_message_label(conn, message, gmail_label_id, present)
+}
+
+/// Puts a label back exactly as a snapshot recorded it (undo after a failed
+/// action), unless it has been deleted since.
 pub fn restore_label_snapshot(conn: &mut Connection, snapshot: &LabelSnapshot) -> Result<()> {
     let (account, _) = thread_gmail_ref(conn, snapshot.thread)?;
+    if label_deleted(conn, account, &snapshot.gmail_label_id)? {
+        return Ok(());
+    }
     let tx = conn.transaction()?;
     let label = label_id(&tx, account, &snapshot.gmail_label_id)?;
     tx.execute(

@@ -3,7 +3,7 @@ import {
   accelLabel,
   appCommands,
   conversationCommands,
-  muteTargets,
+  labelableRows,
   isCommandId,
   MENU_BAR,
   menuBarSpecs,
@@ -72,6 +72,14 @@ describe("conversationCommands", () => {
     expect(conversationCommands([], none).every((c) => !c.enabled)).toBe(true);
   });
 
+  it("offers Move to while there's a conversation that isn't only a draft", () => {
+    const move = (rows: ReturnType<typeof row>[]) =>
+      conversationCommands(rows, none).find((c) => c.id === "move");
+    expect(move([row()])).toMatchObject({ title: "Move to…", key: "v", enabled: true });
+    expect(move([row(), row({ onlyDraft: true })])?.enabled).toBe(true);
+    expect(move([row({ onlyDraft: true })])?.enabled).toBe(false);
+  });
+
   it("turns off changing actions while typing, but not replies", () => {
     const typing = conversationCommands([row()], { ...none, editing: true });
     expect(typing.find((c) => c.id === "archive")?.enabled).toBe(false);
@@ -102,8 +110,8 @@ describe("Mute", () => {
     );
     // The `m` key and the menus act on the same rows.
     const draft = row({ onlyDraft: true });
-    expect(muteTargets([row(), draft])).toHaveLength(1);
-    expect(muteTargets([draft])).toEqual([]);
+    expect(labelableRows([row(), draft])).toHaveLength(1);
+    expect(labelableRows([draft])).toEqual([]);
   });
 });
 

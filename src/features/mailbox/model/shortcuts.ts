@@ -84,6 +84,7 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
       ["u", "Mark as read / unread"],
       ["s", "Star / Unstar"],
       ["!", "Report spam / Not spam"],
+      ["v", "Move to a label, Inbox, Spam or Trash"],
       ["l", "Labels"],
       ["m", "Mute / Unmute"],
       ["x", "Pick the selected conversation"],

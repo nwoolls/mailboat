@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::db::{store, Db};
 use crate::error::{CoreError, Result};
+use crate::gmail::types::Message;
 use crate::gmail::GmailClient;
 use crate::model::{AccountId, LabelId, LabelKind, MessageId, ThreadId};
 
@@ -36,10 +37,10 @@ enum Remote {
     Trash,
     /// `threads.untrash` (Gmail removes TRASH itself).
     Untrash,
-    /// Gmail's Move to Inbox for threads wholly in the Trash:
-    /// `threads.untrash` first (it doesn't bring INBOX back), then
-    /// `threads.modify` adding INBOX.
-    ToInbox,
+    /// Gmail's Move to for threads wholly in the Trash: `threads.untrash`
+    /// first (it doesn't bring INBOX back), then `threads.modify` with the
+    /// plan's other labels.
+    UntrashThenModify,
 }
 
 /// The label change for one account's threads, as Gmail label IDs.
@@ -63,6 +64,8 @@ pub struct Applied {
     pub refused: Vec<ThreadId>,
     /// Why the first of them was refused.
     pub error: Option<CoreError>,
+    /// The changed conversations' emails as Gmail's answers list them.
+    answers: BTreeMap<ThreadId, Vec<Message>>,
 }
 
 impl Applied {
@@ -76,6 +79,7 @@ impl Applied {
         self.accounts.sort();
         self.changed.extend(other.changed);
         self.refused.extend(other.refused);
+        self.answers.extend(other.answers);
         if self.error.is_none() {
             self.error = other.error;
         }
@@ -139,13 +143,15 @@ fn system_plan(
 
 /// Applies a plan: locally first, then per account to Gmail. Threads Gmail
 /// refuses are restored locally; the others keep their new state. Reports
-/// both; an error here is a local one.
+/// both; an error here is a local one. An account can have several plans
+/// (Move to, whose labels to take off differ by thread).
 async fn apply(
     db: &Db,
     gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
-    plans: BTreeMap<AccountId, AccountPlan>,
+    plans: impl IntoIterator<Item = (AccountId, AccountPlan)>,
     remote: Remote,
 ) -> Result<Applied> {
+    let plans: Vec<(AccountId, AccountPlan)> = plans.into_iter().collect();
     // Puts a saved label back. A thread a sync removed meanwhile has nothing
     // to put back, and the others still go on (code review).
     let put_back = |snapshot: &store::LabelSnapshot| -> Result<()> {
@@ -159,7 +165,7 @@ async fn apply(
     // taken per statement, never across the Gmail calls below.
     let mut applied = Applied::default();
     let mut snapshots: BTreeMap<ThreadId, Vec<store::LabelSnapshot>> = BTreeMap::new();
-    for plan in plans.values() {
+    for (_, plan) in &plans {
         for (thread, _) in &plan.threads {
             let mut saved = Vec::new();
             let prepared = (|| -> Result<()> {
@@ -192,18 +198,21 @@ async fn apply(
             }
         }
     }
-    // Puts a thread's labels back as they were: all of them, or only the
+    // Puts a thread's labels back as they were: all of them, or all but the
     // one named.
-    let restore = |thread: &ThreadId, only: Option<&str>| -> Result<()> {
+    let restore = |thread: &ThreadId, except: Option<&str>| -> Result<()> {
         for snapshot in &snapshots[thread] {
-            if only.is_none_or(|label| snapshot.gmail_label_id == label) {
+            if except.is_none_or(|label| snapshot.gmail_label_id != label) {
                 put_back(snapshot)?;
             }
         }
         Ok(())
     };
 
-    for (&account, plan) in &plans {
+    // These calls' answers aren't read.
+    let none = |()| Vec::new();
+    for (account, plan) in &plans {
+        let account = *account;
         // The user is waiting on this, so it skips ahead of background sync.
         let gmail = match gmail_for(account) {
             Ok(g) => g.interactive(),
@@ -224,32 +233,37 @@ async fn apply(
             if !snapshots.contains_key(thread) {
                 continue;
             }
-            // On failure, which labels go back: all of them, or only INBOX
-            // when the untrash went through and only the add failed (the
-            // thread is out of the Trash in Gmail too).
-            let (result, only) = match &remote {
+            // On failure, which labels go back: all of them, or all but
+            // TRASH when the untrash went through and only the change after
+            // it failed (the thread is out of the Trash in Gmail too).
+            let (result, except) = match &remote {
                 Remote::Modify => (gmail.modify_thread(gmail_id, &add, &remove).await, None),
-                Remote::Trash => (gmail.trash_thread(gmail_id).await, None),
-                Remote::Untrash => (gmail.untrash_thread(gmail_id).await, None),
-                Remote::ToInbox => match gmail.untrash_thread(gmail_id).await {
+                Remote::Trash => (gmail.trash_thread(gmail_id).await.map(none), None),
+                Remote::Untrash => (gmail.untrash_thread(gmail_id).await.map(none), None),
+                Remote::UntrashThenModify => match gmail.untrash_thread(gmail_id).await {
                     Err(e) => (Err(e), None),
-                    Ok(()) => (
-                        gmail.modify_thread(gmail_id, &[INBOX], &[]).await,
-                        Some(INBOX),
-                    ),
+                    Ok(()) => {
+                        let rest: Vec<&str> =
+                            remove.iter().copied().filter(|l| *l != TRASH).collect();
+                        (
+                            gmail.modify_thread(gmail_id, &add, &rest).await,
+                            Some(TRASH),
+                        )
+                    }
                 },
             };
-            // A refused add after the untrash went through counts as refused:
+            // A refused change after the untrash went through counts as refused:
             // the conversation is left in All Mail, as a refusal leaves it.
             match result {
-                Ok(()) => {
+                Ok(emails) => {
+                    applied.answers.insert(*thread, emails);
                     applied.changed.push(*thread);
                     if !applied.accounts.contains(&account) {
                         applied.accounts.push(account);
                     }
                 }
                 Err(e) => {
-                    restore(thread, only)?;
+                    restore(thread, except)?;
                     applied.refused.push(*thread);
                     applied.error.get_or_insert(e);
                 }
@@ -300,7 +314,7 @@ pub async fn set_archived(
     // removes meanwhile can't stop the second after the first went through.
     let mut parts = Vec::new();
     for (part, remove, remote) in [
-        (trashed, &[TRASH][..], Remote::ToInbox),
+        (trashed, &[TRASH][..], Remote::UntrashThenModify),
         (rest, &[][..], Remote::Modify),
     ] {
         if !part.is_empty() {
@@ -523,6 +537,222 @@ pub fn label_changes(
     Ok(changes)
 }
 
+/// An email Move to changed, and the labels it gained and lost (user labels,
+/// and INBOX, SPAM or TRASH), so Undo can put back exactly those. Labels go
+/// by their Gmail IDs, within the account: the cache can give a deleted
+/// label's own ID to a new one before Undo is pressed.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MovedEmail {
+    pub account: AccountId,
+    pub thread: ThreadId,
+    pub gmail_message_id: String,
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+}
+
+/// Move to: gives conversations one user label in place of every label they
+/// had, the Inbox included, as Gmail's Move to does (checked by the owner in
+/// Gmail, 2026-12-24). It also takes them out of Spam, and out of the Trash
+/// when they are wholly there, as Move to Inbox does. The app's mute label
+/// stays: Mute is a state of the conversation, not a place it's filed.
+///
+/// The label belongs to one account, so every conversation must be in it.
+/// Answers with what each email gained and lost, for `undo_move`.
+pub async fn move_to_label(
+    db: &Db,
+    gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
+    threads: &[ThreadId],
+    label: LabelId,
+) -> Result<(Applied, Vec<MovedEmail>)> {
+    let (account, to, kind) = store::label_ref(&db.conn(), label)?;
+    let mute = crate::mute::label_gmail_id(&db.conn(), account)?;
+    if kind != LabelKind::User || mute.as_ref() == Some(&to) {
+        return Err(CoreError::Invalid(format!(
+            "label {} isn't one to move to",
+            label.0
+        )));
+    }
+    let groups = by_account(db, threads)?;
+    if groups.keys().any(|a| *a != account) {
+        return Err(CoreError::Invalid(format!(
+            "label {} belongs to another account than a selected conversation",
+            label.0
+        )));
+    }
+    let trashed = wholly_in_trash(db, threads)?;
+    // One plan a conversation: only the labels it has are taken off. Those
+    // in the Trash go through another call, so they're sent apart.
+    let mut out_of_trash = Vec::new();
+    let mut rest = Vec::new();
+    let mut moved = Vec::new();
+    // Every email of each conversation the cache has, drafts included.
+    let mut known: BTreeMap<ThreadId, BTreeSet<String>> = BTreeMap::new();
+    for (thread, gmail_id) in groups.into_values().flatten() {
+        let wholly_trashed = trashed.contains(&thread);
+        let goes = |l: &store::EmailLabel| {
+            l.gmail_label_id != to
+                && match l.kind {
+                    LabelKind::User => mute.as_ref() != Some(&l.gmail_label_id),
+                    LabelKind::System => {
+                        matches!(l.gmail_label_id.as_str(), INBOX | SPAM)
+                            || (wholly_trashed && l.gmail_label_id == TRASH)
+                    }
+                }
+        };
+        let emails = store::thread_email_labels(&db.conn(), thread)?;
+        let mut remove = BTreeSet::new();
+        for email in emails {
+            known
+                .entry(thread)
+                .or_default()
+                .insert(email.gmail_message_id.clone());
+            // Gmail gives a draft no label but its own.
+            if email.draft {
+                continue;
+            }
+            let has = email.labels.iter().any(|l| l.gmail_label_id == to);
+            let removed: Vec<String> = email
+                .labels
+                .into_iter()
+                .filter(goes)
+                .map(|l| l.gmail_label_id)
+                .collect();
+            remove.extend(removed.iter().cloned());
+            if !has || !removed.is_empty() {
+                moved.push(MovedEmail {
+                    account,
+                    thread,
+                    gmail_message_id: email.gmail_message_id,
+                    added: if has { Vec::new() } else { vec![to.clone()] },
+                    removed,
+                });
+            }
+        }
+        // The Inbox always: a reply the cache hasn't seen may be there.
+        remove.insert(INBOX.to_string());
+        let plan = AccountPlan {
+            threads: vec![(thread, gmail_id)],
+            add: vec![to.clone()],
+            remove: remove.into_iter().collect(),
+        };
+        if wholly_trashed {
+            out_of_trash.push((account, plan));
+        } else {
+            rest.push((account, plan));
+        }
+    }
+    let mut applied = apply(db, &gmail_for, rest, Remote::Modify).await?;
+    applied.merge(apply(db, &gmail_for, out_of_trash, Remote::UntrashThenModify).await?);
+    let applied = applied.finish()?;
+    moved.retain(|m| applied.changed.contains(&m.thread));
+    // A reply that reached Gmail before the move but not the cache moved
+    // too, so without this Undo would leave it out of the Inbox, unseen.
+    // What it had isn't known; new mail is in the Inbox. In a conversation
+    // that came out of Spam or the Trash it may have been there too, so there
+    // it stays where it was moved.
+    let hidden: BTreeSet<ThreadId> = moved
+        .iter()
+        .filter(|m| m.removed.iter().any(|l| l == SPAM || l == TRASH))
+        .map(|m| m.thread)
+        .collect();
+    for (&thread, emails) in &applied.answers {
+        if hidden.contains(&thread) {
+            continue;
+        }
+        for email in emails {
+            let has = |l: &str| email.label_ids.iter().any(|x| x == l);
+            let seen = known.get(&thread).is_some_and(|k| k.contains(&email.id));
+            if seen || !has(&to) {
+                continue;
+            }
+            let from_inbox = !["SENT", SPAM, TRASH].into_iter().any(has);
+            moved.push(MovedEmail {
+                account,
+                thread,
+                gmail_message_id: email.id.clone(),
+                added: vec![to.clone()],
+                removed: if from_inbox {
+                    vec![INBOX.to_string()]
+                } else {
+                    Vec::new()
+                },
+            });
+        }
+    }
+    Ok((applied, moved))
+}
+
+/// Undo of `move_to_label`: each email gets back the labels it lost and
+/// loses the one it gained. Emails that changed alike go together; every
+/// one is tried, and the first error comes back. A label deleted since is
+/// left out.
+pub async fn undo_move(
+    db: &Db,
+    gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
+    moved: &[MovedEmail],
+) -> Result<()> {
+    type Change = (AccountId, Vec<String>, Vec<String>);
+    let mut alike: BTreeMap<Change, Vec<(MessageId, String)>> = BTreeMap::new();
+    // Emails the cache doesn't have (yet): changed in Gmail alone.
+    let mut uncached: Vec<(Change, String)> = Vec::new();
+    {
+        let conn = db.conn();
+        let still = |account, labels: &[String]| -> Result<Vec<String>> {
+            let mut kept = Vec::new();
+            for l in labels {
+                if !store::label_deleted(&conn, account, l)? {
+                    kept.push(l.clone());
+                }
+            }
+            Ok(kept)
+        };
+        for m in moved {
+            let add = still(m.account, &m.removed)?;
+            let remove = still(m.account, &m.added)?;
+            if add.is_empty() && remove.is_empty() {
+                continue;
+            }
+            let change = (m.account, add, remove);
+            match store::message_by_gmail_id(&conn, m.account, &m.gmail_message_id)? {
+                Some(id) => alike
+                    .entry(change)
+                    .or_default()
+                    .push((id, m.gmail_message_id.clone())),
+                None => uncached.push((change, m.gmail_message_id.clone())),
+            }
+        }
+    }
+    let mut first_error = None;
+    for ((account, add, remove), messages) in alike {
+        let plan = MessagePlan {
+            messages,
+            add,
+            remove,
+        };
+        let plans = BTreeMap::from([(account, plan)]);
+        if let Err(e) = apply_messages(db, &gmail_for, plans, Remote::Modify).await {
+            first_error.get_or_insert(e);
+        }
+    }
+    for ((account, add, remove), id) in uncached {
+        let add: Vec<&str> = add.iter().map(String::as_str).collect();
+        let remove: Vec<&str> = remove.iter().map(String::as_str).collect();
+        let result = match gmail_for(account) {
+            Ok(gmail) => gmail.interactive().modify_message(&id, &add, &remove).await,
+            Err(e) => Err(e),
+        };
+        match result {
+            // Deleted in Gmail since: nothing to put back.
+            Ok(()) | Err(CoreError::NotFound(_)) => {}
+            Err(e) => {
+                first_error.get_or_insert(e);
+            }
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
 /// What "Empty Spam" did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -681,13 +911,13 @@ async fn apply_messages(
     // Whether each email had each label before, to put back on failure.
     // The lock is taken per statement, never across the Gmail calls.
     let mut before: BTreeMap<MessageId, Vec<(String, bool)>> = BTreeMap::new();
-    // Puts an email's labels back as they were (all, or just `only`). An
+    // Puts an email's labels back as they were (all, or all but `except`). An
     // email a sync removed meanwhile has nothing to put back (code review).
     let restore_from =
-        |before: &[(String, bool)], message: MessageId, only: Option<&str>| -> Result<()> {
+        |before: &[(String, bool)], message: MessageId, except: Option<&str>| -> Result<()> {
             for (label, had) in before {
-                if only.is_none_or(|o| label == o) {
-                    match store::set_message_label(&mut db.conn(), message, label, *had) {
+                if except.is_none_or(|e| label != e) {
+                    match store::restore_message_label(&mut db.conn(), message, label, *had) {
                         Ok(()) | Err(CoreError::NotFound(_)) => {}
                         Err(e) => return Err(e),
                     }
@@ -722,8 +952,8 @@ async fn apply_messages(
             }
         }
     }
-    let restore = |message: &MessageId, only: Option<&str>| -> Result<()> {
-        restore_from(&before[message], *message, only)
+    let restore = |message: &MessageId, except: Option<&str>| -> Result<()> {
+        restore_from(&before[message], *message, except)
     };
 
     let mut first_error: Option<CoreError> = None;
@@ -746,20 +976,24 @@ async fn apply_messages(
             if !before.contains_key(message) {
                 continue;
             }
-            let (result, only) = match &remote {
+            let (result, except) = match &remote {
                 Remote::Modify => (gmail.modify_message(gmail_id, &add, &remove).await, None),
                 Remote::Trash => (gmail.trash_message(gmail_id).await, None),
                 Remote::Untrash => (gmail.untrash_message(gmail_id).await, None),
-                Remote::ToInbox => match gmail.untrash_message(gmail_id).await {
+                Remote::UntrashThenModify => match gmail.untrash_message(gmail_id).await {
                     Err(e) => (Err(e), None),
-                    Ok(()) => (
-                        gmail.modify_message(gmail_id, &[INBOX], &[]).await,
-                        Some(INBOX),
-                    ),
+                    Ok(()) => {
+                        let rest: Vec<&str> =
+                            remove.iter().copied().filter(|l| *l != TRASH).collect();
+                        (
+                            gmail.modify_message(gmail_id, &add, &rest).await,
+                            Some(TRASH),
+                        )
+                    }
                 },
             };
             if let Err(e) = result {
-                restore(message, only)?;
+                restore(message, except)?;
                 first_error.get_or_insert(e);
             }
         }
@@ -815,7 +1049,7 @@ pub async fn set_messages_trashed(
         apply_messages(db, gmail_for, plans, Remote::Trash).await
     } else if to_inbox {
         let plans = system_message_plan(db, messages, &[INBOX], &[TRASH])?;
-        apply_messages(db, gmail_for, plans, Remote::ToInbox).await
+        apply_messages(db, gmail_for, plans, Remote::UntrashThenModify).await
     } else {
         let plans = system_message_plan(db, messages, &[], &[TRASH])?;
         apply_messages(db, gmail_for, plans, Remote::Untrash).await

@@ -188,7 +188,7 @@ test("the way back stays at the top of a long conversation, and is easy to hit",
   await expect.poll(() => listHidden(page)).toBe(false);
 });
 
-test("with Labels moved into More, the menu keeps the toolbar's order and l still opens it", async ({
+test("with Labels moved into More, the menu keeps the toolbar's order, and l and v still open", async ({
   page,
 }) => {
   // Opening a conversation leaves it as it was (Settings → Viewing: mark
@@ -206,8 +206,9 @@ test("with Labels moved into More, the menu keeps the toolbar's order and l stil
     .getByRole("menu", { name: "More" })
     .getByRole("menuitem")
     .allTextContents();
-  expect(items.slice(0, 5).map((t) => t.replace(/[a-z#!]$/, "").trim())).toEqual([
+  expect(items.slice(0, 6).map((t) => t.replace(/[a-z#!]$/, "").trim())).toEqual([
     "Labels…",
+    "Move to…",
     "Star",
     "Mark as read",
     "Report spam",
@@ -225,6 +226,14 @@ test("with Labels moved into More, the menu keeps the toolbar's order and l stil
   expect(Math.abs(at!.y - (more!.y + more!.height))).toBeLessThan(16);
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
+  // v opens Move to there too.
+  const move = page.getByRole("dialog", { name: "Move to" });
+  await page.keyboard.press("v");
+  await expect(move).toBeVisible();
+  const moveAt = await move.boundingBox();
+  expect(Math.abs(moveAt!.y - (more!.y + more!.height))).toBeLessThan(16);
+  await page.keyboard.press("Escape");
+  await expect(move).toHaveCount(0);
   // So does Labels in the command palette.
   await page.keyboard.press("Meta+k");
   await page.keyboard.type("Labels");

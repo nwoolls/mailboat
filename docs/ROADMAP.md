@@ -13691,6 +13691,20 @@ Releasing).*
 
 ### Bugs
 
+- [ ] Undo pressed before Gmail has answered can land after a later change
+      *(found in the Move to review, 2026-12-24)*. Archive, Trash and the
+      other actions on conversations send their Undo only once Gmail has
+      answered the action, so a second change to the same conversation made
+      in between goes first: archive, Undo, archive again, all within the
+      wait, leaves it in the Inbox. A move undoes itself before it gives up
+      its place in the account's queue (`undoPressed` in
+      `useThreadAction.ts`); the others could do the same.
+
+- [ ] In the label picker, Return on the focused Create button acts on the
+      only label that matches instead *(found in the Move to review,
+      2026-12-24)*. Its key handler takes Return from anywhere in the
+      picker; Move to takes it only from the search field.
+
 - [x] Some shipping emails got no shipment card *(owner, 2026-12-19)*. One
       kind names the carrier in parentheses between the label and the
       number ("Tracking number (USPS)"); another labels the number
@@ -14057,32 +14071,32 @@ Releasing).*
       reach it. The text editor used ⇧⌘B for block quote, so quote moves
       to Gmail's ⇧⌘9.
 
-- [ ] A Move to menu, like Gmail's *(owner, 2026-12-24)*. Moving a
-      conversation to a label takes two steps today: add the label (`l`),
-      then archive (`e`), with an Undo for each. Move to does both at once:
-      it adds the label and takes the conversation out of the Inbox, with
-      one toast and one Undo. In a label's own view it takes off that
-      label rather than the Inbox (check this against Gmail on the web
-      before building). Proposed, until the owner picks from the mockups:
-      - A menu of its own: type to filter the labels, one click or Return
-        moves and closes it, and typing a new name offers to create the
-        label and move there. Inbox is listed when the conversation isn't
-        in it; Spam and Trash do what their buttons do.
-      - A toolbar button beside Labels, Move to… in the More and
-        right-click menus and in ⌘K, and `v`, Gmail's key, which the app
-        doesn't use yet.
+- [x] A Move to menu, like Gmail's *(owner, 2026-12-24)*. Moving a
+      conversation to a label took two steps: add the label (`l`), then
+      archive (`e`), with an Undo for each. Move to does it in one, with
+      one toast and one Undo. As in Gmail on the web, which the owner
+      checked, the label takes the place of every label the conversation
+      had, the Inbox included. It also comes out of Spam, or out of the
+      Trash when all of it is there. The app's mute label stays.
+      - A menu of its own, picked by the owner from the mockups (the
+        artifact "Move to menu",
+        https://claude.ai/artifact/X1WLZEjnEYvxuZy2Ce3tuB): type to filter
+        the labels, one click or Return moves and closes it, and typing a
+        new name offers to create the label and move there. Inbox, Spam and
+        Trash are listed when the conversation isn't there already, and do
+        what their buttons do (owner: Gmail has Spam and Trash in both
+        places too). Gmail's "Manage labels" is left out (owner).
+      - A toolbar button between Star and Labels (in the More menu when it
+        doesn't fit), Move to… in the right-click and Message menus and in
+        ⌘K, and `v`, Gmail's key.
       - Labels belong to one account, so with conversations from several
-        accounts chosen the menu shows the label picker's note about that in
-        place of the labels, with Spam and Trash still under it.
-      - Send both label changes to Gmail in one request
-        (`threads.modify`), as Mute does. Undo restores each email's labels
-        as they were (`labelUndo`) and returns to the Inbox only what was
-        there.
-      Mockups: the artifact "Move to menu"
-      (https://claude.ai/artifact/X1WLZEjnEYvxuZy2Ce3tuB). For the owner to
-      pick before any code: a menu of its own (A) or a Move choice inside
-      the label picker (B), and whether Spam and Trash are listed. The
-      owner asked for it in 0.7.0 or 1.0.0.
+        accounts chosen the menu says so in place of the labels, with Spam
+        and Trash still under it.
+      - One request a conversation (`threads.modify`; one in the Trash is
+        taken out of it first). Undo gives each email back the labels it
+        had, one request an email (`threads_undo_move`). Pressed before Gmail
+        has answered, it runs as part of the move, ahead of any later change,
+        offline too.
       Permission: existing (`gmail.modify`).
 
 - [ ] Release docs: website, policy, `docs/FEATURES.md` and pictures for
@@ -14093,6 +14107,9 @@ Releasing).*
         them for the cards, `docs/FEATURES.md` and the README
         (`docs/DEVELOPMENT.md` → Releasing → What's new pages). It also
         adds a feature card for What's new itself once the app shows it.
+      - Move to: a `docs/FEATURES.md` line, `v` in the README's shortcuts, and
+        a feature card or a line on the labels one. Nothing new leaves the
+        computer. The demo's labels are enough for a picture.
       - Unsubscribe: the policy's list of what leaves the computer gains the
         request sent to a mailing list's server when you unsubscribe (or
         the email sent to its address), and what stays on the computer gains
