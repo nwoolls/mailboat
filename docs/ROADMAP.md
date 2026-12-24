@@ -13768,9 +13768,8 @@ Releasing).*
       (`ComposeForm`'s `aimAtAssistant`). The assistant stays on screen, but
       the reply's top ends up about 130px down. The app uses the system's
       WebKit, so people may see the bug once macOS's WebKit catches up. Playwright
-      stays on 1.65.2 meanwhile (`package.json`, and an ignore in
-      `.github/dependabot.yml`): once this is fixed, remove the ignore and
-      take the newer Playwright.
+      stayed on 1.65.2 until the fix (`package.json`, and an ignore in
+      `.github/dependabot.yml`).
       *(2026-12-24: fixed. The hold no longer starts when the assistant
       opens together with its reply (Reply with AI, or a draft reopened
       with it open): the reply's own scroll brings it into view then.

@@ -1042,8 +1042,10 @@ test("Reply with AI, assistant closed and opened again: the reply's text stays p
     reader.scrollTop -= 80;
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   });
-  // Past the wheel's hand window, so the press below isn't read as a scroll.
+  // The pointer away from the reply, and the reader still off its end: a
+  // reply stuck to the end would keep its text in place without the hold.
   await page.mouse.move(0, 0);
+  expect(await fromEnd(page)).toBeGreaterThan(40);
   const form = page.locator('section[aria-label="Reply"] form[aria-label="Reply"]');
   const before = (await form.boundingBox())!.y;
   await page.getByRole("button", { name: "Write with AI" }).click();
