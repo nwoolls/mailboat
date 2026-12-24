@@ -45,6 +45,13 @@ import { EditorBody, FormatBar, insertImages, useRichEditor } from "./RichEditor
 import { dropLabel, splitFiles } from "../model/inlineImages";
 import { imagesPending } from "./pendingImages";
 import { composingPrefs } from "./composingPrefs";
+import { APP_NAME } from "../../../shared/lib/brand";
+import {
+  installUpdate,
+  useAccountUpdateRequired,
+  useUpdateState,
+} from "../../updates/ui/updateStore";
+import { sameEmail } from "../model/addresses";
 import { useStuck } from "../../../shared/ui/useStuck";
 import { assistantGoal, stuckAfterScroll } from "../model/stickToEnd";
 import { accelLabel, imeKey, primaryKey } from "../../../shared/lib/platform";
@@ -526,7 +533,7 @@ export function ComposeForm({
         ? "An image is still being added. Try again in a moment."
         : sendProblem(draft);
     setProblem(why);
-    if (why || sending) return;
+    if (why || sending || cantSend) return;
     const names = waitingFields(draft);
     const key = `${draft.html}\u0000${draft.subject}\u0000${draft.subjectHtml ?? ""}`;
     if (names.length > 0 && !(anyway && waiting?.key === key)) {
@@ -539,6 +546,15 @@ export function ComposeForm({
   const discard = () => (hasChanges(draft) ? setConfirming(true) : onDiscard());
   const account = accounts.find((a) => a.id === draft.accountId);
   const message = problem ?? error;
+  // Google no longer accepts this copy of the app: nothing is saved, and
+  // nothing sent but through the address's own mail server, until it's
+  // updated.
+  const updateNeeded = useAccountUpdateRequired(draft.accountId);
+  const updateFirst = updateNeeded || entry.save === "kept";
+  const ownServer = identities.some(
+    (i) => i.smtp && i.accountId === draft.accountId && sameEmail(i.email, draft.from.email),
+  );
+  const cantSend = updateFirst && !ownServer;
   // Nothing (signature, quoted text) under the message: it can fill the space.
   const fills = !(draft.quote || draft.signature);
 
@@ -687,6 +703,7 @@ export function ComposeForm({
           <SubjectLine editor={subjectLine} empty={draft.subject === ""} />
         )}
         <MaybeSentBanner message={entry.maybeSent} />
+        <UpdateBanner shown={updateFirst} kept={entry.save === "kept"} sends={ownServer} />
         <OutsideBanner banner={rule && outside.length > 0 ? outsideBanner(rule, outside) : null} />
         {draftImages.gate && draftImages.rule && (
           <DraftImagesBar gate={draftImages.gate} rule={draftImages.rule} subject={draft.subject} />
@@ -811,13 +828,14 @@ export function ComposeForm({
         <div className="flex shrink-0 items-center gap-3 px-4 pt-1 pb-3">
           <button
             type="submit"
-            disabled={sending}
+            disabled={sending || cantSend}
             title={`Send (${accelLabel("Cmd+Enter")})`}
             className="h-7 rounded-md bg-accent px-3.5 font-medium text-white hover:brightness-110 disabled:opacity-60"
           >
             {sending ? "Sending…" : entry.maybeSent ? "Send anyway" : "Send"}
           </button>
-          {!message && entry.save && (
+          {updateFirst && <InstallButton />}
+          {!message && entry.save && entry.save !== "kept" && (
             <span className="text-xs text-content/45" role="status">
               {entry.save === "saving"
                 ? "Saving…"
@@ -975,6 +993,51 @@ function SendAgainNote({
         <ClearIcon size={13} />
       </button>
     </div>
+  );
+}
+
+/** Above the message while it can't reach Gmail until the app is updated. */
+function UpdateBanner({
+  shown,
+  kept,
+  sends,
+}: {
+  shown: boolean;
+  /** Its text is on this computer (nothing written yet: nothing to keep). */
+  kept: boolean;
+  /** Its From address has its own mail server, so it can still be sent. */
+  sends: boolean;
+}) {
+  return (
+    <div role="status">
+      {shown && (
+        <div className="mt-3 rounded-lg border border-warn/35 bg-warn/10 px-3 py-2.5">
+          <div className="font-medium">
+            Update {APP_NAME} to save {sends ? "" : "or send "}this message
+          </div>
+          {kept && (
+            <div className="mt-0.5 text-content/70">
+              It’s kept on this computer and will be here after the update.
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Once the update is found; until then its notice says where that stands. */
+function InstallButton() {
+  const update = useUpdateState();
+  if (update.kind !== "available") return null;
+  return (
+    <button
+      type="button"
+      onClick={() => void installUpdate()}
+      className="h-7 rounded-md border border-stroke bg-background-base px-2.5 hover:bg-selection"
+    >
+      Install update and restart
+    </button>
   );
 }
 

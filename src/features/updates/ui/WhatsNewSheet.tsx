@@ -6,7 +6,7 @@ import { imeKey } from "../../../shared/lib/platform";
 import { useAppInfo, useWhatsNewPage } from "../../../shared/lib/queries";
 import { ClearIcon } from "../../../shared/ui/icons";
 import { pageVersion, releaseNotesUrl, whatsNewSubtitle } from "../model/update";
-import { installUpdate, putOffUpdate, useUpdateState } from "./updateStore";
+import { installUpdate, putOffUpdate, useUpdateRequired, useUpdateState } from "./updateStore";
 import {
   closeWhatsNew,
   openWhatsNew,
@@ -89,6 +89,8 @@ function Sheet({
   canInstall: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  // An update that's required can't be put off.
+  const required = useUpdateRequired();
   // A page found at start isn't asked for again.
   const found = request.from === "app" ? request.url : undefined;
   const page = useWhatsNewPage(found === undefined ? version : undefined);
@@ -230,16 +232,18 @@ function Sheet({
             <p className="min-w-0 flex-1 text-[12px] text-content/50">
               Installing saves your open drafts first, then restarts the app.
             </p>
-            <button
-              type="button"
-              className={BUTTON}
-              onClick={() => {
-                if (version !== undefined) putOffUpdate(version);
-                closeWhatsNew();
-              }}
-            >
-              Later
-            </button>
+            {!required && (
+              <button
+                type="button"
+                className={BUTTON}
+                onClick={() => {
+                  if (version !== undefined) putOffUpdate(version);
+                  closeWhatsNew();
+                }}
+              >
+                Later
+              </button>
+            )}
             <button
               type="button"
               className={`${PRIMARY} disabled:opacity-50`}

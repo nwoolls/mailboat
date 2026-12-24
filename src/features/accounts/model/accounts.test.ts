@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { AccountSyncState } from "../../../platform/tauri/bindings";
-import { accountInitial, syncAttention, syncBadge, syncHint, upsertSyncState } from "./accounts";
+import {
+  accountInitial,
+  syncAttention,
+  syncBadge,
+  syncHint,
+  updateRequired,
+  upsertSyncState,
+} from "./accounts";
 
 const state = (accountId: number, status: AccountSyncState["status"]): AccountSyncState => ({
   accountId,
@@ -39,6 +46,13 @@ describe("accounts", () => {
     // The banner says it: no dot on the hidden sidebar's toggle.
     expect(syncAttention([stopped])).toBeNull();
     expect(syncBadge({ ...state(1, "error"), errorMessage: "Gmail said no" }).tone).toBe("error");
+  });
+
+  it("a copy Google no longer accepts asks for the update", () => {
+    const retired = { ...state(2, "error"), errorKind: "client_retired", errorMessage: "long" };
+    expect(syncBadge(retired)).toEqual({ tone: "warn", label: "Update required" });
+    expect(updateRequired([state(1, "idle"), retired])).toBe(true);
+    expect(updateRequired([state(1, "authError")])).toBe(false);
   });
 
   it("hover text adds the last sync time when up to date", () => {

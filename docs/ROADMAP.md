@@ -4123,17 +4123,15 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       sign-in), so the composer offers "Try again, or send it" and the
       installer stops to keep the draft; the design should give a way to
       keep the edits before updating)*
-      *(2026-12-24: mockups for the owner, "Round 4" on the paid option's
-      design canvas; nothing is built yet. E1: a notice at the top right, "Update
-      to keep signing in", that looks for an update at once and offers
-      Install and restart. It has no Later and no close, since nothing
-      syncs until the update is installed, and the sidebar's sync line
-      says the same. If the check fails, it offers Try again and a link to
-      the download page. E2: a message being written then can't be saved
-      or sent; the proposal keeps its text on this computer and reopens it
-      after the restart, so Install no longer stops. Open for the owner: a
-      copy kept on this computer, or a Copy text button instead. Never
-      shown on the free route)*
+      *(2026-12-24: built, from the "Round 4" mockups the owner approved
+      with shorter wording. A notice at the top right says an update is
+      required to keep signing in to Google, looks for it at once and offers
+      Install and restart, with no Later; if none is found it offers Try
+      again and the download page. The accounts read "Update required". A
+      message being written is kept on this computer and opens again after
+      the update, so Install no longer stops for it. Never shown on the free
+      route. In the demo: `MAILBOAT_DEMO_PAID=update`. Left: the first
+      rotation)*
 - [ ] Polar store: monthly and yearly (yearly discounted), license keys
       for up to 3 devices, any number of accounts, a 14-day trial with no
       card, and 100% discount codes for free licenses (owner, friends,
@@ -4217,6 +4215,9 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       *(2026-12-17: and that switching route also asks Google to end the
       old sign-in, and leaving the paid route tells Polar to free this
       computer's place, as removing an account and "Remove this Mac" do)*
+      *(2026-12-24: and that a message being written is kept on this
+      computer while an update is required, and that the update is then
+      looked for at once, not only at start and once a day)*
 - [ ] Website: today's message stays (free with your own Google Cloud
       project, same drawbacks); the paid option beside it, not the
       headline. Terms of sale and a refund policy before anyone pays
@@ -13708,6 +13709,20 @@ Releasing).*
       wait, leaves it in the Inbox. A move undoes itself before it gives up
       its place in the account's queue (`undoPressed` in
       `useThreadAction.ts`); the others could do the same.
+
+- [ ] A draft open here and deleted or sent somewhere else can't be saved
+      again *(found in review, 2026-12-24)*. Its row stays in the cache
+      after Gmail has dropped the draft, so each save tries to replace a
+      draft that's gone and fails. The text stays on screen, and sending
+      isn't affected by this. When Gmail says the draft is gone, forget the
+      row and save the message as a new draft.
+
+- [ ] Text typed while an update downloads can be lost *(found in review,
+      2026-12-24)*. Install and restart saves the open messages first, then
+      downloads the update and restarts. What's typed after that is saved
+      only by the usual autosave, 2.5 seconds after typing stops, so the
+      last words can miss it. Save once more after the download, before the
+      restart, which needs the download and the install to be two steps.
 
 - [x] In the label picker, Return on the focused Create button acts on the
       only label that matches instead *(found in the Move to review,

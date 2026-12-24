@@ -11,6 +11,7 @@ pub mod again;
 pub mod contacts;
 pub mod embedded;
 pub mod identities;
+pub mod kept;
 pub mod mime;
 pub mod outside;
 
@@ -593,7 +594,11 @@ pub async fn save_draft_with_files(
     let id = {
         let conn = db.conn();
         conn.execute(
-            "INSERT INTO drafts (account_id, gmail_draft_id, updated_at) VALUES (?1, ?2, ?3)",
+            &format!(
+                "INSERT INTO drafts (id, account_id, gmail_draft_id, updated_at)
+                 VALUES ({}, ?1, ?2, ?3)",
+                store::NEXT_DRAFT_ID
+            ),
             params![msg.account_id, created.id, now_millis()],
         )?;
         DraftId(conn.last_insert_rowid())
@@ -864,8 +869,12 @@ pub async fn draft_for_message(
     };
     let conn = db.conn();
     conn.execute(
-        "INSERT INTO drafts (account_id, gmail_draft_id, message_id, updated_at) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (account_id, gmail_draft_id) DO UPDATE SET message_id = excluded.message_id",
+        &format!(
+            "INSERT INTO drafts (id, account_id, gmail_draft_id, message_id, updated_at)
+             VALUES ({}, ?1, ?2, ?3, ?4)
+             ON CONFLICT (account_id, gmail_draft_id) DO UPDATE SET message_id = excluded.message_id",
+            store::NEXT_DRAFT_ID
+        ),
         params![account, found.id, message, now_millis()],
     )?;
     Ok(conn.query_row(

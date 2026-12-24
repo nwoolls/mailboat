@@ -107,6 +107,9 @@ pub struct AppState {
     /// Demo mode's stand-in for Polar, which asks nothing of anyone
     /// (`crate::license::DemoLicense`).
     pub demo_license: Option<Arc<crate::license::DemoLicense>>,
+    /// Demo mode as a copy whose paid client Google no longer accepts
+    /// (`DEMO_PAID=update`).
+    pub demo_client_retired: bool,
 }
 
 impl AppState {
@@ -144,6 +147,7 @@ impl AppState {
             demo_sessions: Mutex::default(),
             demo_first_run: false,
             demo_license: None,
+            demo_client_retired: false,
         }
     }
 
@@ -182,6 +186,10 @@ impl AppState {
         }
         if let Some(google) = &self.demo {
             let all = accounts::list(&self.db.conn())?;
+            if self.demo_client_retired {
+                let client = mail_core::demo::client_retired(self.http.clone(), google);
+                return Ok(self.keep_client(account, client));
+            }
             let email = accounts::get(&self.db.conn(), account)?.email;
             // An account waiting to sign in after switching route is
             // signed out from the start, as a real one's tokens refuse.

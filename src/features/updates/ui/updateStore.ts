@@ -1,6 +1,9 @@
+import { useMutationState } from "@tanstack/react-query";
 import { useEffect, useSyncExternalStore } from "react";
-import { commands, events } from "../../../platform/tauri/bindings";
-import { IS_TAURI, unwrap } from "../../../platform/tauri/ipc";
+import { type AccountId, commands, events } from "../../../platform/tauri/bindings";
+import { IS_TAURI, IpcError, unwrap } from "../../../platform/tauri/ipc";
+import { SIGN_IN, useSyncStates } from "../../../shared/lib/queries";
+import { CLIENT_RETIRED, updateRequired } from "../../accounts/model/accounts";
 import { saveOpenDrafts } from "../../compose/ui/useCompose";
 import { canCheck, type UpdateState } from "../model/update";
 
@@ -34,6 +37,35 @@ export function usePutOffUpdates(): ReadonlySet<string> {
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
+}
+
+/**
+ * Whether this copy must be updated to keep signing in to Google: an
+ * account's sync says so, or the last sign-in did (the first account's,
+ * before there's any to sync).
+ */
+export function useUpdateRequired(): boolean {
+  const signIn = useMutationState({
+    filters: { mutationKey: SIGN_IN },
+    select: (m) => m.state.error,
+  }).at(-1);
+  const states = useSyncStates().data ?? [];
+  return updateRequired(states) || (signIn instanceof IpcError && signIn.kind === CLIENT_RETIRED);
+}
+
+/** Whether that's so for one account; another's access can go on a while. */
+export function useAccountUpdateRequired(account: AccountId): boolean {
+  return updateRequired((useSyncStates().data ?? []).filter((s) => s.accountId === account));
+}
+
+/**
+ * Looks for the newest update, past one found earlier: that one may still
+ * carry what Google stopped accepting. It stands if the look fails.
+ */
+export async function lookForNewest(): Promise<void> {
+  const before = state;
+  await checkForUpdates();
+  if (state.kind === "failed" && before.kind === "available") set(before);
 }
 
 /** "Check for updates". */

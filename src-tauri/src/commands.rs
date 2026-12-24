@@ -11,6 +11,7 @@ use mail_core::calendar::{self, InviteCard};
 use mail_core::compose::again::SendAgainSource;
 use mail_core::compose::contacts::Contact;
 use mail_core::compose::identities::{self, Identity};
+use mail_core::compose::kept::{DraftRefs, KeptDraft};
 use mail_core::compose::outside::OutsideRule;
 use mail_core::compose::{self, OpenedDraft, OutgoingMessage, ReplySource};
 use mail_core::db::{accounts, erase, query, store};
@@ -20,8 +21,8 @@ use mail_core::mail::mailto::Mailto;
 use mail_core::mail::{self, prefetch, SafeMessage};
 use mail_core::model::{
     Account, AccountFilter, AccountId, AccountSyncState, Address, Attachment, AttachmentId,
-    DraftId, Label, LabelId, LabelUnread, ListQuery, MailView, MessageId, SavedSearchId,
-    TemplateId, ThreadDetail, ThreadId, ThreadPage, ThreadSummary,
+    DraftId, KeptDraftId, Label, LabelId, LabelUnread, ListQuery, MailView, MessageId,
+    SavedSearchId, TemplateId, ThreadDetail, ThreadId, ThreadPage, ThreadSummary,
 };
 use mail_core::rules::{
     self, AccountRules, MatchCount, RuleActions, RuleCriteria, RulesState, SavedRule,
@@ -2165,6 +2166,39 @@ pub async fn draft_save(
     };
     let _ = event.emit(&app);
     Ok(saved.id)
+}
+
+/// Keeps a message being written on this computer, while it can't be saved
+/// to Gmail until the app is updated (`compose::kept`).
+#[tauri::command]
+#[specta::specta]
+pub fn kept_draft_save(
+    state: State<'_, AppState>,
+    id: Option<KeptDraftId>,
+    account: AccountId,
+    draft: String,
+    refs: DraftRefs,
+) -> CmdResult<KeptDraftId> {
+    Ok(compose::kept::save(
+        &state.db.conn(),
+        id,
+        account,
+        &draft,
+        &refs,
+    )?)
+}
+
+/// The messages kept on this computer, to open again at start.
+#[tauri::command]
+#[specta::specta]
+pub fn kept_drafts_list(state: State<'_, AppState>) -> CmdResult<Vec<KeptDraft>> {
+    Ok(compose::kept::list(&state.db.conn())?)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn kept_draft_delete(state: State<'_, AppState>, id: KeptDraftId) -> CmdResult<()> {
+    Ok(compose::kept::delete(&state.db.conn(), id)?)
 }
 
 /// Deletes a saved draft (discarded), from Gmail too, and lists refresh
