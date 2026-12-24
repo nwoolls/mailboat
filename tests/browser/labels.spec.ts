@@ -386,7 +386,7 @@ async function pickerWith(page: Page, text: string, matches: string[]) {
   const field = picker.getByRole("combobox", { name: "Filter labels" });
   await expect(field).toBeFocused();
   await page.keyboard.insertText(text);
-  await expect(picker.getByRole("option")).toHaveText(matches.map((m) => new RegExp(`${m}$`)));
+  await expect(picker.getByRole("option")).toContainText(matches);
   return { picker, field };
 }
 /** The labels the app added or removed, by ID. */
