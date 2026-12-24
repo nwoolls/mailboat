@@ -1573,6 +1573,9 @@ const answer = (cmd: string, args: unknown): unknown => {
         remove: number[];
       };
       record(`threads_change_labels:${a.threadIds.join(",")}`);
+      // Which labels, for the label picker's tests.
+      const w = window as unknown as { __labelsChanged?: number[] };
+      (w.__labelsChanged ??= []).push(...a.add, ...a.remove);
       const result = threadsChanged(a.threadIds, "labels");
       const changed: {
         thread: number;
@@ -1621,6 +1624,7 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "label_create": {
       const { accountId, name } = args as { accountId: number; name: string };
+      record(`label_create ${name}`);
       return {
         id: 900,
         accountId,

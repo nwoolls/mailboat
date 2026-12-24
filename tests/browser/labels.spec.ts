@@ -292,7 +292,7 @@ test("the label picker stays inside the window when it grows with its button sti
   const opened = (await picker.boundingBox())!;
   // Filtered down to one line, then a window so short that the small
   // picker sits against its bottom edge, where the full one wouldn't fit.
-  const filter = picker.getByRole("textbox", { name: "Filter labels" });
+  const filter = picker.getByRole("combobox", { name: "Filter labels" });
   await filter.fill("zzzz");
   await expect
     .poll(async () => (await picker.boundingBox())!.height)
@@ -375,4 +375,70 @@ test("opened at a right-click low in the list, the label picker stays inside a s
     .toBe(true);
   // It stays at the point it opened at, across the window.
   expect(Math.abs((await picker.boundingBox())!.x - opened.x)).toBeLessThan(2);
+});
+
+/** The label picker, opened with `l`, with `text` typed in its field. */
+async function pickerWith(page: Page, text: string, matches: string[]) {
+  await open(page);
+  await page.getByRole("option").first().click();
+  await page.keyboard.press("l");
+  const picker = page.getByRole("dialog", { name: "Labels" });
+  const field = picker.getByRole("combobox", { name: "Filter labels" });
+  await expect(field).toBeFocused();
+  await page.keyboard.insertText(text);
+  await expect(picker.getByRole("option")).toContainText(matches);
+  return { picker, field };
+}
+/** The labels the app added or removed, by ID. */
+const labelsChanged = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __labelsChanged?: number[] }).__labelsChanged ?? []);
+
+test("Return on the picker's focused Create button creates, not the one label that matches", async ({
+  page,
+}) => {
+  const { picker } = await pickerWith(page, "trav", ["Travel"]);
+  await picker.getByRole("button", { name: "Create “trav”" }).focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => order(page)).toContain("label_create trav");
+});
+
+test("the arrow keys go back to the picker's field, so Return picks what they highlight", async ({
+  page,
+}) => {
+  const { picker, field } = await pickerWith(page, "r", ["Archive box", "Receipts", "Travel"]);
+  const highlighted = async (name: string) => {
+    const option = picker.getByRole("option", { name });
+    await expect(option).toHaveAttribute("aria-selected", "true");
+    // Heard from the field, which keeps the keyboard.
+    await expect(field).toHaveAttribute(
+      "aria-activedescendant",
+      (await option.getAttribute("id"))!,
+    );
+  };
+  const create = picker.getByRole("button", { name: "Create “r”" });
+  await create.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(field).toBeFocused();
+  await highlighted("Archive box");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await highlighted("Travel");
+  await create.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(field).toBeFocused();
+  await highlighted("Receipts");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => labelsChanged(page)).toEqual([102]);
+});
+
+test("Return on a focused label changes that one, not the one under the pointer", async ({
+  page,
+}) => {
+  const { picker } = await pickerWith(page, "r", ["Archive box", "Receipts", "Travel"]);
+  await picker.getByRole("option", { name: "Travel" }).focus();
+  const pointed = picker.getByRole("option", { name: "Receipts" });
+  await pointed.hover();
+  await expect(pointed).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => labelsChanged(page)).toEqual([103]);
 });
