@@ -219,8 +219,11 @@ fn convert(token: oauth2::basic::BasicTokenResponse) -> TokenResponse {
 /// What a token request with the paid client says once Google no longer
 /// accepts the secret built into this copy: it was rotated, and the old one
 /// turned off (docs/PAID.md). A newer copy carries the new one.
-pub const PAID_CLIENT_RETIRED: &str =
-    "This copy of the app can no longer sign in to Google. Update it to keep signing in.";
+pub const PAID_CLIENT_RETIRED: &str = concat!(
+    "A ",
+    env!("BRAND_NAME"),
+    " update is required to keep signing in to Google."
+);
 
 /// Maps token-endpoint failures onto the app's error kinds, in fixed
 /// words: the endpoint's description, an error code it made up and a
@@ -237,7 +240,7 @@ fn token_error(
         RequestTokenError::ServerResponse(resp)
             if paid && *resp.error() == BasicErrorResponseType::InvalidClient =>
         {
-            CoreError::PaidRoute(PAID_CLIENT_RETIRED.into())
+            CoreError::ClientRetired(PAID_CLIENT_RETIRED.into())
         }
         RequestTokenError::Request(e) if paid && e.untrusted => {
             CoreError::PaidRoute(super::pinned::UNTRUSTED_NETWORK.into())
@@ -926,9 +929,9 @@ mod tests {
             ))
         };
         let err = refresh_error(refused(), true);
-        assert_eq!(err.kind(), "paid_route");
+        assert_eq!(err.kind(), "client_retired");
         assert_eq!(err.to_string(), PAID_CLIENT_RETIRED);
-        assert_eq!(token_error(refused(), true).kind(), "paid_route");
+        assert_eq!(token_error(refused(), true).kind(), "client_retired");
         assert_eq!(refresh_error(refused(), false).kind(), "config");
         assert_eq!(token_error(refused(), false).kind(), "config");
     }

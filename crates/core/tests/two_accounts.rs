@@ -1231,6 +1231,77 @@ fn a_deleted_ids_never_come_back_for_another_account() {
     assert!(new_thread > gone_thread, "{new_thread} after {gone_thread}");
 }
 
+/// Nor is a deleted draft's or file's: a message being written holds them
+/// for as long as it's open, and could otherwise replace another account's
+/// draft or send its file.
+#[test]
+fn a_deleted_drafts_or_files_id_never_comes_back() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "sub-a", "a@x.example");
+    let b = add_account(&db, "sub-b", "b@x.example");
+    let file = |account: AccountId, name: &str| -> i64 {
+        store::upsert_thread(
+            &mut db.conn(),
+            account,
+            &thread(name, name, "p@x.example", "Plan", 1_000, &["INBOX"]),
+        )
+        .unwrap();
+        let message = db
+            .conn()
+            .query_row(
+                "SELECT id FROM messages WHERE account_id = ?1 AND gmail_message_id = ?2",
+                rusqlite::params![account, name],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let plan = [store::IncomingAttachment {
+            part_id: "1".into(),
+            filename: "plan.pdf".into(),
+            mime_type: "application/pdf".into(),
+            ..Default::default()
+        }];
+        let body = store::StoredBody {
+            html: None,
+            text: None,
+        };
+        store::set_body(&mut db.conn(), message, &body, &plan).unwrap();
+        let id = |db: &Db| -> i64 {
+            db.conn()
+                .query_row(
+                    "SELECT id FROM attachments WHERE message_id = ?1",
+                    [message],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        let first = id(&db);
+        // Fetched again, it keeps its ID.
+        store::set_body(&mut db.conn(), message, &body, &plan).unwrap();
+        assert_eq!(id(&db), first);
+        first
+    };
+    let gone = file(a.id, "m1");
+    store::delete_messages(&mut db.conn(), a.id, &["m1".to_string()]).unwrap();
+    assert!(file(b.id, "m1") > gone);
+
+    let draft = |account: AccountId| -> i64 {
+        db.conn()
+            .query_row(
+                &format!(
+                    "INSERT INTO drafts (id, account_id, gmail_draft_id, updated_at)
+                     VALUES ({}, ?1, 'd1', 0) RETURNING id",
+                    store::NEXT_DRAFT_ID
+                ),
+                [account],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    let gone = draft(a.id);
+    db.conn().execute("DELETE FROM drafts", []).unwrap();
+    assert!(draft(b.id) > gone);
+}
+
 /// A copy of the app from before IDs were kept (open on the same cache, as
 /// a development build beside the installed app can be) inserts without an
 /// ID, and SQLite would give it the deleted one: the database refuses that

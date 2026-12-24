@@ -23,7 +23,7 @@ import {
 } from "../../../shared/ui/icons";
 import { anchorBelow, type MenuAnchor } from "../../../shared/ui/Menu";
 import { labelSelection, sameSelection, type Selection } from "../../mailbox/model/views";
-import { syncBadge } from "../model/accounts";
+import { syncBadge, updateRequired } from "../model/accounts";
 import { containsLabel, type LabelNode } from "../model/labelTree";
 import { countText } from "../model/sidebar";
 
@@ -380,9 +380,12 @@ export function AccountProblem({
   name?: string;
 }) {
   const badge = syncBadge(state);
-  if (badge.tone !== "error" || state?.status === "authError") return null;
+  const update = !!state && updateRequired([state]);
+  if (!update && (badge.tone !== "error" || state?.status === "authError")) return null;
   return (
-    <div className="flex items-start gap-1.5 px-2 pb-1 text-xs text-danger">
+    <div
+      className={`flex items-start gap-1.5 px-2 pb-1 text-xs ${update ? "text-warn-ink" : "text-danger"}`}
+    >
       <AlertIcon size={13} className="mt-px shrink-0" />
       {name && <span className="shrink-0">{name}:</span>}
       <span className="selectable">{badge.label}</span>

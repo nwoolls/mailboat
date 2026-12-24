@@ -131,6 +131,14 @@ the paid route and the subscription ended, so their sync is paused and the
 banner above the mail shows. A key entered from the banner's Enter a key (any key the demo's stand-in
 for Polar accepts) brings the sync back.
 
+`MAILBOAT_DEMO_PAID=update bun run demo` starts as a copy whose built-in
+secret was turned off (docs/PAID.md → Rotating the secret): the "update is
+required" notice shows, the accounts read "Update required", and a message
+you write is kept on this computer. The notice offers the demo's made-up
+update, whose Install ends by saying the demo installs nothing. What was kept
+is gone when the demo quits, so it doesn't open again as it would after a real
+update.
+
 The pictures in the README and in [FEATURES.md](FEATURES.md) are taken from
 the demo, with scripts you can run again:
 [scripts/screenshots/README.md](../scripts/screenshots/README.md).

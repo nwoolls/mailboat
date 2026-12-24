@@ -151,6 +151,14 @@ pub const NEXT_MESSAGE_ID: &str = "MAX(COALESCE((SELECT MAX(id) FROM messages), 
 pub const NEXT_THREAD_ID: &str = "MAX(COALESCE((SELECT MAX(id) FROM threads), 0),
      COALESCE((SELECT last FROM row_ids WHERE name = 'threads'), 0)) + 1";
 
+/// The ID a new draft gets, as `NEXT_MESSAGE_ID` (`schema::MIGRATION_V44`).
+pub const NEXT_DRAFT_ID: &str = "MAX(COALESCE((SELECT MAX(id) FROM drafts), 0),
+     COALESCE((SELECT last FROM row_ids WHERE name = 'drafts'), 0)) + 1";
+
+/// The ID a new attachment gets, as `NEXT_DRAFT_ID`.
+pub const NEXT_ATTACHMENT_ID: &str = "MAX(COALESCE((SELECT MAX(id) FROM attachments), 0),
+     COALESCE((SELECT last FROM row_ids WHERE name = 'attachments'), 0)) + 1";
+
 /// Inserts or replaces a whole thread. Messages that disappeared from the
 /// thread are deleted, labels are replaced, and the thread's summary columns,
 /// derived labels and search index are rebuilt.
@@ -686,14 +694,17 @@ pub fn set_fetched_body(
         params![message, body.text.as_deref().unwrap_or("")],
     )?;
     let mut kept: Vec<String> = Vec::new();
-    for a in attachments {
-        tx.execute(
-            "INSERT INTO attachments (account_id, message_id, part_id, gmail_attachment_id, filename, mime_type, size, content_id, inline)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+    let insert = format!(
+            "INSERT INTO attachments (id, account_id, message_id, part_id, gmail_attachment_id, filename, mime_type, size, content_id, inline)
+             VALUES ({NEXT_ATTACHMENT_ID}, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT (account_id, message_id, part_id) DO UPDATE SET
                gmail_attachment_id = excluded.gmail_attachment_id, filename = excluded.filename,
                mime_type = excluded.mime_type, size = excluded.size,
-               content_id = excluded.content_id, inline = excluded.inline",
+               content_id = excluded.content_id, inline = excluded.inline"
+    );
+    for a in attachments {
+        tx.execute(
+            &insert,
             params![
                 account,
                 message,
