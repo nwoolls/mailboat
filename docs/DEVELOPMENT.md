@@ -7,7 +7,11 @@ Building, running and checking the app. For how it fits together, see
 
 - macOS with Xcode command line tools (its Swift compiler builds the
   Apple Intelligence helper; Apple Intelligence itself needs macOS 26+)
-- [Rust](https://rustup.rs) (stable)
+- [Rust](https://rustup.rs), the latest stable. CI installs whatever is
+  stable on the day it runs, so a new Rust release can bring clippy lints
+  that fail CI on code that passed before. Run `rustup update stable`
+  before starting work, and again after a Rust release (every six weeks),
+  so `bun run check` sees the same lints as CI.
 - [Bun](https://bun.sh): `brew install oven-sh/bun/bun`
 - Optional but recommended: an Apple Development certificate (free Apple ID,
   Xcode → Settings → Accounts → Manage Certificates → + Apple Development),
