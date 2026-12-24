@@ -13707,7 +13707,7 @@ Releasing).*
       *(Fixed 2026-12-24, branch `label-create-return`, the way Move to does
       it: the picker takes Return only from its field, a focused button keeps
       its own Return, and the arrow keys put the keyboard back in the
-      field.)*
+      field, which names the highlighted label to screen readers.)*
 
 - [ ] In a long list of labels, the arrow keys in the label picker can
       highlight a label that is out of view *(found 2026-12-24 while fixing

@@ -953,7 +953,7 @@ test("Label this email… shows and changes that email's own labels", async ({ p
   await travel.click();
   expect(await order(page)).toContain(`messages_change_labels:${id}`);
   await expect(travel).toHaveAttribute("aria-checked", "true");
-  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
+  await picker.getByRole("combobox", { name: "Filter labels" }).press("Escape");
   await expect(picker).toHaveCount(0);
 
   // Another email of the conversation doesn't have it.
@@ -1004,7 +1004,7 @@ async function labeledTwice(page: Page) {
   let picker = await emailLabels(page, 0);
   await archiveBox(picker).click();
   await expect(archiveBox(picker)).toHaveAttribute("aria-checked", "true");
-  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
+  await picker.getByRole("combobox", { name: "Filter labels" }).press("Escape");
   await expect(picker).toHaveCount(0);
 
   const first = Number(await page.getByRole("option").first().getAttribute("data-thread-id"));
@@ -1020,7 +1020,7 @@ async function labeledTwice(page: Page) {
   picker = page.getByRole("dialog", { name: "Labels" });
   await archiveBox(picker).click();
   await expect.poll(() => order(page)).toContain(`threads_change_labels:${first},${second}`);
-  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
+  await picker.getByRole("combobox", { name: "Filter labels" }).press("Escape");
   await expect(picker).toHaveCount(0);
   return { first, second, emails };
 }
@@ -1061,7 +1061,7 @@ test("Undo of a label added to conversations leaves it on an email that had it b
   const touched = undone.flatMap((c) => c.split(":")[1]!.split(",").map(Number));
   expect(touched).not.toContain(emails[0]);
   await expect(archiveBox(await emailLabels(page, 1))).toHaveAttribute("aria-checked", "false");
-  await page.getByRole("dialog", { name: "Labels" }).getByRole("textbox").press("Escape");
+  await page.getByRole("dialog", { name: "Labels" }).getByRole("combobox").press("Escape");
   await expect(archiveBox(await emailLabels(page, 0))).toHaveAttribute("aria-checked", "true");
 });
 
@@ -1083,7 +1083,7 @@ test("a label change Gmail takes only partly keeps Undo for the conversation tha
   const picker = page.getByRole("dialog", { name: "Labels" });
   await archiveBox(picker).click();
   await expect.poll(() => order(page)).toContain(`threads_change_labels:${first},${second}`);
-  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
+  await picker.getByRole("combobox", { name: "Filter labels" }).press("Escape");
   await expect(picker).toHaveCount(0);
   await expect(page.getByRole("status")).toContainText(
     "Couldn’t change labels on 1 of 2 conversations",
@@ -1117,7 +1117,7 @@ test("a label change made after Undo isn't overtaken by it", async ({ page }) =>
   await releaseOne(page);
   await expect.poll(kinds).toEqual(["threads_change_labels"]);
   await release(page);
-  await picker.getByRole("textbox", { name: "Filter labels" }).press("Escape");
+  await picker.getByRole("combobox", { name: "Filter labels" }).press("Escape");
   await expect(picker).toHaveCount(0);
   await expect(archiveBox(await emailLabels(page, 1))).toHaveAttribute("aria-checked", "true");
 });

@@ -1573,6 +1573,9 @@ const answer = (cmd: string, args: unknown): unknown => {
         remove: number[];
       };
       record(`threads_change_labels:${a.threadIds.join(",")}`);
+      // Which labels, for the label picker's tests.
+      const w = window as unknown as { __labelsChanged?: number[] };
+      (w.__labelsChanged ??= []).push(...a.add, ...a.remove);
       const result = threadsChanged(a.threadIds, "labels");
       const changed: {
         thread: number;

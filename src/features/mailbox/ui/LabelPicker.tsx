@@ -91,6 +91,10 @@ export function LabelPicker({
             ref={field}
             // Focus goes straight to the field so typing filters at once.
             autoFocus
+            role="combobox"
+            aria-expanded
+            aria-autocomplete="list"
+            aria-activedescendant={highlighted ? optionId(highlighted) : undefined}
             value={text}
             onChange={(e) => {
               setText(e.target.value);
@@ -112,6 +116,7 @@ export function LabelPicker({
               return (
                 <button
                   key={label.id}
+                  id={optionId(label)}
                   type="button"
                   role="option"
                   aria-selected={label === highlighted}
@@ -152,3 +157,5 @@ export function LabelPicker({
     </div>
   );
 }
+
+const optionId = (label: Label) => `label-picker-${label.id}`;
