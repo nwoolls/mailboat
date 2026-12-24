@@ -376,3 +376,39 @@ test("opened at a right-click low in the list, the label picker stays inside a s
   // It stays at the point it opened at, across the window.
   expect(Math.abs((await picker.boundingBox())!.x - opened.x)).toBeLessThan(2);
 });
+
+/** The label picker, opened with `l`, with `text` typed in its field. */
+async function pickerWith(page: Page, text: string) {
+  await open(page);
+  await page.getByRole("option").first().click();
+  await page.keyboard.press("l");
+  const picker = page.getByRole("dialog", { name: "Labels" });
+  const field = picker.getByRole("textbox", { name: "Filter labels" });
+  await expect(field).toBeFocused();
+  await page.keyboard.insertText(text);
+  await expect(picker.getByRole("option")).toHaveCount(1);
+  return { picker, field };
+}
+
+test("Return on the picker's focused Create button creates, not the one label that matches", async ({
+  page,
+}) => {
+  const { picker } = await pickerWith(page, "trav");
+  await picker.getByRole("button", { name: "Create “trav”" }).focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => order(page)).toContain("label_create trav");
+});
+
+test("the arrow keys go back to the picker's field, so Return picks what they highlight", async ({
+  page,
+}) => {
+  const { picker, field } = await pickerWith(page, "trav");
+  await picker.getByRole("button", { name: "Create “trav”" }).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(async () => (await order(page)).some((c) => c.startsWith("threads_change_labels:")))
+    .toBe(true);
+  expect(await order(page)).not.toContain("label_create trav");
+});

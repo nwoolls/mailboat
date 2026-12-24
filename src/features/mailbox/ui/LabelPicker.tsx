@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Label, ThreadSummary } from "../../../platform/tauri/bindings";
 import { nextMenuIndex } from "../../../shared/lib/menuNavigation";
 import type { MenuAnchor } from "../../../shared/ui/Menu";
@@ -41,6 +41,7 @@ export function LabelPicker({
   onClose: () => void;
 }) {
   const ref = usePickerPopover(anchor, follow, onClose);
+  const field = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [at, setAt] = useState(-1);
   const accounts = new Set(targets.map((t) => t.accountId));
@@ -58,9 +59,12 @@ export function LabelPicker({
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       setAt(nextMenuIndex(highlighted ? shown.indexOf(highlighted) : -1, shown.length, e.key));
-    } else if (e.key === "Enter") {
+      // Return picks the highlighted label only from the field.
+      field.current?.focus();
+    } else if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
+      // Only from the field: a button the keyboard is on does its own.
       e.preventDefault();
-      // With one match, Enter picks it without arrowing to it first.
+      // With one match, Return picks it without arrowing to it first.
       const pick = highlighted ?? (shown.length === 1 ? shown[0] : undefined);
       if (pick) onToggle(pick);
       else if (fresh) onCreate(fresh);
@@ -84,6 +88,7 @@ export function LabelPicker({
       ) : (
         <>
           <input
+            ref={field}
             // Focus goes straight to the field so typing filters at once.
             autoFocus
             value={text}

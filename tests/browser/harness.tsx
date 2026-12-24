@@ -1621,6 +1621,7 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "label_create": {
       const { accountId, name } = args as { accountId: number; name: string };
+      record(`label_create ${name}`);
       return {
         id: 900,
         accountId,

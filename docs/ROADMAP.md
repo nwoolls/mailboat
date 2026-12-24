@@ -13700,10 +13700,19 @@ Releasing).*
       its place in the account's queue (`undoPressed` in
       `useThreadAction.ts`); the others could do the same.
 
-- [ ] In the label picker, Return on the focused Create button acts on the
+- [x] In the label picker, Return on the focused Create button acts on the
       only label that matches instead *(found in the Move to review,
       2026-12-24)*. Its key handler takes Return from anywhere in the
       picker; Move to takes it only from the search field.
+      *(Fixed 2026-12-24, branch `label-create-return`, the way Move to does
+      it: the picker takes Return only from its field, a focused button keeps
+      its own Return, and the arrow keys put the keyboard back in the
+      field.)*
+
+- [ ] In a long list of labels, the arrow keys in the label picker can
+      highlight a label that is out of view *(found 2026-12-24 while fixing
+      the entry above, from reading the code)*. The list doesn't scroll to
+      the highlighted label; Move to's does.
 
 - [x] Some shipping emails got no shipment card *(owner, 2026-12-19)*. One
       kind names the carrier in parentheses between the label and the
