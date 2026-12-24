@@ -4123,6 +4123,17 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       sign-in), so the composer offers "Try again, or send it" and the
       installer stops to keep the draft; the design should give a way to
       keep the edits before updating)*
+      *(2026-12-24: mockups for the owner, "Round 4" on the paid option's
+      design canvas; nothing is built yet. E1: a notice at the top right, "Update
+      to keep signing in", that looks for an update at once and offers
+      Install and restart. It has no Later and no close, since nothing
+      syncs until the update is installed, and the sidebar's sync line
+      says the same. If the check fails, it offers Try again and a link to
+      the download page. E2: a message being written then can't be saved
+      or sent; the proposal keeps its text on this computer and reopens it
+      after the restart, so Install no longer stops. Open for the owner: a
+      copy kept on this computer, or a Copy text button instead. Never
+      shown on the free route)*
 - [ ] Polar store: monthly and yearly (yearly discounted), license keys
       for up to 3 devices, any number of accounts, a 14-day trial with no
       card, and 100% discount codes for free licenses (owner, friends,
@@ -13996,6 +14007,20 @@ Releasing).*
       Effort: medium (a small event form; AI could suggest the time if
       the owner chose a provider for it)
       *(moved from "Later / unscheduled" → Gmail and Google features, if there's room, 2026-12-17)*
+      *(2026-12-24: mockups for the owner on a design canvas of their own,
+      and nothing is built yet. "Create event…" in the email's ⋯ menu (and ⌘K), a
+      New event sheet over the reader, and an "Added to Calendar" toast
+      with Undo and Open. Proposed defaults: the subject as the title
+      (without Re: and Fwd:); everyone on the email except you as guests,
+      not invited unless "Send invitations" is ticked; without AI, the next
+      whole hour today for an hour; with AI (only if the owner chose a
+      provider for this feature), the time found in the email, marked as
+      suggested; notes with a line naming the email and its text below;
+      the account the email came to, shown by its dot. Open for the owner:
+      the email's text in the notes, or only the line; whether the email
+      shows the event afterwards in the invitation card's style; and
+      whether, without AI, the app should find plain dates ("Friday at 4")
+      itself)*
 
 - [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply
       from the GotEmail and bytemail notes in "Later / unscheduled", and
@@ -14031,6 +14056,34 @@ Releasing).*
       The reply-kind menu has no shortcut: the mouse and screen readers
       reach it. The text editor used ⇧⌘B for block quote, so quote moves
       to Gmail's ⇧⌘9.
+
+- [ ] A Move to menu, like Gmail's *(owner, 2026-12-24)*. Moving a
+      conversation to a label takes two steps today: add the label (`l`),
+      then archive (`e`), with an Undo for each. Move to does both at once:
+      it adds the label and takes the conversation out of the Inbox, with
+      one toast and one Undo. In a label's own view it takes off that
+      label rather than the Inbox (check this against Gmail on the web
+      before building). Proposed, until the owner picks from the mockups:
+      - A menu of its own: type to filter the labels, one click or Return
+        moves and closes it, and typing a new name offers to create the
+        label and move there. Inbox is listed when the conversation isn't
+        in it; Spam and Trash do what their buttons do.
+      - A toolbar button beside Labels, Move to… in the More and
+        right-click menus and in ⌘K, and `v`, Gmail's key, which the app
+        doesn't use yet.
+      - Labels belong to one account, so with conversations from several
+        accounts chosen the menu shows the label picker's note about that in
+        place of the labels, with Spam and Trash still under it.
+      - Send both label changes to Gmail in one request
+        (`threads.modify`), as Mute does. Undo restores each email's labels
+        as they were (`labelUndo`) and returns to the Inbox only what was
+        there.
+      Mockups: the artifact "Move to menu"
+      (https://claude.ai/artifact/X1WLZEjnEYvxuZy2Ce3tuB). For the owner to
+      pick before any code: a menu of its own (A) or a Move choice inside
+      the label picker (B), and whether Spam and Trash are listed. The
+      owner asked for it in 0.7.0 or 1.0.0.
+      Permission: existing (`gmail.modify`).
 
 - [ ] Release docs: website, policy, `docs/FEATURES.md` and pictures for
       0.7.0, in one draft pull request merged after the release
