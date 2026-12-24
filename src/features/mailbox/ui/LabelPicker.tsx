@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { Label, ThreadSummary } from "../../../platform/tauri/bindings";
 import { nextMenuIndex } from "../../../shared/lib/menuNavigation";
 import type { MenuAnchor } from "../../../shared/ui/Menu";
-import { filterLabels, newLabelName, pickerPlace } from "../model/labelPicker";
+import { filterLabels, newLabelName } from "../model/labelPicker";
 import { labelState } from "../model/threadActions";
 import { imeKey } from "../../../shared/lib/platform";
+import { usePickerPopover } from "./usePickerPopover";
 
 /**
  * Adds and removes user labels (`l`). Type to filter; ↑/↓ and Enter, or
@@ -12,10 +13,7 @@ import { imeKey } from "../../../shared/lib/platform";
  * conversation has the label, a dash that only some do. User labels belong
  * to one account, so a choice spanning accounts gets a note instead.
  *
- * Positioned and dismissed like `Menu` (a manual popover in the top layer),
- * but it keeps focus in its search field. It stays open while the window is
- * resized, so it moves then: with the button it opened from (`follow`), and
- * always back inside the window, as it does when it grows.
+ * Placed and dismissed by `usePickerPopover`.
  */
 export function LabelPicker({
   anchor,
@@ -42,13 +40,7 @@ export function LabelPicker({
   onCreate: (name: string) => void;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  const followNow = useRef(follow);
-  useEffect(() => {
-    close.current = onClose;
-    followNow.current = follow;
-  });
+  const ref = usePickerPopover(anchor, follow, onClose);
   const [text, setText] = useState("");
   const [at, setAt] = useState(-1);
   const accounts = new Set(targets.map((t) => t.accountId));
@@ -57,62 +49,6 @@ export function LabelPicker({
   const highlighted = shown[Math.min(at, shown.length - 1)];
   // Typing a name no label has offers to create it, as Gmail does.
   const fresh = spansAccounts ? null : newLabelName(labels, text);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.showPopover();
-    // Opened from an email low in the reader, it moves up until it fits
-    // (its height is at most 70% of the window).
-    const place = (to: MenuAnchor) => {
-      const { left, top } = pickerPlace(
-        to,
-        { width: el.offsetWidth, height: el.offsetHeight },
-        { width: window.innerWidth, height: window.innerHeight },
-      );
-      el.style.left = `${left}px`;
-      el.style.top = `${top}px`;
-    };
-    place(anchor);
-    // Its button can move while it's open: a resize, then the toolbar
-    // measuring itself and moving Labels into More or back out, and the
-    // layout around it settling, each a frame or more later. A fixed number
-    // of frames after a resize wasn't always enough on a busy machine, so
-    // while it's open it checks its button every frame and moves only when
-    // the button has.
-    let last = anchor;
-    let frame = 0;
-    const track = () => {
-      const next = followNow.current?.();
-      if (next && (next.x !== last.x || next.y !== last.y || next.align !== last.align)) {
-        last = next;
-        place(last);
-      }
-      frame = requestAnimationFrame(track);
-    };
-    if (followNow.current) frame = requestAnimationFrame(track);
-    // The window's own size counts too (it keeps the picker inside), and so
-    // does the picker's: it grows when labels arrive or a filter is
-    // cleared, with its button standing still.
-    const onResize = () => place(last);
-    const grown = new ResizeObserver(onResize);
-    grown.observe(el);
-    const onPointerDown = (e: PointerEvent) => {
-      if (!(e.target instanceof Node && el.contains(e.target))) close.current();
-    };
-    const onBlur = () => close.current();
-    document.addEventListener("pointerdown", onPointerDown, true);
-    window.addEventListener("blur", onBlur);
-    window.addEventListener("resize", onResize);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      window.removeEventListener("blur", onBlur);
-      window.removeEventListener("resize", onResize);
-      grown.disconnect();
-      cancelAnimationFrame(frame);
-      if (el.matches(":popover-open")) el.hidePopover();
-    };
-  }, [anchor]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (imeKey(e)) return;

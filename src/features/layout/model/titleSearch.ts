@@ -32,7 +32,7 @@ export function searchPlacement(bar: number, leftEnd: number, rightStart: number
  * narrow for them, in the order they go (owner, 2026-11-14): Labels first,
  * Archive never.
  */
-export const OVERFLOW_ORDER = ["labels", "star", "read", "spam", "trash"] as const;
+export const OVERFLOW_ORDER = ["labels", "move", "star", "read", "spam", "trash"] as const;
 export type OverflowButton = (typeof OVERFLOW_ORDER)[number];
 
 /**

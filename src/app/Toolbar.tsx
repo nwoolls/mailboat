@@ -16,6 +16,7 @@ import {
   MarkReadIcon,
   MarkUnreadIcon,
   MoreIcon,
+  MoveToIcon,
   MoveToInboxIcon,
   ReaderToggleIcon,
   RestoreIcon,
@@ -33,7 +34,9 @@ const TRAFFIC_LIGHTS_WIDTH = IS_MAC ? 80 : 8;
 
 /** The Label button, which `l` also opens the picker under. */
 export const LABEL_BUTTON_ID = "toolbar-label";
-/** The More button: where the label picker opens once Labels has moved into it. */
+/** The Move to button, which `v` also opens its menu under. */
+export const MOVE_BUTTON_ID = "toolbar-move";
+/** The More button: where those two open once their button has moved into it. */
 export const MORE_BUTTON_ID = "toolbar-more";
 
 /** What a toggling button would do now, for the chosen conversations. */
@@ -45,6 +48,8 @@ export type ToolbarActions = {
   spam: Toggle;
   read: Toggle;
   star: Toggle;
+  /** Opens (or closes) the Move to menu under the button. */
+  move: ((button: HTMLElement) => void) | null;
   /** Opens (or closes) the label picker under the button. */
   label: ((button: HTMLElement) => void) | null;
   /** Opens (or closes) the More menu under the button. */
@@ -242,6 +247,18 @@ export function Toolbar({
             // Every chosen conversation is starred: the star lights up.
             pressed={unstar}
             tone={unstar ? "text-warn" : undefined}
+          />
+        )}
+        {!moved.has("move") && (
+          <ToolButton
+            overflowId="move"
+            appear={settled}
+            id={MOVE_BUTTON_ID}
+            icon={MoveToIcon}
+            label={(names.move ?? "") + many}
+            shortcut="v"
+            onClick={actions.move ?? undefined}
+            disabled={!actions.move}
           />
         )}
         {!moved.has("labels") && (

@@ -86,6 +86,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::label_palette,
             commands::label_delete,
             commands::threads_change_labels,
+            commands::threads_move_to_label,
+            commands::threads_undo_move,
             commands::messages_set_read,
             commands::messages_set_trashed,
             commands::messages_change_labels,

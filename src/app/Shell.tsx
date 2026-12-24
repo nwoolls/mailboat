@@ -21,6 +21,7 @@ import type {
   AccountId,
   Category,
   LabelChanged,
+  MovedEmail,
   MailView,
   MessageId,
   MessageMeta,
@@ -111,6 +112,8 @@ import {
   partlyRefusedMessage,
   undoActions,
   labelState,
+  movedBackMessage,
+  moveTo,
   labelToggle,
   leavesView,
   rowLeavesView,
@@ -123,6 +126,7 @@ import {
   toggleFor,
 } from "../features/mailbox/model/threadActions";
 import { LabelPicker } from "../features/mailbox/ui/LabelPicker";
+import { MoveMenu } from "../features/mailbox/ui/MoveMenu";
 import { ShortcutsHelp } from "../features/mailbox/ui/ShortcutsHelp";
 import { GO_TO_MS, goToView } from "../features/mailbox/model/shortcuts";
 import { useOlderMail, useRetryWhenSignedBackIn } from "../features/mailbox/ui/useOlderMail";
@@ -167,7 +171,7 @@ import {
   appCommands,
   type CommandId,
   conversationCommands,
-  muteTargets,
+  labelableRows,
   isCommandId,
   MENU_BAR,
   menuBarSpecs,
@@ -219,7 +223,13 @@ import { accelMatches, imeKey, IS_MAC, primaryKey } from "../shared/lib/platform
 import { focusSearch, SEARCH_INPUT_ID } from "./TitleSearch";
 import { hasAccountTerm } from "../features/search/model/builder";
 import { rememberSearch } from "../features/search/ui/history";
-import { LABEL_BUTTON_ID, MORE_BUTTON_ID, Toolbar, type ToolbarActions } from "./Toolbar";
+import {
+  LABEL_BUTTON_ID,
+  MORE_BUTTON_ID,
+  MOVE_BUTTON_ID,
+  Toolbar,
+  type ToolbarActions,
+} from "./Toolbar";
 
 import {
   keys,
@@ -290,6 +300,11 @@ import { selectedInMessage } from "../features/reader/ui/MessageFrame";
  */
 function labelPickerButton(): HTMLElement | null {
   return document.getElementById(LABEL_BUTTON_ID) ?? document.getElementById(MORE_BUTTON_ID);
+}
+
+/** What Move to opens under, as `labelPickerButton`. */
+function moveMenuButton(): HTMLElement | null {
+  return document.getElementById(MOVE_BUTTON_ID) ?? document.getElementById(MORE_BUTTON_ID);
 }
 
 /**
@@ -726,6 +741,11 @@ export function Shell() {
   const [rowMenu, setRowMenu] = useState<{ at: MenuAnchor; clicked: ThreadId } | null>(null);
   // The label picker opened from that menu acts on the menu's rows.
   const [labelFor, setLabelFor] = useState<ThreadId[] | null>(null);
+  // Move to, and the right-clicked rows it acts on (null: the chosen ones,
+  // with the menu following its button).
+  const [moveMenu, setMoveMenu] = useState<{ anchor: MenuAnchor; ids: ThreadId[] | null } | null>(
+    null,
+  );
   // The toolbar's More menu, under its button.
   const [moreAnchor, setMoreAnchor] = useState<MenuAnchor | null>(null);
   // A rule being made from mail ("Filter messages like these").
@@ -895,6 +915,7 @@ export function Shell() {
       setRangeEnd(null);
       setLabelAnchor(null);
       setLabelFor(null);
+      setMoveMenu(null);
       setMoreAnchor(null);
       setRowMenu(null);
       setSubscriptions(filter);
@@ -1195,6 +1216,18 @@ export function Shell() {
     },
     [mutateThreads],
   );
+  /** Undo of a move: each email gets the labels it had back. */
+  const undoMove = useCallback(
+    (moved: MovedEmail[], action: ThreadAction) => {
+      const ids = [...new Set(moved.map((m) => m.thread))];
+      if (ids.length === 0) return;
+      mutateThreads({ ids, action, undoMove: moved }).catch((error: Error) =>
+        showToast({ tone: "error", message: `Couldn’t undo the move: ${error.message}` }),
+      );
+      showToast({ message: movedBackMessage(ids.length) });
+    },
+    [mutateThreads],
+  );
   /**
    * Runs an action on the chosen conversations (or `ids`). If they leave
    * the current view, the next conversation is chosen as Settings → Viewing
@@ -1272,6 +1305,7 @@ export function Shell() {
         undone = true;
         if (undoWith) undoWith();
         else if (action.kind === "labels") undoLabels(done.labels, action, done.changed.length);
+        else if (action.kind === "move") undoMove(done.moved, action);
         else
           for (const undo of undoActions(action, done.changed, before))
             run(undo.action, undo.ids, true);
@@ -1346,6 +1380,7 @@ export function Shell() {
     [
       mutateThreads,
       undoLabels,
+      undoMove,
       selection.view,
       threads,
       selectedId,
@@ -1354,6 +1389,12 @@ export function Shell() {
       queryClient,
     ],
   );
+  // For work that acts once Gmail has answered (Move to a new label): by
+  // then the open conversation, or the view, may have changed.
+  const actNow = useRef(act);
+  useEffect(() => {
+    actNow.current = act;
+  });
   const lastUndo = toastUndo(toast);
   const { startNew: openNew, startFromTemplate: openFromTemplate } = compose;
   const startNew = useCallback(() => {
@@ -1660,8 +1701,8 @@ export function Shell() {
 
   /**
    * Runs a command on `rows` (the open or picked conversations, or the
-   * right-clicked ones). Labels opens the picker at `labelsAt`, or under
-   * the toolbar's Labels button.
+   * right-clicked ones). Labels and Move to open at `labelsAt`, or under
+   * their button in the toolbar.
    */
   const runCommand = (id: CommandId, rows = targets, labelsAt?: MenuAnchor) => {
     const command = commandsFor(rows).find((c) => c.id === id) ?? appList.find((c) => c.id === id);
@@ -1713,9 +1754,15 @@ export function Shell() {
         if (command.action)
           act(
             command.action,
-            muteTargets(rows).map((t) => t.id),
+            labelableRows(rows).map((t) => t.id),
           );
         return;
+      case "move": {
+        const button = moveMenuButton();
+        const at = labelsAt ?? (button ? anchorBelow(button) : null);
+        if (at) setMoveMenu({ anchor: at, ids: labelsAt ? ids : null });
+        return;
+      }
       case "labels": {
         const button = labelPickerButton();
         const at = labelsAt ?? (button ? anchorBelow(button) : null);
@@ -2024,7 +2071,7 @@ export function Shell() {
       const kind = plain ? toggles[e.key] : undefined;
       if (kind) {
         // Mute leaves out conversations that are only a draft, as its menu does.
-        const rows = kind === "mute" ? muteTargets(targets) : targets;
+        const rows = kind === "mute" ? labelableRows(targets) : targets;
         const action = rows.length > 0 ? toggleFor(kind, rows) : null;
         if (action) {
           e.preventDefault();
@@ -2046,6 +2093,12 @@ export function Shell() {
             targets.map((t) => t.id),
           );
         }
+        return;
+      }
+      if (plain && e.key === "v" && labelableRows(targets).length > 0) {
+        e.preventDefault();
+        const button = moveMenuButton();
+        if (button) setMoveMenu({ anchor: anchorBelow(button), ids: null });
         return;
       }
       if (plain && e.key === "l" && targets.length > 0) {
@@ -2242,6 +2295,11 @@ export function Shell() {
     spam: toggle("spam"),
     read: toggle("read"),
     star: toggle("star"),
+    move:
+      labelableRows(targets).length > 0 && !covered
+        ? (button: HTMLElement) =>
+            setMoveMenu((open) => (open ? null : { anchor: anchorBelow(button), ids: null }))
+        : null,
     label:
       targets.length > 0 && !covered
         ? (button: HTMLElement) => {
@@ -2259,6 +2317,14 @@ export function Shell() {
   const pickerIds = pickerRows.map((t) => t.id);
   const pickerAccount = pickerRows[0]?.accountId;
   const pickerLabels = labels.filter((l) => l.accountId === pickerAccount);
+  // Move to's conversations, without those that are only a draft.
+  const movedIds = moveMenu?.ids;
+  const moveRows = labelableRows(
+    movedIds ? threads.filter((t) => movedIds.includes(t.id)) : targets,
+  );
+  const moveIds = moveRows.map((t) => t.id);
+  const moveAccount = moveRows[0]?.accountId;
+  const moveLabels = labels.filter((l) => l.accountId === moveAccount);
   // The right-click menu's conversations, and what each action would do.
   const menuRows = rowMenu ? menuTargets(threads, checked, rowMenu.clicked) : [];
 
@@ -2780,6 +2846,36 @@ export function Shell() {
             setLabelAnchor(null);
             setLabelFor(null);
           }}
+        />
+      )}
+      {moveMenu && moveRows.length > 0 && (
+        <MoveMenu
+          anchor={moveMenu.anchor}
+          follow={
+            moveMenu.ids
+              ? undefined
+              : () => {
+                  const button = moveMenuButton();
+                  return button ? anchorBelow(button) : null;
+                }
+          }
+          labels={moveLabels}
+          viewing={selection.view.kind === "userLabel" ? selection.view.labelId : null}
+          targets={moveRows}
+          onMove={(label) => act(moveTo(label, moveRows, moveLabels), moveIds)}
+          onAction={(action) => act(action, moveIds)}
+          onCreate={(name) => {
+            if (moveAccount === undefined) return;
+            unwrap(commands.labelCreate(moveAccount, name))
+              .then((label) => actNow.current(moveTo(label, moveRows, moveLabels), moveIds))
+              .catch((e: unknown) =>
+                showToast({
+                  tone: "error",
+                  message: `Couldn’t create the label: ${e instanceof Error ? e.message : String(e)}`,
+                }),
+              );
+          }}
+          onClose={() => setMoveMenu(null)}
         />
       )}
       {emailLabels && emailLabelsThread && emailLabelsOf && (

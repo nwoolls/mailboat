@@ -18,6 +18,8 @@ import {
   leavesView,
   markPartlyTrashed,
   moveAfterRemoval,
+  movedBackMessage,
+  moveTo,
   nextAfterRemoval,
   rowLeavesView,
   selectionAfterUndo,
@@ -27,6 +29,7 @@ import {
   withAction,
   withDetailAction,
 } from "./threadActions";
+import { MUTE_LABEL } from "./mute";
 
 const thread = (id: number, over: Partial<ThreadSummary> = {}): ThreadSummary => ({
   id,
@@ -729,5 +732,68 @@ describe("labelUndo", () => {
         [travel],
       ),
     ).toEqual([]);
+  });
+});
+
+describe("Move to a label", () => {
+  const work = label(7, "Work");
+  const travel = label(8, "Travel");
+  const muted = label(9, MUTE_LABEL);
+  const move = (rows = [thread(1)]) => moveTo(travel, rows, [work, travel, muted]);
+
+  // As Gmail's Move to does (owner, 2026-12-24).
+  it("takes the place of every label and the Inbox, but not of Mute", () => {
+    const row = updateSummary(move(), thread(1, { labelIds: [7, 9], muted: true, starred: true }));
+    expect(row).toMatchObject({ labelIds: [9, 8], inInbox: false, muted: true, starred: true });
+    // Already on it: once, still.
+    expect(updateSummary(move(), thread(1, { labelIds: [8, 7] })).labelIds).toEqual([8]);
+  });
+
+  it("leaves the Inbox, Spam, Trash and other labels' views, and stays elsewhere", () => {
+    const leaves = (view: Parameters<typeof leavesView>[1]) => leavesView(move(), view);
+    expect(leaves(inbox)).toBe(true);
+    expect(leaves({ kind: "inboxCategory", category: "social" })).toBe(true);
+    expect(leaves({ kind: "system", label: "spam" })).toBe(true);
+    expect(leaves({ kind: "userLabel", labelId: 7 })).toBe(true);
+    expect(leaves({ kind: "userLabel", labelId: 8 })).toBe(false);
+    expect(leaves({ kind: "userLabel", labelId: 9 })).toBe(false);
+    expect(leaves({ kind: "allMail" })).toBe(false);
+    expect(leaves({ kind: "system", label: "starred" })).toBe(false);
+    // One only partly in the Trash keeps its deleted emails there.
+    const trash = { kind: "system", label: "trash" } as const;
+    expect(rowLeavesView(move(), trash, thread(1, { inTrash: true }))).toBe(true);
+    expect(rowLeavesView(move(), trash, thread(1))).toBe(false);
+  });
+
+  it("changes each email of an open conversation", () => {
+    const detail = {
+      thread: thread(1, { labelIds: [7, 9] }),
+      labels: [work, muted],
+      messages: [
+        { id: 1, labelIds: [7], inInbox: true, trashed: false },
+        { id: 2, labelIds: [9], inInbox: true, trashed: true },
+      ],
+    } as unknown as ThreadDetail;
+    const next = withDetailAction(detail, move())!;
+    expect(next.labels.map((l) => l.id).toSorted()).toEqual([8, 9]);
+    expect(next.messages.map((m) => m.labelIds)).toEqual([[8], [9, 8]]);
+    expect(next.messages.map((m) => [m.inInbox, m.trashed])).toEqual([
+      [false, false],
+      [false, true],
+    ]);
+  });
+
+  it("shows opened emails again only when it takes them out of Spam or the Trash", () => {
+    expect(changesOpenedEmails(move())).toBe(false);
+    expect(changesOpenedEmails(move([thread(1, { inSpam: true })]))).toBe(true);
+  });
+
+  it("says where they went", () => {
+    expect(actionMessage(move(), 1)).toBe("Conversation moved to “Travel”");
+    expect(actionMessage(move(), 3)).toBe("3 conversations moved to “Travel”");
+    expect(movedBackMessage(1)).toBe("Conversation moved back");
+    expect(partlyRefusedMessage(move(), 1, 3, "no")).toBe(
+      "Couldn’t move 1 of 3 conversations to “Travel”: no",
+    );
   });
 });

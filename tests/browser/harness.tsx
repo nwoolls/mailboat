@@ -318,6 +318,9 @@ const shellChanges = new Map<
   number,
   { starred?: boolean; unread?: boolean; inInbox?: boolean; inTrash?: boolean }
 >();
+/** `?mode=shell`: conversations moved to a label (`threads_move_to_label`),
+ * gone from the lists until Undo. */
+const movedThreads = new Set<number>();
 /** The conversation the app last asked for (`thread_get`). */
 let openedThread: number | null = null;
 /**
@@ -799,6 +802,7 @@ function threadsChanged(ids: number[], what: string) {
     refused,
     error: refused.length > 0 ? error : null,
     labels: [],
+    moved: [],
   };
 }
 
@@ -1485,14 +1489,16 @@ const answer = (cmd: string, args: unknown): unknown => {
           inRowsView(args))
       )
         return {
-          threads: inbox().map((t, i) => ({
-            ...t,
-            ...(withLabels ? { labelIds: rowLabelIds[i] ?? [] } : {}),
-            ...(withCodes && isCodeEmail(t.subject) ? { signInCode: DEMO_CODE } : {}),
-            ...(trashedRows.has(i) ? { inTrash: true, inInbox: false } : {}),
-            accountId: accountOfRow(i),
-            ...shellChanges.get(t.id),
-          })),
+          threads: inbox()
+            .map((t, i) => ({
+              ...t,
+              ...(withLabels ? { labelIds: rowLabelIds[i] ?? [] } : {}),
+              ...(withCodes && isCodeEmail(t.subject) ? { signInCode: DEMO_CODE } : {}),
+              ...(trashedRows.has(i) ? { inTrash: true, inInbox: false } : {}),
+              accountId: accountOfRow(i),
+              ...shellChanges.get(t.id),
+            }))
+            .filter((t) => !movedThreads.has(t.id)),
           nextCursor: null,
         };
       return { threads: [], nextCursor: null };
@@ -1612,6 +1618,43 @@ const answer = (cmd: string, args: unknown): unknown => {
         }
       }
       return { ...result, labels: changed };
+    }
+    case "label_create": {
+      const { accountId, name } = args as { accountId: number; name: string };
+      return {
+        id: 900,
+        accountId,
+        gmailLabelId: "Label_900",
+        name,
+        kind: "user",
+        colorBg: null,
+        colorFg: null,
+        sidebar: "show",
+        onConversations: true,
+      };
+    }
+    case "threads_move_to_label": {
+      // Two emails a conversation.
+      const a = args as { threadIds: number[]; label: number };
+      const result = threadsChanged(a.threadIds, `moved=${a.label}`);
+      for (const id of result.changed) movedThreads.add(id);
+      return {
+        ...result,
+        moved: result.changed.flatMap((id) =>
+          [1, 2].map((n) => ({
+            thread: id,
+            message: id * 1000 + n,
+            added: [a.label],
+            removed: [],
+          })),
+        ),
+      };
+    }
+    case "threads_undo_move": {
+      const { moved } = args as { moved: { thread: number; message: number }[] };
+      record(`threads_undo_move:${moved.map((m) => m.message).join(",")}`);
+      for (const m of moved) movedThreads.delete(m.thread);
+      return null;
     }
     case "messages_set_read":
     case "messages_set_trashed":

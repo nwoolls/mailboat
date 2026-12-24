@@ -11,6 +11,7 @@ import type {
   Label,
   LabelChanged,
   MailView,
+  MovedEmail,
   OpenedMessage,
   ThreadDetail,
   ThreadId,
@@ -37,22 +38,31 @@ export type ActionVars = {
   ids: ThreadId[];
   action: ThreadAction;
   exact?: readonly LabelChanged[];
+  /** An Undo of `action`, a move: each email's labels put back as they were. */
+  undoMove?: readonly MovedEmail[];
 };
 
 /**
  * What an action did, every account's part together. Gmail takes each
  * conversation on its own, so it can take some and refuse others: then
  * `error` says why, and Undo puts back only `changed` (`labels`, for a
- * label change). An action that changed nothing fails instead.
+ * label change; `moved`, for a move). An action that changed nothing fails instead.
  */
 export type ActionDone = {
   changed: ThreadId[];
   refused: ThreadId[];
   error: Error | null;
   labels: LabelChanged[];
+  moved: MovedEmail[];
 };
 
-const nothingDone = (): ActionDone => ({ changed: [], refused: [], error: null, labels: [] });
+const nothingDone = (): ActionDone => ({
+  changed: [],
+  refused: [],
+  error: null,
+  labels: [],
+  moved: [],
+});
 
 /** The emails an exact label Undo changes, with the labels it names. */
 const exactUndo = (exact: readonly LabelChanged[], action: ThreadAction) =>
@@ -127,10 +137,11 @@ async function settleAll(
       done.error ??= result.reason as Error;
       return;
     }
-    const { changed, refused, error, labels } = result.value;
+    const { changed, refused, error, labels, moved } = result.value;
     done.changed.push(...changed);
     done.refused.push(...refused);
     done.labels.push(...labels);
+    done.moved.push(...moved);
     if (error) done.error ??= new IpcError(error);
   });
   if (done.error && done.changed.length === 0) throw done.error;
@@ -152,6 +163,8 @@ function send(ids: ThreadId[], action: ThreadAction): Promise<ThreadsChanged> {
       return unwrap(commands.threadsSetSpam(ids, action.spam));
     case "mute":
       return unwrap(commands.threadsSetMuted(ids, action.muted));
+    case "move":
+      return unwrap(commands.threadsMoveToLabel(ids, action.to.id));
     case "labels":
       return unwrap(
         commands.threadsChangeLabels(
@@ -170,7 +183,17 @@ function send(ids: ThreadId[], action: ThreadAction): Promise<ThreadsChanged> {
  * a label change also with the emails it changed, for its Undo
  * (`labelUndo`).
  */
-async function run(qc: QueryClient, { ids, action, exact }: ActionVars): Promise<ActionDone> {
+async function run(
+  qc: QueryClient,
+  { ids, action, exact, undoMove }: ActionVars,
+): Promise<ActionDone> {
+  if (undoMove && action.kind === "move") {
+    // A move is within one account, its label's.
+    await mailChanges.run(action.to.accountId, () =>
+      unwrap(commands.threadsUndoMove([...undoMove])),
+    );
+    return nothingDone();
+  }
   if (exact) {
     // An exact Undo changes emails, each request alone; any refusal fails
     // it, and nothing is undone again from it.
@@ -232,7 +255,10 @@ export function useThreadAction() {
     // connection (TanStack's default), rather than failing and being
     // undone. The app's other mutations run offline (`createQueryClient`).
     networkMode: "online",
-    onMutate: async ({ ids, action, exact }) => {
+    onMutate: async ({ ids, action, exact, undoMove }) => {
+      // The conversations left the lists they'd come back to, so there's
+      // nothing to change ahead: they're read again once it's done.
+      if (undoMove) return [];
       // Before any list loses its rows: the request finds their accounts.
       for (const id of ids) accountOf(qc, id);
       await qc.cancelQueries({ queryKey: ["threads"] });

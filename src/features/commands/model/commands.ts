@@ -38,6 +38,7 @@ export type ConversationCommandId =
   | "summarize"
   | "translate"
   | ToggleKind
+  | "move"
   | "labels"
   | "filterLike"
   | "saveAsTemplate"
@@ -84,9 +85,9 @@ const TOGGLES: { kind: ToggleKind; key: string; accel?: string; idle: string }[]
  * them are off, so a menu shortcut can't archive mid-sentence. The AI ones
  * are on while their provider is ready (Settings → AI).
  */
-/** The rows Mute acts on: Gmail puts no label on a draft, so a
- *  conversation that is only a draft is left out (menus, ⌘K and `m`). */
-export function muteTargets<T extends Pick<ThreadSummary, "onlyDraft">>(rows: readonly T[]): T[] {
+/** The rows Mute and Move to act on: Gmail puts no label on a draft, so a
+ *  conversation that is only a draft is left out (menus, ⌘K, `m` and `v`). */
+export function labelableRows<T extends Pick<ThreadSummary, "onlyDraft">>(rows: readonly T[]): T[] {
   return rows.filter((r) => !r.onlyDraft);
 }
 
@@ -128,12 +129,14 @@ export function conversationCommands(
   };
   commands.push(...TOGGLES.map((t) => toggle(t)));
   commands.push(
+    // Gmail's key. No menu bar shortcut: Mail's own Move to has none.
+    { id: "move", title: "Move to…", key: "v", enabled: some && labelableRows(rows).length > 0 },
     { id: "labels", title: "Labels…", key: "l", enabled: some },
     // The app's own Mute, kept in Gmail as a label (`mail_core::mute`).
     // Gmail's key; Mail has no Mute, so no menu bar shortcut. Gmail puts
     // no label on a draft, so a conversation that is only a draft can't
     // be muted.
-    toggle({ kind: "mute", key: "m", idle: "Mute" }, muteTargets(rows)),
+    toggle({ kind: "mute", key: "m", idle: "Mute" }, labelableRows(rows)),
     {
       id: "filterLike",
       title: rows.length > 1 ? "Filter messages like these…" : "Filter messages like this…",
@@ -285,6 +288,7 @@ export const MENU_BAR: MenuSpec[] = [
       "read",
       "star",
       "spam",
+      "move",
       "labels",
       "mute",
       "-",

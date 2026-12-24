@@ -61,17 +61,20 @@ describe("the title bar's search box", () => {
 });
 
 describe("toolbar buttons moving into More", () => {
-  // The macOS bar's right-hand buttons without the five that can move.
+  // The macOS bar's right-hand buttons without the six that can move.
   const fixed = 332 - 5 * 30;
   const moved = (bar: number) => overflowCount(bar, LEFT_END, fixed, 30);
 
   it("moves none while everything fits", () => {
     expect(moved(1280)).toBe(0);
-    expect(moved(LEFT_END + fixed + 5 * 30 + 2 * SEARCH_GAP + SEARCH_WIDTH.min)).toBe(0);
+    expect(
+      moved(LEFT_END + fixed + OVERFLOW_ORDER.length * 30 + 2 * SEARCH_GAP + SEARCH_WIDTH.min),
+    ).toBe(0);
   });
 
   it("moves them one at a time as the window narrows, and never more than there are", () => {
-    const widest = LEFT_END + fixed + 5 * 30 + 2 * SEARCH_GAP + SEARCH_WIDTH.min;
+    const widest =
+      LEFT_END + fixed + OVERFLOW_ORDER.length * 30 + 2 * SEARCH_GAP + SEARCH_WIDTH.min;
     expect(moved(widest - 1)).toBe(1);
     expect(moved(widest - 30)).toBe(1);
     expect(moved(widest - 31)).toBe(2);
@@ -80,7 +83,7 @@ describe("toolbar buttons moving into More", () => {
   });
 
   it("starts with Labels and keeps Archive", () => {
-    expect(OVERFLOW_ORDER[0]).toBe("labels");
+    expect(OVERFLOW_ORDER.slice(0, 2)).toEqual(["labels", "move"]);
     expect(OVERFLOW_ORDER).not.toContain("archive");
   });
 });

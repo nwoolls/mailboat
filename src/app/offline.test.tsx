@@ -11,6 +11,7 @@ const answers: Record<string, unknown> = {
     refused: [],
     error: null,
     labels: [],
+    moved: [],
   } satisfies ThreadsChanged,
   messagesSetRead: null,
   threadsLoadOlder: { added: 0, exhausted: true, failed: 0 } satisfies OlderLoaded,

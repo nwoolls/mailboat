@@ -157,6 +157,13 @@ export const commands = {
 	 */
 	threadsChangeLabels: (threadIds: ThreadId[], add: LabelId[], remove: LabelId[]) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_change_labels", { threadIds, add, remove })),
 	/**
+	 *  Move to: gives threads this user label in place of all their labels, the
+	 *  Inbox included. They must be in the label's account.
+	 */
+	threadsMoveToLabel: (threadIds: ThreadId[], label: LabelId) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_move_to_label", { threadIds, label })),
+	/**  Undo of `threads_move_to_label`: each email's labels as they were. */
+	threadsUndoMove: (moved: MovedEmail[]) => typedError<null, AppError>(__TAURI_INVOKE("threads_undo_move", { moved })),
+	/**
 	 *  Marks emails read or unread, each alone rather than its whole
 	 *  conversation ("Mark unread from here"). Routed per account like
 	 *  `threads_set_read`.
@@ -2108,6 +2115,17 @@ export type Moment =
  */
 { kind: "local"; time: string; zone: string | null };
 
+/**
+ *  An email Move to changed, and the labels it gained and lost (user labels,
+ *  and INBOX, SPAM or TRASH), so Undo can put back exactly those.
+ */
+export type MovedEmail = {
+	thread: ThreadId,
+	message: MessageId,
+	added: LabelId[],
+	removed: LabelId[],
+};
+
 /**  An import to start. */
 export type NewImport = {
 	accountId: AccountId,
@@ -3017,6 +3035,11 @@ export type ThreadsChanged = {
 	 *  that went through, for an exact Undo (`label_changes`).
 	 */
 	labels: LabelChanged[],
+	/**
+	 *  For Move to: the emails it changed, for its Undo
+	 *  (`threads_undo_move`).
+	 */
+	moved: MovedEmail[],
 };
 
 /**

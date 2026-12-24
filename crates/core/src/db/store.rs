@@ -1362,6 +1362,40 @@ pub fn thread_message_ids(conn: &Connection, thread: ThreadId) -> Result<Vec<Mes
     Ok(ids)
 }
 
+/// A label on an email.
+#[derive(Debug, Clone)]
+pub struct EmailLabel {
+    pub id: LabelId,
+    pub gmail_label_id: String,
+    pub kind: LabelKind,
+}
+
+/// A thread's emails, drafts left out (`thread_message_ids`), each with
+/// every label it has.
+pub fn thread_email_labels(
+    conn: &Connection,
+    thread: ThreadId,
+) -> Result<Vec<(MessageId, Vec<EmailLabel>)>> {
+    let mut stmt = conn.prepare(
+        "SELECT l.id, l.gmail_label_id, l.kind FROM message_labels ml
+         JOIN labels l ON l.id = ml.label_id WHERE ml.message_id = ?1 ORDER BY l.id",
+    )?;
+    let mut emails = Vec::new();
+    for message in thread_message_ids(conn, thread)? {
+        let labels = stmt
+            .query_map([message], |r| {
+                Ok(EmailLabel {
+                    id: r.get(0)?,
+                    gmail_label_id: r.get(1)?,
+                    kind: LabelKind::parse(&r.get::<_, String>(2)?),
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        emails.push((message, labels));
+    }
+    Ok(emails)
+}
+
 /// The owning account, thread and Gmail ID of a local message.
 pub fn message_ref(conn: &Connection, message: MessageId) -> Result<(AccountId, ThreadId, String)> {
     conn.query_row(
