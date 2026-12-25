@@ -82,7 +82,8 @@ const { useThreadAction } = await import("../features/mailbox/ui/useThreadAction
 const { useEmailChange } = await import("../features/reader/ui/useEmailChange");
 const { useOlderMail } = await import("../features/mailbox/ui/useOlderMail");
 const { ALL_INBOXES } = await import("../features/mailbox/model/views");
-const { keys, useClearCache, useMessageBcc, useThread } = await import("../shared/lib/queries");
+const { keys, useClearCache, useLicense, useMessageBcc, useThread } =
+  await import("../shared/lib/queries");
 
 function wrapper() {
   const client = createQueryClient();
@@ -383,5 +384,22 @@ describe("an email's Bcc", () => {
     await new Promise((done) => setTimeout(done, 0));
     expect(result.current.fetchStatus).toBe("idle");
     expect(called.mock.calls.filter(([name]) => name === "messageBcc")).toHaveLength(1);
+  });
+});
+
+// Settings → Privacy waits for the license, a local read: were its retry to
+// wait for the connection, the page would stay blank offline (review).
+describe("the license", () => {
+  it("is read again after a failure while the computer is offline", async () => {
+    onlineManager.setOnline(false);
+    errors.licenseStatus = { kind: "database", message: "locked" };
+    try {
+      const { result } = renderHook(() => useLicense(), { wrapper: wrapper() });
+      await waitFor(() => expect(result.current.isError).toBe(true), { timeout: 4000 });
+      expect(result.current.fetchStatus).toBe("idle");
+      expect(called.mock.calls.filter(([name]) => name === "licenseStatus")).toHaveLength(2);
+    } finally {
+      delete errors.licenseStatus;
+    }
   });
 });

@@ -9,8 +9,9 @@ import {
   isCloudProvider,
   leavesRows,
   notificationsLine,
+  polarUse,
+  type PolarUse,
   staysOnThisComputer,
-  usesPolar,
 } from "./privacy";
 
 // Only the fields the page reads; the rest of the settings don't matter here.
@@ -229,22 +230,31 @@ describe("Polar, on the paid route", () => {
   const paid = [{ oauthClient: "paid" }];
 
   it("is in touch with the app only on that route, or with a license here", () => {
-    expect(usesPolar(license({}), [])).toBe(false);
-    expect(usesPolar(license({}), own)).toBe(false);
-    expect(usesPolar(license({}), paid)).toBe(true);
+    expect(polarUse(license({}), [], false)).toBe("none");
+    expect(polarUse(license({}), own, false)).toBe("none");
+    expect(polarUse(license({}), paid, false)).toBe("used");
     // A key entered, the switch left undone: Polar is still asked daily.
-    expect(usesPolar(license({ state: "active" }), own)).toBe(true);
-    expect(usesPolar(license({ state: "endedRefused" }), paid)).toBe(true);
+    expect(polarUse(license({ state: "active" }), own, false)).toBe("used");
+    expect(polarUse(license({ state: "endedRefused" }), paid, false)).toBe("used");
     // A build without the paid option never asks, whatever the accounts say.
-    expect(usesPolar(license({ available: false }), paid)).toBe(false);
-    // The license couldn't be read: the accounts still say.
-    expect(usesPolar(undefined, paid)).toBe(true);
-    expect(usesPolar(undefined, own)).toBe(false);
+    expect(polarUse(license({ available: false }), paid, false)).toBe("none");
+  });
+
+  it("isn't left out when the license can't be read", () => {
+    expect(polarUse(undefined, own, true)).toBe("unread");
+    expect(polarUse(undefined, paid, false)).toBe("unread");
+    expect(polarUse(undefined, own, false)).toBe("none");
+    // Read before, then a later read failed: what was read still counts.
+    expect(polarUse(license({}), own, true)).toBe("none");
+    const polar = leavesRows(settings(), ids(1), 0, "unread").find((r) => r.id === "polar")!;
+    expect(polar.now).toContain("couldn't be read");
+    // Subscription isn't listed then, so there's nowhere to go.
+    expect(polar.change).toBeNull();
   });
 
   it("adds its row, what is kept for it, and the immediate update look", () => {
-    const without = leavesRows(settings(), ids(1), 0, false);
-    const rows = leavesRows(settings(), ids(1), 0, true);
+    const without = leavesRows(settings(), ids(1), 0, "none");
+    const rows = leavesRows(settings(), ids(1), 0, "used");
     expect(JSON.stringify(without)).not.toContain("Polar");
     expect(rows.map((r) => r.id)).toEqual([
       "google",
@@ -258,17 +268,17 @@ describe("Polar, on the paid route", () => {
     expect(polar.when).toContain("when you come back to the app");
     expect(polar.change?.section).toBe("subscription");
 
-    const updates = (s: AppSettings, onPolar: boolean) =>
+    const updates = (s: AppSettings, onPolar: PolarUse) =>
       leavesRows(s, ids(1), 0, onPolar).find((r) => r.id === "updates")!.when;
-    expect(updates(settings(), true)).toContain("at once when an update is required");
-    expect(updates(settings(), false)).not.toContain("required");
+    expect(updates(settings(), "used")).toContain("at once when an update is required");
+    expect(updates(settings(), "none")).not.toContain("required");
     // With the setting off, it waits to be asked (`RequiredUpdateNotice`).
-    expect(updates(settings({ autoCheckUpdates: false }), true)).not.toContain("required");
+    expect(updates(settings({ autoCheckUpdates: false }), "used")).not.toContain("required");
 
-    const titles = (onPolar: boolean) =>
+    const titles = (onPolar: PolarUse) =>
       staysOnThisComputer(settings(), onPolar).map((l) => l.title);
     const added = ["Your license", "A message waiting for an update"];
-    expect(titles(true).filter((t) => !titles(false).includes(t))).toEqual(added);
+    expect(titles("used").filter((t) => !titles("none").includes(t))).toEqual(added);
   });
 });
 

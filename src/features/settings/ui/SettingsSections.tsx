@@ -101,7 +101,7 @@ import { defaultMailAppRow } from "../model/mailApp";
 import { openAtLoginRow } from "../model/openAtLogin";
 import { describeImageCache, IMAGE_CACHE_SIZES } from "../model/imageCache";
 import { APP_NAME } from "../../../shared/lib/brand";
-import { leavesRows, staysOnThisComputer, usesPolar } from "../model/privacy";
+import { leavesRows, polarUse, staysOnThisComputer } from "../model/privacy";
 import type { SettingsSectionId } from "../model/sections";
 import { canCheck, describeUpdate, pageVersion } from "../../updates/model/update";
 import { checkForUpdates, installUpdate, useUpdateState } from "../../updates/ui/updateStore";
@@ -240,7 +240,7 @@ export function PrivacySection({
   if (!settings || (smtp.isPending && smtp.fetchStatus !== "idle")) return null;
   // Nor until it's known whether the app talks to Polar.
   if (license.isPending && license.fetchStatus !== "idle") return null;
-  const polar = usesPolar(license.data, accounts);
+  const polar = polarUse(license.data, accounts, license.isError);
   const mailServers = smtp.data ? smtp.data.length : smtp.isError ? null : 0;
   return (
     <>

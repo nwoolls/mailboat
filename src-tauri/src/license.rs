@@ -10,7 +10,7 @@
 //! the paid option they report it unavailable and change nothing.
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use mail_core::auth::pinned;
 use mail_core::auth::tokens::SecretStore;
@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager, State};
 use tauri_specta::Event;
+use tokio::time::Instant;
 
 use crate::error::CmdResult;
 use crate::state::AppState;
@@ -510,6 +511,68 @@ fn further_tries(opened: Option<Instant>, now: Instant) -> &'static [Duration] {
     }
 }
 
+/// The tries still to come after a return from Polar.
+#[derive(Default)]
+struct Tries {
+    /// When the next one is. Kept as a time, so a regular look in between
+    /// doesn't put it off.
+    next: Option<Instant>,
+    /// The waits after that one.
+    left: &'static [Duration],
+}
+
+impl Tries {
+    /// Once a look is done: sets the next try, unless one is already set.
+    fn set_next(&mut self) {
+        if let (None, Some((wait, rest))) = (self.next, self.left.split_first()) {
+            self.next = Some(Instant::now() + *wait);
+            self.left = rest;
+        }
+    }
+}
+
+/// Why the watcher looks at the license.
+#[derive(Debug, PartialEq, Eq)]
+enum Look {
+    /// The regular look.
+    Regular,
+    /// Someone came back to the app, `from_polar` or not, or one of the
+    /// further tries after that.
+    Back { from_polar: bool },
+}
+
+/// Waits for the next reason to look. Coming back again starts the tries
+/// over: this may be the return that follows the payment.
+async fn next_look(
+    tick: &mut tokio::time::Interval,
+    back: &tokio::sync::Notify,
+    opened: &Mutex<Option<Instant>>,
+    tries: &mut Tries,
+) -> Look {
+    let next = tries.next;
+    tokio::select! {
+        _ = tick.tick() => Look::Regular,
+        () = back.notified() => {
+            let opened = *opened.lock().unwrap();
+            *tries = Tries { next: None, left: further_tries(opened, Instant::now()) };
+            Look::Back { from_polar: !tries.left.is_empty() }
+        }
+        () = tokio::time::sleep_until(next.unwrap_or_else(Instant::now)), if next.is_some() => {
+            tries.next = None;
+            Look::Back { from_polar: true }
+        }
+    }
+}
+
+/// Whether the paid accounts should try a pass now: whether the license
+/// allows the paid client changed since the `last` look, or with this one's
+/// check (`before` it, `after` it). The second covers a computer that slept
+/// past the 7 days: its accounts can stop on the license before the check
+/// that renews it, with both looks ending in a yes.
+fn should_sync(last: bool, before: bool, after: bool) -> bool {
+    last != after || before != after
+}
+
 /// Keeps the license current while the app runs: asks Polar when a check
 /// is due (looking every 5 minutes), and as someone comes back to the app
 /// while its last answer wasn't a yes.
@@ -520,52 +583,43 @@ pub fn watch(app: AppHandle, db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
     tauri::async_runtime::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(5 * 60));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let mut allowed = license::allows_paid_client(&db, Some(&endpoint));
-        let mut tries: &[Duration] = &[];
+        let mut last = license::allows_paid_client(&db, Some(&endpoint));
+        let mut tries = Tries::default();
         loop {
-            // None: the regular look. Otherwise someone came back, and
-            // whether from Polar.
-            let mut back = None;
-            let next = tries.first().copied();
-            tokio::select! {
-                _ = tick.tick() => {}
-                () = BACK.notified() => {
-                    let opened = *POLAR_OPENED.lock().unwrap();
-                    tries = further_tries(opened, Instant::now());
-                    back = Some(!tries.is_empty());
-                }
-                () = tokio::time::sleep(next.unwrap_or_default()), if next.is_some() => {
-                    tries = &tries[1..];
-                    back = Some(true);
-                }
-            }
+            let look = next_look(&mut tick, &BACK, &POLAR_OPENED, &mut tries).await;
+            let before = license::allows_paid_client(&db, Some(&endpoint));
             if matches!(license::has_record(&db), Ok(true)) {
                 // Built per look: none is needed without a license, and a
                 // client that couldn't be made is tried again at the next
                 // one.
                 if let Ok(http) = pinned::client() {
                     let secrets = secrets.as_ref();
-                    let done = match back {
-                        None => license::check_if_due(&db, secrets, &http, &endpoint).await,
-                        Some(polar) => {
-                            license::check_back(&db, secrets, &http, &endpoint, polar).await
+                    let done = match look {
+                        Look::Regular => {
+                            license::check_if_due(&db, secrets, &http, &endpoint).await
+                        }
+                        Look::Back { from_polar } => {
+                            license::check_back(&db, secrets, &http, &endpoint, from_polar).await
                         }
                     };
                     if matches!(done, Ok(Status::Active { .. } | Status::None)) {
-                        tries = &[];
+                        tries = Tries::default();
                     }
                 }
+            } else {
+                tries = Tries::default();
             }
+            tries.set_next();
             // Requests stop on their own once the license does, and work
             // again with it; this shows the paid accounts as paused, or
             // syncs them, now rather than at their next pass.
-            let now_allowed = license::allows_paid_client(&db, Some(&endpoint));
-            if allowed != now_allowed {
+            let after = license::allows_paid_client(&db, Some(&endpoint));
+            if should_sync(last, before, after) {
                 if let Some(state) = app.try_state::<AppState>() {
                     state.sync_paid_accounts();
                 }
             }
-            allowed = now_allowed;
+            last = after;
             // Also tells when the 7 days run out with no check at all.
             publish(&app, &db, false);
         }
@@ -865,6 +919,70 @@ mod tests {
         // Each try waits long enough for the check to be due.
         let gap = Duration::from_millis(license::BACK_FROM_POLAR_EVERY as u64);
         assert!(ASK_AGAIN.iter().all(|wait| *wait > gap));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_tries_keep_their_times_and_start_over_on_a_new_return() {
+        let start = Instant::now();
+        let secs = |s: u64| Duration::from_secs(s);
+        let back = tokio::sync::Notify::new();
+        let opened = Mutex::new(None);
+        let mut tries = Tries::default();
+        let mut tick = tokio::time::interval(secs(300));
+        let mut looks = Vec::new();
+        // The app comes to the front with nothing opened, then twice after
+        // opening Polar's page, the second time during the tries.
+        for _ in 0..10 {
+            let look = tokio::select! {
+                l = next_look(&mut tick, &back, &opened, &mut tries) => l,
+                () = async {
+                    let at = match looks.len() {
+                        1 => 100,
+                        2 => 285,
+                        6 => 340,
+                        _ => std::future::pending().await,
+                    };
+                    tokio::time::sleep_until(start + secs(at)).await;
+                    if at > 100 {
+                        *opened.lock().unwrap() = Some(start + secs(200));
+                    }
+                    back.notify_one();
+                    std::future::pending::<()>().await;
+                } => unreachable!(),
+            };
+            tries.set_next();
+            looks.push((start.elapsed().as_secs(), look));
+        }
+        let polar = |at| (at, Look::Back { from_polar: true });
+        assert_eq!(
+            looks,
+            [
+                (0, Look::Regular),
+                (100, Look::Back { from_polar: false }),
+                polar(285),
+                polar(295),
+                // The regular look doesn't put the next try off.
+                (300, Look::Regular),
+                polar(325),
+                // Another return, before the last try at 385: over again.
+                polar(340),
+                polar(350),
+                polar(380),
+                polar(440),
+            ]
+        );
+    }
+
+    #[test]
+    fn accounts_sync_when_the_license_changes_between_or_within_looks() {
+        assert!(!should_sync(true, true, true));
+        assert!(!should_sync(false, false, false));
+        // Ran out, or came back, since the last look or with this check.
+        assert!(should_sync(true, false, false));
+        assert!(should_sync(false, false, true));
+        assert!(should_sync(true, true, false));
+        // Slept past the 7 days, then renewed by this look's check.
+        assert!(should_sync(true, false, true));
     }
 
     #[tokio::test]

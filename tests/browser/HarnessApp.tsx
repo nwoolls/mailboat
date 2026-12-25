@@ -150,7 +150,11 @@ export function Harness({
           accounts={[account]}
           syncStates={states}
           onAccountRemoved={() => {}}
-          onSelect={() => {}}
+          // Recorded: where a link to another section goes.
+          onSelect={(section) => {
+            const w = window as unknown as { __order?: string[] };
+            (w.__order ??= []).push(`settings_select:${section}`);
+          }}
           // Recorded, so a test can tell Esc closed a sheet and not Settings.
           onClose={() => {
             const w = window as unknown as { __order?: string[] };

@@ -893,19 +893,17 @@ find out:
    a Gmail account.
 4. Wait until Polar says the trial ended (its email, or the subscription in
    the sandbox's dashboard).
-5. In the app, open Settings → Subscription. If it offers **Enter a key**,
-   paste the same key again: entering the key the license already has
-   makes the app ask Polar right away, instead of at the next daily check.
-   If it still reads Active (the trial ended after the day's check), there
-   is no **Enter a key**: use **Remove this Mac**, then **Enter a key** with
-   the same key, which asks Polar the same way. Polar should refuse it. The
-   license then reads "Ending" within the 7 days after Polar's last yes,
-   "Ended" after them, or "No license on this computer" after a removal.
+5. Leave the copy running until Settings → Subscription reads "Ending" (or
+   "Ended", 7 days after Polar's last yes). It can read Active for up to a
+   day after the trial ends, until the next daily check. Don't use **Remove
+   this Mac** to hurry it: that forgets the key and the activation, and the
+   app then has nothing to ask Polar about in step 6.
 6. **Open Polar** (the customer portal). Note whether it offers to pay for
    the ended trial, and if it does, pay with the sandbox's test card. Then
    go back to the app: within about two minutes it should read Active on its
-   own if Polar accepts the same key. If it doesn't, paste the key again, as
-   in step 5: does it activate?
+   own if Polar accepts the same key. If it doesn't, use **Enter a key**
+   with the same key: does it activate? Once that's noted, **Remove this
+   Mac** and entering the key again can be tried on their own.
 7. If the portal doesn't offer to pay, or the same key still doesn't
    activate, open the checkout link again. Note whether it offers another
    trial, and whether paying gives a new key. Paste that key.

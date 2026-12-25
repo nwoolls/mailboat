@@ -182,9 +182,10 @@ people already using the free route.
 - The app has no analytics. Polar's dashboard is the only view of trials
   and subscriptions, and that is enough.
 - For the paid route, the privacy policy and Settings → Privacy name Polar
-  and what it receives: the license key, the store's organization ID, the activation ID Polar gave back, and
-  a label that says only the kind of computer ("Mac", "Windows PC",
-  "Linux computer"), which Polar's customer portal shows when someone
+  and what it receives: the license key, the store's organization ID, the
+  activation ID Polar gave back, and a label that says only the kind of
+  computer ("Mac", "Windows PC", "Linux computer"), which Polar's customer
+  portal shows when someone
   removes a device. No identifier of the computer or personal detail is
   sent (owner, 2026-12-16). Of Polar's answer the app keeps, on the
   computer only, the key as Polar shows it, the email address the license

@@ -40,7 +40,13 @@ test("Settings → Privacy names Polar only with a license here", async ({ page 
   await openPrivacy("&license=active");
   await expect(row).toBeVisible();
   await expect(page.getByText("Your license", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: /change in Subscription$/ })).toBeVisible();
+  await page.getByRole("button", { name: /change in Subscription$/ }).click();
+  expect(await order(page)).toContain("settings_select:subscription");
+  // Not read: said so, with no button to a section Settings doesn't list.
+  await openPrivacy("&licenseUnread");
+  await expect(row).toBeVisible();
+  await expect(page.getByText(/Your license couldn't be read/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /change in Subscription$/ })).toHaveCount(0);
 });
 
 test("on the free route, Subscription offers the paid one beside the one in use", async ({

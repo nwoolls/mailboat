@@ -69,30 +69,37 @@ export function cloudUses(ai: AiSettings): string[] {
   return uses;
 }
 
+/** Whether the app is in touch with Polar; "unread" when the license couldn't be read. */
+export type PolarUse = "none" | "used" | "unread";
+
 /**
- * Whether the app is in touch with Polar: on the paid route, or with a
- * license here (a key entered, then the switch to that route left undone).
- * Never in a build without the paid option, nor before someone chooses it.
+ * Used on the paid route, or with a license here (a key entered, then the
+ * switch to that route left undone). Never in a build without the paid
+ * option, nor before someone chooses it. `failed`: reading the license
+ * failed, which only a build with the paid option can do, so the page says
+ * so rather than leave Polar out.
  */
-export function usesPolar(
+export function polarUse(
   license: LicenseInfo | undefined,
   accounts: readonly { oauthClient: string }[],
-): boolean {
-  if (license && !license.available) return false;
-  return (license?.state ?? "none") !== "none" || subscriptionRoute(license, accounts) === "paid";
+  failed: boolean,
+): PolarUse {
+  const paid = subscriptionRoute(license, accounts) === "paid";
+  if (!license) return failed || paid ? "unread" : "none";
+  return license.available && (license.state !== "none" || paid) ? "used" : "none";
 }
 
 /**
  * `accountIds` are the accounts that exist now: AI apps count only those,
  * and drafts only for accounts they can also read, as the server does.
  * `mailServers` is how many addresses send through their own mail server,
- * or `null` when they couldn't be read. `polar` is `usesPolar`.
+ * or `null` when they couldn't be read. `polar` is `polarUse`.
  */
 export function leavesRows(
   settings: AppSettings_Serialize,
   accountIds: readonly number[],
   mailServers: number | null = 0,
-  polar = false,
+  polar: PolarUse = "none",
 ): PrivacyRow[] {
   const prefetch = settings.imagePrefetch;
   const block = settings.remoteImages === "block";
@@ -134,15 +141,22 @@ export function leavesRows(
     },
     // `mail_core::license::polar` (what's sent) and the watcher in
     // `src-tauri/src/license.rs` (when). Paying happens in the browser.
-    ...(polar
+    ...(polar !== "none"
       ? [
           {
             id: "polar" as const,
             where: "Polar, which sells the subscription",
             gets: "Your license key, the IDs Polar gave the store and this computer, and whether this is a Mac, Windows or Linux computer. Nothing about your mail or Google accounts.",
-            when: "When you enter or remove a key, about once a day, and when you come back to the app while Polar hasn't confirmed your license.",
-            now: "Only while this computer has a license, or when you enter a key.",
-            change: { section: "subscription" as const, label: "Subscription" },
+            when: "When a key is entered or removed here, about once a day, and when you come back to the app while Polar hasn't confirmed your license.",
+            now:
+              polar === "unread"
+                ? "Your license couldn't be read, so this may not apply to you."
+                : "Only while this computer has a license, or when you enter a key.",
+            // Settings lists Subscription only once the license is read.
+            change:
+              polar === "unread"
+                ? null
+                : { section: "subscription" as const, label: "Subscription" },
           },
         ]
       : []),
@@ -197,7 +211,7 @@ export function leavesRows(
         (settings.autoCheckUpdates
           ? "At launch and about once a day, and when you press Check for updates, install or open What's new." +
             // The paid route's `RequiredUpdateNotice`.
-            (polar ? " Also at once when an update is required." : "")
+            (polar !== "none" ? " Also at once when an update is required." : "")
           : "When you press Check for updates, install an update or open What's new.") +
         (settings.showWhatsNew
           ? " After an update, it also asks for the new version's What's new page at start, until it finds it, and shows it once."
@@ -261,7 +275,7 @@ export function staysOnThisComputer(
     AppSettings_Serialize,
     "notificationContent" | "newMailNotifications" | "imageCacheMb" | "ai"
   >,
-  polar = false,
+  polar: PolarUse = "none",
 ): readonly StaysLine[] {
   // Settings saved without the field get the default, which keeps them.
   const keep = settings.ai.keepSummaries ?? true;
@@ -277,15 +291,15 @@ export function staysOnThisComputer(
       text: "Sign-in tokens, and the passwords of mail servers you add, kept in the system keychain, never in a file.",
     },
     // `mail_core::license::Record`, and `mail_core::compose::kept`.
-    ...(polar
+    ...(polar !== "none"
       ? [
           {
             title: "Your license",
-            text: "The license key is kept in the system keychain. The email address it was bought with and how many computers it covers are kept with your mail.",
+            text: "The license key is kept in the system keychain. What Settings → Subscription shows of it, the ID Polar gave this computer and when Polar last answered are kept with your mail.",
           },
           {
             title: "A message waiting for an update",
-            text: "If an update is required while you're writing, the message is kept with your mail until Gmail has it.",
+            text: "If a message you're writing can't be saved to Gmail until you update, it's kept with your mail until it's saved, sent or discarded.",
           },
         ]
       : []),
