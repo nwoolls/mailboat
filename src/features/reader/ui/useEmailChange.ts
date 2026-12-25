@@ -9,6 +9,7 @@ import type {
 import { unwrap } from "../../../platform/tauri/ipc";
 import { keys, readAgainWhenIdle, refreshImageRules } from "../../../shared/lib/queries";
 import { mailChanges } from "../../mailbox/model/accountQueue";
+import { rowDoubts } from "../../mailbox/model/rowDoubts";
 import { accountOf } from "../../mailbox/ui/useThreadAction";
 import { type EmailChange, withEmailChange, withEmailRow } from "../model/emailChanges";
 
@@ -52,7 +53,9 @@ export function useEmailChange() {
     // As a conversation's actions: offline, the request waits for the
     // connection instead of failing (`useThreadAction`).
     networkMode: "online",
-    onMutate: async ({ threadId, change }) => {
+    onMutate: async (vars) => {
+      const { threadId, change } = vars;
+      rowDoubts.started(vars, [threadId], change.kind);
       // Before the lists change: the request finds the account.
       accountOf(qc, threadId);
       await qc.cancelQueries({ queryKey: ["threads"] });
@@ -72,7 +75,9 @@ export function useEmailChange() {
         for (const id of change.ids)
           qc.setQueryData<OpenedMessage>(keys.message(id), (o) => o && { ...o, shipment: null });
     },
-    onSettled: (_data, _error, { change }) => {
+    onSettled: (_data, error, vars) => {
+      const { change } = vars;
+      rowDoubts.settled(vars, error ? [vars.threadId] : []);
       if (change.kind === "trash") void refreshImageRules(qc);
       readAgainWhenIdle(qc);
     },

@@ -320,7 +320,7 @@ let templates = structuredClone(demoTemplates);
 /** `?mode=shell`: stars and read states changed by the app, by conversation. */
 const shellChanges = new Map<
   number,
-  { starred?: boolean; unread?: boolean; inInbox?: boolean; inTrash?: boolean }
+  { starred?: boolean; muted?: boolean; unread?: boolean; inInbox?: boolean; inTrash?: boolean }
 >();
 /** `?mode=shell`: conversations moved to a label (`threads_move_to_label`),
  * gone from the lists until Undo. */
@@ -1548,6 +1548,7 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "threads_set_starred":
     case "threads_set_archived":
+    case "threads_set_muted":
     case "threads_set_read": {
       // Kept, so the list asked for again shows the change, as Rust's would.
       const a = args as {
@@ -1555,6 +1556,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         starred?: boolean;
         read?: boolean;
         archived?: boolean;
+        muted?: boolean;
       };
       if (a.read !== undefined) record(`threads_set_read:${a.threadIds.join(",")}:${a.read}`);
       // `window.__refuseThreadChange = true`: Gmail refuses the next change
@@ -1570,6 +1572,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           starred: a.starred,
           read: a.read,
           archived: a.archived,
+          muted: a.muted,
         })
           .filter(([, v]) => v !== undefined)
           .map(([k, v]) => `${k}=${String(v)}`)
@@ -1580,6 +1583,9 @@ const answer = (cmd: string, args: unknown): unknown => {
         if (a.starred !== undefined) now.starred = a.starred;
         if (a.read !== undefined) now.unread = !a.read;
         if (a.archived !== undefined) now.inInbox = !a.archived;
+        if (a.muted !== undefined) now.muted = a.muted;
+        // Mute archives too, as Rust's `set_muted` does.
+        if (a.muted) now.inInbox = false;
         // Move to Inbox takes a conversation wholly in the Trash out of it,
         // as Rust's `set_archived` does (`&trashedRows`).
         if (a.archived === false && trashedRows.has(inbox().findIndex((t) => t.id === id)))

@@ -125,6 +125,7 @@ import {
   markPartlyTrashed,
   toggleFor,
 } from "../features/mailbox/model/threadActions";
+import { rowDoubts } from "../features/mailbox/model/rowDoubts";
 import { LabelPicker } from "../features/mailbox/ui/LabelPicker";
 import { MoveMenu } from "../features/mailbox/ui/MoveMenu";
 import { ShortcutsHelp } from "../features/mailbox/ui/ShortcutsHelp";
@@ -1285,14 +1286,13 @@ export function Shell() {
         setChecked((current) => unpick(current, removed));
       };
       // Each conversation's row before, for Undo, which leaves out what
-      // this didn't change (`undoActions`). Only while no other change is
-      // on its way: until Gmail answers, a row shows that change as done,
-      // and Gmail may yet refuse it (review). Otherwise Undo puts back the
-      // inverse on all of them, as before.
+      // this didn't change (`undoActions`). Not a row an earlier change may
+      // have left showing what Gmail doesn't have (`rowDoubts`): those have
+      // no note, and Undo puts back the inverse on them.
       const before = new Map(
-        queryClient.isMutating() === 0
-          ? threads.filter((t) => ids.includes(t.id)).map((t) => [t.id, t])
-          : [],
+        threads
+          .filter((t) => ids.includes(t.id) && !rowDoubts.about(t.id, action.kind))
+          .map((t) => [t.id, t]),
       );
       // What went through. Undo waits for it, so Gmail never gets the undo
       // first, does nothing to an action that failed (code review), and
@@ -1425,16 +1425,7 @@ export function Shell() {
             : undefined,
         });
     },
-    [
-      mutateThreads,
-      undoLabels,
-      selection.view,
-      threads,
-      selectedId,
-      cursorId,
-      readerOpen,
-      queryClient,
-    ],
+    [mutateThreads, undoLabels, selection.view, threads, selectedId, cursorId, readerOpen],
   );
   // For work that acts once Gmail has answered (Move to a new label): by
   // then the open conversation, or the view, may have changed.

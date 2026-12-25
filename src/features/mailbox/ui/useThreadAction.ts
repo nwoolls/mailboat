@@ -22,6 +22,7 @@ import { IpcError, unwrap } from "../../../platform/tauri/ipc";
 import { keys, readAgainWhenIdle, refreshImageRules } from "../../../shared/lib/queries";
 import { withEmailChange } from "../../reader/model/emailChanges";
 import { byAccount, mailChanges } from "../model/accountQueue";
+import { rowDoubts } from "../model/rowDoubts";
 import {
   actionVerb,
   changesOpenedEmails,
@@ -343,7 +344,9 @@ export function useThreadAction() {
     // connection (TanStack's default), rather than failing and being
     // undone. The app's other mutations run offline (`createQueryClient`).
     networkMode: "online",
-    onMutate: async ({ ids, action, exact, undoMove }) => {
+    onMutate: async (vars) => {
+      const { ids, action, exact, undoMove } = vars;
+      rowDoubts.started(vars, ids, action.kind);
       // The conversations left the lists they'd come back to, so there's
       // nothing to change ahead: they're read again once it's done.
       if (undoMove) return [];
@@ -414,7 +417,14 @@ export function useThreadAction() {
       return before.map(([key, data, q]): Snapshot[number] => [key, data, q, qc.getQueryData(key)]);
     },
     onError: (_error, _vars, snapshot) => rollback(qc, snapshot ?? []),
-    onSettled: (_data, _error, { action }) => {
+    onSettled: (done, _error, vars) => {
+      const { action } = vars;
+      // Before the lists are read again, which settles it. An Undo of a move
+      // never showed on the rows, so they're all behind.
+      rowDoubts.settled(
+        vars,
+        done && !vars.undoMove ? [...done.refused, ...done.undone] : vars.ids,
+      );
       if (changesOpenedEmails(action)) void refreshImageRules(qc);
       readAgainWhenIdle(qc);
       // The first Mute in an account makes its label, which the sidebar

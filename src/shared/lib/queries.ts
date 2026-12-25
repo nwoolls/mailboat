@@ -43,6 +43,7 @@ import { replyTarget } from "../../features/compose/model/replyTarget";
 import { selectedInMessage } from "../../features/reader/ui/MessageFrame";
 import { upsertSyncState } from "../../features/accounts/model/accounts";
 import { mailChanges } from "../../features/mailbox/model/accountQueue";
+import { rowDoubts } from "../../features/mailbox/model/rowDoubts";
 import { signInReturns } from "../../features/mailbox/model/signInReturns";
 import { type Selection, selectionKey, toListQuery } from "../../features/mailbox/model/views";
 import { keepReadRows, type ListData, withKept } from "../../features/mailbox/model/unreadList";
@@ -1385,6 +1386,7 @@ export function useTemplateAction() {
  */
 export function readAgainWhenIdle(qc: QueryClient) {
   if (mailChanges.busy()) return;
+  rowDoubts.readAgain();
   const cache = qc.getQueryCache();
   for (const queryKey of [["threads"], ["thread"], keys.unreadCounts]) {
     // A first read still on its way may have started before the last

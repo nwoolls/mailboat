@@ -13730,7 +13730,7 @@ Releasing).*
       last words can miss it. Save once more after the download, before the
       restart, which needs the download and the install to be two steps.
 
-- [ ] Undo of Mute can leave a conversation out of the Inbox *(found in
+- [x] Undo of Mute can leave a conversation out of the Inbox *(found in
       the review of `early-undo`, 2026-12-24)*. The rows noted before an
       action, which tell Undo what to put back, aren't noted while any
       other change is on its way to Gmail, even in another account
@@ -13738,6 +13738,13 @@ Releasing).*
       of Move to Inbox archives a conversation that was in the Trash.
       Leaving out only the conversations with a change of their own on its
       way would fix it.
+      *(Fixed 2026-12-24, branch `undo-mute-inbox`: only a conversation whose
+      own row may be wrong is left out (`mailbox/model/rowDoubts.ts`). That
+      is one with a change on its way that shows in the same part of the row,
+      so marking it read as it opens doesn't count for Mute. It is also one
+      Gmail refused, or an early Undo took back, until the lists are read
+      again. Muting a conversation while its own move is still on its way
+      keeps the old behavior: Undo only unmutes it.)*
 
 - [x] In the label picker, Return on the focused Create button acts on the
       only label that matches instead *(found in the Move to review,
