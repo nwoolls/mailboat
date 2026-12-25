@@ -4,6 +4,8 @@ import { useSaveVacation, useVacations } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
 import { AccountAvatar } from "../../accounts/ui/AccountAvatar";
 import { useSignIn } from "../../accounts/ui/useSignIn";
+import { emailHtml } from "../../compose/model/draft";
+import { withoutClosingBreaks } from "../../compose/model/lineBreaks";
 import { EditorBody, FormatBar, useRichEditor } from "../../compose/ui/RichEditor";
 import { Button, Group, Row, Toggle } from "../../settings/ui/controls";
 import {
@@ -94,8 +96,10 @@ function VacationEditor({
   const [form, setForm] = useState<VacationForm>(original);
   const set = <K extends keyof VacationForm>(key: K, value: VacationForm[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
-  const editor = useRichEditor(settings.bodyHtml, (c) => {
-    if (c.edited) setForm((f) => ({ ...f, bodyHtml: c.html, bodyText: c.text }));
+  // The form holds the reply as Gmail has it until the message is edited.
+  const [written] = useState(() => withoutClosingBreaks(settings.bodyHtml));
+  const editor = useRichEditor(written, (c) => {
+    if (c.edited) setForm((f) => ({ ...f, bodyHtml: emailHtml(c.html), bodyText: c.text }));
   });
   const save = useSaveVacation();
   const problem = vacationProblem(form);
@@ -205,7 +209,7 @@ function VacationEditor({
           <Button
             onClick={() => {
               setForm(original);
-              editor?.commands.setContent(settings.bodyHtml, { emitUpdate: false });
+              editor?.commands.setContent(written, { emitUpdate: false });
             }}
             disabled={save.isPending}
           >

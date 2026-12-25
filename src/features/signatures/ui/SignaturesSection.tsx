@@ -4,6 +4,7 @@ import { useIdentities, useSetSignature } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
 import { AccountAvatar } from "../../accounts/ui/AccountAvatar";
 import { useSignIn } from "../../accounts/ui/useSignIn";
+import { withoutClosingBreaks } from "../../compose/model/lineBreaks";
 import { HtmlPreview } from "../../compose/ui/HtmlPreview";
 import { EditorBody, FormatBar, useRichEditor } from "../../compose/ui/RichEditor";
 import { Button, Group, Row } from "../../settings/ui/controls";
@@ -95,7 +96,7 @@ export function SignaturesSection({ accounts }: { accounts: Account[] }) {
 /** The composer's editor in a dialog, for one address's signature. ⌘↩ saves. */
 function SignatureEditor({ identity, onClose }: { identity: Identity; onClose: () => void }) {
   const [html, setHtml] = useState({ html: identity.signature ?? "", text: "", edited: false });
-  const editor = useRichEditor(identity.signature ?? "", (c) =>
+  const editor = useRichEditor(withoutClosingBreaks(identity.signature ?? ""), (c) =>
     setHtml((prev) => ({ html: c.html, text: c.text, edited: prev.edited || c.edited })),
   );
   const save = useSetSignature();
