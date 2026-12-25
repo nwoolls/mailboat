@@ -63,7 +63,7 @@ export function useEmailChange() {
         for (const [key, data] of qc.getQueriesData<InfiniteData<ThreadPage>>({
           queryKey: ["threads"],
         }))
-          qc.setQueryData(key, withEmailRow(data, next.thread));
+          qc.setQueryData(key, withEmailRow(data, next.thread, change));
       }
       // An email in the Trash loses its shipment card and follows the
       // Trash's image rule; reading it again (onSettled) brings back what

@@ -1284,16 +1284,10 @@ export function Shell() {
         setCursorId((current) => nextAfterRemoval(threads, removed, current, afterRemoval));
         setChecked((current) => unpick(current, removed));
       };
-      // Each conversation's row before, for Undo, which leaves out what
-      // this didn't change (`undoActions`). Only while no other change is
-      // on its way: until Gmail answers, a row shows that change as done,
-      // and Gmail may yet refuse it (review). Otherwise Undo puts back the
-      // inverse on all of them, as before.
-      const before = new Map(
-        queryClient.isMutating() === 0
-          ? threads.filter((t) => ids.includes(t.id)).map((t) => [t.id, t])
-          : [],
-      );
+      // Each conversation's row now, only for what the toast says as Undo is
+      // pressed. What Undo does goes by what Rust had (`ActionDone.before`):
+      // a row can show a change Gmail then refuses, or miss one (review).
+      const shown = new Map(threads.filter((t) => ids.includes(t.id)).map((t) => [t.id, t]));
       // What went through. Undo waits for it, so Gmail never gets the undo
       // first, does nothing to an action that failed (code review), and
       // puts back only the conversations that changed when Gmail refused
@@ -1330,8 +1324,8 @@ export function Shell() {
               undoFailed({ verb: "undo the move", error }),
             );
         } else {
-          moveOnAfterUndo(leavingAfterUndo(undoActions(action, done.changed, before), leaves));
-          for (const undo of undoActions(action, left, before))
+          moveOnAfterUndo(leavingAfterUndo(undoActions(action, done.changed, done.before), leaves));
+          for (const undo of undoActions(action, left, done.before))
             run(undo.action, undo.ids, true, undefined, undoSaid);
         }
         if (done.undoFailed) undoFailed(done.undoFailed);
@@ -1355,7 +1349,6 @@ export function Shell() {
         action,
         // An Undo of its own (`undoWith`) runs once this is done.
         undoPressed: undoWith ? undefined : () => undoPressed,
-        before,
       }).then(
         (result) => {
           answered = true;
@@ -1413,7 +1406,7 @@ export function Shell() {
                   undoPressed = true;
                   // Once Gmail has answered, the Undo's own action says it.
                   if (action.kind === "move" || (!answered && !undoWith)) {
-                    say(undoMessage(action, ids, before));
+                    say(undoMessage(action, ids, shown));
                     undoSaid = true;
                   }
                   void done.then((result) => {
@@ -1425,16 +1418,7 @@ export function Shell() {
             : undefined,
         });
     },
-    [
-      mutateThreads,
-      undoLabels,
-      selection.view,
-      threads,
-      selectedId,
-      cursorId,
-      readerOpen,
-      queryClient,
-    ],
+    [mutateThreads, undoLabels, selection.view, threads, selectedId, cursorId, readerOpen],
   );
   // For work that acts once Gmail has answered (Move to a new label): by
   // then the open conversation, or the view, may have changed.

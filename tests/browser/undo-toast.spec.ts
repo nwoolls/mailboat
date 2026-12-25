@@ -192,7 +192,7 @@ test("Undo pressed before Gmail answers puts back only what went through, once",
     .toEqual([`archived=true:${first}`, `archived=false:${first}`]);
 });
 
-type Held = Partly & { __releaseChange(): void };
+type Held = Partly & { __releaseChange(n?: number): void };
 /** The commands on their way to Gmail, held by the test. */
 const waiting = async (page: Page) =>
   (await page.evaluate(() => [...((window as unknown as Partly).__changesWaiting ?? [])])).map(
@@ -361,3 +361,151 @@ test("Undo doesn't trust a row an earlier change is still on its way to", async 
     .poll(() => sent(page))
     .toEqual([`archived=true:${first},${second}`, `archived=false:${first},${second}`]);
 });
+
+test("Undo of Mute brings the conversation back to the Inbox while another's change is on its way", async ({
+  page,
+}) => {
+  const { first, second } = await allMail(page);
+  await page.evaluate(() => (window as unknown as Partly).__holdChanges());
+  await page.locator(`[data-thread-id="${first}"]`).click();
+  await page.keyboard.press("s");
+  await expect.poll(() => waiting(page)).toHaveLength(1);
+  await page.locator(`[data-thread-id="${second}"]`).click();
+  await page.keyboard.press("m");
+  const toast = page.getByRole("status");
+  await expect(toast).toContainText("Conversation muted");
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.evaluate(() => (window as unknown as Partly).__releaseChanges());
+  await expect
+    .poll(async () => (await sent(page)).filter((c) => c.endsWith(`:${second}`)))
+    .toEqual([`muted=true:${second}`, `muted=false:${second}`, `archived=false:${second}`]);
+});
+
+test("Undo of Mute brings back a conversation still being marked read", async ({ page }) => {
+  const { first } = await allMail(page);
+  await page.evaluate(() => (window as unknown as Partly).__holdChanges());
+  await page.locator(`[data-thread-id="${first}"]`).click();
+  await page.keyboard.press("u");
+  await expect.poll(() => waiting(page)).toEqual([expect.stringMatching(/^read=/)]);
+  await page.keyboard.press("m");
+  const toast = page.getByRole("status");
+  await expect(toast).toContainText("Conversation muted");
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.evaluate(() => (window as unknown as Partly).__releaseChanges());
+  await expect
+    .poll(async () => (await sent(page)).filter((c) => !c.startsWith("read=")))
+    .toEqual([`muted=true:${first}`, `muted=false:${first}`, `archived=false:${first}`]);
+});
+
+test("a late Undo of Mute goes by Rust, not by a row still showing a refused archive", async ({
+  page,
+}) => {
+  // The third conversation is the second account's.
+  const { first, third } = await allMail(page, "&accounts=2&workRows=2");
+  const row = (id: number) => page.locator(`[data-thread-id="${id}"]`);
+  await page.evaluate(() => (window as unknown as Partly).__holdChanges());
+  const archive = page.locator("[data-toolbar-end] button").first();
+  for (const id of [first, third]) {
+    await row(id).click();
+    await expect(archive).toHaveAttribute("aria-label", /^Archive/);
+    await page.keyboard.press("e");
+    await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox/);
+  }
+  await expect.poll(() => waiting(page)).toHaveLength(2);
+  // Gmail refuses the first archive. The lists aren't read again until the
+  // other account answers, so its row still shows it archived.
+  await page.evaluate((id) => ((window as unknown as Partly).__refuseThreads = [id]), first);
+  await releaseOne(page);
+  const toast = page.getByRole("status");
+  await expect(toast).toContainText("Gmail refused the change");
+  await row(first).click();
+  await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox/);
+  // Muted, with Gmail's answer in before Undo is pressed.
+  await page.keyboard.press("m");
+  await expect(toast).toContainText("Conversation muted");
+  await expect.poll(() => waiting(page)).toHaveLength(2);
+  await page.evaluate(() => (window as unknown as Held).__releaseChange(1));
+  await expect.poll(() => sent(page)).toEqual([`muted=true:${first}`]);
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.evaluate(() => (window as unknown as Partly).__releaseChanges());
+  await expect
+    .poll(async () => (await sent(page)).filter((c) => c.endsWith(`:${first}`)))
+    .toEqual([`muted=true:${first}`, `muted=false:${first}`, `archived=false:${first}`]);
+});
+
+test("Undo of Move to Inbox goes back to the Trash while another's change is on its way", async ({
+  page,
+}) => {
+  const { first, second } = await allMail(page, "&trashedRows=1");
+  await page.evaluate(() => (window as unknown as Partly).__holdChanges());
+  await page.locator(`[data-thread-id="${first}"]`).click();
+  await page.keyboard.press("s");
+  await expect.poll(() => waiting(page)).toHaveLength(1);
+  await page.locator(`[data-thread-id="${second}"]`).click();
+  const archive = page.locator("[data-toolbar-end] button").first();
+  await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox/);
+  await page.keyboard.press("e");
+  const toast = page.getByRole("status");
+  await expect(toast).toContainText("Conversation moved to Inbox");
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.evaluate(() => (window as unknown as Partly).__releaseChanges());
+  await expect
+    .poll(async () => (await sent(page)).filter((c) => c.endsWith(`:${second}`)))
+    .toEqual([`archived=false:${second}`, `trashed=true:${second}`]);
+  // The list read again has it out of the Inbox. (Leaving All Mail for the
+  // Trash moved on to the next one; the harness's list keeps it.)
+  await page.locator(`[data-thread-id="${second}"]`).click();
+  await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox/);
+});
+
+for (const refused of [false, true]) {
+  test(`Undo of Mute after an archive of it that Gmail ${refused ? "refuses brings it back" : "takes leaves it out"}`, async ({
+    page,
+  }) => {
+    const { first } = await allMail(page);
+    await page.evaluate(() => (window as unknown as Partly).__holdChanges());
+    await page.locator(`[data-thread-id="${first}"]`).click();
+    await page.keyboard.press("e");
+    const archive = page.locator("[data-toolbar-end] button").first();
+    await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox/);
+    await page.keyboard.press("m");
+    const toast = page.getByRole("status");
+    await expect(toast).toContainText("Conversation muted");
+    await toast.getByRole("button", { name: "Undo", exact: true }).click();
+    // On screen it's archived either way until Gmail answers.
+    await page.evaluate((refuse) => {
+      const w = window as unknown as Partly & { __refuseThreadChange?: boolean };
+      w.__refuseThreadChange = refuse;
+      w.__releaseChanges();
+    }, refused);
+    const muted = [`muted=true:${first}`, `muted=false:${first}`];
+    await expect
+      .poll(() => sent(page))
+      .toEqual(
+        refused ? [...muted, `archived=false:${first}`] : [`archived=true:${first}`, ...muted],
+      );
+    // Nothing more follows once the last change is done.
+    await expect.poll(() => waiting(page)).toEqual([]);
+  });
+}
+
+/** All Mail, where an archived or muted conversation stays listed. */
+async function allMail(page: Page, extra = "") {
+  await page.addInitScript(() =>
+    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),
+  );
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.goto(`/tests/browser/harness.html?mode=shell&rows=1${extra}`);
+  // With two accounts, All accounts comes first and lists All Mail itself.
+  if (extra.includes("accounts=2"))
+    await page
+      .locator("nav")
+      .first()
+      .getByRole("button", { name: "All Mail", exact: true })
+      .first()
+      .click();
+  else await openMoreView(page, "All Mail");
+  const rows = page.getByRole("option");
+  const id = async (n: number) => Number(await rows.nth(n).getAttribute("data-thread-id"));
+  return { first: await id(0), second: await id(1), third: await id(2) };
+}

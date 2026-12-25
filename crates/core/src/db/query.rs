@@ -799,16 +799,21 @@ fn add_code(conn: &Connection, t: &mut ThreadSummary, body_reads: &mut usize) {
 }
 
 pub fn thread_summary(conn: &Connection, id: ThreadId) -> Result<ThreadSummary> {
-    let mut summary = conn
-        .query_row(
-            &format!("SELECT {THREAD_COLUMNS} FROM threads t WHERE t.id = ?1"),
-            [id],
-            thread_from_row,
-        )
-        .optional()?
-        .ok_or_else(|| CoreError::NotFound(format!("thread {}", id.0)))?;
+    let mut summary = thread_row(conn, id)?;
     add_code(conn, &mut summary, &mut 1);
     Ok(summary)
+}
+
+/// `thread_summary` without looking for a sign-in code, which can read an
+/// email's body.
+pub(crate) fn thread_row(conn: &Connection, id: ThreadId) -> Result<ThreadSummary> {
+    conn.query_row(
+        &format!("SELECT {THREAD_COLUMNS} FROM threads t WHERE t.id = ?1"),
+        [id],
+        thread_from_row,
+    )
+    .optional()?
+    .ok_or_else(|| CoreError::NotFound(format!("thread {}", id.0)))
 }
 
 /// The conversations `ids` as the cache has them now, in no set order,

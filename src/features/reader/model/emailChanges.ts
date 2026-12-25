@@ -215,15 +215,33 @@ export function withEmailChange(
 
 /**
  * Cached list pages with the conversation's row as the changed
- * conversation has it (`withEmailChange`); the rest as they were.
+ * conversation has it (`withEmailChange`), but only in what this kind of
+ * change shows in: the reader may have read the conversation before an
+ * earlier change to it reached Rust, and the row already shows that one.
  */
 export function withEmailRow(
   data: InfiniteData<ThreadPage> | undefined,
   thread: ThreadSummary,
+  change: EmailChange,
 ): InfiniteData<ThreadPage> | undefined {
   if (!data) return data;
   const { unread, senders, inInbox, inTrash, labelIds } = thread;
-  const changed = (t: ThreadSummary) => ({ ...t, unread, senders, inInbox, inTrash, labelIds });
+  const changed = (t: ThreadSummary): ThreadSummary => {
+    switch (change.kind) {
+      case "read":
+        return { ...t, unread, senders };
+      case "labels":
+        return { ...t, labelIds };
+      // Deleting an email can only take the conversation out of the Inbox,
+      // and restoring one only puts it there when asked to.
+      case "trash":
+        return {
+          ...t,
+          inTrash,
+          inInbox: change.trashed ? t.inInbox && inInbox : t.inInbox || change.toInbox,
+        };
+    }
+  };
   return {
     ...data,
     pages: data.pages.map((page) => ({

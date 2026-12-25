@@ -320,7 +320,14 @@ let templates = structuredClone(demoTemplates);
 /** `?mode=shell`: stars and read states changed by the app, by conversation. */
 const shellChanges = new Map<
   number,
-  { starred?: boolean; unread?: boolean; inInbox?: boolean; inTrash?: boolean }
+  {
+    starred?: boolean;
+    muted?: boolean;
+    unread?: boolean;
+    inInbox?: boolean;
+    inTrash?: boolean;
+    inSpam?: boolean;
+  }
 >();
 /** `?mode=shell`: conversations moved to a label (`threads_move_to_label`),
  * gone from the lists until Undo. */
@@ -790,6 +797,17 @@ const ruleLoads = (rule: FakeImageRule) =>
 
 /** The fake Rust side's answer to each command. */
 
+/** (shell) The demo's Inbox rows, with what the app changed. */
+const shellRows = () =>
+  inbox().map((t, i) => ({
+    ...t,
+    ...(withLabels ? { labelIds: rowLabelIds[i] ?? [] } : {}),
+    ...(withCodes && isCodeEmail(t.subject) ? { signInCode: DEMO_CODE } : {}),
+    ...(trashedRows.has(i) ? { inTrash: true, inInbox: false } : {}),
+    accountId: accountOfRow(i),
+    ...shellChanges.get(t.id),
+  }));
+
 /**
  * Rust's answer to a change to conversations (`ThreadsChanged`).
  * `window.__refuseThreads = [ids]`: Gmail refuses those conversations, each
@@ -798,6 +816,8 @@ const ruleLoads = (rule: FakeImageRule) =>
  * only its own (each account sends its own). `window.__threadsSent`
  * records each change (`what`, the flag it sets) and the conversations it
  * changed: `archived=true:3,5` (none for a change refused outright).
+ * `before` is each one as the faked Rust side has it now, so a command asks
+ * this first and changes it after.
  */
 function threadsChanged(ids: number[], what: string) {
   const w = window as unknown as {
@@ -814,6 +834,17 @@ function threadsChanged(ids: number[], what: string) {
     changed,
     refused,
     error: refused.length > 0 ? error : null,
+    before: shellRows()
+      .filter((t) => ids.includes(t.id))
+      .map(({ id, unread, starred, inInbox, inTrash, inSpam, muted }) => ({
+        thread: id,
+        unread,
+        starred,
+        inInbox,
+        inTrash,
+        inSpam,
+        muted,
+      })),
     labels: [],
     moved: [],
   };
@@ -1517,16 +1548,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           inRowsView(args))
       )
         return {
-          threads: inbox()
-            .map((t, i) => ({
-              ...t,
-              ...(withLabels ? { labelIds: rowLabelIds[i] ?? [] } : {}),
-              ...(withCodes && isCodeEmail(t.subject) ? { signInCode: DEMO_CODE } : {}),
-              ...(trashedRows.has(i) ? { inTrash: true, inInbox: false } : {}),
-              accountId: accountOfRow(i),
-              ...shellChanges.get(t.id),
-            }))
-            .filter((t) => !movedThreads.has(t.id)),
+          threads: shellRows().filter((t) => !movedThreads.has(t.id)),
           nextCursor: null,
         };
       return { threads: [], nextCursor: null };
@@ -1545,10 +1567,25 @@ const answer = (cmd: string, args: unknown): unknown => {
       const what = Object.entries(flag)
         .map(([k, v]) => `${k}=${String(v)}`)
         .join(",");
-      return threadsChanged(threadIds, what);
+      const result = threadsChanged(threadIds, what);
+      // As Rust: Trash and Spam leave the Inbox; only Not spam goes back.
+      for (const id of result.changed) {
+        const now = shellChanges.get(id) ?? {};
+        if (typeof flag["trashed"] === "boolean") {
+          now.inTrash = flag["trashed"];
+          if (flag["trashed"]) now.inInbox = false;
+        }
+        if (typeof flag["spam"] === "boolean") {
+          now.inSpam = flag["spam"];
+          now.inInbox = !flag["spam"];
+        }
+        shellChanges.set(id, now);
+      }
+      return result;
     }
     case "threads_set_starred":
     case "threads_set_archived":
+    case "threads_set_muted":
     case "threads_set_read": {
       // Kept, so the list asked for again shows the change, as Rust's would.
       const a = args as {
@@ -1556,6 +1593,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         starred?: boolean;
         read?: boolean;
         archived?: boolean;
+        muted?: boolean;
       };
       if (a.read !== undefined) record(`threads_set_read:${a.threadIds.join(",")}:${a.read}`);
       // `window.__refuseThreadChange = true`: Gmail refuses the next change
@@ -1571,6 +1609,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           starred: a.starred,
           read: a.read,
           archived: a.archived,
+          muted: a.muted,
         })
           .filter(([, v]) => v !== undefined)
           .map(([k, v]) => `${k}=${String(v)}`)
@@ -1581,6 +1620,9 @@ const answer = (cmd: string, args: unknown): unknown => {
         if (a.starred !== undefined) now.starred = a.starred;
         if (a.read !== undefined) now.unread = !a.read;
         if (a.archived !== undefined) now.inInbox = !a.archived;
+        if (a.muted !== undefined) now.muted = a.muted;
+        // Mute archives too, as Rust's `set_muted` does.
+        if (a.muted) now.inInbox = false;
         // Move to Inbox takes a conversation wholly in the Trash out of it,
         // as Rust's `set_archived` does (`&trashedRows`).
         if (a.archived === false && trashedRows.has(inbox().findIndex((t) => t.id === id)))
@@ -2699,7 +2741,7 @@ const client = new QueryClient({
     __changesWaiting?: string[];
     __holdChanges: () => void;
     __releaseChanges: () => void;
-    __releaseChange: () => void;
+    __releaseChange: (n?: number) => void;
   };
   g.__holdChanges = () => {
     g.__changesHeld = [];
@@ -2711,10 +2753,10 @@ const client = new QueryClient({
     g.__changesWaiting = [];
     for (const done of held) done();
   };
-  // Answers only the first change waiting; the hold goes on.
-  g.__releaseChange = () => {
-    g.__changesWaiting?.shift();
-    g.__changesHeld?.shift()?.();
+  // Answers only one change waiting, the first or the `n`th; the hold goes on.
+  g.__releaseChange = (n = 0) => {
+    g.__changesWaiting?.splice(n, 1);
+    g.__changesHeld?.splice(n, 1)[0]?.();
   };
 }
 // Starts and ends the hold on `identities_list` above.

@@ -16,7 +16,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::db::{store, Db};
+use rusqlite::Connection;
+
+use crate::db::{query, store, Db};
 use crate::error::{CoreError, Result};
 use crate::gmail::types::Message;
 use crate::gmail::GmailClient;
@@ -51,6 +53,36 @@ struct AccountPlan {
     remove: Vec<String>,
 }
 
+/// What a conversation's row said just before an action changed it, so Undo
+/// puts back where it was. The app sends an account's changes one after
+/// another, so an earlier one has gone through or been put back by then;
+/// the row on screen can be ahead of that, or behind.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadBefore {
+    pub thread: ThreadId,
+    pub unread: bool,
+    pub starred: bool,
+    pub in_inbox: bool,
+    pub in_trash: bool,
+    pub in_spam: bool,
+    pub muted: bool,
+}
+
+/// The conversation as it is now, for an action about to change it.
+fn thread_before(conn: &Connection, thread: ThreadId) -> Result<ThreadBefore> {
+    let row = query::thread_row(conn, thread)?;
+    Ok(ThreadBefore {
+        thread,
+        unread: row.unread,
+        starred: row.starred,
+        in_inbox: row.in_inbox,
+        in_trash: row.in_trash,
+        in_spam: row.in_spam,
+        muted: row.muted,
+    })
+}
+
 /// What an action on conversations did. A conversation Gmail refused is
 /// put back as it was; the rest keep their new state.
 #[derive(Debug, Default)]
@@ -64,6 +96,8 @@ pub struct Applied {
     pub refused: Vec<ThreadId>,
     /// Why the first of them was refused.
     pub error: Option<CoreError>,
+    /// Each conversation as it was before, the refused ones too.
+    pub before: Vec<ThreadBefore>,
     /// The changed conversations' emails as Gmail's answers list them.
     answers: BTreeMap<ThreadId, Vec<Message>>,
 }
@@ -79,6 +113,7 @@ impl Applied {
         self.accounts.sort();
         self.changed.extend(other.changed);
         self.refused.extend(other.refused);
+        self.before.extend(other.before);
         self.answers.extend(other.answers);
         if self.error.is_none() {
             self.error = other.error;
@@ -161,22 +196,25 @@ async fn apply(
             Err(e) => Err(e),
         }
     };
-    // Optimistic local change, remembering how to undo it. The lock is
-    // taken per statement, never across the Gmail calls below.
+    // Optimistic local change, remembering how to undo it. Each thread's is
+    // made under one lock, so a sync can't change the thread between what's
+    // noted and what's changed; never held across the Gmail calls below.
     let mut applied = Applied::default();
     let mut snapshots: BTreeMap<ThreadId, Vec<store::LabelSnapshot>> = BTreeMap::new();
     for (_, plan) in &plans {
         for (thread, _) in &plan.threads {
             let mut saved = Vec::new();
             let prepared = (|| -> Result<()> {
+                let mut conn = db.conn();
+                applied.before.push(thread_before(&conn, *thread)?);
                 for label in plan.add.iter().chain(&plan.remove) {
-                    saved.push(store::label_snapshot(&db.conn(), *thread, label)?);
+                    saved.push(store::label_snapshot(&conn, *thread, label)?);
                 }
                 for label in &plan.add {
-                    store::set_thread_label(&mut db.conn(), *thread, label, true)?;
+                    store::set_thread_label(&mut conn, *thread, label, true)?;
                 }
                 for label in &plan.remove {
-                    store::set_thread_label(&mut db.conn(), *thread, label, false)?;
+                    store::set_thread_label(&mut conn, *thread, label, false)?;
                 }
                 Ok(())
             })();
@@ -384,6 +422,27 @@ pub async fn set_trashed(
     }
 }
 
+/// The answer for threads that are already as asked, with nothing to send.
+/// One a sync removed meanwhile counts as refused, as in `apply`.
+fn already_so(db: &Db, threads: impl Iterator<Item = ThreadId>) -> Result<Applied> {
+    let mut applied = Applied::default();
+    for thread in threads {
+        let before = thread_before(&db.conn(), thread);
+        match before {
+            Ok(before) => {
+                applied.before.push(before);
+                applied.changed.push(thread);
+            }
+            Err(e @ CoreError::NotFound(_)) => {
+                applied.refused.push(thread);
+                applied.error.get_or_insert(e);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(applied)
+}
+
 /// Mutes conversations, or unmutes them (`mute`). Muting puts the app's
 /// mute label on them, made in each account the first time, and archives
 /// them, as Gmail's Mute does; unmuting only takes the label off, leaving
@@ -420,7 +479,7 @@ pub async fn set_muted(
             },
             // No mute label in the account: nothing there is muted.
             Ok(None) => {
-                applied.changed.extend(threads.iter().map(|(t, _)| *t));
+                applied.merge(already_so(db, threads.iter().map(|(t, _)| *t))?);
                 continue;
             }
             Err(e) => {
@@ -1116,6 +1175,23 @@ mod tests {
             ..Applied::default()
         };
         assert_eq!(applied.kept(vec![change(1), change(2)]), vec![change(1)]);
+    }
+
+    #[test]
+    fn a_thread_gone_from_the_cache_does_not_stop_the_others_already_so() {
+        let db = Db::open_in_memory().unwrap();
+        db.conn()
+            .execute_batch(
+                "INSERT INTO accounts (id, google_sub, email, color, oauth_client, created_at)
+                 VALUES (1, 's1', 'maya@x.example', '#fff', 'c', 0);
+                 INSERT INTO threads (id, account_id, gmail_thread_id) VALUES (1, 1, 't1');",
+            )
+            .unwrap();
+        let applied = already_so(&db, [ThreadId(9), ThreadId(1)].into_iter()).unwrap();
+        assert_eq!(applied.changed, vec![ThreadId(1)]);
+        assert_eq!(applied.refused, vec![ThreadId(9)]);
+        assert!(matches!(applied.error, Some(CoreError::NotFound(_))));
+        assert_eq!(applied.before.len(), 1);
     }
 
     #[test]
