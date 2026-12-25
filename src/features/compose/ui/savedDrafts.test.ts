@@ -1,0 +1,99 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import type { OpenedDraft } from "../../../platform/tauri/bindings";
+
+const calls = vi.hoisted(() => ({
+  draftOpen: vi.fn(),
+  draftSave: vi.fn(),
+  draftDelete: vi.fn(),
+  draftDiscard: vi.fn(),
+  identitiesList: vi.fn(),
+}));
+const toast = vi.hoisted(() => vi.fn());
+vi.mock("../../../platform/tauri/bindings", async (original) => ({
+  ...(await original<object>()),
+  commands: calls,
+}));
+vi.mock("../../../shared/lib/toast", async (original) => ({
+  ...(await original<object>()),
+  showToast: toast,
+}));
+
+const ok = <T>(data: T) => Promise.resolve({ status: "ok", data });
+const opened: OpenedDraft = {
+  draft: 7,
+  message: 70,
+  accountId: 1,
+  threadId: 700,
+  from: { name: null, email: "me@x.example" },
+  to: [],
+  cc: [],
+  bcc: [],
+  subject: "Plan",
+  html: "<p>Hi</p>",
+  text: "Hi",
+  replyingTo: null,
+  inReplyTo: null,
+  files: [],
+};
+
+beforeEach(() => {
+  vi.resetModules();
+  toast.mockReset();
+  for (const call of Object.values(calls)) call.mockReset();
+  calls.draftOpen.mockImplementation(() => ok(opened));
+  calls.draftDiscard.mockImplementation(() => ok(null));
+  calls.identitiesList.mockImplementation(() => ok([]));
+});
+
+/** The last draft made. IDs are given in order, so the next has one more. */
+async function lastId() {
+  const { newDraft } = await import("../model/draft");
+  return newDraft([], 1, "me@x.example").id - 1;
+}
+
+it("a draft opened twice at once opens one message", async () => {
+  const { resumeDraft, updateDraft, saveOpenDrafts } = await import("./useCompose");
+  calls.draftSave.mockImplementation(() => ok(7));
+  // The second is still opening while the first is written in.
+  let answer = () => {};
+  calls.identitiesList.mockImplementationOnce(() => ok([]));
+  calls.identitiesList.mockImplementationOnce(
+    () => new Promise((done) => (answer = () => done({ status: "ok", data: [] }))),
+  );
+  const first = resumeDraft(70);
+  const second = resumeDraft(70);
+  await first;
+  updateDraft(await lastId(), (d) => ({ ...d, subject: "Written" }));
+  answer();
+  await second;
+  const last = await lastId();
+  for (let id = 0; id <= last; id++) updateDraft(id, (d) => ({ ...d, subject: "Changed" }));
+  await expect(saveOpenDrafts()).resolves.toBe(true);
+  expect(calls.draftSave).toHaveBeenCalledOnce();
+});
+
+it("a draft discarded during a save says so if the saved copy can't be deleted", async () => {
+  const { resumeDraft, updateDraft, closeDraft, saveOpenDrafts } = await import("./useCompose");
+  let answer = () => {};
+  calls.draftSave.mockImplementation(
+    () => new Promise((done) => (answer = () => done({ status: "ok", data: 8 }))),
+  );
+  calls.draftDelete.mockImplementation((draft: number) =>
+    draft === 7
+      ? ok(null)
+      : Promise.resolve({ status: "error", error: { kind: "network", message: "No connection" } }),
+  );
+  await resumeDraft(70);
+  const id = await lastId();
+  updateDraft(id, (d) => ({ ...d, subject: "Changed" }));
+  const saving = saveOpenDrafts();
+  await vi.waitFor(() => expect(calls.draftSave).toHaveBeenCalled());
+  closeDraft(id);
+  answer();
+  await saving;
+  expect(calls.draftDelete.mock.calls).toEqual([[7], [8]]);
+  expect(toast).toHaveBeenCalledExactlyOnceWith({
+    tone: "error",
+    message: "Couldn’t delete the draft from Gmail: No connection",
+  });
+});

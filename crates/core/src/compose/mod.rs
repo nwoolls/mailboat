@@ -561,20 +561,20 @@ pub async fn save_draft_with_files(
         own_server.as_ref(),
     )?;
     let saved = match existing {
-        Some(id) => draft_row(db, id)?.map(|row| (id, row)),
+        Some(id) => draft_row(&db.conn(), id)?.map(|row| (id, row)),
         None => None,
     };
     let mut moving_from = None;
-    // The local draft whose Gmail draft is gone, and the message it was
-    // cached as.
-    let mut gone: Option<(DraftId, Option<MessageId>)> = None;
+    // The local draft whose Gmail draft is gone, that draft's Gmail ID and
+    // the message it was cached as.
+    let mut gone: Option<(DraftId, String, Option<MessageId>)> = None;
     if let Some((id, (account, gmail_id))) = saved {
         if account == msg.account_id {
             let gmail = gmail_for(account)?;
             // Gmail replaces a draft's message on every save; the old one
             // has to leave the cache too, or it showed as a second copy
             // of the draft until the next sync (owner report, 2026-10-25).
-            let replaced = cached_message(db, id)?;
+            let replaced = cached_message(&db.conn(), id)?;
             match gmail.update_draft(&gmail_id, &raw, thread.as_deref()).await {
                 Ok(saved) => {
                     db.conn().execute(
@@ -599,10 +599,11 @@ pub async fn save_draft_with_files(
                     }
                     // Discarded here while this save was on its way: it
                     // mustn't come back.
-                    if draft_row(db, id)?.is_none() {
+                    let row = draft_row(&db.conn(), id)?;
+                    if row.is_none() {
                         return Err(e);
                     }
-                    gone = Some((id, replaced.map(|(message, _)| message)));
+                    gone = Some((id, gmail_id, replaced.map(|(message, _)| message)));
                 }
                 Err(e) => return Err(e),
             }
@@ -615,21 +616,23 @@ pub async fn save_draft_with_files(
     let created = gmail.create_draft(&raw, thread.as_deref()).await?;
     let id = {
         let conn = db.conn();
-        let kept = match gone {
-            Some((id, _)) => {
+        let kept = match &gone {
+            Some((id, old, _)) => {
                 let updated = conn.execute(
                     "UPDATE drafts SET gmail_draft_id = ?2, message_id = NULL, updated_at = ?3
-                     WHERE id = ?1",
-                    params![id, created.id, now_millis()],
+                     WHERE id = ?1 AND gmail_draft_id = ?4",
+                    params![id, created.id, now_millis(), old],
                 )?;
-                (updated > 0).then_some(id)
+                (updated > 0).then_some(*id)
             }
             None => None,
         };
         match kept {
             Some(id) => id,
-            // Also when the gone draft was discarded here meanwhile: the
-            // window deletes the draft this answers with.
+            // Also when the gone draft was discarded here meanwhile (the
+            // window deletes the draft this answers with), or another save
+            // already gave the row a new one: each draft in Gmail keeps a
+            // row of its own.
             None => {
                 conn.execute(
                     &format!(
@@ -644,7 +647,7 @@ pub async fn save_draft_with_files(
         }
     };
     let mut other_mail_changed = cache_draft(db, &gmail, msg.account_id, id, &created).await;
-    if let Some((_, old)) = gone {
+    if let Some((_, _, old)) = gone {
         // The gone draft's conversation becomes Gmail's: without the draft,
         // or with the email it was sent as. Best effort, like `cache_draft`.
         if let Some(old) = old {
@@ -712,9 +715,8 @@ async fn cache_draft(
 
 /// The message a draft is cached as, if it's linked: its local ID and
 /// Gmail's.
-fn cached_message(db: &Db, id: DraftId) -> Result<Option<(MessageId, String)>> {
-    Ok(db
-        .conn()
+fn cached_message(conn: &rusqlite::Connection, id: DraftId) -> Result<Option<(MessageId, String)>> {
+    Ok(conn
         .query_row(
             "SELECT m.id, m.gmail_message_id
              FROM drafts d JOIN messages m ON m.id = d.message_id
@@ -725,9 +727,8 @@ fn cached_message(db: &Db, id: DraftId) -> Result<Option<(MessageId, String)>> {
         .optional()?)
 }
 
-fn draft_row(db: &Db, id: DraftId) -> Result<Option<(AccountId, String)>> {
-    Ok(db
-        .conn()
+fn draft_row(conn: &rusqlite::Connection, id: DraftId) -> Result<Option<(AccountId, String)>> {
+    Ok(conn
         .query_row(
             "SELECT account_id, gmail_draft_id FROM drafts WHERE id = ?1",
             [id],
@@ -746,21 +747,22 @@ pub async fn delete_draft(
     gmail_for: &impl Fn(AccountId) -> Result<GmailClient>,
     id: DraftId,
 ) -> Result<Option<AccountId>> {
-    let Some((account, gmail_id)) = draft_row(db, id)? else {
+    let row = draft_row(&db.conn(), id)?;
+    let Some((account, gmail_id)) = row else {
         return Ok(None);
     };
     gmail_for(account)?.delete_draft(&gmail_id).await?;
-    let cached = cached_message(db, id)?;
+    // A save going on may have just given the row a new draft
+    // (`save_draft`): that one and its message aren't what was deleted.
     let mut conn = db.conn();
+    if draft_row(&conn, id)?.is_none_or(|(_, now)| now != gmail_id) {
+        return Ok(Some(account));
+    }
+    let cached = cached_message(&conn, id)?;
     if let Some((_, message)) = cached {
         store::delete_messages(&mut conn, account, &[message])?;
     }
-    // Only as the draft deleted from Gmail: a save going on may have just
-    // given the row a new one (`save_draft`), which is still to be deleted.
-    conn.execute(
-        "DELETE FROM drafts WHERE id = ?1 AND gmail_draft_id = ?2",
-        params![id, gmail_id],
-    )?;
+    conn.execute("DELETE FROM drafts WHERE id = ?1", [id])?;
     Ok(Some(account))
 }
 

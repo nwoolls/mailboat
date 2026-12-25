@@ -1288,6 +1288,105 @@ async fn a_draft_discarded_while_a_new_one_is_made_can_still_be_deleted() {
     assert_eq!(gmail_draft, "d2");
 }
 
+/// Two messages open on the same draft, both saved once it's gone: the
+/// first save gives the row its new draft, so the second one's gets a row
+/// of its own rather than leaving the first with none.
+#[tokio::test]
+async fn a_gone_draft_saved_twice_at_once_makes_two_rows() {
+    let server = MockServer::start().await;
+    let db = std::sync::Arc::new(Db::open_in_memory().unwrap());
+    let (a, dm1) = cache_dm1(&db, true);
+    let id: DraftId = db
+        .conn()
+        .query_row("SELECT id FROM drafts WHERE message_id = ?1", [dm1], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let other = db.clone();
+    Mock::given(method("POST"))
+        .respond_with(move |_: &Request| {
+            other
+                .conn()
+                .execute(
+                    "UPDATE drafts SET gmail_draft_id = 'dOther' WHERE id = ?1",
+                    [id],
+                )
+                .unwrap();
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "id": "d2", "message": { "id": "dm2", "threadId": "dt2" }
+            }))
+        })
+        .mount(&server)
+        .await;
+    let uri = server.uri();
+    let gmail_for = |_| Ok(client(&uri).0);
+    let msg = outgoing(a, "a@x.example", None);
+    let saved = compose::save_draft(&db, gmail_for, Some(id), &msg)
+        .await
+        .unwrap();
+    let rows: Vec<(DraftId, String)> = db
+        .conn()
+        .prepare("SELECT id, gmail_draft_id FROM drafts ORDER BY id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(rows, [(id, "dOther".into()), (saved.id, "d2".into())]);
+}
+
+/// A discard whose answer comes only after a save has given the row a new
+/// draft: that draft and its message stay, for the discard of their own.
+#[tokio::test]
+async fn deleting_a_gone_draft_leaves_the_one_that_replaced_it() {
+    let server = MockServer::start().await;
+    let db = std::sync::Arc::new(Db::open_in_memory().unwrap());
+    let (a, dm1) = cache_dm1(&db, true);
+    let id: DraftId = db
+        .conn()
+        .query_row("SELECT id FROM drafts WHERE message_id = ?1", [dm1], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let saving = db.clone();
+    Mock::given(method("DELETE"))
+        .and(path("/gmail/v1/users/me/drafts/d1"))
+        .respond_with(move |_: &Request| {
+            let t: Thread = serde_json::from_value(serde_json::json!({
+                "id": "dt2",
+                "messages": [{ "id": "dm2", "threadId": "dt2", "labelIds": ["DRAFT"],
+                               "internalDate": "6", "payload": { "headers": [] } }]
+            }))
+            .unwrap();
+            store::upsert_thread(&mut saving.conn(), a, &parse::thread_to_incoming(&t)).unwrap();
+            let dm2 = message_id(&saving, a, "dm2");
+            saving
+                .conn()
+                .execute(
+                    "UPDATE drafts SET gmail_draft_id = 'd2', message_id = ?2 WHERE id = ?1",
+                    rusqlite::params![id, dm2],
+                )
+                .unwrap();
+            ResponseTemplate::new(204)
+        })
+        .expect(1)
+        .mount(&server)
+        .await;
+    let uri = server.uri();
+    compose::delete_draft(&db, &|_| Ok(client(&uri).0), id)
+        .await
+        .unwrap();
+    let row: (String, Option<MessageId>) = db
+        .conn()
+        .query_row(
+            "SELECT gmail_draft_id, message_id FROM drafts WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(row, ("d2".into(), Some(message_id(&db, a, "dm2"))));
+}
+
 #[tokio::test]
 async fn google_contacts_are_fetched_from_both_lists() {
     use mail_core::compose::contacts;
