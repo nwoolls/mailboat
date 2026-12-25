@@ -397,7 +397,7 @@ test("Undo of Mute brings back a conversation still being marked read", async ({
     .toEqual([`muted=true:${first}`, `muted=false:${first}`, `archived=false:${first}`]);
 });
 
-test("Undo doesn't trust a refused archive's row while another account's change waits", async ({
+test("Undo puts back one whose earlier archive Gmail refused while another account's change waits", async ({
   page,
 }) => {
   // The third conversation is the second account's.
@@ -452,6 +452,37 @@ test("Undo of Move to Inbox goes back to the Trash while another's change is on 
     .poll(async () => (await sent(page)).filter((c) => c.endsWith(`:${second}`)))
     .toEqual([`archived=false:${second}`, `trashed=true:${second}`]);
 });
+
+for (const refused of [false, true]) {
+  test(`Undo of Mute after an archive of it that Gmail ${refused ? "refuses brings it back" : "takes leaves it out"}`, async ({
+    page,
+  }) => {
+    const { first } = await allMail(page);
+    await page.evaluate(() => (window as unknown as Partly).__holdChanges());
+    await page.locator(`[data-thread-id="${first}"]`).click();
+    await page.keyboard.press("e");
+    const archive = page.locator("[data-toolbar-end] button").first();
+    await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox/);
+    await page.keyboard.press("m");
+    const toast = page.getByRole("status");
+    await expect(toast).toContainText("Conversation muted");
+    await toast.getByRole("button", { name: "Undo", exact: true }).click();
+    // On screen it's archived either way until Gmail answers.
+    await page.evaluate((refuse) => {
+      const w = window as unknown as Partly & { __refuseThreadChange?: boolean };
+      w.__refuseThreadChange = refuse;
+      w.__releaseChanges();
+    }, refused);
+    const muted = [`muted=true:${first}`, `muted=false:${first}`];
+    await expect
+      .poll(() => sent(page))
+      .toEqual(
+        refused ? [...muted, `archived=false:${first}`] : [`archived=true:${first}`, ...muted],
+      );
+    // Nothing more follows once the last change is done.
+    await expect.poll(() => waiting(page)).toEqual([]);
+  });
+}
 
 /** All Mail, where an archived or muted conversation stays listed. */
 async function allMail(page: Page, extra = "") {

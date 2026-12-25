@@ -16,7 +16,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::db::{store, Db};
+use crate::db::{query, store, Db};
 use crate::error::{CoreError, Result};
 use crate::gmail::types::Message;
 use crate::gmail::GmailClient;
@@ -51,6 +51,36 @@ struct AccountPlan {
     remove: Vec<String>,
 }
 
+/// What a conversation's row said just before an action changed it, so Undo
+/// puts back where it was. The app sends an account's changes one after
+/// another, so an earlier one has gone through or been put back by then;
+/// the row on screen can be ahead of that, or behind.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadBefore {
+    pub thread: ThreadId,
+    pub unread: bool,
+    pub starred: bool,
+    pub in_inbox: bool,
+    pub in_trash: bool,
+    pub in_spam: bool,
+    pub muted: bool,
+}
+
+/// The conversation as it is now, for an action about to change it.
+fn thread_before(db: &Db, thread: ThreadId) -> Result<ThreadBefore> {
+    let row = query::thread_summary(&db.conn(), thread)?;
+    Ok(ThreadBefore {
+        thread,
+        unread: row.unread,
+        starred: row.starred,
+        in_inbox: row.in_inbox,
+        in_trash: row.in_trash,
+        in_spam: row.in_spam,
+        muted: row.muted,
+    })
+}
+
 /// What an action on conversations did. A conversation Gmail refused is
 /// put back as it was; the rest keep their new state.
 #[derive(Debug, Default)]
@@ -64,6 +94,8 @@ pub struct Applied {
     pub refused: Vec<ThreadId>,
     /// Why the first of them was refused.
     pub error: Option<CoreError>,
+    /// Each conversation as it was before, the refused ones too.
+    pub before: Vec<ThreadBefore>,
     /// The changed conversations' emails as Gmail's answers list them.
     answers: BTreeMap<ThreadId, Vec<Message>>,
 }
@@ -79,6 +111,7 @@ impl Applied {
         self.accounts.sort();
         self.changed.extend(other.changed);
         self.refused.extend(other.refused);
+        self.before.extend(other.before);
         self.answers.extend(other.answers);
         if self.error.is_none() {
             self.error = other.error;
@@ -169,6 +202,7 @@ async fn apply(
         for (thread, _) in &plan.threads {
             let mut saved = Vec::new();
             let prepared = (|| -> Result<()> {
+                applied.before.push(thread_before(db, *thread)?);
                 for label in plan.add.iter().chain(&plan.remove) {
                     saved.push(store::label_snapshot(&db.conn(), *thread, label)?);
                 }
@@ -420,6 +454,9 @@ pub async fn set_muted(
             },
             // No mute label in the account: nothing there is muted.
             Ok(None) => {
+                for (thread, _) in &threads {
+                    applied.before.push(thread_before(db, *thread)?);
+                }
                 applied.changed.extend(threads.iter().map(|(t, _)| *t));
                 continue;
             }

@@ -3009,6 +3009,22 @@ export type TemplateInput = {
 /**  Light or dark, or following macOS (the default). */
 export type Theme = "system" | "light" | "dark";
 
+/**
+ *  What a conversation's row said just before an action changed it, so Undo
+ *  puts back where it was. The app sends an account's changes one after
+ *  another, so an earlier one has gone through or been put back by then;
+ *  the row on screen can be ahead of that, or behind.
+ */
+export type ThreadBefore = {
+	thread: ThreadId,
+	unread: boolean,
+	starred: boolean,
+	inInbox: boolean,
+	inTrash: boolean,
+	inSpam: boolean,
+	muted: boolean,
+};
+
 export type ThreadDetail = {
 	thread: ThreadSummary,
 	messages: MessageMeta[],
@@ -3074,6 +3090,8 @@ export type ThreadsChanged = {
 	changed: ThreadId[],
 	refused: ThreadId[],
 	error: AppError | null,
+	/**  Each conversation as it was just before, for Undo. */
+	before: ThreadBefore[],
 	/**
 	 *  For a label change: the emails it changed in the conversations
 	 *  that went through, for an exact Undo (`label_changes`).

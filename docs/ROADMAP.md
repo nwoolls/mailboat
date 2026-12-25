@@ -13749,15 +13749,13 @@ Releasing).*
       of Move to Inbox archives a conversation that was in the Trash.
       Leaving out only the conversations with a change of their own on its
       way would fix it.
-      *(Fixed 2026-12-24, branch `undo-mute-inbox`: only a conversation whose
-      own row may be wrong is left out (`mailbox/model/rowDoubts.ts`). That
-      is one with a change on its way that shows in the same part of the row,
-      so marking it read as it opens doesn't count for Mute. It is also one
-      Gmail refused, or an early Undo took back, until the lists have been
-      read again (a new change cancels that reading). An email's own change
-      (`withEmailRow`) also no longer writes the reader's older copy of the
-      conversation's place over the row. Muting a conversation while its own move is still on its way
-      keeps the old behavior: Undo only unmutes it.)*
+      *(Fixed 2026-12-24, branch `undo-mute-inbox`, another way: Rust
+      answers each action with what every conversation was like just before
+      it (`ThreadBefore` in `actions.rs`), and Undo goes by that instead of
+      the row on screen. So Undo of Mute is also right when an archive of
+      the same conversation is still on its way. A change to a single email
+      no longer writes the reader's older copy of where the conversation is
+      over its row (`withEmailRow`).)*
 
 - [x] In the label picker, Return on the focused Create button acts on the
       only label that matches instead *(found in the Move to review,

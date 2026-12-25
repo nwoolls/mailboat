@@ -16,6 +16,7 @@ const answers: Record<string, unknown> = {
     changed: [1],
     refused: [],
     error: null,
+    before: [],
     labels: [],
     moved: [],
   } satisfies ThreadsChanged,
@@ -23,6 +24,7 @@ const answers: Record<string, unknown> = {
     changed: [1],
     refused: [],
     error: null,
+    before: [],
     labels: [],
     moved: [],
   } satisfies ThreadsChanged,
@@ -30,6 +32,7 @@ const answers: Record<string, unknown> = {
     changed: [1],
     refused: [],
     error: null,
+    before: [],
     labels: [],
     moved: [
       { account: 1, thread: 1, gmailMessageId: "m1", added: ["Label_2"], removed: ["INBOX"] },
@@ -39,6 +42,7 @@ const answers: Record<string, unknown> = {
     changed: [1],
     refused: [],
     error: null,
+    before: [],
     labels: [{ thread: 1, label: 2, added: true, messages: [11], alreadyOn: false }],
     moved: [],
   } satisfies ThreadsChanged,
@@ -218,21 +222,21 @@ describe("mail requests while the computer is offline", () => {
     );
     await waitFor(() => expect(reads).toHaveLength(1));
     const id = 1 as ThreadId;
-    const inTrash = {
-      inInbox: false,
-      inTrash: true,
-      unread: false,
-      starred: false,
-      inSpam: false,
-    };
+    // Rust had it in the Trash before the move.
+    const archived = answers["threadsSetArchived"] as ThreadsChanged;
+    const flags = { unread: false, starred: false, inInbox: false, inSpam: false, muted: false };
+    answers["threadsSetArchived"] = {
+      ...archived,
+      before: [{ thread: id, ...flags, inTrash: true }],
+    } satisfies ThreadsChanged;
     await act(() =>
       result.current.action.mutateAsync({
         ids: [id],
         action: { kind: "archive", archived: false },
         undoPressed: () => true,
-        before: new Map([[id, inTrash]]),
       }),
     );
+    answers["threadsSetArchived"] = archived;
     expect(called).toHaveBeenCalledWith("threadsSetTrashed", [1], true);
     await waitFor(() => expect(reads).toHaveLength(2));
     act(() => {

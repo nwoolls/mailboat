@@ -392,6 +392,51 @@ async fn a_move_to_inbox_refused_from_the_trash_still_moves_the_archived_one() {
     assert!(applied.error.is_some());
     assert_eq!(in_view(&db, a, TRASH), vec![trashed]);
     assert_eq!(in_view(&db, b, INBOX), vec![archived]);
+    // Undo reads where each was from here.
+    let was = |t| applied.before.iter().find(|b| b.thread == t).unwrap();
+    assert!(was(trashed).in_trash && !was(trashed).in_inbox);
+    assert!(!was(archived).in_trash && !was(archived).in_inbox);
+}
+
+/// What `before` says after Gmail refused an earlier change to the same
+/// conversation: where it is, not where that change would have left it.
+#[tokio::test]
+async fn before_leaves_out_a_change_gmail_refused() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(400).set_body_raw(fixture("error_404.json"), "application/json"),
+        )
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let t1 = load_t1_labeled(&db, a, [&["INBOX", "UNREAD"], &["INBOX", "STARRED"]]);
+    let uri = server.uri();
+    let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&uri).0);
+    assert!(actions::set_archived(&db, gmail_for, &[t1], true)
+        .await
+        .is_err());
+    let applied = actions::set_trashed(&db, gmail_for, &[t1], true)
+        .await
+        .unwrap();
+    assert_eq!(
+        applied.before,
+        vec![actions::ThreadBefore {
+            thread: t1,
+            unread: true,
+            starred: true,
+            in_inbox: true,
+            in_trash: false,
+            in_spam: false,
+            muted: false,
+        }]
+    );
 }
 
 /// A conversation a sync removes while Gmail is refusing it doesn't stop

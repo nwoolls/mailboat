@@ -13,6 +13,7 @@ import type {
   MailView,
   MovedEmail,
   OpenedMessage,
+  ThreadBefore,
   ThreadDetail,
   ThreadId,
   ThreadPage,
@@ -22,7 +23,6 @@ import { IpcError, unwrap } from "../../../platform/tauri/ipc";
 import { keys, readAgainWhenIdle, refreshImageRules } from "../../../shared/lib/queries";
 import { withEmailChange } from "../../reader/model/emailChanges";
 import { byAccount, mailChanges } from "../model/accountQueue";
-import { rowDoubts } from "../model/rowDoubts";
 import {
   actionVerb,
   changesOpenedEmails,
@@ -49,8 +49,6 @@ export type ActionVars = {
    * between the two.
    */
   undoPressed?: () => boolean;
-  /** Each conversation's row before the action, for that Undo (`undoActions`). */
-  before?: ReadonlyMap<ThreadId, StateBefore>;
   /** An Undo of `action`, a move: each email's labels put back as they were. */
   undoMove?: readonly MovedEmail[];
 };
@@ -65,6 +63,8 @@ export type ActionDone = {
   changed: ThreadId[];
   refused: ThreadId[];
   error: Error | null;
+  /** Each conversation as Rust had it just before, for Undo (`undoActions`). */
+  before: ReadonlyMap<ThreadId, StateBefore>;
   labels: LabelChanged[];
   moved: MovedEmail[];
   /** Those whose part undid itself (`undoPressed`), so Undo leaves them out. */
@@ -80,6 +80,7 @@ const nothingDone = (): ActionDone => ({
   changed: [],
   refused: [],
   error: null,
+  before: new Map(),
   labels: [],
   moved: [],
   undone: [],
@@ -142,6 +143,8 @@ export function accountOf(qc: QueryClient, id: ThreadId): number | undefined {
   return accounts.get(id);
 }
 
+const byThread = (before: readonly ThreadBefore[]) => new Map(before.map((b) => [b.thread, b]));
+
 /**
  * Waits for every account's part, so the lists are read again only once
  * Rust has put back what Gmail refused (code review), and puts their
@@ -153,6 +156,7 @@ async function settleAll(
 ): Promise<ActionDone> {
   const results = await Promise.allSettled(parts.map((p) => p.request));
   const done = nothingDone();
+  const before: ThreadBefore[] = [];
   results.forEach((result, i) => {
     if (result.status === "rejected") {
       done.refused.push(...parts[i]!.ids);
@@ -160,6 +164,7 @@ async function settleAll(
       return;
     }
     const { changed, refused, error, labels, moved } = result.value;
+    before.push(...result.value.before);
     done.changed.push(...changed);
     done.refused.push(...refused);
     done.labels.push(...labels);
@@ -167,7 +172,7 @@ async function settleAll(
     if (error) done.error ??= new IpcError(error);
   });
   if (done.error && done.changed.length === 0) throw done.error;
-  return done;
+  return { ...done, before: byThread(before) };
 }
 
 /** One account's part of an action, sent to Rust. */
@@ -207,7 +212,6 @@ async function sendUndo(
   qc: QueryClient,
   action: ThreadAction,
   done: ThreadsChanged,
-  before?: ReadonlyMap<ThreadId, StateBefore>,
 ): Promise<UndoFailed | null> {
   const steps: { verb: string; request: () => Promise<unknown> }[] =
     action.kind === "move"
@@ -224,7 +228,7 @@ async function sendUndo(
             verb: actionVerb(action),
             request: () => changeLabels(u),
           }))
-        : undoActions(action, done.changed, before).map((undo) => ({
+        : undoActions(action, done.changed, byThread(done.before)).map((undo) => ({
             verb: actionVerb(undo.action),
             request: async () => {
               try {
@@ -269,7 +273,7 @@ const changeLabels = (u: ReturnType<typeof labelUndo>[number]) =>
  */
 async function run(
   qc: QueryClient,
-  { ids, action, exact, undoMove, undoPressed, before }: ActionVars,
+  { ids, action, exact, undoMove, undoPressed }: ActionVars,
 ): Promise<ActionDone> {
   if (undoMove && action.kind === "move") {
     // A move is within one account, its label's.
@@ -310,7 +314,7 @@ async function run(
     const result = await send(part, partAction);
     if (undoPressed?.()) {
       undone.push(...result.changed);
-      const failed = await sendUndo(qc, partAction, result, before);
+      const failed = await sendUndo(qc, partAction, result);
       undoFailed ??= failed;
     }
     return result;
@@ -344,9 +348,7 @@ export function useThreadAction() {
     // connection (TanStack's default), rather than failing and being
     // undone. The app's other mutations run offline (`createQueryClient`).
     networkMode: "online",
-    onMutate: async (vars) => {
-      const { ids, action, exact, undoMove } = vars;
-      rowDoubts.started(vars, ids, action.kind);
+    onMutate: async ({ ids, action, exact, undoMove }) => {
       // The conversations left the lists they'd come back to, so there's
       // nothing to change ahead: they're read again once it's done.
       if (undoMove) return [];
@@ -417,14 +419,7 @@ export function useThreadAction() {
       return before.map(([key, data, q]): Snapshot[number] => [key, data, q, qc.getQueryData(key)]);
     },
     onError: (_error, _vars, snapshot) => rollback(qc, snapshot ?? []),
-    onSettled: (done, _error, vars) => {
-      const { action } = vars;
-      // Before the lists are read again, which settles it. An Undo of a move
-      // never showed on the rows, so they're all behind.
-      rowDoubts.settled(
-        vars,
-        done && !vars.undoMove ? [...done.refused, ...done.undone] : vars.ids,
-      );
+    onSettled: (_data, _error, { action }) => {
       if (changesOpenedEmails(action)) void refreshImageRules(qc);
       readAgainWhenIdle(qc);
       // The first Mute in an account makes its label, which the sidebar

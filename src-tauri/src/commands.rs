@@ -909,6 +909,8 @@ pub struct ThreadsChanged {
     pub changed: Vec<ThreadId>,
     pub refused: Vec<ThreadId>,
     pub error: Option<AppError>,
+    /// Each conversation as it was just before, for Undo.
+    pub before: Vec<mail_core::actions::ThreadBefore>,
     /// For a label change: the emails it changed in the conversations
     /// that went through, for an exact Undo (`label_changes`).
     pub labels: Vec<mail_core::actions::LabelChanged>,
@@ -923,6 +925,7 @@ impl From<mail_core::actions::Applied> for ThreadsChanged {
             changed: applied.changed,
             refused: applied.refused,
             error: applied.error.map(AppError::from),
+            before: applied.before,
             labels: Vec::new(),
             moved: Vec::new(),
         }

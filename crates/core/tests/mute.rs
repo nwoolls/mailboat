@@ -88,12 +88,31 @@ async fn muting_makes_the_label_once_and_archives() {
         .await
         .unwrap();
     assert_eq!(applied.changed, vec![t1]);
+    // Undo moves it back to the Inbox because it was there.
+    let before = &applied.before[..];
+    assert!(matches!(before, [b] if b.thread == t1 && b.in_inbox && !b.muted));
     let summary = query::thread_summary(&db.conn(), t1).unwrap();
     assert!(summary.muted && !summary.in_inbox);
     // The label is in the cache now, so muting again doesn't make another.
-    actions::set_muted(&db, gmail_for, &[t1], true)
+    let again = actions::set_muted(&db, gmail_for, &[t1], true)
         .await
         .unwrap();
+    assert!(matches!(&again.before[..], [b] if !b.in_inbox && b.muted));
+}
+
+/// With no mute label in the account nothing is sent, and `before` says it
+/// wasn't muted, so Undo leaves it alone rather than muting it.
+#[tokio::test]
+async fn unmuting_where_nothing_is_muted_says_so() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db);
+    let t1 = load_t1(&db, a, [&["INBOX"], &["INBOX"]]);
+    let gmail_for = |_| -> Result<GmailClient, CoreError> { unreachable!("nothing to send") };
+    let applied = actions::set_muted(&db, gmail_for, &[t1], false)
+        .await
+        .unwrap();
+    assert_eq!(applied.changed, vec![t1]);
+    assert!(matches!(&applied.before[..], [b] if b.thread == t1 && !b.muted));
 }
 
 #[tokio::test]
