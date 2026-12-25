@@ -34,7 +34,9 @@ describe("blank lines made with Shift+Enter (#564)", () => {
     "<p><strong>One<br></strong></p><p>Two</p>",
     "<ul><li><p>One<br></p></li><li><p></p></li></ul><p></p>",
     "<blockquote><p>One<br></p><p></p></blockquote><p>Two</p>",
-    "<h2>One<br></h2><p>Two</p>",
+    "<h2>One<br></h2><h2></h2><p>Two</p>",
+    '<p>One</p><p style="text-align: center;"></p><p style="text-align: center;">Two<br></p>',
+    "<pre><code>One\n </code></pre><p>Two</p>",
   ])("come back the same however often it's saved and opened: %s", (html) => {
     let now = html;
     for (let i = 0; i < 3; i++) {
@@ -43,6 +45,8 @@ describe("blank lines made with Shift+Enter (#564)", () => {
     }
   });
 });
+
+const LINKED = (text: string) => `<a href="https://x.example"> <div>${text}</div> </a>`;
 
 describe("an email's line breaks in the editor", () => {
   it.each([
@@ -53,6 +57,8 @@ describe("an email's line breaks in the editor", () => {
     ["a break before a block", "<div>One<br><div>Two</div></div>", 0],
     ["a break before white space", "<div>One<br>\n</div><div>Two</div>", 0],
     ["a break that ends a block", "<div>One<br></div><div>Two</div>", 0],
+    ["a break after a link around a block", `${LINKED("One")}<br><div>Two</div>`, 1],
+    ["a break before a link around a block", `<div>One<br>${LINKED("Two")}</div>`, 0],
     ["two that end a block", "<div>One<br><br></div><div>Two</div>", 1],
   ])("%s shows as many blank lines as in a mail app", (_name, html, blanks) => {
     // The editor draws a line per paragraph and one more per break.
@@ -64,6 +70,7 @@ describe("an email's line breaks in the editor", () => {
     expect(withoutClosingBreaks("<p>One<br>Two</p>")).toBe("<p>One<br>Two</p>");
     expect(withoutClosingBreaks('<p>One<br><img src="cid:a"></p>')).toContain("<br><img");
     expect(withoutClosingBreaks("<p>One<br>&nbsp;</p>")).toBe("<p>One<br>&nbsp;</p>");
+    expect(withoutClosingBreaks("<pre>One<br> </pre>")).toBe("<pre>One<br> </pre>");
     expect(withoutClosingBreaks("<P>One</P>")).toBe("<P>One</P>");
   });
 });

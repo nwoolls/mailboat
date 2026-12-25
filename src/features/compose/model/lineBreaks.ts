@@ -23,11 +23,22 @@ function blank(node: Node): boolean {
   return [...node.childNodes].every(blank);
 }
 
+/** Whether a block is what shows first (or last) in `node`, as in a link around one. */
+function startsBlock(node: Node, side: "firstChild" | "lastChild"): boolean {
+  if (!(node instanceof Element)) return false;
+  if (BLOCK.test(node.tagName)) return true;
+  const next = side === "firstChild" ? "nextSibling" : "previousSibling";
+  let inner = node[side];
+  while (inner && blank(inner)) inner = inner[next];
+  return inner !== null && startsBlock(inner, side);
+}
+
 /** Whether the line `br` is on starts (or ends) right beside it. */
 function atEdge(br: Element, side: "previousSibling" | "nextSibling"): boolean {
   for (let n: Node = br; ; n = n.parentNode!) {
     for (let beside = n[side]; beside; beside = beside[side])
-      if (!blank(beside)) return beside instanceof Element && BLOCK.test(beside.tagName);
+      if (!blank(beside))
+        return startsBlock(beside, side === "nextSibling" ? "firstChild" : "lastChild");
     const parent = n.parentElement;
     if (!parent || BLOCK.test(parent.tagName)) return true;
   }
@@ -36,12 +47,15 @@ function atEdge(br: Element, side: "previousSibling" | "nextSibling"): boolean {
 /**
  * An email's HTML for the editor: without the breaks that draw no line, and
  * with an empty paragraph for each empty line. Only for HTML from an email,
- * never the editor's own, where each break is a line.
+ * never the editor's own, where each break is a line. Preformatted text is
+ * left alone: white space counts there, and the editor keeps it as text.
  */
 export function withoutClosingBreaks(html: string): string {
   if (!/<br/i.test(html)) return html;
   const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
-  const closing = [...doc.body.querySelectorAll("br")].filter((br) => atEdge(br, "nextSibling"));
+  const closing = [...doc.body.querySelectorAll("br")].filter(
+    (br) => !br.closest("pre") && atEdge(br, "nextSibling"),
+  );
   for (const br of closing) {
     let block = br.parentElement;
     while (block && !BLOCK.test(block.tagName)) block = block.parentElement;

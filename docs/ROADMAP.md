@@ -13748,7 +13748,9 @@ Releasing).*
       draft, Send again and Save as template take out the breaks that draw
       no line (`withoutClosingBreaks` in `lineBreaks.ts`), so blank lines
       don't grow each time a draft is saved and opened. A reopened draft's
-      ordinary blank lines also no longer show as two in the editor.)*
+      ordinary blank lines also no longer show as two in the editor, and
+      a blank line with an alignment, or an empty heading, is now sent as
+      a line too.)*
 
 - [ ] Blank lines in a vacation reply or a signature written here may be
       missing for the people who get it *(found while fixing #564,

@@ -703,7 +703,9 @@ const CELL_STYLE = "border:1px solid #d0d0d0;padding:2px 8px;text-align:left;ver
  */
 export function emailHtml(html: string, style: TextStyle = PLAIN_STYLE): string {
   const body = keepClosingBreaks(html)
-    .replace(/<p><\/p>/g, "<p><br></p>")
+    .replace(/<(p|h[1-6])( [^>]*)?><\/\1>/g, (_m, tag: string, attrs = "") => {
+      return `<${tag}${attrs}><br></${tag}>`;
+    })
     .replace(/<p style="/g, '<p style="margin:0;')
     .replace(/<p>/g, '<p style="margin:0">')
     // Lists without the gaps mail apps put above and below them.
