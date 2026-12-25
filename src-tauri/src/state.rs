@@ -265,11 +265,11 @@ impl AppState {
         Arc::new(move || crate::license::allows_paid_client(&db))
     }
 
-    /// Once the license stops allowing the paid client: each paid account
-    /// tries a pass at once, which stops on the license, so it reads as
-    /// paused now rather than at its next pass. (Its requests already stop:
-    /// every use of a paid token asks the license.)
-    pub fn pause_paid_accounts(&self) {
+    /// Once the license starts or stops allowing the paid client: each paid
+    /// account tries a pass at once, so it syncs, or stops on the license and
+    /// reads as paused, now rather than at its next pass. (Every use of a
+    /// paid token asks the license, so its requests never wait for this.)
+    pub fn sync_paid_accounts(&self) {
         let all = accounts::list(&self.db.conn()).unwrap_or_default();
         let paid: Vec<AccountId> = all
             .into_iter()

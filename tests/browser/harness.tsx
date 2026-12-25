@@ -826,7 +826,7 @@ function threadsChanged(ids: number[], what: string) {
  * `refused`, `ended`, `endedRefused` or `none`); `&deactivate=offline`:
  * removing this computer can't reach Polar; `&freeAccounts`: the accounts
  * are on the free route (the user's own client); `&limit=<n>|none`: the computers the license
- * covers (5 by default); `&activate=held`: an accepted key waits for
+ * covers (5 by default); `&licenseUnread`: reading the license fails; `&activate=held`: an accepted key waits for
  * `window.__releaseActivate()`; `&paused`: the account's sync stopped for
  * want of a license.
  */
@@ -901,6 +901,7 @@ const shellAccounts = () => {
 const answer = (cmd: string, args: unknown): unknown => {
   switch (cmd) {
     case "license_status":
+      if (onboardingParams.has("licenseUnread")) throw { kind: "database", message: "locked" };
       return harnessLicense;
     case "license_activate": {
       const key = String((args as { key: string }).key);
