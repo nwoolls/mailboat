@@ -166,6 +166,12 @@ people already using the free route.
   Subscription with its field open) and Use your own Google Cloud project
   (the switch). It can't be dismissed. The accounts read "Sync paused" with
   a gray dot instead of showing an error. Seen in the demo with `MAILBOAT_DEMO_PAID=ended`.)*
+- *(Built 2026-12-24: when someone comes back to the app and Polar's last
+  answer wasn't a yes, the app asks Polar again, at most once a minute. If
+  it had opened one of Polar's pages in the last hour, it asks again up to
+  three more times over the next two minutes, since Polar may take a moment
+  to count a payment. Once Polar says yes, the accounts sync at once and the
+  banner goes away.)*
 
 ### Privacy
 
@@ -175,17 +181,20 @@ people already using the free route.
   `scripts/policy.ts`) backs this.
 - The app has no analytics. Polar's dashboard is the only view of trials
   and subscriptions, and that is enough.
-- For the paid route, the privacy policy, Settings → Privacy and the
-  content security policy name Polar and what it receives: the license
-  key, the store's organization ID, the activation ID Polar gave back, and
-  a label that says only the kind of computer ("Mac", "Windows PC",
-  "Linux computer"), which Polar's customer portal shows when someone
+- For the paid route, the privacy policy and Settings → Privacy name Polar
+  and what it receives: the license key, the store's organization ID, the
+  activation ID Polar gave back, and a label that says only the kind of
+  computer ("Mac", "Windows PC", "Linux computer"), which Polar's customer
+  portal shows when someone
   removes a device. No identifier of the computer or personal detail is
   sent (owner, 2026-12-16). Of Polar's answer the app keeps, on the
   computer only, the key as Polar shows it, the email address the license
   was bought with, and how many computers it covers, for Settings →
   Subscription (owner, 2026-12-17); the policy and Settings → Privacy
-  say so too.
+  say so too. *(2026-12-24: Settings → Privacy says it, only while the app
+  is on the paid route or has a license. The policy follows in 1.0.0's
+  release docs. The content security policy doesn't name Polar: the window
+  never contacts it, only the Rust side does.)*
 
 ### The paid client's credentials
 
@@ -319,10 +328,9 @@ people already using the free route.
   ended trial and an ended subscription, so the app can't tell them apart.
   The answer decides what the banner offers first: if the same key works
   again, one button to Polar is enough; if not, a new checkout and the key
-  field open when the person comes back. Either way, the app should ask
-  Polar again as soon as the person comes back to the app after paying,
-  instead of at the next daily check. To be settled with the owner's test against the sandbox
-  (`docs/DEVELOPMENT.md` → Trying a trial's end in the sandbox).
+  field open when the person comes back. To be settled with the owner's
+  test against the sandbox (`docs/DEVELOPMENT.md` → Trying a trial's end in
+  the sandbox).
 
 ## Sources
 

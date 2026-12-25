@@ -149,6 +149,29 @@ fn polar_is_asked_daily_and_hourly_after_a_failed_try() {
 }
 
 #[test]
+fn coming_back_asks_polar_unless_its_last_answer_was_a_yes() {
+    let t = 1_000 * DAY;
+    // Still good: left to the daily check, wherever they come back from.
+    let granted = rec(t, t, LastAnswer::Granted);
+    assert!(!check_due_back(&granted, t + DAY - 1, false));
+    assert!(!check_due_back(&granted, t + DAY - 1, true));
+    // Refused or unreachable, within the 7 days or after them.
+    for answer in [LastAnswer::Refused, LastAnswer::Unreachable] {
+        for asked in [t + DAY, t + GRACE + DAY] {
+            let r = rec(t, asked, answer);
+            assert!(!check_due_back(&r, asked + BACK_EVERY - 1, false));
+            assert!(check_due_back(&r, asked + BACK_EVERY, false));
+            assert!(!check_due_back(&r, asked + BACK_FROM_POLAR_EVERY - 1, true));
+            assert!(check_due_back(&r, asked + BACK_FROM_POLAR_EVERY, true));
+            // A clock set back past the last check.
+            assert!(check_due_back(&r, asked - 1, false));
+        }
+    }
+    // A yes the computer slept through for 7 days is no longer good.
+    assert!(check_due_back(&granted, t + GRACE, false));
+}
+
+#[test]
 fn the_endpoint_comes_only_from_the_build_and_only_over_https() {
     assert_eq!(Endpoint::from_parts(true, None, None), None);
     assert_eq!(
@@ -492,6 +515,36 @@ async fn a_check_records_polars_answer() {
         .await
         .unwrap();
     assert!(matches!(s, Status::Unverified { .. }), "{s:?}");
+}
+
+#[tokio::test]
+async fn a_renewal_counts_as_soon_as_someone_comes_back() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/customer-portal/license-keys/validate"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(granted_body()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let e = endpoint(&server);
+    let http = reqwest::Client::new();
+    let (db, secrets) = licensed(&e, GRACE + DAY, LastAnswer::Refused);
+    // Polar refused it a moment ago: the daily check isn't due.
+    db.conn()
+        .execute(
+            "UPDATE license SET checked_at = ?1",
+            [now_millis() - 2 * BACK_EVERY],
+        )
+        .unwrap();
+    let s = check_if_due(&db, &secrets, &http, &e).await.unwrap();
+    assert_eq!(s, Status::Ended { refused: true });
+    assert!(!allows_paid_client(&db, Some(&e)));
+
+    let s = check_back(&db, &secrets, &http, &e, false).await.unwrap();
+    assert!(matches!(s, Status::Active { .. }), "{s:?}");
+    assert!(allows_paid_client(&db, Some(&e)));
+    // Polar said yes, so coming back again asks nothing (`expect(1)`).
+    check_back(&db, &secrets, &http, &e, true).await.unwrap();
 }
 
 #[tokio::test]

@@ -27,6 +27,28 @@ test("Subscription isn't listed without the paid option", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Subscription" })).toHaveCount(0);
 });
 
+test("Settings → Privacy names Polar only with a license here", async ({ page }) => {
+  const row = page.getByText("Polar, which sells the subscription");
+  const openPrivacy = async (query: string) => {
+    await page.goto(`/tests/browser/harness.html?mode=settings&section=privacy${query}`);
+    await expect(page.getByRole("heading", { name: "Leaves this computer" })).toBeVisible();
+  };
+  for (const query of ["", "&license=none"]) {
+    await openPrivacy(query);
+    await expect(row).toHaveCount(0);
+  }
+  await openPrivacy("&license=active");
+  await expect(row).toBeVisible();
+  await expect(page.getByText("Your license", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /change in Subscription$/ }).click();
+  expect(await order(page)).toContain("settings_select:subscription");
+  // Not read: said so, with no button to a section Settings doesn't list.
+  await openPrivacy("&licenseUnread");
+  await expect(row).toBeVisible();
+  await expect(page.getByText(/Your license couldn't be read/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /change in Subscription$/ })).toHaveCount(0);
+});
+
 test("on the free route, Subscription offers the paid one beside the one in use", async ({
   page,
 }) => {
