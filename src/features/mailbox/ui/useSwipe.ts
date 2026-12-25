@@ -41,6 +41,28 @@ export type SwipeState = {
   bare?: boolean;
 };
 
+/** The space between two rows (ThreadList's `rowStep - 4`). */
+const ROW_GAP = 4;
+
+/**
+ * The row a swipe starting at height `y` moves: the one there, or the
+ * nearest across the gap. By height alone, so the strips beside the rows
+ * and an open row's button count as the row's.
+ */
+function rowAt(list: HTMLElement, y: number): ThreadId | null {
+  let found: ThreadId | null = null;
+  let nearest = ROW_GAP;
+  for (const el of list.querySelectorAll<HTMLElement>("[data-thread-id]")) {
+    const { top, bottom } = el.getBoundingClientRect();
+    const away = Math.max(top - y, y - bottom, 0);
+    if (away < nearest) {
+      nearest = away;
+      found = Number(el.dataset.threadId);
+    }
+  }
+  return found;
+}
+
 function actionOf(threads: ThreadSummary[], s: SwipeState): ThreadAction | null {
   const t = threads.find((x) => x.id === s.id);
   return t ? swipeActions(t, listPrefs.get())[s.side] : null;
@@ -207,10 +229,11 @@ export function useSwipe(
       if (gesture === NEW_GESTURE && reported && !touching) return;
       resetWhenQuiet();
       if (gesture === NEW_GESTURE) {
-        const el = (e.target as Element).closest<HTMLElement>("[data-thread-id]");
-        row = el ? Number(el.dataset.threadId) : null;
-        // Swiping an open row again carries on from where it rests.
         const open = live.current.swipe;
+        row = rowAt(list, e.clientY);
+        // On its way out: it's still drawn here, but no longer to be swiped.
+        if (open?.id === row && (open?.mode === "out" || open?.mode === "gone")) row = null;
+        // Swiping an open row again carries on from where it rests.
         const resuming = open && open.id === row && open.mode !== "drag";
         start = resuming ? (open.side === "left" ? 1 : -1) * open.d : 0;
         resumedFrom = resuming ? open.d : null;

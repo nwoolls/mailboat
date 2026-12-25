@@ -45,7 +45,8 @@ pub fn watch(app: &AppHandle) {
     use std::ptr::NonNull;
 
     use block2::RcBlock;
-    use objc2_app_kit::{NSEvent, NSEventMask};
+    use objc2_app_kit::{NSEvent, NSEventMask, NSEventPhase};
+    use tauri::Manager;
 
     let app = app.clone();
     let told = Cell::new(false);
@@ -54,6 +55,15 @@ pub fn watch(app: &AppHandle) {
         let phase = unsafe { event.as_ref() }.phase();
         if let Some(touching) = report(told.get(), phase) {
             told.set(touching);
+            if touching && !phase.contains(NSEventPhase::Began) {
+                // Shows in a bug report whether this really happens.
+                if let Some(state) = app.try_state::<crate::AppState>() {
+                    state.sync_log.write(
+                        mail_core::model::AccountId(0),
+                        "Trackpad: a swipe's first event was missing",
+                    );
+                }
+            }
             let _ = TrackpadEvent { touching }.emit(&app);
         }
         // Passed on unchanged: the page still gets its wheel events.
