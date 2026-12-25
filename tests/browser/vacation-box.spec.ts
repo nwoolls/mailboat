@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { lateSelection, selectionSent } from "./lateSelection";
 
 /** The parts of ProseMirror's state read here. */
 type EditorState = {
@@ -72,29 +73,14 @@ test("a single click places the cursor even when the selection event comes late"
   await expect(message).toHaveText("Back Monday");
   await expect(message).not.toBeFocused();
 
-  // Runs before ProseMirror's own listener (capture, on the window), holds
-  // the first selectionchange back, and sends it again 100 ms later.
-  await page.evaluate(() => {
-    let held = false;
-    window.addEventListener(
-      "selectionchange",
-      (event) => {
-        if (held || !event.isTrusted) return;
-        held = true;
-        event.stopImmediatePropagation();
-        setTimeout(() => document.dispatchEvent(new Event("selectionchange")), 100);
-      },
-      { capture: true },
-    );
-  });
+  await lateSelection(message);
 
   const box = message.locator("xpath=ancestor::div[contains(@class,'overflow-y-auto')][1]");
   const area = await box.boundingBox();
   if (!area) throw new Error("the message box isn't laid out");
   await page.mouse.click(area.x + area.width - 10, area.y + area.height - 10);
   await expect(message).toBeFocused();
-  // Past the held-back event, so ProseMirror has had its say.
-  await page.waitForTimeout(200);
+  await selectionSent(page);
   await page.keyboard.type(" or Tuesday");
   await expect(message).toHaveText("Back Monday or Tuesday");
 });
