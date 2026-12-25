@@ -13740,6 +13740,20 @@ Releasing).*
       again, so the old copy leaves the cache. A draft discarded here while
       a save is on its way doesn't come back.)*
 
+- [x] A swipe on a conversation sometimes does nothing, often right after
+      coming back to the app *(owner report, 2026-12-25)*. A swipe that
+      started in the gap between two rows, in the strip beside them, or on
+      an open row's button was ignored, with no animation.
+      *(Fixed 2026-12-25, branch `swipe-after-focus`: a swipe that
+      starts off a row moves the one at the pointer's height, or the nearest
+      across the gap, and one on an open row's button moves that row (`rowAt`
+      in `useSwipe.ts`). What coming back to the app has to do with it wasn't
+      found: it couldn't be reproduced in demo mode. The list also ignored
+      a swipe whose first event macOS left out, which never happened in the
+      swipes logged. Now a later event does instead (`report` in
+      `trackpad.rs`), and the sync log says when that was needed. If a swipe
+      still does nothing, look for "a swipe's first event was missing" there.)*
+
 - [x] A blank line made with Shift+Enter is missing from the sent email
       *(user report, #564, 2026-12-25)*. Mail apps draw no line for a break
       that ends a paragraph; the editor does.

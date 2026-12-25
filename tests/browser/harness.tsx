@@ -1596,6 +1596,8 @@ const answer = (cmd: string, args: unknown): unknown => {
         muted?: boolean;
       };
       if (a.read !== undefined) record(`threads_set_read:${a.threadIds.join(",")}:${a.read}`);
+      if (a.archived !== undefined)
+        record(`threads_set_archived:${a.threadIds.join(",")}:${a.archived}`);
       // `window.__refuseThreadChange = true`: Gmail refuses the next change
       // to conversations, and nothing changes (Rust has put its cache back).
       const refuse = window as unknown as { __refuseThreadChange?: boolean };
