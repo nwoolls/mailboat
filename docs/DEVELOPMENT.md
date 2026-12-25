@@ -941,8 +941,10 @@ private key that matches the public one in the config.
   made-up update instead, see Demo mode).
 - **Restarting.** "Install and restart" restarts the app at once, so it first
   saves every open draft (they otherwise save 2.5 seconds after typing stops,
-  and a message typed without a pause would never have been saved); if one
-  can't be saved, nothing is installed and the notice says so. On the Mac the
+  and a message typed without a pause would never have been saved), and does
+  so again once the update is downloaded, for what was written meanwhile
+  (`update_download`, then `update_install`); if one can't be saved, nothing
+  is installed and the notice says so. On the Mac the
   app quits and a helper opens it again once it has ended
   (`mail_core::relaunch`), so it comes back as the app in the Dock; on Linux
   the same helper starts the program once the app has ended, since a copy

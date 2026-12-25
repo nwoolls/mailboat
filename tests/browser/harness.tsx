@@ -1282,6 +1282,9 @@ const answer = (cmd: string, args: unknown): unknown => {
       // Opened in the browser in the app; here only noted, in order.
       record(`link_open ${(args as { url: string }).url}`);
       return null;
+    case "update_download":
+      record("update_download");
+      return null;
     case "update_install":
       record("update_install");
       if (new URLSearchParams(location.search).get("install") === "fail")

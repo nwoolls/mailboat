@@ -191,21 +191,21 @@ fn take_found<T>(slot: &Mutex<Kept<T>>, channel: UpdateChannel) -> Option<T> {
     }
 }
 
-/// Install: the kept update for this channel, or else what a fetch finds now
+/// Downloads the kept update for this channel, or else what a fetch finds now
 /// (nothing kept, the channel changed, a later look found nothing, or the
 /// last install failed). A failed download or install marks the next one to
 /// fetch afresh, whatever looks answer in between.
-async fn install_from<T, F, Fut, D, DFut>(
+async fn download_from<T, B, F, Fut, D, DFut>(
     slot: &Mutex<Kept<T>>,
     channel: UpdateChannel,
     fetch: F,
     download: D,
-) -> Result<(), CoreError>
+) -> Result<B, CoreError>
 where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = Result<Option<T>, CoreError>>,
     D: FnOnce(T) -> DFut,
-    DFut: std::future::Future<Output = Result<(), CoreError>>,
+    DFut: std::future::Future<Output = Result<B, CoreError>>,
 {
     let update = match take_found(slot, channel) {
         Some(update) => update,
@@ -435,11 +435,15 @@ pub fn whats_new_shown(app: AppHandle) -> CmdResult<()> {
     Ok(())
 }
 
-/// Downloads the newer version, checks its signature, installs it and
-/// starts it. Progress goes to the window as events.
+/// The update `update_download` got, until `update_install` takes it.
+static DOWNLOADED: Mutex<Option<(Update, Vec<u8>)>> = Mutex::new(None);
+
+/// Downloads the newer version and checks its signature. Progress goes to
+/// the window as events. Installing it is a step of its own
+/// (`update_install`), so that what's written meanwhile can be saved first.
 #[tauri::command]
 #[specta::specta]
-pub async fn update_install(app: AppHandle) -> CmdResult<()> {
+pub async fn update_download(app: AppHandle) -> CmdResult<()> {
     let Some(_installing) = InstallGuard::take() else {
         return Err(CoreError::Other("An update is already being installed.".into()).into());
     };
@@ -449,14 +453,16 @@ pub async fn update_install(app: AppHandle) -> CmdResult<()> {
     ensure_enabled(&app)?;
     let channel = channel(&app);
     let app_ref = &app;
-    install_from(
+    // One left from a download that was never installed.
+    DOWNLOADED.lock().unwrap().take();
+    let ready = download_from(
         &FOUND,
         channel,
         || fetch(app_ref, channel),
         |update: Update| async move {
             let mut downloaded: u64 = 0;
-            update
-                .download_and_install(
+            let bytes = update
+                .download(
                     |chunk, total| {
                         downloaded += chunk as u64;
                         let _ = UpdateProgressEvent { downloaded, total }.emit(app_ref);
@@ -464,10 +470,31 @@ pub async fn update_install(app: AppHandle) -> CmdResult<()> {
                     || {},
                 )
                 .await
-                .map_err(friendly)
+                .map_err(friendly)?;
+            Ok((update, bytes))
         },
     )
     .await?;
+    *DOWNLOADED.lock().unwrap() = Some(ready);
+    Ok(())
+}
+
+/// Installs what `update_download` got and starts it.
+#[tauri::command]
+#[specta::specta]
+pub async fn update_install(app: AppHandle) -> CmdResult<()> {
+    let Some(_installing) = InstallGuard::take() else {
+        return Err(CoreError::Other("An update is already being installed.".into()).into());
+    };
+    let ready = DOWNLOADED.lock().unwrap().take();
+    let Some((update, bytes)) = ready else {
+        return Err(CoreError::Other("The update failed.".into()).into());
+    };
+    ensure_enabled(&app)?;
+    if let Err(e) = update.install(bytes).map_err(friendly) {
+        FOUND.lock().unwrap().failed = true;
+        return Err(e.into());
+    }
     // The new version is in place. On Windows the installer has already
     // ended this process; on the Mac it is started here.
     relaunch(&app).await
@@ -770,7 +797,7 @@ mod tests {
         during: impl FnOnce(),
     ) -> Result<&'static str, CoreError> {
         let mut got = None;
-        let result = tauri::async_runtime::block_on(install_from(
+        let result = tauri::async_runtime::block_on(download_from(
             slot,
             channel,
             || async {
