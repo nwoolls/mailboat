@@ -27,6 +27,13 @@ pub const CHECK_EVERY: i64 = DAY;
 /// How soon to ask again after Polar couldn't be reached.
 pub const RETRY_EVERY: i64 = 60 * 60 * 1000;
 
+/// How soon Polar is asked again when someone comes back to the app and its
+/// last answer wasn't a yes: they may have renewed meanwhile.
+pub const BACK_EVERY: i64 = 60 * 1000;
+/// The same when the app had opened one of Polar's pages for them: Polar
+/// may take a moment to count a payment, so it's asked a few times.
+pub const BACK_FROM_POLAR_EVERY: i64 = 5 * 1000;
+
 /// The keychain entry that holds the license key.
 pub const KEY_SECRET: &str = "polar-license-key";
 
@@ -333,6 +340,21 @@ pub fn check_due(record: &Record, now: i64) -> bool {
     now < record.checked_at || now - record.checked_at >= every
 }
 
+/// Whether Polar should be asked as someone comes back to the app
+/// (`from_polar`: from a page of Polar's the app opened). Never while its
+/// last answer, still good, was a yes: that waits for the daily check.
+pub fn check_due_back(record: &Record, now: i64, from_polar: bool) -> bool {
+    if matches!(status(Some(record), now), Status::Active { .. }) {
+        return false;
+    }
+    let every = if from_polar {
+        BACK_FROM_POLAR_EVERY
+    } else {
+        BACK_EVERY
+    };
+    now < record.checked_at || now - record.checked_at >= every
+}
+
 pub fn record(conn: &Connection) -> Result<Option<Record>> {
     Ok(conn
         .query_row(
@@ -613,10 +635,35 @@ pub async fn check_if_due(
     http: &reqwest::Client,
     endpoint: &Endpoint,
 ) -> Result<Status> {
+    check_when(db, secrets, http, endpoint, |r| check_due(r, now_millis())).await
+}
+
+/// Checks as someone comes back to the app, when that's due
+/// (`check_due_back`).
+pub async fn check_back(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+    from_polar: bool,
+) -> Result<Status> {
+    check_when(db, secrets, http, endpoint, |r| {
+        check_due_back(r, now_millis(), from_polar)
+    })
+    .await
+}
+
+async fn check_when(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+    due: impl Fn(&Record) -> bool,
+) -> Result<Status> {
     // Decided under the lock: a license activated meanwhile was just
     // checked, and isn't asked about again.
     let _one = CHANGING.lock().await;
-    let due = record_for(&db.conn(), endpoint)?.is_some_and(|r| check_due(&r, now_millis()));
+    let due = record_for(&db.conn(), endpoint)?.is_some_and(|r| due(&r));
     if due {
         check_now(db, secrets, http, endpoint).await
     } else {

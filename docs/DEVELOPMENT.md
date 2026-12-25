@@ -884,11 +884,9 @@ find out:
    otherwise the usual 14 days), and make a checkout link for it (Products →
    Checkout Links).
 2. Start a clean copy as in the first-launch command above, with
-   `PAID_POLAR_CHECKOUT` set to that link. A clean copy skips the daily
-   check with Polar and the background watcher, so the license changes
-   only when you enter a key or use **Remove this Mac** (both still ask
-   Polar), and the change from "Ending" to "Ended" on its own isn't tried
-   here.
+   `PAID_POLAR_CHECKOUT` set to that link. Like a normal copy, a clean
+   copy checks with Polar once a day, and also when you come back to the
+   app while Polar's last answer wasn't a yes.
 3. **Start free trial**, and finish the checkout with no card and no
    discount code (a 100% discount code gives a subscription that never
    ends). Copy the key from Polar's email or the portal, paste it, then add
@@ -905,7 +903,9 @@ find out:
    "Ended" after them, or "No license on this computer" after a removal.
 6. **Open Polar** (the customer portal). Note whether it offers to pay for
    the ended trial, and if it does, pay with the sandbox's test card. Then
-   paste the same key again, as in step 5: does it activate?
+   go back to the app: within about two minutes it should read Active on its
+   own if Polar accepts the same key. If it doesn't, paste the key again, as
+   in step 5: does it activate?
 7. If the portal doesn't offer to pay, or the same key still doesn't
    activate, open the checkout link again. Note whether it offers another
    trial, and whether paying gives a new key. Paste that key.

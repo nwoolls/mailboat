@@ -4206,6 +4206,9 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       as soon as the person comes back to it. Owner, 2026-12-17: paying
       after a trial must be simple and obvious, never pushing anyone to set
       up their own Google Cloud project)*
+      *(2026-12-24: built: the app asks Polar again as someone comes back
+      to it, while Polar's last answer wasn't a yes. Not yet tried against
+      a real payment; that's part of the owner's end-to-end test)*
 - [ ] The free route makes no new network request (no Polar), pinned in
       `BEHAVIORS`; the policy, Settings → Privacy and the content
       security policy name Polar for the paid route only
@@ -4218,6 +4221,14 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       *(2026-12-24: and that a message being written is kept on this
       computer while an update is required, and that the update is then
       looked for at once, not only at start and once a day)*
+      *(2026-12-24: Settings → Privacy says when Polar is asked, what it
+      gets and what's kept, that a message being written is kept when an
+      update is required, and that the update is then looked for at once
+      (unless automatic checks are off). It says so only on the paid route
+      or when this computer has a license. The content security policy stays
+      as it is, since the window never contacts Polar. Still to do in
+      1.0.0's release docs: the policy, with all of the above, and the
+      `BEHAVIORS` pin for the free route)*
 - [ ] Website: today's message stays (free with your own Google Cloud
       project, same drawbacks); the paid option beside it, not the
       headline. Terms of sale and a refund policy before anyone pays
@@ -14213,7 +14224,10 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
 - [ ] The paid option: every open item in Milestone 18
 - What's new in an available update: *moved to 0.7.0 (owner, 2026-12-17)*
 - [ ] Release docs: website, policy, `docs/FEATURES.md` and pictures for
-      1.0.0, in one draft pull request merged after the release
+      1.0.0, in one draft pull request merged after the release. The policy
+      names Polar for the paid route (Milestone 18's item on the free route
+      making no new request lists what it must say), with its `BEHAVIORS`
+      pin
 
 ## Later / unscheduled
 

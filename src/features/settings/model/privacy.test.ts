@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type {
   AiSettings,
   AppSettings_Serialize as AppSettings,
+  LicenseInfo,
 } from "../../../platform/tauri/bindings";
 import {
   cloudUses,
@@ -9,6 +10,7 @@ import {
   leavesRows,
   notificationsLine,
   staysOnThisComputer,
+  usesPolar,
 } from "./privacy";
 
 // Only the fields the page reads; the rest of the settings don't matter here.
@@ -217,6 +219,56 @@ describe("what leaves the computer", () => {
       cloudAi: "ai",
       aiApps: "ai",
     });
+  });
+});
+
+describe("Polar, on the paid route", () => {
+  const license = (over: Partial<LicenseInfo>) =>
+    ({ available: true, state: "none", ...over }) as LicenseInfo;
+  const own = [{ oauthClient: "default" }];
+  const paid = [{ oauthClient: "paid" }];
+
+  it("is in touch with the app only on that route, or with a license here", () => {
+    expect(usesPolar(license({}), [])).toBe(false);
+    expect(usesPolar(license({}), own)).toBe(false);
+    expect(usesPolar(license({}), paid)).toBe(true);
+    // A key entered, the switch left undone: Polar is still asked daily.
+    expect(usesPolar(license({ state: "active" }), own)).toBe(true);
+    expect(usesPolar(license({ state: "endedRefused" }), paid)).toBe(true);
+    // A build without the paid option never asks, whatever the accounts say.
+    expect(usesPolar(license({ available: false }), paid)).toBe(false);
+    // The license couldn't be read: the accounts still say.
+    expect(usesPolar(undefined, paid)).toBe(true);
+    expect(usesPolar(undefined, own)).toBe(false);
+  });
+
+  it("adds its row, what is kept for it, and the immediate update look", () => {
+    const without = leavesRows(settings(), ids(1), 0, false);
+    const rows = leavesRows(settings(), ids(1), 0, true);
+    expect(JSON.stringify(without)).not.toContain("Polar");
+    expect(rows.map((r) => r.id)).toEqual([
+      "google",
+      "polar",
+      ...without.slice(1).map((r) => r.id),
+    ]);
+    const polar = rows[1]!;
+    expect(polar.gets).toContain("Your license key");
+    expect(polar.gets).toContain("Nothing about your mail or Google accounts");
+    expect(polar.when).toContain("about once a day");
+    expect(polar.when).toContain("when you come back to the app");
+    expect(polar.change?.section).toBe("subscription");
+
+    const updates = (s: AppSettings, onPolar: boolean) =>
+      leavesRows(s, ids(1), 0, onPolar).find((r) => r.id === "updates")!.when;
+    expect(updates(settings(), true)).toContain("at once when an update is required");
+    expect(updates(settings(), false)).not.toContain("required");
+    // With the setting off, it waits to be asked (`RequiredUpdateNotice`).
+    expect(updates(settings({ autoCheckUpdates: false }), true)).not.toContain("required");
+
+    const titles = (onPolar: boolean) =>
+      staysOnThisComputer(settings(), onPolar).map((l) => l.title);
+    const added = ["Your license", "A message waiting for an update"];
+    expect(titles(true).filter((t) => !titles(false).includes(t))).toEqual(added);
   });
 });
 

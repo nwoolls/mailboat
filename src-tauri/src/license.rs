@@ -10,7 +10,7 @@
 //! the paid option they report it unavailable and change nothing.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mail_core::auth::pinned;
 use mail_core::auth::tokens::SecretStore;
@@ -368,7 +368,7 @@ pub async fn license_deactivate(
 ) -> CmdResult<LicenseInfo> {
     if let Some(demo) = &state.demo_license {
         demo.deactivate().await;
-        state.pause_paid_accounts();
+        state.sync_paid_accounts();
         let _ = LicenseChangedEvent.emit(&app);
         return Ok(demo.info());
     }
@@ -377,7 +377,7 @@ pub async fn license_deactivate(
     if done.is_ok() {
         // The paid accounts' next request stops on the license; each tries
         // a pass now so it reads as paused.
-        state.pause_paid_accounts();
+        state.sync_paid_accounts();
     }
     if endpoint.is_some() {
         publish(&app, &state.db, true);
@@ -401,6 +401,7 @@ pub fn license_open(state: State<'_, AppState>, page: PolarPage) -> CmdResult<()
     .ok_or_else(unavailable)?;
     open::that_detached(url)
         .map_err(|e| CoreError::Other(format!("could not open the browser: {e}")))?;
+    *POLAR_OPENED.lock().unwrap() = Some(Instant::now());
     Ok(())
 }
 
@@ -476,6 +477,42 @@ pub async fn route_switch(
     Ok(accounts::list(&state.db.conn())?)
 }
 
+/// When the app last opened one of Polar's pages (`license_open`).
+static POLAR_OPENED: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Rung when the window comes to the front, for the watcher.
+static BACK: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// The window came to the front: someone may be back from renewing, so the
+/// watcher asks Polar now if its last answer wasn't a yes.
+pub fn came_back() {
+    BACK.notify_one();
+}
+
+/// How long after opening one of Polar's pages a return to the app counts
+/// as coming from it.
+const FROM_POLAR: Duration = Duration::from_secs(60 * 60);
+
+/// When to ask again, each counted from the one before, after coming back
+/// from Polar: it may not have counted the payment yet.
+const ASK_AGAIN: [Duration; 3] = [
+    Duration::from_secs(10),
+    Duration::from_secs(30),
+    Duration::from_secs(60),
+];
+
+/// The further tries for a return at `now`: none unless one of Polar's
+/// pages was `opened` from the app not long before.
+fn further_tries(opened: Option<Instant>, now: Instant) -> &'static [Duration] {
+    match opened {
+        Some(at) if now.saturating_duration_since(at) < FROM_POLAR => &ASK_AGAIN,
+        _ => &[],
+    }
+}
+
+/// Keeps the license current while the app runs: asks Polar when a check
+/// is due (looking every 5 minutes), and as someone comes back to the app
+/// while its last answer wasn't a yes.
 pub fn watch(app: AppHandle, db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
     let Some(endpoint) = Endpoint::built_in() else {
         return;
@@ -484,22 +521,48 @@ pub fn watch(app: AppHandle, db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
         let mut tick = tokio::time::interval(Duration::from_secs(5 * 60));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut allowed = license::allows_paid_client(&db, Some(&endpoint));
+        let mut tries: &[Duration] = &[];
         loop {
-            tick.tick().await;
+            // None: the regular look. Otherwise someone came back, and
+            // whether from Polar.
+            let mut back = None;
+            let next = tries.first().copied();
+            tokio::select! {
+                _ = tick.tick() => {}
+                () = BACK.notified() => {
+                    let opened = *POLAR_OPENED.lock().unwrap();
+                    tries = further_tries(opened, Instant::now());
+                    back = Some(!tries.is_empty());
+                }
+                () = tokio::time::sleep(next.unwrap_or_default()), if next.is_some() => {
+                    tries = &tries[1..];
+                    back = Some(true);
+                }
+            }
             if matches!(license::has_record(&db), Ok(true)) {
                 // Built per look: none is needed without a license, and a
                 // client that couldn't be made is tried again at the next
                 // one.
                 if let Ok(http) = pinned::client() {
-                    let _ = license::check_if_due(&db, secrets.as_ref(), &http, &endpoint).await;
+                    let secrets = secrets.as_ref();
+                    let done = match back {
+                        None => license::check_if_due(&db, secrets, &http, &endpoint).await,
+                        Some(polar) => {
+                            license::check_back(&db, secrets, &http, &endpoint, polar).await
+                        }
+                    };
+                    if matches!(done, Ok(Status::Active { .. } | Status::None)) {
+                        tries = &[];
+                    }
                 }
             }
-            // Requests stop on their own once the license does; this only
-            // shows the paid accounts as paused now, not at their next pass.
+            // Requests stop on their own once the license does, and work
+            // again with it; this shows the paid accounts as paused, or
+            // syncs them, now rather than at their next pass.
             let now_allowed = license::allows_paid_client(&db, Some(&endpoint));
-            if allowed && !now_allowed {
+            if allowed != now_allowed {
                 if let Some(state) = app.try_state::<AppState>() {
-                    state.pause_paid_accounts();
+                    state.sync_paid_accounts();
                 }
             }
             allowed = now_allowed;
@@ -789,6 +852,19 @@ mod tests {
             ..a.clone()
         };
         assert!(changed(Some(&a), Some(&refused)));
+    }
+
+    #[test]
+    fn only_a_return_from_polar_asks_a_few_times() {
+        let opened = Instant::now();
+        let after = |by: Duration| further_tries(Some(opened), opened + by).len();
+        assert_eq!(further_tries(None, opened).len(), 0);
+        assert_eq!(after(Duration::ZERO), ASK_AGAIN.len());
+        assert_eq!(after(FROM_POLAR - Duration::from_secs(1)), ASK_AGAIN.len());
+        assert_eq!(after(FROM_POLAR), 0);
+        // Each try waits long enough for the check to be due.
+        let gap = Duration::from_millis(license::BACK_FROM_POLAR_EVERY as u64);
+        assert!(ASK_AGAIN.iter().all(|wait| *wait > gap));
     }
 
     #[tokio::test]

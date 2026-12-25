@@ -1,4 +1,9 @@
-import type { AiSettings, AppSettings_Serialize } from "../../../platform/tauri/bindings";
+import type {
+  AiSettings,
+  AppSettings_Serialize,
+  LicenseInfo,
+} from "../../../platform/tauri/bindings";
+import { subscriptionRoute } from "../../license/model/license";
 import type { SettingsSectionId } from "./sections";
 
 /**
@@ -8,7 +13,15 @@ import type { SettingsSectionId } from "./sections";
  * section where it is made.
  */
 export type PrivacyRow = {
-  id: "google" | "mailServers" | "images" | "unsubscribe" | "updates" | "cloudAi" | "aiApps";
+  id:
+    | "google"
+    | "polar"
+    | "mailServers"
+    | "images"
+    | "unsubscribe"
+    | "updates"
+    | "cloudAi"
+    | "aiApps";
   where: string;
   /** What it receives. */
   gets: string;
@@ -57,15 +70,29 @@ export function cloudUses(ai: AiSettings): string[] {
 }
 
 /**
+ * Whether the app is in touch with Polar: on the paid route, or with a
+ * license here (a key entered, then the switch to that route left undone).
+ * Never in a build without the paid option, nor before someone chooses it.
+ */
+export function usesPolar(
+  license: LicenseInfo | undefined,
+  accounts: readonly { oauthClient: string }[],
+): boolean {
+  if (license && !license.available) return false;
+  return (license?.state ?? "none") !== "none" || subscriptionRoute(license, accounts) === "paid";
+}
+
+/**
  * `accountIds` are the accounts that exist now: AI apps count only those,
  * and drafts only for accounts they can also read, as the server does.
  * `mailServers` is how many addresses send through their own mail server,
- * or `null` when they couldn't be read.
+ * or `null` when they couldn't be read. `polar` is `usesPolar`.
  */
 export function leavesRows(
   settings: AppSettings_Serialize,
   accountIds: readonly number[],
   mailServers: number | null = 0,
+  polar = false,
 ): PrivacyRow[] {
   const prefetch = settings.imagePrefetch;
   const block = settings.remoteImages === "block";
@@ -105,6 +132,20 @@ export function leavesRows(
       now: "Always, for every account you add.",
       change: null,
     },
+    // `mail_core::license::polar` (what's sent) and the watcher in
+    // `src-tauri/src/license.rs` (when). Paying happens in the browser.
+    ...(polar
+      ? [
+          {
+            id: "polar" as const,
+            where: "Polar, which sells the subscription",
+            gets: "Your license key, the IDs Polar gave the store and this computer, and whether this is a Mac, Windows or Linux computer. Nothing about your mail or Google accounts.",
+            when: "When you enter or remove a key, about once a day, and when you come back to the app while Polar hasn't confirmed your license.",
+            now: "Only while this computer has a license, or when you enter a key.",
+            change: { section: "subscription" as const, label: "Subscription" },
+          },
+        ]
+      : []),
     {
       id: "mailServers",
       where: "Mail servers you add",
@@ -154,7 +195,9 @@ export function leavesRows(
       gets: "A request for a small file, with no mail and not the app's version. Installing an update downloads it from GitHub. What's new shows a version's page from the website, which sees that version.",
       when:
         (settings.autoCheckUpdates
-          ? "At launch and about once a day, and when you press Check for updates, install or open What's new."
+          ? "At launch and about once a day, and when you press Check for updates, install or open What's new." +
+            // The paid route's `RequiredUpdateNotice`.
+            (polar ? " Also at once when an update is required." : "")
           : "When you press Check for updates, install an update or open What's new.") +
         (settings.showWhatsNew
           ? " After an update, it also asks for the new version's What's new page at start, until it finds it, and shows it once."
@@ -218,6 +261,7 @@ export function staysOnThisComputer(
     AppSettings_Serialize,
     "notificationContent" | "newMailNotifications" | "imageCacheMb" | "ai"
   >,
+  polar = false,
 ): readonly StaysLine[] {
   // Settings saved without the field get the default, which keeps them.
   const keep = settings.ai.keepSummaries ?? true;
@@ -232,6 +276,19 @@ export function staysOnThisComputer(
       title: "Passwords and sign-ins",
       text: "Sign-in tokens, and the passwords of mail servers you add, kept in the system keychain, never in a file.",
     },
+    // `mail_core::license::Record`, and `mail_core::compose::kept`.
+    ...(polar
+      ? [
+          {
+            title: "Your license",
+            text: "The license key is kept in the system keychain. The email address it was bought with and how many computers it covers are kept with your mail.",
+          },
+          {
+            title: "A message waiting for an update",
+            text: "If an update is required while you're writing, the message is kept with your mail until Gmail has it.",
+          },
+        ]
+      : []),
     // `mail::shipment`: found when an email opens; Track package and View
     // order open the carrier's or store's page only when clicked.
     {

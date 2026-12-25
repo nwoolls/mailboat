@@ -185,6 +185,9 @@ export function useLicense() {
     queryKey: keys.license,
     queryFn: () => unwrap(commands.licenseStatus()),
     enabled: IS_TAURI,
+    // A local read, which Settings → Privacy waits for: it doesn't wait for
+    // the network.
+    networkMode: "always",
   });
 }
 

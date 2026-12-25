@@ -29,6 +29,7 @@ import {
   useSetOpenAtLogin,
   useSaveAppSettings,
   useSetAccountColor,
+  useLicense,
   useSmtpIdentities,
 } from "../../../shared/lib/queries";
 import { syncHint } from "../../accounts/model/accounts";
@@ -100,7 +101,7 @@ import { defaultMailAppRow } from "../model/mailApp";
 import { openAtLoginRow } from "../model/openAtLogin";
 import { describeImageCache, IMAGE_CACHE_SIZES } from "../model/imageCache";
 import { APP_NAME } from "../../../shared/lib/brand";
-import { leavesRows, staysOnThisComputer } from "../model/privacy";
+import { leavesRows, staysOnThisComputer, usesPolar } from "../model/privacy";
 import type { SettingsSectionId } from "../model/sections";
 import { canCheck, describeUpdate, pageVersion } from "../../updates/model/update";
 import { checkForUpdates, installUpdate, useUpdateState } from "../../updates/ui/updateStore";
@@ -232,10 +233,14 @@ export function PrivacySection({
 }) {
   const settings = useAppSettings().data;
   const smtp = useSmtpIdentities();
+  const license = useLicense();
   // Not shown until the count is known: "none" while it loads, or while a
   // retry waits, would be wrong for anyone who has added one. A query that
   // isn't running at all (outside the app) counts as none.
   if (!settings || (smtp.isPending && smtp.fetchStatus !== "idle")) return null;
+  // Nor until it's known whether the app talks to Polar.
+  if (license.isPending && license.fetchStatus !== "idle") return null;
+  const polar = usesPolar(license.data, accounts);
   const mailServers = smtp.data ? smtp.data.length : smtp.isError ? null : 0;
   return (
     <>
@@ -244,6 +249,7 @@ export function PrivacySection({
           settings,
           accounts.map((a) => a.id),
           mailServers,
+          polar,
         ).map((r) => (
           <Row
             key={r.id}
@@ -267,7 +273,7 @@ export function PrivacySection({
         ))}
       </Group>
       <Group title="Stays on this computer">
-        {staysOnThisComputer(settings).map((line) => (
+        {staysOnThisComputer(settings, polar).map((line) => (
           <Row key={line.title} label={line.title} description={line.text} />
         ))}
       </Group>

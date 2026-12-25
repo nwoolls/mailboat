@@ -352,7 +352,12 @@ pub fn run() {
         .manage(ai::AiState::new())
         .manage(login_item::Offered(mode.is_normal()))
         // macOS: closing the window keeps the app running (keep_running.rs).
-        .on_window_event(keep_running::on_window_event)
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Focused(true)) {
+                license::came_back();
+            }
+            keep_running::on_window_event(window, event);
+        })
         .register_uri_scheme_protocol(mail_core::mail::links::SCHEME, |ctx, request| {
             links::handle(ctx.app_handle(), &request)
         })
@@ -590,7 +595,9 @@ pub fn run() {
             }
             ai::run_line_queue(app.handle().clone());
             watch_other_copies(app.handle().clone(), db.clone());
-            if mode.is_normal() {
+            // In a clean start too, to try the paid route: it has a license
+            // of its own. The demo's Polar is a stand-in.
+            if mode != mode::Mode::Demo {
                 license::watch(app.handle().clone(), db.clone(), secrets_for_license.clone());
             }
             badge::watch(app.handle().clone(), db.clone());
