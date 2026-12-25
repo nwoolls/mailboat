@@ -513,7 +513,9 @@ fn prepare(
 /// Saves a message being written as a Gmail draft, so it survives quitting
 /// and shows in Gmail's Drafts. The first save creates it; later saves
 /// replace it. If From moved to another account, the draft moves too: the
-/// old account's copy is deleted and the new account gets its own.
+/// old account's copy is deleted and the new account gets its own. If the
+/// draft is gone from Gmail (deleted or sent somewhere else), the message
+/// is saved as a new draft under the same local ID.
 /// Returns the local draft ID (Gmail's draft IDs stay in Rust) and whether
 /// caching it also brought other mail in ([`SavedDraft`]).
 pub async fn save_draft(
@@ -559,51 +561,100 @@ pub async fn save_draft_with_files(
         own_server.as_ref(),
     )?;
     let saved = match existing {
-        Some(id) => draft_row(db, id)?.map(|row| (id, row)),
+        Some(id) => draft_row(&db.conn(), id)?.map(|row| (id, row)),
         None => None,
     };
     let mut moving_from = None;
+    // The local draft whose Gmail draft is gone, that draft's Gmail ID and
+    // the message it was cached as.
+    let mut gone: Option<(DraftId, String, Option<MessageId>)> = None;
     if let Some((id, (account, gmail_id))) = saved {
         if account == msg.account_id {
             let gmail = gmail_for(account)?;
             // Gmail replaces a draft's message on every save; the old one
             // has to leave the cache too, or it showed as a second copy
             // of the draft until the next sync (owner report, 2026-10-25).
-            let replaced = cached_message(db, id)?;
-            let saved = gmail
-                .update_draft(&gmail_id, &raw, thread.as_deref())
-                .await?;
-            db.conn().execute(
-                "UPDATE drafts SET updated_at = ?2 WHERE id = ?1",
-                params![id, now_millis()],
-            )?;
-            let other_mail_changed = cache_draft(db, &gmail, account, id, &saved).await;
-            if let Some(old) = replaced.filter(|old| *old != saved.message.id) {
-                store::delete_messages(&mut db.conn(), account, &[old])?;
+            let replaced = cached_message(&db.conn(), id)?;
+            match gmail.update_draft(&gmail_id, &raw, thread.as_deref()).await {
+                Ok(saved) => {
+                    db.conn().execute(
+                        "UPDATE drafts SET updated_at = ?2 WHERE id = ?1",
+                        params![id, now_millis()],
+                    )?;
+                    let other_mail_changed = cache_draft(db, &gmail, account, id, &saved).await;
+                    if let Some((_, old)) = replaced.filter(|(_, old)| *old != saved.message.id) {
+                        store::delete_messages(&mut db.conn(), account, &[old])?;
+                    }
+                    return Ok(SavedDraft {
+                        id,
+                        other_mail_changed,
+                    });
+                }
+                // Not found can also be the conversation it replies in, or
+                // an upload that expired, so Gmail is asked about the draft
+                // itself: a new one beside one still there would be a copy.
+                Err(e @ CoreError::NotFound(_)) => {
+                    if !matches!(gmail.draft(&gmail_id).await, Ok(None)) {
+                        return Err(e);
+                    }
+                    // Discarded here while this save was on its way: it
+                    // mustn't come back.
+                    let row = draft_row(&db.conn(), id)?;
+                    if row.is_none() {
+                        return Err(e);
+                    }
+                    gone = Some((id, gmail_id, replaced.map(|(message, _)| message)));
+                }
+                Err(e) => return Err(e),
             }
-            return Ok(SavedDraft {
-                id,
-                other_mail_changed,
-            });
+        } else {
+            // From changed account: the draft moves with it (below).
+            moving_from = Some(id);
         }
-        // From changed account: the draft moves with it (below).
-        moving_from = Some(id);
     }
     let gmail = gmail_for(msg.account_id)?;
     let created = gmail.create_draft(&raw, thread.as_deref()).await?;
     let id = {
         let conn = db.conn();
-        conn.execute(
-            &format!(
-                "INSERT INTO drafts (id, account_id, gmail_draft_id, updated_at)
-                 VALUES ({}, ?1, ?2, ?3)",
-                store::NEXT_DRAFT_ID
-            ),
-            params![msg.account_id, created.id, now_millis()],
-        )?;
-        DraftId(conn.last_insert_rowid())
+        let kept = match &gone {
+            Some((id, old, _)) => {
+                let updated = conn.execute(
+                    "UPDATE drafts SET gmail_draft_id = ?2, message_id = NULL, updated_at = ?3
+                     WHERE id = ?1 AND gmail_draft_id = ?4",
+                    params![id, created.id, now_millis(), old],
+                )?;
+                (updated > 0).then_some(*id)
+            }
+            None => None,
+        };
+        match kept {
+            Some(id) => id,
+            // Also when the gone draft was discarded here meanwhile (the
+            // window deletes the draft this answers with), or another save
+            // already gave the row a new one: each draft in Gmail keeps a
+            // row of its own.
+            None => {
+                conn.execute(
+                    &format!(
+                        "INSERT INTO drafts (id, account_id, gmail_draft_id, updated_at)
+                         VALUES ({}, ?1, ?2, ?3)",
+                        store::NEXT_DRAFT_ID
+                    ),
+                    params![msg.account_id, created.id, now_millis()],
+                )?;
+                DraftId(conn.last_insert_rowid())
+            }
+        }
     };
-    let other_mail_changed = cache_draft(db, &gmail, msg.account_id, id, &created).await;
+    let mut other_mail_changed = cache_draft(db, &gmail, msg.account_id, id, &created).await;
+    if let Some((_, _, old)) = gone {
+        // The gone draft's conversation becomes Gmail's: without the draft,
+        // or with the email it was sent as. Best effort, like `cache_draft`.
+        if let Some(old) = old {
+            let _ = forget_gone_draft(db, &gmail, old).await;
+        }
+        other_mail_changed = true;
+    }
     // The old account's copy goes only once the new one is saved, so a
     // failure on either side never leaves the draft saved nowhere. If it
     // can't go now, it stays in that account's Drafts: a spare copy the
@@ -662,22 +713,22 @@ async fn cache_draft(
     store::thread_emails(&conn, account, gmail_thread).map_or(true, |after| after != before)
 }
 
-/// The Gmail ID of the message a draft is cached as, if it's linked.
-fn cached_message(db: &Db, id: DraftId) -> Result<Option<String>> {
-    Ok(db
-        .conn()
+/// The message a draft is cached as, if it's linked: its local ID and
+/// Gmail's.
+fn cached_message(conn: &rusqlite::Connection, id: DraftId) -> Result<Option<(MessageId, String)>> {
+    Ok(conn
         .query_row(
-            "SELECT m.gmail_message_id FROM drafts d JOIN messages m ON m.id = d.message_id
+            "SELECT m.id, m.gmail_message_id
+             FROM drafts d JOIN messages m ON m.id = d.message_id
              WHERE d.id = ?1",
             [id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?)
 }
 
-fn draft_row(db: &Db, id: DraftId) -> Result<Option<(AccountId, String)>> {
-    Ok(db
-        .conn()
+fn draft_row(conn: &rusqlite::Connection, id: DraftId) -> Result<Option<(AccountId, String)>> {
+    Ok(conn
         .query_row(
             "SELECT account_id, gmail_draft_id FROM drafts WHERE id = ?1",
             [id],
@@ -696,13 +747,19 @@ pub async fn delete_draft(
     gmail_for: &impl Fn(AccountId) -> Result<GmailClient>,
     id: DraftId,
 ) -> Result<Option<AccountId>> {
-    let Some((account, gmail_id)) = draft_row(db, id)? else {
+    let row = draft_row(&db.conn(), id)?;
+    let Some((account, gmail_id)) = row else {
         return Ok(None);
     };
     gmail_for(account)?.delete_draft(&gmail_id).await?;
-    let cached = cached_message(db, id)?;
+    // A save going on may have just given the row a new draft
+    // (`save_draft`): that one and its message aren't what was deleted.
     let mut conn = db.conn();
-    if let Some(message) = cached {
+    if draft_row(&conn, id)?.is_none_or(|(_, now)| now != gmail_id) {
+        return Ok(Some(account));
+    }
+    let cached = cached_message(&conn, id)?;
+    if let Some((_, message)) = cached {
         store::delete_messages(&mut conn, account, &[message])?;
     }
     conn.execute("DELETE FROM drafts WHERE id = ?1", [id])?;

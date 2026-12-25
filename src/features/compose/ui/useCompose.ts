@@ -268,7 +268,9 @@ async function saveNow(id: number): Promise<Saved> {
       s.savedId = saved;
       await dropKept(id);
       if (s.discarded) {
-        void unwrap(commands.draftDelete(saved));
+        // The delete sent when it was discarded may have been for a draft
+        // this save replaced.
+        track(unwrap(commands.draftDelete(saved)).then(() => {}, couldNotDelete));
         return "gmail";
       }
       set(S.setSaved(state, id, "saved", saved));
@@ -367,6 +369,10 @@ export type ResumeOutcome = "opened" | "gone" | "failed";
 export async function resumeDraft(messageId: MessageId): Promise<ResumeOutcome> {
   try {
     const opened = await unwrap(commands.draftOpen(messageId));
+    // Its own signature is told apart from one it only ends with; without
+    // the list, none is (it stays in the text, under the image rule).
+    const identities = await unwrap(commands.identitiesList()).catch(() => []);
+    // After the last wait, so opening it twice at once still opens one.
     const already = [...state.cards, ...state.replies].find(
       (e) => e.draft.savedId === opened.draft,
     );
@@ -380,9 +386,6 @@ export async function resumeDraft(messageId: MessageId): Promise<ResumeOutcome> 
     }
     // The message that opened: the current copy when Gmail had replaced
     // the one asked for.
-    // Its own signature is told apart from one it only ends with; without
-    // the list, none is (it stays in the text, under the image rule).
-    const identities = await unwrap(commands.identitiesList()).catch(() => []);
     const draft = resumedDraft(opened, opened.message, identities);
     set(draft.kind === "new" ? S.openCard(state, draft) : S.openReply(state, draft));
     return "opened";
@@ -466,13 +469,15 @@ export function closeDraft(id: number) {
     from != null
       ? (deleting ?? Promise.resolve()).then(() => unwrap(commands.draftDiscard(from)))
       : deleting;
-  discarding?.catch((e: unknown) =>
-    showToast({
-      tone: "error",
-      message: `Couldn’t delete the draft from Gmail: ${e instanceof Error ? e.message : String(e)}`,
-    }),
-  );
+  discarding?.catch(couldNotDelete);
   if (!s.running) saves.delete(id);
+}
+
+function couldNotDelete(e: unknown) {
+  showToast({
+    tone: "error",
+    message: `Couldn’t delete the draft from Gmail: ${e instanceof Error ? e.message : String(e)}`,
+  });
 }
 
 /** Opens, replies and sends. Needs the accounts to know each one's address. */
