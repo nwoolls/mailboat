@@ -13740,6 +13740,20 @@ Releasing).*
       again, so the old copy leaves the cache. A draft discarded here while
       a save is on its way doesn't come back.)*
 
+- [x] A swipe on a conversation sometimes does nothing, often right after
+      coming back to the app *(owner report, 2026-12-25)*. A swipe that
+      started in the gap between two rows, in the strip beside them, or on
+      an open row's button was ignored, with no animation.
+      *(Fixed 2026-12-25, branch `swipe-after-focus`: a swipe that
+      starts off a row moves the one at the pointer's height, or the nearest
+      across the gap, and one on an open row's button moves that row (`rowAt`
+      in `useSwipe.ts`). What coming back to the app has to do with it wasn't
+      found: it couldn't be reproduced in demo mode. The list also ignored
+      a swipe whose first event macOS left out, which never happened in the
+      swipes logged. Now a later event does instead (`report` in
+      `trackpad.rs`), and the sync log says when that was needed. If a swipe
+      still does nothing, look for "a swipe's first event was missing" there.)*
+
 - [x] A blank line made with Shift+Enter is missing from the sent email
       *(user report, #564, 2026-12-25)*. Mail apps draw no line for a break
       that ends a paragraph; the editor does.
@@ -13752,12 +13766,17 @@ Releasing).*
       a blank line with an alignment, or an empty heading, is now sent as
       a line too.)*
 
-- [ ] Blank lines in a vacation reply or a signature written here may be
+- [x] Blank lines in a vacation reply or a signature written here may be
       missing for the people who get it *(found while fixing #564,
       2026-12-25)*. Both save the editor's HTML as it is, without what
       `emailHtml` does for a message: an empty paragraph, or a break that
       ends one, draws no line in a mail app. Check what Gmail does with
       them, then convert both ways, as messages do.
+      *(Fixed 2026-12-25, branch `blank-lines-settings`: both are saved
+      through `emailHtml` once edited here, and opened through
+      `withoutClosingBreaks`. What's opened and not edited is left as Gmail
+      has it. What Gmail does with the saved HTML hasn't been checked on a
+      real account.)*
 
 - [x] Text typed while an update downloads can be lost *(found in review,
       2026-12-24)*. Install and restart saves the open messages first, then

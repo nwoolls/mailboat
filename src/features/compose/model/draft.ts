@@ -199,7 +199,9 @@ export function accountForNew(
  */
 export function trimSignature(html: string): string {
   const emptyTail = /(\s|<br\s*\/?>|<(p|div)[^>]*>(\s|<br\s*\/?>|&nbsp;)*<\/\2>)+$/i;
-  return html.trim().replace(emptyTail, "");
+  // Shift+Enter's empty line, inside the last paragraph (see `lineBreaks.ts`).
+  const closingBreaks = /(?:<br\s*\/?>)+((?:<\/[a-z][a-z0-9]*>)*<\/(?:p|h[1-6])>)$/i;
+  return html.trim().replace(emptyTail, "").replace(closingBreaks, "$1");
 }
 
 /**

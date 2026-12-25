@@ -181,6 +181,10 @@ const identity = {
     ? "<p>Maya Chen<br>555-0142</p>"
     : null,
 };
+// `settingsHtml` in session storage: the signature and the vacation reply
+// Gmail has, for tests of what their editors read and save. It outlives a
+// reload, so a test can open the saved one afresh.
+const settingsHtml = () => sessionStorage.getItem("settingsHtml");
 const thread = { ...threadOf(lisbon, 7), unread: false, messageCount: 1 };
 const message = { ...newest, unread: false };
 /** An email's text as paragraphs, repeated so the reader scrolls as with long mail. */
@@ -1306,7 +1310,18 @@ const answer = (cmd: string, args: unknown): unknown => {
           },
         ];
       // `&ownServer`: the address sends through a mail server of its own.
-      return [{ ...identity, smtp: onboardingParams.has("ownServer") }];
+      return [
+        {
+          ...identity,
+          signature: settingsHtml() ?? identity.signature,
+          smtp: onboardingParams.has("ownServer"),
+        },
+      ];
+    case "signature_set": {
+      const { html } = args as { html: string };
+      sessionStorage.setItem("settingsHtml", html);
+      return html;
+    }
     case "contacts_list":
       // `&contacts=demo`: the demo's people, less those taken out.
       if (new URLSearchParams(location.search).get("contacts") === "demo")
@@ -1599,6 +1614,8 @@ const answer = (cmd: string, args: unknown): unknown => {
         muted?: boolean;
       };
       if (a.read !== undefined) record(`threads_set_read:${a.threadIds.join(",")}:${a.read}`);
+      if (a.archived !== undefined)
+        record(`threads_set_archived:${a.threadIds.join(",")}:${a.archived}`);
       // `window.__refuseThreadChange = true`: Gmail refuses the next change
       // to conversations, and nothing changes (Rust has put its cache back).
       const refuse = window as unknown as { __refuseThreadChange?: boolean };
@@ -1857,6 +1874,22 @@ const answer = (cmd: string, args: unknown): unknown => {
       if (cmd === "label_set_on_conversations") l.onConversations = a.show!;
       return null;
     }
+    case "vacation_set": {
+      const { accountId, settings } = args as {
+        accountId: number;
+        settings: { enabled: boolean; bodyHtml: string };
+      };
+      sessionStorage.setItem("settingsHtml", settings.bodyHtml);
+      return {
+        accountId,
+        state: {
+          kind: "ready",
+          settings,
+          canLimitToDomain: false,
+          active: settings.enabled,
+        },
+      };
+    }
     case "vacation_list": {
       // `&vacation=on`: the responder is on, so the banner shows above the list.
       const on = new URLSearchParams(location.search).get("vacation") === "on";
@@ -1869,7 +1902,7 @@ const answer = (cmd: string, args: unknown): unknown => {
             settings: {
               enabled: on,
               subject: "Away",
-              bodyHtml: "<p>Back Monday</p>",
+              bodyHtml: settingsHtml() ?? "<p>Back Monday</p>",
               bodyText: "Back Monday",
               contactsOnly: false,
               domainOnly: false,

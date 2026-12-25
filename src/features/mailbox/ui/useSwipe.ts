@@ -41,6 +41,35 @@ export type SwipeState = {
   bare?: boolean;
 };
 
+/** The space between two rows (ThreadList's `rowStep - 4`). */
+const ROW_GAP = 4;
+
+/**
+ * The row a swipe starting here moves: the one touched, or the open one if
+ * its button is. Between rows or beside them, the row at that height, or
+ * the nearest across the gap. None while a row is gliding past there: it
+ * would be a guess which one is meant.
+ */
+function rowAt(list: HTMLElement, e: WheelEvent, open: ThreadId | null): ThreadId | null {
+  const target = e.target as Element;
+  const touched = target.closest<HTMLElement>("[data-thread-id]");
+  if (touched) return Number(touched.dataset.threadId);
+  if (target.closest("[data-swipe-button]")) return open;
+  let found: ThreadId | null = null;
+  let nearest = ROW_GAP;
+  for (const el of list.querySelectorAll<HTMLElement>("[data-thread-id]")) {
+    const { top, bottom } = el.getBoundingClientRect();
+    const away = Math.max(top - e.clientY, e.clientY - bottom, 0);
+    if (away >= ROW_GAP) continue;
+    if (el.getAnimations().length > 0) return null;
+    if (away < nearest) {
+      nearest = away;
+      found = Number(el.dataset.threadId);
+    }
+  }
+  return found;
+}
+
 function actionOf(threads: ThreadSummary[], s: SwipeState): ThreadAction | null {
   const t = threads.find((x) => x.id === s.id);
   return t ? swipeActions(t, listPrefs.get())[s.side] : null;
@@ -122,8 +151,11 @@ export function useSwipe(
           setSwipe({ ...s, mode: "out" });
           window.setTimeout(() => {
             live.current.onAction(s.id, action);
-            // Stays hidden until the list drops it (see above).
-            setSwipe({ ...s, mode: "gone" });
+            // Stays hidden until the list drops it (see above), unless
+            // another row is being swiped by now.
+            setSwipe((now) =>
+              now?.id === s.id && now.mode === "out" ? { ...s, mode: "gone" } : now,
+            );
             window.setTimeout(() => {
               // Still listed: it belongs in this view, so it glides back.
               setSwipe((now) =>
@@ -207,10 +239,11 @@ export function useSwipe(
       if (gesture === NEW_GESTURE && reported && !touching) return;
       resetWhenQuiet();
       if (gesture === NEW_GESTURE) {
-        const el = (e.target as Element).closest<HTMLElement>("[data-thread-id]");
-        row = el ? Number(el.dataset.threadId) : null;
-        // Swiping an open row again carries on from where it rests.
         const open = live.current.swipe;
+        row = rowAt(list, e, open?.id ?? null);
+        // On its way out: it's still drawn here, but no longer to be swiped.
+        if (open?.id === row && (open?.mode === "out" || open?.mode === "gone")) row = null;
+        // Swiping an open row again carries on from where it rests.
         const resuming = open && open.id === row && open.mode !== "drag";
         start = resuming ? (open.side === "left" ? 1 : -1) * open.d : 0;
         resumedFrom = resuming ? open.d : null;
