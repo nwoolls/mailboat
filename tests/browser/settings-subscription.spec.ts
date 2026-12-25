@@ -37,6 +37,12 @@ test("on the free route, Subscription offers the paid one beside the one in use"
   await expect(page.getByRole("button", { name: /^Remove this/ })).toHaveCount(0);
 });
 
+test("Subscription's cards show the price too", async ({ page }) => {
+  await openSubscription(page, "&license=none&freeAccounts&price");
+  await expect(page.getByText("$3 a month or $30 a year")).toBeVisible();
+  await expect(page.getByText(/trial needs no card/)).toHaveCount(0);
+});
+
 test("a license here before the switch can be used for it, or removed", async ({ page }) => {
   // A key entered, then the switch never started: the account still signs
   // in the user's way, and the license is still this computer's.

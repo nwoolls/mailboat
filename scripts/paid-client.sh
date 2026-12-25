@@ -14,6 +14,9 @@
 # before them (the beta channel). They're variables, not secrets: an
 # organization ID and two public pages. One left unset stays out; without an
 # organization, the build checks no license and never uses the paid client.
+# With the organization, the checkout and the portal set, it also asks Polar
+# what the subscription costs and passes that on as PAID_POLAR_MONTHLY_PRICE
+# and PAID_POLAR_YEARLY_PRICE, so a price is changed only on Polar.
 #
 # `source scripts/paid-client.sh write`, at the start of the build step,
 # writes PAID_CLIENT_JSON to a new file only this user can read, points
@@ -59,11 +62,55 @@ paid_polar_pick() {
     set+=" $name"
   done
   [[ -z "$lines" ]] && return 0
+  if [[ "$set " == *" PAID_POLAR_ORGANIZATION "* && "$set " == *" PAID_POLAR_CHECKOUT "* &&
+    "$set " == *" PAID_POLAR_PORTAL "* ]]; then
+    local organization="${prefix}PAID_POLAR_ORGANIZATION" api="${prefix}PAID_POLAR_API"
+    local portal="${prefix}PAID_POLAR_PORTAL" prices
+    prices=$(paid_polar_prices "${!organization}" "${!api:-https://api.polar.sh}" "${!portal}") ||
+      return 1
+    lines+="$prices"$'\n'
+    set+=" PAID_POLAR_MONTHLY_PRICE PAID_POLAR_YEARLY_PRICE"
+  fi
   if ! printf '%s' "$lines" >>"${GITHUB_ENV:?missing}"; then
     echo "polar: couldn't pass the store to the build" >&2
     return 1
   fi
   for name in $set; do echo "polar: $name set for the $1 channel"; done
+}
+
+# The store's monthly and yearly price, as the build takes them, from Polar's
+# public customer portal API (no token). The build stops if Polar can't be
+# reached or doesn't have exactly one of each, rather than show none or guess.
+paid_polar_prices() {
+  local organization="$1" api="$2" portal="$3" store prices
+  if [[ ! "$portal" =~ ^https://[^/]+/([A-Za-z0-9_-]+)/portal/?$ ]]; then
+    echo "polar: the portal's address doesn't name the store (https://…/<store>/portal)" >&2
+    return 1
+  fi
+  if ! store=$(curl -fsS --proto '=https' --max-time 30 --retry 5 --retry-all-errors \
+    "$api/v1/customer-portal/organizations/${BASH_REMATCH[1]}"); then
+    echo "polar: couldn't ask Polar for the price" >&2
+    return 1
+  fi
+  # shellcheck disable=SC2016 # $organization and $every are jq's
+  if ! prices=$(jq -er --arg organization "$organization" '
+    def price($every):
+      [.products[]
+        | select(.visibility == "public" and (.is_archived | not))
+        | select(.recurring_interval == $every and (.recurring_interval_count // 1) == 1)
+        | .prices[]
+        | select(.amount_type == "fixed" and .price_currency == "usd" and (.is_archived | not))
+        | .price_amount] | unique
+      | if length == 1 then .[0] else error("not one price a \($every) in US dollars") end
+      | if . % 100 == 0 then "\(. / 100)"
+        else "\(. / 100 | floor).\(. % 100 + 100 | tostring[1:])" end;
+    if .organization.id != $organization then error("the portal is another store'"'"'s") else . end
+    | "PAID_POLAR_MONTHLY_PRICE=\(price("month"))\nPAID_POLAR_YEARLY_PRICE=\(price("year"))"
+  ' <<<"$store"); then
+    echo "polar: couldn't read the price from Polar's answer" >&2
+    return 1
+  fi
+  printf '%s' "$prices"
 }
 
 paid_client_write() {

@@ -4041,9 +4041,9 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       "Make it yours" stages; a new account signs in on the app's route.
       Seen in the demo with `MAILBOAT_DEMO_PAID=first-run` (a stand-in for
       Polar), or in a local paid build against the sandbox
-      (`docs/DEVELOPMENT.md`). Left: the price on the route screen, once it
-      can come from the build or Polar; What's new and Settings for people
-      already on the free route)*
+      (`docs/DEVELOPMENT.md`). 2026-12-24: the price is at the top of each
+      card. It's set on Polar, and a release build reads it from there.
+      Left: What's new and Settings for people already on the free route)*
       *(2026-12-19: on the free route, the "Google signed you out" notice
       says that Google ends sign-ins there every 7 days and that the paid
       route stays signed in, with "Compare the two" (Settings →

@@ -66,10 +66,11 @@ people already using the free route.
 - *(Built 2026-12-16: the route screen, the key screen and "You're all
   set", from the mockups the owner approved. A new account takes the route
   the app is on: the paid one once any account uses it. An account signing
-  in again keeps its own client. The route screen doesn't show the price
-  yet, which isn't written in this repository; it says "Free for 14 days,
-  then a subscription" until the price can come from the build or from
-  Polar.)*
+  in again keeps its own client. Since 2026-12-24 the top of
+  each card says what the route costs. The price is set on Polar, and each
+  release is built with the one it finds there; it isn't written in this
+  repository. A build without a price says "Free for 14 days, then a
+  subscription".)*
 
 ### Switching clients
 

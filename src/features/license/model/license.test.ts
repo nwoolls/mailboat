@@ -22,6 +22,7 @@ const info = (state: LicenseState): LicenseInfo => ({
   deviceLimit: null,
   checkedAt: null,
   checkout: true,
+  price: null,
   portal: true,
 });
 
@@ -73,6 +74,7 @@ describe("licenseStatus", () => {
     deviceLimit: null,
     checkedAt: new Date(2026, 11, 17, 9, 0).getTime(),
     checkout: true,
+    price: null,
     portal: true,
     ...over,
   });
@@ -128,6 +130,7 @@ describe("showsSubscription", () => {
     deviceLimit: null,
     checkedAt: null,
     checkout: true,
+    price: null,
     portal: true,
     ...over,
   });

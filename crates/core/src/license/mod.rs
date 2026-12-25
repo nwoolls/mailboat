@@ -95,6 +95,46 @@ pub fn portal_page() -> Option<&'static str> {
     )
 }
 
+/// What the subscription costs, as the screens show it ("$3").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Price {
+    pub monthly: String,
+    pub yearly: String,
+}
+
+/// The price this build shows beside the checkout, set while building
+/// (`PAID_POLAR_MONTHLY_PRICE` and `PAID_POLAR_YEARLY_PRICE`, in US
+/// dollars: `3` or `3.50`). None without the checkout, or unless both are
+/// amounts. Polar's checkout shows what is really charged.
+pub fn price() -> Option<Price> {
+    price_from(
+        checkout_page().is_some(),
+        option_env!("PAID_POLAR_MONTHLY_PRICE"),
+        option_env!("PAID_POLAR_YEARLY_PRICE"),
+    )
+}
+
+fn price_from(checkout: bool, monthly: Option<&str>, yearly: Option<&str>) -> Option<Price> {
+    if !checkout {
+        return None;
+    }
+    Some(Price {
+        monthly: dollars(monthly?)?,
+        yearly: dollars(yearly?)?,
+    })
+}
+
+/// `3` or `3.50` with its dollar sign; none for anything else.
+fn dollars(amount: &str) -> Option<String> {
+    let amount = amount.trim();
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let valid = match amount.split_once('.') {
+        None => digits(amount),
+        Some((whole, cents)) => digits(whole) && cents.len() == 2 && digits(cents),
+    };
+    valid.then(|| format!("${amount}"))
+}
+
 /// A page is opened only in a build with the endpoint, and only on HTTPS.
 fn page(endpoint: bool, url: Option<&'static str>) -> Option<&'static str> {
     url.map(str::trim)

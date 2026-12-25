@@ -184,9 +184,16 @@ test("each point stays level with the other card's, at any window width", async 
   // fraction of a pixel, and one column read as two.
   await page.emulateMedia({ reducedMotion: "reduce" });
   // The window's smallest size, a middle one where lines wrap, and a wide one.
-  for (const width of [420, 700, 1200]) {
+  for (const [width, price] of [
+    [420, ""],
+    [700, ""],
+    [1200, ""],
+    [420, "&price"],
+    [700, "&price"],
+    [1200, "&price"],
+  ] as const) {
     await page.setViewportSize({ width, height: 800 });
-    await open(page, "stage=route&paid");
+    await open(page, `stage=route&paid${price}`);
     const cards = page.locator("section");
     await expect(cards).toHaveCount(2);
     const [paid = [], own = []] = await cards.evaluateAll((sections) =>
@@ -215,6 +222,26 @@ test("each point stays level with the other card's, at any window width", async 
       expect(own[0]!.top, `${width}px`).toBeGreaterThan(paid.at(-1)!.top);
     }
   }
+});
+
+test("a build that knows the price shows it at the top of each card", async ({ page }) => {
+  await open(page, "stage=route&paid&price");
+  const [paid, own] = [page.locator("section").first(), page.locator("section").last()];
+  await expect(paid.getByText("$3 a month or $30 a year")).toBeVisible();
+  await expect(own.getByText("Free", { exact: true })).toBeVisible();
+  await expect(paid.getByText("Free for 14 days, no card needed")).toBeVisible();
+  await expect(own.getByText("No subscription", { exact: true })).toBeVisible();
+  // The card's row says it, so the note under the cards doesn't.
+  await expect(page.getByText(/trial needs no card/)).toHaveCount(0);
+  await expect(page.getByText(/Polar sells the subscription/)).toBeVisible();
+});
+
+test("a build that doesn't know the price says there's a subscription", async ({ page }) => {
+  await open(page, "stage=route&paid");
+  await expect(page.getByText("Free for 14 days, then a subscription")).toBeVisible();
+  await expect(page.getByText("Free, with no subscription")).toBeVisible();
+  await expect(page.getByText("Free", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/trial needs no card/)).toBeVisible();
 });
 
 test("the trial opens Polar's checkout and waits for the key", async ({ page }) => {

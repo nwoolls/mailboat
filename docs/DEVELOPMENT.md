@@ -770,6 +770,14 @@ gh variable set BETA_PAID_POLAR_CHECKOUT --env release --body "CHECKOUT_LINK"
 gh variable set BETA_PAID_POLAR_PORTAL --env release --body "CUSTOMER_PORTAL"
 ```
 
+The price is set only on Polar. With the organization, the checkout and the
+portal set, the pick step asks Polar's public API what the store's monthly and
+yearly products cost and passes that to the build. It stops the build if Polar
+can't be reached, or doesn't have exactly one public price a month and one a
+year in US dollars. After a price change on Polar, the app shows the new price
+from the next release on: copies already installed show the old one until they
+update, and Polar's checkout always shows the real one.
+
 To build the paid client into a copy on your own machine, copy the client's
 JSON to a path that doesn't contain its client ID and point
 `PAID_GOOGLE_CLIENT_FILE` at it (`PAID_GOOGLE_CLIENT_FILE=~/paid-client.json
@@ -804,6 +812,12 @@ trial" goes), and `PAID_POLAR_PORTAL`, its customer portal (where people find
 their key and remove computers). Each is used only in a build with the
 organization, and only on HTTPS; without one, its link isn't shown.
 
+`PAID_POLAR_MONTHLY_PRICE` and `PAID_POLAR_YEARLY_PRICE` are the price the two
+routes' cards show, read while building too, in US dollars without the sign
+(`3` or `3.50`). A release gets them from Polar (above); a local build is given
+them by hand. Without both, or without the checkout, the cards say "then a
+subscription" instead.
+
 To go through the paid route's first launch against the sandbox, start a
 clean copy with all of them (the made-up values stand for the sandbox's own:
 a checkout link from Products → Checkout Links, and the portal at
@@ -815,6 +829,7 @@ PAID_POLAR_ORGANIZATION=00000000-0000-4000-8000-000000000000 \
 PAID_POLAR_API=https://sandbox-api.polar.sh \
 PAID_POLAR_CHECKOUT=https://sandbox-api.polar.sh/v1/checkout-links/polar_cl_MADEUP/redirect \
 PAID_POLAR_PORTAL=https://sandbox.polar.sh/madeup-store/portal \
+PAID_POLAR_MONTHLY_PRICE=3 PAID_POLAR_YEARLY_PRICE=30 \
 bun run clean-start
 ```
 
