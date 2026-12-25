@@ -46,8 +46,19 @@ pub struct LicenseInfo {
     pub checked_at: Option<i64>,
     /// Whether this build can open Polar's checkout, where a trial starts.
     pub checkout: bool,
+    /// What the subscription costs, in a build that has the checkout and
+    /// was given its price.
+    pub price: Option<LicensePrice>,
     /// Whether this build can open Polar's customer portal.
     pub portal: bool,
+}
+
+/// The subscription's price, ready to show ("$3").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LicensePrice {
+    pub monthly: String,
+    pub yearly: String,
 }
 
 /// One of Polar's pages, as this build knows it (`license_open`).
@@ -104,6 +115,12 @@ fn describe(available: bool, status: Status, record: Option<&license::Record>) -
         device_limit: record.and_then(|r| r.device_limit),
         checked_at: record.map(|r| r.checked_at),
         checkout: available && license::checkout_page().is_some(),
+        price: license::price()
+            .filter(|_| available)
+            .map(|p| LicensePrice {
+                monthly: p.monthly,
+                yearly: p.yearly,
+            }),
         portal: available && license::portal_page().is_some(),
     }
 }
@@ -202,6 +219,11 @@ impl DemoLicense {
                 device_limit: None,
                 checked_at: None,
                 checkout: true,
+                // Made up: the real price isn't in this repository.
+                price: Some(LicensePrice {
+                    monthly: "$3".into(),
+                    yearly: "$30".into(),
+                }),
                 portal: true,
             }),
         }
@@ -596,6 +618,7 @@ mod tests {
                 device_limit: None,
                 checked_at: None,
                 checkout: false,
+                price: None,
                 portal: false,
             }
         );
@@ -697,6 +720,7 @@ mod tests {
             device_limit: Some(3),
             checked_at: Some(1),
             checkout: false,
+            price: None,
             portal: false,
         };
         assert!(should_tell(&told, &a, false));
@@ -724,6 +748,7 @@ mod tests {
             device_limit: Some(3),
             checked_at: Some(1),
             checkout: false,
+            price: None,
             portal: false,
         };
         let checked_again = LicenseInfo {

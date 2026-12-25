@@ -1091,3 +1091,35 @@ fn polar_pages_need_the_endpoint_and_https() {
     assert_eq!(page(true, Some("http://buy.example/checkout")), None); // security-ok: the test checks plain HTTP is refused
     assert_eq!(page(true, None), None);
 }
+
+#[test]
+fn the_price_needs_the_checkout_and_two_amounts() {
+    let price = |monthly: &str, yearly: &str| {
+        Some(Price {
+            monthly: monthly.into(),
+            yearly: yearly.into(),
+        })
+    };
+    assert_eq!(price_from(true, Some("3"), Some("30")), price("$3", "$30"));
+    assert_eq!(
+        price_from(true, Some(" 3.50 "), Some("30.00")),
+        price("$3.50", "$30.00")
+    );
+    assert_eq!(price_from(false, Some("3"), Some("30")), None);
+    assert_eq!(price_from(true, Some("3"), None), None);
+    assert_eq!(price_from(true, None, Some("30")), None);
+    for bad in [
+        "",
+        "$3",
+        "3.5",
+        "3.",
+        ".50",
+        "3,50",
+        "-3",
+        "3 a month",
+        "3.50.00",
+    ] {
+        assert_eq!(price_from(true, Some(bad), Some("30")), None, "{bad}");
+        assert_eq!(price_from(true, Some("3"), Some(bad)), None, "{bad}");
+    }
+}

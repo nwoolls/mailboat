@@ -1888,8 +1888,19 @@ export type LicenseInfo = {
 	checkedAt: number | null,
 	/**  Whether this build can open Polar's checkout, where a trial starts. */
 	checkout: boolean,
+	/**
+	 *  What the subscription costs, in a build that has the checkout and
+	 *  was given its price.
+	 */
+	price: LicensePrice | null,
 	/**  Whether this build can open Polar's customer portal. */
 	portal: boolean,
+};
+
+/**  The subscription's price, ready to show ("$3"). */
+export type LicensePrice = {
+	monthly: string,
+	yearly: string,
 };
 
 export type LicenseState = 
