@@ -13778,12 +13778,16 @@ Releasing).*
       has it. What Gmail does with the saved HTML hasn't been checked on a
       real account.)*
 
-- [ ] Text typed while an update downloads can be lost *(found in review,
+- [x] Text typed while an update downloads can be lost *(found in review,
       2026-12-24)*. Install and restart saves the open messages first, then
       downloads the update and restarts. What's typed after that is saved
       only by the usual autosave, 2.5 seconds after typing stops, so the
       last words can miss it. Save once more after the download, before the
       restart, which needs the download and the install to be two steps.
+      *(Fixed 2026-12-25, branch `save-before-restart`: `update_download`,
+      a second save, then `update_install`. If that save fails, nothing is
+      installed. What's typed in the moment the install itself takes still
+      relies on the autosave.)*
 
 - [x] Undo of Mute can leave a conversation out of the Inbox *(found in
       the review of `early-undo`, 2026-12-24)*. The rows noted before an

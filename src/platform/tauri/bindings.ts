@@ -848,9 +848,12 @@ export const commands = {
 	version: string,
 } | null, AppError>(__TAURI_INVOKE("update_check")),
 	/**
-	 *  Downloads the newer version, checks its signature, installs it and
-	 *  starts it. Progress goes to the window as events.
+	 *  Downloads the newer version and checks its signature. Progress goes to
+	 *  the window as events. Installing it is a step of its own
+	 *  (`update_install`), so that what's written meanwhile can be saved first.
 	 */
+	updateDownload: () => typedError<null, AppError>(__TAURI_INVOKE("update_download")),
+	/**  Installs what `update_download` got and starts it. */
 	updateInstall: () => typedError<null, AppError>(__TAURI_INVOKE("update_install")),
 	/**
 	 *  The address of the What's new page for `version` (a beta's is the page

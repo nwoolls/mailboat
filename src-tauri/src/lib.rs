@@ -238,6 +238,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ai::ai_summaries_clear,
             ai::ai_apple_settings_open,
             updates::update_check,
+            updates::update_download,
             updates::update_install,
             updates::whats_new_page,
             updates::whats_new_at_start,

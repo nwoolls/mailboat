@@ -308,6 +308,7 @@ function isRetired(e: unknown): boolean {
  * Whatever is written, closed or sent meanwhile is saved or waited for too.
  */
 export async function saveOpenDrafts(): Promise<boolean> {
+  takeTypedAddress();
   if (unfinished.size > 0) {
     await Promise.all(unfinished);
     return saveOpenDrafts();
@@ -316,7 +317,21 @@ export async function saveOpenDrafts(): Promise<boolean> {
   const open = [...state.cards, ...state.replies].filter((e) => hasChanges(e.draft));
   const results = await Promise.all(open.map((e) => saveNow(e.draft.id)));
   if (results.includes("failed")) return false;
+  takeTypedAddress();
   return edits === before && unfinished.size === 0 ? true : saveOpenDrafts();
+}
+
+/**
+ * An address still being typed in To, Cc or Bcc isn't in the draft until
+ * its box is left, so this leaves it and comes back (or the next keys would
+ * be the app's shortcuts).
+ */
+function takeTypedAddress() {
+  const box = document.activeElement;
+  if (!(box instanceof HTMLInputElement) || !box.value.trim()) return;
+  if (!box.closest("[data-address-line]")) return;
+  box.blur();
+  box.focus();
 }
 
 /**

@@ -84,27 +84,31 @@ export async function checkForUpdates(): Promise<void> {
  * "Install and restart": the messages being written are saved first (the
  * app restarts at once, and anything typed since the last save would be
  * lost); if one can't be saved, nothing is installed. Then Rust downloads the
- * update, checks its signature, installs it and starts the new version, so
- * this only comes back with an error.
+ * update and checks its signature. What was written during the download is
+ * saved the same way, and Rust installs the update and starts the new
+ * version, so this only comes back with an error.
  */
 export async function installUpdate(): Promise<void> {
   if (state.kind !== "available") return;
   const { version } = state;
   set({ kind: "installing", version, downloaded: 0, total: null });
   try {
-    if (!(await saveOpenDrafts())) {
-      set({
-        kind: "available",
-        version,
-        error:
-          "Couldn’t save a message you’re writing, so nothing was installed. Save or send it, then try again.",
-      });
-      return;
-    }
+    if (!(await saveOpenDrafts())) return notSaved(version);
+    await unwrap(commands.updateDownload());
+    if (!(await saveOpenDrafts())) return notSaved(version);
     await unwrap(commands.updateInstall());
   } catch (e) {
     set({ kind: "available", version, error: errorText(e) });
   }
+}
+
+function notSaved(version: string) {
+  set({
+    kind: "available",
+    version,
+    error:
+      "Couldn’t save a message you’re writing, so nothing was installed. Save or send it, then try again.",
+  });
 }
 
 /** "Later": not again for this version until the next launch. */
