@@ -192,7 +192,7 @@ test("Undo pressed before Gmail answers puts back only what went through, once",
     .toEqual([`archived=true:${first}`, `archived=false:${first}`]);
 });
 
-type Held = Partly & { __releaseChange(): void };
+type Held = Partly & { __releaseChange(n?: number): void };
 /** The commands on their way to Gmail, held by the test. */
 const waiting = async (page: Page) =>
   (await page.evaluate(() => [...((window as unknown as Partly).__changesWaiting ?? [])])).map(
@@ -397,11 +397,11 @@ test("Undo of Mute brings back a conversation still being marked read", async ({
     .toEqual([`muted=true:${first}`, `muted=false:${first}`, `archived=false:${first}`]);
 });
 
-test("Undo puts back one whose earlier archive Gmail refused while another account's change waits", async ({
+test("a late Undo of Mute goes by Rust, not by a row still showing a refused archive", async ({
   page,
 }) => {
   // The third conversation is the second account's.
-  const { first, second, third } = await allMail(page, "&accounts=2&workRows=2");
+  const { first, third } = await allMail(page, "&accounts=2&workRows=2");
   const row = (id: number) => page.locator(`[data-thread-id="${id}"]`);
   await page.evaluate(() => (window as unknown as Partly).__holdChanges());
   const archive = page.locator("[data-toolbar-end] button").first();
@@ -420,16 +420,17 @@ test("Undo puts back one whose earlier archive Gmail refused while another accou
   await expect(toast).toContainText("Gmail refused the change");
   await row(first).click();
   await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox/);
-  // Archived again, with one in the Inbox: both changed, so both go back.
-  await row(second).click({ modifiers: ["Meta"] });
-  await expect(row(second)).toHaveAttribute("aria-selected", "true");
-  await page.keyboard.press("e");
-  await expect(toast).toContainText("2 conversations archived");
+  // Muted, with Gmail's answer in before Undo is pressed.
+  await page.keyboard.press("m");
+  await expect(toast).toContainText("Conversation muted");
+  await expect.poll(() => waiting(page)).toHaveLength(2);
+  await page.evaluate(() => (window as unknown as Held).__releaseChange(1));
+  await expect.poll(() => sent(page)).toEqual([`muted=true:${first}`]);
   await toast.getByRole("button", { name: "Undo", exact: true }).click();
   await page.evaluate(() => (window as unknown as Partly).__releaseChanges());
   await expect
-    .poll(async () => (await sent(page)).filter((c) => !c.endsWith(`:${third}`)))
-    .toEqual([`archived=true:${first},${second}`, `archived=false:${first},${second}`]);
+    .poll(async () => (await sent(page)).filter((c) => c.endsWith(`:${first}`)))
+    .toEqual([`muted=true:${first}`, `muted=false:${first}`, `archived=false:${first}`]);
 });
 
 test("Undo of Move to Inbox goes back to the Trash while another's change is on its way", async ({
@@ -451,6 +452,10 @@ test("Undo of Move to Inbox goes back to the Trash while another's change is on 
   await expect
     .poll(async () => (await sent(page)).filter((c) => c.endsWith(`:${second}`)))
     .toEqual([`archived=false:${second}`, `trashed=true:${second}`]);
+  // The list read again has it out of the Inbox. (Leaving All Mail for the
+  // Trash moved on to the next one; the harness's list keeps it.)
+  await page.locator(`[data-thread-id="${second}"]`).click();
+  await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox/);
 });
 
 for (const refused of [false, true]) {

@@ -432,7 +432,9 @@ export function undoActions(
     return !was || !alreadyDone(action, was);
   });
   if (action.kind === "mute") {
-    const inbox = ids.filter((i) => before.get(i)?.inInbox === true);
+    // Undo of Mute moves back every one it archived, muted before or not;
+    // Undo of Unmute, those that muting again archives.
+    const inbox = (action.muted ? ids : changed).filter((i) => before.get(i)?.inInbox === true);
     return [
       ...(changed.length > 0 ? [{ action: inverse(action), ids: changed }] : []),
       ...(inbox.length > 0

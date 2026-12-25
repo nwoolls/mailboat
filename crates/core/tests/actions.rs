@@ -398,6 +398,31 @@ async fn a_move_to_inbox_refused_from_the_trash_still_moves_the_archived_one() {
     assert!(!was(archived).in_trash && !was(archived).in_inbox);
 }
 
+/// `before` counts a single email's change made earlier: its only Inbox
+/// email deleted, the conversation wasn't in the Inbox, so Undo of Mute or
+/// Archive doesn't put it there.
+#[tokio::test]
+async fn before_counts_an_email_deleted_on_its_own() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let t1 = load_t1_labeled(&db, a, [&[], &["INBOX"]]);
+    let uri = server.uri();
+    let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&uri).0);
+    let m2 = emails(&db, t1)[1].id;
+    actions::set_messages_trashed(&db, gmail_for, &[m2], true, false)
+        .await
+        .unwrap();
+    let applied = actions::set_archived(&db, gmail_for, &[t1], true)
+        .await
+        .unwrap();
+    assert!(matches!(&applied.before[..], [b] if !b.in_inbox && !b.in_trash));
+}
+
 /// What `before` says after Gmail refused an earlier change to the same
 /// conversation: where it is, not where that change would have left it.
 #[tokio::test]

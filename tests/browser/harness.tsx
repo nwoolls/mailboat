@@ -320,7 +320,14 @@ let templates = structuredClone(demoTemplates);
 /** `?mode=shell`: stars and read states changed by the app, by conversation. */
 const shellChanges = new Map<
   number,
-  { starred?: boolean; muted?: boolean; unread?: boolean; inInbox?: boolean; inTrash?: boolean }
+  {
+    starred?: boolean;
+    muted?: boolean;
+    unread?: boolean;
+    inInbox?: boolean;
+    inTrash?: boolean;
+    inSpam?: boolean;
+  }
 >();
 /** `?mode=shell`: conversations moved to a label (`threads_move_to_label`),
  * gone from the lists until Undo. */
@@ -1560,7 +1567,21 @@ const answer = (cmd: string, args: unknown): unknown => {
       const what = Object.entries(flag)
         .map(([k, v]) => `${k}=${String(v)}`)
         .join(",");
-      return threadsChanged(threadIds, what);
+      const result = threadsChanged(threadIds, what);
+      // As Rust: Trash and Spam leave the Inbox; only Not spam goes back.
+      for (const id of result.changed) {
+        const now = shellChanges.get(id) ?? {};
+        if (typeof flag["trashed"] === "boolean") {
+          now.inTrash = flag["trashed"];
+          if (flag["trashed"]) now.inInbox = false;
+        }
+        if (typeof flag["spam"] === "boolean") {
+          now.inSpam = flag["spam"];
+          now.inInbox = !flag["spam"];
+        }
+        shellChanges.set(id, now);
+      }
+      return result;
     }
     case "threads_set_starred":
     case "threads_set_archived":
@@ -2720,7 +2741,7 @@ const client = new QueryClient({
     __changesWaiting?: string[];
     __holdChanges: () => void;
     __releaseChanges: () => void;
-    __releaseChange: () => void;
+    __releaseChange: (n?: number) => void;
   };
   g.__holdChanges = () => {
     g.__changesHeld = [];
@@ -2732,10 +2753,10 @@ const client = new QueryClient({
     g.__changesWaiting = [];
     for (const done of held) done();
   };
-  // Answers only the first change waiting; the hold goes on.
-  g.__releaseChange = () => {
-    g.__changesWaiting?.shift();
-    g.__changesHeld?.shift()?.();
+  // Answers only one change waiting, the first or the `n`th; the hold goes on.
+  g.__releaseChange = (n = 0) => {
+    g.__changesWaiting?.splice(n, 1);
+    g.__changesHeld?.splice(n, 1)[0]?.();
   };
 }
 // Starts and ends the hold on `identities_list` above.

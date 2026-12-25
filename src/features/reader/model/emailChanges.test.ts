@@ -233,11 +233,26 @@ describe("the row after an email's change", () => {
     labelIds: [6],
     senders: [{ email: "maya@x.example" }],
   } as unknown as ThreadSummary;
-  const after = (kind: EmailChange["kind"]) => withEmailRow(pages, reader, kind)!.pages[0]!.threads;
+  const after = (change: EmailChange) => withEmailRow(pages, reader, change)!.pages[0]!.threads;
+  const trash = (trashed: boolean, toInbox: boolean): EmailChange => ({
+    kind: "trash",
+    ids: [7],
+    trashed,
+    toInbox,
+  });
 
   it("changes only what that kind of change shows in", () => {
-    expect(after("read")).toEqual([{ ...row, unread: true, senders: reader.senders }]);
-    expect(after("labels")).toEqual([{ ...row, labelIds: [6] }]);
-    expect(after("trash")).toEqual([{ ...row, inInbox: true, inTrash: true }]);
+    expect(after({ kind: "read", ids: [7], read: false })).toEqual([
+      { ...row, unread: true, senders: reader.senders },
+    ]);
+    expect(after({ kind: "labels", ids: [7], add: [], remove: [] })).toEqual([
+      { ...row, labelIds: [6] },
+    ]);
+  });
+
+  it("doesn't put an archived conversation in the Inbox by deleting an email", () => {
+    expect(after(trash(true, false))).toEqual([{ ...row, inTrash: true }]);
+    expect(after(trash(false, false))).toEqual([{ ...row, inTrash: true }]);
+    expect(after(trash(false, true))).toEqual([{ ...row, inTrash: true, inInbox: true }]);
   });
 });

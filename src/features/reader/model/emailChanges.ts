@@ -222,16 +222,26 @@ export function withEmailChange(
 export function withEmailRow(
   data: InfiniteData<ThreadPage> | undefined,
   thread: ThreadSummary,
-  kind: EmailChange["kind"],
+  change: EmailChange,
 ): InfiniteData<ThreadPage> | undefined {
   if (!data) return data;
   const { unread, senders, inInbox, inTrash, labelIds } = thread;
-  const shown = {
-    read: { unread, senders },
-    trash: { inInbox, inTrash },
-    labels: { labelIds },
-  }[kind];
-  const changed = (t: ThreadSummary) => ({ ...t, ...shown });
+  const changed = (t: ThreadSummary): ThreadSummary => {
+    switch (change.kind) {
+      case "read":
+        return { ...t, unread, senders };
+      case "labels":
+        return { ...t, labelIds };
+      // Deleting an email can only take the conversation out of the Inbox,
+      // and restoring one only puts it there when asked to.
+      case "trash":
+        return {
+          ...t,
+          inTrash,
+          inInbox: change.trashed ? t.inInbox && inInbox : t.inInbox || change.toInbox,
+        };
+    }
+  };
   return {
     ...data,
     pages: data.pages.map((page) => ({

@@ -651,6 +651,18 @@ describe("Mute", () => {
       ),
     ).toEqual([]);
   });
+  it("Undo of Unmute leaves alone one that wasn't muted, in the Inbox or not", () => {
+    const unmute = { kind: "mute", muted: false } as const;
+    const before = new Map([
+      [id(1), thread(1, { muted: false, inInbox: true })],
+      [id(2), thread(2, { muted: true, inInbox: true })],
+    ]);
+    expect(undoActions(unmute, [id(1)], before)).toEqual([]);
+    expect(undoActions(unmute, [id(1), id(2)], before)).toEqual([
+      { action: { kind: "mute", muted: true }, ids: [id(2)] },
+      { action: { kind: "archive", archived: false }, ids: [id(2)] },
+    ]);
+  });
   it("Undo of Unmute leaves the Inbox only if it wasn't there", () => {
     const steps = undoActions(
       { kind: "mute", muted: false },
