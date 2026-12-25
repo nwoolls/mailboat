@@ -472,6 +472,7 @@ feature_loop_compose_image() { leaf_bag; main_view; sclick 600 444 2.2; record c
 # Web's email, the button beside Details, then the dialog's Unsubscribe; the
 # loop changes the demo (the list is then unsubscribed), so it goes last.
 feature_contact_photos() { open_lisbon; shoot contact-photos; }
+feature_move_to() { open_lisbon; key v "" 1.5; shoot move-to; esc; }   # the Move to menu, over Lisbon
 open_subscriptions() { main_view; sclick 170 330 3; }
 feature_subscriptions() { open_subscriptions; shoot subscriptions; }
 unsubscribe_steps() { hover 1303 169 1.2; sclick 1391 209 2.4; hover 816 463 0.6; sclick 904 503 3; }   # hover: window points
@@ -496,7 +497,7 @@ features=("$@")
 # which every other feature dismisses. Take them on their own (README).
 [ ${#features[@]} -gt 0 ] || features=( inbox categories conversation invitation shipment palette shortcuts search
   saved_searches email_menu person_card compose_image licenses
-  search_options mail_server writing_style mute contact_photos subscriptions import
+  search_options mail_server writing_style mute contact_photos move_to subscriptions import
   rules vacation signatures ai ai_apps appearance keyboard list privacy notifications outside labels templates send_again
   toybox screensaver_settings bubbles sky screensaver screensaver_ascii
   write_with_ai )   # last: its discard click does not always work, and a draft would stay open
