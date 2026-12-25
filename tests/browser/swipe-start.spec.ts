@@ -71,13 +71,39 @@ test("a swipe on a row that covers another moves the one touched", async ({ page
   await expectOpen(page, 1);
 });
 
-test("a swipe beside two overlapping rows moves neither", async ({ page }) => {
-  const under = (await rows(page).nth(0).boundingBox())!;
+/** Sends the row at `from` gliding to the place of the one at `to`. */
+async function glide(page: Page, from: number, to: number) {
+  const top = await rows(page)
+    .nth(to)
+    .evaluate((row) => row.style.top);
   await rows(page)
-    .nth(1)
-    .evaluate((row, up) => (row.style.marginTop = `${up}px`), -(under.height + 4));
-  await expect.poll(async () => (await rows(page).nth(1).boundingBox())!.y).toBe(under.y);
-  await swipeFrom(page, under.x - 4, under.y + 20);
+    .nth(from)
+    .evaluate((row, there) => (row.style.top = there), top);
+}
+
+test("a swipe beside a row that glides past moves none", async ({ page }) => {
+  // Alone at this height: its own place, which it is only now leaving.
+  const b = (await rows(page).nth(1).boundingBox())!;
+  await glide(page, 1, 0);
+  // Two frames: the test's clock starts it on the first.
+  await advance(page, 32);
+  const now = (await rows(page).nth(1).boundingBox())!;
+  expect(now.y).toBeLessThan(b.y);
+  const y = now.y + now.height - 2;
+  expect(y).toBeGreaterThan(b.y);
+  await swipeFrom(page, b.x - 4, y);
+  await advance(page, SETTLED_MS);
+  await expect(button(page)).toHaveCount(0);
+});
+
+test("a swipe beside a row that another glides over moves neither", async ({ page }) => {
+  const a = (await rows(page).nth(0).boundingBox())!;
+  await glide(page, 1, 0);
+  await advance(page, 96);
+  const over = (await rows(page).nth(1).boundingBox())!;
+  expect(over.y).toBeGreaterThan(a.y);
+  expect(over.y).toBeLessThan(a.y + a.height - 4);
+  await swipeFrom(page, a.x - 4, a.y + a.height - 2);
   await advance(page, SETTLED_MS);
   await expect(button(page)).toHaveCount(0);
 });
@@ -98,14 +124,51 @@ test("a swipe on an open row's button moves that row", async ({ page }) => {
   await expect(rows(page).nth(1)).toHaveClass(/swipe-out/);
 });
 
-test("a swipe started while another row slides out isn't cut short", async ({ page }) => {
+/** The conversations archived so far, by ID, in order. */
+const archived = (page: Page) =>
+  page.evaluate(() =>
+    ((window as unknown as { __order?: string[] }).__order ?? []).filter((c) =>
+      c.startsWith("threads_set_archived:"),
+    ),
+  );
+
+/** Swipes the first row away and lets go; it's still sliding out. */
+async function swipeFirstAway(page: Page) {
   const a = (await rows(page).nth(0).boundingBox())!;
-  const b = (await rows(page).nth(1).boundingBox())!;
   await swipeFrom(page, a.x + 150, a.y + 20, 6);
   await expect(button(page)).toHaveCount(1);
   // Let go of (no movement for 110 ms), and part of the way out (140 ms).
   await advance(page, 160);
   await expect(rows(page).nth(0)).toHaveClass(/swipe-out/);
+  expect(await archived(page)).toEqual([]);
+  return { id: await rows(page).nth(0).getAttribute("data-thread-id") };
+}
+
+test("a swipe started while another row slides out leaves both to finish", async ({ page }) => {
+  const b = (await rows(page).nth(1).boundingBox())!;
+  const second = await rows(page).nth(1).getAttribute("data-thread-id");
+  const { id } = await swipeFirstAway(page);
   await swipeFrom(page, b.x + 150, b.y + 20);
-  await expectOpen(page, 1);
+  await expect(button(page)).toHaveCount(1);
+  await advance(page, SETTLED_MS);
+  await expect.poll(() => archived(page)).toEqual([`threads_set_archived:${id}:true`]);
+  await expect(button(page)).toHaveCSS("pointer-events", "auto");
+  await expect(page.locator(`[role=option][data-thread-id="${second}"]`)).toHaveAttribute(
+    "style",
+    /translateX\(-/,
+  );
+});
+
+test("a row that's sliding out can't be swiped again", async ({ page }) => {
+  const { id } = await swipeFirstAway(page);
+  const leaving = page.locator(`[role=option][data-thread-id="${id}"]`);
+  await leaving.evaluate((row) => {
+    for (let i = 0; i < 2; i++)
+      row.dispatchEvent(new WheelEvent("wheel", { deltaX: 60, bubbles: true, cancelable: true }));
+  });
+  await advance(page, 16);
+  await expect(leaving).toHaveClass(/swipe-out/);
+  await advance(page, SETTLED_MS);
+  await expect(button(page)).toHaveCount(0);
+  await expect.poll(() => archived(page)).toEqual([`threads_set_archived:${id}:true`]);
 });

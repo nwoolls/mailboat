@@ -47,8 +47,8 @@ const ROW_GAP = 4;
 /**
  * The row a swipe starting here moves: the one touched, or the open one if
  * its button is. Between rows or beside them, the row at that height, or
- * the nearest across the gap. While rows glide past each other two can be
- * at one height; then it's none of them, rather than one not meant.
+ * the nearest across the gap. None while a row is gliding past there: it
+ * would be a guess which one is meant.
  */
 function rowAt(list: HTMLElement, e: WheelEvent, open: ThreadId | null): ThreadId | null {
   const target = e.target as Element;
@@ -60,7 +60,8 @@ function rowAt(list: HTMLElement, e: WheelEvent, open: ThreadId | null): ThreadI
   for (const el of list.querySelectorAll<HTMLElement>("[data-thread-id]")) {
     const { top, bottom } = el.getBoundingClientRect();
     const away = Math.max(top - e.clientY, e.clientY - bottom, 0);
-    if (away === 0 && nearest === 0) return null;
+    if (away >= ROW_GAP) continue;
+    if (el.getAnimations().length > 0) return null;
     if (away < nearest) {
       nearest = away;
       found = Number(el.dataset.threadId);
