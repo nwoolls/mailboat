@@ -20,7 +20,8 @@
  *   ?mode=updates&update=found    Settings → About and the update notice;
  *                                 `update=none` or `update=error` is what a
  *                                 check finds, `&install=fail` makes
- *                                 installing fail; `&draft=1` has a message
+ *                                 installing fail, `&download=held` holds
+ *                                 the download; `&draft=1` has a message
  *                                 being written, and `&draftsave=fail` makes
  *                                 saving it fail. The order the commands were
  *                                 called in is in `window.__order`;
@@ -1288,6 +1289,12 @@ const answer = (cmd: string, args: unknown): unknown => {
       return null;
     case "update_download":
       record("update_download");
+      // `&download=held`: it waits for `__releaseDownload()`.
+      if (new URLSearchParams(location.search).get("download") === "held")
+        return new Promise((done) => {
+          (window as unknown as { __releaseDownload: () => void }).__releaseDownload = () =>
+            done(null);
+        });
       return null;
     case "update_install":
       record("update_install");

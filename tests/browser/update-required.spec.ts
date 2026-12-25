@@ -89,6 +89,34 @@ test("a message being written is kept, and is back and saved after the update", 
   expect(await page.evaluate(() => sessionStorage.getItem("kept"))).toBe("{}");
 });
 
+test("what's written during the download is saved before the install", async ({ page }) => {
+  await open(page, "&retired&update=found&download=held");
+  await expect(notice(page)).toContainText("is ready");
+  const card = await write(page);
+  await notice(page).getByRole("button", { name: "Install and restart" }).click();
+  await expect.poll(() => order(page)).toContain("update_download");
+  // Saved before the download too, in case it never ends.
+  const kept = () => page.evaluate(() => sessionStorage.getItem("kept") ?? "");
+  expect(await kept()).toContain("Cabin weekend");
+
+  const body = card.getByRole("textbox", { name: "Message" });
+  await body.click();
+  await expect(body).toBeFocused();
+  await page.keyboard.insertText("Bring boots");
+  // An address still being typed: no Return, and the box isn't left.
+  const to = card.getByRole("combobox", { name: "To" });
+  await to.click();
+  await page.keyboard.insertText("priya@x.example");
+  await page.evaluate(() =>
+    (window as unknown as { __releaseDownload: () => void }).__releaseDownload(),
+  );
+  await expect.poll(() => order(page)).toContain("update_install");
+  expect(await kept()).toContain("Bring boots");
+  expect(await kept()).toContain("priya@x.example");
+  // Typing goes on in the box, not into the app's shortcuts.
+  await expect(to).toBeFocused();
+});
+
 test("a discarded message isn't kept", async ({ page }) => {
   await open(page, "&retired&update=error");
   const card = await write(page);

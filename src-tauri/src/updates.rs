@@ -1,6 +1,6 @@
 //! The app updating itself, through Tauri's updater plugin.
 //!
-//! Rust only: the web side gets no permission for the plugin, so the two
+//! Rust only: the web side gets no permission for the plugin, so the
 //! commands below are all it can do. The plugin reads the update address and
 //! the public key from `tauri.conf.json` (`plugins.updater`). The address is
 //! one the project controls, which redirects to the newest release's
@@ -214,6 +214,22 @@ where
             .ok_or_else(|| CoreError::Other("The app is already up to date.".into()))?,
     };
     let result = download(update).await;
+    if result.is_err() {
+        slot.lock().unwrap().failed = true;
+    }
+    result
+}
+
+/// Installs what was downloaded, which is then gone. A failed install marks
+/// the next one to fetch afresh, as a failed download does.
+fn install_from<T, B>(
+    downloaded: &Mutex<Option<(T, B)>>,
+    slot: &Mutex<Kept<T>>,
+    install: impl FnOnce(T, B) -> Result<(), CoreError>,
+) -> Result<(), CoreError> {
+    let ready = downloaded.lock().unwrap().take();
+    let (update, bytes) = ready.ok_or_else(|| CoreError::Other("The update failed.".into()))?;
+    let result = install(update, bytes);
     if result.is_err() {
         slot.lock().unwrap().failed = true;
     }
@@ -486,15 +502,10 @@ pub async fn update_install(app: AppHandle) -> CmdResult<()> {
     let Some(_installing) = InstallGuard::take() else {
         return Err(CoreError::Other("An update is already being installed.".into()).into());
     };
-    let ready = DOWNLOADED.lock().unwrap().take();
-    let Some((update, bytes)) = ready else {
-        return Err(CoreError::Other("The update failed.".into()).into());
-    };
     ensure_enabled(&app)?;
-    if let Err(e) = update.install(bytes).map_err(friendly) {
-        FOUND.lock().unwrap().failed = true;
-        return Err(e.into());
-    }
+    install_from(&DOWNLOADED, &FOUND, |update, bytes| {
+        update.install(bytes).map_err(friendly)
+    })?;
     // The new version is in place. On Windows the installer has already
     // ended this process; on the Mac it is started here.
     relaunch(&app).await
@@ -867,7 +878,7 @@ mod tests {
     }
 
     #[test]
-    fn a_retry_after_a_failed_install_fetches_even_if_a_look_ended_during_it() {
+    fn a_retry_after_a_failed_download_fetches_even_if_a_look_ended_during_it() {
         let slot = Mutex::new(Kept::new());
         let fetches = AtomicUsize::new(0);
         remember(&slot, UpdateChannel::Stable, Some("1.2.0"));
@@ -884,6 +895,42 @@ mod tests {
             Some("1.2.1")
         );
         assert_eq!(fetches.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_retry_after_a_failed_install_fetches() {
+        let slot = Mutex::new(Kept::new());
+        let fetches = AtomicUsize::new(0);
+        let downloaded = Mutex::new(Some(("1.2.0", "bytes")));
+        let failed = install_from(&downloaded, &slot, |_, _| {
+            Err(CoreError::Other("The update failed.".into()))
+        });
+        assert!(failed.is_err());
+        // A look answers before the retry, which fetches all the same.
+        remember(&slot, UpdateChannel::Stable, Some("1.2.0"));
+        assert_eq!(
+            ok(&slot, UpdateChannel::Stable, Some("1.2.1"), &fetches),
+            Some("1.2.1")
+        );
+        assert_eq!(fetches.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_download_is_installed_once_and_nothing_without_one() {
+        let slot = Mutex::new(Kept::new());
+        let downloaded = Mutex::new(Some(("1.2.0", "bytes")));
+        let mut installed = Vec::new();
+        assert!(install_from(&downloaded, &slot, |update, bytes| {
+            installed.push((update, bytes));
+            Ok(())
+        })
+        .is_ok());
+        assert!(install_from(&downloaded, &slot, |update, bytes| {
+            installed.push((update, bytes));
+            Ok(())
+        })
+        .is_err());
+        assert_eq!(installed, [("1.2.0", "bytes")]);
     }
 
     #[test]
