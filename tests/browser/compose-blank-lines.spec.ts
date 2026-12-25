@@ -94,11 +94,8 @@ for (const [name, html, lines] of [
     expect(await paintedAsMail(page, await saved(page, "Two more"))).toBe(lines);
   });
 
-/** Opens the editor in Settings for the signature or vacation reply Gmail has as `html`. */
-async function settingsEditor(page: Page, section: string, html: string): Promise<Locator> {
-  await page.addInitScript((had) => {
-    (window as unknown as { __settingsHtml: string }).__settingsHtml = had;
-  }, html);
+/** Opens the editor in Settings for the signature or vacation reply Gmail has. */
+async function openInSettings(page: Page, section: string): Promise<Locator> {
   await page.goto("/tests/browser/harness.html?mode=shell");
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: section }).click();
@@ -107,8 +104,15 @@ async function settingsEditor(page: Page, section: string, html: string): Promis
   await expect(editor).toContainText("Two");
   return editor;
 }
+
+/** What Gmail has at the start; a page loaded later finds what was saved. */
+const gmailHas = (page: Page, html: string) =>
+  page.addInitScript((had) => {
+    if (sessionStorage.getItem("settingsHtml") === null)
+      sessionStorage.setItem("settingsHtml", had);
+  }, html);
 const settingsHtml = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __settingsHtml: string }).__settingsHtml);
+  page.evaluate(() => sessionStorage.getItem("settingsHtml") ?? "");
 
 for (const section of ["Signatures", "Vacation responder"])
   for (const [name, html, lines] of [
@@ -118,7 +122,8 @@ for (const section of ["Signatures", "Vacation responder"])
     test(`${section}: blank lines are the same in the editor and in the email: ${name}`, async ({
       page,
     }) => {
-      const editor = await settingsEditor(page, section, html);
+      await gmailHas(page, html);
+      const editor = await openInSettings(page, section);
       expect(await painted(editor)).toBe(lines);
 
       // One more blank line each way of making one.
@@ -134,20 +139,28 @@ for (const section of ["Signatures", "Vacation responder"])
       await expect.poll(() => settingsHtml(page)).not.toBe(html);
       expect(await paintedAsMail(page, await settingsHtml(page))).toBe(now);
 
-      // Opened again, it shows the same lines.
-      if (section === "Signatures") {
-        await expect(editor).toHaveCount(0);
-        await page.getByRole("button", { name: "Edit" }).click();
-      }
-      await expect(editor).toContainText("Two");
-      expect(await painted(editor)).toBe(now);
+      // Opened again, in a page loaded afresh, it shows the same lines.
+      expect(await painted(await openInSettings(page, section))).toBe(now);
     });
 
 test("turning the vacation responder on leaves a reply written in Gmail as it is", async ({
   page,
 }) => {
   const html = "<div>One<br></div><p></p><div>Two</div>";
-  await settingsEditor(page, "Vacation responder", html);
+  await gmailHas(page, html);
+  const editor = await openInSettings(page, "Vacation responder");
+  // An edit taken back, with Undo or Discard, leaves nothing to save.
+  const discard = page.getByRole("button", { name: "Discard changes" });
+  await editor.getByText("Two").click();
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText("x");
+  await expect(discard).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(discard).toHaveCount(0);
+  await page.keyboard.insertText("x");
+  await discard.click();
+  await expect(discard).toHaveCount(0);
+
   await page.getByRole("switch", { name: "Vacation responder" }).click();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText(/^Vacation responder: On/)).toBeVisible();

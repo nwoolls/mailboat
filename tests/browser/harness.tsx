@@ -181,9 +181,10 @@ const identity = {
     ? "<p>Maya Chen<br>555-0142</p>"
     : null,
 };
-// `window.__settingsHtml`: the signature and the vacation reply Gmail has,
-// for tests of what their editors read and save.
-const settingsHtml = () => (window as unknown as { __settingsHtml?: string }).__settingsHtml;
+// `settingsHtml` in session storage: the signature and the vacation reply
+// Gmail has, for tests of what their editors read and save. It outlives a
+// reload, so a test can open the saved one afresh.
+const settingsHtml = () => sessionStorage.getItem("settingsHtml");
 const thread = { ...threadOf(lisbon, 7), unread: false, messageCount: 1 };
 const message = { ...newest, unread: false };
 /** An email's text as paragraphs, repeated so the reader scrolls as with long mail. */
@@ -1315,7 +1316,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       ];
     case "signature_set": {
       const { html } = args as { html: string };
-      (window as unknown as { __settingsHtml?: string }).__settingsHtml = html;
+      sessionStorage.setItem("settingsHtml", html);
       return html;
     }
     case "contacts_list":
@@ -1875,7 +1876,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         accountId: number;
         settings: { enabled: boolean; bodyHtml: string };
       };
-      (window as unknown as { __settingsHtml?: string }).__settingsHtml = settings.bodyHtml;
+      sessionStorage.setItem("settingsHtml", settings.bodyHtml);
       return {
         accountId,
         state: {

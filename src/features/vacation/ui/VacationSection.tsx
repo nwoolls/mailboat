@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Account, AccountVacation, VacationSettings } from "../../../platform/tauri/bindings";
 import { useSaveVacation, useVacations } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
@@ -96,10 +96,18 @@ function VacationEditor({
   const [form, setForm] = useState<VacationForm>(original);
   const set = <K extends keyof VacationForm>(key: K, value: VacationForm[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
-  // The form holds the reply as Gmail has it until the message is edited.
+  // The form holds the reply as Gmail has it until the message is edited,
+  // and again once an edit is undone.
   const [written] = useState(() => withoutClosingBreaks(settings.bodyHtml));
+  const opened = useRef<string | null>(null);
   const editor = useRichEditor(written, (c) => {
-    if (c.edited) setForm((f) => ({ ...f, bodyHtml: emailHtml(c.html), bodyText: c.text }));
+    if (!c.edited) {
+      opened.current ??= c.html;
+      return;
+    }
+    const { bodyHtml, bodyText } =
+      c.html === opened.current ? original : { bodyHtml: emailHtml(c.html), bodyText: c.text };
+    setForm((f) => ({ ...f, bodyHtml, bodyText }));
   });
   const save = useSaveVacation();
   const problem = vacationProblem(form);
