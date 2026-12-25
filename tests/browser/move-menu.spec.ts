@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { pointAt, stillPointerTold } from "./pointer";
 
 /** Move to (0.7.0, from the owner's mockup): `v`, its button, and Undo. */
 async function open(page: Page) {
@@ -153,4 +154,22 @@ test("Return on the focused Create button creates, not the one place that matche
   await menu(page).getByRole("button", { name: "Create “tras” and move" }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("status")).toContainText("Conversation moved to “tras”");
+});
+
+test("a pointer resting on the list doesn't take the highlight when the arrow keys scroll it", async ({
+  page,
+}) => {
+  await open(page);
+  await page.keyboard.press("v");
+  await expect(menu(page).getByRole("combobox", { name: "Move to" })).toBeFocused();
+  // Too short to show every place.
+  await page.setViewportSize({ width: 1200, height: 180 });
+  const options = menu(page).getByRole("option");
+  await expect(options.last()).not.toBeInViewport();
+  await pointAt(page, options.first());
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowUp");
+  await expect(options.last()).toBeInViewport();
+  await stillPointerTold(page);
+  await expect(options.last()).toHaveAttribute("aria-selected", "true");
 });

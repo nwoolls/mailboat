@@ -5,6 +5,7 @@ import type { MenuAnchor } from "../../../shared/ui/Menu";
 import { filterLabels, newLabelName } from "../model/labelPicker";
 import { labelState } from "../model/threadActions";
 import { imeKey } from "../../../shared/lib/platform";
+import { useRealMovesOnly } from "../../../shared/lib/pointer";
 import { usePickerPopover } from "./usePickerPopover";
 
 /**
@@ -44,6 +45,7 @@ export function LabelPicker({
   const field = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [at, setAt] = useState(-1);
+  const realMovesOnly = useRealMovesOnly();
   const accounts = new Set(targets.map((t) => t.accountId));
   const spansAccounts = accounts.size > 1;
   const shown = spansAccounts ? [] : filterLabels(labels, text);
@@ -58,9 +60,16 @@ export function LabelPicker({
       onClose();
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      setAt(nextMenuIndex(highlighted ? shown.indexOf(highlighted) : -1, shown.length, e.key));
+      const next = nextMenuIndex(
+        highlighted ? shown.indexOf(highlighted) : -1,
+        shown.length,
+        e.key,
+      );
+      setAt(next);
       // Return picks the highlighted label only from the field.
       field.current?.focus();
+      const label = shown[next];
+      if (label) document.getElementById(optionId(label))?.scrollIntoView({ block: "nearest" });
     } else if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
       // Only from the field: a button the keyboard is on does its own.
       e.preventDefault();
@@ -105,7 +114,12 @@ export function LabelPicker({
             aria-controls="label-picker-list"
             className="mb-1 h-7 rounded-md bg-selection-subtle px-2 outline-none placeholder:text-content/40"
           />
-          <div id="label-picker-list" role="listbox" className="min-h-0 overflow-y-auto">
+          <div
+            id="label-picker-list"
+            role="listbox"
+            className="min-h-0 overflow-y-auto"
+            onPointerMoveCapture={realMovesOnly}
+          >
             {shown.length === 0 && !fresh && (
               <p className="px-2 py-1.5 text-xs text-content/50">
                 {labels.length === 0 ? "This account has no labels yet." : "No matching labels."}

@@ -1,6 +1,6 @@
 import { Command } from "cmdk";
 import { useEffect, useRef } from "react";
-import { isRealMove } from "../../../shared/lib/pointer";
+import { useRealMovesOnly } from "../../../shared/lib/pointer";
 import type { IconProps } from "../../../shared/ui/icons";
 
 /** One thing the palette can do. */
@@ -29,7 +29,7 @@ export type PaletteItem = {
 export function CommandPalette({ items, onClose }: { items: PaletteItem[]; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const pointer = useRef<{ x: number; y: number } | null>(null);
+  const realMovesOnly = useRealMovesOnly();
   // The chosen item's action, run once the palette has closed: while the
   // modal dialog is open everything outside it is inert, and closing it
   // hands focus back to where it was, so an action that moves focus (Search
@@ -70,11 +70,7 @@ export function CommandPalette({ items, onClose }: { items: PaletteItem[]; onClo
         />
         <Command.List
           className="max-h-[min(420px,60vh)] overflow-y-auto p-1.5"
-          onPointerMoveCapture={(e) => {
-            const moved = isRealMove(pointer.current, e);
-            pointer.current = { x: e.clientX, y: e.clientY };
-            if (!moved) e.stopPropagation();
-          }}
+          onPointerMoveCapture={realMovesOnly}
         >
           <Command.Empty className="px-3 py-2 text-content/50">Nothing matches.</Command.Empty>
           {groups.map((group) => (

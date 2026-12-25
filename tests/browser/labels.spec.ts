@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { pointAt, stillPointerTold } from "./pointer";
 import { foldsMoving } from "./sidebar";
 import { advance, driveTime, holdTime } from "./time";
 
@@ -437,8 +438,69 @@ test("Return on a focused label changes that one, not the one under the pointer"
   const { picker } = await pickerWith(page, "r", ["Archive box", "Receipts", "Travel"]);
   await picker.getByRole("option", { name: "Travel" }).focus();
   const pointed = picker.getByRole("option", { name: "Receipts" });
-  await pointed.hover();
+  await pointAt(page, pointed);
   await expect(pointed).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Enter");
   await expect.poll(() => labelsChanged(page)).toEqual([103]);
+});
+
+/** The picker with every label, in a window too short to show them all. */
+async function shortPicker(page: Page) {
+  const { picker } = await pickerWith(page, "", []);
+  await page.setViewportSize({ width: 1200, height: 180 });
+  const list = picker.getByRole("listbox");
+  await expect
+    .poll(() => list.evaluate((el) => el.scrollHeight - el.clientHeight))
+    .toBeGreaterThan(28);
+  const options = picker.getByRole("option");
+  /** Whether the option is highlighted and the list shows all of it. */
+  const shown = (option: Locator) =>
+    option.evaluate((el) => {
+      const row = el.getBoundingClientRect();
+      const box = el.closest('[role="listbox"]')!.getBoundingClientRect();
+      return {
+        highlighted: el.getAttribute("aria-selected"),
+        inView: row.top >= box.top - 1 && row.bottom <= box.bottom + 1,
+      };
+    });
+  return { list, options, shown };
+}
+const highlightedInView = { highlighted: "true", inView: true };
+
+test("the arrow keys keep the highlighted label in view in a long list", async ({ page }) => {
+  const { options, shown } = await shortPicker(page);
+  expect((await shown(options.last())).inView).toBe(false);
+  // Up from the field wraps to the last label, Down from there to the first.
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(() => shown(options.last())).toEqual(highlightedInView);
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => shown(options.first())).toEqual(highlightedInView);
+  for (let i = 1; i < (await options.count()); i++) {
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(() => shown(options.nth(i))).toEqual(highlightedInView);
+  }
+});
+
+test("a pointer resting on the list doesn't take the highlight when the arrow keys scroll it", async ({
+  page,
+}) => {
+  const { list, options, shown } = await shortPicker(page);
+  await pointAt(page, options.first());
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await stillPointerTold(page);
+  expect(await shown(options.last())).toEqual(highlightedInView);
+});
+
+test("a slow pointer, a pixel at a time, still takes the highlight", async ({ page }) => {
+  const { picker } = await pickerWith(page, "r", ["Archive box", "Receipts", "Travel"]);
+  const [first, second] = [picker.getByRole("option").nth(0), picker.getByRole("option").nth(1)];
+  await pointAt(page, first);
+  await expect(first).toHaveAttribute("aria-selected", "true");
+  const box = (await first.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  const down = Math.ceil(box.height);
+  await page.mouse.move(x, y + down, { steps: down });
+  await expect(second).toHaveAttribute("aria-selected", "true");
 });
