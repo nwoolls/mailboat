@@ -13805,6 +13805,16 @@ Releasing).*
       no longer writes the reader's older copy of where the conversation is
       over its row (`withEmailRow`).)*
 
+- [x] A click in a message's subject can leave the cursor where it was on
+      a busy page *(found 2026-12-25, when a test in
+      `update-required.spec.ts` failed on the slowed page, most times, on
+      `main` too)*. The text typed next then goes in at the old place. It's
+      the bug fixed in 0.3.0 for the message, signature and vacation boxes;
+      the subject line, and a template's, have an editor of their own.
+      *(Fixed 2026-12-25, branch `subject-click`: that editor uses the same
+      `clickCaretGuard`. A new test sends the selection event late, and the
+      slowed test passed 8 times of 8.)*
+
 - [x] In the label picker, Return on the focused Create button acts on the
       only label that matches instead *(found in the Move to review,
       2026-12-24)*. Its key handler takes Return from anywhere in the
