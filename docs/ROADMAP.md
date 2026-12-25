@@ -13758,7 +13758,9 @@ Releasing).*
       scrolled under it, that row took the highlight, and Return acted on
       it. The command palette's fix for that is now shared by all three
       (`useRealMovesOnly` in `shared/lib/pointer.ts`), and it no longer
-      ignores a pointer that moves only a pixel or two at a time.)*
+      ignores a pointer that moves only a pixel or two at a time. It also
+      holds when the pointer left a filtered list and the list then grew
+      back under it, found in the review.)*
 
 - [x] Some shipping emails got no shipment card *(owner, 2026-12-19)*. One
       kind names the carrier in parentheses between the label and the

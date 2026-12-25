@@ -156,7 +156,7 @@ export function MoveMenu({
           label.
         </p>
       )}
-      <div className="min-h-0 overflow-y-auto" onPointerMoveCapture={realMovesOnly}>
+      <div className="min-h-0 overflow-y-auto" {...realMovesOnly}>
         <div id="move-menu-list" role="listbox" aria-label="Places">
           {menu.labels.map(option)}
           {menu.system.length > 0 && (menu.labels.length > 0 || menu.spansAccounts) && (

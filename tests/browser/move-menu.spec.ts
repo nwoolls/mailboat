@@ -172,4 +172,7 @@ test("a pointer resting on the list doesn't take the highlight when the arrow ke
   await expect(options.last()).toBeInViewport();
   await stillPointerTold(page);
   await expect(options.last()).toHaveAttribute("aria-selected", "true");
+  await expect(options.last()).toContainText("Trash");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => sent(page)).toEqual([expect.stringMatching(/^trashed=true:/)]);
 });

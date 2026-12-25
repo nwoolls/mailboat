@@ -15,17 +15,23 @@ export function isRealMove(
 }
 
 /**
- * An `onPointerMoveCapture` for a list whose highlight follows the pointer
- * and the arrow keys: only the user's own moves reach the rows. Otherwise,
- * when an arrow key scrolls the list, WebKit's event for the row now under a
- * still pointer takes the highlight, and Return acts on that row.
+ * Handlers for a list whose highlight follows the pointer and the arrow
+ * keys: only the user's own moves reach the rows. Otherwise, when an arrow
+ * key scrolls the list, WebKit's event for the row now under a still pointer
+ * takes the highlight, and Return acts on that row.
  */
 export function useRealMovesOnly() {
   const last = useRef<{ x: number; y: number } | null>(null);
-  return useCallback((e: PointerEvent) => {
+  // Measured from where the pointer entered: the list can also grow or
+  // scroll under a pointer that moved, unseen, since it was last in it.
+  const onPointerEnter = useCallback((e: PointerEvent) => {
+    last.current = { x: e.clientX, y: e.clientY };
+  }, []);
+  const onPointerMoveCapture = useCallback((e: PointerEvent) => {
     const moved = isRealMove(last.current, e);
     if (!moved) e.stopPropagation();
     // From the last move that counted, so a slow hand's small steps add up.
     if (moved || !last.current) last.current = { x: e.clientX, y: e.clientY };
   }, []);
+  return { onPointerEnter, onPointerMoveCapture };
 }

@@ -68,10 +68,7 @@ export function CommandPalette({ items, onClose }: { items: PaletteItem[]; onClo
           placeholder="Type a command or a place…"
           className="h-11 w-full border-b border-stroke bg-transparent px-4 outline-none placeholder:text-content/40"
         />
-        <Command.List
-          className="max-h-[min(420px,60vh)] overflow-y-auto p-1.5"
-          onPointerMoveCapture={realMovesOnly}
-        >
+        <Command.List className="max-h-[min(420px,60vh)] overflow-y-auto p-1.5" {...realMovesOnly}>
           <Command.Empty className="px-3 py-2 text-content/50">Nothing matches.</Command.Empty>
           {groups.map((group) => (
             <Command.Group

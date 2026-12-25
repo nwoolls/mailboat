@@ -491,6 +491,9 @@ test("a pointer resting on the list doesn't take the highlight when the arrow ke
   await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   await stillPointerTold(page);
   expect(await shown(options.last())).toEqual(highlightedInView);
+  await expect(options.last()).toContainText("Travel");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => labelsChanged(page)).toEqual([103]);
 });
 
 test("a slow pointer, a pixel at a time, still takes the highlight", async ({ page }) => {
@@ -503,4 +506,24 @@ test("a slow pointer, a pixel at a time, still takes the highlight", async ({ pa
   const down = Math.ceil(box.height);
   await page.mouse.move(x, y + down, { steps: down });
   await expect(second).toHaveAttribute("aria-selected", "true");
+});
+
+test("a pointer that left a filtered list doesn't take the highlight once the list is back under it", async ({
+  page,
+}) => {
+  const { list, options, shown } = await shortPicker(page);
+  const parked = (await options.nth(2).boundingBox())!;
+  await page.keyboard.insertText("receipts");
+  await expect(options).toHaveCount(1);
+  await pointAt(page, options.first());
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  // Out of the list, to where the third label was and will be.
+  await page.mouse.move(parked.x + parked.width / 2, parked.y + 4, { steps: 5 });
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  await expect(options).toHaveCount(5);
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await stillPointerTold(page);
+  expect(await shown(options.last())).toEqual(highlightedInView);
 });
