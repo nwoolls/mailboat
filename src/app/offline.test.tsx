@@ -82,7 +82,7 @@ const { useThreadAction } = await import("../features/mailbox/ui/useThreadAction
 const { useEmailChange } = await import("../features/reader/ui/useEmailChange");
 const { useOlderMail } = await import("../features/mailbox/ui/useOlderMail");
 const { ALL_INBOXES } = await import("../features/mailbox/model/views");
-const { useClearCache, useMessageBcc, useThread } = await import("../shared/lib/queries");
+const { keys, useClearCache, useMessageBcc, useThread } = await import("../shared/lib/queries");
 
 function wrapper() {
   const client = createQueryClient();
@@ -195,39 +195,50 @@ describe("mail requests while the computer is offline", () => {
   });
 
   // Code review: the Undo puts it back in the Trash, whose images follow
-  // stricter rules, so an email opened meanwhile is read again.
-  it("Undo of Move to Inbox, back to the Trash, refreshes opened emails", async () => {
+  // stricter rules, so an email's first read, begun under the Inbox's rule,
+  // is dropped even when it answers last.
+  it("Undo of Move to Inbox, back to the Trash, reads an email being opened again", async () => {
     const client = createQueryClient();
-    const read = vi.spyOn(client, "invalidateQueries");
-    const { result } = renderHook(() => useThreadAction(), {
-      wrapper: ({ children }: { children: ReactNode }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      ),
-    });
+    const reads: ((rule: string) => void)[] = [];
+    const { result } = renderHook(
+      () => ({
+        action: useThreadAction(),
+        email: useQuery({
+          queryKey: keys.message(7 as MessageId),
+          queryFn: () => new Promise<string>((done) => reads.push(done)),
+          staleTime: Infinity,
+        }),
+      }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    await waitFor(() => expect(reads).toHaveLength(1));
     const id = 1 as ThreadId;
-    const toInbox = (undo: boolean) => ({
-      ids: [id],
-      action: { kind: "archive", archived: false } as const,
-      undoPressed: () => undo,
-      before: new Map([
-        [
-          id,
-          {
-            inInbox: false,
-            inTrash: true,
-            unread: false,
-            starred: false,
-            inSpam: false,
-          },
-        ],
-      ]),
-    });
-    const opened = () => read.mock.calls.filter(([f]) => f?.queryKey?.[0] === "message").length;
-    await act(() => result.current.mutateAsync(toInbox(false)));
-    expect(opened()).toBe(0);
-    await act(() => result.current.mutateAsync(toInbox(true)));
-    expect(opened()).toBeGreaterThan(0);
+    const inTrash = {
+      inInbox: false,
+      inTrash: true,
+      unread: false,
+      starred: false,
+      inSpam: false,
+    };
+    await act(() =>
+      result.current.action.mutateAsync({
+        ids: [id],
+        action: { kind: "archive", archived: false },
+        undoPressed: () => true,
+        before: new Map([[id, inTrash]]),
+      }),
+    );
     expect(called).toHaveBeenCalledWith("threadsSetTrashed", [1], true);
+    await waitFor(() => expect(reads).toHaveLength(2));
+    act(() => {
+      reads[1]!("the Trash's rule");
+      reads[0]!("the Inbox's rule");
+    });
+    await waitFor(() => expect(result.current.email.data).toBe("the Trash's rule"));
   });
 
   it("an email's change waits for the connection, then goes", async () => {

@@ -13711,10 +13711,10 @@ Releasing).*
       `useThreadAction.ts`); the others could do the same.
       *(Fixed 2026-12-24, branch `early-undo`: actions on conversations
       do what a move does, each account's part on its own. The line about
-      the Undo shows when it's pressed, and not again over a later action's
-      toast; a refusal still shows when it comes. What this leaves open is
-      under "Later / unscheduled" → Open bugs, "A change made after pressing
-      Undo".)*
+      the Undo, if it has one, shows when it's pressed (not for Delete on a
+      last email), and not again over a later action's toast; a refusal
+      still shows when it comes. What this leaves open is under "Later /
+      unscheduled" → Open bugs, "A change made after pressing Undo".)*
 
 - [ ] A draft open here and deleted or sent somewhere else can't be saved
       again *(found in review, 2026-12-24)*. Its row stays in the cache

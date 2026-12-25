@@ -569,7 +569,11 @@ export function undoMessage(
 ): string | null {
   if (action.kind === "move") return movedBackMessage(ids.length);
   if (action.kind === "labels") return actionMessage(inverse(action), ids.length);
-  const last = undoActions(action, ids, before).at(-1);
+  const steps = undoActions(action, ids, before);
+  // Undo of Move to Inbox: some back to the Trash, the rest archived.
+  if (action.kind === "archive" && steps.length > 1)
+    return movedBackMessage(steps.flatMap((s) => s.ids).length);
+  const last = steps.at(-1);
   return last ? actionMessage(last.action, last.ids.length) : null;
 }
 

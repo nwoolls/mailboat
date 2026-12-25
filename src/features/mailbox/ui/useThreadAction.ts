@@ -203,6 +203,7 @@ function send(ids: ThreadId[], action: ThreadAction): Promise<ThreadsChanged> {
  * inside the part's place in the queue, so it doesn't take one of its own.
  */
 async function sendUndo(
+  qc: QueryClient,
   action: ThreadAction,
   done: ThreadsChanged,
   before?: ReadonlyMap<ThreadId, StateBefore>,
@@ -225,8 +226,15 @@ async function sendUndo(
         : undoActions(action, done.changed, before).map((undo) => ({
             verb: actionVerb(undo.action),
             request: async () => {
-              const { error } = await send(undo.ids, undo.action);
-              if (error) throw new IpcError(error);
+              try {
+                const { error } = await send(undo.ids, undo.action);
+                if (error) throw new IpcError(error);
+              } finally {
+                // Undo of Move to Inbox can put a conversation back in the
+                // Trash. Not left to `onSettled`, which waits for every
+                // account and sees only the action (code review).
+                if (changesOpenedEmails(undo.action)) void refreshImageRules(qc);
+              }
             },
           }));
   let failed: UndoFailed | null = null;
@@ -301,7 +309,7 @@ async function run(
     const result = await send(part, partAction);
     if (undoPressed?.()) {
       undone.push(...result.changed);
-      const failed = await sendUndo(partAction, result, before);
+      const failed = await sendUndo(qc, partAction, result, before);
       undoFailed ??= failed;
     }
     return result;
@@ -406,15 +414,8 @@ export function useThreadAction() {
       return before.map(([key, data, q]): Snapshot[number] => [key, data, q, qc.getQueryData(key)]);
     },
     onError: (_error, _vars, snapshot) => rollback(qc, snapshot ?? []),
-    onSettled: (done, _error, { action, before }) => {
-      // An Undo in the action's own place counts too: Undo of Move to Inbox
-      // can put a conversation back in the Trash (code review).
-      const undos =
-        action.kind === "move" || action.kind === "labels"
-          ? []
-          : undoActions(action, done?.undone ?? [], before);
-      if ([action, ...undos.map((u) => u.action)].some(changesOpenedEmails))
-        void refreshImageRules(qc);
+    onSettled: (_data, _error, { action }) => {
+      if (changesOpenedEmails(action)) void refreshImageRules(qc);
       readAgainWhenIdle(qc);
       // The first Mute in an account makes its label, which the sidebar
       // lists, even when the archiving that follows fails.

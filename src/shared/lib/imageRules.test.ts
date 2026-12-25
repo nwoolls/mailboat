@@ -7,6 +7,7 @@ const { refreshImageRules } = await import("./queries");
 
 describe("refreshImageRules", () => {
   it.each([
+    [["message", 7]],
     [["message", "imageRule", 1, "<a@x.example>"]],
     [["message", "quotePreview", "<p>Hi</p>", 7]],
   ])(

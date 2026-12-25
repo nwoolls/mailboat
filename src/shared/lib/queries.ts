@@ -67,15 +67,15 @@ const IMAGE_RULE_KEYS = [
 
 /**
  * Reads open emails again after a change to the image rule (a sender's
- * choice, the default in Settings, an email moved to Spam or Trash), and,
- * for certain, the quotes and drafts that follow it. TanStack Query would
+ * choice, the default in Settings, an email moved to Spam or Trash), and
+ * the quotes and drafts that follow it. TanStack Query would
  * keep a first read still on its way (no answer yet to replace), and its
  * answer, made under the old rule, would then stand: so those are
  * canceled first and read afresh. `opened: false` leaves open emails
  * alone (the caller has seen to them).
  */
 export async function refreshImageRules(qc: QueryClient, { opened = true } = {}) {
-  if (opened) void qc.invalidateQueries({ queryKey: ["message"] });
+  if (opened) void refreshOpenedMessages(qc);
   await Promise.all(IMAGE_RULE_KEYS.map((queryKey) => qc.cancelQueries({ queryKey })));
   await Promise.all(IMAGE_RULE_KEYS.map((queryKey) => qc.invalidateQueries({ queryKey })));
 }

@@ -669,6 +669,17 @@ describe("Mute", () => {
     const mute = { kind: "mute", muted: true } as const;
     const archive = { kind: "archive", archived: true } as const;
     expect(undoMessage(mute, [id(1)], row)).toBe("Conversation moved to Inbox");
+    // One back to the Trash, one archived: a line for both.
+    expect(
+      undoMessage(
+        { kind: "archive", archived: false },
+        [id(1), id(2)],
+        new Map([
+          [id(1), thread(1, { inInbox: false, inTrash: true })],
+          [id(2), thread(2, { inInbox: false })],
+        ]),
+      ),
+    ).toBe("2 conversations moved back");
     expect(undoMessage(archive, [id(1), id(2)])).toBe("2 conversations moved to Inbox");
     expect(
       undoMessage(archive, [id(1)], new Map([[id(1), thread(1, { inInbox: false })]])),
