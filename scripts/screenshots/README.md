@@ -20,7 +20,9 @@ the desktop. Each shot is 1600x900 (16:9): good for the README and for a post.
   shot that falls off the screen is filled in from the same wallpaper
   (`fit.py`). A Retina capture is scaled to 1600x900, and its full-size
   capture stays in `$OUT/capture.png` (stills) and
-  `$OUT/loops/<name>-raw.mov` (loops), for crops that need to stay sharp.
+  `$OUT/loops/<name>-raw.mov` (loops), for crops that need to stay sharp. When the main display is a 1x monitor
+  and a Retina one is beside it, `SHOT_DISPLAY=1` (its number, the main one
+  being 0) before each script uses that display instead.
 - macOS permissions for the app that runs the scripts (Terminal, iTerm, an
   editor): **Screen & System Audio Recording** (to capture) and
   **Accessibility** (to click and type). Keys, clicks and window moves go

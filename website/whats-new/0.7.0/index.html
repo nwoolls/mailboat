@@ -6,7 +6,7 @@
     <title>What's new in Mailboat 0.7.0</title>
     <meta
       name="description"
-      content="Unsubscribe in one click, a list of your subscriptions, contact photos, importing from Apple Mail, and more in Mailboat 0.7.0."
+      content="Unsubscribe in one click, a list of your subscriptions, contact photos, a Move to menu, importing from Apple Mail, and more in Mailboat 0.7.0."
     />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="../../images/icon.svg" type="image/svg+xml" />
@@ -26,7 +26,8 @@
       <h1>What's new in Mailboat 0.7.0</h1>
       <p class="lead">
         Leave mailing lists in one click, see the mailing lists you get mail from in one place, see
-        people's photos next to their mail, and bring your old mail over from Apple Mail.
+        people's photos next to their mail, file a conversation in one step, and bring your old mail
+        over from Apple Mail.
       </p>
 
       <h2>Unsubscribe in one click</h2>
@@ -78,11 +79,29 @@
         />
       </figure>
 
+      <h2>Move to</h2>
+      <p>
+        Press V, or use Move to in the toolbar, and pick a label. It takes the place of the
+        conversation's other labels and the Inbox, as in Gmail. Type to find a label or make a new
+        one. Spam and Trash are in the same menu, and so is the Inbox for a conversation that isn't
+        in it. One Undo puts everything back.
+      </p>
+
+      <figure>
+        <img
+          src="move-to.webp"
+          width="1512"
+          height="716"
+          alt="The Move to menu over a conversation: a field to type in, your labels, then Spam and Trash."
+        />
+      </figure>
+
       <h2>Import from Apple Mail</h2>
       <p>
         Import Mail…, in the File menu and in ⌘K, adds the emails from an Apple Mail export to a
         Gmail account. Its mailboxes become Gmail labels, nested or flat. The import keeps going in
-        the background while you use the app.
+        the background while you use the app. At the end, a report lists any email that wasn't
+        imported and why.
       </p>
       <figure>
         <picture>
@@ -90,7 +109,7 @@
           <img
             src="import.webp"
             width="1100"
-            height="752"
+            height="848"
             alt="Importing an Apple Mail export: its mailboxes and the labels they get, the progress as each email goes to Gmail, then the finished import."
           />
         </picture>
@@ -122,6 +141,23 @@
         <li>
           When nothing on your computer matches a search, Return waits for Gmail's results and moves
           the keyboard to them.
+        </li>
+        <li>
+          Undo puts a conversation back where it was, even while other changes are on their way to
+          Gmail.
+        </li>
+        <li>
+          Blank lines you make with Shift+Enter, or in a signature or a vacation reply, stay in the
+          emails people get.
+        </li>
+        <li>
+          If a draft you have open is deleted or sent somewhere else, it is saved as a new draft
+          instead of failing to save.
+        </li>
+        <li>What you write while an update downloads is saved before the app restarts.</li>
+        <li>
+          In the label picker, Return on the Create button creates the label, and the list scrolls
+          to the label the arrow keys highlight.
         </li>
         <li>
           Drafts in Spam or Trash no longer count in the sidebar's Drafts or show in its list.
