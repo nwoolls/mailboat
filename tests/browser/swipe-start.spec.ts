@@ -5,9 +5,9 @@ const rows = (page: Page) => page.getByRole("option");
 /** A short swipe left from this point: enough to leave the row open. */
 async function swipeFrom(page: Page, x: number, y: number) {
   await page.evaluate(
-    ([x, y]) => {
-      const at = document.elementFromPoint(x!, y!)!;
-      const wheel = { deltaX: 60, clientX: x, clientY: y, bubbles: true, cancelable: true };
+    ([clientX, clientY]) => {
+      const at = document.elementFromPoint(clientX!, clientY!)!;
+      const wheel = { deltaX: 60, clientX, clientY, bubbles: true, cancelable: true };
       for (let i = 0; i < 2; i++) at.dispatchEvent(new WheelEvent("wheel", wheel));
     },
     [x, y],
