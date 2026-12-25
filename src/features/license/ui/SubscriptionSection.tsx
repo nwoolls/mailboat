@@ -1,6 +1,11 @@
 import { useIsMutating } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { commands, type LicenseInfo, type PolarPage } from "../../../platform/tauri/bindings";
+import {
+  commands,
+  type LicenseInfo,
+  type LicensePrice,
+  type PolarPage,
+} from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { IS_MAC } from "../../../shared/lib/platform";
 import { APP_NAME } from "../../../shared/lib/brand";
@@ -99,6 +104,7 @@ export function SubscriptionSection({
         <>
           <Pitch
             checkout={info.checkout}
+            price={info.price}
             licensed={isLicensed(info)}
             onSwitch={(trial) => setSwitching({ to: "paid", trial })}
           />
@@ -124,10 +130,12 @@ export function SubscriptionSection({
  */
 function Pitch({
   checkout,
+  price,
   licensed,
   onSwitch,
 }: {
   checkout: boolean;
+  price: LicensePrice | null;
   /** A license here already: the switch uses it. */
   licensed: boolean;
   onSwitch: (trial: boolean) => void;
@@ -139,6 +147,7 @@ function Pitch({
       </p>
       <RouteCards
         inUse
+        price={price}
         paid={
           licensed ? (
             <button type="button" className={PRIMARY} onClick={() => onSwitch(false)}>
@@ -163,8 +172,8 @@ function Pitch({
       />
       <p className="mt-5 text-[12px] leading-relaxed text-content/55">
         Switching signs each account in once more, and your mail stays.{" "}
-        {checkout && "The trial needs no card. "}Polar sells the subscription; {APP_NAME} never
-        sends Polar your mail or anything from your Google accounts.
+        {checkout && !price && "The trial needs no card. "}Polar sells the subscription; {APP_NAME}{" "}
+        never sends Polar your mail or anything from your Google accounts.
       </p>
     </>
   );

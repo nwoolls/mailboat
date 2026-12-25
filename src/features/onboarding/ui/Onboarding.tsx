@@ -127,6 +127,7 @@ export function Onboarding({
           {stage === "route" && (
             <div className="panel h-full overflow-hidden">
               <RouteStage
+                price={license?.price ?? null}
                 onChoose={(chosen) => {
                   choices.current += 1;
                   setTrial(false);

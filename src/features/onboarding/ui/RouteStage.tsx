@@ -3,13 +3,14 @@ import { APP_NAME } from "../../../shared/lib/brand";
 import { AdvancedIcon, CheckIcon, PrivacyIcon } from "../../../shared/ui/icons";
 import { BUILT_IN_ICON } from "../../settings/model/appIcon";
 import { previewFor } from "../../settings/ui/AppIconPicker";
+import type { LicensePrice } from "../../../platform/tauri/bindings";
 import type { Route } from "../model/onboarding";
 
 /**
  * What each route involves, point by point; each row compares directly, and
  * `wins` says which side the row favors (a tick there, a dot on the other).
  */
-const POINTS: { paid: string; own: string; wins: Route }[] = [
+const pointsFor = (price: LicensePrice | null): { paid: string; own: string; wins: Route }[] => [
   {
     paid: "Nothing to set up or maintain",
     own: "You maintain a Google Cloud project",
@@ -22,8 +23,9 @@ const POINTS: { paid: string; own: string; wins: Route }[] = [
     wins: "paid",
   },
   {
-    paid: "Free for 14 days, then a subscription",
-    own: "Free, with no subscription",
+    // With a price, the top of each card says what it costs.
+    paid: price ? "Free for 14 days, no card needed" : "Free for 14 days, then a subscription",
+    own: price ? "No subscription" : "Free, with no subscription",
     wins: "own",
   },
   { paid: "Up to 3 computers", own: "Any number of computers", wins: "own" },
@@ -44,9 +46,12 @@ export const LINK = "text-[13px] text-accent hover:underline";
  * show it's the easy one; the other card says plainly what it wins.
  */
 export function RouteStage({
+  price,
   onChoose,
   onTrial,
 }: {
+  /** What the subscription costs, when this build knows. */
+  price: LicensePrice | null;
   onChoose: (route: Route) => void;
   /**
    * Starts a trial: opens Polar's checkout, then asks for the key. None in
@@ -86,6 +91,7 @@ export function RouteStage({
       </p>
 
       <RouteCards
+        price={price}
         className="onb-rise mt-8 max-w-[52rem]"
         style={{ animationDelay: "120ms" }}
         paid={
@@ -139,8 +145,8 @@ export function RouteStage({
         className="onb-rise mt-6 max-w-[36rem] text-center text-[12px] text-content/55"
         style={{ animationDelay: "180ms" }}
       >
-        {onTrial && "The trial needs no card. "}Polar sells the subscription; {APP_NAME} never sends
-        Polar your mail or anything from your Google accounts.
+        {onTrial && !price && "The trial needs no card. "}Polar sells the subscription; {APP_NAME}{" "}
+        never sends Polar your mail or anything from your Google accounts.
       </p>
     </div>
   );
@@ -151,21 +157,25 @@ export function RouteStage({
  * when they don't (the container's width decides, not the window's); the
  * cards share their rows (subgrid), so each point stays level with the
  * other card's even when a line wraps. With `inUse`, the own route's card
- * says it's the one in use (Settings → Subscription on that route).
+ * says it's the one in use (Settings → Subscription on that route). With
+ * `price`, the top of each card says what it costs.
  */
 export function RouteCards({
+  price,
   paid,
   own,
   inUse = false,
   className = "",
   style,
 }: {
+  price: LicensePrice | null;
   paid: React.ReactNode;
   own: React.ReactNode;
   inUse?: boolean;
   className?: string;
   style?: React.CSSProperties;
 }) {
+  const rows = pointsFor(price);
   return (
     <div className={`@container w-full ${className}`} style={style}>
       <div className="grid grid-cols-1 gap-x-4 @[34rem]:grid-cols-2">
@@ -175,7 +185,15 @@ export function RouteCards({
           title="Sign in with Google"
           subtitle={`Uses ${APP_NAME}’s sign-in, verified by Google.`}
           time="No setup"
-          points={POINTS.map((p) => ({ text: p.paid, wins: p.wins === "paid" }))}
+          cost={
+            price && (
+              <>
+                <span className="text-[15px] font-semibold">{price.monthly} a month</span>{" "}
+                <span className="text-content/60">or {price.yearly} a year</span>
+              </>
+            )
+          }
+          points={rows.map((p) => ({ text: p.paid, wins: p.wins === "paid" }))}
         >
           {paid}
         </Card>
@@ -185,8 +203,9 @@ export function RouteCards({
           title={inUse ? "Your own Google credentials" : "Use your own Google credentials"}
           subtitle="Uses credentials from your own Google Cloud project."
           time={inUse ? "In use" : "About 10 minutes to set up"}
+          cost={price && <span className="text-[15px] font-semibold">Free</span>}
           current={inUse}
-          points={POINTS.map((p) => ({ text: p.own, wins: p.wins === "own" }))}
+          points={rows.map((p) => ({ text: p.own, wins: p.wins === "own" }))}
         >
           {own}
         </Card>
@@ -196,7 +215,7 @@ export function RouteCards({
 }
 
 /**
- * One route's card: its header, time, points and buttons each take a row
+ * One route's card: its header, time and cost, points and buttons each take a row
  * of the grid both cards share (8 rows: the 5 points' own subgrid inside),
  * so the two line up. A lit card has the accent's edge, wash and glow.
  */
@@ -206,6 +225,7 @@ function Card({
   title,
   subtitle,
   time,
+  cost,
   points,
   current = false,
   className = "",
@@ -218,6 +238,8 @@ function Card({
   title: string;
   subtitle: string;
   time: string;
+  /** What the route costs, across from its time. */
+  cost: React.ReactNode;
   points: { text: string; wins: boolean }[];
   className?: string;
   children: React.ReactNode;
@@ -244,18 +266,21 @@ function Card({
           <p className="mt-0.5 text-[13px] text-content/60">{subtitle}</p>
         </div>
       </div>
-      <p
-        className={`mt-4 flex items-center gap-1.5 justify-self-start rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-          current
-            ? "bg-[hsl(145_55%_45%/0.14)] text-content/80"
-            : lit
-              ? "bg-accent/15 text-accent"
-              : "bg-selection text-content/65"
-        }`}
-      >
-        {current && <span aria-hidden className="size-1.5 rounded-full bg-[hsl(145_55%_45%)]" />}
-        {time}
-      </p>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+        <p
+          className={`flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+            current
+              ? "bg-[hsl(145_55%_45%/0.14)] text-content/80"
+              : lit
+                ? "bg-accent/15 text-accent"
+                : "bg-selection text-content/65"
+          }`}
+        >
+          {current && <span aria-hidden className="size-1.5 rounded-full bg-[hsl(145_55%_45%)]" />}
+          {time}
+        </p>
+        {cost && <p className="text-[13px]">{cost}</p>}
+      </div>
       <ul className="row-span-5 mt-4 grid grid-rows-subgrid text-[13px] text-content/85">
         {points.map((point) => (
           <li

@@ -79,6 +79,7 @@
  *                                 here, one with OFFLINE can't reach Polar,
  *                                 any other is accepted. `&checkout=0`: a
  *                                 build without the checkout's address.
+ *                                 `&price`: a build that knows the price.
  *                                 Sign-ins are recorded in `__order`
  *                                 (`account_add:true` for paid, `false` for own, `null` unchosen)
  *     &route=paid|own             the route already chosen
@@ -847,6 +848,7 @@ let harnessLicense = {
       : (null as number | null),
   checkedAt: shellLicense && shellLicense !== "none" ? Date.now() : (null as number | null),
   checkout: onboardingParams.get("checkout") !== "0",
+  price: onboardingParams.has("price") ? { monthly: "$3", yearly: "$30" } : null,
   portal: true,
 };
 
