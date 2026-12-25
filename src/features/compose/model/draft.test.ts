@@ -427,6 +427,11 @@ describe("signatures", () => {
     expect(r.signature).toBe("<p>— Alias</p>");
     expect(newDraft(signed, OTHER, "work@y.example").signature).toBe("");
     expect(trimSignature("<p>Jordan</p><p><br></p><div>&nbsp;</div><br>")).toBe("<p>Jordan</p>");
+    // Shift+Enter's empty line is inside the last paragraph.
+    expect(trimSignature("<p>Jordan<br>555-0142<br><br></p>")).toBe("<p>Jordan<br>555-0142</p>");
+    expect(trimSignature("<p><strong>Jordan<br><br></strong></p><p><br></p>")).toBe(
+      "<p><strong>Jordan</strong></p>",
+    );
   });
 
   it("switching From swaps the signature, even after typing", () => {

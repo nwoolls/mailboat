@@ -13766,12 +13766,17 @@ Releasing).*
       a blank line with an alignment, or an empty heading, is now sent as
       a line too.)*
 
-- [ ] Blank lines in a vacation reply or a signature written here may be
+- [x] Blank lines in a vacation reply or a signature written here may be
       missing for the people who get it *(found while fixing #564,
       2026-12-25)*. Both save the editor's HTML as it is, without what
       `emailHtml` does for a message: an empty paragraph, or a break that
       ends one, draws no line in a mail app. Check what Gmail does with
       them, then convert both ways, as messages do.
+      *(Fixed 2026-12-25, branch `blank-lines-settings`: both are saved
+      through `emailHtml` once edited here, and opened through
+      `withoutClosingBreaks`. What's opened and not edited is left as Gmail
+      has it. What Gmail does with the saved HTML hasn't been checked on a
+      real account.)*
 
 - [ ] Text typed while an update downloads can be lost *(found in review,
       2026-12-24)*. Install and restart saves the open messages first, then
