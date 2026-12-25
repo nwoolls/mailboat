@@ -109,6 +109,10 @@ mod tests {
     #[test]
     fn a_swipe_whose_first_event_is_missing_still_says_fingers_are_down() {
         assert_eq!(
+            told(&[Phase::Stationary, Phase::Changed, Phase::Ended]),
+            [true, false]
+        );
+        assert_eq!(
             told(&[Phase::Changed, Phase::Changed, Phase::Ended]),
             [true, false]
         );
