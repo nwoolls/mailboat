@@ -12,6 +12,13 @@ import type {
 
 // What each command the tests reach answers, as Rust would on success.
 const answers: Record<string, unknown> = {
+  threadsSetTrashed: {
+    changed: [1],
+    refused: [],
+    error: null,
+    labels: [],
+    moved: [],
+  } satisfies ThreadsChanged,
   threadsSetArchived: {
     changed: [1],
     refused: [],
@@ -185,6 +192,42 @@ describe("mail requests while the computer is offline", () => {
       ["messagesChangeLabels", [11], [], [2]],
       ["threadsChangeLabels", [1], [2], []],
     ]);
+  });
+
+  // Code review: the Undo puts it back in the Trash, whose images follow
+  // stricter rules, so an email opened meanwhile is read again.
+  it("Undo of Move to Inbox, back to the Trash, refreshes opened emails", async () => {
+    const client = createQueryClient();
+    const read = vi.spyOn(client, "invalidateQueries");
+    const { result } = renderHook(() => useThreadAction(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    const id = 1 as ThreadId;
+    const toInbox = (undo: boolean) => ({
+      ids: [id],
+      action: { kind: "archive", archived: false } as const,
+      undoPressed: () => undo,
+      before: new Map([
+        [
+          id,
+          {
+            inInbox: false,
+            inTrash: true,
+            unread: false,
+            starred: false,
+            inSpam: false,
+          },
+        ],
+      ]),
+    });
+    const opened = () => read.mock.calls.filter(([f]) => f?.queryKey?.[0] === "message").length;
+    await act(() => result.current.mutateAsync(toInbox(false)));
+    expect(opened()).toBe(0);
+    await act(() => result.current.mutateAsync(toInbox(true)));
+    expect(opened()).toBeGreaterThan(0);
+    expect(called).toHaveBeenCalledWith("threadsSetTrashed", [1], true);
   });
 
   it("an email's change waits for the connection, then goes", async () => {

@@ -406,8 +406,15 @@ export function useThreadAction() {
       return before.map(([key, data, q]): Snapshot[number] => [key, data, q, qc.getQueryData(key)]);
     },
     onError: (_error, _vars, snapshot) => rollback(qc, snapshot ?? []),
-    onSettled: (_data, _error, { action }) => {
-      if (changesOpenedEmails(action)) void refreshImageRules(qc);
+    onSettled: (done, _error, { action, before }) => {
+      // An Undo in the action's own place counts too: Undo of Move to Inbox
+      // can put a conversation back in the Trash (code review).
+      const undos =
+        action.kind === "move" || action.kind === "labels"
+          ? []
+          : undoActions(action, done?.undone ?? [], before);
+      if ([action, ...undos.map((u) => u.action)].some(changesOpenedEmails))
+        void refreshImageRules(qc);
       readAgainWhenIdle(qc);
       // The first Mute in an account makes its label, which the sidebar
       // lists, even when the archiving that follows fails.

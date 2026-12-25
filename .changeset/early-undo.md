@@ -2,4 +2,4 @@
 "desktop": patch
 ---
 
-Undo pressed right after an action no longer undoes a change you make next. Before, if Gmail was slow to answer, the Undo could reach Gmail after your later change.
+Pressing Undo on a conversation before Gmail has answered shows its message at once, and the Undo now reaches Gmail before most changes you make next. Before, it could go after them and undo them.

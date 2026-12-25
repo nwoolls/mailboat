@@ -454,6 +454,19 @@ export function undoActions(
 }
 
 /**
+ * The conversations an Undo's steps (`undoActions`) take out of the view,
+ * once all are done: the last step on each decides, as Undo of Unmute
+ * mutes, which archives, and then moves back to the Inbox.
+ */
+export function leavingAfterUndo(
+  steps: readonly { action: ThreadAction; ids: readonly ThreadId[] }[],
+  leaves: (action: ThreadAction, id: ThreadId) => boolean,
+): Set<ThreadId> {
+  const last = new Map(steps.flatMap(({ action, ids }) => ids.map((id) => [id, action] as const)));
+  return new Set([...last].filter(([id, action]) => leaves(action, id)).map(([id]) => id));
+}
+
+/**
  * Undo of a label change, email by email: each conversation's emails the
  * change touched (`threads_change_labels` says which) get the label back
  * or lose it again, and an email that had it before keeps it. A label not

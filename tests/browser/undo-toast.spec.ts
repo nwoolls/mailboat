@@ -249,11 +249,23 @@ test("Undo pressed between two accounts' answers undoes each once", async ({ pag
   // The first account answers, then Undo, then the second.
   await releaseOne(page);
   await expect.poll(() => sent(page)).toEqual([`archived=true:${first}`]);
-  await page.getByRole("status").getByRole("button", { name: "Undo", exact: true }).click();
+  const toast = page.getByRole("status");
+  const undo = toast.getByRole("button", { name: "Undo", exact: true });
+  await undo.click();
+  await expect(toast).toContainText("2 conversations moved to Inbox");
+  // A later action: its toast and Undo stay through both Undos.
+  const third = page.getByRole("option").first();
+  const id = Number(await third.getAttribute("data-thread-id"));
+  await third.click();
+  await page.keyboard.press("#");
+  await expect(toast).toContainText("Conversation moved to Trash");
   await page.evaluate(() => (window as unknown as Partly).__releaseChanges());
-  await expect.poll(async () => (await sent(page)).length).toBe(4);
+  await expect.poll(async () => (await sent(page)).length).toBe(5);
+  await expect(toast).toContainText("Conversation moved to Trash");
+  await expect(undo).toBeVisible();
   expect((await sent(page)).toSorted()).toEqual(
     [
+      `trashed=true:${id}`,
       `archived=true:${first}`,
       `archived=true:${second}`,
       `archived=false:${second}`,

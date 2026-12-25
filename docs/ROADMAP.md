@@ -13709,11 +13709,12 @@ Releasing).*
       wait, leaves it in the Inbox. A move undoes itself before it gives up
       its place in the account's queue (`undoPressed` in
       `useThreadAction.ts`); the others could do the same.
-      *(Fixed 2026-12-24, branch `early-undo`: every action with an Undo
-      does what a move does, each account's part on its own. The line about
-      the Undo shows when it's pressed, so it no longer takes the place of
-      a later action's toast. What this leaves open is under "Later /
-      unscheduled" → Open bugs, "A change made after pressing Undo".)*
+      *(Fixed 2026-12-24, branch `early-undo`: actions on conversations
+      do what a move does, each account's part on its own. The line about
+      the Undo shows when it's pressed, and not again over a later action's
+      toast; a refusal still shows when it comes. What this leaves open is
+      under "Later / unscheduled" → Open bugs, "A change made after pressing
+      Undo".)*
 
 - [ ] A draft open here and deleted or sent somewhere else can't be saved
       again *(found in review, 2026-12-24)*. Its row stays in the cache
@@ -13728,6 +13729,15 @@ Releasing).*
       only by the usual autosave, 2.5 seconds after typing stops, so the
       last words can miss it. Save once more after the download, before the
       restart, which needs the download and the install to be two steps.
+
+- [ ] Undo of Mute can leave a conversation out of the Inbox *(found in
+      the review of `early-undo`, 2026-12-24)*. The rows noted before an
+      action, which tell Undo what to put back, aren't noted while any
+      other change is on its way to Gmail, even in another account
+      (`before` in `Shell.tsx`). Undo of Mute then only unmutes, and Undo
+      of Move to Inbox archives a conversation that was in the Trash.
+      Leaving out only the conversations with a change of their own on its
+      way would fix it.
 
 - [x] In the label picker, Return on the focused Create button acts on the
       only label that matches instead *(found in the Move to review,
