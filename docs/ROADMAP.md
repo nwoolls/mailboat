@@ -13727,12 +13727,17 @@ Releasing).*
       still shows when it comes. What this leaves open is under "Later /
       unscheduled" → Open bugs, "A change made after pressing Undo".)*
 
-- [ ] A draft open here and deleted or sent somewhere else can't be saved
+- [x] A draft open here and deleted or sent somewhere else can't be saved
       again *(found in review, 2026-12-24)*. Its row stays in the cache
       after Gmail has dropped the draft, so each save tries to replace a
       draft that's gone and fails. The text stays on screen, and sending
       isn't affected by this. When Gmail says the draft is gone, forget the
       row and save the message as a new draft.
+      *(Fixed 2026-12-25, branch `draft-gone`: when Gmail refuses a save as
+      not found, it's asked whether the draft is still there, since other
+      things can be missing too. If the draft is gone, the message is saved
+      as a new one, and the old copy leaves the cache. A draft discarded
+      here while a save is on its way doesn't come back.)*
 
 - [ ] Text typed while an update downloads can be lost *(found in review,
       2026-12-24)*. Install and restart saves the open messages first, then

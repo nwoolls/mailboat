@@ -1096,6 +1096,198 @@ async fn a_deleted_drafts_conversation_leaves_the_cache() {
     assert_eq!(threads, 0);
 }
 
+/// Saving the draft `d1`, which Gmail has no longer: `left` is what its
+/// conversation holds now (`None`: it's gone too). Every save failed from
+/// then on, with the text only on screen.
+async fn saving_a_gone_draft(left: Option<serde_json::Value>) -> Vec<String> {
+    let server = MockServer::start().await;
+    let draft = serde_json::json!({ "id": "d2", "message": { "id": "dm2", "threadId": "dt2" } });
+    for (verb, at, answer) in [
+        ("PUT", "/upload/gmail/v1/users/me/drafts/d1", None),
+        ("GET", "/gmail/v1/users/me/drafts/d1", None),
+        ("GET", "/gmail/v1/users/me/threads/dt1", left),
+        (
+            "POST",
+            "/upload/gmail/v1/users/me/drafts",
+            Some(draft.clone()),
+        ),
+        ("PUT", "/upload/gmail/v1/users/me/drafts/d2", Some(draft)),
+        (
+            "GET",
+            "/gmail/v1/users/me/threads/dt2",
+            Some(serde_json::json!({
+                "id": "dt2",
+                "messages": [{ "id": "dm2", "threadId": "dt2", "labelIds": ["DRAFT"],
+                               "internalDate": "6", "payload": { "headers": [] } }]
+            })),
+        ),
+    ] {
+        let answer = match answer {
+            Some(body) => ResponseTemplate::new(200).set_body_json(body),
+            None => ResponseTemplate::new(404),
+        };
+        Mock::given(method(verb))
+            .and(path(at))
+            .respond_with(answer)
+            .mount(&server)
+            .await;
+    }
+    let db = Db::open_in_memory().unwrap();
+    let (a, dm1) = cache_dm1(&db, true);
+    let id: DraftId = db
+        .conn()
+        .query_row("SELECT id FROM drafts WHERE message_id = ?1", [dm1], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let uri = server.uri();
+    let gmail_for = |_| Ok(client(&uri).0);
+    let msg = outgoing(a, "a@x.example", None);
+
+    let saved = compose::save_draft(&db, gmail_for, Some(id), &msg)
+        .await
+        .unwrap();
+    assert_eq!(saved.id, id, "the message on screen keeps its draft");
+    assert!(saved.other_mail_changed);
+    let (gmail_draft, message): (String, Option<MessageId>) = db
+        .conn()
+        .query_row("SELECT gmail_draft_id, message_id FROM drafts", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    assert_eq!(gmail_draft, "d2");
+    assert_eq!(message, Some(message_id(&db, a, "dm2")));
+
+    // The next save replaces the new draft rather than making another.
+    compose::save_draft(&db, gmail_for, Some(id), &msg)
+        .await
+        .unwrap();
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!((calls(&requests, "POST"), calls(&requests, "PUT")), (1, 2));
+    cached_messages(&db)
+}
+
+#[tokio::test]
+async fn a_draft_deleted_somewhere_else_is_saved_as_a_new_one() {
+    assert_eq!(saving_a_gone_draft(None).await, ["dm2"]);
+}
+
+/// The email it was sent as shows at once, and isn't taken for the draft.
+#[tokio::test]
+async fn a_draft_sent_somewhere_else_is_saved_as_a_new_one() {
+    let sent = serde_json::json!({
+        "id": "dt1",
+        "messages": [{ "id": "sent1", "threadId": "dt1", "labelIds": ["SENT"],
+                       "internalDate": "5", "payload": { "headers": [] } }]
+    });
+    let mut cached = saving_a_gone_draft(Some(sent)).await;
+    cached.sort();
+    assert_eq!(cached, ["dm2", "sent1"]);
+}
+
+/// Not found can be about something else (the conversation it replies in,
+/// an upload that expired). A new draft would then be a second copy.
+#[tokio::test]
+async fn a_draft_gmail_still_has_is_not_saved_twice() {
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/drafts/d1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "d1", "message": { "id": "dm1", "threadId": "dt1" }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let (a, dm1) = cache_dm1(&db, true);
+    let id: DraftId = db
+        .conn()
+        .query_row("SELECT id FROM drafts WHERE message_id = ?1", [dm1], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let uri = server.uri();
+    let gmail_for = |_| Ok(client(&uri).0);
+
+    let msg = outgoing(a, "a@x.example", None);
+    let saved = compose::save_draft(&db, gmail_for, Some(id), &msg).await;
+    assert!(matches!(saved, Err(CoreError::NotFound(_))), "{saved:?}");
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(calls(&requests, "POST"), 0);
+    assert_eq!(cached_messages(&db), ["dm1"]);
+}
+
+/// Discarding a draft while a save of it is on its way: Gmail deletes it
+/// first, so the save finds it gone. `at` is the request during which the
+/// discard takes the draft's row here. Returns the save's answer and the
+/// number of drafts it made.
+async fn saving_while_discarded(
+    db: &std::sync::Arc<Db>,
+    at: &'static str,
+) -> (Result<DraftId, CoreError>, usize) {
+    let server = MockServer::start().await;
+    let (a, dm1) = cache_dm1(db, true);
+    let id: DraftId = db
+        .conn()
+        .query_row("SELECT id FROM drafts WHERE message_id = ?1", [dm1], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let discarding = db.clone();
+    Mock::given(wiremock::matchers::any())
+        .respond_with(move |request: &Request| {
+            if request.method.as_str() == at {
+                discarding
+                    .conn()
+                    .execute("DELETE FROM drafts WHERE id = ?1", [id])
+                    .unwrap();
+            }
+            match request.method.as_str() {
+                "POST" => ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "id": "d2", "message": { "id": "dm2", "threadId": "dt2" }
+                })),
+                _ => ResponseTemplate::new(404),
+            }
+        })
+        .mount(&server)
+        .await;
+    let uri = server.uri();
+    let gmail_for = |_| Ok(client(&uri).0);
+    let msg = outgoing(a, "a@x.example", None);
+    let saved = compose::save_draft(db, gmail_for, Some(id), &msg).await;
+    let requests = server.received_requests().await.unwrap();
+    (saved.map(|s| s.id), calls(&requests, "POST"))
+}
+
+#[tokio::test]
+async fn a_draft_discarded_during_a_save_does_not_come_back() {
+    let db = std::sync::Arc::new(Db::open_in_memory().unwrap());
+    let (saved, made) = saving_while_discarded(&db, "PUT").await;
+    assert!(matches!(saved, Err(CoreError::NotFound(_))), "{saved:?}");
+    assert_eq!(made, 0);
+}
+
+/// Too late to stop: the answer is a draft the window can still delete.
+#[tokio::test]
+async fn a_draft_discarded_while_a_new_one_is_made_can_still_be_deleted() {
+    let db = std::sync::Arc::new(Db::open_in_memory().unwrap());
+    let (saved, made) = saving_while_discarded(&db, "POST").await;
+    assert_eq!(made, 1);
+    let gmail_draft: String = db
+        .conn()
+        .query_row(
+            "SELECT gmail_draft_id FROM drafts WHERE id = ?1",
+            [saved.unwrap()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(gmail_draft, "d2");
+}
+
 #[tokio::test]
 async fn google_contacts_are_fetched_from_both_lists() {
     use mail_core::compose::contacts;
