@@ -40,6 +40,9 @@ test("on the free route, Subscription offers the paid one beside the one in use"
 test("Subscription's cards show the price too", async ({ page }) => {
   await openSubscription(page, "&license=none&freeAccounts&price");
   await expect(page.getByText("$3 a month or $30 a year")).toBeVisible();
+  await expect(page.getByText("Free", { exact: true })).toBeVisible();
+  await expect(page.getByText("Free for 14 days, no card needed")).toBeVisible();
+  await expect(page.getByText("No subscription", { exact: true })).toBeVisible();
   await expect(page.getByText(/trial needs no card/)).toHaveCount(0);
 });
 

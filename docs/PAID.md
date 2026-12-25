@@ -67,9 +67,9 @@ people already using the free route.
   set", from the mockups the owner approved. A new account takes the route
   the app is on: the paid one once any account uses it. An account signing
   in again keeps its own client. Since 2026-12-24 the top of
-  each card says what the route costs. The price is set on Polar, and each
-  release is built with the one it finds there; it isn't written in this
-  repository. A build without a price says "Free for 14 days, then a
+  each card says what the route costs. The price is set on Polar, and a
+  release whose store is set up (`docs/DEVELOPMENT.md`) is built with the
+  one it finds there; it isn't written in this repository. A build without a price says "Free for 14 days, then a
   subscription".)*
 
 ### Switching clients

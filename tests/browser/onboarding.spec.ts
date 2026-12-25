@@ -196,6 +196,7 @@ test("each point stays level with the other card's, at any window width", async 
     await open(page, `stage=route&paid${price}`);
     const cards = page.locator("section");
     await expect(cards).toHaveCount(2);
+    await expect(cards.getByText("$3 a month")).toHaveCount(price ? 1 : 0);
     const [paid = [], own = []] = await cards.evaluateAll((sections) =>
       sections.map((card) =>
         [...card.querySelectorAll("li")].map((li) => {

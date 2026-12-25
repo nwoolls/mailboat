@@ -82,31 +82,41 @@ paid_polar_pick() {
 # public customer portal API (no token). The build stops if Polar can't be
 # reached or doesn't have exactly one of each, rather than show none or guess.
 paid_polar_prices() {
-  local organization="$1" api="$2" portal="$3" store prices
+  local organization="$1" api="$2" portal="$3" reply prices
   if [[ ! "$portal" =~ ^https://[^/]+/([A-Za-z0-9_-]+)/portal/?$ ]]; then
     echo "polar: the portal's address doesn't name the store (https://…/<store>/portal)" >&2
     return 1
   fi
-  if ! store=$(curl -fsS --proto '=https' --max-time 30 --retry 5 --retry-all-errors \
-    "$api/v1/customer-portal/organizations/${BASH_REMATCH[1]}"); then
+  local address="$api/v1/customer-portal/organizations/${BASH_REMATCH[1]}"
+  # Into a file, which curl empties before each retry: on its output, a
+  # failed try's part of an answer would stay ahead of the whole one. This
+  # runs in a subshell of its own, so the trap is too.
+  reply=$(mktemp) || return 1
+  # shellcheck disable=SC2064 # the path is fixed now, on purpose
+  trap "rm -f '$reply'" EXIT
+  if ! curl -fsS --proto '=https' --max-time 30 --retry 5 --retry-all-errors \
+    -o "$reply" "$address"; then
     echo "polar: couldn't ask Polar for the price" >&2
     return 1
   fi
   # shellcheck disable=SC2016 # $organization and $every are jq's
-  if ! prices=$(jq -er --arg organization "$organization" '
+  if ! prices=$(jq -ser --arg organization "$organization" '
     def price($every):
       [.products[]
         | select(.visibility == "public" and (.is_archived | not))
         | select(.recurring_interval == $every and (.recurring_interval_count // 1) == 1)
         | .prices[]
         | select(.amount_type == "fixed" and .price_currency == "usd" and (.is_archived | not))
-        | .price_amount] | unique
+        | .price_amount]
       | if length == 1 then .[0] else error("not one price a \($every) in US dollars") end
+      | if type == "number" and . == floor and . > 0 and . < 100000000 then .
+        else error("the price a \($every) isn'"'"'t a number of cents") end
       | if . % 100 == 0 then "\(. / 100)"
         else "\(. / 100 | floor).\(. % 100 + 100 | tostring[1:])" end;
-    if .organization.id != $organization then error("the portal is another store'"'"'s") else . end
+    if length == 1 then .[0] else error("not one answer") end
+    | if .organization.id != $organization then error("the portal is another store'"'"'s") else . end
     | "PAID_POLAR_MONTHLY_PRICE=\(price("month"))\nPAID_POLAR_YEARLY_PRICE=\(price("year"))"
-  ' <<<"$store"); then
+  ' "$reply"); then
     echo "polar: couldn't read the price from Polar's answer" >&2
     return 1
   fi

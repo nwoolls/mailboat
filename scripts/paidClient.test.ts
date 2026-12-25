@@ -22,7 +22,7 @@ interface Polar {
   answer?: string | null;
 }
 
-const product = (every: string, cents: number, extra = {}, price = {}) => ({
+const product = (every: string, cents: unknown, extra = {}, price = {}) => ({
   visibility: "public",
   is_archived: false,
   recurring_interval: every,
@@ -41,6 +41,9 @@ const product = (every: string, cents: number, extra = {}, price = {}) => ({
 const answer = (organization: string, products: unknown[]) =>
   JSON.stringify({ organization: { id: organization }, products });
 
+const usualAnswer = (organization: string) =>
+  answer(organization, [product("month", 300), product("year", 3050)]);
+
 function pick(env: Record<string, string>, polar: Polar = {}, githubEnvPath?: string) {
   const dir = mkdtempSync(join(tmpdir(), "paid-client-"));
   dirs.push(dir);
@@ -48,16 +51,17 @@ function pick(env: Record<string, string>, polar: Polar = {}, githubEnvPath?: st
   const githubEnv = githubEnvPath ?? join(dir, "env");
   writeFileSync(output, "");
   if (!githubEnvPath) writeFileSync(githubEnv, "");
-  // `curl` is a stand-in: it records the address and answers from a file.
+  // `curl` is a stand-in: it records the address (its last argument) and
+  // copies a reply to the file it's given with -o.
   const asked = join(dir, "asked");
   const reply = join(dir, "reply");
   writeFileSync(asked, "");
   const stable = env.GITHUB_REF_NAME === "v1.0.0" && env.GITHUB_EVENT_NAME === "push";
-  const usual = answer(stable ? ORG : BETA_ORG, [product("month", 300), product("year", 3050)]);
+  const usual = usualAnswer(stable ? ORG : BETA_ORG);
   if (polar.answer !== null) writeFileSync(reply, polar.answer ?? usual);
   writeFileSync(
     join(dir, "curl"),
-    `#!/bin/sh\nfor a; do :; done\nprintf '%s' "$a" >"${asked}"\nexec cat "${reply}"\n`,
+    `#!/bin/sh\nfor a; do [ "$last" = -o ] && out=$a; last=$a; done\nprintf '%s' "$a" >"${asked}"\nexec cp "${reply}" "$out"\n`,
     { mode: 0o755 },
   );
   const run = spawnSync("bash", [script, "pick"], {
@@ -185,6 +189,21 @@ describe("paid-client.sh pick", () => {
         { answer: answer(BETA_ORG, [product("month", 300), product("year", 3000)]) },
       ],
       ["no yearly price", { answer: answer(ORG, [product("month", 300)]) }],
+      [
+        "two monthly products at the same price",
+        {
+          answer: answer(ORG, [
+            product("month", 300),
+            product("month", 300),
+            product("year", 3000),
+          ]),
+        },
+      ],
+      ["two answers", { answer: usualAnswer(ORG) + usualAnswer(ORG) }],
+      ...[-300, 300.5, 0, "300", null].map((cents): [string, Polar] => [
+        `a price of ${JSON.stringify(cents)}`,
+        { answer: answer(ORG, [product("month", cents), product("year", 3000)]) },
+      ]),
       [
         "two monthly prices",
         {

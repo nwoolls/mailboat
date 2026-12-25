@@ -778,6 +778,12 @@ year in US dollars. After a price change on Polar, the app shows the new price
 from the next release on: copies already installed show the old one until they
 update, and Polar's checkout always shows the real one.
 
+Two things it can't check. The checkout link must offer both products, since
+the cards show both prices and Polar's public API doesn't say what a link
+offers: open the link before a release that changes it. And each system's
+build asks Polar for itself, so don't change a price while a release is
+building.
+
 To build the paid client into a copy on your own machine, copy the client's
 JSON to a path that doesn't contain its client ID and point
 `PAID_GOOGLE_CLIENT_FILE` at it (`PAID_GOOGLE_CLIENT_FILE=~/paid-client.json
