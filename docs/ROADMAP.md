@@ -13748,10 +13748,19 @@ Releasing).*
       its own Return, and the arrow keys put the keyboard back in the
       field, which names the highlighted label to screen readers.)*
 
-- [ ] In a long list of labels, the arrow keys in the label picker can
+- [x] In a long list of labels, the arrow keys in the label picker can
       highlight a label that is out of view *(found 2026-12-24 while fixing
       the entry above, from reading the code)*. The list doesn't scroll to
       the highlighted label; Move to's does.
+      *(Fixed 2026-12-24, branch `picker-scroll`: it scrolls as Move to's
+      does. Scrolling alone brought a second bug, which Move to already had:
+      with the pointer resting on the list, WebKit reports the row that
+      scrolled under it, that row took the highlight, and Return acted on
+      it. The command palette's fix for that is now shared by all three
+      (`useRealMovesOnly` in `shared/lib/pointer.ts`), and it no longer
+      ignores a pointer that moves only a pixel or two at a time. It also
+      holds when the pointer left a filtered list and the list then grew
+      back under it, found in the review.)*
 
 - [x] Some shipping emails got no shipment card *(owner, 2026-12-19)*. One
       kind names the carrier in parentheses between the label and the

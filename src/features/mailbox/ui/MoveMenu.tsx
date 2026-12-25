@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { Label, ThreadSummary } from "../../../platform/tauri/bindings";
 import { nextMenuIndex } from "../../../shared/lib/menuNavigation";
 import { imeKey } from "../../../shared/lib/platform";
+import { useRealMovesOnly } from "../../../shared/lib/pointer";
 import { InboxIcon, SpamIcon, TrashIcon } from "../../../shared/ui/icons";
 import { type MenuAnchor, MenuSeparator } from "../../../shared/ui/Menu";
 import { moveMenu, type Place } from "../model/moveMenu";
@@ -47,6 +48,7 @@ export function MoveMenu({
   const field = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [at, setAt] = useState(-1);
+  const realMovesOnly = useRealMovesOnly();
   const menu = moveMenu(targets, labels, viewing, text);
   const places = [...menu.labels, ...menu.system];
   const highlighted = places[Math.min(at, places.length - 1)];
@@ -154,7 +156,7 @@ export function MoveMenu({
           label.
         </p>
       )}
-      <div className="min-h-0 overflow-y-auto">
+      <div className="min-h-0 overflow-y-auto" {...realMovesOnly}>
         <div id="move-menu-list" role="listbox" aria-label="Places">
           {menu.labels.map(option)}
           {menu.system.length > 0 && (menu.labels.length > 0 || menu.spansAccounts) && (
