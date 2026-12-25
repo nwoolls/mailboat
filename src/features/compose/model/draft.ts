@@ -18,6 +18,7 @@ import type {
 import { PLAIN_STYLE, styleCss, type TextStyle } from "./fonts";
 import { formatAddress, isValidEmail, sameEmail, uniqueAddresses } from "./addresses";
 import { embeddedImageBytes } from "./inlineImages";
+import { keepClosingBreaks, withoutClosingBreaks } from "./lineBreaks";
 import { splitSignature } from "./signature";
 import { withoutFieldMarks } from "../../templates/model/fields";
 
@@ -296,9 +297,10 @@ export function sendAgainDraft(
   // the account's default instead, and the note says so.
   const draft = newDraft(identities, source.accountId, accountEmail);
   // Its signature apart, as a new message's (none found: it stays in the text).
-  const { html, signature } = splitSignature(
-    source.html?.trim() ? source.html : textToHtml(source.text),
-  );
+  const sent = source.html?.trim() ? source.html : null;
+  const { html: written, signature } = splitSignature(sent ?? textToHtml(source.text));
+  // Only an email's breaks: text's own are lines already.
+  const html = sent ? withoutClosingBreaks(written) : written;
   const note: SendAgainNote = {
     files: source.attachments.length,
     bccUnknown: source.bccUnknown,
@@ -532,7 +534,10 @@ export function resumedDraft(
   const split = splitSignature(saved);
   const own = signatureOf(identities, opened.accountId, opened.from);
   const mine = own !== "" && sameHtml(trimSignature(split.signature), own);
-  const { html: body, signature } = mine ? split : { html: saved, signature: "" };
+  const parts = mine ? split : { html: saved, signature: "" };
+  const signature = parts.signature;
+  // Only an email's breaks: text's own are lines already.
+  const body = opened.html ? withoutClosingBreaks(parts.html) : parts.html;
   return {
     id: nextId++,
     kind: reply ? "reply" : "new",
@@ -693,11 +698,14 @@ const CELL_STYLE = "border:1px solid #d0d0d0;padding:2px 8px;text-align:left;ver
 /**
  * The editor's HTML as mail apps should show it: paragraphs without the
  * gaps browsers add between them (the editor shows none), and empty
- * lines kept as lines (an empty paragraph would collapse to nothing).
+ * lines kept as lines (an empty paragraph would collapse to nothing, and
+ * so would a break that ends one).
  */
 export function emailHtml(html: string, style: TextStyle = PLAIN_STYLE): string {
-  const body = html
-    .replace(/<p><\/p>/g, "<p><br></p>")
+  const body = keepClosingBreaks(html)
+    .replace(/<(p|h[1-6])( [^>]*)?><\/\1>/g, (_m, tag: string, attrs = "") => {
+      return `<${tag}${attrs}><br></${tag}>`;
+    })
     .replace(/<p style="/g, '<p style="margin:0;')
     .replace(/<p>/g, '<p style="margin:0">')
     // Lists without the gaps mail apps put above and below them.

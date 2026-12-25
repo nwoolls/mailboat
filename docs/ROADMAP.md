@@ -13740,6 +13740,25 @@ Releasing).*
       again, so the old copy leaves the cache. A draft discarded here while
       a save is on its way doesn't come back.)*
 
+- [x] A blank line made with Shift+Enter is missing from the sent email
+      *(user report, #564, 2026-12-25)*. Mail apps draw no line for a break
+      that ends a paragraph; the editor does.
+      *(Fixed 2026-12-25, branch `shift-enter-blank`: such a break is
+      doubled when sending or saving a draft (`emailHtml`). A reopened
+      draft, Send again and Save as template take out the breaks that draw
+      no line (`withoutClosingBreaks` in `lineBreaks.ts`), so blank lines
+      don't grow each time a draft is saved and opened. A reopened draft's
+      ordinary blank lines also no longer show as two in the editor, and
+      a blank line with an alignment, or an empty heading, is now sent as
+      a line too.)*
+
+- [ ] Blank lines in a vacation reply or a signature written here may be
+      missing for the people who get it *(found while fixing #564,
+      2026-12-25)*. Both save the editor's HTML as it is, without what
+      `emailHtml` does for a message: an empty paragraph, or a break that
+      ends one, draws no line in a mail app. Check what Gmail does with
+      them, then convert both ways, as messages do.
+
 - [ ] Text typed while an update downloads can be lost *(found in review,
       2026-12-24)*. Install and restart saves the open messages first, then
       downloads the update and restarts. What's typed after that is saved
