@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.7.0-beta.3
+
+### New
+
+- **Move to.** Press V or use its button in the toolbar to file a conversation in one step: pick a label, or type a new one, and it takes the place of the conversation's other labels and the Inbox, as in Gmail. Inbox, Spam and Trash are in the same menu, and one Undo puts everything back. A muted conversation stays muted.
+
+### Import from Apple Mail
+
+- The first screen says it reads Apple Mail exports and starts at the choice of account. The steps to export from Mail open on request.
+- While it imports, only the list of mailboxes scrolls, finished mailboxes can be hidden, and an email has its own bar only when it's large. A mailbox no longer shows as done before the export has been read through.
+- The report says when copies became one email in Gmail, and when an email was skipped because it's empty.
+- An email with no sender is skipped and named in the report, where you can import it anyway. An email with several senders goes in with the first.
+- When you run an import again, emails that are still in Gmail only get their labels added.
+
+### Labels and Undo
+
+- Undo pressed before Gmail has answered now reaches Gmail before most changes you make next. Before, it could arrive after those changes and reverse them too.
+- Undo puts a conversation back where it was even while other changes are on their way to Gmail. Before, Undo of Mute could leave it out of the Inbox, and Undo of Move to Inbox could archive one that came from the Trash.
+- In the label picker, Return on the Create button now creates the label. Before, if one existing label matched what you typed, Return added or removed that one instead. Return on a focused label changes that label, and the arrow keys return to the text field.
+- In a long list of labels, the label picker scrolls to the label the arrow keys highlight, and a mouse pointer resting on the list no longer takes the highlight when the list scrolls. The command palette's highlight now also follows a slowly moving pointer.
+
+### Writing
+
+- A draft you have open is saved as a new draft if it was deleted or sent somewhere else, instead of failing to save.
+- What you write while an update downloads is saved before the app restarts, and installing an update waits for a message that's being sent or was just closed.
+- A blank line made with Shift+Enter is kept when the email is sent, and a reopened draft or a copy from Send again shows the blank lines the email has.
+- Blank lines in a signature or a vacation reply written in Settings are kept in the emails people get.
+- A click in the subject of a message or a template puts the cursor where you clicked, even when the app is busy.
+- A forward can no longer pick up another email's file if the original is deleted while you're writing.
+
+### Fixes
+
+- A swipe that starts in the gap between two conversations, just beside a conversation, or on the button of an open one, now moves the conversation instead of doing nothing.
+- With newer versions of the system's web engine, Reply with AI in a short reading pane once more scrolls the reply to the top of the pane, with the writing assistant at its top.
+- Changing a single email no longer makes an archived conversation look as if it's in the Inbox for a moment.
+
+### Security and privacy
+
+- The library that cleans email HTML is updated to a version with a security fix.
+- An email opened just as its conversation moves to Spam or the Trash follows their stricter image rules.
+
 ## 0.7.0-beta.2
 
 ### Import from Apple Mail
