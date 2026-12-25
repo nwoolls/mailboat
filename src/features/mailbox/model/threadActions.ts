@@ -454,6 +454,19 @@ export function undoActions(
 }
 
 /**
+ * The conversations an Undo's steps (`undoActions`) take out of the view,
+ * once all are done: the last step on each decides, as Undo of Unmute
+ * mutes, which archives, and then moves back to the Inbox.
+ */
+export function leavingAfterUndo(
+  steps: readonly { action: ThreadAction; ids: readonly ThreadId[] }[],
+  leaves: (action: ThreadAction, id: ThreadId) => boolean,
+): Set<ThreadId> {
+  const last = new Map(steps.flatMap(({ action, ids }) => ids.map((id) => [id, action] as const)));
+  return new Set([...last].filter(([id, action]) => leaves(action, id)).map(([id]) => id));
+}
+
+/**
  * Undo of a label change, email by email: each conversation's emails the
  * change touched (`threads_change_labels` says which) get the label back
  * or lose it again, and an email that had it before keeps it. A label not
@@ -547,6 +560,22 @@ export function actionMessage(action: ThreadAction, count: number): string | nul
 
 /** The line after Undo of a move. */
 export const movedBackMessage = (count: number) => `${plural(count)} moved back`;
+
+/** The line for an Undo pressed before Gmail has answered the action. */
+export function undoMessage(
+  action: ThreadAction,
+  ids: readonly ThreadId[],
+  before?: ReadonlyMap<ThreadId, StateBefore>,
+): string | null {
+  if (action.kind === "move") return movedBackMessage(ids.length);
+  if (action.kind === "labels") return actionMessage(inverse(action), ids.length);
+  const steps = undoActions(action, ids, before);
+  // Undo of Move to Inbox: some back to the Trash, the rest archived.
+  if (action.kind === "archive" && steps.length > 1)
+    return movedBackMessage(steps.flatMap((s) => s.ids).length);
+  const last = steps.at(-1);
+  return last ? actionMessage(last.action, last.ids.length) : null;
+}
 
 /** A menu item's words for what the action would do now. */
 export function actionLabel(action: ThreadAction): string {

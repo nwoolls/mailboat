@@ -13701,7 +13701,7 @@ Releasing).*
 
 ### Bugs
 
-- [ ] Undo pressed before Gmail has answered can land after a later change
+- [x] Undo pressed before Gmail has answered can land after a later change
       *(found in the Move to review, 2026-12-24)*. Archive, Trash and the
       other actions on conversations send their Undo only once Gmail has
       answered the action, so a second change to the same conversation made
@@ -13709,6 +13709,12 @@ Releasing).*
       wait, leaves it in the Inbox. A move undoes itself before it gives up
       its place in the account's queue (`undoPressed` in
       `useThreadAction.ts`); the others could do the same.
+      *(Fixed 2026-12-24, branch `early-undo`: actions on conversations
+      do what a move does, each account's part on its own. The line about
+      the Undo, if it has one, shows when it's pressed (not for Delete on a
+      last email), and not again over a later action's toast; a refusal
+      still shows when it comes. What this leaves open is under "Later /
+      unscheduled" → Open bugs, "A change made after pressing Undo".)*
 
 - [ ] A draft open here and deleted or sent somewhere else can't be saved
       again *(found in review, 2026-12-24)*. Its row stays in the cache
@@ -13723,6 +13729,15 @@ Releasing).*
       only by the usual autosave, 2.5 seconds after typing stops, so the
       last words can miss it. Save once more after the download, before the
       restart, which needs the download and the install to be two steps.
+
+- [ ] Undo of Mute can leave a conversation out of the Inbox *(found in
+      the review of `early-undo`, 2026-12-24)*. The rows noted before an
+      action, which tell Undo what to put back, aren't noted while any
+      other change is on its way to Gmail, even in another account
+      (`before` in `Shell.tsx`). Undo of Mute then only unmutes, and Undo
+      of Move to Inbox archives a conversation that was in the Trash.
+      Leaving out only the conversations with a change of their own on its
+      way would fix it.
 
 - [x] In the label picker, Return on the focused Create button acts on the
       only label that matches instead *(found in the Move to review,
@@ -14464,6 +14479,12 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       the network inside the queue rather than in TanStack, which touches
       every change to mail, and the owner chose not to do it now
       (2026-12-12).
+      *(2026-12-24, branch `early-undo`: an action on conversations now
+      undoes itself inside its own place in the queue, without the queue
+      change above. Left: Undo pressed after one account has answered and
+      before another, where the first account's Undo still waits for the
+      second; Delete on a conversation's last email, which has an Undo of
+      its own; and changes to single emails, which weren't looked at.)*
 
 - [x] Esc doesn't put away a floating sidebar that came in under a resting
       pointer *(found 2026-11-16 in the Flaky Test Spike, through the

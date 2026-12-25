@@ -18,6 +18,7 @@ import {
   leavesView,
   markPartlyTrashed,
   moveAfterRemoval,
+  leavingAfterUndo,
   movedBackMessage,
   moveTo,
   nextAfterRemoval,
@@ -25,6 +26,7 @@ import {
   selectionAfterUndo,
   toggleFor,
   undoActions,
+  undoMessage,
   updateSummary,
   withAction,
   withDetailAction,
@@ -648,6 +650,40 @@ describe("Mute", () => {
         new Map([[id(2), thread(2, { muted: true, inInbox: false })]]),
       ),
     ).toEqual([]);
+  });
+  it("Undo of Unmute leaves the Inbox only if it wasn't there", () => {
+    const steps = undoActions(
+      { kind: "mute", muted: false },
+      [id(1), id(2)],
+      new Map([
+        [id(1), thread(1, { muted: true, inInbox: true })],
+        [id(2), thread(2, { muted: true, inInbox: false })],
+      ]),
+    );
+    expect(leavingAfterUndo(steps, (action) => leavesView(action, inbox))).toEqual(
+      new Set([id(2)]),
+    );
+  });
+  it("an Undo pressed before Gmail answers says its last step, or nothing", () => {
+    const row = new Map([[id(1), thread(1, { inInbox: true })]]);
+    const mute = { kind: "mute", muted: true } as const;
+    const archive = { kind: "archive", archived: true } as const;
+    expect(undoMessage(mute, [id(1)], row)).toBe("Conversation moved to Inbox");
+    // One back to the Trash, one archived: a line for both.
+    expect(
+      undoMessage(
+        { kind: "archive", archived: false },
+        [id(1), id(2)],
+        new Map([
+          [id(1), thread(1, { inInbox: false, inTrash: true })],
+          [id(2), thread(2, { inInbox: false })],
+        ]),
+      ),
+    ).toBe("2 conversations moved back");
+    expect(undoMessage(archive, [id(1), id(2)])).toBe("2 conversations moved to Inbox");
+    expect(
+      undoMessage(archive, [id(1)], new Map([[id(1), thread(1, { inInbox: false })]])),
+    ).toBeNull();
   });
   it("undoes Unmute only on the ones that were muted", () => {
     // 2 was muted, 3 wasn't, and 4 has no row noted (undone as before).

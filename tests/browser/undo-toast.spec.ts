@@ -192,6 +192,108 @@ test("Undo pressed before Gmail answers puts back only what went through, once",
     .toEqual([`archived=true:${first}`, `archived=false:${first}`]);
 });
 
+type Held = Partly & { __releaseChange(): void };
+/** The commands on their way to Gmail, held by the test. */
+const waiting = async (page: Page) =>
+  (await page.evaluate(() => [...((window as unknown as Partly).__changesWaiting ?? [])])).map(
+    (c) => c.split(":")[1],
+  );
+const releaseOne = (page: Page) =>
+  page.evaluate(() => (window as unknown as Held).__releaseChange());
+
+test("Undo pressed before Gmail answers goes before a later change", async ({ page }) => {
+  const { first, second } = await pickTwoAndRefuseOne(page);
+  await page.evaluate(() => {
+    const w = window as unknown as Partly;
+    w.__refuseThreads = [];
+    w.__holdChanges();
+  });
+  await page.keyboard.press("e");
+  const toast = page.getByRole("status");
+  await expect(toast).toContainText("2 conversations archived");
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  // Said at once, while Gmail still has the archive.
+  await expect(toast).toContainText("2 conversations moved to Inbox");
+  // A later change in the same account, with an Undo of its own.
+  const third = page.getByRole("option").first();
+  const id = Number(await third.getAttribute("data-thread-id"));
+  await third.click();
+  await page.keyboard.press("#");
+  await expect(toast).toContainText("Conversation moved to Trash");
+  expect(await waiting(page)).toEqual(["archived=true"]);
+  await releaseOne(page);
+  await expect.poll(() => waiting(page)).toEqual(["archived=false"]);
+  await releaseOne(page);
+  await expect.poll(() => waiting(page)).toEqual(["trashed=true"]);
+  // The archive's Undo doesn't take the Trash's away.
+  await expect(toast).toContainText("Conversation moved to Trash");
+  await releaseOne(page);
+  await expect
+    .poll(() => sent(page))
+    .toEqual([
+      `archived=true:${first},${second}`,
+      `archived=false:${first},${second}`,
+      `trashed=true:${id}`,
+    ]);
+});
+
+test("Undo pressed between two accounts' answers undoes each once", async ({ page }) => {
+  const { first, second } = await pickTwoAndRefuseOne(page, "&accounts=2&workRows=1");
+  await page.evaluate(() => {
+    const w = window as unknown as Partly;
+    w.__refuseThreads = [];
+    w.__holdChanges();
+  });
+  await page.keyboard.press("e");
+  await expect.poll(() => waiting(page)).toHaveLength(2);
+  // The first account answers, then Undo, then the second.
+  await releaseOne(page);
+  await expect.poll(() => sent(page)).toEqual([`archived=true:${first}`]);
+  const toast = page.getByRole("status");
+  const undo = toast.getByRole("button", { name: "Undo", exact: true });
+  await undo.click();
+  await expect(toast).toContainText("2 conversations moved to Inbox");
+  // A later action: its toast and Undo stay through both Undos.
+  const third = page.getByRole("option").first();
+  const id = Number(await third.getAttribute("data-thread-id"));
+  await third.click();
+  await page.keyboard.press("#");
+  await expect(toast).toContainText("Conversation moved to Trash");
+  await page.evaluate(() => (window as unknown as Partly).__releaseChanges());
+  await expect.poll(async () => (await sent(page)).length).toBe(5);
+  await expect(toast).toContainText("Conversation moved to Trash");
+  await expect(undo).toBeVisible();
+  expect((await sent(page)).toSorted()).toEqual(
+    [
+      `trashed=true:${id}`,
+      `archived=true:${first}`,
+      `archived=true:${second}`,
+      `archived=false:${second}`,
+      `archived=false:${first}`,
+    ].toSorted(),
+  );
+});
+
+test("an Undo pressed before Gmail answers says when Gmail refuses it", async ({ page }) => {
+  const { first, second } = await pickTwoAndRefuseOne(page);
+  await page.evaluate(() => {
+    const w = window as unknown as Partly;
+    w.__refuseThreads = [];
+    w.__holdChanges();
+  });
+  await page.keyboard.press("e");
+  const toast = page.getByRole("status");
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  await releaseOne(page);
+  await expect.poll(() => waiting(page)).toEqual(["archived=false"]);
+  await page.evaluate(
+    (ids) => ((window as unknown as Partly).__refuseThreads = ids),
+    [first, second],
+  );
+  await releaseOne(page);
+  await expect(toast).toContainText("Couldn’t move to Inbox: Gmail refused the change");
+});
+
 test("Undo leaves alone a conversation the archive found already archived", async ({ page }) => {
   await page.addInitScript(() =>
     localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),

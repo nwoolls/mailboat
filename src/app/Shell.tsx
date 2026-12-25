@@ -111,7 +111,8 @@ import {
   partlyRefusedMessage,
   undoActions,
   labelState,
-  movedBackMessage,
+  undoMessage,
+  leavingAfterUndo,
   moveTo,
   labelToggle,
   leavesView,
@@ -428,8 +429,8 @@ type Peek = "closed" | "open" | "leaving" | "docking";
  */
 let templateRuns = 0;
 
-const undoMoveFailed = (error: Error) =>
-  showToast({ tone: "error", message: `Couldn’t undo the move: ${error.message}` });
+const undoFailed = ({ verb, error }: { verb: string; error: Error }) =>
+  showToast({ tone: "error", message: `Couldn’t ${verb}: ${error.message}` });
 
 export function Shell() {
   useMailEvents();
@@ -1203,7 +1204,12 @@ export function Shell() {
    * had it before keeps it.
    */
   const undoLabels = useCallback(
-    (changed: LabelChanged[], action: Extract<ThreadAction, { kind: "labels" }>, count: number) => {
+    (
+      changed: LabelChanged[],
+      action: Extract<ThreadAction, { kind: "labels" }>,
+      count: number,
+      said: boolean,
+    ) => {
       const undo = inverse(action);
       const ids = [...new Set(changed.map((c) => c.thread))];
       // The change found nothing to change (the list was behind): nothing
@@ -1216,7 +1222,7 @@ export function Shell() {
         }),
       );
       const message = actionMessage(undo, count);
-      if (message) showToast({ message });
+      if (message && !said) showToast({ message });
     },
     [mutateThreads],
   );
@@ -1235,6 +1241,8 @@ export function Shell() {
       fromUndo = false,
       // What Undo runs in place of the action's inverse.
       undoWith?: () => void,
+      // Its line was shown already, as Undo was pressed.
+      said = false,
     ) {
       if (ids.length === 0) return;
       // Marked read or unread by hand: the button follows that from now on,
@@ -1244,35 +1252,38 @@ export function Shell() {
       const openBefore = openNow.current;
       // The ones the action takes out of this view (not all of them: Move
       // to Inbox leaves a conversation only partly in the Trash there).
-      const leaving = ids.filter((id) => {
+      const leaves = (change: ThreadAction, id: ThreadId) => {
         const row = threads.find((t) => t.id === id);
         return row
-          ? rowLeavesView(action, selection.view, row)
-          : leavesView(action, selection.view);
-      });
-      if (leaving.length > 0) {
+          ? rowLeavesView(change, selection.view, row)
+          : leavesView(change, selection.view);
+      };
+      const leaving = ids.filter((id) => leaves(action, id));
+      // An Undo moves on once, for all its steps (`moveOnAfterUndo`).
+      if (leaving.length > 0 && !fromUndo) {
         const removed = new Set(leaving);
         const { afterRemoval } = viewingPrefs.get();
-        if (!fromUndo) {
-          const moved = moveAfterRemoval(
-            threads,
-            removed,
-            { previewed: selectedId, selected: cursorId, previewing: readerOpen },
-            afterRemoval,
-          );
-          setSelectedId(moved.previewed);
-          setCursorId(moved.selected);
-        } else {
-          // Undo, from a toast made in an earlier render: what this render
-          // knew is chosen may have changed since (code review), so each
-          // moves on from what it is now, as before the collapsed preview
-          // was kept.
-          setSelectedId((current) => nextAfterRemoval(threads, removed, current, afterRemoval));
-          setCursorId((current) => nextAfterRemoval(threads, removed, current, afterRemoval));
-        }
+        const moved = moveAfterRemoval(
+          threads,
+          removed,
+          { previewed: selectedId, selected: cursorId, previewing: readerOpen },
+          afterRemoval,
+        );
+        setSelectedId(moved.previewed);
+        setCursorId(moved.selected);
         // Picks on rows that stay are kept (code review).
         setChecked((current) => unpick(current, removed));
       }
+      // Undo, from a toast made in an earlier render: what this render
+      // knew is chosen may have changed since (code review), so each moves
+      // on from what it is now, as before the collapsed preview was kept.
+      const moveOnAfterUndo = (removed: ReadonlySet<ThreadId>) => {
+        if (removed.size === 0) return;
+        const { afterRemoval } = viewingPrefs.get();
+        setSelectedId((current) => nextAfterRemoval(threads, removed, current, afterRemoval));
+        setCursorId((current) => nextAfterRemoval(threads, removed, current, afterRemoval));
+        setChecked((current) => unpick(current, removed));
+      };
       // Each conversation's row before, for Undo, which leaves out what
       // this didn't change (`undoActions`). Only while no other change is
       // on its way: until Gmail answers, a row shows that change as done,
@@ -1292,21 +1303,38 @@ export function Shell() {
       // before Gmail answers, the error toast that follows offers none.
       let undone = false;
       let undoPressed = false;
+      // The Undo's line was shown as it was pressed, before Gmail answered:
+      // not again once it's done, over a later action's toast (code review).
+      let undoSaid = false;
       const undoOf = (done: ActionDone) => {
         if (undone) return;
         undone = true;
-        if (undoWith) undoWith();
-        else if (action.kind === "labels") undoLabels(done.labels, action, done.changed.length);
+        if (undoWith) {
+          undoWith();
+          return;
+        }
+        // Pressed before Gmail answered, an account's part has undone
+        // itself; one that had answered already is undone here.
+        const itself = new Set(done.undone);
+        const left = done.changed.filter((id) => !itself.has(id));
+        if (action.kind === "labels")
+          undoLabels(
+            done.labels.filter((c) => !itself.has(c.thread)),
+            action,
+            left.length,
+            undoSaid,
+          );
         else if (action.kind === "move") {
-          // Pressed before Gmail answered, the move has undone itself.
-          if (done.undoError) undoMoveFailed(done.undoError);
-          else if (!done.undone && done.moved.length > 0)
-            mutateThreads({ ids: done.changed, action, undoMove: done.moved }).catch(
-              undoMoveFailed,
+          if (left.length > 0 && done.moved.length > 0)
+            mutateThreads({ ids: left, action, undoMove: done.moved }).catch((error: Error) =>
+              undoFailed({ verb: "undo the move", error }),
             );
-        } else
-          for (const undo of undoActions(action, done.changed, before))
-            run(undo.action, undo.ids, true);
+        } else {
+          moveOnAfterUndo(leavingAfterUndo(undoActions(action, done.changed, before), leaves));
+          for (const undo of undoActions(action, left, before))
+            run(undo.action, undo.ids, true, undefined, undoSaid);
+        }
+        if (done.undoFailed) undoFailed(done.undoFailed);
       };
       // Back to the conversation that was open, if this moved on from it
       // and Undo brings it back; one that wasn't open (a swipe) stays
@@ -1318,16 +1346,25 @@ export function Shell() {
       // Said as Undo is pressed, not once Gmail answers: by then the toast
       // can be a later action's, with an Undo of its own. After the toast
       // Undo was pressed on is dismissed, so this one stays.
-      const sayMovedBack = (count: number) => {
-        if (action.kind === "move")
-          queueMicrotask(() => showToast({ message: movedBackMessage(count) }));
+      const say = (line: string | null) => {
+        if (line) queueMicrotask(() => showToast({ message: line }));
       };
-      const done = mutateThreads({ ids, action, undoPressed: () => undoPressed }).then(
+      let answered = false;
+      const done = mutateThreads({
+        ids,
+        action,
+        // An Undo of its own (`undoWith`) runs once this is done.
+        undoPressed: undoWith ? undefined : () => undoPressed,
+        before,
+      }).then(
         (result) => {
+          answered = true;
           // Undo pressed while Gmail was answering goes first, so the
           // refusal is the last thing said.
           if (undoPressed) undoOf(result);
-          if (result.error)
+          // An Undo that failed says so instead: what was refused stayed
+          // where Undo would have left it.
+          if (result.error && !result.undoFailed)
             showToast({
               tone: "error",
               message: partlyRefusedMessage(
@@ -1348,7 +1385,7 @@ export function Shell() {
                         // do it as Undo runs), so the line Undo shows stays
                         // (code review).
                         queueMicrotask(() => undoOf(result));
-                        sayMovedBack(result.changed.length);
+                        if (action.kind === "move") say(undoMessage(action, result.changed));
                         // Only a conversation that went through comes back.
                         reopen(leaving.filter((id) => result.changed.includes(id)));
                       },
@@ -1365,7 +1402,7 @@ export function Shell() {
           return null;
         },
       );
-      if (message)
+      if (message && !said)
         showToast({
           message,
           action: !fromUndo
@@ -1374,7 +1411,11 @@ export function Shell() {
                 undo: true,
                 run: () => {
                   undoPressed = true;
-                  sayMovedBack(ids.length);
+                  // Once Gmail has answered, the Undo's own action says it.
+                  if (action.kind === "move" || (!answered && !undoWith)) {
+                    say(undoMessage(action, ids, before));
+                    undoSaid = true;
+                  }
                   void done.then((result) => {
                     if (result) undoOf(result);
                   });

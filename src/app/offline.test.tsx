@@ -12,6 +12,13 @@ import type {
 
 // What each command the tests reach answers, as Rust would on success.
 const answers: Record<string, unknown> = {
+  threadsSetTrashed: {
+    changed: [1],
+    refused: [],
+    error: null,
+    labels: [],
+    moved: [],
+  } satisfies ThreadsChanged,
   threadsSetArchived: {
     changed: [1],
     refused: [],
@@ -28,6 +35,14 @@ const answers: Record<string, unknown> = {
       { account: 1, thread: 1, gmailMessageId: "m1", added: ["Label_2"], removed: ["INBOX"] },
     ],
   } satisfies ThreadsChanged,
+  threadsChangeLabels: {
+    changed: [1],
+    refused: [],
+    error: null,
+    labels: [{ thread: 1, label: 2, added: true, messages: [11], alreadyOn: false }],
+    moved: [],
+  } satisfies ThreadsChanged,
+  messagesChangeLabels: null,
   threadsUndoMove: null,
   messagesSetRead: null,
   threadsLoadOlder: { added: 0, exhausted: true, failed: 0 } satisfies OlderLoaded,
@@ -67,7 +82,7 @@ const { useThreadAction } = await import("../features/mailbox/ui/useThreadAction
 const { useEmailChange } = await import("../features/reader/ui/useEmailChange");
 const { useOlderMail } = await import("../features/mailbox/ui/useOlderMail");
 const { ALL_INBOXES } = await import("../features/mailbox/model/views");
-const { useClearCache, useMessageBcc, useThread } = await import("../shared/lib/queries");
+const { keys, useClearCache, useMessageBcc, useThread } = await import("../shared/lib/queries");
 
 function wrapper() {
   const client = createQueryClient();
@@ -138,6 +153,92 @@ describe("mail requests while the computer is offline", () => {
       ["threadsUndoMove", undefined],
       ["threadsMoveToLabel", 3],
     ]);
+  });
+
+  // The same for the actions whose Undo is the inverse, and for labels,
+  // whose Undo names the emails that changed.
+  it("an action, its Undo and the action again go in that order", async () => {
+    onlineManager.setOnline(false);
+    const { result } = renderHook(() => useThreadAction(), { wrapper: wrapper() });
+    const label: Label = {
+      id: 2,
+      accountId: 1,
+      gmailLabelId: "Label_2",
+      name: "Label 2",
+      kind: "user",
+      colorBg: null,
+      colorFg: null,
+      sidebar: "show",
+      onConversations: true,
+    };
+    const ids = [1 as ThreadId];
+    const pressed = () => true;
+    act(() => {
+      const archive = { kind: "archive", archived: true } as const;
+      const add = { kind: "labels" as const, add: [label], remove: [] };
+      result.current.mutate({ ids, action: archive, undoPressed: pressed });
+      result.current.mutate({ ids, action: archive });
+      result.current.mutate({ ids, action: add, undoPressed: pressed });
+      result.current.mutate({ ids, action: add });
+    });
+    await waitFor(() => expect(result.current.isPaused).toBe(true));
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(called.mock.calls).toEqual([
+      ["threadsSetArchived", [1], true],
+      ["threadsSetArchived", [1], false],
+      ["threadsSetArchived", [1], true],
+      ["threadsChangeLabels", [1], [2], []],
+      ["messagesChangeLabels", [11], [], [2]],
+      ["threadsChangeLabels", [1], [2], []],
+    ]);
+  });
+
+  // Code review: the Undo puts it back in the Trash, whose images follow
+  // stricter rules, so an email's first read, begun under the Inbox's rule,
+  // is dropped even when it answers last.
+  it("Undo of Move to Inbox, back to the Trash, reads an email being opened again", async () => {
+    const client = createQueryClient();
+    const reads: ((rule: string) => void)[] = [];
+    const { result } = renderHook(
+      () => ({
+        action: useThreadAction(),
+        email: useQuery({
+          queryKey: keys.message(7 as MessageId),
+          queryFn: () => new Promise<string>((done) => reads.push(done)),
+          staleTime: Infinity,
+        }),
+      }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    await waitFor(() => expect(reads).toHaveLength(1));
+    const id = 1 as ThreadId;
+    const inTrash = {
+      inInbox: false,
+      inTrash: true,
+      unread: false,
+      starred: false,
+      inSpam: false,
+    };
+    await act(() =>
+      result.current.action.mutateAsync({
+        ids: [id],
+        action: { kind: "archive", archived: false },
+        undoPressed: () => true,
+        before: new Map([[id, inTrash]]),
+      }),
+    );
+    expect(called).toHaveBeenCalledWith("threadsSetTrashed", [1], true);
+    await waitFor(() => expect(reads).toHaveLength(2));
+    act(() => {
+      reads[1]!("the Trash's rule");
+      reads[0]!("the Inbox's rule");
+    });
+    await waitFor(() => expect(result.current.email.data).toBe("the Trash's rule"));
   });
 
   it("an email's change waits for the connection, then goes", async () => {
