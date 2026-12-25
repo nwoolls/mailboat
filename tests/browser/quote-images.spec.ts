@@ -16,7 +16,8 @@ import { expect, type Page, test } from "@playwright/test";
  */
 
 const DRAFT = [
-  "<p>Thanks, I'll check.</p>",
+  // The break has the body parsed once more on its way in (`lineBreaks.ts`).
+  "<p>Thanks, I'll check.<br></p>",
   "<blockquote><p>Here's the map.</p>",
   '<p><img src="http://img.x.example/map.png" alt="Trail map" width="200" height="100"></p>',
   '<p><img src="https://t.x.example/open.gif" width="1" height="1"></p>',

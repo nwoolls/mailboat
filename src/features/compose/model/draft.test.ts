@@ -676,6 +676,58 @@ describe("sendAgainDraft", () => {
   });
 });
 
+it("a reopened draft and Send again's copy show the blank lines the email has, once", () => {
+  const sig = "<div>Jordan<br></div><div><br></div><div>Designer</div>";
+  const html =
+    '<p style="margin:0">One<br><br></p><p style="margin:0"><br></p><p style="margin:0">Two</p>' +
+    `<div><br></div><div class="gmail_signature">${sig}</div>`;
+  const list = [{ ...identities[0]!, signature: sig }];
+  const body = '<p style="margin:0">One<br></p><p style="margin:0"></p><p style="margin:0">Two</p>';
+  const draft = resumedDraft(
+    {
+      draft: 9,
+      message: 44,
+      accountId: ME,
+      threadId: 3,
+      from: a("me@x.example"),
+      to: [],
+      cc: [],
+      bcc: [],
+      subject: "",
+      html,
+      text: "",
+      replyingTo: null,
+      inReplyTo: null,
+      files: [],
+    },
+    44,
+    list,
+  );
+  const again = sendAgainDraft(
+    {
+      accountId: ME,
+      from: a("me@x.example"),
+      fromStillYours: true,
+      to: [],
+      cc: [],
+      bcc: [],
+      bccUnknown: false,
+      subject: "",
+      html,
+      text: "",
+      attachments: [],
+      imagesLeftOut: 0,
+    },
+    list,
+    "me@x.example",
+  );
+  // The signature never goes through the editor, so it stays as it is.
+  for (const d of [draft, again]) {
+    expect(d.html).toBe(body);
+    expect(d.signature).toBe(sig);
+  }
+});
+
 describe("a reopened draft's signature", () => {
   const opened = (html: string) => ({
     draft: 9,
