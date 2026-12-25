@@ -1,12 +1,6 @@
 import { useIsMutating } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import {
-  commands,
-  type LicenseInfo,
-  type LicensePrice,
-  type PolarPage,
-} from "../../../platform/tauri/bindings";
-import { unwrap } from "../../../platform/tauri/ipc";
+import type { LicenseInfo, LicensePrice } from "../../../platform/tauri/bindings";
 import { IS_MAC } from "../../../shared/lib/platform";
 import { APP_NAME } from "../../../shared/lib/brand";
 import {
@@ -27,9 +21,8 @@ import {
   licenseStatus,
   subscriptionRoute,
 } from "../model/license";
+import { openPolar, SubscribeAgain } from "./SubscribeAgain";
 import { SwitchRoute } from "./SwitchRoute";
-
-const openPolar = (page: PolarPage) => void unwrap(commands.licenseOpen(page)).catch(() => {});
 
 // The status dot: green while the license holds, amber while it's ending.
 const TONE = { ok: "bg-[hsl(145_55%_45%)]", warn: "bg-warn", off: "bg-content/35" } as const;
@@ -196,6 +189,9 @@ function LicenseGroup({
   // accepted, Cancel, or leaving Subscription, even if a check meanwhile
   // says the old license still works.
   const keyField = entering || keyWanted;
+  // Renew on Polar was pressed here, and the license still needs it.
+  const [renewing, setRenewing] = useState(false);
+  if (!status.needsKey && renewing) setRenewing(false);
   return (
     <Group title="Your license">
       <Row
@@ -205,11 +201,29 @@ function LicenseGroup({
             {status.label}
           </span>
         }
-        description={status.text}
+        description={
+          <>
+            {status.text}
+            {renewing && !keyField && info.checkout && (
+              <span className="mt-1 block">
+                <SubscribeAgain onKey={() => setEntering(true)} />
+              </span>
+            )}
+          </>
+        }
       >
         {status.needsKey && !keyField && (
           <>
-            {info.portal && <Button onClick={() => openPolar("portal")}>Renew on Polar</Button>}
+            {info.portal && (
+              <Button
+                onClick={() => {
+                  openPolar("portal");
+                  setRenewing(true);
+                }}
+              >
+                Renew on Polar
+              </Button>
+            )}
             <Button onClick={() => setEntering(true)}>Enter a key</Button>
           </>
         )}

@@ -172,6 +172,16 @@ people already using the free route.
   three more times over the next two minutes, since Polar may take a moment
   to count a payment. Once Polar says yes, the accounts sync at once and the
   banner goes away.)*
+- *(Tried in the sandbox 2026-12-25: Polar's customer portal offers to
+  reactivate an ended trial for 14 days after it ends. Once that is paid,
+  the same key and the same activation work again within seconds. After
+  that, or once a subscription is canceled for good, the portal has nothing
+  to press. Paying again then needs a new checkout, which gives a new key.
+  The app can't tell whether the portal can still reactivate a
+  subscription, so the banner keeps Renew on Polar first. Once that's
+  pressed, a line under the buttons (and in Settings → Subscription) offers
+  Subscribe again, which opens the checkout and the key field (owner,
+  2026-12-25: mockup G2).)*
 
 ### Privacy
 
@@ -322,15 +332,10 @@ people already using the free route.
 - Whether a fully discounted "forever" subscription keeps its license key
   once the trial ends (the sandbox's trial ends 2026-12-30). It issues one.
 - What's new's own open questions (its roadmap item lists them).
-- What paying after a trial has ended looks like on Polar: the same
-  subscription paid for in the customer portal with the same key, or a new
-  checkout that gives a new key. Polar answers the app the same way for an
-  ended trial and an ended subscription, so the app can't tell them apart.
-  The answer decides what the banner offers first: if the same key works
-  again, one button to Polar is enough; if not, a new checkout and the key
-  field open when the person comes back. To be settled with the owner's
-  test against the sandbox (`docs/DEVELOPMENT.md` → Trying a trial's end in
-  the sandbox).
+- Whether the real store turns on Polar's setting against repeated trials.
+  With it off, as in the sandbox on 2026-12-25, a new checkout with the same
+  email address gives another free trial. With it on, check first that
+  Subscribe again asks a returning customer to pay.
 
 ## Sources
 

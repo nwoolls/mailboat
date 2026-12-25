@@ -328,3 +328,15 @@ test("a key being typed stays when a check says the old license still works", as
   await expect(page.getByText("Can’t reach Polar right now.", { exact: false })).toBeVisible();
   await expect(page.getByLabel("License key")).toHaveValue("MADE-UP-KEY");
 });
+
+test("Renew tried without luck in Settings: subscribing again opens the key field", async ({
+  page,
+}) => {
+  await openSubscription(page, "&license=endedRefused");
+  await expect(page.getByRole("button", { name: "Subscribe again" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Renew on Polar" }).click();
+  await page.getByRole("button", { name: "Subscribe again" }).click();
+  await expect(page.getByLabel("License key")).toBeVisible();
+  expect(await switchCalls(page)).toEqual(["license_open:portal", "license_open:checkout"]);
+  await expect(page.getByRole("button", { name: "Subscribe again" })).toHaveCount(0);
+});

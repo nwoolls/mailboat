@@ -46,6 +46,49 @@ test("Renew opens Polar's page", async ({ page }) => {
   await expect.poll(() => order(page)).toContain("license_open:portal");
 });
 
+test("Renew tried without luck: subscribing again opens the checkout, then the key", async ({
+  page,
+}) => {
+  await open(page, "&license=endedRefused&paused");
+  const again = banner(page).getByRole("button", { name: "Subscribe again" });
+  await expect(again).toHaveCount(0);
+  await banner(page).getByRole("button", { name: "Renew on Polar" }).click();
+  await expect(banner(page).getByText(/Nothing to renew there\?/)).toBeVisible();
+  await again.click();
+  await expect.poll(() => order(page)).toContain("license_open:checkout");
+  // A new subscription has a new key.
+  await expect(page.getByLabel("License key")).toBeVisible();
+});
+
+test("a banner that comes back starts over, without the line about subscribing again", async ({
+  page,
+}) => {
+  const setState = (state: string) =>
+    page.evaluate((s) => {
+      const w = window as unknown as {
+        __setLicenseState: (state: string) => void;
+        __invalidateAll: () => void;
+      };
+      w.__setLicenseState(s);
+      w.__invalidateAll();
+    }, state);
+  await open(page, "&license=endedRefused&paused");
+  await banner(page).getByRole("button", { name: "Renew on Polar" }).click();
+  await expect(banner(page).getByRole("button", { name: "Subscribe again" })).toBeVisible();
+  await setState("active");
+  await expect(banner(page)).toHaveCount(0);
+  await setState("endedRefused");
+  await expect(banner(page)).toBeVisible();
+  await expect(banner(page).getByRole("button", { name: "Subscribe again" })).toHaveCount(0);
+});
+
+test("without a checkout in this build, there's no subscribing again", async ({ page }) => {
+  await open(page, "&license=endedRefused&paused&checkout=0");
+  await banner(page).getByRole("button", { name: "Renew on Polar" }).click();
+  await expect.poll(() => order(page)).toContain("license_open:portal");
+  await expect(banner(page).getByRole("button", { name: "Subscribe again" })).toHaveCount(0);
+});
+
 test("Enter a key opens Subscription with its field, and a key ends the banner", async ({
   page,
 }) => {
