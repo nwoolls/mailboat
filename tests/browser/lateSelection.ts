@@ -1,19 +1,21 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 /**
- * The browser's next selection event comes 100 ms late, as on a busy page:
- * past the 20 ms ProseMirror waits after a click before it puts its old
- * cursor back.
+ * The selection event of the next click in `editor` comes 100 ms late, as on
+ * a busy page: past the 20 ms ProseMirror waits after a click before it
+ * puts its old cursor back. Counted from the press there, so an event still
+ * on its way from an earlier click isn't the one held.
  */
-export const lateSelection = (page: Page) =>
-  page.evaluate(() => {
-    let held = false;
+export const lateSelection = (editor: Locator) =>
+  editor.evaluate((el) => {
+    let waiting = false;
+    el.addEventListener("mousedown", () => (waiting = true), { capture: true, once: true });
     // Runs before ProseMirror's own listener (capture, on the window).
     window.addEventListener(
       "selectionchange",
       (event) => {
-        if (held || !event.isTrusted) return;
-        held = true;
+        if (!waiting || !event.isTrusted || !el.contains(document.activeElement)) return;
+        waiting = false;
         event.stopImmediatePropagation();
         setTimeout(() => {
           document.dispatchEvent(new Event("selectionchange"));

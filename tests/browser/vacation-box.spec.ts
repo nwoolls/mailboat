@@ -73,7 +73,7 @@ test("a single click places the cursor even when the selection event comes late"
   await expect(message).toHaveText("Back Monday");
   await expect(message).not.toBeFocused();
 
-  await lateSelection(page);
+  await lateSelection(message);
 
   const box = message.locator("xpath=ancestor::div[contains(@class,'overflow-y-auto')][1]");
   const area = await box.boundingBox();

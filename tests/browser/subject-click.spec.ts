@@ -17,7 +17,7 @@ test("a click in the subject places the cursor on a busy page", async ({ page })
   await message.click();
   await expect(message).toBeFocused();
 
-  await lateSelection(page);
+  await lateSelection(subject);
   const text = await subject.locator("p").boundingBox();
   if (!text) throw new Error("the subject isn't laid out");
   await page.mouse.click(text.x + 1, text.y + text.height / 2);
