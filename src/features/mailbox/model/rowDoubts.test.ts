@@ -30,15 +30,32 @@ describe("RowDoubts", () => {
     doubts.settled(change, [2]);
     expect(doubts.about(1, "archive")).toBe(false);
     expect(doubts.about(2, "archive")).toBe(true);
-    doubts.readAgain();
+    const read = doubts.readingAgain();
+    expect(doubts.about(2, "archive")).toBe(true);
+    read();
     expect(doubts.about(2, "archive")).toBe(false);
+  });
+
+  it("goes on doubting it when a new change cancels that reading", () => {
+    const doubts = new RowDoubts();
+    const change = {};
+    doubts.started(change, [1], "archive");
+    doubts.settled(change, [1]);
+    const canceled = doubts.readingAgain();
+    const star = {};
+    doubts.started(star, [2], "star");
+    canceled();
+    expect(doubts.about(1, "mute")).toBe(true);
+    doubts.settled(star, []);
+    doubts.readingAgain()();
+    expect(doubts.about(1, "mute")).toBe(false);
   });
 
   it("keeps doubting a change still on its way when the lists are read again", () => {
     const doubts = new RowDoubts();
     // Offline, a change waits outside the queue, so the lists can be read.
     doubts.started({}, [1], "archive");
-    doubts.readAgain();
+    doubts.readingAgain()();
     expect(doubts.about(1, "archive")).toBe(true);
   });
 });

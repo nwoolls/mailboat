@@ -66,7 +66,7 @@ export function useEmailChange() {
         for (const [key, data] of qc.getQueriesData<InfiniteData<ThreadPage>>({
           queryKey: ["threads"],
         }))
-          qc.setQueryData(key, withEmailRow(data, next.thread));
+          qc.setQueryData(key, withEmailRow(data, next.thread, change.kind));
       }
       // An email in the Trash loses its shipment card and follows the
       // Trash's image rule; reading it again (onSettled) brings back what
@@ -75,9 +75,11 @@ export function useEmailChange() {
         for (const id of change.ids)
           qc.setQueryData<OpenedMessage>(keys.message(id), (o) => o && { ...o, shipment: null });
     },
-    onSettled: (_data, error, vars) => {
+    onSettled: (_data, _error, vars) => {
       const { change } = vars;
-      rowDoubts.settled(vars, error ? [vars.threadId] : []);
+      // Even when it went through: the row was worked out from the reader's
+      // copy of the conversation, which can be behind.
+      rowDoubts.settled(vars, [vars.threadId]);
       if (change.kind === "trash") void refreshImageRules(qc);
       readAgainWhenIdle(qc);
     },

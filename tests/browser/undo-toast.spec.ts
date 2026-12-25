@@ -432,6 +432,27 @@ test("Undo doesn't trust a refused archive's row while another account's change 
     .toEqual([`archived=true:${first},${second}`, `archived=false:${first},${second}`]);
 });
 
+test("Undo of Move to Inbox goes back to the Trash while another's change is on its way", async ({
+  page,
+}) => {
+  const { first, second } = await allMail(page, "&trashedRows=1");
+  await page.evaluate(() => (window as unknown as Partly).__holdChanges());
+  await page.locator(`[data-thread-id="${first}"]`).click();
+  await page.keyboard.press("s");
+  await expect.poll(() => waiting(page)).toHaveLength(1);
+  await page.locator(`[data-thread-id="${second}"]`).click();
+  const archive = page.locator("[data-toolbar-end] button").first();
+  await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox/);
+  await page.keyboard.press("e");
+  const toast = page.getByRole("status");
+  await expect(toast).toContainText("Conversation moved to Inbox");
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.evaluate(() => (window as unknown as Partly).__releaseChanges());
+  await expect
+    .poll(async () => (await sent(page)).filter((c) => c.endsWith(`:${second}`)))
+    .toEqual([`archived=false:${second}`, `trashed=true:${second}`]);
+});
+
 /** All Mail, where an archived or muted conversation stays listed. */
 async function allMail(page: Page, extra = "") {
   await page.addInitScript(() =>

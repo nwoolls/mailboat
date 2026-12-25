@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { Label, MessageMeta, ThreadDetail } from "../../../platform/tauri/bindings";
+import type { InfiniteData } from "@tanstack/react-query";
+import type {
+  Label,
+  MessageMeta,
+  ThreadDetail,
+  ThreadPage,
+  ThreadSummary,
+} from "../../../platform/tauri/bindings";
 import {
   type EmailChange,
   deleteTakesConversation,
@@ -10,6 +17,7 @@ import {
   undoEmailChange,
   unreadFromHere,
   withEmailChange,
+  withEmailRow,
 } from "./emailChanges";
 
 const email = (id: number, over: Partial<MessageMeta> = {}): MessageMeta => ({
@@ -207,5 +215,29 @@ describe("an email's change, at once", () => {
     expect(one.thread).toMatchObject({ inTrash: false, inInbox: true });
     const back = withEmailChange(one, { kind: "trash", ids: [2], trashed: false, toInbox: true })!;
     expect(back.messages[1]).toMatchObject({ trashed: false, inInbox: true });
+  });
+});
+
+describe("the row after an email's change", () => {
+  // Archived a moment ago, which the reader's copy doesn't have yet.
+  const row = { id: 1, unread: false, inInbox: false, inTrash: false, labelIds: [5], senders: [] };
+  const pages = {
+    pages: [{ threads: [row] }],
+    pageParams: [],
+  } as unknown as InfiniteData<ThreadPage>;
+  const reader = {
+    id: 1,
+    unread: true,
+    inInbox: true,
+    inTrash: true,
+    labelIds: [6],
+    senders: [{ email: "maya@x.example" }],
+  } as unknown as ThreadSummary;
+  const after = (kind: EmailChange["kind"]) => withEmailRow(pages, reader, kind)!.pages[0]!.threads;
+
+  it("changes only what that kind of change shows in", () => {
+    expect(after("read")).toEqual([{ ...row, unread: true, senders: reader.senders }]);
+    expect(after("labels")).toEqual([{ ...row, labelIds: [6] }]);
+    expect(after("trash")).toEqual([{ ...row, inInbox: true, inTrash: true }]);
   });
 });

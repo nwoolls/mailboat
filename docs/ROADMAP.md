@@ -13753,8 +13753,10 @@ Releasing).*
       own row may be wrong is left out (`mailbox/model/rowDoubts.ts`). That
       is one with a change on its way that shows in the same part of the row,
       so marking it read as it opens doesn't count for Mute. It is also one
-      Gmail refused, or an early Undo took back, until the lists are read
-      again. Muting a conversation while its own move is still on its way
+      Gmail refused, or an early Undo took back, until the lists have been
+      read again (a new change cancels that reading). An email's own change
+      (`withEmailRow`) also no longer writes the reader's older copy of the
+      conversation's place over the row. Muting a conversation while its own move is still on its way
       keeps the old behavior: Undo only unmutes it.)*
 
 - [x] In the label picker, Return on the focused Create button acts on the

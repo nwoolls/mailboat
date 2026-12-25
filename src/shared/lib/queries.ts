@@ -6,6 +6,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryKey,
 } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { refreshOpenedMessages } from "./refreshMessages";
@@ -1389,8 +1390,16 @@ export function useTemplateAction() {
  */
 export function readAgainWhenIdle(qc: QueryClient) {
   if (mailChanges.busy()) return;
-  rowDoubts.readAgain();
   const cache = qc.getQueryCache();
+  const rowsRight = rowDoubts.readingAgain();
+  const read = async (filters: { queryKey: QueryKey; exact?: true }) => {
+    await qc.invalidateQueries(filters);
+    // A list whose reading failed or was canceled is still marked to read.
+    const behind = cache
+      .findAll({ queryKey: ["threads"], type: "active" })
+      .some((q) => q.state.isInvalidated && !q.isDisabled());
+    if (!behind) rowsRight();
+  };
   for (const queryKey of [["threads"], ["thread"], keys.unreadCounts]) {
     // A first read still on its way may have started before the last
     // change reached Rust, and TanStack answers the refresh with it rather
@@ -1403,11 +1412,10 @@ export function readAgainWhenIdle(qc: QueryClient) {
           if (event.query !== query || event.type !== "updated") return;
           if (event.action.type !== "success" && event.action.type !== "error") return;
           stop();
-          if (!mailChanges.busy())
-            void qc.invalidateQueries({ queryKey: query.queryKey, exact: true });
+          if (!mailChanges.busy()) void read({ queryKey: query.queryKey, exact: true });
         });
       }
-    void qc.invalidateQueries({ queryKey });
+    void read({ queryKey });
   }
 }
 
