@@ -167,8 +167,8 @@ people already using the free route.
   (the switch). It can't be dismissed. The accounts read "Sync paused" with
   a gray dot instead of showing an error. Seen in the demo with `MAILBOAT_DEMO_PAID=ended`.)*
 - *(Changed 2026-12-26: when the banner says "No license on this computer",
-  Enter a key comes first and Open Polar replaces Renew on Polar. The
-  computer was taken off the license, so the subscription may still be
+  Enter a key comes first and Open Polar replaces Renew on Polar. Someone
+  may have only removed this computer, so the subscription may still be
   active.)*
 - *(Built 2026-12-24: when someone comes back to the app and Polar's last
   answer wasn't a yes, the app asks Polar again, at most once a minute. If

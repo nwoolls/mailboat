@@ -4228,7 +4228,8 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       the test: the text on the free route above; with no license on the
       computer, the banner puts Enter a key first and doesn't say to
       renew; and the key screen says the key is on Polar's page, since
-      Polar's email doesn't contain it)*
+      Polar's email doesn't contain it. A failed payment, and a trial
+      running out while the app is open, weren't tried in the app)*
 - [ ] The free route makes no new network request (no Polar), pinned in
       `BEHAVIORS`; the policy, Settings → Privacy and the content
       security policy name Polar for the paid route only

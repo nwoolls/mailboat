@@ -192,9 +192,11 @@ function LicenseGroup({
   // accepted, Cancel, or leaving Subscription, even if a check meanwhile
   // says the old license still works.
   const keyField = entering || keyWanted;
-  // Renew on Polar opened Polar's page, and the license still needs it.
+  // Renew on Polar opened Polar's page, and the license still needs it. With
+  // no license here (this computer was removed meanwhile), nothing says so.
   const [renewing, setRenewing] = useState(false);
-  if (!status.needsKey && renewing) setRenewing(false);
+  const renewable = status.needsKey && info.state !== "none";
+  if (!renewable && renewing) setRenewing(false);
   return (
     <Group title="Your license">
       <div className="border-b border-content/5 last:border-b-0">
@@ -212,7 +214,7 @@ function LicenseGroup({
             {status.needsKey && !keyField && (
               <>
                 {/* With no license here, Plan and billing opens Polar. */}
-                {info.portal && info.state !== "none" && (
+                {info.portal && renewable && (
                   <Button
                     onClick={() =>
                       void openPolar("portal").then((opened) => {

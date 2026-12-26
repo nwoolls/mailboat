@@ -53,13 +53,24 @@ const PAUSED = "Gmail sync and sending are paused. Your mail stays here to read 
 
 /**
  * The license's state in words, for Settings → Subscription. On the free
- * route (`paid` false) a license that ended stops nothing.
+ * route (`paid` false) nothing depends on the license, so nothing is said
+ * to pause or to stop working on a date.
  */
 export function licenseStatus(info: LicenseInfo, now: number, paid = true): LicenseStatus {
   const status = paidStatus(info, now);
-  return !paid && status.needsKey
-    ? { ...status, text: "Your accounts don’t use this license." }
-    : status;
+  if (paid || info.state === "active") return status;
+  if (info.state === "unverified")
+    return {
+      ...status,
+      text: "Can’t reach Polar right now. Your accounts don’t use this license.",
+    };
+  if (info.state === "ended")
+    return {
+      ...status,
+      label: "Not confirmed",
+      text: "Polar hasn’t confirmed the license for 7 days. Your accounts don’t use this license.",
+    };
+  return { ...status, text: "Your accounts don’t use this license." };
 }
 
 function paidStatus(info: LicenseInfo, now: number): LicenseStatus {

@@ -123,6 +123,17 @@ test("a banner that comes back starts over, without the line about subscribing a
   await expect(again(page)).toHaveCount(0);
 });
 
+test("removing this computer after Renew was tried starts the line over", async ({ page }) => {
+  await open(page, "&license=endedRefused&paused");
+  await banner(page).getByRole("button", { name: "Renew on Polar" }).click();
+  await expect(again(page)).toBeVisible();
+  await setState(page, "none");
+  await expect(banner(page).getByRole("button", { name: "Open Polar" })).toBeVisible();
+  await expect(again(page)).toHaveCount(0);
+  await banner(page).getByRole("button", { name: "Open Polar" }).click();
+  await expect(banner(page).getByText(/No subscription there\?/)).toBeVisible();
+});
+
 test("without a checkout in this build, there's no subscribing again", async ({ page }) => {
   await open(page, "&license=endedRefused&paused&checkout=0");
   await banner(page).getByRole("button", { name: "Renew on Polar" }).click();

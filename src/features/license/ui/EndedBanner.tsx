@@ -29,12 +29,15 @@ export function EndedBanner({
   onEnterKey: () => void;
 }) {
   const [switching, setSwitching] = useState(false);
-  // Renew on Polar (or Open Polar) opened Polar's page while this banner has been up.
-  const [renewing, setRenewing] = useState(false);
+  // Which button opened Polar's page while this banner has been up: Renew on
+  // Polar, or Open Polar with no license here. Opening one says nothing about
+  // the other, so removing this computer after a renewal starts over.
+  const [opened, setOpened] = useState<"renew" | "look" | null>(null);
   const banner = endedBanner(info, accounts);
-  if (!banner && renewing) setRenewing(false);
-  if (!banner && !switching) return null;
   const noLicense = info?.state === "none";
+  const opens = noLicense ? "look" : "renew";
+  if (opened && (!banner || opened !== opens)) setOpened(null);
+  if (!banner && !switching) return null;
   const enterKey = (
     <button type="button" onClick={onEnterKey} className={noLicense ? PRIMARY : BUTTON}>
       Enter a key
@@ -58,8 +61,8 @@ export function EndedBanner({
                 <button
                   type="button"
                   onClick={() =>
-                    void openPolar("portal").then((opened) => {
-                      if (opened) setRenewing(true);
+                    void openPolar("portal").then((ok) => {
+                      if (ok) setOpened(opens);
                     })
                   }
                   className={noLicense ? BUTTON : PRIMARY}
@@ -72,7 +75,7 @@ export function EndedBanner({
                 Use your own Google Cloud project
               </button>
             </div>
-            {renewing && info?.checkout && (
+            {opened === opens && info?.checkout && (
               <p className="mt-2.5 text-[12px] leading-normal text-content/60">
                 <SubscribeAgain noLicense={noLicense} onKey={onEnterKey} />
               </p>

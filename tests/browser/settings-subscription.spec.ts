@@ -399,6 +399,20 @@ test("a license that works again takes the line about subscribing again away", a
   await expect(inSettings(page, "Subscribe again")).toHaveCount(0);
 });
 
+test("removing this computer takes the line about subscribing again away", async ({ page }) => {
+  await openSubscription(page, "&license=endedRefused");
+  await inSettings(page, "Renew on Polar").click();
+  await expect(inSettings(page, "Subscribe again")).toBeVisible();
+  await page.getByRole("button", { name: /^Remove this (Mac|computer)$/ }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /^Remove this (Mac|computer)$/ })
+    .click();
+  const settings = page.getByRole("region", { name: "Settings: Subscription" });
+  await expect(settings.getByText("No license on this computer")).toBeVisible();
+  await expect(inSettings(page, "Subscribe again")).toHaveCount(0);
+});
+
 for (const [why, query] of [
   ["on the free route, whose cards have the checkout", "&freeAccounts"],
   ["without a checkout in this build", "&checkout=0"],

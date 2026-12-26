@@ -252,6 +252,7 @@ test("the trial opens Polar's checkout and waits for the key", async ({ page }) 
   expect(await order(page)).toEqual(["license_open:checkout"]);
   // The key screen says to finish the checkout, and can open it again.
   await expect(page.getByRole("status")).toContainText("Finish the checkout in your browser");
+  await expect(page.getByRole("status")).toContainText("copy the license key shown there");
   await page.getByRole("button", { name: "Open the checkout again" }).click();
   expect(await order(page)).toEqual(["license_open:checkout", "license_open:checkout"]);
 });
