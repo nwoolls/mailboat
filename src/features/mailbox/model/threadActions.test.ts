@@ -588,8 +588,8 @@ describe("undoActions", () => {
     // A row shows Spam, the Inbox or a star when any of its emails has it,
     // so the action may still have changed the others.
     expect(
-      undoActions({ kind: "spam", spam: true }, [id(4)], was(thread(4, { inSpam: true }))),
-    ).toEqual([{ action: { kind: "spam", spam: false }, ids: [id(4)] }]);
+      undoActions({ kind: "star", starred: true }, [id(4)], was(thread(4, { starred: true }))),
+    ).toEqual([{ action: { kind: "star", starred: false }, ids: [id(4)] }]);
     expect(undoActions(toInbox, [id(1)], was(thread(1)))).toEqual([
       { action: { kind: "archive", archived: true }, ids: [id(1)] },
     ]);
@@ -719,6 +719,7 @@ describe("Mute", () => {
         ]),
       ),
     ).toBe("2 conversations moved back");
+    expect(undoMessage({ kind: "spam", spam: true }, [id(1)], row)).toBe("Conversation moved back");
     expect(undoMessage(archive, [id(1), id(2)])).toBe("2 conversations moved to Inbox");
     expect(
       undoMessage(archive, [id(1)], new Map([[id(1), thread(1, { inInbox: false })]])),

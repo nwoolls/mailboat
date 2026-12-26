@@ -30,6 +30,8 @@ import {
   type StateBefore,
   type ThreadAction,
   undoActions,
+  undoneByEmail,
+  undoVerb,
   withAction,
   withDetailAction,
 } from "../model/threadActions";
@@ -49,7 +51,7 @@ export type ActionVars = {
    * between the two.
    */
   undoPressed?: () => boolean;
-  /** An Undo of `action`, a move: each email's labels put back as they were. */
+  /** An Undo of `action` (`undoneByEmail`): each email's labels put back as they were. */
   undoMove?: readonly MovedEmail[];
 };
 
@@ -213,35 +215,38 @@ async function sendUndo(
   action: ThreadAction,
   done: ThreadsChanged,
 ): Promise<UndoFailed | null> {
-  const steps: { verb: string; request: () => Promise<unknown> }[] =
-    action.kind === "move"
-      ? done.moved.length > 0
-        ? [
-            {
-              verb: "undo the move",
-              request: () => unwrap(commands.threadsUndoMove(done.moved)),
-            },
-          ]
-        : []
-      : action.kind === "labels"
-        ? exactUndo(done.labels, action).map((u) => ({
-            verb: actionVerb(action),
-            request: () => changeLabels(u),
-          }))
-        : undoActions(action, done.changed, byThread(done.before)).map((undo) => ({
-            verb: actionVerb(undo.action),
-            request: async () => {
-              try {
-                const { error } = await send(undo.ids, undo.action);
-                if (error) throw new IpcError(error);
-              } finally {
-                // Undo of Move to Inbox can put a conversation back in the
-                // Trash. Not left to `onSettled`, which waits for every
-                // account and sees only the action (code review).
-                if (changesOpenedEmails(undo.action)) void refreshImageRules(qc);
-              }
-            },
-          }));
+  const steps: { verb: string; request: () => Promise<unknown> }[] = undoneByEmail(action)
+    ? done.moved.length > 0
+      ? [
+          {
+            verb: undoVerb(action),
+            request: () =>
+              unwrap(commands.threadsUndoMove(done.moved)).finally(() => {
+                // As for the actions below.
+                if (changesOpenedEmails(action)) void refreshImageRules(qc);
+              }),
+          },
+        ]
+      : []
+    : action.kind === "labels"
+      ? exactUndo(done.labels, action).map((u) => ({
+          verb: actionVerb(action),
+          request: () => changeLabels(u),
+        }))
+      : undoActions(action, done.changed, byThread(done.before)).map((undo) => ({
+          verb: actionVerb(undo.action),
+          request: async () => {
+            try {
+              const { error } = await send(undo.ids, undo.action);
+              if (error) throw new IpcError(error);
+            } finally {
+              // Undo of Move to Inbox can put a conversation back in the
+              // Trash. Not left to `onSettled`, which waits for every
+              // account and sees only the action (code review).
+              if (changesOpenedEmails(undo.action)) void refreshImageRules(qc);
+            }
+          },
+        }));
   let failed: UndoFailed | null = null;
   for (const { verb, request } of steps) {
     try {
@@ -275,11 +280,18 @@ async function run(
   qc: QueryClient,
   { ids, action, exact, undoMove, undoPressed }: ActionVars,
 ): Promise<ActionDone> {
-  if (undoMove && action.kind === "move") {
-    // A move is within one account, its label's.
-    await mailChanges.run(action.to.accountId, () =>
-      unwrap(commands.threadsUndoMove([...undoMove])),
+  if (undoMove) {
+    // A move is within one account, its label's; a spam report can span
+    // several.
+    const results = await Promise.allSettled(
+      [...new Set(undoMove.map((m) => m.account))].map((account) =>
+        mailChanges.run(account, () =>
+          unwrap(commands.threadsUndoMove(undoMove.filter((m) => m.account === account))),
+        ),
+      ),
     );
+    const refused = results.find((r) => r.status === "rejected");
+    if (refused) throw refused.reason;
     return nothingDone();
   }
   if (exact) {

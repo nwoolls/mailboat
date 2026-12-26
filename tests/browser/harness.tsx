@@ -1583,9 +1583,14 @@ const answer = (cmd: string, args: unknown): unknown => {
       ) {
         const view = (args as { query: ListArgs }).query.view;
         const inInboxOnly = inboxRows && view.kind === "system" && view.label === "inbox";
+        // One the app reported as spam is only in Spam, as in Rust's lists.
+        const spamToo = view.kind === "search" || (view.kind === "system" && view.label === "spam");
         return {
           threads: shellRows().filter(
-            (t) => !movedThreads.has(t.id) && (!inInboxOnly || t.inInbox !== false),
+            (t) =>
+              !movedThreads.has(t.id) &&
+              (!inInboxOnly || t.inInbox !== false) &&
+              (spamToo || !shellChanges.get(t.id)?.inSpam),
           ),
           nextCursor: null,
         };
@@ -1620,7 +1625,21 @@ const answer = (cmd: string, args: unknown): unknown => {
         }
         shellChanges.set(id, now);
       }
-      return result;
+      if (flag["spam"] !== true) return result;
+      // An email a conversation, with what the report changed on it.
+      const rows = new Map(shellRows().map((t) => [t.id, t]));
+      return {
+        ...result,
+        moved: result.before
+          .filter((b) => result.changed.includes(b.thread))
+          .map((b) => ({
+            thread: b.thread,
+            account: rows.get(b.thread)?.accountId ?? 1,
+            gmailMessageId: `m${b.thread * 1000 + 1}`,
+            added: b.inSpam ? [] : ["SPAM"],
+            removed: b.inInbox === false ? [] : ["INBOX"],
+          })),
+      };
     }
     case "threads_set_starred":
     case "threads_set_archived":
@@ -1767,9 +1786,23 @@ const answer = (cmd: string, args: unknown): unknown => {
       };
     }
     case "threads_undo_move": {
-      const { moved } = args as { moved: { thread: number; gmailMessageId: string }[] };
+      // `window.__refuseThreadChange = true`: Gmail refuses this one.
+      const refuse = window as unknown as { __refuseThreadChange?: boolean };
+      if (refuse.__refuseThreadChange) {
+        refuse.__refuseThreadChange = false;
+        throw { kind: "network", message: "Gmail refused the change" };
+      }
+      const { moved } = args as {
+        moved: { thread: number; gmailMessageId: string; added: string[]; removed: string[] }[];
+      };
       record(`threads_undo_move:${moved.map((m) => m.gmailMessageId).join(",")}`);
-      for (const m of moved) movedThreads.delete(m.thread);
+      for (const m of moved) {
+        movedThreads.delete(m.thread);
+        const now = shellChanges.get(m.thread) ?? {};
+        if (m.added.includes("SPAM")) now.inSpam = false;
+        if (m.removed.includes("INBOX")) now.inInbox = true;
+        shellChanges.set(m.thread, now);
+      }
       return null;
     }
     case "messages_set_read":

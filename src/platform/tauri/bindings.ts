@@ -161,7 +161,7 @@ export const commands = {
 	 *  Inbox included. They must be in the label's account.
 	 */
 	threadsMoveToLabel: (threadIds: ThreadId[], label: LabelId) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_move_to_label", { threadIds, label })),
-	/**  Undo of `threads_move_to_label`: each email's labels as they were. */
+	/**  Undo of `threads_move_to_label` and of a spam report: each email's labels as they were. */
 	threadsUndoMove: (moved: MovedEmail[]) => typedError<null, AppError>(__TAURI_INVOKE("threads_undo_move", { moved })),
 	/**
 	 *  Marks emails read or unread, each alone rather than its whole
@@ -2160,7 +2160,7 @@ export type Moment =
 { kind: "local"; time: string; zone: string | null };
 
 /**
- *  An email Move to changed, and the labels it gained and lost (user labels,
+ *  An email Move to or Report spam changed, and the labels it gained and lost (user labels,
  *  and INBOX, SPAM or TRASH), so Undo can put back exactly those. Labels go
  *  by their Gmail IDs, within the account: the cache can give a deleted
  *  label's own ID to a new one before Undo is pressed.
@@ -3101,7 +3101,7 @@ export type ThreadsChanged = {
 	 */
 	labels: LabelChanged[],
 	/**
-	 *  For Move to: the emails it changed, for its Undo
+	 *  For Move to and Report spam: the emails it changed, for its Undo
 	 *  (`threads_undo_move`).
 	 */
 	moved: MovedEmail[],
