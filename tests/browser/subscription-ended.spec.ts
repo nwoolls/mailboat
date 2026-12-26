@@ -59,21 +59,40 @@ test("a license Polar hasn't confirmed for a week says it may come back", async 
   await expect(banner(page).getByText(/start again once Polar confirms it/)).toBeVisible();
 });
 
+test("renewing comes first for an ended subscription, a key when there's no license here", async ({
+  page,
+}) => {
+  const own = "Use your own Google Cloud project";
+  for (const [state, buttons] of [
+    ["endedRefused", ["Renew on Polar", "Enter a key", own]],
+    ["ended", ["Renew on Polar", "Enter a key", own]],
+    // Taken off this computer: the subscription may be fine, so nothing says to renew it.
+    ["none", ["Enter a key", "Open Polar", own]],
+  ] as const) {
+    await open(page, `&license=${state}&paused`);
+    await expect(banner(page).getByRole("button")).toHaveText([...buttons]);
+  }
+});
+
 test("Renew opens Polar's page", async ({ page }) => {
   await open(page, "&license=endedRefused&paused");
   await banner(page).getByRole("button", { name: "Renew on Polar" }).click();
   await expect.poll(() => order(page)).toContain("license_open:portal");
 });
 
-for (const state of ["endedRefused", "ended", "none"])
-  test(`Renew tried without luck (${state}): subscribing again opens the checkout, then the key`, async ({
+for (const [state, button, lead] of [
+  ["endedRefused", "Renew on Polar", /Nothing to renew there\?/],
+  ["ended", "Renew on Polar", /Nothing to renew there\?/],
+  ["none", "Open Polar", /No subscription there\?/],
+] as const)
+  test(`${button} tried without luck (${state}): subscribing again opens the checkout, then the key`, async ({
     page,
   }) => {
     await open(page, `&license=${state}&paused`);
     await expect(banner(page)).toBeVisible();
     await expect(again(page)).toHaveCount(0);
-    await banner(page).getByRole("button", { name: "Renew on Polar" }).click();
-    await expect(banner(page).getByText(/Nothing to renew there\?/)).toBeVisible();
+    await banner(page).getByRole("button", { name: button }).click();
+    await expect(banner(page).getByText(lead)).toBeVisible();
     await again(page).click();
     await expect.poll(() => order(page)).toContain("license_open:checkout");
     // A new subscription has a new key.
@@ -102,6 +121,17 @@ test("a banner that comes back starts over, without the line about subscribing a
   await setState(page, "endedRefused");
   await expect(banner(page)).toBeVisible();
   await expect(again(page)).toHaveCount(0);
+});
+
+test("removing this computer after Renew was tried starts the line over", async ({ page }) => {
+  await open(page, "&license=endedRefused&paused");
+  await banner(page).getByRole("button", { name: "Renew on Polar" }).click();
+  await expect(again(page)).toBeVisible();
+  await setState(page, "none");
+  await expect(banner(page).getByRole("button", { name: "Open Polar" })).toBeVisible();
+  await expect(again(page)).toHaveCount(0);
+  await banner(page).getByRole("button", { name: "Open Polar" }).click();
+  await expect(banner(page).getByText(/No subscription there\?/)).toBeVisible();
 });
 
 test("without a checkout in this build, there's no subscribing again", async ({ page }) => {

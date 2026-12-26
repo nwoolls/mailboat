@@ -16,11 +16,22 @@ export const openPolar = (page: PolarPage): Promise<boolean> =>
  * can't tell which it is. A new subscription has a new key, so once the
  * checkout is open, `onKey` opens the key's field.
  */
-export function SubscribeAgain({ onKey }: { onKey: () => void }) {
+export function SubscribeAgain({
+  noLicense = false,
+  onKey,
+}: {
+  /** No license on this computer, so Polar's page was opened to look, not to renew. */
+  noLicense?: boolean;
+  onKey: () => void;
+}) {
   const [failed, setFailed] = useState(false);
   return (
     <>
-      {failed ? "Couldn’t open your browser." : "Nothing to renew there?"}{" "}
+      {failed
+        ? "Couldn’t open your browser."
+        : noLicense
+          ? "No subscription there?"
+          : "Nothing to renew there?"}{" "}
       <button
         type="button"
         onClick={() =>

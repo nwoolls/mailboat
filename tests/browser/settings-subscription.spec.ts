@@ -309,8 +309,29 @@ test("a removed computer stays on the page, ready for a key", async ({ page }) =
   const settings = page.getByRole("region", { name: "Settings: Subscription" });
   await expect(settings.getByText("No license on this computer")).toBeVisible();
   await expect(page.getByText("billing@x.example")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Enter a key" })).toBeVisible();
+  await expect(settings.getByRole("button", { name: "Enter a key" })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Remove this/ })).toHaveCount(0);
+  // The subscription may be fine: Polar's page is offered, not renewing.
+  await expect(settings.getByRole("button", { name: "Open Polar" })).toBeVisible();
+  await expect(settings.getByRole("button", { name: "Renew on Polar" })).toHaveCount(0);
+});
+
+test("the key field asks for a new key only while the page shows the old one", async ({ page }) => {
+  for (const [state, label] of [
+    ["refused", "New license key"],
+    ["none", "License key"],
+  ] as const) {
+    await openSubscription(page, `&license=${state}`);
+    await inSettings(page, "Enter a key").click();
+    await expect(page.getByLabel(label, { exact: true })).toBeFocused();
+  }
+});
+
+test("on the free route, an ended license says the accounts don't use it", async ({ page }) => {
+  await openSubscription(page, "&license=endedRefused&freeAccounts");
+  const settings = page.getByRole("region", { name: "Settings: Subscription" });
+  await expect(settings.getByText("Your accounts don’t use this license.")).toBeVisible();
+  await expect(settings.getByText(/paused/)).toHaveCount(0);
 });
 
 test("a key being typed stays when a check says the old license still works", async ({ page }) => {
@@ -375,6 +396,20 @@ test("a license that works again takes the line about subscribing again away", a
   await expect(page.getByText("Checked with Polar today.")).toBeVisible();
   await setState("endedRefused");
   await expect(inSettings(page, "Renew on Polar")).toBeVisible();
+  await expect(inSettings(page, "Subscribe again")).toHaveCount(0);
+});
+
+test("removing this computer takes the line about subscribing again away", async ({ page }) => {
+  await openSubscription(page, "&license=endedRefused");
+  await inSettings(page, "Renew on Polar").click();
+  await expect(inSettings(page, "Subscribe again")).toBeVisible();
+  await page.getByRole("button", { name: /^Remove this (Mac|computer)$/ }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /^Remove this (Mac|computer)$/ })
+    .click();
+  const settings = page.getByRole("region", { name: "Settings: Subscription" });
+  await expect(settings.getByText("No license on this computer")).toBeVisible();
   await expect(inSettings(page, "Subscribe again")).toHaveCount(0);
 });
 
