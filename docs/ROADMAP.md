@@ -14143,6 +14143,13 @@ Releasing).*
       and Gmail's untrash doesn't put it back, so Undo now also moves the
       ones that were in the Inbox there. The Trash button, its key and
       Move to all had it.
+- [ ] Try the Trash Undo fix above on real Gmail, before 0.7.0 is released
+      *(owner, 2026-12-25)*. The tests use a stand-in for Gmail. In the
+      first beta with the fix (the one after 0.7.0-beta.3):
+      1. Move a conversation from the Inbox to Trash with Move to, then
+         press Undo.
+      2. Check that it is back in the Inbox, in the app and in Gmail on
+         the web.
 - [ ] Undo of Report spam on an archived conversation puts it in the Inbox
       *(found reading the code for the bug above, 2026-12-25; not yet
       tried)*. Undo runs Not spam, which always adds the Inbox. It should
