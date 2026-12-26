@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { commands, type Account, type LicenseInfo } from "../../../platform/tauri/bindings";
-import { unwrap } from "../../../platform/tauri/ipc";
+import type { Account, LicenseInfo } from "../../../platform/tauri/bindings";
 import { PauseIcon } from "../../../shared/ui/icons";
 import { endedBanner } from "../model/license";
+import { openPolar, SubscribeAgain } from "./SubscribeAgain";
 import { SwitchRoute } from "./SwitchRoute";
 
 const BUTTON =
@@ -11,7 +11,8 @@ const BUTTON =
 /**
  * Above the mail once the paid route has stopped (docs/PAID.md → When a
  * subscription ends): what happened, that the mail stays, and the ways on:
- * renew, enter a key, or switch to the user's own credentials. It can't be
+ * renew (or, once that was tried, subscribe again), enter a key, or switch
+ * to the user's own credentials. It can't be
  * dismissed, as sync stays stopped until one of them is done.
  */
 export function EndedBanner({
@@ -25,7 +26,10 @@ export function EndedBanner({
   onEnterKey: () => void;
 }) {
   const [switching, setSwitching] = useState(false);
+  // Renew on Polar opened Polar's page while this banner has been up.
+  const [renewing, setRenewing] = useState(false);
   const banner = endedBanner(info, accounts);
+  if (!banner && renewing) setRenewing(false);
   if (!banner && !switching) return null;
   return (
     <>
@@ -43,7 +47,11 @@ export function EndedBanner({
               {info?.portal && (
                 <button
                   type="button"
-                  onClick={() => void unwrap(commands.licenseOpen("portal")).catch(() => {})}
+                  onClick={() =>
+                    void openPolar("portal").then((opened) => {
+                      if (opened) setRenewing(true);
+                    })
+                  }
                   className="h-7 rounded-md bg-accent px-2.5 text-[12px] font-medium text-white hover:brightness-110"
                 >
                   Renew on Polar
@@ -56,6 +64,11 @@ export function EndedBanner({
                 Use your own Google Cloud project
               </button>
             </div>
+            {renewing && info?.checkout && (
+              <p className="mt-2.5 text-[12px] leading-normal text-content/60">
+                <SubscribeAgain onKey={onEnterKey} />
+              </p>
+            )}
           </div>
         </div>
       )}

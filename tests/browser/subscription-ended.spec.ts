@@ -11,6 +11,25 @@ const order = (page: Page) =>
 
 const banner = (page: Page) => page.getByRole("status", { name: "Subscription" });
 
+const again = (page: Page) => banner(page).getByRole("button", { name: "Subscribe again" });
+
+/** A check changes the license's state, and the page reads it again. */
+const setState = (page: Page, state: string) =>
+  page.evaluate(async (s) => {
+    const w = window as unknown as {
+      __setLicenseState: (state: string) => void;
+      __invalidateAll: () => Promise<void>;
+    };
+    w.__setLicenseState(s);
+    await w.__invalidateAll();
+  }, state);
+
+/** Two frames, so an answer already given has been drawn. */
+const drawn = (page: Page) =>
+  page.evaluate(
+    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+  );
+
 async function open(page: Page, query: string) {
   await page.goto(`/tests/browser/harness.html?mode=shell&synced=1${query}`);
   await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
@@ -44,6 +63,53 @@ test("Renew opens Polar's page", async ({ page }) => {
   await open(page, "&license=endedRefused&paused");
   await banner(page).getByRole("button", { name: "Renew on Polar" }).click();
   await expect.poll(() => order(page)).toContain("license_open:portal");
+});
+
+for (const state of ["endedRefused", "ended", "none"])
+  test(`Renew tried without luck (${state}): subscribing again opens the checkout, then the key`, async ({
+    page,
+  }) => {
+    await open(page, `&license=${state}&paused`);
+    await expect(banner(page)).toBeVisible();
+    await expect(again(page)).toHaveCount(0);
+    await banner(page).getByRole("button", { name: "Renew on Polar" }).click();
+    await expect(banner(page).getByText(/Nothing to renew there\?/)).toBeVisible();
+    await again(page).click();
+    await expect.poll(() => order(page)).toContain("license_open:checkout");
+    // A new subscription has a new key.
+    await expect(page.getByLabel("License key")).toBeFocused();
+  });
+
+test("the line about subscribing again stays while the subscription is still over", async ({
+  page,
+}) => {
+  await open(page, "&license=ended&paused");
+  await banner(page).getByRole("button", { name: "Renew on Polar" }).click();
+  await expect(again(page)).toBeVisible();
+  await setState(page, "endedRefused");
+  await expect(banner(page).getByText("Your subscription has ended")).toBeVisible();
+  await expect(again(page)).toBeVisible();
+});
+
+test("a banner that comes back starts over, without the line about subscribing again", async ({
+  page,
+}) => {
+  await open(page, "&license=endedRefused&paused");
+  await banner(page).getByRole("button", { name: "Renew on Polar" }).click();
+  await expect(again(page)).toBeVisible();
+  await setState(page, "active");
+  await expect(banner(page)).toHaveCount(0);
+  await setState(page, "endedRefused");
+  await expect(banner(page)).toBeVisible();
+  await expect(again(page)).toHaveCount(0);
+});
+
+test("without a checkout in this build, there's no subscribing again", async ({ page }) => {
+  await open(page, "&license=endedRefused&paused&checkout=0");
+  await banner(page).getByRole("button", { name: "Renew on Polar" }).click();
+  await expect.poll(() => order(page)).toContain("license_open:portal");
+  await drawn(page);
+  await expect(again(page)).toHaveCount(0);
 });
 
 test("Enter a key opens Subscription with its field, and a key ends the banner", async ({
