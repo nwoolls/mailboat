@@ -183,6 +183,12 @@ people already using the free route.
   that has opened the portal, a line under the buttons (and in Settings →
   Subscription) offers Subscribe again, which opens the checkout and the key
   field (owner's choice from a mockup, 2026-12-25).)*
+- One free trial per customer: the real store turns on Polar's **prevent
+  trial abuse** setting (owner, 2026-12-25). *(Tried in the sandbox the same
+  day. With the setting off, a new checkout with the same email address gave
+  another free trial. With it on, the checkout still offered the trial until
+  Start trial was pressed, and then asked that customer to pay. It refuses
+  an address that already has a running trial or subscription.)*
 
 ### Privacy
 
@@ -333,10 +339,6 @@ people already using the free route.
 - Whether a fully discounted "forever" subscription keeps its license key
   once the trial ends (the sandbox's trial ends 2026-12-30). It issues one.
 - What's new's own open questions (its roadmap item lists them).
-- Whether the real store turns on Polar's setting against repeated trials.
-  With it off, as in the sandbox on 2026-12-25, a new checkout with the same
-  email address gives another free trial. With it on, check first that
-  Subscribe again asks a returning customer to pay.
 
 ## Sources
 
