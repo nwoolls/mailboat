@@ -423,6 +423,8 @@ function alreadyDone(action: ThreadAction, was: StateBefore): boolean {
  * that were in the Inbox back too. Move to Trash also takes them out of the
  * Inbox, and Gmail's untrash doesn't bring that back, so its Undo then
  * moves the ones that were there to the Inbox (found in 0.7.0-beta.3).
+ * Report spam is the other way round: Not spam moves everything to the
+ * Inbox, so its Undo then archives the ones that weren't there.
  */
 export function undoActions(
   action: Exclude<ThreadAction, { kind: "move" }>,
@@ -451,6 +453,15 @@ export function undoActions(
       { action: inverse(action), ids: changed },
       ...(inbox.length > 0
         ? [{ action: { kind: "archive", archived: false } as const, ids: inbox }]
+        : []),
+    ];
+  }
+  if (action.kind === "spam" && action.spam) {
+    const archived = changed.filter((i) => before.get(i)?.inInbox === false);
+    return [
+      { action: inverse(action), ids: changed },
+      ...(archived.length > 0
+        ? [{ action: { kind: "archive", archived: true } as const, ids: archived }]
         : []),
     ];
   }

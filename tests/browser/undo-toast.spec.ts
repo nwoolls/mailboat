@@ -461,6 +461,40 @@ for (const early of [false, true])
     await expect(archive).toHaveAttribute("aria-label", /^Archive/);
   });
 
+for (const early of [false, true])
+  test(`Undo of Report spam, pressed ${early ? "before" : "after"} Gmail answers, leaves an archived conversation archived`, async ({
+    page,
+  }) => {
+    const { first } = await allMail(page);
+    const row = page.locator(`[data-thread-id="${first}"]`);
+    const archive = page.locator("[data-toolbar-end] button").first();
+    const toast = page.getByRole("status");
+    await row.click();
+    await page.keyboard.press("e");
+    await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox/);
+    await expect.poll(() => sent(page)).toEqual([`archived=true:${first}`]);
+    if (early) await page.evaluate(() => (window as unknown as Partly).__holdChanges());
+    await page.keyboard.press("!");
+    await expect(toast).toContainText("Conversation reported as spam");
+    if (early) await expect.poll(() => waiting(page)).toEqual(["spam=true"]);
+    else
+      await expect.poll(() => sent(page)).toEqual([`archived=true:${first}`, `spam=true:${first}`]);
+    await toast.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(toast).toContainText("Conversation archived");
+    if (early) await page.evaluate(() => (window as unknown as Partly).__releaseChanges());
+    // Not spam moves it to the Inbox, so it's archived again after.
+    await expect
+      .poll(() => sent(page))
+      .toEqual([
+        `archived=true:${first}`,
+        `spam=true:${first}`,
+        `spam=false:${first}`,
+        `archived=true:${first}`,
+      ]);
+    await row.click();
+    await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox/);
+  });
+
 test("Undo of a move to Trash from the Inbox puts the row back and opens it again", async ({
   page,
 }) => {

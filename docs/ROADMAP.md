@@ -14187,10 +14187,10 @@ Releasing).*
          press Undo.
       2. Check that it is back in the Inbox, in the app and in Gmail on
          the web.
-- [ ] Undo of Report spam on an archived conversation puts it in the Inbox
-      *(found reading the code for the bug above, 2026-12-25; not yet
-      tried)*. Undo runs Not spam, which always adds the Inbox. It should
-      go back to where it was, as the other Undos do.
+- [x] Undo of Report spam on an archived conversation put it in the Inbox
+      *(found reading the code for the bug above, 2026-12-25)*. Undo runs
+      Not spam, which always adds the Inbox. It now also archives the
+      conversations that weren't in the Inbox before.
 - [ ] Undo pressed between two accounts' answers can land after a later
       change *(found in the review of the Trash bug above, 2026-12-25; read
       in the code, not reproduced)*. An action on conversations of two
