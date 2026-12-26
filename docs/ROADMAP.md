@@ -13637,7 +13637,7 @@ Releasing).*
             answering that the page is there and the window opening the
             sheet, since the frame can't be looked into; release builds
             only, like the update check)*
-- [ ] On the first beta: try What's new at start. It runs only in a
+- [x] On the first beta: try What's new at start. It runs only in a
       release build, so the tests fake the app's side of it. After
       publishing 0.7.0-beta.0:
       1. Install it over 0.6.0. The What's new sheet opens by itself at
@@ -13646,8 +13646,8 @@ Releasing).*
       3. Turn off "Show what's new after an update" in Settings → About,
          then install the next beta. The sheet doesn't open.
       *(owner, 2026-12-23: steps 1 and 2 hold, on every 0.7.0 beta so far:
-      the sheet opens by itself at the first start of each one. Left:
-      step 3.)*
+      the sheet opens by itself at the first start of each one. Step 3
+      holds too, on 0.7.0-beta.3: owner, 2026-12-25)*
 
 ### Import
 
@@ -14118,6 +14118,18 @@ Releasing).*
       needs only those mailboxes in the export's new place. Demo mode's export has
       no such email yet: the release session adds one if the What's new
       page shows it.
+
+- [x] Undo of a move to Trash left the conversation out of the Inbox
+      *(owner, trying 0.7.0-beta.3, 2026-12-25)*. The toast said
+      "Conversation restored from Trash" and it opened in the reader, but
+      it was only in All Mail. Trashing takes a conversation out of the Inbox
+      and Gmail's untrash doesn't put it back, so Undo now also moves the
+      ones that were in the Inbox there. The Trash button, its key and
+      Move to all had it.
+- [ ] Undo of Report spam on an archived conversation puts it in the Inbox
+      *(found reading the code for the bug above, 2026-12-25; not yet
+      tried)*. Undo runs Not spam, which always adds the Inbox. It should
+      go back to where it was, as the other Undos do.
 
 ### If there's room
 

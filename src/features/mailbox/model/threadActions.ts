@@ -420,7 +420,9 @@ function alreadyDone(action: ThreadAction, was: StateBefore): boolean {
  * puts back both what it did: it unmutes the ones that weren't muted, and
  * moves back to the Inbox the ones that were there. Undo of Unmute mutes
  * again the ones that were muted, which archives, so it moves the ones
- * that were in the Inbox back too.
+ * that were in the Inbox back too. Move to Trash also takes them out of the
+ * Inbox, and Gmail's untrash doesn't bring that back, so its Undo then
+ * moves the ones that were there to the Inbox (found in 0.7.0-beta.3).
  */
 export function undoActions(
   action: Exclude<ThreadAction, { kind: "move" }>,
@@ -443,6 +445,15 @@ export function undoActions(
     ];
   }
   if (changed.length === 0) return [];
+  if (action.kind === "trash" && action.trashed) {
+    const inbox = changed.filter((i) => before.get(i)?.inInbox === true);
+    return [
+      { action: inverse(action), ids: changed },
+      ...(inbox.length > 0
+        ? [{ action: { kind: "archive", archived: false } as const, ids: inbox }]
+        : []),
+    ];
+  }
   if (action.kind !== "archive" || action.archived)
     return [{ action: inverse(action), ids: changed }];
   const trashed = changed.filter((i) => before.get(i)?.inTrash === true);
