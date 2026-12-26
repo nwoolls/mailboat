@@ -11,6 +11,10 @@ import type { SettingsSectionId } from "./sections";
  * the setting that decides it, read from the real settings so the page can't
  * drift from what the app does. Read-only; a row with a choice names the
  * section where it is made.
+ *
+ * One or two short sentences a row, in general words; the details go in the
+ * comments here (owner, 2026-12-26). When something changes, reword or
+ * generalize the row rather than add a sentence. A test caps the length.
  */
 export type PrivacyRow = {
   id:
@@ -25,10 +29,8 @@ export type PrivacyRow = {
   where: string;
   /** What it receives. */
   gets: string;
-  /** When it happens. */
-  when: string;
-  /** The current choice, in words. */
-  now: string;
+  /** The current choice, in words; none when there's nothing to choose. */
+  now: string | null;
   /** Where to change it, and the name of that section; none when nothing
    * changes it (mail always goes through Google). */
   change: { section: SettingsSectionId; label: string } | null;
@@ -55,16 +57,15 @@ function providerName(provider: string | null | undefined): string {
 export function cloudUses(ai: AiSettings): string[] {
   const uses: string[] = [];
   if (isCloudProvider(ai.listSummaries)) {
-    uses.push(`one-line summaries in the list (${providerName(ai.listSummaries)})`);
+    uses.push(`list summaries (${providerName(ai.listSummaries)})`);
   }
   // Settings saved without the field get the default, which is automatic.
-  const reader = ai.readerSummary ?? "auto";
-  if (reader !== "off" && isCloudProvider(ai.readerProvider)) {
-    const how = reader === "auto" ? "automatic" : "when you press Summarize";
-    uses.push(`the summary above a conversation, ${how} (${providerName(ai.readerProvider)})`);
+  if ((ai.readerSummary ?? "auto") !== "off" && isCloudProvider(ai.readerProvider)) {
+    uses.push(`conversation summaries (${providerName(ai.readerProvider)})`);
   }
   if (isCloudProvider(ai.writingProvider)) {
-    uses.push(`writing help, and translation Apple can't do (${providerName(ai.writingProvider)})`);
+    // Translation only where Apple can't do it.
+    uses.push(`writing help and translation (${providerName(ai.writingProvider)})`);
   }
   return uses;
 }
@@ -101,57 +102,34 @@ export function leavesRows(
   mailServers: number | null = 0,
   polar: PolarUse = "none",
 ): PrivacyRow[] {
-  const prefetch = settings.imagePrefetch;
-  const block = settings.remoteImages === "block";
-  const imagesNow = {
-    load: "Images load for everyone",
-    correspondents: "Images load for people you've written to",
-    block: "Images are blocked until you allow a sender",
-  }[settings.remoteImages];
-  // A reply, forward or reopened draft, and an image's right-click menu,
-  // ask the same hosts for the same images (`quote_preview`, `draft_rule`,
-  // `email_image`), so the row covers them without naming each.
-  let imagesWhen: string;
-  if (block) {
-    imagesWhen = prefetch
-      ? "Only for senders you've allowed: as their recent mail arrives, and when you open older mail."
-      : "Only when you open an email from a sender you've allowed.";
-  } else {
-    imagesWhen = prefetch
-      ? "As recent mail arrives (the last two weeks), so opening it usually makes no request. Older mail loads its images when you open it."
-      : "When you open an email.";
-  }
-
   const uses = cloudUses(settings.ai);
   const exists = new Set(accountIds);
   const read = new Set((settings.mcp.read ?? []).filter((id) => exists.has(id)));
   const drafts = new Set((settings.mcp.drafts ?? []).filter((id) => read.has(id)));
 
   return [
+    // Drafts, search words (typed or saved, when a search reaches past the
+    // mail stored here), imported mail (`mail_core::import`) and requests for
+    // contacts' photos (`contact_photos`) go to Google too.
     {
       id: "google",
       where: "Google",
-      gets: "Your mail and drafts, contacts and meeting invitations, and your search words, typed or saved, when a search reaches past the mail stored here.",
-      // `contact_photos`: the photos are downloaded from Google's image
-      // host after a sync pass, once the contacts are read.
-      // `mail_core::import`: an export's emails go to the account chosen.
-      when: "When the app syncs (a sync also downloads your contacts' photos), when you act on mail or import emails from an export, and when a list or search reaches older mail.",
-      now: "Always, for every account you add.",
+      gets: "Your mail, contacts, invitations and searches.",
+      now: null,
       change: null,
     },
-    // `mail_core::license::polar` (what's sent) and the watcher in
-    // `src-tauri/src/license.rs` (when). Paying happens in the browser.
+    // `mail_core::license::polar` (what's sent: the key, the IDs Polar gave
+    // the store and this computer, and Mac, Windows or Linux) and the watcher
+    // in `src-tauri/src/license.rs` (when: a key entered or removed, about
+    // once a day, and on coming back to the app while the license isn't
+    // confirmed). Paying happens in the browser.
     ...(polar !== "none"
       ? [
           {
             id: "polar" as const,
             where: "Polar, which sells the subscription",
-            gets: "Your license key, the IDs Polar gave the store and this computer, and whether this is a Mac, Windows or Linux computer. Nothing about your mail or Google accounts.",
-            when: "When a key is entered or removed here, about once a day, and when you come back to the app while Polar hasn't confirmed your license.",
-            now:
-              polar === "unread"
-                ? "Your license couldn't be read, so this may not apply to you."
-                : "Only while this computer has a license, or when you enter a key.",
+            gets: "Your license key and type of computer, to check your subscription. Nothing from your Google accounts.",
+            now: polar === "unread" ? "Your license couldn't be read." : null,
             // Settings lists Subscription only once the license is read.
             change:
               polar === "unread"
@@ -160,32 +138,37 @@ export function leavesRows(
           },
         ]
       : []),
+    // Test connection signs in too, without sending anything.
     {
       id: "mailServers",
       where: "Mail servers you add",
-      gets: "Mail you send from those addresses, and the user name and password each one signs in with.",
-      when:
-        mailServers === null
-          ? "When you send from an address with its own mail server. Test connection only signs in."
-          : mailServers
-            ? "When you send from one of them. Test connection only signs in."
-            : "Only the sign-in, when you press Test connection while adding an address.",
+      gets: "Mail sent through those servers, and your sign-ins.",
       now:
         mailServers === null
-          ? "The addresses set up with their own mail server couldn't be read."
-          : mailServers
-            ? mailServers === 1
-              ? "1 address sends through its own mail server."
-              : `${mailServers} addresses send through their own mail servers.`
-            : "No address sends through its own mail server.",
+          ? "Your mail servers couldn't be read."
+          : mailServers === 0
+            ? "No address uses its own mail server."
+            : mailServers === 1
+              ? "1 address uses its own mail server."
+              : `${mailServers} addresses use their own mail servers.`,
       change: { section: "accounts", label: "Accounts" },
     },
+    // `mail_core::mail::images`. Recent mail's images are downloaded as it
+    // arrives (`mail::prefetch`, a setting), older mail's when it's opened;
+    // hence "arrived or was opened". A reply, forward or reopened draft, and
+    // an image's right-click menu, ask the same hosts for the same images
+    // (`quote_preview`, `draft_rule`, `email_image`). A choice saved for a
+    // sender wins, except in Spam, which never loads images; Trash loads
+    // them only for senders allowed.
     {
       id: "images",
-      where: "Senders' image hosts",
-      gets: "A request for each remote image, which tells the sender the email arrived.",
-      when: imagesWhen,
-      now: `${imagesNow}. A choice you saved for a sender wins, except in Spam, which never loads images. Trash loads them only for senders you've allowed.`,
+      where: "Images in your mail",
+      gets: "Loading an email's images can tell the sender the email arrived or was opened.",
+      now: {
+        load: "Images load unless you block a sender. Spam and Trash are stricter.",
+        correspondents: "Images load for people you've written to. Spam and Trash are stricter.",
+        block: "Images are blocked unless you allow a sender. Spam never loads them.",
+      }[settings.remoteImages],
       change: { section: "viewing", label: "Viewing" },
     },
     // `mail_core::unsubscribe`: the one-click request goes from this
@@ -196,49 +179,37 @@ export function leavesRows(
     {
       id: "unsubscribe",
       where: "Mailing lists you leave",
-      gets: "A request to the list's own address saying you want no more of its mail, or an unsubscribe email from your address, as the list asks.",
-      when: "Only when you press Unsubscribe on an email and confirm.",
-      now: "Never on its own.",
+      gets: "An unsubscribe request, only when you ask.",
+      now: null,
       change: null,
     },
+    // The update check's file carries no version; a What's new page's address
+    // names its version (`mail_core::whats_new`), and the app asks for that
+    // page once after an update if `showWhatsNew` is on. On the paid route a
+    // required update is also looked for at once (`RequiredUpdateNotice`).
     {
       id: "updates",
       where: "The app's website and GitHub",
-      // The update check's file carries no version; a What's new page's
-      // address names its version (`mail_core::whats_new`).
-      gets: "A request for a small file, with no mail and not the app's version. Installing an update downloads it from GitHub. What's new shows a version's page from the website, which sees that version.",
-      when:
-        (settings.autoCheckUpdates
-          ? "At launch and about once a day, and when you press Check for updates, install or open What's new." +
-            // The paid route's `RequiredUpdateNotice`.
-            (polar !== "none" ? " Also at once when an update is required." : "")
-          : "When you press Check for updates, install an update or open What's new.") +
-        (settings.showWhatsNew
-          ? " After an update, it also asks for the new version's What's new page at start, until it finds it, and shows it once."
-          : ""),
-      now:
-        (settings.autoCheckUpdates ? "Checking automatically" : "Not checking automatically") +
-        (settings.updateChannel === "beta" ? ", on the Beta channel." : ".") +
-        (settings.showWhatsNew
-          ? " Showing what's new after an update."
-          : " Not showing what's new after an update."),
+      gets: "Requests for updates and What's new. Nothing from your mail.",
+      now: settings.autoCheckUpdates
+        ? "Checks for updates automatically."
+        : "Checks for updates only when you ask.",
       change: { section: "general", label: "General" },
     },
+    // `ai::tasks::write` sends the conversation being answered and the
+    // account's writing style with each writing request; summaries send only
+    // the conversation.
     {
       id: "cloudAi",
       where: "Claude or ChatGPT",
-      // `ai::tasks::write` sends the account's writing style with each
-      // writing request; summaries send only the conversation.
-      gets: "What you ask it to work on: a conversation to summarize or answer, or your draft, instructions and writing style when it helps you write. The provider may keep it or train on it.",
-      when: "",
-      now: uses.length ? `Used for ${uses.join("; ")}.` : "Nothing is set to a cloud provider.",
+      gets: "Mail, drafts and instructions used for AI. The provider may keep or train on this data.",
+      now: uses.length ? `Used for ${uses.join(", ")}.` : "Nothing is set to use a cloud provider.",
       change: { section: "ai", label: "AI" },
     },
     {
       id: "aiApps",
       where: "AI apps you allow",
-      gets: "The mail they search and read, over a connection on this computer.",
-      when: "",
+      gets: "Mail the apps search and read.",
       now: read.size
         ? `Can read ${read.size} of ${exists.size} accounts, and save drafts for ${drafts.size}.`
         : "Off for every account.",
@@ -255,14 +226,14 @@ export function leavesRows(
 export function notificationsLine(
   settings: Pick<AppSettings_Serialize, "notificationContent" | "newMailNotifications">,
 ): string {
-  if (!settings.newMailNotifications) return "New-mail notifications are off.";
+  if (!settings.newMailNotifications) return "Off for new mail.";
   switch (settings.notificationContent) {
     case "sender":
-      return "New-mail notifications show who sent the email, but not its subject or any sign-in code.";
+      return "Show only the sender.";
     case "nothing":
-      return "New-mail notifications say there is new mail, but not who sent it or what it says.";
+      return "Say only that there's new mail.";
     default:
-      return "New-mail notifications show the sender, the subject and any sign-in code, and stay in the system's list of notifications. Settings → Notifications can show less.";
+      return "Show the sender, subject and sign-in codes.";
   }
 }
 
@@ -280,66 +251,52 @@ export function staysOnThisComputer(
   // Settings saved without the field get the default, which keeps them.
   const keep = settings.ai.keepSummaries ?? true;
   return [
-    // `mail_core::db::cache` and `mail_core::sealed`; the opened copies are
-    // `sealed::OpenedCopies`, emptied at quit and at the next start.
+    // `mail_core::db::cache` and `mail_core::sealed`, encrypted with a key kept
+    // in the system keychain; the opened copies are `sealed::OpenedCopies`,
+    // emptied at quit and at the next start.
     {
-      title: "Mail cache",
-      text: `Your mail, with its attachments, your contacts' photos and up to ${settings.imageCacheMb} MB of downloaded images, encrypted with a key kept in the system keychain. An attachment or image you open in another app gets a temporary unencrypted copy.`,
+      title: "Stored mail",
+      text: `Your mail, attachments, contact photos and up to ${settings.imageCacheMb} MB of images, encrypted. Files you open in other apps are not encrypted.`,
     },
+    // `mail_core::license::Record`: the key is in the keychain; what
+    // Settings → Subscription shows of it is kept with the mail.
     {
-      title: "Passwords and sign-ins",
-      text: "Sign-in tokens, and the passwords of mail servers you add, kept in the system keychain, never in a file.",
+      title: polar === "none" ? "Passwords and sign-ins" : "Passwords, sign-ins and license key",
+      text: "Kept in the system keychain.",
     },
-    // `mail_core::license::Record`, and `mail_core::compose::kept`.
-    ...(polar !== "none"
-      ? [
-          {
-            title: "Your license",
-            text: "The license key is kept in the system keychain. What Settings → Subscription shows of it, the ID Polar gave this computer and when Polar last answered are kept with your mail.",
-          },
-          {
-            title: "A message waiting for an update",
-            text: "If a message you're writing can't be saved to Gmail until you update, it's kept with your mail until it's saved, sent or discarded.",
-          },
-        ]
-      : []),
     // `mail::shipment`: found when an email opens; Track package and View
-    // order open the carrier's or store's page only when clicked.
+    // order open the carrier's or store's page only when clicked. No "never
+    // leaves": an email given to a cloud provider has its number in it.
     {
-      title: "Search, codes and tracking numbers",
-      text: "Search, and finding sign-in codes and package tracking numbers, work on the mail stored here. A tracking number or order goes to its carrier, store or tracking site only when you click Track package or View order, which open that page in your browser.",
+      title: "Sign-in codes and tracking numbers",
+      text: "Found on this computer. Track package opens a page in your browser.",
     },
-    // `code_copy`: arboard's `exclude_from_history` on Windows (not
-    // `exclude_from_cloud`), `org.nspasteboard.ConcealedType` on the Mac,
-    // `x-kde-passwordManagerHint` on Linux.
+    // `email_menu::copy_text`: arboard's `exclude_from_history` on Windows
+    // (not `exclude_from_cloud`), `org.nspasteboard.ConcealedType` on the
+    // Mac, `x-kde-passwordManagerHint` on Linux. Only a mark: a clipboard
+    // manager may ignore it.
     {
       title: "Copied sign-in codes",
-      text: "A sign-in code you copy with its Copy button is marked as sensitive, so Windows clipboard history and clipboard managers that honor the mark leave it out or hide it. Clipboard sync to your other devices can still send it.",
+      text: "Marked as private for clipboard histories. Clipboard sync may still send codes.",
     },
-    {
-      title: "Apple Intelligence",
-      text: "Summaries and writing help from Apple Intelligence.",
-    },
+    { title: "Apple Intelligence", text: "Runs on this computer." },
     // `ai::summaries` and `ai::translations`, both cleared by
-    // `summaries::forget_unless_kept`.
+    // `summaries::forget_unless_kept`. Closing a translation deletes it.
     {
-      title: "Saved AI summaries and translations",
-      text: keep
-        ? "Kept with their conversation or email. A translation is deleted when you close it."
-        : "Only until you quit, since Keep saved summaries is off.",
+      title: "Saved summaries and translations",
+      text: keep ? "Kept with your mail." : "Kept only until you quit.",
     },
-    // Templates are shared by all accounts, and per-sender image and
-    // color choices are kept by address; suggestions removed are kept until
-    // restored; a saved search for one account and a writing style go
-    // with the account (`saved_searches`, `accounts.writing_style`).
+    // Templates, per-sender image and color choices and removed suggestions
+    // are kept for every account, so removing one keeps them; an account's
+    // saved searches, writing style and the lists it left go with it.
     {
       title: "Templates, searches and choices",
-      text: "Templates, saved searches, writing styles, addresses you removed from compose suggestions, the image and color choices you made for senders, and the mailing lists you unsubscribed from. Delete all data removes all of them. Removing an account deletes its saved searches, writing style and the lists it left, and keeps the rest.",
+      text: "Delete all data removes all of these.",
     },
     { title: "Notifications", text: notificationsLine(settings) },
     {
-      title: "No account, analytics or crash reports",
-      text: "There's no account with us, and the app sends no analytics or crash reports.",
+      title: "App accounts, analytics and crash reports",
+      text: "The app has none of these.",
     },
   ];
 }

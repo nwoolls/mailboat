@@ -39,7 +39,7 @@ test("Settings → Privacy names Polar only with a license here", async ({ page 
   }
   await openPrivacy("&license=active");
   await expect(row).toBeVisible();
-  await expect(page.getByText("Your license", { exact: true })).toBeVisible();
+  await expect(page.getByText("Passwords, sign-ins and license key")).toBeVisible();
   await page.getByRole("button", { name: /change in Subscription$/ }).click();
   expect(await order(page)).toContain("settings_select:subscription");
   // Not read: said so, with no button to a section Settings doesn't list.

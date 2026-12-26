@@ -385,8 +385,9 @@ mod tests {
 
     /// Every setting is decided to be, or not to be, about privacy
     /// (what leaves the computer, or how long it is kept). The ones that are
-    /// have a line on Settings → Privacy (`src/features/settings/model/privacy.ts`),
-    /// read from that setting. A new setting fails this test until it is
+    /// are covered by a line on Settings → Privacy
+    /// (`src/features/settings/model/privacy.ts`), which can be a general one:
+    /// it needn't name the setting. A new setting fails this test until it is
     /// listed in one of the two lists below, so adding one means deciding.
     /// Nested settings are named `group.field`, at any depth.
     const ON_THE_PRIVACY_PAGE: &[&str] = &[
@@ -468,7 +469,7 @@ mod tests {
             unlisted.is_empty() && stale.is_empty(),
             "Settings and the Privacy page's lists disagree. Not listed: {unlisted:?}. \
              Listed but gone: {stale:?}. Add a new setting to ON_THE_PRIVACY_PAGE (and \
-             to `privacy.ts` and its test) if it decides what leaves the computer or how \
+             check that a line in `privacy.ts` covers it) if it decides what leaves the computer or how \
              long data is kept, else to NOT_ABOUT_PRIVACY."
         );
     }
