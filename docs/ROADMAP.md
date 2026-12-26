@@ -13923,6 +13923,16 @@ Releasing).*
       and the cache's encryption key. Left: the owner decides whether the
       uninstaller should remove them too when the data is deleted, then the
       policy and Settings → Privacy say what happens.)*
+      *(Built 2026-12-25, branch `windows-uninstall-credentials`; the
+      owner chose to remove them: deleting the app's data on uninstall, by
+      the check box or `/DELETEAPPDATA`, also deletes the app's entries in
+      Credential Manager. A plain uninstall and an update keep them. The
+      cache's key opens only the cache deleted with it, and the app makes a
+      new one. A license key can be entered again, but its place on the
+      license isn't freed: only the app's own Delete all data and Remove
+      this computer ask Polar for that. Settings → Privacy says nothing
+      about uninstalling, so it stays as it is. Left: the check in the
+      Windows VM, then the policy's line, in this release's docs.)*
 
 - [x] With a newer WebKit, Reply with AI in a short reader leaves the
       reply's top below the reader's top *(found on Dependabot's #524,
@@ -14276,6 +14286,11 @@ Releasing).*
         `docs/FEATURES.md` line add labeling and archiving (each its own
         switch per account), and the AI apps picture shows the four
         switches. The policy's line changed with the feature.
+      - Uninstalling on Windows: the policy's "Retention and deletion" says
+        that uninstalling keeps the app's data unless the person chooses to
+        delete it, which then removes the sign-ins too (once checked in the
+        Windows VM). It doesn't say that Google's access ends: only
+        removing the account or Delete all data asks Google for that.
       - Contact photos: the policy's list of what leaves the computer says
         the app downloads contacts' photos from Google, and its list of what
         is stored adds them (deleted with the account and by Delete all

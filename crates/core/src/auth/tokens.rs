@@ -476,3 +476,23 @@ mod license_tests {
         assert!(!asked.load(std::sync::atomic::Ordering::SeqCst));
     }
 }
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    /// Uninstalling with the app's data deletes the entries whose names end
+    /// this way (`src-tauri/windows/installer.nsh`).
+    #[test]
+    fn saved_entries_are_named_as_the_uninstaller_looks_for_them() {
+        let entry = keyring::Entry::new(KEYCHAIN_SERVICE, &refresh_token_key("123")).unwrap();
+        let entry = entry
+            .get_credential()
+            .downcast_ref::<keyring::windows::WinCredential>()
+            .unwrap();
+        assert_eq!(
+            entry.target_name,
+            format!("google-refresh:123.{}", crate::brand::ID)
+        );
+    }
+}
