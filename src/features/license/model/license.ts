@@ -51,8 +51,18 @@ function when(ms: number, now: number): string {
 
 const PAUSED = "Gmail sync and sending are paused. Your mail stays here to read and search.";
 
-/** The license's state in words, for Settings → Subscription. */
-export function licenseStatus(info: LicenseInfo, now: number): LicenseStatus {
+/**
+ * The license's state in words, for Settings → Subscription. On the free
+ * route (`paid` false) a license that ended stops nothing.
+ */
+export function licenseStatus(info: LicenseInfo, now: number, paid = true): LicenseStatus {
+  const status = paidStatus(info, now);
+  return !paid && status.needsKey
+    ? { ...status, text: "Your accounts don’t use this license." }
+    : status;
+}
+
+function paidStatus(info: LicenseInfo, now: number): LicenseStatus {
   const until = info.until === null ? null : day(info.until);
   switch (info.state) {
     case "active":

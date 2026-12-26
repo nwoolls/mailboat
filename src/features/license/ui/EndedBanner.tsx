@@ -1,19 +1,22 @@
 import { useState } from "react";
 import type { Account, LicenseInfo } from "../../../platform/tauri/bindings";
-import { PauseIcon } from "../../../shared/ui/icons";
+import { SubscriptionIcon } from "../../../shared/ui/icons";
 import { endedBanner } from "../model/license";
 import { openPolar, SubscribeAgain } from "./SubscribeAgain";
 import { SwitchRoute } from "./SwitchRoute";
 
 const BUTTON =
   "h-7 rounded-md border border-stroke bg-background-base px-2.5 text-[12px] hover:bg-selection";
+const PRIMARY =
+  "h-7 rounded-md bg-accent px-2.5 text-[12px] font-medium text-white hover:brightness-110";
 
 /**
  * Above the mail once the paid route has stopped (docs/PAID.md → When a
  * subscription ends): what happened, that the mail stays, and the ways on:
  * renew (or, once that was tried, subscribe again), enter a key, or switch
- * to the user's own credentials. It can't be
- * dismissed, as sync stays stopped until one of them is done.
+ * to the user's own credentials. With no license here (this computer was
+ * taken off it), a key comes first, as the subscription may be fine. It
+ * can't be dismissed, as sync stays stopped until one of them is done.
  */
 export function EndedBanner({
   info,
@@ -26,11 +29,17 @@ export function EndedBanner({
   onEnterKey: () => void;
 }) {
   const [switching, setSwitching] = useState(false);
-  // Renew on Polar opened Polar's page while this banner has been up.
+  // Renew on Polar (or Open Polar) opened Polar's page while this banner has been up.
   const [renewing, setRenewing] = useState(false);
   const banner = endedBanner(info, accounts);
   if (!banner && renewing) setRenewing(false);
   if (!banner && !switching) return null;
+  const noLicense = info?.state === "none";
+  const enterKey = (
+    <button type="button" onClick={onEnterKey} className={noLicense ? PRIMARY : BUTTON}>
+      Enter a key
+    </button>
+  );
   return (
     <>
       {banner && (
@@ -39,11 +48,12 @@ export function EndedBanner({
           aria-label="Subscription"
           className="mx-2 mb-1 flex items-start gap-3 rounded-xl border border-stroke bg-content/[0.035] px-4 py-3.5"
         >
-          <PauseIcon size={16} className="mt-0.5 shrink-0 text-content/60" />
+          <SubscriptionIcon size={16} className="mt-0.5 shrink-0 text-content/60" />
           <div className="min-w-0 flex-1">
             <div className="text-[13px] font-medium">{banner.title}</div>
             <p className="mt-0.5 text-[12px] leading-normal text-content/60">{banner.text}</p>
             <div className="mt-2.5 flex flex-wrap gap-2">
+              {noLicense && enterKey}
               {info?.portal && (
                 <button
                   type="button"
@@ -52,21 +62,19 @@ export function EndedBanner({
                       if (opened) setRenewing(true);
                     })
                   }
-                  className="h-7 rounded-md bg-accent px-2.5 text-[12px] font-medium text-white hover:brightness-110"
+                  className={noLicense ? BUTTON : PRIMARY}
                 >
-                  Renew on Polar
+                  {noLicense ? "Open Polar" : "Renew on Polar"}
                 </button>
               )}
-              <button type="button" onClick={onEnterKey} className={BUTTON}>
-                Enter a key
-              </button>
+              {!noLicense && enterKey}
               <button type="button" onClick={() => setSwitching(true)} className={BUTTON}>
                 Use your own Google Cloud project
               </button>
             </div>
             {renewing && info?.checkout && (
               <p className="mt-2.5 text-[12px] leading-normal text-content/60">
-                <SubscribeAgain onKey={onEnterKey} />
+                <SubscribeAgain noLicense={noLicense} onKey={onEnterKey} />
               </p>
             )}
           </div>

@@ -845,8 +845,9 @@ bun run clean-start
    in the app, with a note to finish the checkout there and a link to open
    it again (a build without `PAID_POLAR_CHECKOUT` offers **Enter a license
    key** instead). Finish the checkout (the sandbox's 100% code, or its test
-   card), copy the key from Polar's email or the portal, and paste it. A
-   whole line from the email works too.
+   card), copy the key from the page Polar shows afterward or from the
+   portal, and paste it. Polar's email has no key in it, only a link to
+   that page.
 3. **Activate** checks the key with Polar, then shows "You're all set".
    A key Polar doesn't know says so; a key already on 3 computers, or one
    whose subscription ended, says it can't be used here. A line with two
@@ -886,8 +887,8 @@ steps try the same thing in the app:
    app while Polar's last answer wasn't a yes.
 3. **Start free trial**, and finish the checkout with no card and no
    discount code (a 100% discount code gives a subscription that never
-   ends). Copy the key from Polar's email or the portal, paste it, then add
-   a Gmail account.
+   ends). Copy the key from the page Polar shows afterward or from the
+   portal, paste it, then add a Gmail account.
 4. Wait until Polar says the trial ended (its email, or the subscription in
    the sandbox's dashboard).
 5. Leave the copy running until Settings → Subscription reads "Ending" (or

@@ -118,6 +118,15 @@ describe("licenseStatus", () => {
       "hasn’t confirmed the license for 7 days",
     );
   });
+
+  it("says nothing stops on the free route, whose accounts don't use the license", () => {
+    for (const state of ["refused", "ended", "endedRefused"] as const) {
+      const s = licenseStatus(at({ state }), now, false);
+      expect(s.label).toBe(licenseStatus(at({ state }), now).label);
+      expect(s.text).toBe("Your accounts don’t use this license.");
+    }
+    expect(licenseStatus(at({}), now, false).text).toBe("Checked with Polar today.");
+  });
 });
 
 describe("showsSubscription", () => {

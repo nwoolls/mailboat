@@ -186,7 +186,7 @@ function LicenseGroup({
 }) {
   // When the page opened is close enough for "today" or "yesterday".
   const [now] = useState(() => Date.now());
-  const status = licenseStatus(info, now);
+  const status = licenseStatus(info, now, paid);
   const [entering, setEntering] = useState(false);
   // Once open (here or from the banner), the field stays until the key is
   // accepted, Cancel, or leaving Subscription, even if a check meanwhile
@@ -211,7 +211,8 @@ function LicenseGroup({
           >
             {status.needsKey && !keyField && (
               <>
-                {info.portal && (
+                {/* With no license here, Plan and billing opens Polar. */}
+                {info.portal && info.state !== "none" && (
                   <Button
                     onClick={() =>
                       void openPolar("portal").then((opened) => {
@@ -247,6 +248,7 @@ function LicenseGroup({
       )}
       {keyField && (
         <KeyRow
+          another={info.displayKey !== null}
           onDone={() => {
             setEntering(false);
             onKeySeen();
@@ -258,7 +260,14 @@ function LicenseGroup({
 }
 
 /** A key pasted here, as on the first-launch key screen. */
-function KeyRow({ onDone }: { onDone: () => void }) {
+function KeyRow({
+  another,
+  onDone,
+}: {
+  /** The page shows the key in use above this. */
+  another: boolean;
+  onDone: () => void;
+}) {
   const [key, setKey] = useState("");
   const field = useRef<HTMLInputElement>(null);
   const activate = useActivateLicense();
@@ -275,7 +284,7 @@ function KeyRow({ onDone }: { onDone: () => void }) {
       }}
     >
       <label htmlFor="settings-license-key" className="text-[13px] font-medium text-content">
-        License key
+        {another ? "New license key" : "License key"}
       </label>
       <div className="mt-2 flex gap-2">
         <input

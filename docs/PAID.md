@@ -166,6 +166,10 @@ people already using the free route.
   Subscription with its field open) and Use your own Google Cloud project
   (the switch). It can't be dismissed. The accounts read "Sync paused" with
   a gray dot instead of showing an error. Seen in the demo with `MAILBOAT_DEMO_PAID=ended`.)*
+- *(Changed 2026-12-26: when the banner says "No license on this computer",
+  Enter a key comes first and Open Polar replaces Renew on Polar. The
+  computer was taken off the license, so the subscription may still be
+  active.)*
 - *(Built 2026-12-24: when someone comes back to the app and Polar's last
   answer wasn't a yes, the app asks Polar again, at most once a minute. If
   it had opened one of Polar's pages in the last hour, it asks again up to
@@ -188,7 +192,9 @@ people already using the free route.
   day. With the setting off, a new checkout with the same email address gave
   another free trial. With it on, the checkout still offered the trial until
   Start trial was pressed, and then asked that customer to pay. It refuses
-  an address that already has a running trial or subscription.)*
+  an address that already has a running trial or subscription.)* *(2026-12-26:
+  in the sandbox, an address that differed only in the part after a "+"
+  seemed to count as the same customer.)*
 
 ### Privacy
 

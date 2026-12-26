@@ -8,9 +8,10 @@ import { activationError } from "../../license/model/license";
 const openPolar = (page: PolarPage) => void unwrap(commands.licenseOpen(page)).catch(() => {});
 
 /**
- * The paid route's license key: pasted from Polar's email (a whole line
- * works; Rust picks out the key), then activated on this computer. Once
- * the license is active, a quiet tick and the way on to the accounts.
+ * The paid route's license key: copied from Polar's page after the checkout
+ * (its email only links there; Rust picks the key out of a longer paste),
+ * then activated on this computer. Once the license is active, a quiet tick
+ * and the way on to the accounts.
  */
 export function KeyStage({
   license,
@@ -66,7 +67,7 @@ function Entry({
             <span className="font-semibold">Finish the checkout in your browser.</span>
             <br />
             <span className="text-content/70">
-              Start the trial on Polar’s page, and Polar emails you a license key.
+              Start the trial on Polar’s page, then copy the license key shown there.
             </span>{" "}
             <button
               type="button"
@@ -83,7 +84,7 @@ function Entry({
       </h1>
       {!checkoutOpen && (
         <p className="mt-1 text-content/60">
-          When you start a trial or subscribe, Polar emails you a license key.{" "}
+          Polar shows you a license key when you start a trial or subscribe.{" "}
           {license?.checkout && (
             <button
               type="button"
@@ -153,21 +154,20 @@ function Entry({
       <section className="mt-5 border-t border-stroke pt-5">
         <h2 className="text-[13px] font-semibold">Where’s my key?</h2>
         <p className="mt-1.5 text-[13px] leading-relaxed text-content/60">
-          In the email from Polar, which can take a few minutes to arrive.{" "}
+          On Polar’s page, right after the checkout. Polar’s email links back to that page.{" "}
           {license?.portal && (
             <>
-              It’s also on{" "}
+              You can also copy the key from{" "}
               <button
                 type="button"
                 className="text-accent hover:underline"
                 onClick={() => openPolar("portal")}
               >
-                your Polar page
+                your Polar account
               </button>
-              , where you can copy it any time.{" "}
+              .
             </>
           )}
-          Pasting the whole line from the email works too.
         </p>
       </section>
     </form>
