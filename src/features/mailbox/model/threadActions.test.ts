@@ -572,7 +572,10 @@ describe("undoActions", () => {
         [id(1), id(3)],
         was(thread(1), thread(3, { inTrash: true, inInbox: false })),
       ),
-    ).toEqual([{ action: { kind: "trash", trashed: false }, ids: [id(1)] }]);
+    ).toEqual([
+      { action: { kind: "trash", trashed: false }, ids: [id(1)] },
+      { action: toInbox, ids: [id(1)] },
+    ]);
     expect(
       undoActions(
         { kind: "read", read: true },
@@ -599,9 +602,33 @@ describe("undoActions", () => {
       { action: { kind: "trash", trashed: true }, ids: [id(6)] },
     ]);
   });
+  it("takes conversations back out of the Trash, and to the Inbox if they were there", () => {
+    // Gmail's untrash leaves the Inbox out. 1 was in the Inbox, 2 archived.
+    const before = was(thread(1), thread(2, { inInbox: false }));
+    const toTrash = { kind: "trash", trashed: true } as const;
+    expect(undoActions(toTrash, [id(1), id(2)], before)).toEqual([
+      { action: { kind: "trash", trashed: false }, ids: [id(1), id(2)] },
+      { action: toInbox, ids: [id(1)] },
+    ]);
+    expect(undoActions(toTrash, [id(2)], before)).toEqual([
+      { action: { kind: "trash", trashed: false }, ids: [id(2)] },
+    ]);
+    // Restore's Undo is only back to the Trash.
+    expect(
+      undoActions(
+        { kind: "trash", trashed: false },
+        [id(3)],
+        was(thread(3, { inTrash: true, inInbox: false })),
+      ),
+    ).toEqual([{ action: toTrash, ids: [id(3)] }]);
+  });
   it("undoes a conversation whose state before isn't known, as before", () => {
     expect(undoActions({ kind: "archive", archived: true }, [id(9)], new Map())).toEqual([
       { action: { kind: "archive", archived: false }, ids: [id(9)] },
+    ]);
+    // Out of the Trash only: it may not have been in the Inbox.
+    expect(undoActions({ kind: "trash", trashed: true }, [id(9)], new Map())).toEqual([
+      { action: { kind: "trash", trashed: false }, ids: [id(9)] },
     ]);
   });
 });
