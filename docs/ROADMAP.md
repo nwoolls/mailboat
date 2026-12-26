@@ -13933,7 +13933,7 @@ Releasing).*
       An answer that comes late is still used: its notification is listed,
       or taken back right away if a take-back was asked for meanwhile.
 
-- [ ] Uninstalling on Windows *(found in review of Dependabot's #386,
+- [x] Uninstalling on Windows *(found in review of Dependabot's #386,
       2026-12-07; moved from 0.5.0's release docs, owner, 2026-12-08)*:
       the uninstaller's "Delete app data" check box deletes the app's
       folders in `%APPDATA%` and `%LOCALAPPDATA%` (the cache, settings and a saved Google credentials file), and since Tauri 2.13
@@ -13953,6 +13953,20 @@ Releasing).*
       and the cache's encryption key. Left: the owner decides whether the
       uninstaller should remove them too when the data is deleted, then the
       policy and Settings → Privacy say what happens.)*
+      *(Built 2026-12-25, branch `windows-uninstall-credentials`; the owner
+      chose to remove them: deleting the app's data on uninstall, by the
+      check box or `/DELETEAPPDATA`, also deletes the app's entries in
+      Credential Manager. A plain uninstall and an update keep them. The
+      cache's key opens only the cache, which is deleted at the same time.
+      If a file there couldn't be deleted, the app sets the old cache aside
+      at its next start and makes a new one, as for any lost key. A license
+      key can be entered again, but its place on the license isn't freed:
+      only the app's own Delete all data and Remove this computer ask Polar
+      for that. Settings → Privacy says nothing about uninstalling, so it
+      stays as it is. Checked 2026-12-26 in the Windows VM: the check box
+      and `/S /DELETEAPPDATA` deleted the app's entries and left two made-up
+      ones beside them, and a plain `/S` uninstall deleted none. The
+      policy's line follows in this release's docs.)*
 
 - [x] With a newer WebKit, Reply with AI in a short reader leaves the
       reply's top below the reader's top *(found on Dependabot's #524,
@@ -14334,6 +14348,11 @@ Releasing).*
         `docs/FEATURES.md` line add labeling and archiving (each its own
         switch per account), and the AI apps picture shows the four
         switches. The policy's line changed with the feature.
+      - Uninstalling on Windows: the policy's "Retention and deletion" says
+        that uninstalling keeps the app's data unless the person chooses to
+        delete it, which then removes the sign-ins and keys it saved too. It
+        doesn't say that Google's access ends: only removing the account
+        or Delete all data asks Google for that.
       - Contact photos: the policy's list of what leaves the computer says
         the app downloads contacts' photos from Google, and its list of what
         is stored adds them (deleted with the account and by Delete all
