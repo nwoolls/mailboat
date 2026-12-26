@@ -423,8 +423,7 @@ function alreadyDone(action: ThreadAction, was: StateBefore): boolean {
  * that were in the Inbox back too. Move to Trash also takes them out of the
  * Inbox, and Gmail's untrash doesn't bring that back, so its Undo then
  * moves the ones that were there to the Inbox (found in 0.7.0-beta.3).
- * For Report spam this only gives the toast's line (`undoMessage`): what
- * Undo does there goes email by email (`undoneByEmail`).
+ * Undo of Report spam isn't here: it goes email by email (`undoneByEmail`).
  */
 export function undoActions(
   action: Exclude<ThreadAction, { kind: "move" }>,
@@ -529,7 +528,7 @@ export const undoneByEmail = (
 
 /** What such an Undo does, for "Couldn’t …". */
 export const undoVerb = (action: ThreadAction): string =>
-  action.kind === "move" ? "undo the move" : actionVerb(inverse(action));
+  action.kind === "move" ? "undo the move" : "undo the spam report";
 
 /**
  * The action that puts things back (for Undo). A move has none: its Undo
@@ -588,7 +587,7 @@ export function actionMessage(action: ThreadAction, count: number): string | nul
   }
 }
 
-/** The line after Undo of a move. */
+/** The line after an Undo that goes email by email. */
 export const movedBackMessage = (count: number) => `${plural(count)} moved back`;
 
 /** The line for an Undo pressed before Gmail has answered the action. */
@@ -597,7 +596,8 @@ export function undoMessage(
   ids: readonly ThreadId[],
   before?: ReadonlyMap<ThreadId, StateBefore>,
 ): string | null {
-  if (action.kind === "move") return movedBackMessage(ids.length);
+  // Not "marked not spam": emails that were in Spam before stay there.
+  if (undoneByEmail(action)) return movedBackMessage(ids.length);
   if (action.kind === "labels") return actionMessage(inverse(action), ids.length);
   const steps = undoActions(action, ids, before);
   // Undo of Move to Inbox: some back to the Trash, the rest archived.

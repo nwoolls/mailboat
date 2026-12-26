@@ -1583,9 +1583,14 @@ const answer = (cmd: string, args: unknown): unknown => {
       ) {
         const view = (args as { query: ListArgs }).query.view;
         const inInboxOnly = inboxRows && view.kind === "system" && view.label === "inbox";
+        // One the app reported as spam is only in Spam, as in Rust's lists.
+        const spamToo = view.kind === "search" || (view.kind === "system" && view.label === "spam");
         return {
           threads: shellRows().filter(
-            (t) => !movedThreads.has(t.id) && (!inInboxOnly || t.inInbox !== false),
+            (t) =>
+              !movedThreads.has(t.id) &&
+              (!inInboxOnly || t.inInbox !== false) &&
+              (spamToo || !shellChanges.get(t.id)?.inSpam),
           ),
           nextCursor: null,
         };
