@@ -142,8 +142,8 @@ people already using the free route.
   license key at checkout, during the trial and with no card asked for, and
   the app's license code activated and checked it. Still to see: that the
   key keeps validating once the trial turns into the $0 subscription.
-  For the real store, limit such a code (one use per customer and a total
-  cap), or send each person a checkout link instead of a code.
+  In the real store, each person gets a code of their own that works once
+  (owner, 2026-12-25).
 
 ### When a subscription ends
 
