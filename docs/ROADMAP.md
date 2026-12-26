@@ -13978,11 +13978,12 @@ Releasing).*
       Dependabot's ignore is gone.)*
 
 - [x] Settings → Privacy was too long to read *(owner, 2026-12-26)*. Every
-      row now has one or two short sentences saying what leaves the computer
-      or stays on it. Rows about the license and about a message waiting for
-      an update are gone. The sign-in row covers the license key. A test limits the
-      length of each row's text, so later changes reword a row rather than
-      add to it.
+      row now says what leaves the computer or stays on it in one or two
+      short sentences, plus a line for the current choice where there is
+      one. Rows about the license and about a message waiting for an update
+      are gone. The sign-in row covers the license key. A test limits the
+      length of each text, so later changes reword a row rather than add
+      to it.
 
 - [x] The vacation banner was hard to read over a toy *(owner,
       2026-12-21)*. It's a light tint, so with an empty view the scene

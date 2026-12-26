@@ -153,9 +153,10 @@ export function leavesRows(
               : `${mailServers} addresses use their own mail servers.`,
       change: { section: "accounts", label: "Accounts" },
     },
-    // `mail_core::mail::images`. Recent mail's images are downloaded as it
-    // arrives (`mail::prefetch`, a setting), older mail's when it's opened;
-    // hence "arrived or was opened". A reply, forward or reopened draft, and
+    // `mail_core::mail::images`. With early downloads on (a setting), recent
+    // mail's images are downloaded as it arrives (`mail::prefetch`); opening
+    // an email downloads any allowed image that isn't stored here yet. Hence
+    // "arrived or was opened". A reply, forward or reopened draft, and
     // an image's right-click menu, ask the same hosts for the same images
     // (`quote_preview`, `draft_rule`, `email_image`). A choice saved for a
     // sender wins, except in Spam, which never loads images; Trash loads
@@ -165,9 +166,9 @@ export function leavesRows(
       where: "Images in your mail",
       gets: "Loading an email's images can tell the sender the email arrived or was opened.",
       now: {
-        load: "Images load unless you block a sender. Spam and Trash are stricter.",
-        correspondents: "Images load for people you've written to. Spam and Trash are stricter.",
-        block: "Images are blocked unless you allow a sender. Spam never loads them.",
+        load: "Images usually load. Spam and Trash are stricter.",
+        correspondents: "Images usually load only for people you've written to.",
+        block: "Images are blocked until you allow them. Spam never loads them.",
       }[settings.remoteImages],
       change: { section: "viewing", label: "Viewing" },
     },
@@ -184,9 +185,12 @@ export function leavesRows(
       change: null,
     },
     // The update check's file carries no version; a What's new page's address
-    // names its version (`mail_core::whats_new`), and the app asks for that
-    // page once after an update if `showWhatsNew` is on. On the paid route a
-    // required update is also looked for at once (`RequiredUpdateNotice`).
+    // names its version (`mail_core::whats_new`). After an update, with
+    // `showWhatsNew` on, the app asks for that page at each start until it's
+    // found, and shows it once. The Beta channel reads its own file from the
+    // same website (`beta_endpoint`). On the paid route a required update is
+    // also looked for at once, if automatic checks are on
+    // (`RequiredUpdateNotice`).
     {
       id: "updates",
       where: "The app's website and GitHub",
@@ -226,12 +230,12 @@ export function leavesRows(
 export function notificationsLine(
   settings: Pick<AppSettings_Serialize, "notificationContent" | "newMailNotifications">,
 ): string {
-  if (!settings.newMailNotifications) return "Off for new mail.";
+  if (!settings.newMailNotifications) return "Off.";
   switch (settings.notificationContent) {
     case "sender":
-      return "Show only the sender.";
+      return "Show the sender.";
     case "nothing":
-      return "Say only that there's new mail.";
+      return "Say there's new mail.";
     default:
       return "Show the sender, subject and sign-in codes.";
   }
@@ -256,7 +260,7 @@ export function staysOnThisComputer(
     // emptied at quit and at the next start.
     {
       title: "Stored mail",
-      text: `Your mail, attachments, contact photos and up to ${settings.imageCacheMb} MB of images, encrypted. Files you open in other apps are not encrypted.`,
+      text: `Your mail, attachments, contact photos and up to ${settings.imageCacheMb} MB of images, encrypted. Copies opened in other apps are not encrypted.`,
     },
     // `mail_core::license::Record`: the key is in the keychain; what
     // Settings → Subscription shows of it is kept with the mail.
@@ -293,7 +297,7 @@ export function staysOnThisComputer(
       title: "Templates, searches and choices",
       text: "Delete all data removes all of these.",
     },
-    { title: "Notifications", text: notificationsLine(settings) },
+    { title: "New-mail notifications", text: notificationsLine(settings) },
     {
       title: "App accounts, analytics and crash reports",
       text: "The app has none of these.",

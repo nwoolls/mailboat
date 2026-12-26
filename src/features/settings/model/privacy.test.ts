@@ -38,15 +38,8 @@ const ids = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 const row = (s: AppSettings, id: string, accounts = 2) =>
   leavesRows(s, ids(accounts)).find((r) => r.id === id)!;
 
-/** Every setting that changes the page's wording, in the choices that make it longest and shortest. */
+/** Each text on the page (a row's description, or its current choice), in every wording. */
 function everyText(): string[] {
-  const cloud = {
-    listSummaries: "chatgpt",
-    readerSummary: "auto",
-    readerProvider: "chatgpt",
-    writingProvider: "chatgpt",
-    keepSummaries: true,
-  } as AiSettings;
   const texts: string[] = [];
   const add = (s: AppSettings, servers: number | null, polar: PolarUse) => {
     for (const r of leavesRows(s, ids(12), servers, polar)) {
@@ -62,11 +55,19 @@ function everyText(): string[] {
   for (const notificationContent of ["everything", "sender", "nothing"] as const) {
     add(settings({ newMailNotifications: true, notificationContent }), 0, "none");
   }
+  const providers = ["apple", "claude", "chatgpt"] as const;
+  for (const listSummaries of providers) {
+    for (const readerProvider of providers) {
+      for (const writingProvider of providers) {
+        const ai = { listSummaries, readerProvider, writingProvider, keepSummaries: false };
+        add(settings({ ai: ai as AiSettings }), 0, "none");
+      }
+    }
+  }
   add(
     settings({
       autoCheckUpdates: false,
       imageCacheMb: 10_000,
-      ai: { ...cloud, keepSummaries: false },
       mcp: { read: ids(12), drafts: ids(12) } as AppSettings["mcp"],
     }),
     0,
@@ -81,7 +82,7 @@ function everyText(): string[] {
 it("keeps every text to two short sentences", () => {
   for (const text of everyText()) {
     expect(text.length, text).toBeLessThanOrEqual(130);
-    expect(text.match(/\.(\s|$)/g)?.length, text).toBeLessThanOrEqual(2);
+    expect(text.match(/[.!?](\s|$)/g)?.length, text).toBeLessThanOrEqual(2);
   }
 });
 
@@ -148,19 +149,15 @@ describe("what leaves the computer", () => {
     expect(cloudUses(ai)).toEqual(["conversation summaries (Claude)"]);
   });
 
-  it("says what the image setting does, and that Spam is always stricter", () => {
+  it("says what the image setting does, without promising it has no exceptions", () => {
     expect(row(settings(), "images").gets).toBe(
       "Loading an email's images can tell the sender the email arrived or was opened.",
     );
     const now = (remoteImages: AppSettings["remoteImages"]) =>
       row(settings({ remoteImages }), "images").now;
-    expect(now("load")).toBe("Images load unless you block a sender. Spam and Trash are stricter.");
-    expect(now("correspondents")).toBe(
-      "Images load for people you've written to. Spam and Trash are stricter.",
-    );
-    expect(now("block")).toBe(
-      "Images are blocked unless you allow a sender. Spam never loads them.",
-    );
+    expect(now("load")).toBe("Images usually load. Spam and Trash are stricter.");
+    expect(now("correspondents")).toBe("Images usually load only for people you've written to.");
+    expect(now("block")).toBe("Images are blocked until you allow them. Spam never loads them.");
   });
 
   it("says a search can reach Google, and that updates carry no mail", () => {
@@ -297,7 +294,7 @@ describe("what stays on the computer", () => {
       "Apple Intelligence",
       "Saved summaries and translations",
       "Templates, searches and choices",
-      "Notifications",
+      "New-mail notifications",
       "App accounts, analytics and crash reports",
     ]);
   });
@@ -306,7 +303,7 @@ describe("what stays on the computer", () => {
   // and the page says so, with the one exception: the copy another app opens.
   it("says the cache is encrypted, how many images it keeps, and that an opened copy isn't", () => {
     expect(text("Stored mail", { imageCacheMb: 1000 })).toBe(
-      "Your mail, attachments, contact photos and up to 1000 MB of images, encrypted. Files you open in other apps are not encrypted.",
+      "Your mail, attachments, contact photos and up to 1000 MB of images, encrypted. Copies opened in other apps are not encrypted.",
     );
   });
 
@@ -343,10 +340,10 @@ describe("what stays on the computer", () => {
     const line = (notificationContent: AppSettings["notificationContent"], on = true) =>
       notificationsLine({ notificationContent, newMailNotifications: on });
     expect(line("everything")).toBe("Show the sender, subject and sign-in codes.");
-    expect(line("sender")).toBe("Show only the sender.");
-    expect(line("nothing")).toBe("Say only that there's new mail.");
+    expect(line("sender")).toBe("Show the sender.");
+    expect(line("nothing")).toBe("Say there's new mail.");
     // With notifications off, it says so rather than describe them.
-    expect(line("everything", false)).toBe("Off for new mail.");
-    expect(text("Notifications", { notificationContent: "sender" })).toBe(line("sender"));
+    expect(line("everything", false)).toBe("Off.");
+    expect(text("New-mail notifications", { notificationContent: "sender" })).toBe(line("sender"));
   });
 });
