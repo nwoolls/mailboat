@@ -14217,15 +14217,8 @@ Releasing).*
          the app and in Gmail on the web.
       2. Do the same with a conversation that has an unsent draft. Check
          that Undo shows no error and the draft is still there.
-- [ ] Undo pressed between two accounts' answers can land after a later
-      change *(found in the review of the Trash bug above, 2026-12-25; read
-      in the code, not reproduced)*. An action on conversations of two
-      accounts waits for both answers before Undo runs for the account that
-      had already answered. A change made to that account's conversation
-      meanwhile goes first, and Undo then puts back what it replaced. It
-      takes two accounts, a slow answer and a quick second change. Archive
-      and Trash both have it. Holding a place for Undo in the account's queue
-      was tried and dropped (2026-12-12), as offline it blocked the queue.
+- Undo pressed between two accounts' answers can land after a later change:
+  *moved to "Later / unscheduled" → Open bugs, owner, 2026-12-26*
 
 ### If there's room
 
@@ -14686,6 +14679,18 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       before another, where the first account's Undo still waits for the
       second; Delete on a conversation's last email, which has an Undo of
       its own; and changes to single emails, which weren't looked at.)*
+
+- [ ] Undo pressed between two accounts' answers can land after a later
+      change *(found in the review of 0.7.0's "Undo of a move to Trash" bug,
+      2026-12-25; read in the code, not reproduced)*. An action on conversations of two
+      accounts waits for both answers before Undo runs for the account that
+      had already answered. A change made to that account's conversation
+      meanwhile goes first, and Undo then puts back what it replaced. It
+      takes two accounts, a slow answer and a quick second change. Archive,
+      Trash and Report spam all have it. Holding a place for Undo in the
+      account's queue was tried and dropped (2026-12-12), as offline it
+      blocked the queue. This is the first case left in the bug above.
+      *(moved from 0.7.0's Bugs, owner, 2026-12-26)*
 
 - [x] Esc doesn't put away a floating sidebar that came in under a resting
       pointer *(found 2026-11-16 in the Flaky Test Spike, through the
