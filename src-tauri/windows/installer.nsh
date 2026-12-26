@@ -38,7 +38,9 @@
 ; Best effort: an entry that can't be read or deleted is left.
 !macro DELETE_SAVED_CREDENTIALS
   StrLen $R0 ".${BUNDLEID}"
-  System::Call 'advapi32::CredEnumerateW(p 0, i 0, *i 0 .r0, *p 0 .r1) i .r2'
+  ; An output alone is ".r0". "0 .r0" would drop it: the dot skips a slot, and
+  ; after the input 0 that slot is the output's.
+  System::Call 'advapi32::CredEnumerateW(p 0, i 0, *i .r0, *p .r1) i .r2'
   ${If} $2 <> 0
     ${If} $0 > 0
       IntOp $0 $0 - 1
