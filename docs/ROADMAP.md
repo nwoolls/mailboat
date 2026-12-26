@@ -7227,6 +7227,29 @@ the way, and one bug in the app caused flaky failures; all three are in
         and the new one passed 12 of 12. Without the pause, the new one
         passed 20 of 20 (4 workers) and 4 of 4 on the slowed page.
 
+- [x] `reply-scroll.spec.ts`: "Reply with AI: a shorter reader keeps the
+      reply at the bottom" (line 339).
+      - 2026-12-25, CI on `main` after #571 (the paid option's banner and
+        settings; nothing in the reader or the reply), browser tests part
+        2 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/51873203070)):
+        300 ms after the reader was made 100 px shorter, it was still 100 px
+        from its end (`toBeLessThanOrEqual(2)`, line 347). The other 251
+        tests in that part passed. The job wasn't run again.
+      - Fixed 2026-12-25, branch `flaky-reply-shorter`, in the test. The app
+        hears of the reader's new size from a ResizeObserver, which reports
+        only when the page draws a frame. CI's trace has no screenshot
+        between the change and the check about 400 ms later, so the page
+        most likely drew no frame in that time. With those reports made
+        400 ms late, the old check read 100 as in CI, and the reply then
+        went back to the end by itself. The test now waits for the reader
+        to be back at its end, and so do five others in the file that
+        looked once after a set wait. With the reports 1 s late the old test
+        failed and the new one passed. With the app no longer watching the
+        reader's size, the new test still fails. The six tests passed 120
+        of 120 (20 repeats, 4 workers), and the file 34 of 34 on the slowed
+        page.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).

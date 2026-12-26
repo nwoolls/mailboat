@@ -192,6 +192,19 @@ async function fromEnd(page: Page) {
 }
 
 /**
+ * Waits for the stuck reply to be back at the reader's end after something
+ * changed size. The app hears of a new size (a ResizeObserver) only when the
+ * page draws a frame, and a busy CI runner drew none for 400 ms, so one look
+ * after a set wait found the reader still where it was (docs/ROADMAP.md →
+ * Flaky tests). A reply that was let go never comes back, and still fails.
+ */
+async function backAtEnd(page: Page) {
+  await expect
+    .poll(() => fromEnd(page), { message: "the reply is back at the reader's end" })
+    .toBeLessThanOrEqual(2);
+}
+
+/**
  * Opens Reply with AI in a 600px reader, where the reply fits with the
  * assistant open (so it sticks to the end), and waits for it to lay out.
  */
@@ -261,7 +274,7 @@ test("Reply with AI: scrolling back to the end sticks the reply again", async ({
     await new Promise((done) => setTimeout(done, 100));
   });
   await growReply(page);
-  expect(await fromEnd(page)).toBeLessThanOrEqual(2);
+  await backAtEnd(page);
 });
 
 /**
@@ -281,7 +294,7 @@ test("Reply: typing keeps the reply stuck to the bottom", async ({ page }) => {
   for (let i = 0; i < 4; i++) await page.keyboard.press("Enter");
   await page.keyboard.type("Thanks, see you then.");
   await growReply(page);
-  expect(await fromEnd(page)).toBeLessThanOrEqual(2);
+  await backAtEnd(page);
 });
 
 /**
@@ -332,19 +345,18 @@ test("Reply with AI: a press on the scroll bar alone keeps the reply stuck", asy
       .dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
   });
   await growReply(page);
-  expect(await fromEnd(page)).toBeLessThanOrEqual(2);
+  await backAtEnd(page);
 });
 
 /** The window made shorter: the stuck reply stays at the bottom. */
 test("Reply with AI: a shorter reader keeps the reply at the bottom", async ({ page }) => {
   await openReplyWithAi(page);
-  await page.evaluate(async () => {
+  await page.evaluate(() => {
     // Still tall enough for the reply to fit: one that no longer fits
     // brings the assistant into view instead (the tests at the end).
     document.querySelector<HTMLElement>("#root > div")!.style.height = "500px";
-    await new Promise((done) => setTimeout(done, 300));
   });
-  expect(await fromEnd(page)).toBeLessThanOrEqual(2);
+  await backAtEnd(page);
 });
 
 /**
@@ -696,7 +708,7 @@ test("Reply with AI: a pointer resting on an email counts only for a real scroll
     form.append(back);
     await new Promise((done) => setTimeout(done, 500));
   });
-  expect(await fromEnd(page)).toBeLessThanOrEqual(2);
+  await backAtEnd(page);
   // A scroll over the email, as its wheel shows (no event reaches the app):
   // let go.
   const before = await page.evaluate(async () => {
@@ -911,7 +923,7 @@ test("Reply with AI, a reply taller than the reader: scrolled back to the end, i
     await new Promise((done) => reader.addEventListener("scroll", done, { once: true }));
   });
   await growReply(page);
-  expect(await fromEnd(page)).toBeLessThanOrEqual(2);
+  await backAtEnd(page);
 });
 
 test("Writing a reply taller than the reader: opening the assistant brings it into view", async ({
