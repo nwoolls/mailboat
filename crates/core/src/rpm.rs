@@ -6,6 +6,10 @@
 //! signature" (2026-12-26). The app's packages have none; what vouches for an
 //! update is the updater's own signature. So the app checks that one, then
 //! tells `rpm` not to ask for its own. `rpm` still checks the package's digests.
+//!
+//! A workaround until the plugin does this itself: then this module and its
+//! caller (`install_package` in the app layer) go (docs/ROADMAP.md, "Issues
+//! filed upstream").
 
 use std::io::ErrorKind;
 use std::path::Path;

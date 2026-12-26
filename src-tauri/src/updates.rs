@@ -498,7 +498,8 @@ pub async fn update_download(app: AppHandle) -> CmdResult<()> {
 /// Installs the downloaded package: the updater plugin's work, except for an
 /// `.rpm`, which its `rpm -U` can't install on every system
 /// (`mail_core::rpm`). The plugin still gets its turn when `pkexec` couldn't
-/// get the administrator's rights, since it has other ways to ask.
+/// get the administrator's rights, since it has other ways to ask. A
+/// workaround until the plugin installs these itself.
 fn install_package(update: &Update, bytes: Vec<u8>) -> Result<(), CoreError> {
     #[cfg(target_os = "linux")]
     if tauri::utils::platform::bundle_type() == Some(tauri::utils::config::BundleType::Rpm) {
