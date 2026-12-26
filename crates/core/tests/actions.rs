@@ -1889,6 +1889,140 @@ async fn undo_of_move_to_returns_a_reply_the_cache_had_not_seen() {
     );
 }
 
+/// Undo of a spam report gives each email back what it had: one that was
+/// archived stays out of the Inbox, one already in Spam stays there, and a
+/// draft comes out with the rest.
+#[tokio::test]
+async fn undo_of_a_spam_report_puts_each_email_back() {
+    for labels in [
+        [&["INBOX"][..], &["INBOX", "UNREAD"][..]],
+        [&[], &["Label_1"]],
+        [&["SPAM"], &["INBOX"]],
+        [&["SPAM"], &["SPAM"]],
+        [&["TRASH"], &["TRASH"]],
+        [&["INBOX"], &["DRAFT"]],
+    ] {
+        let server = accepting().await;
+        let db = Db::open_in_memory().unwrap();
+        let a = add_account(&db, "a");
+        create_label(&db, a, "Label_1", "Work");
+        let t1 = load_t1_with(&db, a, labels);
+        let before = email_labels(&db, t1);
+        let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+        let (applied, moved) = actions::set_spam(&db, gmail_for, &[t1], true)
+            .await
+            .unwrap();
+        assert_eq!(applied.changed, vec![t1]);
+        assert!(query::thread_summary(&db.conn(), t1).unwrap().in_spam);
+
+        actions::undo_move(&db, gmail_for, &moved).await.unwrap();
+        assert_eq!(email_labels(&db, t1), before, "{labels:?}");
+        // Gmail is asked for the same, and nothing about an email that was
+        // already as the report left it.
+        let mut undo = asked(&server).await.split_off(1);
+        undo.sort_by(|a, b| a.0.cmp(&b.0));
+        let expected: Vec<_> = ["m1", "m2"]
+            .into_iter()
+            .zip(labels)
+            .filter(|(_, had)| !had.contains(&"SPAM"))
+            .map(|(id, had)| {
+                let inbox: &[&str] = if had.contains(&"INBOX") {
+                    &["INBOX"]
+                } else {
+                    &[]
+                };
+                modify(id, inbox, &["SPAM"])
+            })
+            .collect();
+        assert_eq!(undo, expected, "{labels:?}");
+    }
+}
+
+/// A reply that reached Gmail but not the cache was reported with the rest,
+/// and goes back to the Inbox, unless the conversation had emails in Spam
+/// before: then it may have been there too.
+#[tokio::test]
+async fn undo_of_a_spam_report_returns_a_reply_the_cache_had_not_seen() {
+    for (had, back) in [(&[][..], true), (&["SPAM"][..], false)] {
+        let server = MockServer::start().await;
+        let email = |id: &str, labels: &[&str]| serde_json::json!({ "id": id, "threadId": "t1", "labelIds": labels });
+        Mock::given(method("POST"))
+            .and(path("/gmail/v1/users/me/threads/t1/modify"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "id": "t1",
+                "messages": [
+                    email("m1", &["SPAM"]),
+                    email("m2", &["SPAM"]),
+                    email("m3", &["SPAM", "UNREAD"]),
+                    email("m4", &["SPAM", "SENT"]),
+                ]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+            .mount(&server)
+            .await;
+        let db = Db::open_in_memory().unwrap();
+        let a = add_account(&db, "a");
+        let t1 = load_t1_with(&db, a, [had, had]);
+        let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+        let (_, moved) = actions::set_spam(&db, gmail_for, &[t1], true)
+            .await
+            .unwrap();
+        actions::undo_move(&db, gmail_for, &moved).await.unwrap();
+        let mut undo = asked(&server).await.split_off(1);
+        undo.sort_by(|a, b| a.0.cmp(&b.0));
+        let expected = if back {
+            vec![
+                modify("m1", &[], &["SPAM"]),
+                modify("m2", &[], &["SPAM"]),
+                modify("m3", &["INBOX"], &["SPAM"]),
+                modify("m4", &[], &["SPAM"]),
+            ]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(undo, expected);
+    }
+}
+
+/// A conversation Gmail refused to report has nothing to undo, and each
+/// account's emails are listed under their own account.
+#[tokio::test]
+async fn a_spam_report_lists_only_the_emails_gmail_took_by_account() {
+    let good = accepting().await;
+    let bad = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(400))
+        .mount(&bad)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let b = add_account(&db, "b");
+    let c = add_account(&db, "c");
+    let threads = [a, b, c].map(|x| load_t1_with(&db, x, [&["INBOX"], &[]]));
+    let servers = HashMap::from([(a, good.uri()), (b, bad.uri()), (c, good.uri())]);
+    let gmail_for = |acct: AccountId| Ok::<GmailClient, CoreError>(client(&servers[&acct]).0);
+    let (applied, moved) = actions::set_spam(&db, gmail_for, &threads, true)
+        .await
+        .unwrap();
+    assert_eq!(applied.refused, vec![threads[1]]);
+    let of: Vec<_> = moved
+        .iter()
+        .map(|m| (m.account, m.thread, m.gmail_message_id.as_str()))
+        .collect();
+    assert_eq!(
+        of,
+        [
+            (a, threads[0], "m1"),
+            (a, threads[0], "m2"),
+            (c, threads[2], "m1"),
+            (c, threads[2], "m2"),
+        ]
+    );
+}
+
 /// SQLite gives a deleted label's ID to the next one made, so Undo goes by
 /// Gmail's IDs: the new label isn't put on mail that never had it.
 #[tokio::test]

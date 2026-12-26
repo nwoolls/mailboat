@@ -423,8 +423,8 @@ function alreadyDone(action: ThreadAction, was: StateBefore): boolean {
  * that were in the Inbox back too. Move to Trash also takes them out of the
  * Inbox, and Gmail's untrash doesn't bring that back, so its Undo then
  * moves the ones that were there to the Inbox (found in 0.7.0-beta.3).
- * Report spam is the other way round: Not spam moves everything to the
- * Inbox, so its Undo then archives the ones that weren't there.
+ * For Report spam this only gives the toast's line (`undoMessage`): what
+ * Undo does there goes email by email (`undoneByEmail`).
  */
 export function undoActions(
   action: Exclude<ThreadAction, { kind: "move" }>,
@@ -453,15 +453,6 @@ export function undoActions(
       { action: inverse(action), ids: changed },
       ...(inbox.length > 0
         ? [{ action: { kind: "archive", archived: false } as const, ids: inbox }]
-        : []),
-    ];
-  }
-  if (action.kind === "spam" && action.spam) {
-    const archived = changed.filter((i) => before.get(i)?.inInbox === false);
-    return [
-      { action: inverse(action), ids: changed },
-      ...(archived.length > 0
-        ? [{ action: { kind: "archive", archived: true } as const, ids: archived }]
         : []),
     ];
   }
@@ -524,6 +515,21 @@ export function labelUndo(
     ];
   });
 }
+
+/**
+ * Whether Undo gives each email back the labels it had, as Rust listed them
+ * (`threads_undo_move`), rather than running another action: for a move, and
+ * for Report spam, since Not spam would also bring an archived conversation
+ * to the Inbox and take out emails that were in Spam before.
+ */
+export const undoneByEmail = (
+  action: ThreadAction,
+): action is Extract<ThreadAction, { kind: "move" }> | { kind: "spam"; spam: true } =>
+  action.kind === "move" || (action.kind === "spam" && action.spam);
+
+/** What such an Undo does, for "Couldn’t …". */
+export const undoVerb = (action: ThreadAction): string =>
+  action.kind === "move" ? "undo the move" : actionVerb(inverse(action));
 
 /**
  * The action that puts things back (for Undo). A move has none: its Undo

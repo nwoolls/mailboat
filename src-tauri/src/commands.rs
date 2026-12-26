@@ -914,7 +914,7 @@ pub struct ThreadsChanged {
     /// For a label change: the emails it changed in the conversations
     /// that went through, for an exact Undo (`label_changes`).
     pub labels: Vec<mail_core::actions::LabelChanged>,
-    /// For Move to: the emails it changed, for its Undo
+    /// For Move to and Report spam: the emails it changed, for its Undo
     /// (`threads_undo_move`).
     pub moved: Vec<mail_core::actions::MovedEmail>,
 }
@@ -1160,15 +1160,17 @@ pub async fn threads_set_spam(
     thread_ids: Vec<ThreadId>,
     spam: bool,
 ) -> CmdResult<ThreadsChanged> {
-    mail_core::actions::set_spam(
+    let (applied, moved) = mail_core::actions::set_spam(
         &state.db,
         |account| state.gmail_for(account),
         &thread_ids,
         spam,
     )
-    .await
-    .map(ThreadsChanged::from)
-    .map_err(AppError::from)
+    .await?;
+    Ok(ThreadsChanged {
+        moved,
+        ..applied.into()
+    })
 }
 
 /// Mutes or unmutes threads (`mail_core::mute`). Routed per account like
@@ -1241,7 +1243,7 @@ pub async fn threads_move_to_label(
     })
 }
 
-/// Undo of `threads_move_to_label`: each email's labels as they were.
+/// Undo of `threads_move_to_label` and of a spam report: each email's labels as they were.
 #[tauri::command]
 #[specta::specta]
 pub async fn threads_undo_move(

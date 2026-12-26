@@ -622,19 +622,6 @@ describe("undoActions", () => {
       ),
     ).toEqual([{ action: toTrash, ids: [id(3)] }]);
   });
-  it("takes conversations back out of Spam, and archives those that weren't in the Inbox", () => {
-    // Not spam moves to the Inbox. 1 was in the Inbox, 2 archived, and 3
-    // has no state noted: it may have been in the Inbox.
-    const before = was(thread(1), thread(2, { inInbox: false }));
-    const report = { kind: "spam", spam: true } as const;
-    expect(undoActions(report, [id(1), id(2), id(3)], before)).toEqual([
-      { action: { kind: "spam", spam: false }, ids: [id(1), id(2), id(3)] },
-      { action: { kind: "archive", archived: true }, ids: [id(2)] },
-    ]);
-    expect(undoActions(report, [id(1)], before)).toEqual([
-      { action: { kind: "spam", spam: false }, ids: [id(1)] },
-    ]);
-  });
   it("undoes a conversation whose state before isn't known, as before", () => {
     expect(undoActions({ kind: "archive", archived: true }, [id(9)], new Map())).toEqual([
       { action: { kind: "archive", archived: false }, ids: [id(9)] },

@@ -117,6 +117,14 @@ type Partly = {
 const sent = (page: Page) =>
   page.evaluate(() => [...((window as unknown as Partly).__threadsSent ?? [])]);
 
+/** The Undos sent that put emails' labels back. */
+const putBack = (page: Page) =>
+  page.evaluate(() =>
+    ((window as unknown as { __order?: string[] }).__order ?? []).filter((c) =>
+      c.startsWith("threads_undo_move:"),
+    ),
+  );
+
 /**
  * Two unopened conversations picked in the Inbox, the second refused by
  * Gmail. `extra` adds to the harness's URL.
@@ -480,20 +488,57 @@ for (const early of [false, true])
     else
       await expect.poll(() => sent(page)).toEqual([`archived=true:${first}`, `spam=true:${first}`]);
     await toast.getByRole("button", { name: "Undo", exact: true }).click();
-    await expect(toast).toContainText("Conversation archived");
+    await expect(toast).toContainText("Conversation marked not spam");
     if (early) await page.evaluate(() => (window as unknown as Partly).__releaseChanges());
-    // Not spam moves it to the Inbox, so it's archived again after.
-    await expect
-      .poll(() => sent(page))
-      .toEqual([
-        `archived=true:${first}`,
-        `spam=true:${first}`,
-        `spam=false:${first}`,
-        `archived=true:${first}`,
-      ]);
+    // Its emails are put back, not Not spam, which moves it to the Inbox.
+    await expect.poll(() => putBack(page)).toEqual([`threads_undo_move:m${first * 1000 + 1}`]);
     await row.click();
     await expect(archive).toHaveAttribute("aria-label", /^Move to Inbox/);
+    expect(await sent(page)).toEqual([`archived=true:${first}`, `spam=true:${first}`]);
   });
+
+for (const early of [false, true])
+  test(`Undo of Report spam, pressed ${early ? "before" : "after"} Gmail answers, says when Gmail refuses it`, async ({
+    page,
+  }) => {
+    const { first } = await allMail(page);
+    const toast = page.getByRole("status");
+    await page.locator(`[data-thread-id="${first}"]`).click();
+    if (early) await page.evaluate(() => (window as unknown as Partly).__holdChanges());
+    await page.keyboard.press("!");
+    if (early) await expect.poll(() => waiting(page)).toEqual(["spam=true"]);
+    else await expect.poll(() => sent(page)).toEqual([`spam=true:${first}`]);
+    if (!early)
+      await page.evaluate(
+        () =>
+          ((window as unknown as { __refuseThreadChange?: boolean }).__refuseThreadChange = true),
+      );
+    await toast.getByRole("button", { name: "Undo", exact: true }).click();
+    if (early) {
+      await releaseOne(page);
+      await expect.poll(() => waiting(page)).toEqual([""]);
+      await page.evaluate(
+        () =>
+          ((window as unknown as { __refuseThreadChange?: boolean }).__refuseThreadChange = true),
+      );
+      await releaseOne(page);
+    }
+    await expect(toast).toContainText("Couldn’t mark as not spam: Gmail refused the change");
+    expect(await putBack(page)).toEqual([]);
+  });
+
+test("Undo of Report spam on two accounts' conversations is sent to each", async ({ page }) => {
+  const { first, second } = await pickTwoAndRefuseOne(page, "&accounts=2&workRows=1");
+  await page.evaluate(() => ((window as unknown as Partly).__refuseThreads = []));
+  await page.keyboard.press("!");
+  const toast = page.getByRole("status");
+  await expect.poll(() => sent(page)).toHaveLength(2);
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(toast).toContainText("2 conversations marked not spam");
+  await expect
+    .poll(async () => (await putBack(page)).toSorted())
+    .toEqual([first, second].map((id) => `threads_undo_move:m${id * 1000 + 1}`).toSorted());
+});
 
 test("Undo of a move to Trash from the Inbox puts the row back and opens it again", async ({
   page,

@@ -112,6 +112,8 @@ import {
   undoActions,
   labelState,
   undoMessage,
+  undoneByEmail,
+  undoVerb,
   leavingAfterUndo,
   moveTo,
   labelToggle,
@@ -1318,10 +1320,11 @@ export function Shell() {
             left.length,
             undoSaid,
           );
-        else if (action.kind === "move") {
-          if (left.length > 0 && done.moved.length > 0)
-            mutateThreads({ ids: left, action, undoMove: done.moved }).catch((error: Error) =>
-              undoFailed({ verb: "undo the move", error }),
+        else if (undoneByEmail(action)) {
+          const moved = done.moved.filter((m) => !itself.has(m.thread));
+          if (moved.length > 0)
+            mutateThreads({ ids: left, action, undoMove: moved }).catch((error: Error) =>
+              undoFailed({ verb: undoVerb(action), error }),
             );
         } else {
           moveOnAfterUndo(leavingAfterUndo(undoActions(action, done.changed, done.before), leaves));
@@ -1378,7 +1381,7 @@ export function Shell() {
                         // do it as Undo runs), so the line Undo shows stays
                         // (code review).
                         queueMicrotask(() => undoOf(result));
-                        if (action.kind === "move") say(undoMessage(action, result.changed));
+                        if (undoneByEmail(action)) say(undoMessage(action, result.changed));
                         // Only a conversation that went through comes back.
                         reopen(leaving.filter((id) => result.changed.includes(id)));
                       },
@@ -1405,7 +1408,7 @@ export function Shell() {
                 run: () => {
                   undoPressed = true;
                   // Once Gmail has answered, the Undo's own action says it.
-                  if (action.kind === "move" || (!answered && !undoWith)) {
+                  if (undoneByEmail(action) || (!answered && !undoWith)) {
                     say(undoMessage(action, ids, shown));
                     undoSaid = true;
                   }

@@ -596,7 +596,7 @@ pub fn label_changes(
     Ok(changes)
 }
 
-/// An email Move to changed, and the labels it gained and lost (user labels,
+/// An email Move to or Report spam changed, and the labels it gained and lost (user labels,
 /// and INBOX, SPAM or TRASH), so Undo can put back exactly those. Labels go
 /// by their Gmail IDs, within the account: the cache can give a deleted
 /// label's own ID to a new one before Undo is pressed.
@@ -742,8 +742,8 @@ pub async fn move_to_label(
     Ok((applied, moved))
 }
 
-/// Undo of `move_to_label`: each email gets back the labels it lost and
-/// loses the one it gained. Emails that changed alike go together; every
+/// Undo of `move_to_label` and of a spam report (`set_spam`): each email
+/// gets back the labels it lost and loses the one it gained. Emails that changed alike go together; every
 /// one is tried, and the first error comes back. A label deleted since is
 /// left out.
 pub async fn undo_move(
@@ -885,18 +885,91 @@ async fn empty_account_spam(
 
 /// Reports threads as spam (out of the Inbox, into Spam, as Gmail does) or
 /// as not spam (back to the Inbox). Routed per account like the others.
+///
+/// A report answers with what each email gained and lost, for `undo_move`:
+/// Not spam alone would put an archived conversation in the Inbox, and take
+/// out of Spam emails that were there before. Drafts are listed too, since
+/// Gmail marks them Spam with the rest of their conversation.
 pub async fn set_spam(
     db: &Db,
     gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
     threads: &[ThreadId],
     spam: bool,
-) -> Result<Applied> {
-    let plans = if spam {
-        system_plan(db, threads, &[SPAM], &[INBOX])?
-    } else {
-        system_plan(db, threads, &[INBOX], &[SPAM])?
-    };
-    apply(db, gmail_for, plans, Remote::Modify).await?.finish()
+) -> Result<(Applied, Vec<MovedEmail>)> {
+    if !spam {
+        let plans = system_plan(db, threads, &[INBOX], &[SPAM])?;
+        let applied = apply(db, gmail_for, plans, Remote::Modify).await?;
+        return Ok((applied.finish()?, Vec::new()));
+    }
+    let plans = system_plan(db, threads, &[SPAM], &[INBOX])?;
+    let mut moved = Vec::new();
+    let mut accounts: BTreeMap<ThreadId, AccountId> = BTreeMap::new();
+    let mut known: BTreeSet<(ThreadId, String)> = BTreeSet::new();
+    let mut had_spam: BTreeSet<ThreadId> = BTreeSet::new();
+    for (&account, plan) in &plans {
+        for &(thread, _) in &plan.threads {
+            accounts.insert(thread, account);
+            let emails = store::thread_email_labels(&db.conn(), thread)?;
+            for email in emails {
+                let has = |l: &str| email.labels.iter().any(|x| x.gmail_label_id == l);
+                known.insert((thread, email.gmail_message_id.clone()));
+                let (in_spam, in_inbox) = (has(SPAM), has(INBOX));
+                if in_spam {
+                    had_spam.insert(thread);
+                }
+                if !in_spam || in_inbox {
+                    moved.push(reported(
+                        account,
+                        thread,
+                        email.gmail_message_id,
+                        !in_spam,
+                        in_inbox,
+                    ));
+                }
+            }
+        }
+    }
+    let applied = apply(db, gmail_for, plans, Remote::Modify)
+        .await?
+        .finish()?;
+    moved.retain(|m| applied.changed.contains(&m.thread));
+    // A reply the cache hadn't seen was reported too. As for Move to, it
+    // was in the Inbox unless it was sent, a draft or in the Trash, and in a
+    // conversation with emails already in Spam it stays there.
+    for (&thread, emails) in &applied.answers {
+        if had_spam.contains(&thread) {
+            continue;
+        }
+        for email in emails {
+            let has = |l: &str| email.label_ids.iter().any(|x| x == l);
+            if !has(SPAM) || known.contains(&(thread, email.id.clone())) {
+                continue;
+            }
+            let from_inbox = !["SENT", "DRAFT", TRASH].into_iter().any(has);
+            let id = email.id.clone();
+            moved.push(reported(accounts[&thread], thread, id, true, from_inbox));
+        }
+    }
+    Ok((applied, moved))
+}
+
+/// An email reported as spam: whether that put it in Spam, and whether it
+/// took it out of the Inbox.
+fn reported(
+    account: AccountId,
+    thread: ThreadId,
+    gmail_message_id: String,
+    to_spam: bool,
+    from_inbox: bool,
+) -> MovedEmail {
+    let label = |on: bool, l: &str| if on { vec![l.to_string()] } else { Vec::new() };
+    MovedEmail {
+        account,
+        thread,
+        gmail_message_id,
+        added: label(to_spam, SPAM),
+        removed: label(from_inbox, INBOX),
+    }
 }
 
 // ---- One email at a time ----

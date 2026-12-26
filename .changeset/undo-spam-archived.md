@@ -2,4 +2,4 @@
 "desktop": patch
 ---
 
-Undo of Report spam leaves an archived conversation archived. Before, it moved it to the Inbox.
+Undo of Report spam puts a conversation back where it was. Before, an archived one went to the Inbox.

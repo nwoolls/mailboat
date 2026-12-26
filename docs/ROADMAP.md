@@ -14188,9 +14188,17 @@ Releasing).*
       2. Check that it is back in the Inbox, in the app and in Gmail on
          the web.
 - [x] Undo of Report spam on an archived conversation put it in the Inbox
-      *(found reading the code for the bug above, 2026-12-25)*. Undo runs
-      Not spam, which always adds the Inbox. It now also archives the
-      conversations that weren't in the Inbox before.
+      *(found reading the code for the bug above, 2026-12-25)*. Undo ran
+      Not spam, which always adds the Inbox. It now gives each email back
+      the labels it had, as Undo of Move to does, so emails that were in
+      Spam before the report also stay there.
+- [ ] Try Undo of Report spam on real Gmail, before 0.7.0 is released. The
+      tests use a stand-in for Gmail. In the first beta with the fix:
+      1. Report an archived conversation as spam from All Mail, then press
+         Undo. Check that it is back in All Mail and not in the Inbox, in
+         the app and in Gmail on the web.
+      2. Do the same with a conversation that has an unsent draft. Check
+         that Undo shows no error and the draft is still there.
 - [ ] Undo pressed between two accounts' answers can land after a later
       change *(found in the review of the Trash bug above, 2026-12-25; read
       in the code, not reproduced)*. An action on conversations of two
