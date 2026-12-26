@@ -14219,6 +14219,11 @@ Releasing).*
          that Undo shows no error and the draft is still there.
 - Undo pressed between two accounts' answers can land after a later change:
   *moved to "Later / unscheduled" → Open bugs, owner, 2026-12-26*
+- [x] Codex 0.180.0 reviewed on the Mac, 2026-12-26: one new switch
+      (`analytics_plan_history`) and one renamed tool
+      (`message_user.request_user_input`), both accepted by the owner.
+- [ ] Review the current Codex on Windows and Linux too. On both, the last
+      review on record is 2026-11-25.
 
 ### If there's room
 
