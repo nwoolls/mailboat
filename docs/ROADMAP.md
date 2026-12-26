@@ -3826,7 +3826,7 @@ download it.*
       screenshots from Demo mode, download (latest release), privacy
       policy (what Google
       data Mailboat uses; it stays on the device), terms of use (limits
-      liability, as there's no company), link to GitHub. Also serves
+      liability), link to GitHub. Also serves
       the update file (Milestone 15). No setup-guide page *(owner,
       2026-11-06)*: the app's onboarding walks people through the Google
       credentials, and `docs/GOOGLE-SETUP.md` (which says so at the top)
@@ -4242,14 +4242,10 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       `BEHAVIORS` pin for the free route)*
 - [ ] Website: today's message stays (free with your own Google Cloud
       project, same drawbacks); the paid option beside it, not the
-      headline. Terms of sale and a refund policy before anyone pays
-- [ ] Wind-down promise on the website before anyone pays: notice,
-      refunds for unused time, and subscribers can switch to their own
-      credentials and carry on
-- [ ] Revisit a company (LLC) once there's revenue: it would hide the
-      owner's name and limit personal liability *(owner, 2026-12-15:
-      still waits for revenue; a short check with an accountant or
-      lawyer about liability before the first sale)*
+      headline
+- [ ] The website's terms get the subscription text in `docs/PAID.md` →
+      The website and legal, before anyone pays *(owner, 2026-12-25: it
+      replaces the refund policy and the wind-down promise planned here)*
 - [ ] Promotion if wanted: options and costs in `docs/RELEASE.md` →
       Promotion
 
@@ -7230,6 +7226,29 @@ the way, and one bug in the app caused flaky failures; all three are in
         card's position, the old test failed 12 of 12 with the same error,
         and the new one passed 12 of 12. Without the pause, the new one
         passed 20 of 20 (4 workers) and 4 of 4 on the slowed page.
+
+- [x] `reply-scroll.spec.ts`: "Reply with AI: a shorter reader keeps the
+      reply at the bottom" (line 339).
+      - 2026-12-25, CI on `main` after #571 (the paid option's banner and
+        settings; nothing in the reader or the reply), browser tests part
+        2 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/51873203070)):
+        300 ms after the reader was made 100 px shorter, it was still 100 px
+        from its end (`toBeLessThanOrEqual(2)`, line 347). The other 251
+        tests in that part passed. The job wasn't run again.
+      - Fixed 2026-12-25, branch `flaky-reply-shorter`, in the test. The app
+        hears of the reader's new size from a ResizeObserver, which reports
+        only when the page draws a frame. CI's trace has no screenshot
+        between the change and the check about 400 ms later, so the page
+        most likely drew no frame in that time. With those reports made
+        400 ms late, the old check read 100 as in CI, and the reply then
+        went back to the end by itself. The test now waits for the reader
+        to be back at its end, and so do five others in the file that
+        looked once after a set wait. With the reports 1 s late the old test
+        failed and the new one passed. With the app no longer watching the
+        reader's size, the new test still fails. The six tests passed 120
+        of 120 (20 repeats, 4 workers), and the file 34 of 34 on the slowed
+        page.
 
 ## Bug backlog
 
@@ -13650,7 +13669,7 @@ Releasing).*
             answering that the page is there and the window opening the
             sheet, since the frame can't be looked into; release builds
             only, like the update check)*
-- [ ] On the first beta: try What's new at start. It runs only in a
+- [x] On the first beta: try What's new at start. It runs only in a
       release build, so the tests fake the app's side of it. After
       publishing 0.7.0-beta.0:
       1. Install it over 0.6.0. The What's new sheet opens by itself at
@@ -13659,8 +13678,8 @@ Releasing).*
       3. Turn off "Show what's new after an update" in Settings → About,
          then install the next beta. The sheet doesn't open.
       *(owner, 2026-12-23: steps 1 and 2 hold, on every 0.7.0 beta so far:
-      the sheet opens by itself at the first start of each one. Left:
-      step 3.)*
+      the sheet opens by itself at the first start of each one. Step 3
+      holds too, on 0.7.0-beta.3: owner, 2026-12-25)*
 
 ### Import
 
@@ -14150,6 +14169,34 @@ Releasing).*
       needs only those mailboxes in the export's new place. Demo mode's export has
       no such email yet: the release session adds one if the What's new
       page shows it.
+
+- [x] Undo of a move to Trash left the conversation out of the Inbox
+      *(owner, trying 0.7.0-beta.3, 2026-12-25)*. The toast said
+      "Conversation restored from Trash" and it opened in the reader, but
+      it was only in All Mail. Trashing takes a conversation out of the Inbox
+      and Gmail's untrash doesn't put it back, so Undo now also moves the
+      ones that were in the Inbox there. The Trash button, its key and
+      Move to all had it.
+- [ ] Try the Trash Undo fix above on real Gmail, before 0.7.0 is released
+      *(owner, 2026-12-25)*. The tests use a stand-in for Gmail. In the
+      first beta with the fix (the one after 0.7.0-beta.3):
+      1. Move a conversation from the Inbox to Trash with Move to, then
+         press Undo.
+      2. Check that it is back in the Inbox, in the app and in Gmail on
+         the web.
+- [ ] Undo of Report spam on an archived conversation puts it in the Inbox
+      *(found reading the code for the bug above, 2026-12-25; not yet
+      tried)*. Undo runs Not spam, which always adds the Inbox. It should
+      go back to where it was, as the other Undos do.
+- [ ] Undo pressed between two accounts' answers can land after a later
+      change *(found in the review of the Trash bug above, 2026-12-25; read
+      in the code, not reproduced)*. An action on conversations of two
+      accounts waits for both answers before Undo runs for the account that
+      had already answered. A change made to that account's conversation
+      meanwhile goes first, and Undo then puts back what it replaced. It
+      takes two accounts, a slow answer and a quick second change. Archive
+      and Trash both have it. Holding a place for Undo in the account's queue
+      was tried and dropped (2026-12-12), as offline it blocked the queue.
 
 ### If there's room
 

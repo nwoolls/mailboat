@@ -200,6 +200,10 @@ const GMAIL_ONLY = "from:maya subject:launch";
 // hidden and one set not to show on conversations, and the first rows carry
 // some of them.
 const withLabels = new URLSearchParams(location.search).get("labels") === "1";
+// `&inboxRows` (shell): the Inbox lists only what's in it, as Rust's does,
+// rather than every row whatever the app changed.
+const inboxRows = new URLSearchParams(location.search).has("inboxRows");
+
 // `&trashedRows=1,2`: those rows of the demo's Inbox (by position) are
 // wholly in the Trash, as Rust lists one: in the Trash, out of the Inbox.
 const trashedRows = new Set(
@@ -1576,11 +1580,16 @@ const answer = (cmd: string, args: unknown): unknown => {
         (onboardingParams.has("rows") ||
           (window as unknown as { __rows?: boolean }).__rows ||
           inRowsView(args))
-      )
+      ) {
+        const view = (args as { query: ListArgs }).query.view;
+        const inInboxOnly = inboxRows && view.kind === "system" && view.label === "inbox";
         return {
-          threads: shellRows().filter((t) => !movedThreads.has(t.id)),
+          threads: shellRows().filter(
+            (t) => !movedThreads.has(t.id) && (!inInboxOnly || t.inInbox !== false),
+          ),
           nextCursor: null,
         };
+      }
       return { threads: [], nextCursor: null };
     case "threads_kept": {
       // The rows a list kept after they were read, as they are now: the

@@ -433,6 +433,81 @@ test("a late Undo of Mute goes by Rust, not by a row still showing a refused arc
     .toEqual([`muted=true:${first}`, `muted=false:${first}`, `archived=false:${first}`]);
 });
 
+for (const early of [false, true])
+  test(`Undo of a move to Trash, pressed ${early ? "before" : "after"} Gmail answers, brings it back to the Inbox`, async ({
+    page,
+  }) => {
+    const { first } = await allMail(page);
+    const row = page.locator(`[data-thread-id="${first}"]`);
+    const archive = page.locator("[data-toolbar-end] button").first();
+    await row.click();
+    await expect(archive).toHaveAttribute("aria-label", /^Archive/);
+    if (early) await page.evaluate(() => (window as unknown as Partly).__holdChanges());
+    await page.keyboard.press("v");
+    await page.getByRole("combobox", { name: "Move to" }).fill("trash");
+    await page.keyboard.press("Enter");
+    const toast = page.getByRole("status");
+    await expect(toast).toContainText("Conversation moved to Trash");
+    if (early) await expect.poll(() => waiting(page)).toEqual(["trashed=true"]);
+    else await expect.poll(() => sent(page)).toEqual([`trashed=true:${first}`]);
+    await toast.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(toast).toContainText("Conversation moved to Inbox");
+    if (early) await page.evaluate(() => (window as unknown as Partly).__releaseChanges());
+    // Gmail's untrash leaves the Inbox out, so it takes both.
+    await expect
+      .poll(() => sent(page))
+      .toEqual([`trashed=true:${first}`, `trashed=false:${first}`, `archived=false:${first}`]);
+    await row.click();
+    await expect(archive).toHaveAttribute("aria-label", /^Archive/);
+  });
+
+test("Undo of a move to Trash from the Inbox puts the row back and opens it again", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),
+  );
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&inboxRows");
+  const first = Number(await page.getByRole("option").first().getAttribute("data-thread-id"));
+  const row = page.locator(`[data-thread-id="${first}"]`);
+  await row.click();
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("#");
+  await expect.poll(() => sent(page)).toEqual([`trashed=true:${first}`]);
+  await expect(row).toHaveCount(0);
+  await page.getByRole("status").getByRole("button", { name: "Undo", exact: true }).click();
+  // Only the Inbox read again has the row: it lists what's in the Inbox.
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("[data-toolbar-end] button").first()).toHaveAttribute(
+    "aria-label",
+    /^Archive/,
+  );
+  expect(await sent(page)).toEqual([
+    `trashed=true:${first}`,
+    `trashed=false:${first}`,
+    `archived=false:${first}`,
+  ]);
+});
+
+test("Undo of a move to Trash says when Gmail refuses the Inbox part", async ({ page }) => {
+  const { first } = await allMail(page);
+  await page.locator(`[data-thread-id="${first}"]`).click();
+  await page.evaluate(() => (window as unknown as Partly).__holdChanges());
+  await page.keyboard.press("#");
+  const toast = page.getByRole("status");
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(() => waiting(page)).toEqual(["trashed=true"]);
+  await releaseOne(page);
+  await expect.poll(() => waiting(page)).toEqual(["trashed=false"]);
+  await releaseOne(page);
+  await expect.poll(() => waiting(page)).toEqual(["archived=false"]);
+  await page.evaluate((id) => ((window as unknown as Partly).__refuseThreads = [id]), first);
+  await releaseOne(page);
+  await expect(toast).toContainText("Couldn’t move to Inbox: Gmail refused the change");
+  expect(await sent(page)).toEqual([`trashed=true:${first}`, `trashed=false:${first}`]);
+});
+
 test("Undo of Move to Inbox goes back to the Trash while another's change is on its way", async ({
   page,
 }) => {
