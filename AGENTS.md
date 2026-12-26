@@ -150,6 +150,11 @@ How this is enforced:
   `crates/core/src/settings.rs` backs it: every setting must be listed as on
   the page or as not about privacy, so a new setting fails until someone
   decides which, and the page's wording for each row has tests of its own.
+  Each text (a row's description, or the line with its current choice) is one
+  or two short sentences in general words, which a test caps: to update a
+  row, reword or generalize it, never add a sentence, and put the details
+  in the comment above the row in `privacy.ts`. A row that is still
+  true needs no change (owner, 2026-12-26).
 - `README.md`: what it is and why, for people. Setup and running live in
   `docs/DEVELOPMENT.md`, Google credentials in `docs/GOOGLE-SETUP.md`, AI in
   `docs/AI.md`.

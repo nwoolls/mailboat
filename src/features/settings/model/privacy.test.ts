@@ -38,6 +38,54 @@ const ids = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 const row = (s: AppSettings, id: string, accounts = 2) =>
   leavesRows(s, ids(accounts)).find((r) => r.id === id)!;
 
+/** Each text on the page (a row's description, or its current choice), in every wording. */
+function everyText(): string[] {
+  const texts: string[] = [];
+  const add = (s: AppSettings, servers: number | null, polar: PolarUse) => {
+    for (const r of leavesRows(s, ids(12), servers, polar)) {
+      texts.push(r.gets, ...(r.now ? [r.now] : []));
+    }
+    for (const l of staysOnThisComputer(s, polar)) texts.push(l.text);
+  };
+  for (const remoteImages of ["load", "correspondents", "block"] as const) {
+    add(settings({ remoteImages }), 0, "none");
+  }
+  for (const servers of [null, 1, 12]) add(settings(), servers, "used");
+  add(settings(), 0, "unread");
+  for (const notificationContent of ["everything", "sender", "nothing"] as const) {
+    add(settings({ newMailNotifications: true, notificationContent }), 0, "none");
+  }
+  const providers = ["apple", "claude", "chatgpt"] as const;
+  for (const listSummaries of providers) {
+    for (const readerProvider of providers) {
+      for (const writingProvider of providers) {
+        const ai = { listSummaries, readerProvider, writingProvider, keepSummaries: false };
+        add(settings({ ai: ai as AiSettings }), 0, "none");
+      }
+    }
+  }
+  add(
+    settings({
+      autoCheckUpdates: false,
+      imageCacheMb: 10_000,
+      mcp: { read: ids(12), drafts: ids(12) } as AppSettings["mcp"],
+    }),
+    0,
+    "none",
+  );
+  return texts;
+}
+
+// The page had grown a sentence with nearly every change to the app (owner,
+// 2026-12-26). When this fails, reword or generalize the row; the details go
+// in a comment in `privacy.ts`. Don't raise the limits.
+it("keeps every text to two short sentences", () => {
+  for (const text of everyText()) {
+    expect(text.length, text).toBeLessThanOrEqual(130);
+    expect(text.match(/[.!?](\s|$)/g)?.length, text).toBeLessThanOrEqual(2);
+  }
+});
+
 describe("what leaves the computer", () => {
   it("lists the seven places, in order", () => {
     expect(leavesRows(settings(), ids(2)).map((r) => r.id)).toEqual([
@@ -53,13 +101,11 @@ describe("what leaves the computer", () => {
 
   it("says nothing goes to a cloud model when everything runs on the Mac", () => {
     const r = row(settings(), "cloudAi");
-    // Writing help reads the conversation being answered, not only the
-    // text given, and sends the account's writing style; the style is
-    // tied to writing help, not to summaries.
-    expect(r.gets).toContain("a conversation to summarize or answer");
-    expect(r.gets).toContain("your draft, instructions and writing style when it helps you write");
-    expect(r.gets).toContain("may keep it or train on it");
-    expect(r.now).toBe("Nothing is set to a cloud provider.");
+    // Writing help reads the conversation being answered too ("Mail").
+    expect(r.gets).toBe(
+      "Mail, drafts and instructions used for AI. The provider may keep or train on this data.",
+    );
+    expect(r.now).toBe("Nothing is set to use a cloud provider.");
   });
 
   it("names each part of AI that is set to Claude or ChatGPT", () => {
@@ -70,12 +116,12 @@ describe("what leaves the computer", () => {
       writingProvider: "claude",
     } as AiSettings;
     expect(cloudUses(ai)).toEqual([
-      "one-line summaries in the list (Claude)",
-      "the summary above a conversation, when you press Summarize (ChatGPT)",
-      "writing help, and translation Apple can't do (Claude)",
+      "list summaries (Claude)",
+      "conversation summaries (ChatGPT)",
+      "writing help and translation (Claude)",
     ]);
     expect(row(settings({ ai }), "cloudAi").now).toBe(
-      "Used for one-line summaries in the list (Claude); the summary above a conversation, when you press Summarize (ChatGPT); writing help, and translation Apple can't do (Claude).",
+      "Used for list summaries (Claude), conversation summaries (ChatGPT), writing help and translation (Claude).",
     );
   });
 
@@ -100,74 +146,37 @@ describe("what leaves the computer", () => {
 
   it("treats a missing reader mode as automatic, the default", () => {
     const ai = { readerProvider: "claude", writingProvider: "apple" } as AiSettings;
-    expect(cloudUses(ai)).toEqual(["the summary above a conversation, automatic (Claude)"]);
+    expect(cloudUses(ai)).toEqual(["conversation summaries (Claude)"]);
   });
 
-  it("says recent mail is downloaded on arrival, and older mail when opened", () => {
-    expect(row(settings(), "images").when).toBe(
-      "As recent mail arrives (the last two weeks), so opening it usually makes no request. Older mail loads its images when you open it.",
+  it("says what the image setting does, without promising it has no exceptions", () => {
+    expect(row(settings(), "images").gets).toBe(
+      "Loading an email's images can tell the sender the email arrived or was opened.",
     );
-    expect(row(settings({ imagePrefetch: false }), "images").when).toBe("When you open an email.");
-  });
-
-  it("says a blocked setting loads only for senders you've allowed", () => {
-    const held = row(settings({ remoteImages: "block" }), "images");
-    expect(held.when).toBe(
-      "Only for senders you've allowed: as their recent mail arrives, and when you open older mail.",
-    );
-    expect(held.now).toMatch(/^Images are blocked until you allow a sender\. /);
-    const later = row(settings({ remoteImages: "block", imagePrefetch: false }), "images");
-    expect(later.when).toBe("Only when you open an email from a sender you've allowed.");
-  });
-
-  it("always mentions Spam, Trash and the sender's own choice", () => {
-    for (const remoteImages of ["load", "correspondents", "block"] as const) {
-      const now = row(settings({ remoteImages }), "images").now;
-      expect(now).toContain(
-        "A choice you saved for a sender wins, except in Spam, which never loads images. Trash loads them only for senders you've allowed.",
-      );
-    }
-  });
-
-  // `contact_photos`: downloaded from Google's image host after a sync pass.
-  it("says a sync downloads contacts' photos from Google", () => {
-    expect(row(settings(), "google").when).toContain("a sync also downloads your contacts' photos");
-  });
-
-  // `mail_core::import`: the emails of an export go to the account chosen.
-  it("says importing an export sends its emails to Google", () => {
-    expect(row(settings(), "google").when).toContain("import emails from an export");
+    const now = (remoteImages: AppSettings["remoteImages"]) =>
+      row(settings({ remoteImages }), "images").now;
+    expect(now("load")).toBe("Images usually load. Spam and Trash are stricter.");
+    expect(now("correspondents")).toBe("Images usually load only for people you've written to.");
+    expect(now("block")).toBe("Images are blocked until you allow them. Spam never loads them.");
   });
 
   it("says a search can reach Google, and that updates carry no mail", () => {
-    expect(row(settings(), "google").gets).toContain("your search words, typed or saved");
+    expect(row(settings(), "google").gets).toBe("Your mail, contacts, invitations and searches.");
     expect(row(settings(), "updates").gets).toBe(
-      "A request for a small file, with no mail and not the app's version. Installing an update downloads it from GitHub. What's new shows a version's page from the website, which sees that version.",
+      "Requests for updates and What's new. Nothing from your mail.",
     );
   });
 
-  it("follows the update settings and channel", () => {
-    const on = row(settings(), "updates");
-    expect(on.when).toBe(
-      "At launch and about once a day, and when you press Check for updates, install or open What's new. After an update, it also asks for the new version's What's new page at start, until it finds it, and shows it once.",
+  it("follows the update setting", () => {
+    expect(row(settings(), "updates").now).toBe("Checks for updates automatically.");
+    expect(row(settings({ autoCheckUpdates: false }), "updates").now).toBe(
+      "Checks for updates only when you ask.",
     );
-    expect(on.now).toBe("Checking automatically. Showing what's new after an update.");
-    const off = row(
-      settings({ autoCheckUpdates: false, updateChannel: "beta", showWhatsNew: false }),
-      "updates",
-    );
-    expect(off.when).toBe(
-      "When you press Check for updates, install an update or open What's new.",
-    );
-    expect(off.now).toBe(
-      "Not checking automatically, on the Beta channel. Not showing what's new after an update.",
-    );
-    // Each follows its own switch.
-    const mixed = row(settings({ autoCheckUpdates: false, showWhatsNew: true }), "updates");
-    expect(mixed.when).toBe(
-      "When you press Check for updates, install an update or open What's new. After an update, it also asks for the new version's What's new page at start, until it finds it, and shows it once.",
-    );
-    expect(mixed.now).toBe("Not checking automatically. Showing what's new after an update.");
+  });
+
+  it("says a list is contacted only when you unsubscribe from it", () => {
+    // `mail_core::unsubscribe::run`, from the reader's confirmed dialog.
+    expect(row(settings(), "unsubscribe").gets).toBe("An unsubscribe request, only when you ask.");
   });
 
   it("counts only existing accounts, and drafts only where mail can also be read", () => {
@@ -186,23 +195,13 @@ describe("what leaves the computer", () => {
   });
 
   it("counts the addresses sent through their own mail server", () => {
-    const none = leavesRows(settings(), ids(1)).find((r) => r.id === "mailServers")!;
-    expect(none.when).toBe(
-      "Only the sign-in, when you press Test connection while adding an address.",
-    );
-    expect(none.now).toBe("No address sends through its own mail server.");
-    const at = (n: number) =>
-      leavesRows(settings(), ids(1), n).find((r) => r.id === "mailServers")!;
-    expect(at(1).now).toBe("1 address sends through its own mail server.");
-    expect(at(2).now).toBe("2 addresses send through their own mail servers.");
-    expect(at(2).when).toBe("When you send from one of them. Test connection only signs in.");
-    expect(at(2).gets).toContain("the user name and password each one signs in with");
+    const now = (n: number | null) =>
+      leavesRows(settings(), ids(1), n).find((r) => r.id === "mailServers")!.now;
+    expect(now(0)).toBe("No address uses its own mail server.");
+    expect(now(1)).toBe("1 address uses its own mail server.");
+    expect(now(2)).toBe("2 addresses use their own mail servers.");
     // Unknown (the list couldn't be read): no claim that there are none.
-    const unknown = leavesRows(settings(), ids(1), null).find((r) => r.id === "mailServers")!;
-    expect(unknown.now).toBe("The addresses set up with their own mail server couldn't be read.");
-    expect(unknown.when).toBe(
-      "When you send from an address with its own mail server. Test connection only signs in.",
-    );
+    expect(now(null)).toBe("Your mail servers couldn't be read.");
   });
 
   it("points each row with a choice at the section where it is changed", () => {
@@ -252,7 +251,7 @@ describe("Polar, on the paid route", () => {
     expect(polar.change).toBeNull();
   });
 
-  it("adds its row, what is kept for it, and the immediate update look", () => {
+  it("adds its row, and the license key to what the keychain keeps", () => {
     const without = leavesRows(settings(), ids(1), 0, "none");
     const rows = leavesRows(settings(), ids(1), 0, "used");
     expect(JSON.stringify(without)).not.toContain("Polar");
@@ -262,23 +261,16 @@ describe("Polar, on the paid route", () => {
       ...without.slice(1).map((r) => r.id),
     ]);
     const polar = rows[1]!;
-    expect(polar.gets).toContain("Your license key");
-    expect(polar.gets).toContain("Nothing about your mail or Google accounts");
-    expect(polar.when).toContain("about once a day");
-    expect(polar.when).toContain("when you come back to the app");
+    expect(polar.gets).toBe(
+      "Your license key and type of computer, to check your subscription. Nothing from your Google accounts.",
+    );
+    expect(polar.now).toBeNull();
     expect(polar.change?.section).toBe("subscription");
 
-    const updates = (s: AppSettings, onPolar: PolarUse) =>
-      leavesRows(s, ids(1), 0, onPolar).find((r) => r.id === "updates")!.when;
-    expect(updates(settings(), "used")).toContain("at once when an update is required");
-    expect(updates(settings(), "none")).not.toContain("required");
-    // With the setting off, it waits to be asked (`RequiredUpdateNotice`).
-    expect(updates(settings({ autoCheckUpdates: false }), "used")).not.toContain("required");
-
-    const titles = (onPolar: PolarUse) =>
-      staysOnThisComputer(settings(), onPolar).map((l) => l.title);
-    const added = ["Your license", "A message waiting for an update"];
-    expect(titles("used").filter((t) => !titles("none").includes(t))).toEqual(added);
+    const kept = (onPolar: PolarUse) =>
+      staysOnThisComputer(settings(), onPolar).find((l) => l.text.includes("keychain"))?.title;
+    expect(kept("used")).toBe("Passwords, sign-ins and license key");
+    expect(kept("none")).toBe("Passwords and sign-ins");
   });
 });
 
@@ -290,107 +282,68 @@ describe("what stays on the computer", () => {
       newMailNotifications: true,
       ...over,
     } as AppSettings);
-  const stays = (over: Partial<AppSettings> = {}) => lines(over).map((l) => l.text);
+  const text = (title: string, over: Partial<AppSettings> = {}) =>
+    lines(over).find((l) => l.title === title)?.text;
 
   it("gives every line a title, as the rows above have", () => {
     expect(lines().map((l) => l.title)).toEqual([
-      "Mail cache",
+      "Stored mail",
       "Passwords and sign-ins",
-      "Search, codes and tracking numbers",
+      "Sign-in codes and tracking numbers",
       "Copied sign-in codes",
       "Apple Intelligence",
-      "Saved AI summaries and translations",
+      "Saved summaries and translations",
       "Templates, searches and choices",
-      "Notifications",
-      "No account, analytics or crash reports",
+      "New-mail notifications",
+      "App accounts, analytics and crash reports",
     ]);
   });
 
   // The cache is encrypted since 0.4.0 (mail_core::db::cache, mail_core::sealed),
   // and the page says so, with the one exception: the copy another app opens.
   it("says the cache is encrypted, how many images it keeps, and that an opened copy isn't", () => {
-    const cache = stays({ imageCacheMb: 1000 })[0]!;
-    expect(cache).toContain("your contacts' photos and up to 1000 MB of downloaded images");
-    expect(cache).toContain("encrypted with a key kept in the system keychain");
-    expect(cache).toContain(
-      "An attachment or image you open in another app gets a temporary unencrypted copy.",
+    expect(text("Stored mail", { imageCacheMb: 1000 })).toBe(
+      "Your mail, attachments, contact photos and up to 1000 MB of images, encrypted. Copies opened in other apps are not encrypted.",
     );
   });
 
   it("says how long saved summaries and translations stay, by the Keep saved summaries switch", () => {
-    const on = settings();
-    const summaries = (over: Partial<AppSettings> = {}) =>
-      lines(over).find((l) => l.title === "Saved AI summaries and translations")?.text;
-    expect(summaries()).toBe(
-      "Kept with their conversation or email. A translation is deleted when you close it.",
-    );
-    expect(summaries({ ai: { ...on.ai, keepSummaries: false } })).toBe(
-      "Only until you quit, since Keep saved summaries is off.",
-    );
-    expect(summaries({ ai: { ...on.ai, keepSummaries: true } })).toBe(
-      "Kept with their conversation or email. A translation is deleted when you close it.",
-    );
+    const title = "Saved summaries and translations";
+    const { ai } = settings();
+    expect(text(title)).toBe("Kept with your mail.");
+    expect(text(title, { ai: { ...ai, keepSummaries: true } })).toBe("Kept with your mail.");
+    expect(text(title, { ai: { ...ai, keepSummaries: false } })).toBe("Kept only until you quit.");
   });
 
-  it("says tracking numbers are found here and leave only on a click", () => {
-    // `mail::shipment`: found when an email opens; Track package and View
-    // order open the carrier's or store's page only when clicked.
-    expect(stays()).toContain(
-      "Search, and finding sign-in codes and package tracking numbers, work on the mail stored here. A tracking number or order goes to its carrier, store or tracking site only when you click Track package or View order, which open that page in your browser.",
+  it("doesn't say a tracking number never leaves", () => {
+    // `mail::shipment` finds it here, but an email summarized by a cloud
+    // provider has the number in it.
+    expect(text("Sign-in codes and tracking numbers")).toBe(
+      "Found on this computer. Track package opens a page in your browser.",
     );
   });
 
   it("says a copied sign-in code is marked for clipboard history, not for sync", () => {
-    // `code_copy`: arboard's `exclude_from_history` on Windows (not
-    // `exclude_from_cloud`), `org.nspasteboard.ConcealedType` on the Mac,
-    // `x-kde-passwordManagerHint` on Linux.
-    expect(stays()).toContain(
-      "A sign-in code you copy with its Copy button is marked as sensitive, so Windows clipboard history and clipboard managers that honor the mark leave it out or hide it. Clipboard sync to your other devices can still send it.",
+    // `email_menu::copy_text`: a mark that a clipboard manager may ignore.
+    expect(text("Copied sign-in codes")).toBe(
+      "Marked as private for clipboard histories. Clipboard sync may still send codes.",
     );
   });
 
-  it("says what is kept for all accounts, and what goes with an account", () => {
-    // Templates, removed suggestions and per-sender image and color choices
-    // are kept for every account (`mail_core::templates`,
-    // `sender_image_prefs`, `sender_color_prefs`, `sender_color_adapted`);
-    // a saved search for one account goes with it (ON DELETE CASCADE), and
-    // so does its writing style (`accounts.writing_style`) and the lists
-    // it unsubscribed from (`unsubscribed`, ON DELETE CASCADE).
-    expect(stays()).toContain(
-      "Templates, saved searches, writing styles, addresses you removed from compose suggestions, the image and color choices you made for senders, and the mailing lists you unsubscribed from. Delete all data removes all of them. Removing an account deletes its saved searches, writing style and the lists it left, and keeps the rest.",
-    );
-  });
-
-  it("says a list is contacted only when you unsubscribe from it", () => {
-    // `mail_core::unsubscribe::run`, from the reader's confirmed dialog.
-    const r = row(settings(), "unsubscribe");
-    expect(r.when).toBe("Only when you press Unsubscribe on an email and confirm.");
-    expect(r.change).toBeNull();
+  it("says what removes templates, searches and choices", () => {
+    // Not "until you remove the account": templates, removed suggestions and
+    // per-sender choices are kept for every account (`sender_image_prefs`).
+    expect(text("Templates, searches and choices")).toBe("Delete all data removes all of these.");
   });
 
   it("says what notifications show, as Settings → Notifications has it", () => {
-    expect(
-      notificationsLine({ notificationContent: "everything", newMailNotifications: true }),
-    ).toBe(
-      "New-mail notifications show the sender, the subject and any sign-in code, and stay in the system's list of notifications. Settings → Notifications can show less.",
-    );
-    expect(notificationsLine({ notificationContent: "sender", newMailNotifications: true })).toBe(
-      "New-mail notifications show who sent the email, but not its subject or any sign-in code.",
-    );
-    expect(notificationsLine({ notificationContent: "nothing", newMailNotifications: true })).toBe(
-      "New-mail notifications say there is new mail, but not who sent it or what it says.",
-    );
-    // Review: with notifications off, it says so rather than describe them.
-    expect(
-      notificationsLine({ notificationContent: "everything", newMailNotifications: false }),
-    ).toBe("New-mail notifications are off.");
-    // On the page, before the closing line about analytics.
-    const texts = stays({ notificationContent: "sender" });
-    expect(texts.at(-2)).toBe(
-      notificationsLine({ notificationContent: "sender", newMailNotifications: true }),
-    );
-    expect(texts.at(-1)).toBe(
-      "There's no account with us, and the app sends no analytics or crash reports.",
-    );
+    const line = (notificationContent: AppSettings["notificationContent"], on = true) =>
+      notificationsLine({ notificationContent, newMailNotifications: on });
+    expect(line("everything")).toBe("Show the sender, subject and sign-in codes.");
+    expect(line("sender")).toBe("Show the sender.");
+    expect(line("nothing")).toBe("Say there's new mail.");
+    // With notifications off, it says so rather than describe them.
+    expect(line("everything", false)).toBe("Off.");
+    expect(text("New-mail notifications", { notificationContent: "sender" })).toBe(line("sender"));
   });
 });
