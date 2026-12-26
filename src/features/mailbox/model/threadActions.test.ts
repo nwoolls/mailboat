@@ -626,6 +626,10 @@ describe("undoActions", () => {
     expect(undoActions({ kind: "archive", archived: true }, [id(9)], new Map())).toEqual([
       { action: { kind: "archive", archived: false }, ids: [id(9)] },
     ]);
+    // Out of the Trash only: it may not have been in the Inbox.
+    expect(undoActions({ kind: "trash", trashed: true }, [id(9)], new Map())).toEqual([
+      { action: { kind: "trash", trashed: false }, ids: [id(9)] },
+    ]);
   });
 });
 

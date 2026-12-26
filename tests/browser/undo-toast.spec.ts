@@ -461,6 +461,53 @@ for (const early of [false, true])
     await expect(archive).toHaveAttribute("aria-label", /^Archive/);
   });
 
+test("Undo of a move to Trash from the Inbox puts the row back and opens it again", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),
+  );
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&inboxRows");
+  const first = Number(await page.getByRole("option").first().getAttribute("data-thread-id"));
+  const row = page.locator(`[data-thread-id="${first}"]`);
+  await row.click();
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("#");
+  await expect.poll(() => sent(page)).toEqual([`trashed=true:${first}`]);
+  await expect(row).toHaveCount(0);
+  await page.getByRole("status").getByRole("button", { name: "Undo", exact: true }).click();
+  // Only the Inbox read again has the row: it lists what's in the Inbox.
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("[data-toolbar-end] button").first()).toHaveAttribute(
+    "aria-label",
+    /^Archive/,
+  );
+  expect(await sent(page)).toEqual([
+    `trashed=true:${first}`,
+    `trashed=false:${first}`,
+    `archived=false:${first}`,
+  ]);
+});
+
+test("Undo of a move to Trash says when Gmail refuses the Inbox part", async ({ page }) => {
+  const { first } = await allMail(page);
+  await page.locator(`[data-thread-id="${first}"]`).click();
+  await page.evaluate(() => (window as unknown as Partly).__holdChanges());
+  await page.keyboard.press("#");
+  const toast = page.getByRole("status");
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(() => waiting(page)).toEqual(["trashed=true"]);
+  await releaseOne(page);
+  await expect.poll(() => waiting(page)).toEqual(["trashed=false"]);
+  await releaseOne(page);
+  await expect.poll(() => waiting(page)).toEqual(["archived=false"]);
+  await page.evaluate((id) => ((window as unknown as Partly).__refuseThreads = [id]), first);
+  await releaseOne(page);
+  await expect(toast).toContainText("Couldn’t move to Inbox: Gmail refused the change");
+  expect(await sent(page)).toEqual([`trashed=true:${first}`, `trashed=false:${first}`]);
+});
+
 test("Undo of Move to Inbox goes back to the Trash while another's change is on its way", async ({
   page,
 }) => {

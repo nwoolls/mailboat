@@ -14140,6 +14140,15 @@ Releasing).*
       *(found reading the code for the bug above, 2026-12-25; not yet
       tried)*. Undo runs Not spam, which always adds the Inbox. It should
       go back to where it was, as the other Undos do.
+- [ ] Undo pressed between two accounts' answers can land after a later
+      change *(found in the review of the Trash bug above, 2026-12-25; read
+      in the code, not reproduced)*. An action on conversations of two
+      accounts waits for both answers before Undo runs for the account that
+      had already answered. A change made to that account's conversation
+      meanwhile goes first, and Undo then puts back what it replaced. It
+      takes two accounts, a slow answer and a quick second change. Archive
+      and Trash both have it. Holding a place for Undo in the account's queue
+      was tried and dropped (2026-12-12), as offline it blocked the queue.
 
 ### If there's room
 
