@@ -1,12 +1,6 @@
 import { useIsMutating } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import {
-  commands,
-  type LicenseInfo,
-  type LicensePrice,
-  type PolarPage,
-} from "../../../platform/tauri/bindings";
-import { unwrap } from "../../../platform/tauri/ipc";
+import type { LicenseInfo, LicensePrice } from "../../../platform/tauri/bindings";
 import { IS_MAC } from "../../../shared/lib/platform";
 import { APP_NAME } from "../../../shared/lib/brand";
 import {
@@ -27,9 +21,8 @@ import {
   licenseStatus,
   subscriptionRoute,
 } from "../model/license";
+import { openPolar, SubscribeAgain } from "./SubscribeAgain";
 import { SwitchRoute } from "./SwitchRoute";
-
-const openPolar = (page: PolarPage) => void unwrap(commands.licenseOpen(page)).catch(() => {});
 
 // The status dot: green while the license holds, amber while it's ending.
 const TONE = { ok: "bg-[hsl(145_55%_45%)]", warn: "bg-warn", off: "bg-content/35" } as const;
@@ -79,14 +72,14 @@ export function SubscriptionSection({
       )}
       {route === "paid" ? (
         <>
-          <LicenseGroup info={info} keyWanted={keyWanted} onKeySeen={onKeySeen} />
+          <LicenseGroup info={info} paid keyWanted={keyWanted} onKeySeen={onKeySeen} />
           {info.portal && (
             <Group title="Plan and billing">
               <Row
                 label="Polar"
                 description="Change your plan, payment, or the computers on your license, on Polar."
               >
-                <Button onClick={() => openPolar("portal")}>Open Polar</Button>
+                <Button onClick={() => void openPolar("portal")}>Open Polar</Button>
               </Row>
             </Group>
           )}
@@ -181,10 +174,13 @@ function Pitch({
 
 function LicenseGroup({
   info,
+  paid = false,
   keyWanted = false,
   onKeySeen = ignore,
 }: {
   info: LicenseInfo;
+  /** On the paid route. The free route's cards have the checkout already. */
+  paid?: boolean;
   keyWanted?: boolean;
   onKeySeen?: () => void;
 }) {
@@ -196,24 +192,50 @@ function LicenseGroup({
   // accepted, Cancel, or leaving Subscription, even if a check meanwhile
   // says the old license still works.
   const keyField = entering || keyWanted;
+  // Renew on Polar opened Polar's page, and the license still needs it.
+  const [renewing, setRenewing] = useState(false);
+  if (!status.needsKey && renewing) setRenewing(false);
   return (
     <Group title="Your license">
-      <Row
-        label={
-          <span className="flex items-center gap-2">
-            <span aria-hidden className={`size-2 rounded-full ${TONE[status.tone]}`} />
-            {status.label}
-          </span>
-        }
-        description={status.text}
-      >
-        {status.needsKey && !keyField && (
-          <>
-            {info.portal && <Button onClick={() => openPolar("portal")}>Renew on Polar</Button>}
-            <Button onClick={() => setEntering(true)}>Enter a key</Button>
-          </>
-        )}
-      </Row>
+      <div className="border-b border-content/5 last:border-b-0">
+        {/* Its own box, so the row's line isn't drawn above the text below. */}
+        <div>
+          <Row
+            label={
+              <span className="flex items-center gap-2">
+                <span aria-hidden className={`size-2 rounded-full ${TONE[status.tone]}`} />
+                {status.label}
+              </span>
+            }
+            description={status.text}
+          >
+            {status.needsKey && !keyField && (
+              <>
+                {info.portal && (
+                  <Button
+                    onClick={() =>
+                      void openPolar("portal").then((opened) => {
+                        if (opened) setRenewing(true);
+                      })
+                    }
+                  >
+                    Renew on Polar
+                  </Button>
+                )}
+                <Button onClick={() => setEntering(true)}>Enter a key</Button>
+              </>
+            )}
+          </Row>
+        </div>
+        {/* After the buttons, so Tab reaches it from Renew on Polar. */}
+        <div role="status">
+          {paid && renewing && !keyField && info.checkout && (
+            <p className="-mt-1.5 px-4 pb-3.5 text-[12px] leading-relaxed text-muted">
+              <SubscribeAgain onKey={() => setEntering(true)} />
+            </p>
+          )}
+        </div>
+      </div>
       {info.email && (
         <Row label="Licensed to" description={<span className="selectable">{info.email}</span>} />
       )}

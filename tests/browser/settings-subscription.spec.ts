@@ -328,3 +328,92 @@ test("a key being typed stays when a check says the old license still works", as
   await expect(page.getByText("Can’t reach Polar right now.", { exact: false })).toBeVisible();
   await expect(page.getByLabel("License key")).toHaveValue("MADE-UP-KEY");
 });
+
+/** Settings' own button: the banner above the mail (under Settings) has one too. */
+const inSettings = (page: Page, name: string) =>
+  page.getByRole("region", { name: "Settings: Subscription" }).getByRole("button", { name });
+
+test("Renew tried without luck in Settings: subscribing again opens the key field", async ({
+  page,
+}) => {
+  await openSubscription(page, "&license=endedRefused");
+  const again = inSettings(page, "Subscribe again");
+  await expect(again).toHaveCount(0);
+  await inSettings(page, "Renew on Polar").click();
+  await again.click();
+  await expect(page.getByLabel("License key")).toBeFocused();
+  expect(await switchCalls(page)).toEqual(["license_open:portal", "license_open:checkout"]);
+  await expect(again).toHaveCount(0);
+});
+
+test("Subscribe again comes after the other buttons, for the keyboard too", async ({ page }) => {
+  await openSubscription(page, "&license=endedRefused");
+  await inSettings(page, "Renew on Polar").click();
+  await expect(inSettings(page, "Subscribe again")).toBeVisible();
+  const names = await page
+    .getByRole("region", { name: "Settings: Subscription" })
+    .getByRole("button")
+    .allTextContents();
+  const from = names.indexOf("Renew on Polar");
+  expect(names.slice(from, from + 3)).toEqual(["Renew on Polar", "Enter a key", "Subscribe again"]);
+});
+
+test("a license that works again takes the line about subscribing again away", async ({ page }) => {
+  await openSubscription(page, "&license=endedRefused");
+  await inSettings(page, "Renew on Polar").click();
+  await expect(inSettings(page, "Subscribe again")).toBeVisible();
+  const setState = (state: string) =>
+    page.evaluate(async (s) => {
+      const w = window as unknown as {
+        __setLicenseState: (state: string) => void;
+        __invalidateAll: () => Promise<void>;
+      };
+      w.__setLicenseState(s);
+      await w.__invalidateAll();
+    }, state);
+  await setState("active");
+  await expect(page.getByText("Checked with Polar today.")).toBeVisible();
+  await setState("endedRefused");
+  await expect(inSettings(page, "Renew on Polar")).toBeVisible();
+  await expect(inSettings(page, "Subscribe again")).toHaveCount(0);
+});
+
+for (const [why, query] of [
+  ["on the free route, whose cards have the checkout", "&freeAccounts"],
+  ["without a checkout in this build", "&checkout=0"],
+] as const)
+  test(`Settings has no line about subscribing again ${why}`, async ({ page }) => {
+    await openSubscription(page, `&license=endedRefused${query}`);
+    await inSettings(page, "Renew on Polar").click();
+    await expect.poll(() => switchCalls(page)).toEqual(["license_open:portal"]);
+    // Two frames, so the answer has been drawn.
+    await page.evaluate(
+      () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+    );
+    await expect(inSettings(page, "Subscribe again")).toHaveCount(0);
+  });
+
+test("a checkout the browser couldn't open says so, and can be tried again", async ({ page }) => {
+  await openSubscription(page, "&license=endedRefused&browser=held");
+  const answer = (n: number, opened: boolean) =>
+    page.evaluate(
+      ([i, ok]) =>
+        (
+          window as unknown as { __releaseBrowser: (n: number, opened: boolean) => void }
+        ).__releaseBrowser(i, ok),
+      [n, opened] as const,
+    );
+  await inSettings(page, "Renew on Polar").click();
+  await expect.poll(async () => (await switchCalls(page)).length).toBe(1);
+  await answer(0, true);
+  const again = inSettings(page, "Subscribe again");
+  await again.click();
+  await expect.poll(async () => (await switchCalls(page)).length).toBe(2);
+  await answer(1, false);
+  await expect(page.getByText(/^Couldn’t open your browser\./)).toBeVisible();
+  await expect(page.getByLabel("License key")).toHaveCount(0);
+  await again.click();
+  await expect.poll(async () => (await switchCalls(page)).length).toBe(3);
+  await answer(2, true);
+  await expect(page.getByLabel("License key")).toBeFocused();
+});

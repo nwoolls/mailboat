@@ -172,6 +172,23 @@ people already using the free route.
   three more times over the next two minutes, since Polar may take a moment
   to count a payment. Once Polar says yes, the accounts sync at once and the
   banner goes away.)*
+- *(Tried in the sandbox 2026-12-25: for an ended trial, Polar's customer
+  portal offered Reactivate subscription until a date 14 days after the
+  trial's end. Once that was paid, the same key and the same activation
+  worked again within seconds. When that subscription was then canceled with
+  immediate effect, the portal had nothing to press, and paying again took a
+  new checkout, which gave a new key. What the portal shows after the 14
+  days wasn't tried. The app can't tell whether the portal can still
+  reactivate a subscription, so the banner keeps Renew on Polar first. Once
+  that has opened the portal, a line under the buttons (and in Settings →
+  Subscription) offers Subscribe again, which opens the checkout and the key
+  field (owner's choice from a mockup, 2026-12-25).)*
+- One free trial per customer: the real store turns on Polar's **prevent
+  trial abuse** setting (owner, 2026-12-25). *(Tried in the sandbox the same
+  day. With the setting off, a new checkout with the same email address gave
+  another free trial. With it on, the checkout still offered the trial until
+  Start trial was pressed, and then asked that customer to pay. It refuses
+  an address that already has a running trial or subscription.)*
 
 ### Privacy
 
@@ -322,15 +339,6 @@ people already using the free route.
 - Whether a fully discounted "forever" subscription keeps its license key
   once the trial ends (the sandbox's trial ends 2026-12-30). It issues one.
 - What's new's own open questions (its roadmap item lists them).
-- What paying after a trial has ended looks like on Polar: the same
-  subscription paid for in the customer portal with the same key, or a new
-  checkout that gives a new key. Polar answers the app the same way for an
-  ended trial and an ended subscription, so the app can't tell them apart.
-  The answer decides what the banner offers first: if the same key works
-  again, one button to Polar is enough; if not, a new checkout and the key
-  field open when the person comes back. To be settled with the owner's
-  test against the sandbox (`docs/DEVELOPMENT.md` → Trying a trial's end in
-  the sandbox).
 
 ## Sources
 
