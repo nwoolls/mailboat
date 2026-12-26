@@ -4049,7 +4049,7 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       route stays signed in, with "Compare the two" (Settings →
       Subscription) and "Don't show this again". Seen in the demo with
       `MAILBOAT_DEMO_SIGN_OUT_AFTER`)*
-- [ ] Change route at any time in the app, both ways, for every account
+- [x] Change route at any time in the app, both ways, for every account
       at once (no mixing); revoke the old client's tokens with Google on
       a switch; builds on 0.6.0's sign-in-again for a token from another
       client
@@ -4068,7 +4068,8 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       client's refresh token is revoked with Google when it does. Leaving
       the paid route takes this computer off the license first; if Polar
       can't be reached or refuses, nothing changes. Left: the owner's
-      end-to-end test)*
+      end-to-end test)* *(2026-12-26: that test passed, in both
+      directions)*
 - [ ] The client's ID and secret only in official builds (betas carry a
       separate beta client, its secret rotated whenever wanted; owner,
       2026-12-15), added when building and obfuscated in the binary;
@@ -4183,7 +4184,7 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       *(owner, 2026-12-23: betas use the real store, the same values in
       `BETA_PAID_POLAR_*` as in `PAID_POLAR_*`. With the sandbox, anyone
       could stay on the Beta channel and never pay.)*
-- [ ] An ended subscription (canceled anywhere, failed payment, trial
+- [x] An ended subscription (canceled anywhere, failed payment, trial
       over), after the grace: stop using the paid client, keep mail
       readable, pause sync and sending, and a calm banner offering
       "Renew" or "Use your own Google credentials"
@@ -4220,6 +4221,15 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       Subscription with an ended license on this computer says Gmail sync
       and sending are paused. They aren't, as the accounts there don't use
       the license)*
+      *(2026-12-26: done. The owner's end-to-end test passed in the
+      sandbox: the checkout, the key, signing in to Gmail, Remove this Mac,
+      entering the key again, canceling, Subscribe again with a new key,
+      and switching to their own Google credentials and back. Fixed after
+      the test: the text on the free route above; with no license on the
+      computer, the banner puts Enter a key first and doesn't say to
+      renew; and the key screen says the key is on Polar's page, since
+      Polar's email doesn't contain it. A failed payment, and a trial
+      running out while the app is open, weren't tried in the app)*
 - [ ] The free route makes no new network request (no Polar), pinned in
       `BEHAVIORS`; the policy, Settings → Privacy and the content
       security policy name Polar for the paid route only

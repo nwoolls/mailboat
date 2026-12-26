@@ -118,6 +118,20 @@ describe("licenseStatus", () => {
       "hasn’t confirmed the license for 7 days",
     );
   });
+
+  it("says nothing stops on the free route, whose accounts don't use the license", () => {
+    const own = (state: LicenseState) => licenseStatus(at({ state }), now, false);
+    for (const state of ["unverified", "refused", "ended", "endedRefused"] as const) {
+      expect(own(state).text).toContain("Your accounts don’t use this license.");
+      expect(`${own(state).label} ${own(state).text}`).not.toMatch(/paused|until/i);
+    }
+    // Why still differs: Polar can't be reached, or doesn't accept the key.
+    expect(own("unverified").text).toContain("Can’t reach Polar");
+    expect(own("ended").label).toBe("Not confirmed");
+    expect(own("ended").text).toContain("hasn’t confirmed the license for 7 days");
+    expect(own("endedRefused").label).toBe("Ended");
+    expect(licenseStatus(at({}), now, false).text).toBe("Checked with Polar today.");
+  });
 });
 
 describe("showsSubscription", () => {
