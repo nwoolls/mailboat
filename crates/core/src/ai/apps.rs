@@ -16,8 +16,11 @@
 //! - ChatGPT app (Mac): `ChatGPT.app/Contents/Resources/codex-cli/
 //!   CodexCLI.app/Contents/MacOS/codex`; the Codex app (MonoCode's
 //!   fallback): `Codex.app/Contents/Resources/codex`.
-//! - Windows: `%LOCALAPPDATA%\OpenAI\Codex\bin\<id>\codex.exe` and
-//!   `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe`.
+//! - Windows: `app\resources\codex.exe` in the folder Windows keeps the
+//!   ChatGPT app's package in (seen 2026-12-26), then where earlier versions
+//!   put it: `%LOCALAPPDATA%\OpenAI\Codex\bin\<id>\codex.exe` and
+//!   `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe`. An update of the
+//!   app leaves those behind, so they come second.
 //!
 //! A command-line install wins when there's one (`Programs::find`): it's
 //! the one the owner keeps up to date, and the apps' copies can be
@@ -52,6 +55,13 @@ pub fn codex() -> Option<PathBuf> {
 fn codex_candidates() -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if cfg!(windows) {
+        #[cfg(windows)]
+        candidates.extend(
+            package_folders(CHATGPT_PACKAGE)
+                .into_iter()
+                .map(|folder| folder.join(r"app\resources\codex.exe"))
+                .filter(|codex| may_run(codex)),
+        );
         if let Some(local) = env_dir("LOCALAPPDATA") {
             candidates.push(local.join(r"Programs\OpenAI\Codex\bin\codex.exe"));
             // One folder per build, named by an ID: any that has it.
@@ -75,6 +85,83 @@ fn codex_candidates() -> Vec<PathBuf> {
         }
     }
     candidates
+}
+
+/// The ChatGPT app's package on Windows: its name and its publisher's ID,
+/// which stay the same from version to version.
+#[cfg(windows)]
+const CHATGPT_PACKAGE: &str = "OpenAI.Codex_2p2nqsd0c76g0";
+
+/// Whether Windows lets this program run the file. It can keep a package's
+/// programs to the package itself, and an older copy is then better than one
+/// that can't start.
+#[cfg(windows)]
+fn may_run(program: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_EXECUTE, FILE_READ_DATA};
+    std::fs::OpenOptions::new()
+        .access_mode(FILE_READ_DATA | FILE_EXECUTE)
+        .open(program)
+        .is_ok()
+}
+
+/// Where Windows keeps the packages of this family that are installed for
+/// this person. Asked of Windows, since the folder that holds them all
+/// (`WindowsApps`) can't be listed.
+#[cfg(windows)]
+fn package_folders(family: &str) -> Vec<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::Storage::Packaging::Appx::{
+        GetPackagePathByFullName, GetPackagesByPackageFamily,
+    };
+    let family: Vec<u16> = family.encode_utf16().chain([0]).collect();
+    let (mut count, mut length) = (0u32, 0u32);
+    // SAFETY: with no room given, only the sizes needed are written.
+    unsafe {
+        GetPackagesByPackageFamily(
+            family.as_ptr(),
+            &mut count,
+            std::ptr::null_mut(),
+            &mut length,
+            std::ptr::null_mut(),
+        );
+    }
+    if count == 0 {
+        return Vec::new();
+    }
+    let mut names = vec![std::ptr::null_mut(); count as usize];
+    let mut text = vec![0u16; length as usize];
+    // SAFETY: both have the room just asked for, and the sizes say so. The
+    // names point into `text`, which outlives them.
+    let answer = unsafe {
+        GetPackagesByPackageFamily(
+            family.as_ptr(),
+            &mut count,
+            names.as_mut_ptr(),
+            &mut length,
+            text.as_mut_ptr(),
+        )
+    };
+    if answer != ERROR_SUCCESS {
+        return Vec::new();
+    }
+    names.truncate(count as usize);
+    names
+        .into_iter()
+        .filter_map(|name| {
+            let mut length = 0u32;
+            // SAFETY: `name` is one of the names above; no room is given, so
+            // only the size needed is written.
+            unsafe { GetPackagePathByFullName(name, &mut length, std::ptr::null_mut()) };
+            let mut path = vec![0u16; length as usize];
+            // SAFETY: as above, with the room it asked for.
+            let answer = unsafe { GetPackagePathByFullName(name, &mut length, path.as_mut_ptr()) };
+            let end = path.iter().position(|&c| c == 0)?;
+            (answer == ERROR_SUCCESS && end > 0)
+                .then(|| PathBuf::from(std::ffi::OsString::from_wide(&path[..end])))
+        })
+        .collect()
 }
 
 /// Where the Claude app keeps its data, on this system.
@@ -155,6 +242,24 @@ mod tests {
         if cfg!(target_os = "linux") {
             assert_eq!(candidates, [linux]);
         }
+    }
+
+    /// Asks the real Windows: a package every Windows has is found, in a
+    /// folder that exists, and one that isn't installed is nowhere.
+    #[cfg(windows)]
+    #[test]
+    fn windows_says_where_a_package_is() {
+        let settings = package_folders("windows.immersivecontrolpanel_cw5n1h2txyewy");
+        assert!(settings.iter().any(|folder| folder.is_dir()));
+        assert!(package_folders("Example.Missing_0000000000000").is_empty());
+    }
+
+    /// A file that isn't there is no candidate, and one of our own is.
+    #[cfg(windows)]
+    #[test]
+    fn only_a_program_that_may_run_is_a_candidate() {
+        assert!(may_run(&std::env::current_exe().unwrap()));
+        assert!(!may_run(Path::new(r"C:\none\codex.exe")));
     }
 
     #[test]

@@ -14219,6 +14219,13 @@ Releasing).*
          that Undo shows no error and the draft is still there.
 - Undo pressed between two accounts' answers can land after a later change:
   *moved to "Later / unscheduled" → Open bugs, owner, 2026-12-26*
+- [x] On Windows, the app used an old Codex that an update of the ChatGPT app
+      had left behind *(found in the monthly Codex review, 2026-12-26)*. The
+      ChatGPT app now keeps Codex inside its own package. The app asks Windows
+      where that is and uses that copy, if Windows lets it, before the old
+      places.
+- [ ] Check on Windows that the app can start the packaged Codex. Until it has
+      been tried, nobody knows whether Windows lets another program run it.
 
 ### If there's room
 

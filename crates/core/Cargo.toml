@@ -99,12 +99,15 @@ keyring = { version = "3.6", default-features = false, features = ["apple-native
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
-# Owner-only access lists (`owner_only`): Microsoft's own bindings, already
-# in the build through other crates.
+# Owner-only access lists (`owner_only`), and where the ChatGPT app's package
+# is (`ai::apps`): Microsoft's own bindings, already in the build through
+# other crates.
 windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Security",
   "Win32_Security_Authorization",
+  "Win32_Storage_FileSystem",
+  "Win32_Storage_Packaging_Appx",
   "Win32_System_Threading",
 ] }
 
