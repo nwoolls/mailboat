@@ -1054,15 +1054,20 @@ const answer = (cmd: string, args: unknown): unknown => {
           message: "could not open the browser",
         });
       // `&browser=held`: each answer waits for `__releaseBrowser(n)`, the
-      // nth call's (from 0), in whatever order the test picks.
+      // nth call's (from 0), in whatever order the test picks. With `false`
+      // too, that call couldn't open the browser.
       if (onboardingParams.get("browser") === "held") {
         const w = window as unknown as {
-          __browserHeld?: (() => void)[];
-          __releaseBrowser?: (n: number) => void;
+          __browserHeld?: ((opened: boolean) => void)[];
+          __releaseBrowser?: (n: number, opened?: boolean) => void;
         };
         const held = (w.__browserHeld ??= []);
-        w.__releaseBrowser = (n) => held[n]?.();
-        return new Promise((done) => held.push(() => done(null)));
+        w.__releaseBrowser = (n, opened = true) => held[n]?.(opened);
+        return new Promise((done, fail) =>
+          held.push((opened) =>
+            opened ? done(null) : fail({ kind: "other", message: "could not open the browser" }),
+          ),
+        );
       }
       return null;
     case "oauth_setup":

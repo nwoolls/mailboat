@@ -872,12 +872,9 @@ activation it makes.
 
 ### Trying a trial's end in the sandbox
 
-This test decides what the banner above the mail should offer first
-(`docs/PAID.md` → Open questions). Today it leads with Polar's customer
-portal. What it should lead with depends on what Polar does when a trial
-with no card ends: whether the same subscription can be paid for in the
-portal and the same key works again, or a new checkout gives a new key. To
-find out:
+`docs/PAID.md` → When a subscription ends records what Polar does when a
+trial with no card ends, as tried on Polar's own pages on 2026-12-25. These
+steps try the same thing in the app:
 
 1. In the sandbox, set a product's trial length (in the product's
    settings) to the shortest Polar allows (a day, if it allows one;
@@ -898,20 +895,20 @@ find out:
    day after the trial ends, until the next daily check. Don't use **Remove
    this Mac** to hurry it: that forgets the key and the activation, and the
    app then has nothing to ask Polar about in step 6.
-6. **Open Polar** (the customer portal). Note whether it offers to pay for
-   the ended trial, and if it does, pay with the sandbox's test card. Then
-   go back to the app: within about two minutes it should read Active on its
-   own if Polar accepts the same key. If it doesn't, use **Enter a key**
-   with the same key: does it activate? Once that's noted, **Remove this
-   Mac** and entering the key again can be tried on their own.
-7. If the portal doesn't offer to pay, or the same key still doesn't
-   activate, open the checkout link again. Note whether it offers another
-   trial, and whether paying gives a new key. Paste that key.
+6. **Renew on Polar**, then **Reactivate subscription** on Polar's page (the
+   page gives the last date for this, which was 14 days after the trial's
+   end when this was tried), and pay with the sandbox's test card. Enter an
+   address that matches its ZIP code. Then go back to the app: within about
+   two minutes it should read Active on its own, with the same key.
+7. For a subscription that's over for good, cancel it in the sandbox's
+   dashboard, and choose to end it immediately. The app notices at its next
+   daily check, as in step 5. **Renew on Polar** then leads to a page with
+   nothing to press, and **Subscribe again** appears in the app. It opens
+   the checkout and the key field, for the new key.
 
-Note what Polar showed at each step. After a trial or subscription ends,
-the banner shows only 7 days after Polar last accepted the key, or at once
-after **Remove this Mac**. To see it without either, use the demo
-(`MAILBOAT_DEMO_PAID=ended bun run demo`).
+After a trial or subscription ends, the banner shows only 7 days after Polar
+last accepted the key, or at once after **Remove this Mac**. To see it
+without either, use the demo (`MAILBOAT_DEMO_PAID=ended bun run demo`).
 
 ## Updates
 
