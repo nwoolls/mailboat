@@ -72,14 +72,14 @@ export function SubscriptionSection({
       )}
       {route === "paid" ? (
         <>
-          <LicenseGroup info={info} keyWanted={keyWanted} onKeySeen={onKeySeen} />
+          <LicenseGroup info={info} paid keyWanted={keyWanted} onKeySeen={onKeySeen} />
           {info.portal && (
             <Group title="Plan and billing">
               <Row
                 label="Polar"
                 description="Change your plan, payment, or the computers on your license, on Polar."
               >
-                <Button onClick={() => openPolar("portal")}>Open Polar</Button>
+                <Button onClick={() => void openPolar("portal")}>Open Polar</Button>
               </Row>
             </Group>
           )}
@@ -174,10 +174,13 @@ function Pitch({
 
 function LicenseGroup({
   info,
+  paid = false,
   keyWanted = false,
   onKeySeen = ignore,
 }: {
   info: LicenseInfo;
+  /** On the paid route. The free route's cards have the checkout already. */
+  paid?: boolean;
   keyWanted?: boolean;
   onKeySeen?: () => void;
 }) {
@@ -189,45 +192,50 @@ function LicenseGroup({
   // accepted, Cancel, or leaving Subscription, even if a check meanwhile
   // says the old license still works.
   const keyField = entering || keyWanted;
-  // Renew on Polar was pressed here, and the license still needs it.
+  // Renew on Polar opened Polar's page, and the license still needs it.
   const [renewing, setRenewing] = useState(false);
   if (!status.needsKey && renewing) setRenewing(false);
   return (
     <Group title="Your license">
-      <Row
-        label={
-          <span className="flex items-center gap-2">
-            <span aria-hidden className={`size-2 rounded-full ${TONE[status.tone]}`} />
-            {status.label}
-          </span>
-        }
-        description={
-          <>
-            {status.text}
-            {renewing && !keyField && info.checkout && (
-              <span className="mt-1 block">
-                <SubscribeAgain onKey={() => setEntering(true)} />
+      <div className="border-b border-content/5 last:border-b-0">
+        {/* Its own box, so the row's line isn't drawn above the text below. */}
+        <div>
+          <Row
+            label={
+              <span className="flex items-center gap-2">
+                <span aria-hidden className={`size-2 rounded-full ${TONE[status.tone]}`} />
+                {status.label}
               </span>
+            }
+            description={status.text}
+          >
+            {status.needsKey && !keyField && (
+              <>
+                {info.portal && (
+                  <Button
+                    onClick={() =>
+                      void openPolar("portal").then((opened) => {
+                        if (opened) setRenewing(true);
+                      })
+                    }
+                  >
+                    Renew on Polar
+                  </Button>
+                )}
+                <Button onClick={() => setEntering(true)}>Enter a key</Button>
+              </>
             )}
-          </>
-        }
-      >
-        {status.needsKey && !keyField && (
-          <>
-            {info.portal && (
-              <Button
-                onClick={() => {
-                  openPolar("portal");
-                  setRenewing(true);
-                }}
-              >
-                Renew on Polar
-              </Button>
-            )}
-            <Button onClick={() => setEntering(true)}>Enter a key</Button>
-          </>
-        )}
-      </Row>
+          </Row>
+        </div>
+        {/* After the buttons, so Tab reaches it from Renew on Polar. */}
+        <div role="status">
+          {paid && renewing && !keyField && info.checkout && (
+            <p className="-mt-1.5 px-4 pb-3.5 text-[12px] leading-relaxed text-muted">
+              <SubscribeAgain onKey={() => setEntering(true)} />
+            </p>
+          )}
+        </div>
+      </div>
       {info.email && (
         <Row label="Licensed to" description={<span className="selectable">{info.email}</span>} />
       )}

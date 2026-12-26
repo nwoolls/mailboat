@@ -872,9 +872,9 @@ activation it makes.
 
 ### Trying a trial's end in the sandbox
 
-What Polar does when a trial with no card ends is known (`docs/PAID.md` →
-When a subscription ends; tried on Polar's side on 2026-12-25). These steps
-try the same thing in the app:
+`docs/PAID.md` → When a subscription ends records what Polar does when a
+trial with no card ends, as tried on Polar's own pages on 2026-12-25. These
+steps try the same thing in the app:
 
 1. In the sandbox, set a product's trial length (in the product's
    settings) to the shortest Polar allows (a day, if it allows one;
@@ -895,21 +895,20 @@ try the same thing in the app:
    day after the trial ends, until the next daily check. Don't use **Remove
    this Mac** to hurry it: that forgets the key and the activation, and the
    app then has nothing to ask Polar about in step 6.
-6. **Renew on Polar**, then **Reactivate subscription** on Polar's page
-   (offered for 14 days after the trial ends), and pay with the sandbox's
-   test card. The address must be real enough to match its ZIP code. Then
-   go back to the app: within about two minutes it should read Active on
-   its own, with the same key.
+6. **Renew on Polar**, then **Reactivate subscription** on Polar's page (the
+   page gives the last date for this, which was 14 days after the trial's
+   end when this was tried), and pay with the sandbox's test card. Enter an
+   address that matches its ZIP code. Then go back to the app: within about
+   two minutes it should read Active on its own, with the same key.
 7. For a subscription that's over for good, cancel it in the sandbox's
-   dashboard, and choose to end it immediately. The app notices at its next daily
-   check, as in step 5. **Renew on Polar** then leads to a page with
+   dashboard, and choose to end it immediately. The app notices at its next
+   daily check, as in step 5. **Renew on Polar** then leads to a page with
    nothing to press, and **Subscribe again** appears in the app. It opens
    the checkout and the key field, for the new key.
 
-After a trial or subscription ends,
-the banner shows only 7 days after Polar last accepted the key, or at once
-after **Remove this Mac**. To see it without either, use the demo
-(`MAILBOAT_DEMO_PAID=ended bun run demo`).
+After a trial or subscription ends, the banner shows only 7 days after Polar
+last accepted the key, or at once after **Remove this Mac**. To see it
+without either, use the demo (`MAILBOAT_DEMO_PAID=ended bun run demo`).
 
 ## Updates
 

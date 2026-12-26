@@ -26,7 +26,7 @@ export function EndedBanner({
   onEnterKey: () => void;
 }) {
   const [switching, setSwitching] = useState(false);
-  // Renew on Polar was pressed while this banner has been up.
+  // Renew on Polar opened Polar's page while this banner has been up.
   const [renewing, setRenewing] = useState(false);
   const banner = endedBanner(info, accounts);
   if (!banner && renewing) setRenewing(false);
@@ -47,10 +47,11 @@ export function EndedBanner({
               {info?.portal && (
                 <button
                   type="button"
-                  onClick={() => {
-                    openPolar("portal");
-                    setRenewing(true);
-                  }}
+                  onClick={() =>
+                    void openPolar("portal").then((opened) => {
+                      if (opened) setRenewing(true);
+                    })
+                  }
                   className="h-7 rounded-md bg-accent px-2.5 text-[12px] font-medium text-white hover:brightness-110"
                 >
                   Renew on Polar

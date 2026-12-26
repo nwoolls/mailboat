@@ -4210,11 +4210,16 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       to it, while Polar's last answer wasn't a yes. Not yet tried against
       a real payment; that's part of the owner's end-to-end test)*
       *(2026-12-25: the owner tried a trial's end in the sandbox. Paying in
-      Polar's portal within 14 days makes the same key work again; after
-      that the portal offers nothing, so once Renew on Polar is pressed the
-      banner and Settings → Subscription offer Subscribe again, which opens
-      the checkout and the key field. Left: the same in the app, in the
-      owner's end-to-end test)*
+      Polar's portal, which offered it until 14 days after the end, made the
+      same key work again. For a subscription canceled with immediate
+      effect, the portal had nothing to press. So once Renew on Polar has
+      opened the portal, the banner and Settings → Subscription offer
+      Subscribe again, which opens the checkout and the key field. Left: the
+      same in the app, in the owner's end-to-end test)*
+      *(2026-12-25: also still to fix: on the free route, Settings →
+      Subscription with an ended license on this computer says Gmail sync
+      and sending are paused. They aren't, as the accounts there don't use
+      the license)*
 - [ ] The free route makes no new network request (no Polar), pinned in
       `BEHAVIORS`; the policy, Settings → Privacy and the content
       security policy name Polar for the paid route only

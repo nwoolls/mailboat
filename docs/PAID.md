@@ -172,16 +172,17 @@ people already using the free route.
   three more times over the next two minutes, since Polar may take a moment
   to count a payment. Once Polar says yes, the accounts sync at once and the
   banner goes away.)*
-- *(Tried in the sandbox 2026-12-25: Polar's customer portal offers to
-  reactivate an ended trial for 14 days after it ends. Once that is paid,
-  the same key and the same activation work again within seconds. After
-  that, or once a subscription is canceled for good, the portal has nothing
-  to press. Paying again then needs a new checkout, which gives a new key.
-  The app can't tell whether the portal can still reactivate a
-  subscription, so the banner keeps Renew on Polar first. Once that's
-  pressed, a line under the buttons (and in Settings → Subscription) offers
-  Subscribe again, which opens the checkout and the key field (owner,
-  2026-12-25: mockup G2).)*
+- *(Tried in the sandbox 2026-12-25: for an ended trial, Polar's customer
+  portal offered Reactivate subscription until a date 14 days after the
+  trial's end. Once that was paid, the same key and the same activation
+  worked again within seconds. When that subscription was then canceled with
+  immediate effect, the portal had nothing to press, and paying again took a
+  new checkout, which gave a new key. What the portal shows after the 14
+  days wasn't tried. The app can't tell whether the portal can still
+  reactivate a subscription, so the banner keeps Renew on Polar first. Once
+  that has opened the portal, a line under the buttons (and in Settings →
+  Subscription) offers Subscribe again, which opens the checkout and the key
+  field (owner's choice from a mockup, 2026-12-25).)*
 
 ### Privacy
 
