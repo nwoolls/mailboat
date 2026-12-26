@@ -12909,7 +12909,7 @@ within Mimestream and can't sync with Gmail.
       a kept Bcc, and a failed request (Architecture decisions,
       2026-12-14).)*
 
-- [ ] `winget uninstall` shows the uninstaller's window *(found
+- [x] `winget uninstall` shows the uninstaller's window *(found
       2026-12-13 testing the winget manifest in the Windows VM)*: Tauri's
       installer registers only `UninstallString`, so winget runs the
       interactive uninstaller. Writing `QuietUninstallString`
@@ -12918,8 +12918,10 @@ within Mimestream and can't sync with Gmail.
       when asked (`/DELETEAPPDATA`). Needs a check in the Windows VM.
       *(Built 2026-12-14, branch `winget-quiet-uninstall`: the install
       hook writes `QuietUninstallString` next to Tauri's `UninstallString`,
-      under the same key, which Tauri's uninstaller deletes whole. Waiting
-      on the check in the Windows VM.)*
+      under the same key, which Tauri's uninstaller deletes whole.)*
+      *(Checked 2026-12-25 in the Windows VM with 0.7.0-beta.3: `winget
+      uninstall` removed the app without showing a window, and kept its
+      folders and its entries in Credential Manager.)*
 
 - [x] New mail can miss its notification when a later step of the same
       sync fails *(found 2026-12-11 in the review of branch `mute`)*: an
@@ -13911,8 +13913,16 @@ Releasing).*
       too; check Settings → Privacy's wording at the same time. The
       sign-in kept in Windows Credential Manager stays after uninstall
       (the installer hook doesn't remove it). Try both in the Windows VM
-      with demo data first, and say only what that shows.
+      first, and say only what that shows.
       *(moved from "Later / unscheduled": the policy can change now, 2026-12-17)*
+      *(Tried 2026-12-25 in the Windows VM with 0.7.0-beta.3, opened
+      normally, since demo mode keeps its data in a folder the uninstaller
+      doesn't touch. The check box and `/S /DELETEAPPDATA` gave the same
+      result: the app and both folders were gone, and the app's entries in
+      Credential Manager were still there. Those entries hold the sign-ins
+      and the cache's encryption key. Left: the owner decides whether the
+      uninstaller should remove them too when the data is deleted, then the
+      policy and Settings → Privacy say what happens.)*
 
 - [x] With a newer WebKit, Reply with AI in a short reader leaves the
       reply's top below the reader's top *(found on Dependabot's #524,
