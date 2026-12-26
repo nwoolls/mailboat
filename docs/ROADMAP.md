@@ -14219,6 +14219,15 @@ Releasing).*
          that Undo shows no error and the draft is still there.
 - Undo pressed between two accounts' answers can land after a later change:
   *moved to "Later / unscheduled" → Open bugs, owner, 2026-12-26*
+- [x] Updating in the app failed on Fedora 45, after asking for the password
+      twice *(owner, trying 0.7.0-beta.4, 2026-12-26)*. Fedora 45 refuses a
+      package without an RPM signature. The app now checks the updater's own
+      signature, then installs the `.rpm` without asking for the other one.
+      A copy already on Fedora 45 needs one update by hand: download the
+      `.rpm` and run `sudo dnf install` on it.
+- [ ] Try an update in the app on Fedora 45, from the first beta with the fix
+      above to the one after it. The version being replaced does the
+      installing, so the first of the two can't show it.
 
 ### If there's room
 

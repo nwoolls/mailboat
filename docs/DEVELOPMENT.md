@@ -969,7 +969,12 @@ private key that matches the public one in the config.
   through `pkexec` first; if that fails or is dismissed, it asks for the
   password in a Zenity or KDialog window (where one is installed) and
   passes it to `sudo`; last it tries `sudo` alone, which fails without a
-  terminal. So dismissing the first prompt can bring a second. The manifest has an entry for each
+  terminal. So dismissing the first prompt can bring a second. For an `.rpm`
+  the app runs `pkexec rpm -U --nosignature` itself first
+  (`crates/core/src/rpm.rs`), after checking the updater's signature, because
+  Fedora 45 refuses a package without an RPM signature. Dismissing that prompt
+  stops the update, and the plugin's steps follow only when `pkexec` is missing
+  or didn't get the rights. The manifest has an entry for each
   (`linux-x86_64-deb`, `linux-aarch64-appimage` and so on). A normal build
   doesn't, since that needs the key. The `latest.json` the app reads is made by
   the release workflow (`scripts/make-release-files.ts`). Until a release is
