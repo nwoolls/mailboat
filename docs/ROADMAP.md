@@ -14681,15 +14681,15 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       its own; and changes to single emails, which weren't looked at.)*
 
 - [ ] Undo pressed between two accounts' answers can land after a later
-      change *(found in the review of the Trash bug above, 2026-12-25; read
-      in the code, not reproduced)*. An action on conversations of two
+      change *(found in the review of 0.7.0's "Undo of a move to Trash" bug,
+      2026-12-25; read in the code, not reproduced)*. An action on conversations of two
       accounts waits for both answers before Undo runs for the account that
       had already answered. A change made to that account's conversation
       meanwhile goes first, and Undo then puts back what it replaced. It
       takes two accounts, a slow answer and a quick second change. Archive,
-      Trash and Report spam all have it. Holding a place for Undo in the account's queue
-      was tried and dropped (2026-12-12), as offline it blocked the queue. This
-      is the first case left in the bug above.
+      Trash and Report spam all have it. Holding a place for Undo in the
+      account's queue was tried and dropped (2026-12-12), as offline it
+      blocked the queue. This is the first case left in the bug above.
       *(moved from 0.7.0's Bugs, owner, 2026-12-26)*
 
 - [x] Esc doesn't put away a floating sidebar that came in under a resting
