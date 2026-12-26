@@ -106,8 +106,8 @@ people already using the free route.
 
 - Polar sells the subscription, monthly or yearly, with a discount for
   yearly. Polar is the merchant of record, so it handles sales tax. The
-  price is decided with the sandbox purchase and is not written in this
-  repository.
+  owner has decided the price (2026-12-25), which is not written in this
+  repository. One plan covers everything.
 - A license covers up to 3 devices. Settings shows the license, a "Remove
   this Mac" ("this computer" elsewhere) button that frees a slot, and a
   link to Polar's customer portal, which shows the plan and manages the
@@ -294,15 +294,19 @@ people already using the free route.
 - The website keeps today's message: Mailboat is free if you set up your
   own Google Cloud project, with the same drawbacks as always. The paid
   option sits beside it as a way to skip the setup, not as the headline.
-- Before anyone pays: terms of sale, a refund policy, and the wind-down
-  promise (notice, refunds for unused time, and subscribers can switch to
-  their own credentials and carry on).
+- Before anyone pays, the website's terms get this text (owner,
+  2026-12-25). It replaces the separate refund policy and the promises about
+  closing the paid option that were planned:
+
+  > **Subscriptions.** Polar sells the subscription and handles payment, tax,
+  > cancellations and refunds under Polar's own terms. You can cancel at any
+  > time, and your subscription stays active until the end of the period you
+  > paid for. Payments aren't refundable, except where the law or Polar's
+  > terms say otherwise. We may change or end the paid option at any time.
+
 - Editing the privacy policy and terms at the same addresses needs no new
   Google verification; changing the consent screen's links, name, logo or
   home page, or adding a permission, does.
-- The LLC waits until there's revenue, as planned. A short check with an
-  accountant or lawyer about personal liability before the first sale is
-  worth doing.
 
 ### What's new
 
@@ -334,8 +338,6 @@ people already using the free route.
 
 ## Open questions
 
-- The price (decided with the sandbox purchase; kept out of the
-  repository).
 - Whether a fully discounted "forever" subscription keeps its license key
   once the trial ends (the sandbox's trial ends 2026-12-30). It issues one.
 - What's new's own open questions (its roadmap item lists them).

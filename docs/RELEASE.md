@@ -25,8 +25,8 @@ accounts (GitHub, social media, Apple).
   support.
 - Mac and Windows.
 - Money and effort are spent only after a checkpoint shows people want it.
-- No company (LLC) for now: the owner's name shows as the Windows
-  publisher and in the Mac signature. Revisit if the paid version starts.
+- Releases go out under the owner's own name, which shows as the Windows
+  publisher and in the Mac signature.
 
 ## The three plans at a glance
 
@@ -84,7 +84,7 @@ flowchart LR
 ### Groundwork
 
 - Website on Cloudflare Pages: home, pricing, download, privacy
-      policy, terms of use (limits liability, as there's no company),
+      policy, terms of use (limits liability),
       support. The privacy policy says what Google data the app uses,
       that it stays on the user's device, and that the app follows
       Google's Limited Use rules
@@ -338,6 +338,9 @@ The requirements are in `docs/PAID.md` and ship in 1.0.0. Where they
 differ from this plan, `docs/PAID.md` is newer: one route for all of an
 app's accounts (not both), a 14-day trial with no card, and up to 3
 devices.*
+
+*Update 2026-12-25: the terms in `docs/PAID.md` → The website and legal
+replace the wind-down promise in this plan and in Plan 1.*
 
 *Update 2026-11-14: the owner dropped Stage A's checkpoint (Plan 2 →
 Checkpoint). Stage B no longer waits on how the free release is taken up,
