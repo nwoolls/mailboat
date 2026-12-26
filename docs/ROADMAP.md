@@ -13927,8 +13927,9 @@ Releasing).*
       owner chose to remove them: deleting the app's data on uninstall, by
       the check box or `/DELETEAPPDATA`, also deletes the app's entries in
       Credential Manager. A plain uninstall and an update keep them. The
-      cache's key opens only the cache deleted with it, and the app makes a
-      new one. A license key can be entered again, but its place on the
+      cache's key opens only the cache, which is deleted at the same time.
+      If a file there couldn't be deleted, the app sets the old cache aside
+      at its next start and makes a new one, as for any lost key. A license key can be entered again, but its place on the
       license isn't freed: only the app's own Delete all data and Remove
       this computer ask Polar for that. Settings → Privacy says nothing
       about uninstalling, so it stays as it is. Left: the check in the
@@ -14288,8 +14289,8 @@ Releasing).*
         switches. The policy's line changed with the feature.
       - Uninstalling on Windows: the policy's "Retention and deletion" says
         that uninstalling keeps the app's data unless the person chooses to
-        delete it, which then removes the sign-ins too (once checked in the
-        Windows VM). It doesn't say that Google's access ends: only
+        delete it, which then removes the sign-ins and keys it saved too (once
+        checked in the Windows VM). It doesn't say that Google's access ends: only
         removing the account or Delete all data asks Google for that.
       - Contact photos: the policy's list of what leaves the computer says
         the app downloads contacts' photos from Google, and its list of what
