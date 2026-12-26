@@ -36,6 +36,7 @@ function startsBlock(node: Node, side: "firstChild" | "lastChild"): boolean {
 /** Whether the line `br` is on starts (or ends) right beside it. */
 function atEdge(br: Element, side: "previousSibling" | "nextSibling"): boolean {
   for (let n: Node = br; ; n = n.parentNode!) {
+    // nosemgrep: javascript.lang.security.audit.prototype-pollution.prototype-pollution-loop.prototype-pollution-loop -- only reads: `side` is one of two DOM properties
     for (let beside = n[side]; beside; beside = beside[side])
       if (!blank(beside))
         return startsBlock(beside, side === "nextSibling" ? "firstChild" : "lastChild");
