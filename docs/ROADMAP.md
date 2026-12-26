@@ -3826,7 +3826,7 @@ download it.*
       screenshots from Demo mode, download (latest release), privacy
       policy (what Google
       data Mailboat uses; it stays on the device), terms of use (limits
-      liability, as there's no company), link to GitHub. Also serves
+      liability), link to GitHub. Also serves
       the update file (Milestone 15). No setup-guide page *(owner,
       2026-11-06)*: the app's onboarding walks people through the Google
       credentials, and `docs/GOOGLE-SETUP.md` (which says so at the top)
@@ -4242,14 +4242,10 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       `BEHAVIORS` pin for the free route)*
 - [ ] Website: today's message stays (free with your own Google Cloud
       project, same drawbacks); the paid option beside it, not the
-      headline. Terms of sale and a refund policy before anyone pays
-- [ ] Wind-down promise on the website before anyone pays: notice,
-      refunds for unused time, and subscribers can switch to their own
-      credentials and carry on
-- [ ] Revisit a company (LLC) once there's revenue: it would hide the
-      owner's name and limit personal liability *(owner, 2026-12-15:
-      still waits for revenue; a short check with an accountant or
-      lawyer about liability before the first sale)*
+      headline
+- [ ] The website's terms get the subscription text in `docs/PAID.md` →
+      The website and legal, before anyone pays *(owner, 2026-12-25: it
+      replaces the refund policy and the wind-down promise planned here)*
 - [ ] Promotion if wanted: options and costs in `docs/RELEASE.md` →
       Promotion
 
