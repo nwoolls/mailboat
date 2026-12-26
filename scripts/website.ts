@@ -114,6 +114,15 @@ export const APP_ORIGINS = [
 ];
 
 /**
+ * The site's own address, which the What's new pages' policy names beside
+ * 'self' for what the page loads. The app frames them sandboxed, so their
+ * origin is opaque, and WebKitGTK 2.52 (Ubuntu 26.04) then matches 'self'
+ * with nothing: the page showed without its pictures and styles.
+ */
+export const SITE_ADDRESS = brand.website;
+export const NAMES_THE_SITE = ["img-src", "font-src", "style-src"];
+
+/**
  * A page without its comments, which aren't served as content. Strips until
  * nothing changes: one pass can leave a new "<!--" behind (<!<!-- x -->-->),
  * which a browser reads differently from this check.
@@ -152,9 +161,10 @@ function headerRules(headers: string): { pattern: string; lines: string[] }[] {
 
 /**
  * A Content Security Policy source list may name only the site itself (or
- * nothing, or a quoted keyword). The one exception: the What's new pages'
- * policy may let the app's window frame them (`frame-ancestors` with
- * `APP_ORIGINS`). A narrower rule must take the broad policy off first
+ * nothing, or a quoted keyword). Two exceptions, both in the What's new pages'
+ * policy: it may let the app's window frame them (`frame-ancestors` with
+ * `APP_ORIGINS`), and name the site by its address (`SITE_ADDRESS`). A
+ * narrower rule must take the broad policy off first
  * (`! Content-Security-Policy`), since Cloudflare joins two values of a
  * header with a comma, and a browser enforces both policies.
  */
@@ -199,8 +209,8 @@ function policyProblems(headers: string): string[] {
             say(`${name} allows ${source}`);
           } else if (
             pattern === WHATS_NEW_RULE &&
-            name === "frame-ancestors" &&
-            APP_ORIGINS.includes(source)
+            ((name === "frame-ancestors" && APP_ORIGINS.includes(source)) ||
+              (NAMES_THE_SITE.includes(name) && source === SITE_ADDRESS))
           ) {
             continue;
           } else if (!/^'[a-z-]+'$/.test(source) && !/^(data|blob):$/.test(source)) {
@@ -211,8 +221,9 @@ function policyProblems(headers: string): string[] {
     }
   }
   if (!found) return ["_headers: no Content-Security-Policy"];
-  // The What's new pages' policy is the site's with frame-ancestors changed,
-  // and nothing else, so loosening one can't go unnoticed in the other.
+  // The What's new pages' policy is the site's with frame-ancestors changed
+  // and the site's address added, and nothing else, so loosening one can't go
+  // unnoticed in the other.
   const policyOf = (pattern: string) =>
     rules
       .find((r) => r.pattern === pattern)
@@ -225,10 +236,10 @@ function policyProblems(headers: string): string[] {
       .toSorted()
       .join("; ");
   const site = policyOf("/*");
-  const whatsNew = policyOf(WHATS_NEW_RULE);
+  const whatsNew = policyOf(WHATS_NEW_RULE)?.replaceAll(` ${SITE_ADDRESS}`, "");
   if (whatsNew !== undefined && whatsNew !== site) {
     problems.push(
-      `_headers: ${WHATS_NEW_RULE}: its Content-Security-Policy must be the site's with only frame-ancestors changed`,
+      `_headers: ${WHATS_NEW_RULE}: its Content-Security-Policy must be the site's with only frame-ancestors changed and ${SITE_ADDRESS} added`,
     );
   }
   return problems;
@@ -239,13 +250,14 @@ function policyProblems(headers: string): string[] {
  * scripts/check-website.ts): every page refuses to be framed
  * (`frame-ancestors 'none'` in the site's policy), and the What's new pages
  * take that policy off and set it again with `frame-ancestors` naming exactly
- * the app's window (`APP_ORIGINS`). The app's sheet needs the second, and
- * every other page needs the first.
+ * the app's window (`APP_ORIGINS`), and with the site's address for what the
+ * page loads (`NAMES_THE_SITE`). The app's sheet needs the second, and every
+ * other page needs the first.
  */
 export function framingProblems(headers: string): string[] {
   const problems: string[] = [];
   const rules = headerRules(headers);
-  const ancestors = (pattern: string) => {
+  const sources = (pattern: string, wanted: string) => {
     const policy = rules
       .find((r) => r.pattern === pattern)
       ?.lines.find((l) => /^Content-Security-Policy:/i.test(l));
@@ -253,10 +265,10 @@ export function framingProblems(headers: string): string[] {
       ?.replace(/^Content-Security-Policy:\s*/i, "")
       .split(";")
       .map((d) => d.trim().split(/\s+/))
-      .find(([name]) => name?.toLowerCase() === "frame-ancestors");
+      .find(([name]) => name?.toLowerCase() === wanted);
     return directive?.slice(1);
   };
-  const site = ancestors("/*");
+  const site = sources("/*", "frame-ancestors");
   if (site?.join(" ") !== "'none'") {
     problems.push("_headers: /*: the site's policy must say frame-ancestors 'none'");
   }
@@ -270,11 +282,18 @@ export function framingProblems(headers: string): string[] {
   if (!whatsNew.lines.some((l) => /^!\s+Content-Security-Policy\s*$/i.test(l))) {
     problems.push(`_headers: ${WHATS_NEW_RULE}: it must take the site's policy off first`);
   }
-  const app = ancestors(WHATS_NEW_RULE);
+  const app = sources(WHATS_NEW_RULE, "frame-ancestors");
   if (!app || app.toSorted().join(" ") !== APP_ORIGINS.toSorted().join(" ")) {
     problems.push(
       `_headers: ${WHATS_NEW_RULE}: its policy must say frame-ancestors ${APP_ORIGINS.join(" ")}`,
     );
+  }
+  for (const name of NAMES_THE_SITE) {
+    if (!sources(WHATS_NEW_RULE, name)?.includes(SITE_ADDRESS)) {
+      problems.push(
+        `_headers: ${WHATS_NEW_RULE}: ${name} must name ${SITE_ADDRESS}, since 'self' matches nothing in the app's sandboxed frame on some Linux systems`,
+      );
+    }
   }
   return problems;
 }

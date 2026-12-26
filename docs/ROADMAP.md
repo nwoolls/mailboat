@@ -14219,6 +14219,12 @@ Releasing).*
          that Undo shows no error and the draft is still there.
 - Undo pressed between two accounts' answers can land after a later change:
   *moved to "Later / unscheduled" → Open bugs, owner, 2026-12-26*
+- [x] What's new showed without its pictures, fonts and styles on Ubuntu
+      26.04 *(owner, trying 0.7.0-beta.4, 2026-12-26)*. The app shows the page
+      in a sandboxed frame, and there Ubuntu's WebKitGTK (2.52.6) doesn't
+      count the website as `'self'`. The What's new pages'
+      Content Security Policy now also names the website's address. The fix is on the website, so installed
+      versions get it too.
 - [x] Updating in the app failed on Fedora 45, after asking for the password
       twice *(owner, trying 0.7.0-beta.4, 2026-12-26)*. Fedora 45 refuses a
       package without an RPM signature. The app now checks the updater's own

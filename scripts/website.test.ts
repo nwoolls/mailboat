@@ -9,7 +9,9 @@ import {
   securityTxtDaysLeft,
   securityTxtProblems,
   mp4DurationSeconds,
+  NAMES_THE_SITE,
   type Pages,
+  SITE_ADDRESS,
   trailerLengthProblems,
   versionChipProblems,
   whatsNewProblems,
@@ -410,6 +412,23 @@ describe("the What's new pages' headers", () => {
       ),
     ).toEqual([expect.stringContaining("only frame-ancestors changed")]);
   });
+
+  it("may name the site by its address where the page loads files, and nowhere else", () => {
+    const named = (directive: string) =>
+      headers(sameBut(APP).replace(`${directive} 'self'`, `${directive} 'self' ${SITE_ADDRESS}`));
+    expect(checkSite(good, exists, named("img-src"))).toEqual([]);
+    expect(checkSite(good, exists, named("default-src"))).toEqual([
+      expect.stringContaining(`default-src allows ${SITE_ADDRESS}`),
+    ]);
+    // the site's own policy says 'self'
+    expect(
+      checkSite(
+        good,
+        exists,
+        `/*\n  Content-Security-Policy: ${SITE.replace("img-src 'self'", `img-src 'self' ${SITE_ADDRESS}`)}\n`,
+      ),
+    ).toEqual([expect.stringContaining(`img-src allows ${SITE_ADDRESS}`)]);
+  });
 });
 
 describe("framingProblems", () => {
@@ -425,8 +444,9 @@ describe("framingProblems", () => {
     "tauri://localhost http://tauri.localhost https://tauri.localhost http://localhost:1420";
   const rule = (lines: string) =>
     `/*\n  Content-Security-Policy: ${SITE}\n\n/whats-new/*\n${lines}`;
+  const LOADS = NAMES_THE_SITE.map((name) => `${name} 'self' ${SITE_ADDRESS}`).join("; ");
   const full = rule(
-    `  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'self'; frame-ancestors ${APP}\n`,
+    `  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'self'; ${LOADS}; frame-ancestors ${APP}\n`,
   );
 
   it("passes the shipped headers file", () => {
@@ -454,9 +474,9 @@ describe("framingProblems", () => {
       expect.stringContaining("no /whats-new/* rule"),
     ]);
     // detach only: no policy, so nothing names the app
-    expect(framingProblems(rule("  ! Content-Security-Policy\n"))).toEqual([
+    expect(framingProblems(rule("  ! Content-Security-Policy\n"))).toContainEqual(
       expect.stringContaining(`frame-ancestors ${APP}`),
-    ]);
+    );
     expect(framingProblems(full.replace("  ! Content-Security-Policy\n", ""))).toEqual([
       expect.stringContaining("take the site's policy off first"),
     ]);
@@ -466,6 +486,12 @@ describe("framingProblems", () => {
     expect(framingProblems(full.replace(APP, "'self'"))).toEqual([
       expect.stringContaining("frame-ancestors"),
     ]);
+  });
+
+  it.each(NAMES_THE_SITE)("wants %s to name the site for the app's sandboxed frame", (name) => {
+    expect(
+      framingProblems(full.replace(`${name} 'self' ${SITE_ADDRESS}`, `${name} 'self'`)),
+    ).toEqual([expect.stringContaining(`${name} must name ${SITE_ADDRESS}`)]);
   });
 });
 
