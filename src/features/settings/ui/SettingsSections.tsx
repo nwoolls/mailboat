@@ -256,8 +256,8 @@ export function PrivacySection({
             label={r.where}
             description={
               <>
-                <span className="block">{r.when ? `${r.gets} ${r.when}` : r.gets}</span>
-                <span className="mt-1 block text-content/70">{r.now}</span>
+                <span className="block">{r.gets}</span>
+                {r.now && <span className="mt-1 block text-content/70">{r.now}</span>}
               </>
             }
           >

@@ -13991,6 +13991,14 @@ Releasing).*
       what changed between WebKit versions. Playwright is on 1.66.1, and
       Dependabot's ignore is gone.)*
 
+- [x] Settings → Privacy was too long to read *(owner, 2026-12-26)*. Every
+      row now says what leaves the computer or stays on it in one or two
+      short sentences, plus a line for the current choice where there is
+      one. Rows about the license and about a message waiting for an update
+      are gone. The sign-in row covers the license key. A test limits the
+      length of each text, so later changes reword a row rather than add
+      to it.
+
 - [x] The vacation banner was hard to read over a toy *(owner,
       2026-12-21)*. It's a light tint, so with an empty view the scene
       showed through it, and Sky's clouds drifted behind its text. Over a
