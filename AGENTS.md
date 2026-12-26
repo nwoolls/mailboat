@@ -153,7 +153,8 @@ How this is enforced:
   Each text (a row's description, or the line with its current choice) is one
   or two short sentences in general words, which a test caps: to update a
   row, reword or generalize it, never add a sentence, and put the details
-  in the comment above the row in `privacy.ts`. A row that is still true needs no change (owner, 2026-12-26).
+  in the comment above the row in `privacy.ts`. A row that is still
+  true needs no change (owner, 2026-12-26).
 - `README.md`: what it is and why, for people. Setup and running live in
   `docs/DEVELOPMENT.md`, Google credentials in `docs/GOOGLE-SETUP.md`, AI in
   `docs/AI.md`.
