@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0-beta.4
+
+### Labels and Undo
+
+- Undo of a move to Trash brings a conversation that was in the Inbox back to the Inbox. Before, it came out of the Trash but stayed only in All Mail.
+- Undo of Report spam puts a conversation back where it was. Before, an archived one went to the Inbox.
+
+### Security and privacy
+
+- On Windows, choosing to delete the app's data when you uninstall also deletes the sign-ins and keys it saved in Credential Manager.
+- Settings → Privacy is shorter and easier to read.
+
 ## 0.7.0-beta.3
 
 ### New
