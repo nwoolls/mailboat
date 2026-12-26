@@ -14219,6 +14219,10 @@ Releasing).*
          that Undo shows no error and the draft is still there.
 - Undo pressed between two accounts' answers can land after a later change:
   *moved to "Later / unscheduled" → Open bugs, owner, 2026-12-26*
+- [x] With KDE, Settings → General said "handler is Mailboat opens email
+      links." when the app was already the default *(owner, trying 0.7.0-beta.4
+      on Fedora 45, 2026-12-26)*. On KDE, `xdg-settings` puts "handler is" before
+      the name, and the app took the whole line for the default app's name.
 
 ### If there's room
 

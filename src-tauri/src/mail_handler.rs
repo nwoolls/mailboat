@@ -228,7 +228,7 @@ pub fn default_app() -> DefaultMailApp {
     else {
         return DefaultMailApp::Unsupported;
     };
-    let handler = handler.trim();
+    let handler = linux::handler_entry(&handler);
     if handler.is_empty() {
         return DefaultMailApp::None;
     }
@@ -271,6 +271,20 @@ mod linux {
         out.status
             .success()
             .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    /// The desktop entry in what `xdg-settings get default-url-scheme-handler`
+    /// printed. For `mailto` on KDE, xdg-utils first says "handler is <what
+    /// KDE has>", then the entry on a line of its own if it finds one for
+    /// that (seen on Fedora 45, where what KDE has was already the entry).
+    pub fn handler_entry(printed: &str) -> &str {
+        const SAYS: &str = "handler is";
+        let lines = || printed.lines().map(str::trim).filter(|l| !l.is_empty());
+        lines()
+            .rfind(|l| !l.starts_with(SAYS))
+            .or_else(|| lines().find_map(|l| l.strip_prefix(SAYS)))
+            .unwrap_or_default()
+            .trim()
     }
 
     /// Where a desktop entry is installed: the first `applications` folder
@@ -368,7 +382,7 @@ pub async fn make_default(_app: &AppHandle) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::linux::entry_name;
+    use super::linux::{entry_name, handler_entry};
     use super::program_in_command;
 
     #[test]
@@ -377,6 +391,30 @@ mod tests {
         assert_eq!(entry_name(entry), Some("Mail Reader".into()));
         assert_eq!(entry_name("[Desktop Action x]\nName=Write\n"), None);
         assert_eq!(entry_name("[Desktop Entry]\nName=\n"), None);
+    }
+
+    #[test]
+    fn reads_the_default_apps_entry_however_the_desktop_says_it() {
+        assert_eq!(handler_entry("Reader.desktop\n"), "Reader.desktop");
+        assert_eq!(
+            handler_entry("handler is Reader.desktop\n"),
+            "Reader.desktop"
+        );
+        // KDE has a program's name, and xdg-utils found its entry
+        assert_eq!(
+            handler_entry("handler is reader\nReader.desktop\n"),
+            "Reader.desktop"
+        );
+        // KDE has nothing, and xdg-utils asked elsewhere
+        assert_eq!(
+            handler_entry("handler is \nReader.desktop\n"),
+            "Reader.desktop"
+        );
+        // nothing chosen, said either way
+        assert_eq!(handler_entry("\n"), "");
+        assert_eq!(handler_entry("handler is \n"), "");
+        // an entry's own name that starts the same
+        assert_eq!(handler_entry("handler.desktop"), "handler.desktop");
     }
 
     #[test]
