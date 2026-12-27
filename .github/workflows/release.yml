@@ -1,10 +1,11 @@
 name: Release
 
 # Signed builds. A version tag (v0.1.0) starts a release; the Actions tab's
-# "Run workflow" makes the same builds without publishing, to try them. Each
-# build job waits for the owner's approval in the `release` environment, which
-# holds the signing secrets and lets only `main` and `v*` tags use them, so a
-# pull request can never reach them.
+# "Run workflow" makes the same builds without publishing, to try them. The
+# build jobs run in the `release` environment, which holds the signing secrets
+# and lets only `main` and `v*` tags use them, so a pull request can never reach
+# them. A repository rule lets only an admin make, move or delete `v*` tags. No
+# job waits for an approval.
 #
 # It builds, signs and notarizes the Mac app, builds and signs the Windows
 # installers (x64 and ARM64), builds the Linux packages (.deb, .rpm and
@@ -595,8 +596,8 @@ jobs:
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [macos, windows, linux-sign, sbom]
     runs-on: ubuntu-latest
-    # Its own environment: an approval of its own, to publish what the builds
-    # made, and none of the signing secrets, which this job never needs.
+    # Its own environment, with none of the signing secrets, which this job
+    # never needs.
     environment: publish
     timeout-minutes: 30
     permissions:
