@@ -13745,7 +13745,7 @@ Releasing).*
 
 ### Import
 
-- [ ] Import an Apple Mail mbox export into Gmail. Apple Mail's Export
+- [x] Import an Apple Mail mbox export into Gmail. Apple Mail's Export
       Mailbox writes one `.mbox` folder per mailbox, with subfolders
       nested inside (in fact side by side, in a folder named after the
       parent: see the 0.7.0 bug "Import read an export from Apple Mail's
@@ -14307,6 +14307,7 @@ Releasing).*
       links." when the app was already the default *(owner, trying 0.7.0-beta.4
       on Fedora 45, 2026-12-26)*. On KDE, `xdg-settings` puts "handler is" before
       the name, and the app took the whole line for the default app's name.
+      Checked by the owner in 0.7.0-beta.5 on Fedora 45, 2026-12-27.
 - [x] Codex 0.180.0 reviewed on the Mac, 2026-12-26: one new switch
       (`analytics_plan_history`) and one renamed tool
       (`message_user.request_user_input`), both accepted by the owner.
