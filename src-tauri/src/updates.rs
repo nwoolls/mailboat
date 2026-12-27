@@ -495,6 +495,19 @@ pub async fn update_download(app: AppHandle) -> CmdResult<()> {
     Ok(())
 }
 
+/// Installs the downloaded package: the updater plugin's work, except for an
+/// `.rpm`, which its `rpm -U` can't install on every system. A workaround
+/// until the plugin can (`mail_core::rpm`).
+fn install_package(update: &Update, bytes: &[u8]) -> Result<(), CoreError> {
+    let plugin = |bytes: &[u8]| update.install(bytes).map_err(friendly);
+    #[cfg(target_os = "linux")]
+    if tauri::utils::platform::bundle_type() == Some(tauri::utils::config::BundleType::Rpm) {
+        let verify = |bytes: &[u8]| update.verify(bytes).map_err(friendly);
+        return mail_core::rpm::install(bytes, verify, plugin);
+    }
+    plugin(bytes)
+}
+
 /// Installs what `update_download` got and starts it.
 #[tauri::command]
 #[specta::specta]
@@ -504,7 +517,7 @@ pub async fn update_install(app: AppHandle) -> CmdResult<()> {
     };
     ensure_enabled(&app)?;
     install_from(&DOWNLOADED, &FOUND, |update, bytes| {
-        update.install(bytes).map_err(friendly)
+        install_package(&update, &bytes)
     })?;
     // The new version is in place. On Windows the installer has already
     // ended this process; on the Mac it is started here.
