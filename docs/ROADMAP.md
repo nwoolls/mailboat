@@ -14222,8 +14222,11 @@ Releasing).*
 - [x] Codex 0.180.0 reviewed on the Mac, 2026-12-26: one new switch
       (`analytics_plan_history`) and one renamed tool
       (`message_user.request_user_input`), both accepted by the owner.
-- [ ] Review the current Codex on Windows and Linux too. On both, the last
-      review on record is 2026-11-25.
+- [x] Codex 0.180.0-alpha.5.1 (the ChatGPT app's own copy) reviewed on
+      Windows, 2026-12-27: the same switches and tools as on the Mac, each
+      accepted by the owner before.
+- [ ] Review the current Codex on Linux too. Its last review on record is
+      2026-11-25.
 
 ### If there's room
 
