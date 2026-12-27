@@ -14257,6 +14257,10 @@ Releasing).*
       *Done 2026-12-27, in the Windows VM:* the Codex review's test program,
       which looks for Codex as the app does, found the package's copy and got
       answers from it.
+- [x] With KDE, Settings → General said "handler is Mailboat opens email
+      links." when the app was already the default *(owner, trying 0.7.0-beta.4
+      on Fedora 45, 2026-12-26)*. On KDE, `xdg-settings` puts "handler is" before
+      the name, and the app took the whole line for the default app's name.
 
 ### If there's room
 
