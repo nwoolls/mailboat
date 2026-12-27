@@ -14261,6 +14261,13 @@ Releasing).*
       links." when the app was already the default *(owner, trying 0.7.0-beta.4
       on Fedora 45, 2026-12-26)*. On KDE, `xdg-settings` puts "handler is" before
       the name, and the app took the whole line for the default app's name.
+- [x] Codex 0.180.0 reviewed on the Mac, 2026-12-26: one new switch
+      (`analytics_plan_history`) and one renamed tool
+      (`message_user.request_user_input`), both accepted by the owner.
+- [x] Codex 0.180.0-alpha.5.1 (the ChatGPT app's own copy) reviewed on
+      Windows and on Linux (Ubuntu), 2026-12-27: the same switches and tools as
+      on the Mac, each accepted by the owner before. On Linux, one try started
+      a helper agent, whose tools were off, so it did nothing.
 
 ### If there's room
 
