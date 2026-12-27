@@ -7278,7 +7278,8 @@ the way, and one bug in the app caused flaky failures; all three are in
         ([run](https://github.com/nwoolls/mailboat/actions/runs/52078270816/job/161028791937)):
         right after the picker opened, before the resize, its right edge
         was 1 px from the button's (`rightEdgesApart`, expected 0, received
-        1, line 267). The other 260 tests in that part passed.
+        1, line 267). The other 260 tests in that part passed. Run again on
+        the same commit, the part passed.
       - Fixed 2026-12-27, branch `flaky-label-picker`, in the test. The
         picker grows slightly as it opens. Measured frame by frame, the
         button stood still while the picker's right edge came in from about
