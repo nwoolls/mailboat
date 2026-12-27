@@ -14253,9 +14253,10 @@ Releasing).*
       places. If an update of the ChatGPT or Claude app takes the copy in use
       away while the app is open, the app looks for the new one before the
       next request.
-- [ ] Check on Windows that the app finds and starts the packaged Codex.
-      Windows does let another program run it: it started from PowerShell in
-      the Windows VM (2026-12-26).
+- [x] Check on Windows that the app finds and starts the packaged Codex.
+      *Done 2026-12-27, in the Windows VM:* the Codex review's test program,
+      which looks for Codex as the app does, found the package's copy and got
+      answers from it.
 
 ### If there's room
 
