@@ -53,7 +53,8 @@ mail-parser = "1.0.0"
 rmcp = { version = "3.9", features = ["server", "client", "macros", "schemars", "transport-io", "transport-async-rw"] }
 schemars = "1.1"
 # The AI programs' working folder (`ai::process`): made private and
-# atomically, and removed with what's in it on every way out. Already in
+# atomically, and removed with what's in it on every way out. The same for an
+# update's package on Linux (`rpm`). Already in
 # the build through other crates.
 tempfile = "3.27"
 # The mail cache's key: random bytes from the system (`db::cache`), and,
@@ -99,12 +100,15 @@ keyring = { version = "3.6", default-features = false, features = ["apple-native
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
-# Owner-only access lists (`owner_only`): Microsoft's own bindings, already
-# in the build through other crates.
+# Owner-only access lists (`owner_only`), and where the ChatGPT app's package
+# is (`ai::apps`): Microsoft's own bindings, already in the build through
+# other crates.
 windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Security",
   "Win32_Security_Authorization",
+  "Win32_Storage_FileSystem",
+  "Win32_Storage_Packaging_Appx",
   "Win32_System_Threading",
 ] }
 

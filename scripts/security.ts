@@ -49,11 +49,13 @@ export const REVIEWED_PERMISSIONS = ["core:event:default", "core:window:allow-st
  * (a rule of its own, "unsafe (reviewed)": no test case asks about Rust's
  * `unsafe`, so it backs none): the macOS bridges in the app layer, the Windows
  * security calls in the core, the taskbar icon's menu on Windows (COM calls
- * on Windows' own objects, `jump_list.rs`), and the relaunch after an update
- * (`fork`, then only calls safe in the child until `execv`). A new one means updating this
- * list.
+ * on Windows' own objects, `jump_list.rs`), the relaunch after an update
+ * (`fork`, then only calls safe in the child until `execv`), and asking
+ * Windows for the folder of the ChatGPT app's package (`ai/apps.rs`). A new
+ * one means updating this list.
  */
 export const REVIEWED_UNSAFE: Record<string, number> = {
+  "crates/core/src/ai/apps.rs": 4,
   "crates/core/src/mcp/mod.rs": 1,
   "crates/core/src/owner_only.rs": 7,
   "crates/core/src/relaunch.rs": 3,

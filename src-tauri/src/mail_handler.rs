@@ -228,18 +228,7 @@ pub fn default_app() -> DefaultMailApp {
     else {
         return DefaultMailApp::Unsupported;
     };
-    let handler = handler.trim();
-    if handler.is_empty() {
-        return DefaultMailApp::None;
-    }
-    if handler == ours {
-        return DefaultMailApp::This;
-    }
-    let name = linux::entry_file(handler)
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|entry| linux::entry_name(&entry))
-        .unwrap_or_else(|| handler.trim_end_matches(".desktop").to_string());
-    DefaultMailApp::Other { name }
+    linux::chosen(&handler, &ours)
 }
 
 #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
@@ -251,6 +240,7 @@ pub fn default_app() -> DefaultMailApp {
 /// distribution) and the desktop entries in the XDG data folders.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod linux {
+    use super::DefaultMailApp;
     use std::path::PathBuf;
     use std::process::{Command, Stdio};
 
@@ -271,6 +261,41 @@ mod linux {
         out.status
             .success()
             .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    /// The desktop entry in what `xdg-settings get default-url-scheme-handler`
+    /// printed. For `mailto` on KDE, xdg-utils first says "handler is <what
+    /// KDE has>", then the entry on a line of its own if it finds one for
+    /// that (seen on Fedora 45, where what KDE has was already the entry).
+    /// That line can be the entry's full path: its file name is what counts.
+    pub fn handler_entry(printed: &str) -> &str {
+        let said = |line: &str| {
+            line.strip_prefix("handler is")
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+        };
+        let lines = || printed.lines().map(str::trim).filter(|l| !l.is_empty());
+        let entry = lines()
+            .rfind(|l| !said(l))
+            .or_else(|| lines().next()?.strip_prefix("handler is"))
+            .unwrap_or_default()
+            .trim();
+        entry.rsplit('/').next().unwrap_or(entry)
+    }
+
+    /// Which app that is, when the app's own entry is `ours`.
+    pub fn chosen(printed: &str, ours: &str) -> DefaultMailApp {
+        let handler = handler_entry(printed);
+        if handler.is_empty() {
+            return DefaultMailApp::None;
+        }
+        if handler == ours {
+            return DefaultMailApp::This;
+        }
+        let name = entry_file(handler)
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .and_then(|entry| entry_name(&entry))
+            .unwrap_or_else(|| handler.trim_end_matches(".desktop").to_string());
+        DefaultMailApp::Other { name }
     }
 
     /// Where a desktop entry is installed: the first `applications` folder
@@ -368,8 +393,8 @@ pub async fn make_default(_app: &AppHandle) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::linux::entry_name;
-    use super::program_in_command;
+    use super::linux::{chosen, entry_name, handler_entry};
+    use super::{program_in_command, DefaultMailApp};
 
     #[test]
     fn reads_an_apps_name_from_its_desktop_entry() {
@@ -377,6 +402,55 @@ mod tests {
         assert_eq!(entry_name(entry), Some("Mail Reader".into()));
         assert_eq!(entry_name("[Desktop Action x]\nName=Write\n"), None);
         assert_eq!(entry_name("[Desktop Entry]\nName=\n"), None);
+    }
+
+    #[test]
+    fn reads_the_default_apps_entry_however_the_desktop_says_it() {
+        assert_eq!(handler_entry("Reader.desktop\n"), "Reader.desktop");
+        assert_eq!(
+            handler_entry("handler is Reader.desktop\n"),
+            "Reader.desktop"
+        );
+        // KDE has a program's name, and xdg-utils found its entry
+        assert_eq!(
+            handler_entry("handler is reader\nReader.desktop\n"),
+            "Reader.desktop"
+        );
+        // KDE has nothing, and xdg-utils asked elsewhere
+        assert_eq!(
+            handler_entry("handler is \nReader.desktop\n"),
+            "Reader.desktop"
+        );
+        // nothing chosen, said either way
+        assert_eq!(handler_entry("\n"), "");
+        assert_eq!(handler_entry("handler is \n"), "");
+        // an entry's own name that starts the same
+        assert_eq!(
+            handler_entry("handler isobar.desktop"),
+            "handler isobar.desktop"
+        );
+    }
+
+    #[test]
+    fn the_app_is_the_default_however_the_desktop_says_it() {
+        for printed in [
+            "Ours.desktop\n",
+            "handler is Ours.desktop\n",
+            "handler is /usr/bin/ours\n/usr/share/applications/Ours.desktop\n",
+        ] {
+            assert!(
+                matches!(chosen(printed, "Ours.desktop"), DefaultMailApp::This),
+                "{printed}"
+            );
+        }
+        assert!(matches!(
+            chosen("handler is \n", "Ours.desktop"),
+            DefaultMailApp::None
+        ));
+        assert!(matches!(
+            chosen("handler is no-such-app.desktop\n", "Ours.desktop"),
+            DefaultMailApp::Other { name } if name == "no-such-app"
+        ));
     }
 
     #[test]
