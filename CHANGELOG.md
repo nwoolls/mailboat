@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0-beta.5
+
+### Linux
+
+- On Fedora 45, the app can update itself again. Canceling the password prompt for an `.rpm` update now stops the update instead of asking another way.
+- On KDE, Settings → General says when the app is already the default for email links.
+
+### AI
+
+- ChatGPT works with Codex 0.180.
+- On Windows, the app looks for the current ChatGPT app's Codex first, before an old copy that an update left behind.
+- After an update of the ChatGPT or Claude app, the app finds the new copy without a restart.
+
 ## 0.7.0-beta.4
 
 ### Labels and Undo
