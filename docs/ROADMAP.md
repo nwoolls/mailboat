@@ -14246,6 +14246,17 @@ Releasing).*
 - [ ] Try an update in the app on Fedora 45, from the first beta with the fix
       above to the one after it. The version being replaced does the
       installing, so the first of the two can't show it.
+- [x] On Windows, the app used an old Codex that an update of the ChatGPT app
+      had left behind *(found in the monthly Codex review, 2026-12-26)*. The
+      ChatGPT app now keeps Codex inside its own package. The app asks Windows
+      where that is and uses that copy, if Windows lets it, before the old
+      places. The app now also looks for Codex and Claude before each request,
+      since an update of the ChatGPT or Claude app can move its copy while the
+      app is open.
+- [x] Check on Windows that the app finds and starts the packaged Codex.
+      *Done 2026-12-27, in the Windows VM:* the Codex review's test program,
+      which looks for Codex as the app does, found the package's copy and got
+      answers from it.
 
 ### If there's room
 
