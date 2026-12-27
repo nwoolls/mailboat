@@ -14251,8 +14251,9 @@ Releasing).*
       ChatGPT app now keeps Codex inside its own package. The app asks Windows
       where that is and uses that copy, if Windows lets it, before the old
       places.
-- [ ] Check on Windows that the app can start the packaged Codex. Until it has
-      been tried, nobody knows whether Windows lets another program run it.
+- [ ] Check on Windows that the app finds and starts the packaged Codex.
+      Windows does let another program run it: it started from PowerShell in
+      the Windows VM (2026-12-26).
 
 ### If there's room
 
