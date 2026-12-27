@@ -1,9 +1,11 @@
 {
   "platforms": {
     "linux": {
-      "reviewed": "2026-11-25",
-      "codex": "0.171.0-alpha.13.2",
+      "reviewed": "2026-12-27",
+      "codex": "0.180.0-alpha.5.1",
       "stays_on": [
+        "analytics_plan_history",
+        "daemon_updates",
         "item_ids",
         "realtime_conversation",
         "resize_all_images",
@@ -21,11 +23,10 @@
         "collaboration.spawn_agent",
         "collaboration.wait_agent",
         "functions.exec",
-        "functions.request_user_input",
         "functions.request_user_input_async",
         "functions.send_message_to_user_async",
         "functions.wait",
-        "request_user_input"
+        "message_user.request_user_input"
       ]
     },
     "macos": {
@@ -107,12 +108,10 @@
     "collaboration.spawn_agent",
     "collaboration.wait_agent",
     "functions.exec",
-    "functions.request_user_input",
     "functions.request_user_input_async",
     "functions.send_message_to_user_async",
     "functions.wait",
-    "message_user.request_user_input",
-    "request_user_input"
+    "message_user.request_user_input"
   ],
   "refused_models": [
     "gpt-5.5"

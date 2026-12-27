@@ -14265,10 +14265,9 @@ Releasing).*
       (`analytics_plan_history`) and one renamed tool
       (`message_user.request_user_input`), both accepted by the owner.
 - [x] Codex 0.180.0-alpha.5.1 (the ChatGPT app's own copy) reviewed on
-      Windows, 2026-12-27: the same switches and tools as on the Mac, each
-      accepted by the owner before.
-- [ ] Review the current Codex on Linux too. Its last review on record is
-      2026-11-25.
+      Windows and on Linux (Ubuntu), 2026-12-27: the same switches and tools as
+      on the Mac, each accepted by the owner before. On Linux, one try started
+      a helper agent, whose tools were off, so it did nothing.
 
 ### If there's room
 
