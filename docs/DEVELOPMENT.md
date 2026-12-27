@@ -665,11 +665,11 @@ turns the results into a draft GitHub release (see "Releasing" below); a run
 started by hand, even on a tag, only keeps the builds as artifacts for a week.
 
 It is started by a version tag (see "Releasing" below), or by hand: Actions →
-Release → Run workflow, on `main`, which only makes the builds. It then waits
-in the `release` environment for your approval (the run page shows a
-Review deployments button). That environment is where the signing secrets
-live. It lets only `main` and `v*` tags use them, requires a reviewer, and has
-admin bypass off, so a pull request, or a run you didn't expect, can't reach them.
+Release → Run workflow, on `main`, which only makes the builds. Either way the
+builds start without waiting for an approval. The signing secrets live in the
+`release` environment, which lets only `main` and `v*` tags use them and has
+admin bypass off, so a pull request can't reach them. A tag ruleset lets only
+an admin of the repository make, move or delete a `v*` tag.
 
 The secrets (environment secrets, not repository ones): `APPLE_CERTIFICATE`
 (the `.p12`, base64), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_API_KEY_CONTENT`
@@ -1124,13 +1124,13 @@ notes for people:
   section the release uses.
 
 **Tag, build and publish** (the same for both)
-1. Tag the merged commit on `main` and push the tag as yourself:
+1. Tag the merged commit on `main` and push the tag with the owner's GitHub
+   login (an agent on the owner's machine does this when they say to):
    `git tag v<version> <commit> && git push origin v<version>`. The tag must be
    `v` and the version in `package.json`, and be on `main`; the workflow's first
    job fails in seconds otherwise, before any build.
-2. Open the run on the Actions tab, **Review deployments**, and approve the
-   three build jobs. They take about 10 to 15 minutes. Then approve **publish**,
-   which waits for its own approval and has none of the signing secrets.
+2. The builds, the signing and the publish job then run without an approval.
+   The builds take about 10 to 15 minutes. The publish job has none of the signing secrets.
 3. The publish job checks every update signature against the public key in the
    app and for this version (and makes nothing if one is wrong), writes
    `latest.json` and `SHA256SUMS`, attests where the files came from, and makes
@@ -1195,7 +1195,7 @@ time. Betas never reach it.
 
 **winget.** Each stable release is submitted to winget (package
 `nwoolls.Mailboat`) by hand, once the owner has published it. A job could run
-on `release: published`, after the owner's approvals, but it would need a
+on `release: published`, but it would need a
 token that can open pull requests on Microsoft's repository
 (`microsoft/winget-pkgs`): a classic token with `public_repo`, which could also
 push to this repository. So the owner runs this on their Mac, signed in to
@@ -1233,9 +1233,10 @@ stable tag.
 - Environment `release` must allow tags `v*` as well as `main`: `gh api -X POST
   repos/<owner>/<repo>/environments/release/deployment-branch-policies -f
   name='v*' -f type=tag`.
-- An environment `publish`: a required reviewer (the owner, self-review
-  allowed), admin bypass off, deployments limited to tags `v*`, and no
-  secrets.
+- An environment `publish`: admin bypass off, deployments limited to tags `v*`,
+  and no secrets. Neither environment has a required reviewer.
+- A tag ruleset, `version tags`, on `refs/tags/v*`: creating, updating and
+  deleting are restricted, and the repository admin role can bypass it.
 
 **Checking a download**
 - `shasum -a 256 -c SHA256SUMS` in the folder with the files.

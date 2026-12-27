@@ -262,8 +262,9 @@ notes for people (grouped, merged, with in-release fixes left out): see
 
 `docs/DEVELOPMENT.md` → Releasing is the runbook, for a beta (a test version
 on the Beta update channel) and for a stable release. For agents: the owner
-decides when to release, and tags, approves the builds and publishes; an agent
-prepares the `changeset-release/…` branch and says what is left. If
+decides when to release and publishes the draft; an agent prepares the
+`changeset-release/…` branch, pushes the version tag when the owner says to
+(signing starts then, with no approval step), and says what is left. If
 `.changeset/pre.json` has `"mode": "pre"`, the repository is in beta mode and
 `bun run version-packages` makes the next beta (only when a changeset added
 since the last one asks for a release; read the version it wrote, and tag
