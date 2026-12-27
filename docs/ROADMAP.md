@@ -14250,7 +14250,9 @@ Releasing).*
       had left behind *(found in the monthly Codex review, 2026-12-26)*. The
       ChatGPT app now keeps Codex inside its own package. The app asks Windows
       where that is and uses that copy, if Windows lets it, before the old
-      places.
+      places. If an update of the ChatGPT or Claude app takes the copy in use
+      away while the app is open, the app looks for the new one before the
+      next request.
 - [ ] Check on Windows that the app finds and starts the packaged Codex.
       Windows does let another program run it: it started from PowerShell in
       the Windows VM (2026-12-26).

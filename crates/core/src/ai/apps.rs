@@ -56,18 +56,10 @@ fn codex_candidates() -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if cfg!(windows) {
         #[cfg(windows)]
-        candidates.extend(
-            package_folders(CHATGPT_PACKAGE)
-                .into_iter()
-                .map(|folder| folder.join(r"app\resources\codex.exe"))
-                .filter(|codex| may_run(codex)),
-        );
-        if let Some(local) = env_dir("LOCALAPPDATA") {
-            candidates.push(local.join(r"Programs\OpenAI\Codex\bin\codex.exe"));
-            // One folder per build, named by an ID: any that has it.
-            candidates
-                .extend(subdirs(&local.join(r"OpenAI\Codex\bin")).map(|d| d.join("codex.exe")));
-        }
+        candidates.extend(windows_candidates(
+            package_folders(CHATGPT_PACKAGE),
+            env_dir("LOCALAPPDATA"),
+        ));
     } else if cfg!(target_os = "linux") {
         // Linux has its own list, so a Mac app bundle in a home folder
         // (a restored Mac backup, say) is never tried there.
@@ -83,6 +75,23 @@ fn codex_candidates() -> Vec<PathBuf> {
             ));
             candidates.push(dir.join("Codex.app/Contents/Resources/codex"));
         }
+    }
+    candidates
+}
+
+/// The copies in the ChatGPT app's `packages`, then those that earlier
+/// versions of it put in `local`.
+#[cfg(windows)]
+fn windows_candidates(packages: Vec<PathBuf>, local: Option<PathBuf>) -> Vec<PathBuf> {
+    let mut candidates: Vec<PathBuf> = packages
+        .into_iter()
+        .map(|folder| folder.join(r"app\resources\codex.exe"))
+        .filter(|codex| may_run(codex))
+        .collect();
+    if let Some(local) = local {
+        candidates.push(local.join(r"Programs\OpenAI\Codex\bin\codex.exe"));
+        // One folder per build, named by an ID: any that has it.
+        candidates.extend(subdirs(&local.join(r"OpenAI\Codex\bin")).map(|d| d.join("codex.exe")));
     }
     candidates
 }
@@ -254,12 +263,33 @@ mod tests {
         assert!(package_folders("Example.Missing_0000000000000").is_empty());
     }
 
-    /// A file that isn't there is no candidate, and one of our own is.
+    /// The package's copy comes before one an update left behind, unless
+    /// Windows won't let the app open it.
     #[cfg(windows)]
     #[test]
-    fn only_a_program_that_may_run_is_a_candidate() {
-        assert!(may_run(&std::env::current_exe().unwrap()));
-        assert!(!may_run(Path::new(r"C:\none\codex.exe")));
+    fn the_packages_codex_comes_first_if_it_may_run() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let (package, local) = (root.path().join("package"), root.path().join("local"));
+        let packaged = package.join(r"app\resources\codex.exe");
+        let old = local.join(r"OpenAI\Codex\bin\0a1b\codex.exe");
+        for program in [&packaged, &old] {
+            std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+            std::fs::write(program, b"").unwrap();
+        }
+        let first = || {
+            windows_candidates(vec![package.clone()], Some(local.clone()))
+                .into_iter()
+                .find(|p| p.is_file())
+        };
+        assert_eq!(first(), Some(packaged.clone()));
+        // Held open for this test alone, so Windows refuses anyone else.
+        let _held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&packaged)
+            .unwrap();
+        assert_eq!(first(), Some(old));
     }
 
     #[test]

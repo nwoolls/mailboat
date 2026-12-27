@@ -99,6 +99,11 @@ impl AiState {
     /// for quick requests, the owner's choice (Settings → AI) for writing.
     async fn programs_for(&self, saved: &AppSettings) -> Programs {
         let mut programs = self.programs.lock().unwrap().clone();
+        if programs.moved() {
+            programs = self.refresh();
+            // The Codex found now may have other models.
+            *self.codex_catalog.lock().unwrap() = None;
+        }
         let catalog = self.codex_catalog(&programs, false).await;
         programs.codex_models = ai::codex::Models {
             fast: ai::codex::fast_model(&catalog),
