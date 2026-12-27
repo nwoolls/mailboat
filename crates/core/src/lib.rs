@@ -30,6 +30,8 @@ pub mod owner_only;
 #[cfg(any(test, feature = "fuzzing"))]
 pub mod parse_check;
 pub mod relaunch;
+#[cfg(unix)]
+pub mod rpm;
 pub mod rules;
 pub mod saved_searches;
 pub mod sealed;

@@ -5182,6 +5182,17 @@ An entry is ticked when the fix is released and the workaround is removed.*
       encrypting SQLite"). Once a release with the fix is out: move
       `sqlite3mc-src` to it, remove the workaround, and rebuild for both
       Windows targets.
+- [ ] Tauri's updater plugin: Fedora 45 refuses an `.rpm` update that has no
+      RPM signature
+      ([tauri-apps/plugins-workspace#3900](https://github.com/tauri-apps/plugins-workspace/issues/3900),
+      filed 2026-12-26). The plugin runs `rpm -U`, and Fedora 45's RPM 6.1
+      installs only packages with a signature it can verify. Workaround: the
+      app installs an `.rpm` update itself, with `rpm -U --nosignature` after
+      checking the updater's signature (`crates/core/src/rpm.rs`, called from
+      `install_package` in `src-tauri/src/updates.rs`). Once a release of the
+      plugin can install these packages: upgrade it, try an update on Fedora
+      45, then remove `rpm.rs` and `install_package`, and call the plugin's
+      `install` again.
 
 ## Flaky tests
 
@@ -14219,6 +14230,22 @@ Releasing).*
          that Undo shows no error and the draft is still there.
 - Undo pressed between two accounts' answers can land after a later change:
   *moved to "Later / unscheduled" → Open bugs, owner, 2026-12-26*
+- [x] What's new showed without its pictures, fonts and styles on Ubuntu
+      26.04 *(owner, trying 0.7.0-beta.4, 2026-12-26)*. The app shows the page
+      in a sandboxed frame, and there Ubuntu's WebKitGTK (2.52.6) doesn't
+      count the website as `'self'`. The What's new pages'
+      Content Security Policy now also names the website's address. The fix is on the website, so installed
+      versions get it too.
+- [x] Updating in the app failed on Fedora 45, after asking for the password
+      twice *(owner, trying 0.7.0-beta.4, 2026-12-26)*. Fedora 45 refuses a
+      package without an RPM signature. The app now checks the updater's own
+      signature, then installs the `.rpm` without asking for the other one. A
+      workaround until the updater plugin does it ("Issues filed upstream").
+      A copy already on Fedora 45 needs one update by hand: download the
+      `.rpm` and run `sudo dnf install` on it.
+- [ ] Try an update in the app on Fedora 45, from the first beta with the fix
+      above to the one after it. The version being replaced does the
+      installing, so the first of the two can't show it.
 - [x] On Windows, the app used an old Codex that an update of the ChatGPT app
       had left behind *(found in the monthly Codex review, 2026-12-26)*. The
       ChatGPT app now keeps Codex inside its own package. The app asks Windows
