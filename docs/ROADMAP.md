@@ -14268,6 +14268,11 @@ Releasing).*
       Windows and on Linux (Ubuntu), 2026-12-27: the same switches and tools as
       on the Mac, each accepted by the owner before. On Linux, one try started
       a helper agent, whose tools were off, so it did nothing.
+- [x] Update two development tools with known problems, `cross-spawn` and `ws`
+      *(found in the scans after 0.7.0-beta.4, 2026-12-26)*. The app doesn't
+      ship them. One moderate security notice is left, for `semver` 7.5.3.
+      Remotion, the trailers' tool, asks for exactly that version, so it takes
+      a Remotion update.
 
 ### If there's room
 
