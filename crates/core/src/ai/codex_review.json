@@ -1,37 +1,10 @@
 {
   "platforms": {
     "linux": {
-      "reviewed": "2026-11-25",
-      "codex": "0.171.0-alpha.13.2",
+      "reviewed": "2026-12-27",
+      "codex": "0.180.0-alpha.5.1",
       "stays_on": [
-        "item_ids",
-        "realtime_conversation",
-        "resize_all_images",
-        "terminal_resize_reflow",
-        "tool_search_always_defer_mcp_tools",
-        "tui_app_server",
-        "unified_exec",
-        "worktrees"
-      ],
-      "tools": [
-        "collaboration.followup_task",
-        "collaboration.interrupt_agent",
-        "collaboration.list_agents",
-        "collaboration.send_message",
-        "collaboration.spawn_agent",
-        "collaboration.wait_agent",
-        "functions.exec",
-        "functions.request_user_input",
-        "functions.request_user_input_async",
-        "functions.send_message_to_user_async",
-        "functions.wait",
-        "request_user_input"
-      ]
-    },
-    "macos": {
-      "reviewed": "2026-12-04",
-      "codex": "0.173.0",
-      "stays_on": [
+        "analytics_plan_history",
         "daemon_updates",
         "item_ids",
         "realtime_conversation",
@@ -50,17 +23,18 @@
         "collaboration.spawn_agent",
         "collaboration.wait_agent",
         "functions.exec",
-        "functions.request_user_input",
         "functions.request_user_input_async",
         "functions.send_message_to_user_async",
         "functions.wait",
-        "request_user_input"
+        "message_user.request_user_input"
       ]
     },
-    "windows": {
-      "reviewed": "2026-11-25",
-      "codex": "0.166.0-alpha.5.1",
+    "macos": {
+      "reviewed": "2026-12-26",
+      "codex": "0.180.0",
       "stays_on": [
+        "analytics_plan_history",
+        "daemon_updates",
         "item_ids",
         "realtime_conversation",
         "resize_all_images",
@@ -78,14 +52,44 @@
         "collaboration.spawn_agent",
         "collaboration.wait_agent",
         "functions.exec",
-        "functions.request_user_input",
         "functions.request_user_input_async",
+        "functions.send_message_to_user_async",
         "functions.wait",
-        "request_user_input"
+        "message_user.request_user_input"
+      ]
+    },
+    "windows": {
+      "reviewed": "2026-12-27",
+      "codex": "0.180.0-alpha.5.1",
+      "stays_on": [
+        "analytics_plan_history",
+        "daemon_updates",
+        "item_ids",
+        "realtime_conversation",
+        "resize_all_images",
+        "terminal_resize_reflow",
+        "tool_search_always_defer_mcp_tools",
+        "tui_app_server",
+        "unified_exec",
+        "worktrees"
+      ],
+      "tools": [
+        "collaboration.followup_task",
+        "collaboration.interrupt_agent",
+        "collaboration.list_agents",
+        "collaboration.send_message",
+        "collaboration.spawn_agent",
+        "collaboration.wait_agent",
+        "functions.exec",
+        "functions.request_user_input_async",
+        "functions.send_message_to_user_async",
+        "functions.wait",
+        "message_user.request_user_input"
       ]
     }
   },
   "stays_on": [
+    "analytics_plan_history",
     "daemon_updates",
     "item_ids",
     "realtime_conversation",
@@ -104,11 +108,10 @@
     "collaboration.spawn_agent",
     "collaboration.wait_agent",
     "functions.exec",
-    "functions.request_user_input",
     "functions.request_user_input_async",
     "functions.send_message_to_user_async",
     "functions.wait",
-    "request_user_input"
+    "message_user.request_user_input"
   ],
   "refused_models": [
     "gpt-5.5"
