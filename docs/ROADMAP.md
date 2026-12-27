@@ -5193,6 +5193,26 @@ An entry is ticked when the fix is released and the workaround is removed.*
       plugin can install these packages: upgrade it, try an update on Fedora
       45, then remove `rpm.rs` and `install_package`, and call the plugin's
       `install` again.
+- [ ] zbus 5: a message with an unknown header field stops the D-Bus
+      connection it arrives on (RUSTSEC-2026-0724, published 2026-12-26). Not filed by us:
+      others asked for the fix in zbus 5
+      ([z-galaxy/zbus#2264](https://github.com/z-galaxy/zbus/issues/2264))
+      and for Tauri's plugins to move to zbus 6
+      ([tauri-apps/plugins-workspace#3716](https://github.com/tauri-apps/plugins-workspace/issues/3716)).
+      Only zbus 6.9.0 has the fix, and Tauri's notification and
+      single-instance plugins still need zbus 5. It affects Linux only.
+      For notifications, the app connects again when it finds the connection
+      gone. The single-instance plugin doesn't, so a second launch couldn't
+      be handed to the running copy until the app restarts. An AppImage also
+      reads the title bar's button layout once at startup, which could fail.
+      Workaround: `deny.toml` ignores the advisory, because it failed the
+      required `cargo-deny` check on every pull request *(owner,
+      2026-12-27)*. Once zbus 5 has a release with the fix, or Tauri's
+      plugins accept zbus 6: move zbus to a fixed version (for zbus 6, that
+      means 6.9.0 or later), remove the ignore from `deny.toml` and its test
+      from `scripts/tauriAligned.test.ts`, and check that `cargo deny check`
+      passes. The test fails as soon as `Cargo.lock` lists a different zbus
+      version for the app while the ignore is still there.
 
 ## Flaky tests
 
