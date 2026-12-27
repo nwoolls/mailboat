@@ -976,7 +976,8 @@ private key that matches the public one in the config.
   dismissed prompt, one that ends without the right password, or a refusal by
   `rpm` stops the update. A mistyped password can be typed again in the prompt
   itself (GNOME's keeps asking, KDE's allows three tries). The plugin's steps
-  follow only when `pkexec` couldn't be started. The manifest has an entry for each
+  follow only when the package couldn't be written to the temporary folder or
+  `pkexec` couldn't be started. The manifest has an entry for each
   (`linux-x86_64-deb`, `linux-aarch64-appimage` and so on). A normal build
   doesn't, since that needs the key. The `latest.json` the app reads is made by
   the release workflow (`scripts/make-release-files.ts`). Until a release is

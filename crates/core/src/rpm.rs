@@ -13,7 +13,7 @@
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::{Command, ExitStatus};
+use std::process::Command;
 
 use crate::error::{CoreError, Result};
 
@@ -27,9 +27,9 @@ const RPM_MAGIC: [u8; 4] = [0xED, 0xAB, 0xEE, 0xDB];
 
 /// Installs the package in `bytes`, once `verify` has passed the updater's
 /// signature over it: `rpm` is told not to look for one. `plugin` is the
-/// updater plugin's own way, which gets its turn only when `pkexec` couldn't
-/// be started (it isn't there, say), since it has other ways to ask for the
-/// administrator's rights.
+/// updater plugin's own way, which gets its turn only when `pkexec` was never
+/// started (it isn't there, or the package couldn't be written), since it
+/// tries other folders and other ways to ask for the administrator's rights.
 ///
 /// Once `pkexec` has run, its answer is final. 127 can mean that it didn't
 /// get the rights, that the question was canceled (reported for KDE; others
@@ -62,16 +62,15 @@ fn install_with(
         return Err(failed());
     }
     match run(pkexec, temp, bytes) {
-        Ok(status) if status.success() => Ok(()),
-        Ok(_) => Err(failed()),
-        // Nothing ran: no room for the package, or no `pkexec`.
+        Ok(true) => Ok(()),
+        Ok(false) => Err(failed()),
         Err(_) => plugin(bytes),
     }
 }
 
-/// Runs `rpm` on the package as the administrator. An error means that
-/// nothing was run.
-fn run(pkexec: &Path, temp: &Path, bytes: &[u8]) -> std::io::Result<ExitStatus> {
+/// Runs `rpm` on the package as the administrator, and says whether it
+/// installed it. An error means that nothing was started.
+fn run(pkexec: &Path, temp: &Path, bytes: &[u8]) -> std::io::Result<bool> {
     // A folder only this user can open, whatever the system's defaults, so
     // that nobody else can swap the package while the question is on screen.
     // Removed at the end.
@@ -81,10 +80,12 @@ fn run(pkexec: &Path, temp: &Path, bytes: &[u8]) -> std::io::Result<ExitStatus> 
         .tempdir_in(temp)?;
     let package = dir.path().join("package.rpm");
     std::fs::write(&package, bytes)?;
-    Command::new(pkexec)
+    let mut child = Command::new(pkexec)
         .args([RPM, "-U", "--nosignature"])
         .arg(&package)
-        .status()
+        .spawn()?;
+    // Not `status()`: it would report a lost answer as if nothing had started.
+    Ok(child.wait().is_ok_and(|status| status.success()))
 }
 
 fn failed() -> CoreError {
