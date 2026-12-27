@@ -14250,25 +14250,29 @@ Releasing).*
       and Gmail's untrash doesn't put it back, so Undo now also moves the
       ones that were in the Inbox there. The Trash button, its key and
       Move to all had it.
-- [ ] Try the Trash Undo fix above on real Gmail, before 0.7.0 is released
+- [x] Try the Trash Undo fix above on real Gmail, before 0.7.0 is released
       *(owner, 2026-12-25)*. The tests use a stand-in for Gmail. In the
       first beta with the fix (the one after 0.7.0-beta.3):
       1. Move a conversation from the Inbox to Trash with Move to, then
          press Undo.
       2. Check that it is back in the Inbox, in the app and in Gmail on
          the web.
+
+      Tried by the owner in 0.7.0-beta.4, 2026-12-27: it works.
 - [x] Undo of Report spam on an archived conversation put it in the Inbox
       *(found reading the code for the bug above, 2026-12-25)*. Undo ran
       Not spam, which always adds the Inbox. It now gives each email back
       the labels it had, as Undo of Move to does, so emails that were in
       Spam before the report also stay there.
-- [ ] Try Undo of Report spam on real Gmail, before 0.7.0 is released. The
+- [x] Try Undo of Report spam on real Gmail, before 0.7.0 is released. The
       tests use a stand-in for Gmail. In the first beta with the fix:
       1. Report an archived conversation as spam from All Mail, then press
          Undo. Check that it is back in All Mail and not in the Inbox, in
          the app and in Gmail on the web.
       2. Do the same with a conversation that has an unsent draft. Check
          that Undo shows no error and the draft is still there.
+
+      Tried by the owner in 0.7.0-beta.4, 2026-12-27: both work.
 - Undo pressed between two accounts' answers can land after a later change:
   *moved to "Later / unscheduled" → Open bugs, owner, 2026-12-26*
 - [x] What's new showed without its pictures, fonts and styles on Ubuntu
@@ -14276,7 +14280,8 @@ Releasing).*
       in a sandboxed frame, and there Ubuntu's WebKitGTK (2.52.6) doesn't
       count the website as `'self'`. The What's new pages'
       Content Security Policy now also names the website's address. The fix is on the website, so installed
-      versions get it too.
+      versions get it too. The owner checked it on Ubuntu with
+      0.7.0-beta.4, 2026-12-27.
 - [x] Updating in the app failed on Fedora 45, after asking for the password
       twice *(owner, trying 0.7.0-beta.4, 2026-12-26)*. Fedora 45 refuses a
       package without an RPM signature. The app now checks the updater's own
