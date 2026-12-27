@@ -7271,6 +7271,26 @@ the way, and one bug in the app caused flaky failures; all three are in
         of 120 (20 repeats, 4 workers), and the file 34 of 34 on the slowed
         page.
 
+- [x] `labels.spec.ts`: "the label picker follows its button when it moves
+      well after a resize" (line 260).
+      - 2026-12-27, CI on #588 (two development packages, a comment and
+        docs; nothing in the app's behavior), browser tests part 1 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/52078270816/job/161028791937)):
+        right after the picker opened, before the resize, its right edge
+        was 1 px from the button's (`rightEdgesApart`, expected 0, received
+        1, line 267). The other 260 tests in that part passed.
+      - Fixed 2026-12-27, branch `flaky-label-picker`, in the test. The
+        picker grows slightly as it opens. Measured frame by frame, the
+        button stood still while the picker's right edge came in from about
+        1.5 px away and met it exactly after about 100 ms, so a check
+        during that time could read 1. Another test in the file already
+        waited for this. That wait is now a helper (`entered`), used by the
+        four tests that read where the picker opened. With the opening
+        stretched to 1 s, the old check failed in both tests that had it,
+        and the new ones passed. The five label picker tests passed 100 of
+        100 (20 repeats, 2 workers), and the file 18 of 18 on the slowed
+        page.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).

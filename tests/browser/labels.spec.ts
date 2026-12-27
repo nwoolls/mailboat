@@ -224,6 +224,21 @@ test("the pointer can cross other items on its way into a submenu", async ({ pag
   await expect(colors).toHaveCount(0);
 });
 
+/**
+ * The label picker is open and its entrance (a slight scale) has ended:
+ * read during it, its box is off by a pixel or more (CI, 2026-12-27).
+ */
+async function entered(picker: Locator) {
+  await expect(picker).toBeVisible();
+  await picker.evaluate(async (el) => {
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    for (let n = 0; el.getAnimations().some((a) => a.playState === "running"); n++) {
+      if (n >= 120) throw new Error("the label picker was still animating after 120 frames");
+      await frame();
+    }
+  });
+}
+
 /** The picker's right edge against an element's, in whole pixels. */
 async function rightEdgesApart(page: Page, of: Locator) {
   const [p, b] = await Promise.all([
@@ -240,7 +255,7 @@ test("the label picker moves with its button when the window is resized", async 
   const labels = page.locator("#toolbar-label");
   const more = page.locator("#toolbar-more");
   await page.keyboard.press("l");
-  await expect(picker).toBeVisible();
+  await entered(picker);
   expect(await rightEdgesApart(page, labels)).toBe(0);
   const before = (await labels.boundingBox())!.x;
 
@@ -263,7 +278,7 @@ test("the label picker follows its button when it moves well after a resize", as
   const picker = page.getByRole("dialog", { name: "Labels" });
   const labels = page.locator("#toolbar-label");
   await page.keyboard.press("l");
-  await expect(picker).toBeVisible();
+  await entered(picker);
   expect(await rightEdgesApart(page, labels)).toBe(0);
   // A resize, then Labels moves 20 frames later, as the toolbar settling
   // did on a busy machine (Flaky tests, 2026-12-08): the picker still
@@ -289,7 +304,7 @@ test("the label picker stays inside the window when it grows with its button sti
     .getByRole("menuitem", { name: /^Labels…/ })
     .click();
   const picker = page.getByRole("dialog", { name: "Labels" });
-  await expect(picker).toBeVisible();
+  await entered(picker);
   const opened = (await picker.boundingBox())!;
   // Filtered down to one line, then a window so short that the small
   // picker sits against its bottom edge, where the full one wouldn't fit.
@@ -352,16 +367,7 @@ test("opened at a right-click low in the list, the label picker stays inside a s
     .getByRole("menuitem", { name: /^Labels…/ })
     .click();
   const picker = page.getByRole("dialog", { name: "Labels" });
-  await expect(picker).toBeVisible();
-  // Read where it opened once its entrance (a slight scale) has ended: read
-  // during it, the box was off by a couple of pixels on a busy machine.
-  await picker.evaluate(async (el) => {
-    const frame = () => new Promise((done) => requestAnimationFrame(done));
-    for (let n = 0; el.getAnimations().some((a) => a.playState === "running"); n++) {
-      if (n >= 120) throw new Error("the label picker was still animating after 120 frames");
-      await frame();
-    }
-  });
+  await entered(picker);
   const opened = (await picker.boundingBox())!;
 
   // Short enough that where it opened would now run past the bottom.
