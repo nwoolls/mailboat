@@ -44,15 +44,15 @@ pub struct AiLineSummaryEvent(pub Summary);
 pub struct AiState {
     /// `ai-helper`, next to the app's binary (Tauri puts sidecars there).
     helper: Option<PathBuf>,
-    programs: Mutex<Programs>,
     /// Requests that can be cancelled, by the window's request ID.
     jobs: Mutex<HashMap<u32, tauri::async_runtime::JoinHandle<()>>>,
     /// Signalled by `ai_connect_cancel` to stop waiting for a sign-in.
     connect_cancel: tokio::sync::Notify,
     /// Claude's subscription limits, as of its latest answer.
     limits: Mutex<Vec<PlanLimit>>,
-    /// Codex's model catalog, read once (`codex debug models`).
-    codex_catalog: Mutex<Option<Vec<CodexModel>>>,
+    /// Codex's model catalog, read once (`codex debug models`) for the copy
+    /// of Codex named with it.
+    codex_catalog: Mutex<Option<(PathBuf, Vec<CodexModel>)>>,
     /// Unreviewed Codex switches the owner chose to use ChatGPT with anyway
     /// (Settings → AI), until the app quits.
     codex_accepted: Mutex<Vec<String>>,
@@ -65,7 +65,6 @@ impl AiState {
             .ok()
             .and_then(|exe| exe.parent().map(|d| d.join("ai-helper")));
         Self {
-            programs: Mutex::new(Programs::find(helper.clone())),
             helper,
             jobs: Mutex::new(HashMap::new()),
             connect_cancel: tokio::sync::Notify::new(),
@@ -88,22 +87,17 @@ impl AiState {
         self.queue.reset();
     }
 
-    /// Looks for the programs again (one may have been installed since).
-    fn refresh(&self) -> Programs {
-        let found = Programs::find(self.helper.clone());
-        *self.programs.lock().unwrap() = found.clone();
-        found
+    /// Where the programs are now. Looked up each time, which only checks
+    /// for a few files: one may have been installed since, and an update of
+    /// the Claude or ChatGPT app can move the copy inside it.
+    fn programs(&self) -> Programs {
+        Programs::find(self.helper.clone())
     }
 
     /// The programs, with the Codex models to use: the catalog's fast one
     /// for quick requests, the owner's choice (Settings → AI) for writing.
     async fn programs_for(&self, saved: &AppSettings) -> Programs {
-        let mut programs = self.programs.lock().unwrap().clone();
-        if programs.moved() {
-            programs = self.refresh();
-            // The Codex found now may have other models.
-            *self.codex_catalog.lock().unwrap() = None;
-        }
+        let mut programs = self.programs();
         let catalog = self.codex_catalog(&programs, false).await;
         programs.codex_models = ai::codex::Models {
             fast: ai::codex::fast_model(&catalog),
@@ -113,18 +107,18 @@ impl AiState {
         programs
     }
 
-    /// Codex's models, read once (or again when `fresh`). Empty if Codex
+    /// This Codex's models, read once (or again when `fresh`). Empty if Codex
     /// isn't installed or can't say: it then uses its own default model.
     async fn codex_catalog(&self, programs: &Programs, fresh: bool) -> Vec<CodexModel> {
-        let cached = self.codex_catalog.lock().unwrap().clone();
-        if let (Some(list), false) = (cached, fresh) {
-            return list;
-        }
         let Some(codex) = programs.codex.clone() else {
             return Vec::new();
         };
+        let cached = self.codex_catalog.lock().unwrap().clone();
+        if let Some((_, list)) = cached.filter(|(of, _)| !fresh && *of == codex) {
+            return list;
+        }
         let list = ai::codex::models(&codex).await.unwrap_or_default();
-        *self.codex_catalog.lock().unwrap() = Some(list.clone());
+        *self.codex_catalog.lock().unwrap() = Some((codex, list.clone()));
         list
     }
 
@@ -190,7 +184,7 @@ async fn cancellable<T: Send + 'static>(
 #[tauri::command]
 #[specta::specta]
 pub async fn ai_status(ai: State<'_, AiState>) -> CmdResult<Vec<ProviderStatus>> {
-    let programs = ai.refresh();
+    let programs = ai.programs();
     let (apple, chatgpt, claude) = tokio::join!(
         ai::status(&programs, AiProvider::Apple),
         ai::status(&programs, AiProvider::ChatGpt),
@@ -218,7 +212,7 @@ pub struct CodexCheck {
 #[tauri::command]
 #[specta::specta]
 pub async fn ai_codex_check(ai: State<'_, AiState>) -> CmdResult<CodexCheck> {
-    let Some(codex) = ai.refresh().codex else {
+    let Some(codex) = ai.programs().codex else {
         return Ok(CodexCheck {
             unreviewed: Vec::new(),
             accepted: false,
@@ -258,7 +252,7 @@ pub async fn ai_connect(
     ai: State<'_, AiState>,
     provider: AiProvider,
 ) -> CmdResult<AppSettings> {
-    let programs = ai.refresh();
+    let programs = ai.programs();
     let status = ai::status(&programs, provider).await;
     match status.state {
         ProviderState::Ready { .. } => {}
@@ -690,7 +684,7 @@ pub fn ai_usage(
 #[tauri::command]
 #[specta::specta]
 pub async fn ai_chatgpt_models(ai: State<'_, AiState>) -> CmdResult<Vec<CodexModel>> {
-    let programs = ai.refresh();
+    let programs = ai.programs();
     Ok(ai.codex_catalog(&programs, true).await)
 }
 
@@ -880,6 +874,43 @@ fn is_refusal(e: &CoreError) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An update of the ChatGPT app can move its Codex to another folder,
+    /// and the new one may have other models. A list still being read from
+    /// the old copy can come in after the new one's.
+    #[cfg(unix)]
+    #[test]
+    fn models_come_from_the_codex_in_use() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("codex-models-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let codex = |name: &str| {
+            let program = dir.join(name);
+            let list = format!(
+                r#"{{"models":[{{"slug":"{name}","visibility":"list","description":"Fast"}}]}}"#
+            );
+            std::fs::write(&program, format!("#!/bin/sh\necho '{list}'\n")).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            Programs {
+                codex: Some(program),
+                ..Programs::default()
+            }
+        };
+        let (old, new) = (codex("old"), codex("new"));
+        let ai = AiState::new();
+        let fast = |programs: &Programs| {
+            let list = tauri::async_runtime::block_on(ai.codex_catalog(programs, false));
+            ai::codex::fast_model(&list)
+        };
+        assert_eq!(fast(&old).as_deref(), Some("old"));
+        assert_eq!(fast(&new).as_deref(), Some("new"));
+        // The old copy's list comes in last.
+        assert_eq!(fast(&old).as_deref(), Some("old"));
+        assert_eq!(fast(&new).as_deref(), Some("new"));
+        // Read once for a copy: it can be gone by now.
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(fast(&new).as_deref(), Some("new"));
+    }
 
     /// Code review R4-02: a provider's error text (its answer or stderr)
     /// can quote the mail it was sent, and went into the sync log.

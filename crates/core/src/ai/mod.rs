@@ -147,16 +147,6 @@ impl Programs {
         }
     }
 
-    /// Whether a program found earlier isn't there anymore. The folders of
-    /// the Claude and ChatGPT apps' copies can have the version in their
-    /// name, so an update of either app can take the copy in use away.
-    pub fn moved(&self) -> bool {
-        [&self.apple, &self.claude, &self.codex]
-            .into_iter()
-            .flatten()
-            .any(|program| !program.is_file())
-    }
-
     pub fn path(&self, provider: AiProvider) -> Option<&PathBuf> {
         match provider {
             AiProvider::Apple => self.apple.as_ref(),
@@ -335,23 +325,6 @@ mod tests {
         }
         assert!(AiProvider::Apple.on_device());
         assert!(!AiProvider::Claude.on_device());
-    }
-
-    /// An update of the ChatGPT app takes the folder of the version before
-    /// away; what isn't installed at all is nothing to look for again.
-    #[test]
-    fn a_program_that_is_gone_has_moved() {
-        let dir = tempfile::tempdir().unwrap();
-        let codex = dir.path().join("codex");
-        std::fs::write(&codex, b"").unwrap();
-        let programs = Programs {
-            codex: Some(codex.clone()),
-            ..Programs::default()
-        };
-        assert!(!Programs::default().moved());
-        assert!(!programs.moved());
-        std::fs::remove_file(codex).unwrap();
-        assert!(programs.moved());
     }
 
     /// Off macOS there's no Apple Intelligence to install: Settings hides
