@@ -28,6 +28,10 @@ serves the clips in `video/` with byte ranges (below).
   while it's on screen, with a Pause / Play button whose choice the browser
   remembers (`localStorage`), unless the visitor asks for reduced motion.
   The pages read fine without it.
+- `oauth/todoist.json`: how the app names itself to Todoist when someone
+  connects it. Todoist reads it from `getmailboat.app/oauth/todoist.json`,
+  which is also the app's client ID there, so the address must not change. It
+  holds nothing secret. Its logo is `images/app-icon.png`.
 - `.well-known/security.txt`: where to report a security problem (RFC 9116),
   naming `SECURITY.md`. Its `Expires` date must be renewed before it passes,
   at most a year ahead: `bun run check:website` warns in the last 60 days and
