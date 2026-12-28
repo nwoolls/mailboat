@@ -1,6 +1,7 @@
 import { useIsMutating } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { LicenseInfo, LicensePrice } from "../../../platform/tauri/bindings";
+import { STORE_NAME } from "../../../platform/tauri/bindings";
 import { IS_MAC } from "../../../shared/lib/platform";
 import {
   ACTIVATE_LICENSE,
@@ -20,7 +21,7 @@ import {
   licenseStatus,
   subscriptionRoute,
 } from "../model/license";
-import { openPolar, SubscribeAgain } from "./SubscribeAgain";
+import { openStore, SubscribeAgain } from "./SubscribeAgain";
 import { SwitchRoute } from "./SwitchRoute";
 
 // The status dot: green while the license holds, amber while it's ending.
@@ -74,8 +75,8 @@ export function SubscriptionSection({
           <LicenseGroup info={info} paid keyWanted={keyWanted} onKeySeen={onKeySeen} />
           {info.portal && (
             <Group title="Plan and billing">
-              <Row label="Polar" description="Change your plan, payment or computers.">
-                <Button onClick={() => void openPolar("portal")}>Open Polar</Button>
+              <Row label={STORE_NAME} description="Change your plan, payment or computers.">
+                <Button onClick={() => void openStore("portal")}>Open {STORE_NAME}</Button>
               </Row>
             </Group>
           )}
@@ -160,8 +161,8 @@ function Pitch({
         own={<p className="text-[13px] text-content/60">You’re signed in this way now.</p>}
       />
       <p className="mt-5 text-[12px] leading-relaxed text-content/55">
-        {checkout && !price && "The trial needs no card. "}Polar, which sells the subscription,
-        never gets your mail.
+        {checkout && !price && "The trial needs no card. "}
+        {STORE_NAME}, which sells the subscription, never gets your mail.
       </p>
     </>
   );
@@ -212,12 +213,12 @@ function LicenseGroup({
                 {info.portal && renewable && (
                   <Button
                     onClick={() =>
-                      void openPolar("portal").then((opened) => {
+                      void openStore("portal").then((opened) => {
                         if (opened) setRenewing(true);
                       })
                     }
                   >
-                    Renew on Polar
+                    Renew on {STORE_NAME}
                   </Button>
                 )}
                 <Button onClick={() => setEntering(true)}>Enter a key</Button>

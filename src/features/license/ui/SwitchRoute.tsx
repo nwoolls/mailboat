@@ -1,6 +1,6 @@
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { type Account, commands } from "../../../platform/tauri/bindings";
+import { type Account, commands, STORE_NAME } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { APP_NAME } from "../../../shared/lib/brand";
 import { IS_MAC } from "../../../shared/lib/platform";
@@ -296,7 +296,7 @@ function ToOwn({ configured }: { configured: boolean }) {
       <ul className="mt-4 list-disc space-y-2 pl-5 leading-relaxed text-content/70">
         <li>
           {This} leaves your license, freeing its place. Your subscription carries on until you
-          cancel it on Polar.
+          cancel it on {STORE_NAME}.
         </li>
         <li>Each account signs in with Google once more. Your mail stays on this computer.</li>
         <li>

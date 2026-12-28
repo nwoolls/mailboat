@@ -1,8 +1,9 @@
 import { useState } from "react";
 import type { Account, LicenseInfo } from "../../../platform/tauri/bindings";
+import { STORE_NAME } from "../../../platform/tauri/bindings";
 import { SubscriptionIcon } from "../../../shared/ui/icons";
 import { endedBanner } from "../model/license";
-import { openPolar, SubscribeAgain } from "./SubscribeAgain";
+import { openStore, SubscribeAgain } from "./SubscribeAgain";
 import { SwitchRoute } from "./SwitchRoute";
 
 const BUTTON =
@@ -61,13 +62,13 @@ export function EndedBanner({
                 <button
                   type="button"
                   onClick={() =>
-                    void openPolar("portal").then((ok) => {
+                    void openStore("portal").then((ok) => {
                       if (ok) setOpened(opens);
                     })
                   }
                   className={noLicense ? BUTTON : PRIMARY}
                 >
-                  {noLicense ? "Open Polar" : "Renew on Polar"}
+                  {noLicense ? `Open ${STORE_NAME}` : `Renew on ${STORE_NAME}`}
                 </button>
               )}
               {!noLicense && enterKey}

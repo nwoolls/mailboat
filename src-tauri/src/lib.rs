@@ -55,6 +55,8 @@ pub const BINDINGS_PATH: &str = "../src/platform/tauri/bindings.ts";
 /// from this list.
 pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
+        // The store that sells the subscription, by name, for the screens.
+        .constant("STORE_NAME", mail_core::license::store::NAME)
         .commands(collect_commands![
             commands::accounts_list,
             commands::oauth_setup,

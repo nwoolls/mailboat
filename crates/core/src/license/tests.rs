@@ -65,7 +65,7 @@ fn granted_body() -> serde_json::Value {
 
 fn rec(granted_at: i64, checked_at: i64, answer: LastAnswer) -> Record {
     Record {
-        api: POLAR_API.into(),
+        api: store::API.into(),
         organization_id: ORG.into(),
         activation_id: ACTIVATION.into(),
         display_key: "****-1111".into(),
@@ -161,8 +161,8 @@ fn coming_back_asks_polar_unless_its_last_answer_was_a_yes() {
             let r = rec(t, asked, answer);
             assert!(!check_due_back(&r, asked + BACK_EVERY - 1, false));
             assert!(check_due_back(&r, asked + BACK_EVERY, false));
-            assert!(!check_due_back(&r, asked + BACK_FROM_POLAR_EVERY - 1, true));
-            assert!(check_due_back(&r, asked + BACK_FROM_POLAR_EVERY, true));
+            assert!(!check_due_back(&r, asked + BACK_FROM_STORE_EVERY - 1, true));
+            assert!(check_due_back(&r, asked + BACK_FROM_STORE_EVERY, true));
             // A clock set back past the last check.
             assert!(check_due_back(&r, asked - 1, false));
         }
@@ -175,13 +175,13 @@ fn coming_back_asks_polar_unless_its_last_answer_was_a_yes() {
 fn the_endpoint_comes_only_from_the_build_and_only_over_https() {
     assert_eq!(Endpoint::from_parts(true, None, None), None);
     assert_eq!(
-        Endpoint::from_parts(true, Some(POLAR_API), Some("  ")),
+        Endpoint::from_parts(true, Some(store::API), Some("  ")),
         None
     );
     assert_eq!(
         Endpoint::from_parts(true, None, Some(ORG)),
         Some(Endpoint {
-            api: POLAR_API.into(),
+            api: store::API.into(),
             organization_id: ORG.into()
         })
     );
@@ -197,7 +197,7 @@ fn the_endpoint_comes_only_from_the_build_and_only_over_https() {
     );
     // A build without the paid client has none, whatever was set.
     assert_eq!(
-        Endpoint::from_parts(false, Some(POLAR_API), Some(ORG)),
+        Endpoint::from_parts(false, Some(store::API), Some(ORG)),
         None
     );
 }
@@ -210,11 +210,11 @@ async fn activating_saves_the_key_in_the_keychain_and_the_activation_in_the_data
         .and(body_partial_json(serde_json::json!({
             "key": KEY,
             "organization_id": ORG,
-            "label": polar::device_label(),
+            "label": store::device_label(),
         })))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "id": ACTIVATION,
-            "label": polar::device_label(),
+            "label": store::device_label(),
             "license_key": granted_body(),
         })))
         .expect(1)
@@ -707,7 +707,7 @@ async fn deactivating_without_polar_keeps_the_license() {
 #[test]
 fn deleting_all_data_forgets_the_license() {
     let e = Endpoint {
-        api: POLAR_API.into(),
+        api: store::API.into(),
         organization_id: ORG.into(),
     };
     let (db, secrets) = licensed(&e, DAY, LastAnswer::Granted);
@@ -795,7 +795,7 @@ async fn a_yes_counts_from_the_latest_time_seen() {
 #[test]
 fn asking_the_license_records_the_time_at_most_once_a_minute() {
     let e = Endpoint {
-        api: POLAR_API.into(),
+        api: store::API.into(),
         organization_id: ORG.into(),
     };
     let (db, _secrets) = licensed(&e, DAY, LastAnswer::Granted);
@@ -810,7 +810,7 @@ fn asking_the_license_records_the_time_at_most_once_a_minute() {
 #[test]
 fn the_first_no_is_recorded_even_within_the_minute() {
     let e = Endpoint {
-        api: POLAR_API.into(),
+        api: store::API.into(),
         organization_id: ORG.into(),
     };
     // The 7 days ran out 10 seconds ago; the last time seen was 30 seconds
@@ -832,7 +832,7 @@ fn the_first_no_is_recorded_even_within_the_minute() {
 #[test]
 fn asking_the_license_records_the_time_so_setting_the_clock_back_doesnt_revive_it() {
     let e = Endpoint {
-        api: POLAR_API.into(),
+        api: store::API.into(),
         organization_id: ORG.into(),
     };
     // Ended a day ago, with no check since.
@@ -1112,7 +1112,7 @@ async fn from_a_pasted_line_only_the_key_goes_to_polar() {
         .and(body_partial_json(serde_json::json!({ "key": key })))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "id": ACTIVATION,
-            "label": polar::device_label(),
+            "label": store::device_label(),
             "license_key": granted_body(),
         })))
         .expect(1)

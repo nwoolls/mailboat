@@ -727,23 +727,23 @@ export const commands = {
 	menuBarUpdate: (items: MenuItemState[]) => typedError<null, AppError>(__TAURI_INVOKE("menu_bar_update", { items })),
 	licenseStatus: () => typedError<LicenseInfo, AppError>(__TAURI_INVOKE("license_status")),
 	/**
-	 *  Activates `key` on this computer. Polar's refusal comes back as a
+	 *  Activates `key` on this computer. The store's refusal comes back as a
 	 *  "license" error that never repeats the key. The window is told to
 	 *  re-read the license even then: entering the license's own key again
-	 *  records Polar's answer before trying again.
+	 *  records the store's answer before trying again.
 	 */
 	licenseActivate: (key: string) => typedError<LicenseInfo, AppError>(__TAURI_INVOKE("license_activate", { key })),
 	/**
-	 *  Frees this computer's place on the license with Polar, then forgets the
-	 *  license here. If Polar can't be reached, the license stays and the
+	 *  Frees this computer's place on the license with the store, then forgets the
+	 *  license here. If the store can't be reached, the license stays and the
 	 *  error says so.
 	 */
 	licenseDeactivate: () => typedError<LicenseInfo, AppError>(__TAURI_INVOKE("license_deactivate")),
 	/**
-	 *  Opens one of Polar's pages in the browser: only the address this build
+	 *  Opens one of the store's pages in the browser: only the address this build
 	 *  was made with, never one from the window. The demo opens nothing.
 	 */
-	licenseOpen: (page: PolarPage) => typedError<null, AppError>(__TAURI_INVOKE("license_open", { page })),
+	licenseOpen: (page: StorePage) => typedError<null, AppError>(__TAURI_INVOKE("license_open", { page })),
 	/**
 	 *  Switches the app to the other route (docs/PAID.md → Switching route):
 	 *  `paid` for the app's own sign-in, which needs a license here, or the
@@ -999,6 +999,9 @@ export const events = {
 	updateProgressEvent: makeEvent<UpdateProgressEvent>("update-progress-event"),
 	viewRequestEvent: makeEvent<ViewRequestEvent>("view-request-event"),
 };
+
+/* Constants */
+export const STORE_NAME = "Polar" as const;
 
 /* Types */
 export type Account = {
@@ -2035,22 +2038,22 @@ export type LicenseInfo = {
 	 *  the state is active, unverified or refused.
 	 */
 	until: number | null,
-	/**  The key as Polar shows it, partly hidden. */
+	/**  The key as the store shows it, partly hidden. */
 	displayKey: string | null,
-	/**  The email address the license was bought with, as Polar last said. */
+	/**  The email address the license was bought with, as the store last said. */
 	email: string | null,
-	/**  How many computers the license covers, as Polar last said. */
+	/**  How many computers the license covers, as the store last said. */
 	deviceLimit: number | null,
-	/**  When Polar was last asked (milliseconds since 1970). */
+	/**  When the store was last asked (milliseconds since 1970). */
 	checkedAt: number | null,
-	/**  Whether this build can open Polar's checkout, where a trial starts. */
+	/**  Whether this build can open the store's checkout, where a trial starts. */
 	checkout: boolean,
 	/**
 	 *  What the subscription costs, in a build that has the checkout and
 	 *  was given its price.
 	 */
 	price: LicensePrice | null,
-	/**  Whether this build can open Polar's customer portal. */
+	/**  Whether this build can open the store's customer portal. */
 	portal: boolean,
 };
 
@@ -2063,25 +2066,25 @@ export type LicensePrice = {
 export type LicenseState = 
 /**  No license on this computer. */
 "none" | 
-/**  Polar's last answer was yes. */
+/**  The store's last answer was yes. */
 "active" | 
 /**
- *  Polar couldn't be reached since its last yes; the paid client is
+ *  The store couldn't be reached since its last yes; the paid client is
  *  still used until `until`.
  */
 "unverified" | 
 /**
- *  Polar stopped accepting the key or this computer; the paid client is
+ *  The store stopped accepting the key or this computer; the paid client is
  *  still used until `until`.
  */
 "refused" | 
 /**
- *  7 days after Polar's last yes, without a no from Polar: it couldn't
- *  be reached, or wasn't asked (a computer that slept through the
+ *  7 days after the store's last yes, without a no from the store: it
+ *  couldn't be reached, or wasn't asked (a computer that slept through the
  *  days).
  */
 "ended" | 
-/**  7 days after Polar's last yes, and Polar said no. */
+/**  7 days after the store's last yes, and the store said no. */
 "endedRefused";
 
 export type ListCursor = {
@@ -2674,9 +2677,6 @@ export type PlanLimit = {
 	resetsAt: number | null,
 };
 
-/**  One of Polar's pages, as this build knows it (`license_open`). */
-export type PolarPage = "checkout" | "portal";
-
 /**  One mailbox of an export, counted (`preview`). */
 export type PreviewMailbox = {
 	/**
@@ -3157,6 +3157,9 @@ export type StartupProblem =
  *  aside, which waits for that copy to close.
  */
 "inUse";
+
+/**  One of the store's pages, as this build knows it (`license_open`). */
+export type StorePage = "checkout" | "portal";
 
 /**  One mailing list in one account. */
 export type Subscription = {

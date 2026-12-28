@@ -1,9 +1,9 @@
-//! Keeps the paid option's license checked (`mail_core::license`): every
-//! few minutes it looks whether a check with Polar is due (once a day, or an
-//! hour after one that couldn't reach Polar), so a computer that slept
+//! Keeps the paid option's license checked (`mail_core::license`): every few
+//! minutes it looks whether a check with the store is due (once a day, or an
+//! hour after one that couldn't reach the store), so a computer that slept
 //! through a check makes it soon after waking. Started only in a build that has
-//! the paid client and a Polar organization; without a license on this
-//! computer it asks Polar nothing.
+//! the paid client and the store's organization; without a license on this
+//! computer it asks the store nothing.
 
 //!
 //! The commands the license screens call live here too. In a build without
@@ -37,20 +37,20 @@ pub struct LicenseInfo {
     /// Until when the paid client is used (milliseconds since 1970), while
     /// the state is active, unverified or refused.
     pub until: Option<i64>,
-    /// The key as Polar shows it, partly hidden.
+    /// The key as the store shows it, partly hidden.
     pub display_key: Option<String>,
-    /// The email address the license was bought with, as Polar last said.
+    /// The email address the license was bought with, as the store last said.
     pub email: Option<String>,
-    /// How many computers the license covers, as Polar last said.
+    /// How many computers the license covers, as the store last said.
     pub device_limit: Option<i64>,
-    /// When Polar was last asked (milliseconds since 1970).
+    /// When the store was last asked (milliseconds since 1970).
     pub checked_at: Option<i64>,
-    /// Whether this build can open Polar's checkout, where a trial starts.
+    /// Whether this build can open the store's checkout, where a trial starts.
     pub checkout: bool,
     /// What the subscription costs, in a build that has the checkout and
     /// was given its price.
     pub price: Option<LicensePrice>,
-    /// Whether this build can open Polar's customer portal.
+    /// Whether this build can open the store's customer portal.
     pub portal: bool,
 }
 
@@ -62,10 +62,10 @@ pub struct LicensePrice {
     pub yearly: String,
 }
 
-/// One of Polar's pages, as this build knows it (`license_open`).
+/// One of the store's pages, as this build knows it (`license_open`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub enum PolarPage {
+pub enum StorePage {
     Checkout,
     Portal,
 }
@@ -75,19 +75,19 @@ pub enum PolarPage {
 pub enum LicenseState {
     /// No license on this computer.
     None,
-    /// Polar's last answer was yes.
+    /// The store's last answer was yes.
     Active,
-    /// Polar couldn't be reached since its last yes; the paid client is
+    /// The store couldn't be reached since its last yes; the paid client is
     /// still used until `until`.
     Unverified,
-    /// Polar stopped accepting the key or this computer; the paid client is
+    /// The store stopped accepting the key or this computer; the paid client is
     /// still used until `until`.
     Refused,
-    /// 7 days after Polar's last yes, without a no from Polar: it couldn't
-    /// be reached, or wasn't asked (a computer that slept through the
+    /// 7 days after the store's last yes, without a no from the store: it
+    /// couldn't be reached, or wasn't asked (a computer that slept through the
     /// days).
     Ended,
-    /// 7 days after Polar's last yes, and Polar said no.
+    /// 7 days after the store's last yes, and the store said no.
     EndedRefused,
 }
 
@@ -192,11 +192,11 @@ async fn deactivate_with(
     license::deactivate(db, secrets, &http, endpoint).await
 }
 
-/// Demo mode's stand-in for Polar, so the paid screens can be seen and
+/// Demo mode's stand-in for the store, so the paid screens can be seen and
 /// pictured without a store or a connection. Nothing leaves the computer
 /// and nothing is saved. Which answer a key gets depends on a word in it:
-/// "UNKNOWN" (Polar doesn't know it), "LIMIT" or "ENDED" (Polar won't
-/// count this computer), "OFFLINE" (Polar can't be reached); any other
+/// "UNKNOWN" (the store doesn't know it), "LIMIT" or "ENDED" (the store won't
+/// count this computer), "OFFLINE" (the store can't be reached); any other
 /// key is accepted.
 pub struct DemoLicense {
     info: Mutex<LicenseInfo>,
@@ -230,7 +230,7 @@ impl DemoLicense {
         }
     }
 
-    /// `<prefix>_DEMO_PAID=ended`: a subscription that has ended, as Polar
+    /// `<prefix>_DEMO_PAID=ended`: a subscription that has ended, as the store
     /// last said 9 days ago.
     pub fn ended() -> Self {
         let demo = Self::new();
@@ -246,7 +246,7 @@ impl DemoLicense {
     }
 
     /// `<prefix>_DEMO_PAID=update`: a subscription in good standing, as
-    /// Polar said just now.
+    /// the store said just now.
     pub fn active() -> Self {
         let demo = Self::ended();
         {
@@ -274,7 +274,7 @@ impl DemoLicense {
 
     async fn activate(&self, key: &str) -> mail_core::Result<()> {
         let key = license::key_in(key)
-            .ok_or_else(|| CoreError::Invalid(license::NOT_ONE_KEY.into()))?
+            .ok_or_else(|| CoreError::Invalid(license::not_one_key()))?
             .to_string();
         if key.is_empty() {
             return Err(CoreError::Invalid("Enter a license key.".into()));
@@ -282,15 +282,16 @@ impl DemoLicense {
         tokio::time::sleep(DEMO_ANSWER_TIME).await;
         let shouted = key.to_uppercase();
         if shouted.contains("UNKNOWN") {
-            return Err(CoreError::License(license::polar::NOT_RECOGNIZED.into()));
+            return Err(CoreError::License(license::store::NOT_RECOGNIZED.into()));
         }
         if shouted.contains("LIMIT") || shouted.contains("ENDED") {
-            return Err(CoreError::License(license::polar::CANT_USE_HERE.into()));
+            return Err(CoreError::License(license::store::CANT_USE_HERE.into()));
         }
         if shouted.contains("OFFLINE") {
-            return Err(CoreError::Network(
-                "the demo has no connection to Polar".into(),
-            ));
+            return Err(CoreError::Network(format!(
+                "the demo has no connection to {}",
+                license::store::NAME
+            )));
         }
         let now = now_millis();
         let last = key.chars().rev().take(4).collect::<Vec<_>>();
@@ -332,10 +333,10 @@ pub fn license_status(state: State<'_, AppState>) -> CmdResult<LicenseInfo> {
     Ok(info(&state.db)?)
 }
 
-/// Activates `key` on this computer. Polar's refusal comes back as a
+/// Activates `key` on this computer. The store's refusal comes back as a
 /// "license" error that never repeats the key. The window is told to
 /// re-read the license even then: entering the license's own key again
-/// records Polar's answer before trying again.
+/// records the store's answer before trying again.
 #[tauri::command]
 #[specta::specta]
 pub async fn license_activate(
@@ -358,8 +359,8 @@ pub async fn license_activate(
     Ok(info(&state.db)?)
 }
 
-/// Frees this computer's place on the license with Polar, then forgets the
-/// license here. If Polar can't be reached, the license stays and the
+/// Frees this computer's place on the license with the store, then forgets the
+/// license here. If the store can't be reached, the license stays and the
 /// error says so.
 #[tauri::command]
 #[specta::specta]
@@ -387,22 +388,22 @@ pub async fn license_deactivate(
     Ok(info(&state.db)?)
 }
 
-/// Opens one of Polar's pages in the browser: only the address this build
+/// Opens one of the store's pages in the browser: only the address this build
 /// was made with, never one from the window. The demo opens nothing.
 #[tauri::command]
 #[specta::specta]
-pub fn license_open(state: State<'_, AppState>, page: PolarPage) -> CmdResult<()> {
+pub fn license_open(state: State<'_, AppState>, page: StorePage) -> CmdResult<()> {
     if state.demo_license.is_some() {
         return Ok(());
     }
     let url = match page {
-        PolarPage::Checkout => license::checkout_page(),
-        PolarPage::Portal => license::portal_page(),
+        StorePage::Checkout => license::checkout_page(),
+        StorePage::Portal => license::portal_page(),
     }
     .ok_or_else(unavailable)?;
     open::that_detached(url)
         .map_err(|e| CoreError::Other(format!("could not open the browser: {e}")))?;
-    *POLAR_OPENED.lock().unwrap() = Some(Instant::now());
+    *STORE_OPENED.lock().unwrap() = Some(Instant::now());
     Ok(())
 }
 
@@ -456,7 +457,7 @@ pub async fn route_switch(
         }
         config.name.clone()
     } else {
-        // The user's own client, set up before anything changes. Polar
+        // The user's own client, set up before anything changes. The store
         // treats an activation it no longer knows as freed; any other
         // answer stops the switch with the license kept.
         let own = state.oauth_config()?;
@@ -478,40 +479,40 @@ pub async fn route_switch(
     Ok(accounts::list(&state.db.conn())?)
 }
 
-/// When the app last opened one of Polar's pages (`license_open`).
-static POLAR_OPENED: Mutex<Option<Instant>> = Mutex::new(None);
+/// When the app last opened one of the store's pages (`license_open`).
+static STORE_OPENED: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// Rung when the window comes to the front, for the watcher.
 static BACK: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
 /// The window came to the front: someone may be back from renewing, so the
-/// watcher asks Polar now if its last answer wasn't a yes.
+/// watcher asks the store now if its last answer wasn't a yes.
 pub fn came_back() {
     BACK.notify_one();
 }
 
-/// How long after opening one of Polar's pages a return to the app counts
+/// How long after opening one of the store's pages a return to the app counts
 /// as coming from it.
-const FROM_POLAR: Duration = Duration::from_secs(60 * 60);
+const FROM_STORE: Duration = Duration::from_secs(60 * 60);
 
 /// When to ask again, each counted from the one before, after coming back
-/// from Polar: it may not have counted the payment yet.
+/// from the store: it may not have counted the payment yet.
 const ASK_AGAIN: [Duration; 3] = [
     Duration::from_secs(10),
     Duration::from_secs(30),
     Duration::from_secs(60),
 ];
 
-/// The further tries for a return at `now`: none unless one of Polar's
+/// The further tries for a return at `now`: none unless one of the store's
 /// pages was `opened` from the app not long before.
 fn further_tries(opened: Option<Instant>, now: Instant) -> &'static [Duration] {
     match opened {
-        Some(at) if now.saturating_duration_since(at) < FROM_POLAR => &ASK_AGAIN,
+        Some(at) if now.saturating_duration_since(at) < FROM_STORE => &ASK_AGAIN,
         _ => &[],
     }
 }
 
-/// The tries still to come after a return from Polar.
+/// The tries still to come after a return from the store.
 #[derive(Default)]
 struct Tries {
     /// When the next one is. Kept as a time, so a regular look in between
@@ -536,9 +537,9 @@ impl Tries {
 enum Look {
     /// The regular look.
     Regular,
-    /// Someone came back to the app, `from_polar` or not, or one of the
+    /// Someone came back to the app, `from_store` or not, or one of the
     /// further tries after that.
-    Back { from_polar: bool },
+    Back { from_store: bool },
 }
 
 /// Waits for the next reason to look. Coming back again starts the tries
@@ -555,11 +556,11 @@ async fn next_look(
         () = back.notified() => {
             let opened = *opened.lock().unwrap();
             *tries = Tries { next: None, left: further_tries(opened, Instant::now()) };
-            Look::Back { from_polar: !tries.left.is_empty() }
+            Look::Back { from_store: !tries.left.is_empty() }
         }
         () = tokio::time::sleep_until(next.unwrap_or_else(Instant::now)), if next.is_some() => {
             tries.next = None;
-            Look::Back { from_polar: true }
+            Look::Back { from_store: true }
         }
     }
 }
@@ -573,7 +574,7 @@ fn should_sync(last: bool, before: bool, after: bool) -> bool {
     last != after || before != after
 }
 
-/// Keeps the license current while the app runs: asks Polar when a check
+/// Keeps the license current while the app runs: asks the store when a check
 /// is due (looking every 5 minutes), and as someone comes back to the app
 /// while its last answer wasn't a yes.
 pub fn watch(app: AppHandle, db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
@@ -586,7 +587,7 @@ pub fn watch(app: AppHandle, db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
         let mut last = license::allows_paid_client(&db, Some(&endpoint));
         let mut tries = Tries::default();
         loop {
-            let look = next_look(&mut tick, &BACK, &POLAR_OPENED, &mut tries).await;
+            let look = next_look(&mut tick, &BACK, &STORE_OPENED, &mut tries).await;
             let before = license::allows_paid_client(&db, Some(&endpoint));
             if matches!(license::has_record(&db), Ok(true)) {
                 // Built per look: none is needed without a license, and a
@@ -598,8 +599,8 @@ pub fn watch(app: AppHandle, db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
                         Look::Regular => {
                             license::check_if_due(&db, secrets, &http, &endpoint).await
                         }
-                        Look::Back { from_polar } => {
-                            license::check_back(&db, secrets, &http, &endpoint, from_polar).await
+                        Look::Back { from_store } => {
+                            license::check_back(&db, secrets, &http, &endpoint, from_store).await
                         }
                     };
                     if matches!(done, Ok(Status::Active { .. } | Status::None)) {
@@ -644,7 +645,7 @@ fn changed(before: Option<&LicenseInfo>, after: Option<&LicenseInfo>) -> bool {
     key(before) != key(after)
 }
 
-/// "Delete all data": gives up this device's place on the license if Polar
+/// "Delete all data": gives up this device's place on the license if the store
 /// can be reached, then forgets the license either way. A build without the
 /// paid option, which never saves a license, doesn't touch the keychain;
 /// one with it also removes a key left without its record (after the cache
@@ -655,11 +656,11 @@ pub async fn forget(db: &Db, secrets: &dyn SecretStore) -> mail_core::error::Res
         return Ok(());
     }
     let http = pinned::client().ok();
-    let polar = endpoint.as_ref().zip(http.as_ref()).map(|(e, h)| (h, e));
-    license::erase(db, secrets, polar).await
+    let store = endpoint.as_ref().zip(http.as_ref()).map(|(e, h)| (h, e));
+    license::erase(db, secrets, store).await
 }
 
-/// Whether this computer has a license for this build's Polar, in any
+/// Whether this computer has a license for this build's store, in any
 /// state (an ended one too): the app is on the paid route.
 pub fn has_license_here(db: &Db) -> bool {
     Endpoint::built_in().is_some_and(|endpoint| {
@@ -770,7 +771,7 @@ mod tests {
     }
 
     #[test]
-    fn a_license_from_another_polar_store_shows_as_none() {
+    fn a_license_from_another_store_shows_as_none() {
         let db = Db::open_in_memory().unwrap();
         save(&db, &record(DAY, LastAnswer::Granted));
         let other = Endpoint {
@@ -909,15 +910,15 @@ mod tests {
     }
 
     #[test]
-    fn only_a_return_from_polar_asks_a_few_times() {
+    fn only_a_return_from_the_store_asks_a_few_times() {
         let opened = Instant::now();
         let after = |by: Duration| further_tries(Some(opened), opened + by).len();
         assert_eq!(further_tries(None, opened).len(), 0);
         assert_eq!(after(Duration::ZERO), ASK_AGAIN.len());
-        assert_eq!(after(FROM_POLAR - Duration::from_secs(1)), ASK_AGAIN.len());
-        assert_eq!(after(FROM_POLAR), 0);
+        assert_eq!(after(FROM_STORE - Duration::from_secs(1)), ASK_AGAIN.len());
+        assert_eq!(after(FROM_STORE), 0);
         // Each try waits long enough for the check to be due.
-        let gap = Duration::from_millis(license::BACK_FROM_POLAR_EVERY as u64);
+        let gap = Duration::from_millis(license::BACK_FROM_STORE_EVERY as u64);
         assert!(ASK_AGAIN.iter().all(|wait| *wait > gap));
     }
 
@@ -931,7 +932,7 @@ mod tests {
         let mut tick = tokio::time::interval(secs(300));
         let mut looks = Vec::new();
         // The app comes to the front with nothing opened, then twice after
-        // opening Polar's page, the second time during the tries.
+        // opening the store's page, the second time during the tries.
         for _ in 0..10 {
             let look = tokio::select! {
                 l = next_look(&mut tick, &back, &opened, &mut tries) => l,
@@ -953,22 +954,22 @@ mod tests {
             tries.set_next();
             looks.push((start.elapsed().as_secs(), look));
         }
-        let polar = |at| (at, Look::Back { from_polar: true });
+        let store = |at| (at, Look::Back { from_store: true });
         assert_eq!(
             looks,
             [
                 (0, Look::Regular),
-                (100, Look::Back { from_polar: false }),
-                polar(285),
-                polar(295),
+                (100, Look::Back { from_store: false }),
+                store(285),
+                store(295),
                 // The regular look doesn't put the next try off.
                 (300, Look::Regular),
-                polar(325),
+                store(325),
                 // Another return, before the last try at 385: over again.
-                polar(340),
-                polar(350),
-                polar(380),
-                polar(440),
+                store(340),
+                store(350),
+                store(380),
+                store(440),
             ]
         );
     }
@@ -995,15 +996,15 @@ mod tests {
         };
         refused(
             demo.activate("MADEUP-UNKNOWN").await,
-            license::polar::NOT_RECOGNIZED,
+            license::store::NOT_RECOGNIZED,
         );
         refused(
             demo.activate("madeup-limit").await,
-            license::polar::CANT_USE_HERE,
+            license::store::CANT_USE_HERE,
         );
         refused(
             demo.activate("MADEUP-ENDED").await,
-            license::polar::CANT_USE_HERE,
+            license::store::CANT_USE_HERE,
         );
         assert!(matches!(
             demo.activate("MADEUP-OFFLINE").await,
