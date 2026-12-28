@@ -13678,6 +13678,8 @@ Releasing).*
       only the line above them moving, and then they show its answer, or the
       defaults where it has none. "Skip" shows the defaults without waiting, and the task can't be
       added until one or the other.
+      Tried by the owner with a real Todoist account in 0.7.0-beta.6,
+      2026-12-28: it works.
 
 - [x] What's new in an available update *(owner idea, 2026-11-08; maybe for
       the Polish Spike, not likely)*: when the update notice says a version
@@ -14353,9 +14355,12 @@ Releasing).*
       workaround until the updater plugin does it ("Issues filed upstream").
       A copy already on Fedora 45 needs one update by hand: download the
       `.rpm` and run `sudo dnf install` on it.
-- [ ] Try an update in the app on Fedora 45, from the first beta with the fix
+- [x] Try an update in the app on Fedora 45, from the first beta with the fix
       above to the one after it. The version being replaced does the
       installing, so the first of the two can't show it.
+
+      Tried by the owner from 0.7.0-beta.5 to 0.7.0-beta.6, 2026-12-28: it
+      works.
 - [x] On Windows, the app used an old Codex that an update of the ChatGPT app
       had left behind *(found in the monthly Codex review, 2026-12-26)*. The
       ChatGPT app now keeps Codex inside its own package. The app asks Windows
@@ -14473,6 +14478,8 @@ Releasing).*
       Settings → AI now has "Tasks and events". The guests can be left out one
       by one, but the form can't add others. An event that ends before it
       starts ends on the next day.
+      Tried by the owner on a real Google Calendar in 0.7.0-beta.6,
+      2026-12-28: it works.
 
 - [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply
       from the GotEmail and bytemail notes in "Later / unscheduled", and
