@@ -1187,17 +1187,19 @@ async fn an_event_made_from_a_demo_email_goes_on_the_demos_calendar() {
         .unwrap();
     let shown = email_events::for_message(&db.conn(), message).unwrap();
     assert!(shown[0].can_open);
-    // Where an invitation at that time would find it.
-    let at = |day: &str| {
-        let midnight: jiff::civil::Date = day.parse().unwrap();
-        let zoned = midnight.to_zoned_datetime(jiff::tz::TimeZone::system());
+    // Where an invitation at that time finds it, begun already or not.
+    let at = |time: &str| {
+        let time: jiff::civil::DateTime = format!("2031-03-04T{time}").parse().unwrap();
+        let zoned = time.to_zoned_datetime(jiff::tz::TimeZone::system());
         zoned.unwrap().timestamp().as_millisecond()
     };
-    let events = gmail
-        .calendar_events_between(at("2031-03-04"), at("2031-03-05"))
-        .await
-        .unwrap();
-    assert!(events
-        .iter()
-        .any(|e| e.summary.as_deref() == Some("Cleaning")));
+    let gmail = &gmail;
+    let found = |from: i64, to: i64| async move {
+        let events = gmail.calendar_events_between(from, to).await.unwrap();
+        events
+            .iter()
+            .any(|e| e.summary.as_deref() == Some("Cleaning"))
+    };
+    assert!(found(at("10:00:00"), at("10:15:00")).await);
+    assert!(!found(at("10:30:00"), at("11:00:00")).await);
 }

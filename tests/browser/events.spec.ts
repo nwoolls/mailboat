@@ -18,6 +18,8 @@ type W = {
   __fillEvent?: (fields: EventFields) => void;
   __startEvent?: () => void;
   __failEvent?: string;
+  __failSignIn?: boolean;
+  __releaseThreads?: () => void;
 };
 const asked = (page: Page, name: string) =>
   page.evaluate(
@@ -179,7 +181,7 @@ test("AI fills in what the email says, the times as one", async ({ page }) => {
     (window as unknown as W).__fillEvent!({
       title: "Cabin weekend",
       date: "2027-01-02",
-      start: "10:00",
+      start: "14:00",
       end: null,
       allDay: false,
       place: "Trailhead",
@@ -189,13 +191,17 @@ test("AI fills in what the email says, the times as one", async ({ page }) => {
   await expect(status).toHaveText("Filled in with Apple Intelligence");
   await expect(form(page).getByLabel("Title")).toHaveValue("Cabin weekend");
   await expect(form(page).getByLabel("Date")).toHaveValue("2027-01-02");
-  await expect(form(page).getByLabel("Start")).toHaveValue("10:00");
-  await expect(form(page).getByLabel("End")).toHaveValue("11:00");
+  await expect(form(page).getByLabel("Start")).toHaveValue("14:00");
+  await expect(form(page).getByLabel("End")).toHaveValue("15:00");
   await expect(form(page).getByLabel("Where")).toHaveValue("My place");
   // The email's own text, where AI has none to suggest.
   await expect(form(page).getByLabel("Notes")).toHaveValue(EMAIL_TEXT);
   // The answer moves nothing.
   expect(await notesTop(page)).toBe(top);
+  // All day and back keeps the times AI found.
+  await form(page).getByLabel("All day").check();
+  await form(page).getByLabel("All day").uncheck();
+  await expect(form(page).getByLabel("Start")).toHaveValue("14:00");
 });
 
 test("the email's people and text come late without replacing anything", async ({ page }) => {
@@ -241,6 +247,42 @@ test("an event that couldn't be added comes back with what was typed", async ({ 
   await page.keyboard.press("Escape");
   await expect(form(page)).toHaveCount(0);
   await expect.poll(() => asked(page, "email_event_forget")).toEqual(["email_event_forget 3"]);
+});
+
+test("an event refused for its sign-in offers a new one", async ({ page }) => {
+  await open(page);
+  await create(page);
+  await form(page).getByLabel("Title").fill("Call Priya");
+  await add(page).click();
+  await page.evaluate(() => {
+    const w = window as unknown as W;
+    w.__failEvent = "Your Google sign-in has ended.";
+    w.__failSignIn = true;
+  });
+  await page.clock.fastForward(UNDO_OVER_MS);
+  await expect(form(page).getByRole("alert")).toBeVisible();
+  await expect(add(page)).toHaveCount(0);
+  await form(page).getByRole("button", { name: "Sign in again…" }).click();
+  await expect(add(page)).toBeEnabled();
+  await expect(form(page).getByLabel("Title")).toHaveValue("Call Priya");
+});
+
+test("two events refused close together open one form each", async ({ page }) => {
+  // The first's conversation is slow to load, so the second's refusal, which
+  // lists both, comes before its form.
+  await open(page, "&refused=held");
+  for (const title of ["First", "Second"]) {
+    await create(page);
+    await form(page).getByLabel("Title").fill(title);
+    await add(page).click();
+    await expect(form(page)).toHaveCount(0);
+  }
+  await page.clock.fastForward(UNDO_OVER_MS);
+  await expect(form(page).getByLabel("Title")).toHaveValue("Second");
+  await page.keyboard.press("Escape");
+  await expect(form(page)).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as W).__releaseThreads!());
+  await expect(form(page).getByLabel("Title")).toHaveValue("First");
 });
 
 test("what an earlier run left is sent", async ({ page }) => {

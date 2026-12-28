@@ -85,7 +85,7 @@ export function EventDialog({
   // The times to go back to when All day is unticked.
   const timed = useRef(hours);
   const setHours = (next: typeof hours) => {
-    if (next) timed.current = next;
+    if (hours) timed.current = hours;
     set("when", { date, hours: next });
   };
 
@@ -93,8 +93,11 @@ export function EventDialog({
   const signedOut = useSyncStates().data?.some(
     (s) => s.accountId === accountId && s.status === "authError",
   );
+  // Calendar can refuse a sign-in before the account's next sync notices.
+  const [refusedSignIn, setRefusedSignIn] = useState(refused?.needsSignIn ?? false);
   // An account added before the app asked for the calendar, or signed out.
-  const needsSignIn = signedOut || account?.missingPermissions.includes("calendar");
+  const needsSignIn =
+    refusedSignIn || signedOut || account?.missingPermissions.includes("calendar");
   const signIn = useSignIn();
 
   return (
@@ -135,7 +138,9 @@ export function EventDialog({
             title="Your calendar needs a new sign-in to Google"
             onClick={() => {
               setError(null);
-              signIn.start(account?.email ?? null);
+              signIn.start(account?.email ?? null, null, (signedIn) => {
+                if (signedIn?.id === accountId) setRefusedSignIn(false);
+              });
             }}
             className={PRIMARY}
           >

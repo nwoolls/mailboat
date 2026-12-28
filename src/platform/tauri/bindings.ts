@@ -2722,6 +2722,8 @@ export type RefusedEmailEvent = {
 	threadId: ThreadId,
 	/**  Why, for people. */
 	error: string,
+	/**  The account has to sign in again first. */
+	needsSignIn: boolean,
 };
 
 /**  A task that wasn't added, or may not have been. */

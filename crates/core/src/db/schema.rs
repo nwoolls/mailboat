@@ -954,6 +954,7 @@ CREATE TABLE IF NOT EXISTS email_events (
   state TEXT NOT NULL CHECK (state IN ('waiting', 'sending', 'failed', 'added')),
   web_link TEXT,
   error TEXT,
+  needs_sign_in INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS email_events_email ON email_events (account_id, gmail_message_id);

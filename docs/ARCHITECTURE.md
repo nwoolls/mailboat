@@ -671,8 +671,8 @@ Todoist, for now (`AppSettings.task_app`).
   English weekdays, "today", "tomorrow" and month names itself. It reads the
   words where they stand in the email. A day the email doesn't name is dropped,
   and so are words that could mean another day ("next Friday", "not Monday",
-  "June 3 or 4", or "Monday" in an email sent on a Monday) or a month that
-  doesn't match the model's date. The form then keeps today.
+  "June 3 or 4", or "Monday" in an email sent on a Monday) or a shortened month
+  ("Mar") that doesn't match the model's date. The form then keeps today.
 - **Demo mode** connects a made-up Todoist and adds tasks to it, with no
   request to Todoist. The AI provider, if one is chosen, does read the demo's
   made-up email.
@@ -694,10 +694,13 @@ account without it gets "Sign in again…" in the form in place of Add.
   then emails them (`sendUpdates=all`). Without it the event has no guests.
 - **Undo before sending** works as for tasks, with the event in
   `email_events`. An event sent with guests can't be taken back quietly.
-- **Sending again is safe.** The app makes the event's ID before it sends it,
-  and Calendar refuses a second event with the same ID (409). So an event cut
-  off while it was being sent goes again at the next start. An event sent again
-  from its form replaces the one that arrived, if one did (`PUT`).
+- **Sending again** doesn't normally add a second event. The app makes the
+  event's ID before it sends it, and Calendar refuses another event with the
+  same ID (409), though Google doesn't promise to catch every one. So an event
+  cut off while it was being sent goes again at the next start. An event sent
+  again from its form replaces the one that arrived, if one did (`PUT`). If the
+  app quits during that replacement, the next start repeats it, over any change
+  made in Calendar in between.
 - **Times** are in this computer's time zone. An end earlier than the start is
   on the next day, and the form says so.
 - **Filling in** (`ai::tasks::event_fields`) finds the day as a task's due date
@@ -1344,5 +1347,5 @@ made-up mail.
 | 2026-12-27 | The help text on every Settings page is at most two short sentences and 110 characters, and is left out where the label and the control already say it. A test reads the text from the source of each page, so a new row is checked without being listed (owner) | The text had grown the way Settings → Privacy had (2026-12-26 row): some rows explained their own switches, and one took a paragraph to say when summaries are cleared. The test parses the source instead of drawing the pages, because a drawn page shows only the wording for the current settings. Text returned by a helper is listed in the test by hand |
 | 2026-12-27 | Tasks go to Todoist through its API, after a browser sign-in that asks only to add tasks (`task:add`) (owner) | The app then can't read, change or delete anything in someone's Todoist, at the cost of having no project picker and not knowing when a task is done. Undo needs no permission to delete, because the task is sent only after a few seconds. Turned down: Todoist's email-in address (it leaves an email in Sent, puts the text in an attachment, and has no Undo or link to the task), a pasted API token (the person has to find it, and it doesn't offer narrower permissions), and Todoist's command-line tool (it has to be installed with npm) |
 | 2026-12-27 | When AI fills in a task's due date, the model gives the email's own words for the day and its date, and the app works out the days it knows by name | Tried on the Mac with Apple Intelligence and made-up emails: asked for a date alone, the model gave one to emails that named no day, turned "Thursday" into a day weeks away, and used the old year for a day in January. A wrong due date is worse than none, so a day whose words aren't in the email, or could mean another day ("next Friday"), is dropped and the form keeps today. The day names are English only; in other languages the model's date is used only if the words it quotes are in the email and give its day, by number or as a weekday in one of six languages |
-| 2026-12-27 | An event made from an email gets its Calendar ID from the app, before it is sent | Google Calendar accepts an ID chosen by the caller and refuses a second event with it. The app can then send again after a timeout or a quit without making a duplicate, so events have no "may already be there" message, which tasks need because Todoist's answer is the only sign of one |
+| 2026-12-27 | An event made from an email gets its Calendar ID from the app, before it is sent | Google Calendar accepts an ID chosen by the caller and refuses a second event with it, though Google doesn't promise to catch every one. The app can then send again after a timeout or a quit with little risk of a duplicate, so events have no "may already be there" message, which tasks need because Todoist's answer is the only sign of one |
 | 2026-12-27 | When AI fills in an event's time, the app finds the times in the email and the model only picks between them | Tried on the Mac with Apple Intelligence and made-up emails: asked to quote the email's words for the time, the model answered "19:00" for "7 pm", and most times were dropped for not being quoted. It also missed a time that was the only one in the email, so the app takes that one itself, unless it follows "by" or "before" |

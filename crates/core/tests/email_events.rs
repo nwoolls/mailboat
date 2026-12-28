@@ -153,6 +153,7 @@ async fn undo_stops_an_event_only_until_its_sent() {
     assert!(email_events::undo(&db.conn(), id).unwrap());
     let gone = email_events::send(&db, Ok(client(&server.uri()).0), id).await;
     assert!(matches!(gone, Err(CoreError::NotFound(_))));
+    assert!(server.received_requests().await.unwrap().is_empty());
 
     insert("none")
         .respond_with(created())
@@ -240,6 +241,7 @@ async fn an_event_sent_again_from_its_form_replaces_what_arrived() {
         .await;
     Mock::given(method("PUT"))
         .and(path(format!("{EVENTS}/{event_id}")))
+        .and(query_param("sendUpdates", "none"))
         .respond_with(created())
         .expect(1)
         .mount(&server)
@@ -326,4 +328,28 @@ async fn the_form_starts_with_the_people_on_the_email_but_you() {
     let guests: Vec<_> = start.guests.iter().map(|g| g.email.as_str()).collect();
     assert_eq!(guests, ["jordan@x.example", "priya@x.example"]);
     assert!(!start.notes.is_empty());
+}
+
+/// A sign-in that ended is told apart from the rest, so the form can offer a
+/// new one before the account's next sync notices.
+#[tokio::test]
+async fn a_refused_event_says_when_signing_in_again_helps() {
+    let (db, server, message) = setup().await;
+    let refused = |reason: CoreError| {
+        let (db, event) = (&db, event(message));
+        async move {
+            let id = email_events::add(&db.conn(), &event, None).unwrap().id;
+            email_events::send(db, Err(reason), id).await.unwrap_err();
+            let unsent = email_events::unsent(&db.conn()).unwrap().refused;
+            unsent.last().unwrap().needs_sign_in
+        }
+    };
+    assert!(refused(CoreError::Auth("expired".into())).await);
+    let insufficient = CoreError::Api {
+        status: 403,
+        message: "Request had insufficient authentication scopes.".into(),
+    };
+    assert!(refused(insufficient).await);
+    assert!(!refused(CoreError::Invalid("no".into())).await);
+    assert!(server.received_requests().await.unwrap().is_empty());
 }

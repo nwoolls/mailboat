@@ -466,6 +466,11 @@ fn needs_sign_in(e: &CoreError) -> bool {
     matches!(e, CoreError::Api { status: 403, message } if message.contains("insufficient"))
 }
 
+/// The account's sign-in ended, or doesn't cover the calendar.
+pub(crate) fn signing_in_helps(e: &CoreError) -> bool {
+    needs_sign_in(e) || matches!(e, CoreError::Auth(_))
+}
+
 /// Why Calendar couldn't be asked, for people.
 pub(crate) fn problem(e: &CoreError) -> String {
     match e {
@@ -478,9 +483,7 @@ pub(crate) fn problem(e: &CoreError) -> String {
             "'s Google Cloud project."
         )
         .into(),
-        e if needs_sign_in(e) || matches!(e, CoreError::Auth(_)) => {
-            "Sign in to this account again to use its calendar.".into()
-        }
+        e if signing_in_helps(e) => "Sign in to this account again to use its calendar.".into(),
         CoreError::Network(_) => "Couldn’t reach Google Calendar.".into(),
         other => other.to_string(),
     }

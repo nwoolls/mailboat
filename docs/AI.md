@@ -35,9 +35,10 @@ Terminal once, then press Connect again. Disconnecting only stops Mailboat
 using it; the tool stays signed in.
 
 Settings → AI → Tasks and events chooses who fills in the form when you create
-a task or a calendar event from an email (connect the task app in Settings →
-Integrations). The default is Apple Intelligence on a Mac, and Off elsewhere.
-With Claude or ChatGPT chosen, opening the form sends them the conversation.
+a task or a calendar event from an email. Tasks also need a task app, connected
+in Settings → Integrations. The default is Apple Intelligence on a Mac, and Off
+elsewhere. With Claude or ChatGPT chosen, opening the form sends them the
+conversation.
 
 To check all three from Terminal after building once:
 `cargo test -p mail-core --test ai_live -- --ignored --nocapture`.

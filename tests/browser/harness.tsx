@@ -1043,8 +1043,9 @@ const answer = (cmd: string, args: unknown): unknown => {
           (window as unknown as { __releaseSignIn?: () => void }).__releaseSignIn = () =>
             done(moved());
         });
-      calendarGranted = true;
-      return moved();
+      // Only a sign-in to that account covers its calendar.
+      if (loginHint === account.email) calendarGranted = true;
+      return moved() ?? shellAccounts().find((a) => a.email === loginHint) ?? null;
     }
     case "account_add_cancel":
       record("account_add_cancel");
@@ -2187,10 +2188,13 @@ const answer = (cmd: string, args: unknown): unknown => {
       }
       return { waiting: left === "waiting" ? [90] : [], refused: [...refusedTasks] };
     }
-    // Events: `__failEvent` refuses the next one sent, `&unsent=event` starts
-    // with one an earlier run left, and `&calendar=0` is an account whose
-    // sign-in doesn't cover the calendar. `&start=held`: the people and text
-    // the form starts with come when the test calls `__startEvent()`.
+    // Events: `__failEvent` refuses the next one sent (`__failSignIn`: for its
+    // account's sign-in), `&unsent=event` starts with one an earlier run left,
+    // and `&calendar=0` is an account whose sign-in doesn't cover the
+    // calendar. `&start=held`: the people and text the form starts with come
+    // when the test calls `__startEvent()`. `&refused=held`: every event is
+    // refused, and the first one's conversation loads when the test calls
+    // `__releaseThreads()`.
     case "email_event_start": {
       const start = {
         guests: [
@@ -2225,12 +2229,26 @@ const answer = (cmd: string, args: unknown): unknown => {
       const { id } = args as { id: number };
       record(`email_event_send ${id}`);
       const at = emailEvents.findIndex((e) => e.id === id);
-      const w = window as unknown as { __failEvent?: string };
+      const w = window as unknown as {
+        __failEvent?: string;
+        __failSignIn?: boolean;
+        __holdThreads?: boolean;
+      };
+      if (new URLSearchParams(location.search).get("refused") === "held") {
+        w.__failEvent = "Couldn’t reach Google Calendar.";
+        if (id === 1) w.__holdThreads = true;
+      }
       if (w.__failEvent) {
         const error = w.__failEvent;
         w.__failEvent = undefined;
         emailEvents.splice(at, 1);
-        refusedEvents.push({ id, event: sentEvents.get(id)!, threadId: openedThread ?? 1, error });
+        refusedEvents.push({
+          id,
+          event: sentEvents.get(id)!,
+          threadId: openedThread ?? 1,
+          error,
+          needsSignIn: w.__failSignIn ?? false,
+        });
         throw { kind: "network", message: error };
       }
       if (at >= 0) emailEvents[at]!.canOpen = true;

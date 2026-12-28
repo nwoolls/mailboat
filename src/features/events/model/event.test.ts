@@ -47,7 +47,7 @@ describe("the form's fields", () => {
       link: false,
     };
     const event = { messageId: 3, date: "2027-01-02", hours: null, ...draft };
-    const refused = { id: 1, event, threadId: 7, error: "Couldn’t reach Google Calendar." };
+    const refused = { id: 1, event, threadId: 7, error: "No network.", needsSignIn: false };
     expect(startingEvent({ subject: "Cabin weekend" }, refused, now)).toEqual({
       ...draft,
       when: { date: "2027-01-02", hours: null },

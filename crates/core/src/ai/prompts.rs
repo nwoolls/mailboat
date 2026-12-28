@@ -602,11 +602,15 @@ pub fn parse_event_fields(
     let named = times_named(&email);
     let start = match start {
         _ if date.is_none() => None,
-        Some(time) => clock_time(&time, &named),
+        Some(time) => {
+            // "Reply by 5 pm" isn't when it starts.
+            let starts: Vec<_> = named.iter().filter(|t| !t.deadline).cloned().collect();
+            clock_time(&time, &starts)
+        }
         // Small models can miss it. The email's only time is the event's,
         // unless it's when to answer by.
         None => match &named[..] {
-            [t] if !t.either_half && !t.unsettled && !t.deadline => {
+            [t] if !(t.either_half || t.unsettled || t.deadline) => {
                 Some(format!("{:02}:{:02}", t.hour, t.minute))
             }
             _ => None,
@@ -671,9 +675,6 @@ fn times_named(text: &str) -> Vec<NamedTime> {
         "at", "around", "from", "until", "till", "um", "gegen", "ab", "las", "à", "vers", "alle",
         "às", "om",
     ];
-    const MONTHS: [&str; 12] = [
-        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
-    ];
     let tokens = tokens(text);
     let token = |i: usize| tokens.get(i).map_or("", |t| t.text.as_str());
     let glued = |i: usize| tokens.get(i).is_some_and(|t| t.glued);
@@ -696,6 +697,8 @@ fn times_named(text: &str) -> Vec<NamedTime> {
             "midnight" => Some(0),
             _ => None,
         };
+        // It says which half of the day it's in, as "14:00" doesn't.
+        let mut says_half = word.is_some();
         let (hour, minute, either_half) = if let Some(hour) = word {
             (hour, 0, false)
         } else {
@@ -719,6 +722,10 @@ fn times_named(text: &str) -> Vec<NamedTime> {
                 _ => None,
             };
             let clock = matches!(token(i), "uhr" | "h");
+            // "At 9.30", but not "ab 10.12." (a date).
+            let dot = dot
+                && !(AT.contains(&before)
+                    && !(token(i) == "." && glued(i) && minute.is_some_and(|m| m <= 12)));
             i += half.map_or(usize::from(clock), |(_, words)| words);
             let next = token(i);
             let a_day = matches!(next, "st" | "nd" | "rd" | "th" | "." | "/")
@@ -726,12 +733,13 @@ fn times_named(text: &str) -> Vec<NamedTime> {
                 && !token(i + 1).is_empty()
                 && glued(i + 1)
                 || matches!(next, "st" | "nd" | "rd" | "th")
-                || MONTHS.iter().any(|m| next.starts_with(m));
+                || MONTH_NAMES.iter().any(|m| next.starts_with(&m[..3]));
             let bare = AT.contains(&before) || follows || (connects(i) && number(i + 1).is_some());
             let named = half.is_some()
                 || clock
                 || (minute.is_some() && !dot)
                 || (minute.is_none() && bare && !a_day);
+            says_half = half.is_some();
             match half {
                 _ if !named => continue,
                 Some((pm, _)) if (1..=12).contains(&hour) => (
@@ -747,6 +755,14 @@ fn times_named(text: &str) -> Vec<NamedTime> {
         let choice = follows && token(ended) == "or";
         if let Some(last) = times.last_mut().filter(|_| choice) {
             last.unsettled = true;
+        }
+        // "2 to 4 pm" starts in the afternoon and "10 to 2 pm" in the morning:
+        // the last such hour before the end.
+        let range = follows && !choice && says_half;
+        if let Some(last) = times.last_mut().filter(|t| range && t.either_half) {
+            let same_half = (last.hour % 12, last.minute) < (hour % 12, minute);
+            last.hour = last.hour % 12 + if (hour >= 12) == same_half { 12 } else { 0 };
+            last.either_half = false;
         }
         ended = i;
         times.push(NamedTime {
@@ -835,7 +851,7 @@ fn due_date(answer: &str, thread: &ThreadText, today: Date, written: Date) -> Op
             let agreed = start.iter().all(|at| {
                 !email[at.clone()]
                     .iter()
-                    .any(|w| w.len() <= 4 && month(w).is_some())
+                    .any(|w| month(w).is_some() && !MONTH_NAMES.contains(&w.as_str()))
                     || dated.is_none_or(|(_, d)| d.month() == day.month())
             });
             return (agreed && day >= today).then_some(day);
@@ -983,23 +999,24 @@ fn named_day(email: &[String], at: &Range<usize>, written: Date) -> Named {
     }
 }
 
+const MONTH_NAMES: [&str; 12] = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+];
+
 /// "January" and "Jan" as 1.
 fn month(word: &str) -> Option<i8> {
-    const MONTHS: [&str; 12] = [
-        "january",
-        "february",
-        "march",
-        "april",
-        "may",
-        "june",
-        "july",
-        "august",
-        "september",
-        "october",
-        "november",
-        "december",
-    ];
-    let at = MONTHS
+    let at = MONTH_NAMES
         .iter()
         .position(|m| word.len() >= 3 && m.starts_with(word))?;
     i8::try_from(at + 1).ok()
@@ -1839,7 +1856,16 @@ mod tests {
             ("um 9 Uhr", "09:00", "09:00"),
             ("às 14h30", "14:30", "14:30"),
             ("from 2 to 4 pm", "14:00", "14:00"),
-            ("2–4 pm", "14:00", "14:00"),
+            // Both ends of a range say which half.
+            ("from 2 to 4 pm", "02:00", "14:00"),
+            ("2–4 pm", "02:00", "14:00"),
+            ("9–10 am", "21:00", "09:00"),
+            ("10 to 2 pm", "22:00", "10:00"),
+            ("10-12 pm", "22:00", "10:00"),
+            ("from 10 to noon", "22:00", "10:00"),
+            ("from 2:00 to 16:00", "02:00", "02:00"),
+            ("at 9.30", "09:30", "09:30"),
+            ("um 14.30.", "14:30", "14:30"),
             ("(10 am)", "10 am", "10:00"),
         ] {
             assert_eq!(start(email, answer).as_deref(), Some(time), "{email}");
@@ -1856,6 +1882,9 @@ mod tests {
             ("bring $7", "07:00"),
             ("on slide B7", "07:00"),
             ("from 5 January", "05:00"),
+            ("ab 10.12.", "10:12"),
+            ("costs 9.30", "09:30"),
+            ("at the park. Reply by 5 pm", "17:00"),
             ("at 10", "none"),
         ] {
             assert_eq!(start(email, answer), None, "{email}: {answer}");
@@ -1869,6 +1898,7 @@ mod tests {
         };
         assert!(fields("The office is closed on Tuesday.", "Start: none").all_day);
         assert!(!fields("See you Tuesday at 10 or 11.", "Start: none").all_day);
+        assert!(!fields("See you Tuesday at 9.30.", "Start: none").all_day);
         assert!(!fields("See you Tuesday at 10.", "Start: 10:00").all_day);
         // The model missed the only time there is.
         let missed = |email: &str| fields(email, "Start: none").start;
@@ -1906,7 +1936,10 @@ mod tests {
             ("Before January 8.", "January 8 = 2026-01-08", "2027-01-08"),
             ("Before January 8.", "before January-8-2027", "2027-01-08"),
             ("Before January 8.", "January 8 = 2027-01-09", "2027-01-08"),
+            // A full month name needs no agreement.
             ("Before January 8.", "January 8 = 2026-12-26", "2027-01-08"),
+            ("by June 8, please", "June 8 = 2026-12-26", "2027-06-08"),
+            ("by May 8, please", "May 8 = 2026-12-26", "2027-05-08"),
             ("by 14 Jan, please", "14 Jan", "2027-01-14"),
             ("by Thu, Jan 14th at 5", "Jan 14th at 5", "2027-01-14"),
             // Run together, as Apple's model sometimes answers.
@@ -1949,6 +1982,7 @@ mod tests {
             ("this Saturday", "Saturday = 2027-01-02"),
             // Written on a Saturday: that day, or a week later.
             ("by Saturday at 5 pm", "Saturday = 2027-01-02"),
+            ("by Jun 8, please", "Jun 8 = 2026-12-26"),
             ("June 3 or 4", "June 3 = 2027-06-03"),
             ("June 3 or 4", "June 4 = 2027-06-04"),
             ("on 3 or 4 January", "4 January = 2027-01-04"),

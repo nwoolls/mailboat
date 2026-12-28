@@ -6,9 +6,11 @@
 //! (`add`) and sent a few seconds later (`send`), once Undo is over: an
 //! event with guests emails them, which nothing could take back. Unlike a
 //! task's, the event's ID is the app's own and saved with it, so sending it
-//! again can't make a second one: Calendar says it has it (409).
+//! again doesn't normally make a second one: Calendar says it has it (409).
 
-use jiff::civil::{Date, Time};
+use jiff::civil::{Date, DateTime, Time};
+use jiff::tz::TimeZone;
+use jiff::ZonedDateTime;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -92,6 +94,8 @@ pub struct RefusedEmailEvent {
     pub thread_id: ThreadId,
     /// Why, for people.
     pub error: String,
+    /// The account has to sign in again first.
+    pub needs_sign_in: bool,
 }
 
 /// What the form starts with, besides the subject and the next whole hour.
@@ -177,7 +181,7 @@ pub fn add(
             .optional()?,
         None => None,
     };
-    if let Some(id) = replaces {
+    if let Some(id) = replaces.filter(|_| earlier.is_some()) {
         forget(&tx, id)?;
     }
     let resent = earlier.is_some();
@@ -220,6 +224,10 @@ pub fn add(
 
 /// Calendar's `start` and `end`, in this computer's time zone.
 fn times(date: &str, hours: Option<&Hours>) -> Result<(Value, Value)> {
+    times_in(&TimeZone::system(), date, hours)
+}
+
+fn times_in(zone: &TimeZone, date: &str, hours: Option<&Hours>) -> Result<(Value, Value)> {
     let bad = |_| CoreError::Invalid("The event needs a date and time.".into());
     let day: Date = date.parse().map_err(bad)?;
     let next = day.tomorrow().map_err(bad)?;
@@ -232,21 +240,23 @@ fn times(date: &str, hours: Option<&Hours>) -> Result<(Value, Value)> {
     };
     let time = |t: &str| Time::strptime("%H:%M", t).map_err(bad);
     let (start, end) = (time(&hours.start)?, time(&hours.end)?);
-    let zone = jiff::tz::TimeZone::system();
-    let at = |day: Date, time: Time| -> Result<Value> {
-        // An hour the clocks skip becomes the one after.
-        let zoned = day
-            .to_datetime(time)
-            .to_zoned_datetime(zone.clone())
-            .map_err(bad)?;
-        let mut at = json!({ "dateTime": zoned.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string() });
+    let last = if end < start { next } else { day };
+    let (start, end) = (day.to_datetime(start), last.to_datetime(end));
+    // An hour the clocks skip becomes the one after.
+    let at = |time: DateTime| time.to_zoned_datetime(zone.clone()).map_err(bad);
+    let (starts, mut ends) = (at(start)?, at(end)?);
+    if ends < starts {
+        // Only the start was skipped: the event stays as long as it was.
+        ends = starts.checked_add(start.duration_until(end)).map_err(bad)?;
+    }
+    let said = |time: &ZonedDateTime| {
+        let mut at = json!({ "dateTime": time.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string() });
         if let Some(name) = zone.iana_name() {
             at["timeZone"] = json!(name);
         }
-        Ok(at)
+        at
     };
-    let last = if end < start { next } else { day };
-    Ok((at(day, start)?, at(last, end)?))
+    Ok((said(&starts), said(&ends)))
 }
 
 /// Drops an event that hasn't been sent; false when it's too late for that.
@@ -302,8 +312,9 @@ pub async fn send(db: &Db, gmail: Result<GmailClient>, id: EmailEventId) -> Resu
         Err(e) => {
             let reason = calendar::problem(&e);
             conn.execute(
-                "UPDATE email_events SET state = 'failed', error = ?2 WHERE id = ?1",
-                params![id, reason],
+                "UPDATE email_events SET state = 'failed', error = ?2, needs_sign_in = ?3
+                 WHERE id = ?1",
+                params![id, reason, calendar::signing_in_helps(&e)],
             )?;
             Err(e)
         }
@@ -454,7 +465,7 @@ pub fn unsent(conn: &Connection) -> Result<UnsentEmailEvents> {
     let refused = conn
         .prepare(
             "SELECT e.title, e.date, e.starts, e.ends, e.place, e.guests, e.invite, e.notes,
-                    e.link, e.id, m.id, e.error, m.thread_id
+                    e.link, e.id, m.id, e.error, m.thread_id, e.needs_sign_in
              FROM email_events e
              JOIN messages m ON m.account_id = e.account_id AND m.gmail_message_id = e.gmail_message_id
              WHERE e.state = 'failed' ORDER BY e.id",
@@ -465,6 +476,7 @@ pub fn unsent(conn: &Connection) -> Result<UnsentEmailEvents> {
                 event: form(r, r.get(10)?)?,
                 error: r.get::<_, Option<String>>(11)?.unwrap_or_default(),
                 thread_id: r.get(12)?,
+                needs_sign_in: r.get(13)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -494,6 +506,20 @@ mod tests {
         // Past midnight.
         let (_, end) = times("2026-12-31", Some(&hours("22:00", "01:00"))).unwrap();
         assert_eq!(local(&end), "2027-01-01T01:00");
+        // New York's clocks go from 2:00 to 3:00 that day.
+        let zone = TimeZone::get("America/New_York").unwrap();
+        let skipped = |start, end| {
+            let (start, end) = times_in(&zone, "2027-03-14", Some(&hours(start, end))).unwrap();
+            (local(&start), local(&end))
+        };
+        assert_eq!(
+            skipped("02:30", "03:00"),
+            ("2027-03-14T03:30".into(), "2027-03-14T04:00".into())
+        );
+        assert_eq!(
+            skipped("01:30", "03:30"),
+            ("2027-03-14T01:30".into(), "2027-03-14T03:30".into())
+        );
         for (date, h) in [
             ("tomorrow", hours("10:00", "11:00")),
             ("2026-12-31", hours("", "11:00")),

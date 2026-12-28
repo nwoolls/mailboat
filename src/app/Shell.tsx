@@ -1530,39 +1530,42 @@ export function Shell() {
   // "Create a task…" and "Create an event…": the form for one email, or for
   // a conversation's newest (`newestEmail`).
   const taskApp = useAppSettings().data?.taskApp ?? null;
-  // Ones that weren't added: a form each, unless it's open already.
+  // Ones that weren't added: a form each, once. Two refused close together
+  // both list the first, whose form may be sent again by the second look.
+  const reopened = useRef(new Set<string>());
   const reopenForm = (
     threadId: ThreadId,
     messageId: MessageId,
     refused:
       | { kind: "task"; refused: RefusedEmailTask }
       | { kind: "event"; refused: RefusedEmailEvent },
-  ) =>
+  ) => {
+    const key = `${refused.kind}:${refused.refused.id}`;
+    if (reopened.current.has(key)) return;
+    reopened.current.add(key);
     void unwrap(commands.threadGet(threadId)).then(
       ({ thread, messages }) => {
         const run = ++emailFormRuns;
-        setEmailForms((forms) =>
-          forms.some((f) => f.kind === refused.kind && f.refused?.id === refused.refused.id)
-            ? forms
-            : [
-                ...forms,
-                {
-                  run,
-                  threadId,
-                  messageId,
-                  accountId: thread.accountId,
-                  subject: "",
-                  inInbox: thread.inInbox,
-                  more: messages.length > 1,
-                  ...refused,
-                },
-              ],
-        );
+        setEmailForms((forms) => [
+          ...forms,
+          {
+            run,
+            threadId,
+            messageId,
+            accountId: thread.accountId,
+            subject: "",
+            inInbox: thread.inInbox,
+            more: messages.length > 1,
+            ...refused,
+          },
+        ]);
       },
       () => {
-        // Kept in Rust, which asks about it at the next start.
+        // Kept in Rust, which asks about it again.
+        reopened.current.delete(key);
       },
     );
+  };
   const addTask = useSendLater(
     TASKS,
     (list) => {
