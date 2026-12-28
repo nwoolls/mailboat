@@ -31,6 +31,32 @@ describe("senderParts", () => {
       { text: "me", unread: false },
     ]);
   });
+  it("says 'me' once when you wrote from two of your addresses", () => {
+    const parts = senderParts(
+      [
+        p("Alex Rivera", "alex@x.example"),
+        p("Jane Doe", "jane@x.example"),
+        p("Studio", "Studio@x.example", true),
+      ],
+      ["alex@x.example", "studio@x.example"],
+    );
+    expect(parts.map(({ text, unread }) => ({ text, unread }))).toEqual([
+      { text: "me", unread: true },
+      { text: "Jane", unread: false },
+    ]);
+  });
+  it("counts people, not addresses, before leaving any out", () => {
+    const parts = senderParts(
+      [
+        p("Alex Rivera", "alex@x.example"),
+        p("Jane Doe", "jane@x.example"),
+        p("Studio", "studio@x.example"),
+        p("Priya Raman", "priya@x.example"),
+      ],
+      ["alex@x.example", "studio@x.example"],
+    );
+    expect(parts.map((s) => s.text)).toEqual(["me", "Jane", "Priya"]);
+  });
   it("falls back to the address when there is no name", () => {
     expect(senderParts([p(null, "billing@vendor.example")])[0]?.text).toBe("billing");
   });

@@ -120,6 +120,10 @@
  *   &nudges=1                     (shell, with `&rows=1`) one conversation
  *                                 needs a reply and one waits for an answer;
  *                                 `=snippet`: the first until its email opens
+ *   &from=alias                   (shell, with `&rows=1&alias=1`) you wrote
+ *                                 the first row's email, and every one in
+ *                                 the reader, from your second address
+ *                                 (the reader's went to it too)
  *   &openDelay=ms                 (any mode) each email's text answers
  *                                 late, as on a busy machine: the reader
  *                                 shows its cards with the text still
@@ -236,6 +240,11 @@ const workRows = new Set(
     .map(Number),
 );
 const accountOfRow = (i: number) => (workRows.has(i) ? 2 : 1);
+/** `&from=alias`: who wrote the first row's email and the reader's. */
+const aliasSender =
+  new URLSearchParams(location.search).get("from") === "alias"
+    ? { name: "Alex Rivera", email: "alex@northwind.example" }
+    : null;
 const userLabel = (id: number, name: string, over: Record<string, unknown> = {}) => ({
   id,
   accountId: 1,
@@ -865,6 +874,7 @@ const shellRowsPlain = () =>
     ...(withLabels ? { labelIds: rowLabelIds[i] ?? [] } : {}),
     ...(withCodes && isCodeEmail(t.subject) ? { signInCode: DEMO_CODE } : {}),
     ...(trashedRows.has(i) ? { inTrash: true, inInbox: false } : {}),
+    ...(aliasSender && i === 0 ? { senders: [{ ...aliasSender, unread: t.unread }] } : {}),
     accountId: accountOfRow(i),
     ...shellChanges.get(t.id),
   }));
@@ -2397,6 +2407,12 @@ const answer = (cmd: string, args: unknown): unknown => {
         : detail;
       const messages = withUnsubscribe(kept.messages).map((m) => ({
         ...m,
+        ...(aliasSender
+          ? {
+              from: aliasSender,
+              to: [{ name: "Maya Chen", email: "maya@chen.example" }, aliasSender],
+            }
+          : {}),
         ...emailChanges.get(m.id),
       }));
       const shown = {

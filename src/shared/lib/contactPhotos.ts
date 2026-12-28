@@ -3,6 +3,7 @@ import type {
   AccountId,
   ContactPhoto,
   ContactPhotoId,
+  Identity,
 } from "../../platform/tauri/bindings";
 
 /** Photos by `photoKey`: each account's own, by address in any case. */
@@ -39,17 +40,26 @@ export function rowPerson(
   return senders.find((s) => !self.has(s.email.toLowerCase()))?.email;
 }
 
+type OwnAccount = Pick<Account, "id" | "email" | "avatarUrl">;
+type OwnIdentity = Pick<Identity, "accountId" | "email">;
+
 /**
  * The Google profile picture of the account with this address, if it is
- * one of yours and has a picture.
+ * one of yours and has a picture. In `account`'s mail, its aliases are its
+ * own too (`ownAddresses`).
  */
 export function ownPicture(
-  accounts: readonly Pick<Account, "email" | "avatarUrl">[] | undefined,
+  accounts: readonly OwnAccount[] | undefined,
+  identities: readonly OwnIdentity[] | undefined,
+  account: AccountId | undefined,
   email: string | undefined,
 ): string | undefined {
   if (!accounts || !email) return undefined;
   const key = email.toLowerCase();
-  return accounts.find((a) => a.email.toLowerCase() === key)?.avatarUrl ?? undefined;
+  // This account's first: its alias can be another account's main address.
+  const here = identities?.some((i) => i.accountId === account && i.email.toLowerCase() === key);
+  const own = accounts.find((a) => (here ? a.id === account : a.email.toLowerCase() === key));
+  return own?.avatarUrl ?? undefined;
 }
 
 /** What a list row shows before its names. */
@@ -63,18 +73,17 @@ export type RowPicture = { kind: "contact"; id: ContactPhotoId } | { kind: "own"
  */
 export function rowPicture(
   senders: readonly { email: string }[],
-  accounts: readonly Pick<Account, "email" | "avatarUrl">[],
+  selfEmails: readonly string[],
+  accounts: readonly OwnAccount[],
+  identities: readonly OwnIdentity[] | undefined,
   account: AccountId,
   lookup: PhotoLookup | undefined,
 ): RowPicture | undefined {
-  const other = rowPerson(
-    senders,
-    accounts.map((a) => a.email),
-  );
+  const other = rowPerson(senders, selfEmails);
   if (other !== undefined) {
     const id = photoFor(lookup, account, other);
     return id === undefined ? undefined : { kind: "contact", id };
   }
-  const src = ownPicture(accounts, senders[0]?.email);
+  const src = ownPicture(accounts, identities, account, senders[0]?.email);
   return src === undefined ? undefined : { kind: "own", src };
 }

@@ -66,3 +66,31 @@ test("your own card shows your account's picture", async ({ page }) => {
   await expect(own).toHaveAttribute("src", /^data:image\//);
   expect(await own.getAttribute("src")).not.toBe(mayaSrc);
 });
+
+// `ownAddresses`: a send-as address is you too, in its own account's mail.
+test("mail you sent from an alias shows as you", async ({ page }) => {
+  // The harness's OWN_PICTURE, by its color: Maya's is another one.
+  const yours = /^data:image\/.*e76f51/;
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&photos=demo&alias=1&from=alias");
+  const row = page.getByRole("option").first();
+  await expect(row.getByText("me", { exact: true })).toBeVisible();
+  await expect(row.getByText("Alex Rivera")).toHaveCount(0);
+  await expect(row.locator("img")).toHaveAttribute("src", yours);
+  await row.click();
+  const card = page.locator("section[data-message-id]").first();
+  const head = card.locator(".email-head");
+  await expect(head.getByText("me", { exact: true })).toBeVisible();
+  await expect(head.locator("img")).toHaveAttribute("src", yours);
+  // The line under the header names who it went to.
+  await expect(card.getByText(/→ .*Maya.*\bme\b/)).toBeVisible();
+  const details = card.getByRole("button", { name: "Details" });
+  await details.click();
+  await expect(details).toHaveAttribute("aria-expanded", "true");
+  await card
+    .getByRole("button", { name: /^Alex Rivera <alex@northwind/ })
+    .first()
+    .click();
+  const own = page.getByRole("menu", { name: "Alex Rivera" }).locator("img");
+  await expect(own).toHaveAttribute("src", yours);
+});

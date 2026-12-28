@@ -14677,6 +14677,8 @@ Releasing).*
         to Ben Adler and Sam Okafor wait for an answer.
       - Save all attachments: a `docs/FEATURES.md` line. Nothing new leaves
         the computer. No demo email has two files, so a picture needs one.
+      - Send-as aliases count as you: nothing on the website or in
+        `docs/FEATURES.md`; a line among the smaller changes is enough.
 
 ### Added while the paid option waits
 
@@ -14684,15 +14686,19 @@ Releasing).*
 into 0.7.0 on 2026-12-28. The first six come from "Later / unscheduled".
 The rest come from a survey that day of other mail apps' own feature lists
 and release notes, without trying the apps; a search of the code found none
-of them here. All of them are planned and none is built. If the release
+of them here. All of them were planned and none was built then. If the release
 shouldn't wait for one, it moves out again, with a note.*
 
-- [ ] Send-as aliases count as you in the list and the reader. "me", the
-      sender names and your own picture (contact photos, 0.7.0) match only
+- [x] Send-as aliases count as you in the list and the reader. "me", the
+      sender names and your own picture (contact photos, 0.7.0) matched only
       each account's own address, so mail from one of its Gmail aliases
-      shows the alias as another person. Effort: small (the identities are
+      showed the alias as another person. Effort: small (the identities are
       already loaded). *(Found in the contact photos review, 2026-12-21.)*
       *(moved from "Later / unscheduled", owner, 2026-12-28)*
+      Built on 2026-12-28: an address an account sends mail as counts as you
+      in that account's conversations, with that account's picture if it has
+      one. In another account's mail it stays another person. A row says
+      "me" once when you wrote from two of your addresses.
 
 - [ ] What the toolbar's More menu holds *(owner, 2026-12-27)*: compare it
       with the right-click menu, and decide for each action that is only in
