@@ -899,6 +899,7 @@ async fn apple_fills_in_a_task() {
     ];
     let programs = programs();
     let mut wrong = Vec::new();
+    let mut missing = Vec::new();
     for (subject, text, due) in emails {
         let thread = ThreadText {
             subject: subject.into(),
@@ -929,10 +930,13 @@ async fn apple_fills_in_a_task() {
             started.elapsed().as_secs_f64(),
             answer.text
         );
-        // Missing one is fine: the form's own default stands.
-        if fields.due.is_some() && fields.due.as_deref() != due {
+        if fields.due.is_none() && due.is_some() {
+            missing.push(subject);
+        } else if fields.due.as_deref() != due {
             wrong.push((subject, fields.due, due));
         }
     }
     assert!(wrong.is_empty(), "wrong days: {wrong:?}");
+    // The model can miss one now and then, and the form keeps its default.
+    assert!(missing.len() <= 1, "missed days: {missing:?}");
 }

@@ -528,8 +528,8 @@ fn capitalized(text: &str) -> String {
 /// ("Thursday-1-31"), so where the answer starts with English words the
 /// email uses, the app works out their day itself, reading them where they
 /// stand in the email. Words that could mean another day give none.
-/// Otherwise all the words must be the email's, and a number in them the
-/// date's day.
+/// Otherwise all the words must be the email's and name the date's day: by
+/// its number, or by its weekday in another language (`weekday`).
 fn due_date(answer: &str, thread: &ThreadText, today: Date, written: Date) -> Option<Date> {
     let last = thread.messages.last()?;
     let email = plain_words(&format!("{} {}", thread.subject, last.text));
@@ -573,7 +573,14 @@ fn due_date(answer: &str, thread: &ThreadText, today: Date, written: Date) -> Op
     let (at, date) = dated?;
     let words = plain_words(&answer[..at]);
     let numbers: Vec<i64> = words.iter().filter_map(|w| day_number(w)).collect();
-    let fits = numbers.is_empty() || numbers.contains(&i64::from(date.day()));
+    let mut weekdays = words.iter().filter_map(|w| weekday(w)).peekable();
+    let on = date.weekday().to_monday_zero_offset();
+    // "Send the report" says nothing about a day.
+    let fits = if numbers.is_empty() {
+        weekdays.peek().is_some() && weekdays.all(|d| d == on)
+    } else {
+        numbers.contains(&i64::from(date.day()))
+    };
     (!places(&words).is_empty() && fits)
         .then(|| coming(date, today))
         .flatten()
@@ -602,8 +609,48 @@ fn day_number(word: &str) -> Option<i64> {
     digits.parse().ok()
 }
 
+/// A weekday's name in German, Spanish, French, Italian, Portuguese or
+/// Dutch, as days after Monday. English ones are read by `named_day`.
+fn weekday(word: &str) -> Option<i8> {
+    const WEEK: [&[&str]; 7] = [
+        &["montag", "lunes", "lundi", "lunedì", "segunda", "maandag"],
+        &["dienstag", "martes", "mardi", "martedì", "terça", "dinsdag"],
+        &[
+            "mittwoch",
+            "miércoles",
+            "mercredi",
+            "mercoledì",
+            "quarta",
+            "woensdag",
+        ],
+        &[
+            "donnerstag",
+            "jueves",
+            "jeudi",
+            "giovedì",
+            "quinta",
+            "donderdag",
+        ],
+        &[
+            "freitag", "viernes", "vendredi", "venerdì", "sexta", "vrijdag",
+        ],
+        &[
+            "samstag",
+            "sonnabend",
+            "sábado",
+            "samedi",
+            "sabato",
+            "zaterdag",
+        ],
+        &["sonntag", "domingo", "dimanche", "domenica", "zondag"],
+    ];
+    let at = WEEK.iter().position(|names| names.contains(&word))?;
+    i8::try_from(at).ok()
+}
+
 /// The day the email's words at `at` name in English, counted from the day
-/// they were written: a weekday is the next one.
+/// they were written: a weekday is the next one, and unclear on that weekday
+/// itself (today, or in a week).
 fn named_day(email: &[String], at: &Range<usize>, written: Date) -> Named {
     const WEEK: [&str; 7] = [
         "monday",
@@ -655,9 +702,7 @@ fn named_day(email: &[String], at: &Range<usize>, written: Date) -> Named {
             let day = WEEK.iter().position(|d| *d == word).unwrap_or_default() as i64;
             let from = i64::from(written.weekday().to_monday_zero_offset());
             match (day - from).rem_euclid(7) {
-                // "This Saturday", on a Saturday.
-                0 if before(1) == "this" => Named::Unclear,
-                0 => in_days(7),
+                0 => Named::Unclear,
                 n => in_days(n),
             }
         }
@@ -723,6 +768,11 @@ fn month_day(email: &[String], at: &Range<usize>, written: Date, today: Date) ->
         let year = number(last + 1)
             .and_then(|y| i16::try_from(y).ok())
             .filter(|y| *y >= 1000);
+        // "June 3 or 4", "3 or 4 June".
+        let next = last + 1 + usize::from(year.is_some());
+        if dated == "or" || email.get(next).is_some_and(|w| w == "or") {
+            return Named::Unclear;
+        }
         let Ok(date) = Date::new(year.unwrap_or(written.year()), month, day) else {
             return Named::Unclear;
         };
@@ -1453,7 +1503,6 @@ mod tests {
         for (email, answer, day) in [
             ("By Thursday, please", "Thursday = 2027-01-31", "2026-12-31"),
             ("Dinner tomorrow?", "tomorrow = 2026-12-28", "2026-12-27"),
-            ("See you Saturday", "Saturday = 2026-12-26", "2027-01-02"),
             // This year's number for a day in January.
             ("Before January 8.", "January 8 = 2026-01-08", "2027-01-08"),
             ("Before January 8.", "before January-8-2027", "2027-01-08"),
@@ -1498,6 +1547,13 @@ mod tests {
             ("today or tomorrow", "tomorrow = 2026-12-27"),
             ("next Friday", "Friday = 2027-01-01"),
             ("this Saturday", "Saturday = 2027-01-02"),
+            // Written on a Saturday: that day, or a week later.
+            ("by Saturday at 5 pm", "Saturday = 2027-01-02"),
+            ("June 3 or 4", "June 3 = 2027-06-03"),
+            ("June 3 or 4", "June 4 = 2027-06-04"),
+            ("on 3 or 4 January", "4 January = 2027-01-04"),
+            ("Please send the report", "send the report = 2027-01-12"),
+            ("bis Mittwoch", "Mittwoch = 2026-12-31"),
             ("Friday's fine. Or next Friday", "Friday = 2027-01-01"),
             ("Will May 3 copies be enough?", "May 3 = 2027-05-03"),
             ("You may have 8 of them", "may have 8 = 2027-05-08"),

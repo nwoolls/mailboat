@@ -18,6 +18,9 @@ type W = {
   __failTask?: { kind: string; message: string };
   __failConnect?: string;
   __refuseThreads?: number[];
+  __holdChanges(): void;
+  __releaseChanges(): void;
+  __changesWaiting?: string[];
 };
 const asked = (page: Page, name: string) =>
   page.evaluate(
@@ -259,11 +262,19 @@ test("when the archive is refused, its toast's Undo still takes back the task", 
   await open(page);
   await page.keyboard.press("Shift+T");
   await page.evaluate(() => {
-    (window as unknown as W).__refuseThreads = Array.from({ length: 50 }, (_, i) => i);
+    const w = window as unknown as W;
+    w.__refuseThreads = Array.from({ length: 50 }, (_, i) => i);
+    w.__holdChanges();
   });
   await form(page).getByRole("button", { name: "Add to Todoist" }).click();
+  await page.waitForFunction(() => (window as unknown as W).__changesWaiting?.length === 1);
+  // Refused late in the task's wait, which starts again with this toast.
+  await page.clock.fastForward(5000);
+  await page.evaluate(() => (window as unknown as W).__releaseChanges());
   await expect(page.getByText(/^Task added, but couldn’t archive the email/)).toBeVisible();
   await expect(card(page)).toBeVisible();
+  await page.clock.fastForward(3000);
+  expect(await asked(page, "email_task_send")).toEqual([]);
   await undo(page).click();
   await expect(card(page)).toHaveCount(0);
   await page.clock.fastForward(UNDO_OVER_MS);
