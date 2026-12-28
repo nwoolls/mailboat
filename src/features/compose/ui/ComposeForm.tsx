@@ -527,8 +527,10 @@ export function ComposeForm({
   }, [editor, sending]);
 
   // `anyway`: Send anyway, which goes ahead only for the message it was
-  // shown for. Any change to the text or subject since (another template
-  // in, a field filled or added) asks again.
+  // shown for. A change since to who gets it, From, the text or a field in
+  // the subject (another template in, a field filled) asks again, and so
+  // does a warning the line didn't show. Typing a subject or adding a file
+  // doesn't: the line offers those itself, so what's left goes at once.
   const trySend = (anyway = false) => {
     // An image still being read isn't in the message yet: sending now
     // would leave it out.
@@ -538,39 +540,45 @@ export function ComposeForm({
         : sendProblem(draft);
     setProblem(why);
     if (why || sending || cantSend) return;
-    // One that may have gone was asked about when it was first sent, and
-    // its Send reads "Send anyway" already.
-    const found = sendWarnings(draft).filter((w) => !entry.maybeSent || w.kind === "fields");
+    // One that may have gone was asked about before it went: only what's
+    // new since is (`askedBefore`), besides a field still waiting.
+    const found = sendWarnings(draft).filter(
+      (w) => w.kind === "fields" || !entry.askedBefore?.includes(w.kind),
+    );
     const key = JSON.stringify([
-      draft.html,
-      draft.subject,
-      draft.subjectHtml,
+      draft.accountId,
+      draft.from,
       draft.to,
       draft.cc,
-      found.map((w) => w.kind),
+      draft.bcc,
+      draft.html,
+      draft.subjectHtml,
     ]);
-    if (found.length > 0 && !(anyway && asked?.key === key)) {
+    const shown = anyway && asked?.key === key && found.every((w) => asked.kinds.includes(w.kind));
+    if (found.length > 0 && !shown) {
       setAsked({ kinds: found.map((w) => w.kind), key });
       return;
     }
     setAsked(null);
     onSend();
   };
-  /** Does what the line's first button says, for its first warning. */
+  /**
+   * Does what the line's first button says, for its first warning. The
+   * others stay, and so does no subject until one is typed.
+   */
   const fixFirst = () => {
     switch (warnings[0]?.kind) {
       case "fields":
-        setAsked(null);
+        // Its part of the line goes, as the field is selected; the rest stays.
+        setAsked((a) => a && { ...a, kinds: a.kinds.filter((k) => k !== "fields") });
         // The first in the text, else the first in the subject line.
         if (editor && selectFirstField(editor)) return;
         if (subjectLine) selectFirstField(subjectLine);
         return;
       case "subject":
-        setAsked(null);
         subjectLine?.commands.focus();
         return;
       case "attachment":
-        // The line stays until a file is picked.
         filePicker.current?.click();
         return;
       case "bccd":

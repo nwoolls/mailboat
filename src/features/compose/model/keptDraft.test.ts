@@ -40,6 +40,16 @@ describe("a message kept on this computer", () => {
     expect(() => toOutgoing(read!.draft)).not.toThrow();
   });
 
+  it("keeps who sent an email you were Bcc'd on, unless it can't be read", () => {
+    const read = (bccdBy: unknown) =>
+      readKept(JSON.stringify({ draft: { ...draft({ kind: "replyAll" }), bccdBy } }), NOTHING)!
+        .draft.bccdBy;
+    const maya = [{ name: "Maya Chen", email: "maya@x.example" }];
+    expect(read(maya)).toEqual(maya);
+    for (const bad of ["maya@x.example", [null], [{ name: "Maya" }], null])
+      expect(read(bad)).toBeUndefined();
+  });
+
   it("keeps what's still there, and leaves out what's gone", () => {
     const file = (id: number) => ({
       id,

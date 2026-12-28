@@ -23,9 +23,10 @@ export function sendWarnings(draft: Draft): SendWarning[] {
   const names = waitingFields(draft);
   if (names.length > 0) warnings.push({ kind: "fields", names });
   const sender = draft.kind === "replyAll" ? draft.bccdBy : undefined;
-  // Only the sender left: they know.
-  const others = [...draft.to, ...draft.cc].some(
-    (a) => !sender?.some((s) => sameEmail(s.email, a.email)),
+  // Only the sender left (and a copy to yourself): they know.
+  const know = [...(sender ?? []), draft.from];
+  const others = [...draft.to, ...draft.cc, ...draft.bcc].some(
+    (a) => !know.some((k) => sameEmail(k.email, a.email)),
   );
   if (sender && others) warnings.push({ kind: "bccd", sender });
   if (draft.kind === "new" && draft.subject.trim() === "") warnings.push({ kind: "subject" });
@@ -81,8 +82,17 @@ export function fixLabel(w: SendWarning): string {
   }
 }
 
-/** Reply all turned into a reply to the sender; what was written stays. */
+/** Reply all turned into a reply to the sender only, so no Bcc either; what was written stays. */
 export function toSenderOnly(draft: Draft): Draft {
   if (!draft.bccdBy) return draft;
-  return { ...draft, kind: "reply", to: draft.bccdBy, cc: [], showCc: false, bccdBy: undefined };
+  return {
+    ...draft,
+    kind: "reply",
+    to: draft.bccdBy,
+    cc: [],
+    bcc: [],
+    showCc: false,
+    showBcc: false,
+    bccdBy: undefined,
+  };
 }

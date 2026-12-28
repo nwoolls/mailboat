@@ -458,6 +458,11 @@ async fn reply_source_says_when_you_were_bccd() {
         let source = compose::reply_source(&db, &gmail, m2).await.unwrap();
         assert_eq!(source.bccd, bccd, "To {to}, list headers {list:?}");
     }
+    // Your own mail, from an address that's no longer one of yours.
+    set("jordan@y.example", Some("{}"));
+    label_message(&db, a, m2, "SENT");
+    let source = compose::reply_source(&db, &gmail, m2).await.unwrap();
+    assert!(!source.bccd);
 }
 
 #[tokio::test]

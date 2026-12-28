@@ -28,6 +28,21 @@ test("a message that may have gone says so, and Send reads Send anyway", async (
   await expect.poll(() => sent(page)).toBe(true);
 });
 
+test("one that may have gone is asked about for what's new in it", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=card&maybeSent=1");
+  await card(page).getByRole("combobox", { name: "To" }).click();
+  await page.keyboard.type("maya@x.example,");
+  const editor = card(page).getByRole("textbox", { name: "Message" });
+  await editor.click();
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText("I’ve attached the invoice.");
+  await card(page).getByRole("button", { name: "Send anyway" }).click();
+  await expect(card(page).getByRole("alert")).toContainText(
+    "You mention an attachment, but there isn’t one.",
+  );
+  expect(await sent(page)).toBe(false);
+});
+
 test("a message sent normally has no note", async ({ page }) => {
   await page.goto("/tests/browser/harness.html?mode=card");
   await expect(card(page).getByRole("button", { name: "Send", exact: true })).toBeVisible();

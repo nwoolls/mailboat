@@ -1,4 +1,4 @@
-import type { DraftRefs } from "../../../platform/tauri/bindings";
+import type { Address, DraftRefs } from "../../../platform/tauri/bindings";
 import { type Draft, withNewId } from "./draft";
 
 /**
@@ -75,6 +75,14 @@ function fits(value: unknown, like: unknown): boolean {
   return typeof value === typeof like;
 }
 
+/** Who sent an email you were Bcc'd on, or nothing if it isn't a list of addresses. */
+function readBccdBy(value: unknown): Draft["bccdBy"] {
+  const ok =
+    Array.isArray(value) &&
+    value.every((a: Partial<Address> | null) => typeof a?.email === "string");
+  return ok ? (value as Address[]) : undefined;
+}
+
 /**
  * The message, with an ID of this run's own; null if it can't be read. A
  * field that's missing or of another kind than this version's starts empty.
@@ -96,7 +104,10 @@ export function readKept(json: string, refs: DraftRefs): KeptDraft | null {
       }),
     );
     return {
-      draft: withRefs(withNewId({ ...draft, ...EMPTY, ...usable }), refs),
+      draft: withRefs(
+        withNewId({ ...draft, ...EMPTY, ...usable, bccdBy: readBccdBy(draft.bccdBy) }),
+        refs,
+      ),
       minimized: minimized === true,
       maybeSent: typeof maybeSent === "string" ? maybeSent : null,
     };

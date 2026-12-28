@@ -14758,13 +14758,18 @@ shouldn't wait for one, it moves out again, with a note.*
       Permission: none. Effort: low
       Built on 2026-12-28, with the next two, from mockups: one line above
       Send, as for a template's field left empty. Its first button fixes
-      the problem (Attach a file, Add a subject, Reply to the sender only)
-      and the other says "Send anyway". There is no setting. A picture in
-      the text counts as a file.
+      the problem (Attach a file, Add a subject, Reply to the sender only,
+      which clears Bcc too) and the other says "Send anyway". There is no
+      setting. A picture in the text counts as a file. "Add a subject"
+      leaves the line up until one is typed.
+      "Send anyway" asks again if the text or who gets it has changed since,
+      but not after a subject is typed or a file is added. Not handled: a
+      reopened draft that ends in a signature the app doesn't know as yours
+      is read with that signature, since the editor drops Gmail's mark.
 
 - [x] Warn before sending with no subject *(app survey, owner,
-      2026-12-28)*. This is mostly for new messages, since a reply or a
-      forward takes its subject from the email it answers or passes on.
+      2026-12-28)*. This is for new messages, since a reply or a forward
+      takes its subject from the email it answers or passes on.
       Permission: none. Effort: low
 
 - [x] Warn on Reply all when the person was Bcc'd *(app survey, owner,

@@ -37,11 +37,10 @@ test("no subject and no file: one line, each fixed in turn, then it sends", asyn
   await send.click();
   await expect(line).toContainText("No subject, and the attachment you mention isn’t here.");
   await line.getByRole("button", { name: "Add a subject" }).click();
-  await expect(line).toHaveCount(0);
   await expect(card.getByRole("textbox", { name: "Subject" })).toBeFocused();
+  // Nothing's fixed until it's typed, and then only that.
+  await expect(line).toContainText("No subject, and the attachment you mention isn’t here.");
   await page.keyboard.insertText("Floor plan");
-
-  await send.click();
   await expect(line).toContainText("You mention an attachment, but there isn’t one.");
   const picker = page.waitForEvent("filechooser");
   await line.getByRole("button", { name: "Attach a file" }).click();
@@ -65,6 +64,36 @@ test("Send anyway sends without a subject", async ({ page }) => {
   await page.keyboard.press("ControlOrMeta+Enter");
   const line = card.getByRole("alert");
   await expect(line).toContainText("This message has no subject.");
+  expect(await sent(page)).toBe(false);
+  await line.getByRole("button", { name: "Send anyway" }).click();
+  await expect.poll(() => sent(page)).toBe(true);
+});
+
+test("Send anyway sends at once after one of two is fixed", async ({ page }) => {
+  const card = await newMessage(page);
+  await write(page, "I’ve attached the floor plan.");
+  await card.getByRole("button", { name: "Send", exact: true }).click();
+  const line = card.getByRole("alert");
+  await line.getByRole("button", { name: "Add a subject" }).click();
+  await expect(card.getByRole("textbox", { name: "Subject" })).toBeFocused();
+  await page.keyboard.insertText("Floor plan");
+  await expect(line).toHaveText(/^You mention an attachment, but there isn’t one\./);
+  await line.getByRole("button", { name: "Send anyway" }).click();
+  await expect.poll(() => sent(page)).toBe(true);
+});
+
+test("Send anyway asks again once someone was added in Bcc", async ({ page }) => {
+  const card = await newMessage(page);
+  await write(page, "See you at noon.");
+  await card.getByRole("button", { name: "Send", exact: true }).click();
+  const line = card.getByRole("alert");
+  await expect(line).toBeVisible();
+  await card.getByRole("button", { name: "Bcc", exact: true }).click();
+  await card.getByRole("combobox", { name: "Bcc" }).click();
+  await page.keyboard.type("jordan@x.example,");
+  await expect(card.locator("[data-address-line=bcc]")).toContainText("jordan@x.example");
+  await line.getByRole("button", { name: "Send anyway" }).click();
+  await expect(line).toBeVisible();
   expect(await sent(page)).toBe(false);
   await line.getByRole("button", { name: "Send anyway" }).click();
   await expect.poll(() => sent(page)).toBe(true);

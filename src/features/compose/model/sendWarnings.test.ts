@@ -69,6 +69,12 @@ describe("sendWarnings", () => {
     expect(kinds({ ...reply("replyAll"), cc: [] })).toEqual([]);
   });
 
+  it("counts someone in Bcc, not a copy to yourself", () => {
+    const all = { ...reply("replyAll"), cc: [] };
+    expect(kinds({ ...all, bcc: [a("jordan@z.example")] })).toEqual(["bccd"]);
+    expect(kinds({ ...all, bcc: [a("alex@x.example")] })).toEqual([]);
+  });
+
   it("follows a reply switched to Reply all and back", () => {
     const all = switchedKind(reply("reply"), reply("replyAll"));
     expect(kinds(all)).toEqual(["bccd"]);
@@ -78,6 +84,7 @@ describe("sendWarnings", () => {
   it("turns Reply all into a reply to who a reply goes to, keeping the text", () => {
     const all = {
       ...reply("replyAll", { replyTo: [a("desk@z.example")] }),
+      bcc: [a("sam@z.example")],
       html: "<p>Written</p>",
     };
     const only = toSenderOnly(all);
@@ -85,6 +92,7 @@ describe("sendWarnings", () => {
       kind: "reply",
       to: [a("desk@z.example")],
       cc: [],
+      bcc: [],
       html: "<p>Written</p>",
     });
     expect(kinds(only)).toEqual([]);

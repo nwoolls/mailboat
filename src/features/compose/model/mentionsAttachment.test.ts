@@ -22,6 +22,8 @@ describe("mentionsAttachment", () => {
     "Please find enclosed the form.",
     "Sorry, I forgot the attachment.",
     "Oops, I forgot to attach the file.",
+    "I have attached the report you sent me.",
+    "I've attached it to this email.",
   ])("says a file comes with it: %s", (line) => {
     expect(mentionsAttachment(p("Hi,", line, "Thanks"))).toBe(true);
   });
@@ -42,6 +44,11 @@ describe("mentionsAttachment", () => {
     "The kids were attached to him.",
     "The garage is attached to the house.",
     "If I attached it, would you have time to read it?",
+    "I attached it to the wall.",
+    "Please see the attached photo you sent me.",
+    "See my previous attachment.",
+    "See the previous attachment.",
+    "Nothing is attached.",
     "Let's talk on Friday.",
     "",
   ])("doesn't: %s", (line) => {
@@ -69,5 +76,8 @@ describe("hasWrittenImage", () => {
   it("counts a picture in the text, not one in the quote", () => {
     expect(hasWrittenImage('<p>Here: <img src="data:image/png;base64,AA=="></p>')).toBe(true);
     expect(hasWrittenImage('<p>Hi</p><blockquote><img src="cid:a"></blockquote>')).toBe(false);
+    // A forwarded email in a reopened draft, whose block the editor drops.
+    const forwarded = "---------- Forwarded message ---------";
+    expect(hasWrittenImage(`${p("Hi", forwarded)}<p><img src="cid:a"></p>`)).toBe(false);
   });
 });

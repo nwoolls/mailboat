@@ -179,17 +179,22 @@ struct Original {
     /// What its list headers say; unknown for mail synced before they
     /// were kept.
     list: Option<ListHeaders>,
+    /// Gmail's SENT label: your own mail, from an alias since removed too.
+    sent: bool,
 }
 
 fn original(db: &Db, message: MessageId) -> Result<Original> {
     let conn = db.conn();
     conn.query_row(
-        "SELECT m.account_id, m.thread_id, m.gmail_message_id, t.gmail_thread_id,
+        &format!(
+            "SELECT m.account_id, m.thread_id, m.gmail_message_id, t.gmail_thread_id,
                 m.from_name, m.from_email, m.to_json, m.cc_json, m.reply_to_json,
                 m.subject, m.internal_date, m.rfc822_message_id, m.references_header,
-                m.list_json
-         FROM messages m JOIN threads t ON t.id = m.thread_id
-         WHERE m.id = ?1",
+                m.list_json, {}
+             FROM messages m JOIN threads t ON t.id = m.thread_id
+             WHERE m.id = ?1",
+            crate::db::query::SENT_NOT_DRAFT
+        ),
         [message],
         |r| {
             let json = |i: usize| -> rusqlite::Result<Option<String>> { r.get(i) };
@@ -214,6 +219,7 @@ fn original(db: &Db, message: MessageId) -> Result<Original> {
                 rfc822_message_id: r.get(11)?,
                 references: r.get(12)?,
                 list: json(13)?.and_then(|s| serde_json::from_str(&s).ok()),
+                sent: r.get(14)?,
             })
         },
     )
@@ -321,13 +327,14 @@ pub async fn reply_source(db: &Db, gmail: &GmailClient, message: MessageId) -> R
             .collect();
         (files, inline, identities::list(&conn)?)
     };
-    let bccd = bccd::was_bccd(
-        o.account,
-        &identities,
-        &o.from,
-        &[&o.to, &o.cc],
-        o.list.as_ref(),
-    );
+    let bccd = !o.sent
+        && bccd::was_bccd(
+            o.account,
+            &identities,
+            &o.from,
+            &[&o.to, &o.cc],
+            o.list.as_ref(),
+        );
     Ok(ReplySource {
         message_id: message,
         account_id: o.account,

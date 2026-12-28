@@ -680,6 +680,27 @@ test("a long subject scrolls inside its line, and Send stays in the card", async
   expect(await endInView("bottom")).toBe(true);
 });
 
+test("Go to it leaves Send's other warnings on the line", async ({ page }) => {
+  await sendable(page);
+  await card(page).getByRole("button", { name: "Templates" }).click();
+  await page.keyboard.type("thanks");
+  await page.keyboard.press("Enter");
+  await page
+    .getByRole("dialog", { name: "Thanks, will review" })
+    .getByRole("button", { name: "Insert" })
+    .click();
+  await expect(message(page).locator("span[data-field]")).toHaveCount(1);
+  await subjectLine(page).click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.press("Backspace");
+  await card(page).getByRole("button", { name: "Send" }).click();
+  const alert = card(page).getByRole("alert");
+  await expect(alert).toContainText("hasn’t been filled in. This message has no subject.");
+  await alert.getByRole("button", { name: "Go to it" }).click();
+  await expect(alert).toContainText("This message has no subject.");
+  await expect(alert).not.toContainText("filled in");
+});
+
 test("Send anyway asks again when the subject's field comes back", async ({ page }) => {
   await sendable(page);
   await card(page).getByRole("button", { name: "Templates" }).click();
