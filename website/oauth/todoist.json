@@ -1,0 +1,11 @@
+{
+  "client_id": "https://getmailboat.app/oauth/todoist.json",
+  "client_name": "Mailboat",
+  "client_uri": "https://getmailboat.app",
+  "logo_uri": "https://getmailboat.app/images/app-icon.png",
+  "redirect_uris": ["http://127.0.0.1/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "scope": "task:add",
+  "token_endpoint_auth_method": "none"
+}
