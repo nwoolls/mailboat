@@ -143,7 +143,7 @@ it("reads each way of writing a description", () => {
 it("keeps every text in Settings to two short sentences", () => {
   const files = settingsFiles();
   expect(files.length).toBeGreaterThan(5);
-  const tooLong = [...files.flatMap(textsIn), ...helperTexts()].filter(
+  const tooLong = [...files.flatMap((f) => textsIn(f)), ...helperTexts()].filter(
     (t) => t.length > LONGEST || (t.match(/[.!?](\s|$)/g)?.length ?? 0) > 2,
   );
   expect([...new Set(tooLong)]).toEqual([]);
