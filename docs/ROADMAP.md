@@ -14667,15 +14667,15 @@ of them here. All of them were planned and none was built then. If the release
 shouldn't wait for one, it moves out again, with a note.*
 
 - [x] Send-as aliases count as you in the list and the reader. "me", the
-      sender names and your own picture (contact photos, 0.7.0) match only
+      sender names and your own picture (contact photos, 0.7.0) matched only
       each account's own address, so mail from one of its Gmail aliases
-      shows the alias as another person. Effort: small (the identities are
+      showed the alias as another person. Effort: small (the identities are
       already loaded). *(Found in the contact photos review, 2026-12-21.)*
       *(moved from "Later / unscheduled", owner, 2026-12-28)*
       Built on 2026-12-28: an address an account sends mail as counts as you
-      in that account's conversations, with that account's picture. In
-      another account's mail it stays another person. A row says "me" once
-      when you wrote from two of your addresses.
+      in that account's conversations, with that account's picture if it has
+      one. In another account's mail it stays another person. A row says
+      "me" once when you wrote from two of your addresses.
 
 - [ ] What the toolbar's More menu holds *(owner, 2026-12-27)*: compare it
       with the right-click menu, and decide for each action that is only in

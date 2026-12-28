@@ -123,6 +123,7 @@
  *   &from=alias                   (shell, with `&rows=1&alias=1`) you wrote
  *                                 the first row's email, and every one in
  *                                 the reader, from your second address
+ *                                 (the reader's went to it too)
  *   &openDelay=ms                 (any mode) each email's text answers
  *                                 late, as on a busy machine: the reader
  *                                 shows its cards with the text still
@@ -2406,7 +2407,12 @@ const answer = (cmd: string, args: unknown): unknown => {
         : detail;
       const messages = withUnsubscribe(kept.messages).map((m) => ({
         ...m,
-        ...(aliasSender ? { from: aliasSender } : {}),
+        ...(aliasSender
+          ? {
+              from: aliasSender,
+              to: [{ name: "Maya Chen", email: "maya@chen.example" }, aliasSender],
+            }
+          : {}),
         ...emailChanges.get(m.id),
       }));
       const shown = {

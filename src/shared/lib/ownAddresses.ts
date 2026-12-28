@@ -16,12 +16,15 @@ export function ownAddresses(
 
 /**
  * Who counts as you in each account's rows in the list: any of your
- * accounts, and the row's own account's aliases (`ownAddresses`).
+ * accounts, and the row's own account's aliases (`ownAddresses`). Built once
+ * and asked for each row; an account not listed (a row left from one just
+ * removed) gets the main addresses alone.
  */
 export function listOwnAddresses(
   accounts: readonly Pick<Account, "id" | "email">[],
   identities: readonly Pick<Identity, "accountId" | "email">[] | undefined,
-): ReadonlyMap<AccountId, string[]> {
+): (account: AccountId) => string[] {
   const main = accounts.map((a) => a.email);
-  return new Map(accounts.map((a) => [a.id, [...main, ...ownAddresses(a, identities)]]));
+  const own = new Map(accounts.map((a) => [a.id, [...main, ...ownAddresses(a, identities)]]));
+  return (account) => own.get(account) ?? main;
 }

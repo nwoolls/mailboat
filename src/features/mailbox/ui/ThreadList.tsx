@@ -164,7 +164,7 @@ export function ThreadList({
   const { data: photos } = useContactPhotos();
   const { data: identities } = useIdentities();
   const accountList = useMemo(() => [...accounts.values()], [accounts]);
-  const own = useMemo(() => listOwnAddresses(accountList, identities), [accountList, identities]);
+  const ownOf = useMemo(() => listOwnAddresses(accountList, identities), [accountList, identities]);
 
   // Fetch the next page when the user nears the end.
   const lastIndex = items.at(-1)?.index ?? 0;
@@ -262,8 +262,9 @@ export function ThreadList({
           const out = swiped?.mode === "out" || swiped?.mode === "gone";
           const back = swiped?.mode === "back";
           const chips = rowLabels(t.labelIds, labelsById, viewingLabel);
-          const senders = senderParts(t.senders, own.get(t.accountId));
-          const picture = rowPicture(t.senders, accountList, identities, t.accountId, photos);
+          const self = ownOf(t.accountId);
+          const senders = senderParts(t.senders, self);
+          const picture = rowPicture(t.senders, self, accountList, identities, t.accountId, photos);
           // An empty summary shows the email's first words instead.
           const summary = (summarize && lines.get(t.id)) || undefined;
           const nudge = rowNudge(t, view);

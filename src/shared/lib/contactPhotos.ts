@@ -5,7 +5,6 @@ import type {
   ContactPhotoId,
   Identity,
 } from "../../platform/tauri/bindings";
-import { listOwnAddresses } from "./ownAddresses";
 
 /** Photos by `photoKey`: each account's own, by address in any case. */
 export type PhotoLookup = ReadonlyMap<string, ContactPhotoId>;
@@ -57,10 +56,9 @@ export function ownPicture(
 ): string | undefined {
   if (!accounts || !email) return undefined;
   const key = email.toLowerCase();
-  const alias = identities?.some((i) => i.accountId === account && i.email.toLowerCase() === key);
-  const own =
-    accounts.find((a) => a.email.toLowerCase() === key) ??
-    (alias ? accounts.find((a) => a.id === account) : undefined);
+  // This account's first: its alias can be another account's main address.
+  const here = identities?.some((i) => i.accountId === account && i.email.toLowerCase() === key);
+  const own = accounts.find((a) => (here ? a.id === account : a.email.toLowerCase() === key));
   return own?.avatarUrl ?? undefined;
 }
 
@@ -75,12 +73,13 @@ export type RowPicture = { kind: "contact"; id: ContactPhotoId } | { kind: "own"
  */
 export function rowPicture(
   senders: readonly { email: string }[],
+  selfEmails: readonly string[],
   accounts: readonly OwnAccount[],
   identities: readonly OwnIdentity[] | undefined,
   account: AccountId,
   lookup: PhotoLookup | undefined,
 ): RowPicture | undefined {
-  const other = rowPerson(senders, listOwnAddresses(accounts, identities).get(account) ?? []);
+  const other = rowPerson(senders, selfEmails);
   if (other !== undefined) {
     const id = photoFor(lookup, account, other);
     return id === undefined ? undefined : { kind: "contact", id };

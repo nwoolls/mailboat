@@ -28,9 +28,14 @@ describe("ownAddresses", () => {
 describe("listOwnAddresses", () => {
   it("adds every account's address, but only the row's account's aliases", () => {
     const own = listOwnAddresses([a, b], identities);
-    expect(own.get(a.id)).toEqual(expect.arrayContaining(["alex@y.example", "studio@x.example"]));
-    expect(own.get(a.id)).not.toContain("help@y.example");
-    expect(own.get(b.id)).toContain("help@y.example");
-    expect(own.get(b.id)).not.toContain("studio@x.example");
+    expect(own(a.id)).toEqual(expect.arrayContaining(["alex@y.example", "studio@x.example"]));
+    expect(own(a.id)).not.toContain("help@y.example");
+    expect(own(b.id)).toContain("help@y.example");
+    expect(own(b.id)).not.toContain("studio@x.example");
+  });
+
+  it("is every account's address for a row whose account isn't listed", () => {
+    const own = listOwnAddresses([a], identities);
+    expect(own(b.id)).toEqual(["alex@x.example"]);
   });
 });

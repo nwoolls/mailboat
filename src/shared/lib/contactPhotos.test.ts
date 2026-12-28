@@ -52,6 +52,21 @@ describe("ownPicture", () => {
     expect(ownPicture(accounts, identities, b, "studio@x.example")).toBeUndefined();
   });
 
+  it("is this account's picture for an alias that is another account's address", () => {
+    const work = {
+      id: b,
+      email: "work@y.example",
+      avatarUrl: "https://lh3.googleusercontent.com/w",
+    };
+    const alias = [{ accountId: a, email: "work@y.example" }];
+    const me = accounts[0]!;
+    expect(ownPicture([work, me], alias, a, "work@y.example")).toBe(me.avatarUrl);
+    expect(ownPicture([work, me], alias, b, "work@y.example")).toBe(work.avatarUrl);
+    expect(ownPicture([{ ...work, avatarUrl: null }, me], alias, a, "work@y.example")).toBe(
+      me.avatarUrl,
+    );
+  });
+
   it("is your account's picture, by address in any case", () => {
     expect(ownPicture(accounts, identities, a, "ME@x.example")).toBe(
       "https://lh3.googleusercontent.com/me=s96",
@@ -70,12 +85,14 @@ describe("rowPicture", () => {
     { id: a, email: "me@x.example", avatarUrl: "https://lh3.googleusercontent.com/me" },
   ];
   const identities = [{ accountId: a, email: "studio@x.example" }];
+  const self = ["me@x.example", "studio@x.example"];
   const lookup = photoLookup([{ id: 7 as ContactPhotoId, accountId: a, email: "maya@x.example" }]);
 
   it("is the other person's photo when they have one", () => {
     expect(
       rowPicture(
         [{ email: "me@x.example" }, { email: "maya@x.example" }],
+        self,
         accounts,
         identities,
         a,
@@ -88,6 +105,7 @@ describe("rowPicture", () => {
     expect(
       rowPicture(
         [{ email: "me@x.example" }, { email: "jordan@x.example" }],
+        self,
         accounts,
         identities,
         a,
@@ -97,7 +115,7 @@ describe("rowPicture", () => {
   });
 
   it("is your own picture when only you wrote", () => {
-    expect(rowPicture([{ email: "Me@x.example" }], accounts, identities, a, lookup)).toEqual({
+    expect(rowPicture([{ email: "Me@x.example" }], self, accounts, identities, a, lookup)).toEqual({
       kind: "own",
       src: "https://lh3.googleusercontent.com/me",
     });
@@ -107,6 +125,7 @@ describe("rowPicture", () => {
     expect(
       rowPicture(
         [{ email: "me@x.example" }],
+        self,
         [{ id: a, email: "me@x.example", avatarUrl: null }],
         identities,
         a,
@@ -118,9 +137,9 @@ describe("rowPicture", () => {
   it("passes over your alias, and is your own picture when only it wrote", () => {
     const alias = { email: "studio@x.example" };
     expect(
-      rowPicture([alias, { email: "maya@x.example" }], accounts, identities, a, lookup),
+      rowPicture([alias, { email: "maya@x.example" }], self, accounts, identities, a, lookup),
     ).toEqual({ kind: "contact", id: 7 });
-    expect(rowPicture([alias], accounts, identities, a, lookup)).toEqual({
+    expect(rowPicture([alias], self, accounts, identities, a, lookup)).toEqual({
       kind: "own",
       src: "https://lh3.googleusercontent.com/me",
     });
