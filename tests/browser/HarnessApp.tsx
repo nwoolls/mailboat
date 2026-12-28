@@ -6,7 +6,7 @@ import { MinimizedTabs } from "../../src/features/compose/ui/MinimizedTabs";
 import { ReplyArea } from "../../src/features/compose/ui/ReplyArea";
 import { ThreadReader } from "../../src/features/reader/ui/ThreadReader";
 import { pageReader, stepEmail } from "../../src/features/reader/ui/readerKeys";
-import { Menu, MenuItem } from "../../src/shared/ui/Menu";
+import { Menu, MenuHeader, MenuItem, MenuSubmenu } from "../../src/shared/ui/Menu";
 import { ShortcutsHelp } from "../../src/features/mailbox/ui/ShortcutsHelp";
 import { ShowOriginalDialog } from "../../src/features/reader/ui/ShowOriginalDialog";
 import { ThreadList } from "../../src/features/mailbox/ui/ThreadList";
@@ -240,6 +240,10 @@ export function Harness({
     );
   if (mode === "original")
     return <ShowOriginalDialog threadId={detail.thread.id} onClose={() => {}} />;
+  // `&items=N`: a heading, N items and a submenu of N more, opened halfway
+  // down the window.
+  const items = Number(params.get("items") ?? 0);
+  if (mode === "menu" && items > 0) return <LongMenu items={items} />;
   // A menu with one very long item (Bug Spike 2: it stretched the menu).
   if (mode === "menu")
     return (
@@ -398,6 +402,28 @@ function OnboardingHarness() {
     <div style={{ height: "100vh" }}>
       <Onboarding setup={setup} accounts={accounts} />
     </div>
+  );
+}
+
+/** One anchor for the menu's life: a new one would place it again. */
+const HALFWAY = { x: 100, y: Math.round(window.innerHeight / 2) };
+
+/** A menu too long for a short window, and its submenu (`?mode=menu&items=N`). */
+function LongMenu({ items }: { items: number }) {
+  const list = (name: string) =>
+    Array.from({ length: items }, (_, i) => (
+      <MenuItem key={i} icon={ArchiveIcon} onSelect={() => {}}>
+        {`${name} ${i + 1}`}
+      </MenuItem>
+    ));
+  return (
+    <Menu anchor={HALFWAY} onClose={() => {}} label="Long">
+      <MenuHeader>Heading</MenuHeader>
+      {list("Item")}
+      <MenuSubmenu icon={ArchiveIcon} title="More" label="More">
+        {list("Sub")}
+      </MenuSubmenu>
+    </Menu>
   );
 }
 

@@ -39,6 +39,7 @@
  *                                 without it), enough for the pager
  *   ?mode=shortcuts               the `?` keyboard shortcuts sheet
  *   ?mode=menu                    a pop-up menu with a very long item
+ *   ?mode=menu&items=N            a menu and a submenu of N items each
  *   ?mode=inline                  a conversation's inline reply, in a
  *                                 scrolled reader with mail above it
  *   ?mode=original                Show original for a conversation of
