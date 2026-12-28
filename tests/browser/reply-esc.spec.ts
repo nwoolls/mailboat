@@ -23,7 +23,14 @@ async function openReply(page: Page, width: number) {
   await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
   await page.getByRole("option").first().click();
   await page.getByRole("button", { name: "Reply", exact: true }).click();
-  await expect(reply(page)).toBeVisible();
+  // The reply puts the keyboard in its text as it opens, and again a frame
+  // later (TipTap's focus, in WebKit). On a busy machine that frame came
+  // after Esc and took the keyboard back from the conversation
+  // (docs/ROADMAP.md → Flaky tests), so the keys wait for it to have passed.
+  await expect(reply(page).getByRole("textbox", { name: "Message" })).toBeFocused();
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
 }
 
 /** Whatever is outlined for the keyboard: an email, or the reply itself. */
@@ -51,7 +58,6 @@ test("in a wide window, Esc in a reply outlines an email, then goes to the list,
 }) => {
   await openReply(page, 1200);
   expect(await readerOpen(page)).toBe("true");
-  await expect(reply(page).getByRole("textbox", { name: "Message" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(outlined(page)).toHaveCount(1);
   await page.keyboard.press("Escape");
