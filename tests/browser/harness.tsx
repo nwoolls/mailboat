@@ -2559,8 +2559,14 @@ const answer = (cmd: string, args: unknown): unknown => {
         accountId: 1,
         threadId: shownThread(),
         from: maya,
-        to: [me],
-        cc: [],
+        // `&bccd`: Maya wrote to Jordan and Priya, and you were Bcc'd.
+        ...(onboardingParams.has("bccd")
+          ? {
+              to: [{ name: "Jordan Park", email: "jordan@x.example" }],
+              cc: [{ name: "Priya Raman", email: "priya@x.example" }],
+              bccd: true,
+            }
+          : { to: [me], cc: [], bccd: false }),
         replyTo: [],
         subject: message.subject,
         date: message.internalDate,

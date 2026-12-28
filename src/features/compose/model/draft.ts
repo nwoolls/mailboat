@@ -109,6 +109,11 @@ export type Draft = {
    * images follow (looked for in every account), null when it has none.
    */
   inReplyTo?: string | null;
+  /**
+   * A Reply all to an email you were Bcc'd on: who a plain reply goes to.
+   * Send asks first, since everyone else would learn you got it.
+   */
+  bccdBy?: Address[];
 };
 
 /**
@@ -510,6 +515,8 @@ export function replyDraft(
     threadId: source.threadId,
     showCc: cc.length > 0,
     showBcc: false,
+    bccdBy:
+      kind === "replyAll" && source.bccd ? replyRecipients(source, false, myEmails).to : undefined,
   };
 }
 
@@ -622,6 +629,7 @@ export function switchedKind(draft: Draft, fresh: Draft): Draft {
     forwarded: fresh.forwarded,
     inlineImages: fresh.inlineImages,
     showCc: draft.showCc || fresh.cc.length > 0,
+    bccdBy: fresh.bccdBy,
   };
 }
 

@@ -23,6 +23,7 @@ import type { OutgoingAttachment } from "../../../platform/tauri/bindings";
 import { formatSize } from "../../reader/model/attachments";
 import { attachmentSize } from "../model/draft";
 import { outsideBanner, outsideRecipients } from "../model/outside";
+import { fixLabel, sendWarnings, toSenderOnly, warningText } from "../model/sendWarnings";
 import { useOutsideRule } from "../../../shared/lib/queries";
 import type { ComposeEntry } from "../model/composeState";
 import {
@@ -58,7 +59,6 @@ import { accelLabel, imeKey, primaryKey } from "../../../shared/lib/platform";
 import { ComposerTemplates } from "../../templates/ui/ComposerTemplates";
 import { SubjectLine, useSubjectLine } from "./SubjectLine";
 import { selectFirstField } from "../../templates/ui/fieldNode";
-import { waitingFields } from "../../templates/model/fields";
 
 export type ReplyKind = Exclude<ComposeKind, "new">;
 
@@ -162,10 +162,14 @@ export function ComposeForm({
     onChange((d) => (line === "cc" ? { ...d, showCc: true } : { ...d, showBcc: true }));
     setLineFocus((f) => ({ line, n: (f?.n ?? 0) + 1 }));
   };
-  // A template's fields still waiting when Send was pressed: Send asks
-  // first. `key` is the message as it was then (text, subject and the
-  // subject line's fields).
-  const [waiting, setWaiting] = useState<{ names: string[]; key: string } | null>(null);
+  // What Send asked about before sending: the kinds of warning the line
+  // above it shows, less those fixed since, and `key`, the message as it
+  // was then (what "Send anyway" is for).
+  const [asked, setAsked] = useState<{ kinds: string[]; key: string } | null>(null);
+  const warnings = asked ? sendWarnings(draft).filter((w) => asked.kinds.includes(w.kind)) : [];
+  // All fixed: Send asks afresh, rather than the line coming back mid-word.
+  if (asked && warnings.length === 0) setAsked(null);
+  const filePicker = useRef<HTMLInputElement>(null);
   const [confirming, setConfirming] = useState(false);
   // What the drop overlay says while files are dragged over the message.
   const [dropping, setDropping] = useState<string | null>(null);
@@ -534,14 +538,45 @@ export function ComposeForm({
         : sendProblem(draft);
     setProblem(why);
     if (why || sending || cantSend) return;
-    const names = waitingFields(draft);
-    const key = `${draft.html}\u0000${draft.subject}\u0000${draft.subjectHtml ?? ""}`;
-    if (names.length > 0 && !(anyway && waiting?.key === key)) {
-      setWaiting({ names, key });
+    // One that may have gone was asked about when it was first sent, and
+    // its Send reads "Send anyway" already.
+    const found = sendWarnings(draft).filter((w) => !entry.maybeSent || w.kind === "fields");
+    const key = JSON.stringify([
+      draft.html,
+      draft.subject,
+      draft.subjectHtml,
+      draft.to,
+      draft.cc,
+      found.map((w) => w.kind),
+    ]);
+    if (found.length > 0 && !(anyway && asked?.key === key)) {
+      setAsked({ kinds: found.map((w) => w.kind), key });
       return;
     }
-    setWaiting(null);
+    setAsked(null);
     onSend();
+  };
+  /** Does what the line's first button says, for its first warning. */
+  const fixFirst = () => {
+    switch (warnings[0]?.kind) {
+      case "fields":
+        setAsked(null);
+        // The first in the text, else the first in the subject line.
+        if (editor && selectFirstField(editor)) return;
+        if (subjectLine) selectFirstField(subjectLine);
+        return;
+      case "subject":
+        setAsked(null);
+        subjectLine?.commands.focus();
+        return;
+      case "attachment":
+        // The line stays until a file is picked.
+        filePicker.current?.click();
+        return;
+      case "bccd":
+        onChange(toSenderOnly);
+        editor?.commands.focus();
+    }
   };
   const discard = () => (hasChanges(draft) ? setConfirming(true) : onDiscard());
   const account = accounts.find((a) => a.id === draft.accountId);
@@ -791,27 +826,18 @@ export function ComposeForm({
         className={inline ? "reader-foot reader-foot-in-card pt-2" : ""}
         data-stuck={(inline && footStuck) || undefined}
       >
-        {waiting && (
+        {warnings[0] && (
           <div
             role="alert"
             className="mx-4 mb-1 flex items-center gap-2 rounded-lg bg-warn/15 px-3 py-1.5 text-xs text-warn-ink"
           >
-            <span className="min-w-0 flex-1">
-              {waiting.names.length === 1
-                ? `“${waiting.names[0]}” hasn’t been filled in.`
-                : `${waiting.names.length} fields haven’t been filled in: ${waiting.names.map((n) => `“${n}”`).join(", ")}.`}
-            </span>
+            <span className="min-w-0 flex-1">{warningText(warnings)}</span>
             <button
               type="button"
-              onClick={() => {
-                setWaiting(null);
-                // The first in the text, else the first in the subject line.
-                if (editor && selectFirstField(editor)) return;
-                if (subjectLine) selectFirstField(subjectLine);
-              }}
+              onClick={fixFirst}
               className="h-6 shrink-0 rounded-md bg-background-base px-2.5 text-content ring-1 ring-stroke hover:bg-selection"
             >
-              Go to it
+              {fixLabel(warnings[0])}
             </button>
             <button
               type="button"
@@ -880,6 +906,7 @@ export function ComposeForm({
           />
           <AttachButton
             className=""
+            picker={filePicker}
             disabled={sending}
             onFiles={(files) =>
               onChange((d) => ({ ...d, attachments: [...d.attachments, ...files] }))
@@ -1238,7 +1265,10 @@ function AttachButton({
   disabled,
   onFiles,
   className,
+  picker,
 }: {
+  /** The file input, for "Attach a file" above Send. */
+  picker: React.Ref<HTMLInputElement>;
   disabled: boolean;
   onFiles: (files: OutgoingAttachment[]) => void;
   className: string;
@@ -1251,6 +1281,7 @@ function AttachButton({
     >
       <AttachmentIcon />
       <input
+        ref={picker}
         type="file"
         multiple
         disabled={disabled}

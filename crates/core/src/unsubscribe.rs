@@ -81,8 +81,8 @@ pub struct ListHeaders {
     #[serde(default)]
     pub post_signed: bool,
     /// Any header says a list or a program sent it, signed or not. Only for
-    /// leaving mail out of To Reply (`nudges`), never for unsubscribing:
-    /// anyone can write one.
+    /// leaving mail out of To Reply (`nudges`) and of the Bcc warning
+    /// (`compose::bccd`), never for unsubscribing: anyone can write one.
     #[serde(default)]
     pub automatic: bool,
 }
@@ -126,6 +126,12 @@ impl ListHeaders {
                         !value.is_some_and(|s| s.trim().eq_ignore_ascii_case("no"))
                     }),
         }
+    }
+
+    /// Whether a list or a program sent it, by any header, signed or not.
+    /// Never for unsubscribing (`automatic`).
+    pub(crate) fn is_from_list(&self) -> bool {
+        self.automatic || self.list_id.is_some() || self.web.is_some() || self.mailto.is_some()
     }
 
     /// How the app would unsubscribe, best first, or `None` if it can't.

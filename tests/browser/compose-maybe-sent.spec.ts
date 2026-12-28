@@ -23,6 +23,7 @@ test("a message that may have gone says so, and Send reads Send anyway", async (
   await expect(card(page).getByRole("alert")).toHaveCount(0);
   await expect(card(page).getByRole("button", { name: "Send", exact: true })).toHaveCount(0);
 
+  // It has no subject, which its first Send asked about: not asked again.
   await card(page).getByRole("button", { name: "Send anyway" }).click();
   await expect.poll(() => sent(page)).toBe(true);
 });
