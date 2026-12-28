@@ -1,10 +1,11 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { commands, type AiProvider, type NewEmailTask } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { imeKey, primaryKey } from "../../../shared/lib/platform";
 import { useAppSettings, useTodoistConnect } from "../../../shared/lib/queries";
 import { AiIcon, ClearIcon, LinkIcon, TaskIcon } from "../../../shared/ui/icons";
 import { PROVIDER_NAMES } from "../../ai/model/providers";
+import { Shimmer, ThinkingSparkle } from "../../ai/ui/paced";
 import { newRequestId } from "../../ai/ui/stream";
 import {
   fillIn,
@@ -26,10 +27,12 @@ const PRIMARY =
   "h-7 shrink-0 rounded-md bg-accent px-3 font-medium text-white hover:brightness-110 disabled:opacity-60";
 
 /**
- * "Create a task…": the form over the reader, open at once with the email's
- * subject and due today. `provider` (Settings → AI) then reads the email
- * and fills in what it supports, except in fields already changed here.
- * Designed with the owner, 2026-12-27.
+ * "Create a task…": the form over the reader, with the email's subject and
+ * due today. With a `provider` (Settings → AI), the fields stay empty
+ * while it reads the email, and only the line above them moves (owner); then
+ * they show what it found, or those defaults, so no text is replaced under
+ * the reader's eyes. What's typed
+ * meanwhile stays. Designed with the owner, 2026-12-27.
  */
 export function TaskDialog({
   form,
@@ -48,12 +51,24 @@ export function TaskDialog({
   const ref = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLInputElement>(null);
   const notes = useRef<HTMLTextAreaElement>(null);
-  const [draft, setDraft] = useState(() => startingDraft(form, localDay(new Date())));
-  const changed = useRef(new Set<keyof TaskDraft>());
-  const set = <K extends keyof TaskDraft>(key: K, value: TaskDraft[K]) => {
-    changed.current.add(key);
-    setDraft((d) => ({ ...d, [key]: value }));
-  };
+  // Read when the form opens; it opens again (a new one) for another email.
+  const [asked] = useState(form.typed ? null : provider);
+  const [{ draft, changed, fill }, setState] = useState<State>(() => ({
+    draft: startingDraft(form, localDay(new Date())),
+    changed: new Set(),
+    fill: asked ? "reading" : "none",
+  }));
+  const set = <K extends keyof TaskDraft>(key: K, value: TaskDraft[K]) =>
+    setState((s) => ({
+      ...s,
+      draft: { ...s.draft, [key]: value },
+      changed: new Set(s.changed).add(key),
+    }));
+  const reading = fill === "reading";
+  /** Still to come from the provider. */
+  const waits = (key: keyof TaskDraft) => reading && !changed.has(key);
+  const look = (key: keyof TaskDraft) =>
+    fill === "filled" && !changed.has(key) ? "ai-arrive" : "";
   const { archive } = taskPrefs.use();
   const [error, setError] = useState(form.error ?? null);
   const [busy, setBusy] = useState(false);
@@ -66,9 +81,6 @@ export function TaskDialog({
       el.focus();
     }
   };
-  // Read when the form opens; it opens again (a new one) for another email.
-  const [asked] = useState(form.typed ? null : provider);
-  const [fill, setFill] = useState<"reading" | "filled" | "none">(asked ? "reading" : "none");
   const app = TASK_APP_NAMES.todoist;
   const connected = useAppSettings().data?.taskApp != null;
   const todoist = useTodoistConnect();
@@ -85,28 +97,30 @@ export function TaskDialog({
 
   const { messageId } = form;
   useEffect(() => {
-    if (!asked) return;
+    if (!asked || !reading) return;
     let open = true;
     const request = newRequestId();
     unwrap(commands.aiTaskFields(messageId, request)).then(
       (fields) => {
         if (!open) return;
-        const found = fillIn(NOTHING, fields, changed.current) !== NOTHING;
-        setDraft((d) => fillIn(d, fields, changed.current));
-        setFill(found ? "filled" : "none");
+        setState((s) => {
+          const filled = fillIn(s.draft, fields, s.changed);
+          return { ...s, draft: filled, fill: filled === s.draft ? "none" : "filled" };
+        });
       },
       // The defaults stand; the form works without it.
       () => {
-        if (open) setFill("none");
+        if (open) setState((s) => ({ ...s, fill: "none" }));
       },
     );
     return () => {
       open = false;
       void commands.aiCancel(request);
     };
-  }, [asked, messageId]);
+  }, [asked, reading, messageId]);
 
-  const canAdd = connected && !busy && draft.title.trim() !== "";
+  // Not while fields wait: what's added is what the form shows.
+  const canAdd = connected && !busy && !reading && draft.title.trim() !== "";
   const add = () => {
     if (!canAdd) return;
     setBusy(true);
@@ -150,17 +164,32 @@ export function TaskDialog({
         </div>
         {/* Always there with AI on, so the fields don't move when it answers. */}
         {asked && (
-          <div
-            role="status"
-            className="mt-1 flex h-4 items-center gap-1.5 pl-6 text-xs text-content/55"
-          >
-            {fill !== "none" && (
-              <>
-                <AiIcon size={12} className="shrink-0 text-accent" />
-                {fill === "reading"
-                  ? "Reading the email…"
-                  : `Filled in from the email by ${PROVIDER_NAMES[asked]}`}
-              </>
+          <div className="mt-1.5 flex h-4 items-center gap-2 text-xs text-content/55">
+            <div role="status" className="flex items-center gap-2">
+              {/* Its star under the heading's icon, its words under the heading. */}
+              {reading ? (
+                <FillLine icon={<ThinkingSparkle size={13} className="text-accent" />}>
+                  <Shimmer>Filling in with {PROVIDER_NAMES[asked]}…</Shimmer>
+                </FillLine>
+              ) : (
+                fill === "filled" && (
+                  <FillLine icon={<AiIcon size={13} className="text-accent" />}>
+                    Filled in with {PROVIDER_NAMES[asked]}
+                  </FillLine>
+                )
+              )}
+            </div>
+            {reading && (
+              <button
+                type="button"
+                onClick={() => {
+                  setState((s) => ({ ...s, fill: "none" }));
+                  title.current?.focus();
+                }}
+                className="rounded px-1 underline-offset-2 hover:text-content hover:underline"
+              >
+                Skip
+              </button>
             )}
           </div>
         )}
@@ -172,16 +201,19 @@ export function TaskDialog({
             <input
               id={`${id}-title`}
               ref={title}
-              value={draft.title}
+              value={waits("title") ? "" : draft.title}
+              aria-busy={waits("title")}
               onChange={(e) => set("title", e.target.value)}
-              className={`h-8 min-w-0 flex-1 ${FIELD}`}
+              className={`h-8 min-w-0 flex-1 ${FIELD} ${look("title")}`}
             />
           </div>
           <div className="flex gap-2">
             <label htmlFor={`${id}-due`} className={LABEL}>
               Due
             </label>
-            {draft.due === null ? (
+            {waits("due") ? (
+              <div className="h-8 w-24 rounded-md bg-selection" />
+            ) : draft.due === null ? (
               <button
                 id={`${id}-due`}
                 ref={focusSwapped}
@@ -206,7 +238,7 @@ export function TaskDialog({
                     // Empty while a date is being typed.
                     if (e.target.value) set("due", e.target.value);
                   }}
-                  className={`h-8 ${FIELD}`}
+                  className={`h-8 ${FIELD} ${look("due")}`}
                 />
                 <button
                   type="button"
@@ -231,10 +263,11 @@ export function TaskDialog({
               id={`${id}-notes`}
               ref={notes}
               rows={3}
-              value={draft.notes}
-              placeholder="Add notes"
+              value={waits("notes") ? "" : draft.notes}
+              aria-busy={waits("notes")}
+              placeholder={waits("notes") ? undefined : "Add notes"}
               onChange={(e) => set("notes", e.target.value)}
-              className={`min-w-0 flex-1 resize-none py-1.5 leading-normal ${FIELD}`}
+              className={`min-w-0 flex-1 resize-none py-1.5 leading-normal ${FIELD} ${look("notes")}`}
             />
           </div>
           {draft.link && (
@@ -297,5 +330,18 @@ export function TaskDialog({
   );
 }
 
-/** For asking `fillIn` whether an answer fills in anything at all. */
-const NOTHING: TaskDraft = { title: "", due: null, notes: "", link: true };
+type State = {
+  draft: TaskDraft;
+  /** The fields the person changed. */
+  changed: ReadonlySet<keyof TaskDraft>;
+  fill: "reading" | "filled" | "none";
+};
+
+function FillLine({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <>
+      <span className="flex w-4 shrink-0 justify-center">{icon}</span>
+      <span>{children}</span>
+    </>
+  );
+}

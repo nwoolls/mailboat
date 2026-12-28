@@ -121,10 +121,16 @@ test("AI fills in what the email says, never what was typed", async ({ page }) =
   await open(page, "&todoist=1&fill=apple");
   await page.keyboard.press("Shift+T");
   const status = form(page).getByRole("status");
-  await expect(status).toHaveText("Reading the email…");
+  await expect(status).toHaveText("Filling in with Apple Intelligence…");
   await expect.poll(() => asked(page, "ai_task_fields")).not.toEqual([]);
+  // The fields wait empty, and nothing unseen can be added.
+  await expect(form(page).getByLabel("Title")).toBeFocused();
+  await expect(form(page).getByLabel("Title")).toHaveValue("");
+  await expect(form(page).getByLabel("Due", { exact: true })).toHaveCount(0);
+  await expect(form(page).getByRole("button", { name: "Add to Todoist" })).toBeDisabled();
   // Typed while it reads.
   await form(page).getByLabel("Title").fill("My own words");
+  await expect(form(page).getByLabel("Title")).toHaveValue("My own words");
   const top = (await form(page).getByLabel("Notes").boundingBox())!.y;
   await page.evaluate(() =>
     (window as unknown as W).__fillTask!({
@@ -133,12 +139,46 @@ test("AI fills in what the email says, never what was typed", async ({ page }) =
       notes: "The office closes early",
     }),
   );
-  await expect(status).toHaveText("Filled in from the email by Apple Intelligence");
+  await expect(status).toHaveText("Filled in with Apple Intelligence");
   await expect(form(page).getByLabel("Title")).toHaveValue("My own words");
   await expect(form(page).getByLabel("Due", { exact: true })).toHaveValue("2026-12-31");
   await expect(form(page).getByLabel("Notes")).toHaveValue("The office closes early");
   // The answer moves nothing.
   expect((await form(page).getByLabel("Notes").boundingBox())!.y).toBeCloseTo(top, 1);
+});
+
+test("Skip, or an answer with nothing in it, shows the defaults", async ({ page }) => {
+  await open(page, "&todoist=1&fill=apple");
+  const title = form(page).getByLabel("Title");
+  const defaults = async () => {
+    await expect(title).not.toHaveValue("");
+    await expect(form(page).getByLabel("Due", { exact: true })).toHaveValue("2026-12-27");
+    await expect(form(page).getByRole("status")).toHaveText("");
+    await expect(form(page).getByRole("button", { name: "Add to Todoist" })).toBeEnabled();
+  };
+  const answer = (words: string | null) =>
+    page.evaluate(
+      (w) => (window as unknown as W).__fillTask!({ title: w, due: null, notes: null }),
+      words,
+    );
+  const requests = async () => (await asked(page, "ai_task_fields")).length;
+  await page.keyboard.press("Shift+T");
+  await expect.poll(requests).toBeGreaterThan(0);
+  await form(page).getByRole("button", { name: "Skip" }).click();
+  await defaults();
+  await expect(title).toBeFocused();
+  // Its late answer changes nothing.
+  await answer("Too late");
+  await defaults();
+  await expect(title).not.toHaveValue("Too late");
+  await page.keyboard.press("Escape");
+
+  // React's strict mode asks twice in development, so more, not one more.
+  const before = await requests();
+  await page.keyboard.press("Shift+T");
+  await expect.poll(requests).toBeGreaterThan(before);
+  await answer(null);
+  await defaults();
 });
 
 test("a task that couldn't be added comes back with what was typed", async ({ page }) => {

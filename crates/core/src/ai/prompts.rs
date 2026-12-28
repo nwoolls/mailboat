@@ -499,12 +499,21 @@ pub fn parse_task_fields(
         due: due
             .and_then(|d| due_date(&d, thread, today, written))
             .map(|d| d.to_string()),
-        notes: notes.map(|n| context::shorten(&n, 1_000)),
+        notes: notes.map(|n| context::shorten(&capitalized(&n), 1_000)),
     }
 }
 
-/// The text with a capital first letter, as a subject has.
+/// The text with a capital first letter, as a sentence has. Not where the
+/// first word is a name of its own kind ("iPhone") or an address.
 fn capitalized(text: &str) -> String {
+    let word = text.split_whitespace().next().unwrap_or_default();
+    let word = word.trim_end_matches(|c: char| !c.is_alphanumeric());
+    if !word
+        .chars()
+        .all(|c| c.is_lowercase() || matches!(c, '\'' | '’' | '-'))
+    {
+        return text.into();
+    }
     let mut chars = text.chars();
     chars
         .next()
@@ -1296,6 +1305,19 @@ mod tests {
                 due: Some("2026-12-31".into()),
                 notes: Some("She needs the budget.\nRoom 4B.".into()),
             }
+        );
+        // Both start with a capital, but a name or an address stays as it is.
+        let starts = |title: &str, notes: &str| {
+            let f = task_from(email, &format!("Title: {title}\nNotes: {notes}"));
+            (f.title.unwrap(), f.notes.unwrap())
+        };
+        assert_eq!(
+            starts("call the bank", "check with Priya, for sizes"),
+            ("Call the bank".into(), "Check with Priya, for sizes".into())
+        );
+        assert_eq!(
+            starts("iPhone repair", "maya@x.example has the form"),
+            ("iPhone repair".into(), "maya@x.example has the form".into())
         );
         // Dressed up, as models do.
         assert_eq!(

@@ -13671,7 +13671,13 @@ Releasing).*
         couldn't turn off only this.
       Built on 2026-12-27 (`docs/ARCHITECTURE.md` → Tasks from emails). Settings
       → AI calls its section "Tasks" until events are built, and then "Tasks and
-      events". "Create a task…" isn't in the toolbar's More menu.
+      events". "Create a task…" isn't in the toolbar's More menu
+      (see "What the toolbar's More menu holds" under "Later / unscheduled").
+      Changed after the owner tried it (2026-12-27): with AI on, the form
+      no longer shows the subject and then replaces it. The fields stay empty while the provider reads the email, with
+      only the line above them moving, and then they show its answer, or the
+      defaults where it has none. "Skip" shows the defaults without waiting, and the task can't be
+      added until one or the other.
 
 - [x] What's new in an available update *(owner idea, 2026-11-08; maybe for
       the Polish Spike, not likely)*: when the update notice says a version
@@ -14641,6 +14647,11 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       app runs (Mute) go on. Closing the window quits on Windows by
       convention, so it's a choice and not the default as on the Mac.
       Mockup first.
+
+- [ ] What the toolbar's More menu holds *(owner, 2026-12-27)*: compare it
+      with the right-click menu, and decide for each action that is only in
+      the right-click menu whether More should have it too. "Create a task…"
+      is one of them.
 
 - [ ] Outlook and Microsoft 365 accounts through Microsoft Graph
       *(owner, 2026-12-21)*. Graph is a REST API with OAuth (PKCE) and

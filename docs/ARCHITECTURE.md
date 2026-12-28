@@ -659,10 +659,11 @@ Todoist, for now (`AppSettings.task_app`).
   the cache is filled again. The notes are deleted once the task is sent.
 - **Filling in** (`ai::tasks::task_fields`, Settings → AI → Tasks) asks the
   chosen provider for a title, a due date and notes while the form is open.
-  A field changed by hand is never replaced. The model quotes the words
-  the email uses for the day, and the app works out English weekdays, "today",
-  "tomorrow" and month names itself. A day the email doesn't name is dropped,
-  and the form keeps today.
+  The fields stay empty until the answer comes or "Skip" is pressed, and
+  nothing can be added before that. A field changed by hand is never replaced.
+  The model quotes the words the email uses for the day, and the app works out
+  English weekdays, "today", "tomorrow" and month names itself. A day the
+  email doesn't name is dropped, and the form keeps today.
 - **Demo mode** connects a made-up Todoist and adds tasks to it, with no
   request to anyone.
 
