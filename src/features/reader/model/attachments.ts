@@ -28,10 +28,10 @@ export function shownName(a: Pick<Attachment, "filename">): string {
   return a.filename.split(/[/\\]/).pop()?.trim() || "attachment";
 }
 
-/** What saving several attachments came to, in one line for the toast. */
-export function saveAllMessage(saved: number, failed: string[]): string {
+/** What saving several attachments came to, in one line for the toast:
+ *  how many were saved, which weren't, and why the first of those failed. */
+export function saveAllMessage(saved: number, failed: string[], reason = ""): string {
   if (failed.length === 0) return `Saved ${saved} files to Downloads`;
-  if (saved === 0) return "Couldn’t save the attachments";
   const names = failed.map((name) => `“${name}”`).join(", ");
-  return `Saved ${saved} of ${saved + failed.length} files. Couldn’t save ${names}`;
+  return `Saved ${saved} of ${saved + failed.length} files. Couldn’t save ${names}: ${reason}`;
 }

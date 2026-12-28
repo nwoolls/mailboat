@@ -24,10 +24,11 @@ describe("attachments", () => {
 
   it("says what saving them all came to", () => {
     expect(saveAllMessage(3, [])).toBe("Saved 3 files to Downloads");
-    expect(saveAllMessage(2, ["Plan.pdf"])).toBe("Saved 2 of 3 files. Couldn’t save “Plan.pdf”");
-    expect(saveAllMessage(1, ["a.pdf", "b.pdf"])).toBe(
-      "Saved 1 of 3 files. Couldn’t save “a.pdf”, “b.pdf”",
+    expect(saveAllMessage(2, ["Plan.pdf"], "no connection")).toBe(
+      "Saved 2 of 3 files. Couldn’t save “Plan.pdf”: no connection",
     );
-    expect(saveAllMessage(0, ["a.pdf", "b.pdf"])).toBe("Couldn’t save the attachments");
+    expect(saveAllMessage(0, ["a.pdf", "b.pdf"], "no connection")).toBe(
+      "Saved 0 of 2 files. Couldn’t save “a.pdf”, “b.pdf”: no connection",
+    );
   });
 });

@@ -8,6 +8,7 @@
 //! contents nor its name can be read from the folder.
 
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
@@ -177,6 +178,28 @@ pub fn unique_path(dir: &Path, filename: &str) -> PathBuf {
         .map(|n| dir.join(numbered_filename(&name, n)))
         .find(|p| !p.exists())
         .unwrap_or(first)
+}
+
+/// Writes `bytes` to a new file in `dir`, named as `unique_path` names it,
+/// and returns its path. The file is created only if the name is still free,
+/// so two saves at once never write over each other. One that can't be
+/// written whole is removed.
+pub fn save_new(dir: &Path, filename: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    loop {
+        let path = unique_path(dir, filename);
+        let mut file = match std::fs::File::create_new(&path) {
+            Ok(file) => file,
+            // Taken since `unique_path` looked: the next name.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && path.exists() => continue,
+            Err(e) => return Err(e),
+        };
+        if let Err(e) = file.write_all(bytes) {
+            drop(file);
+            let _ = std::fs::remove_file(&path);
+            return Err(e);
+        }
+        return Ok(path);
+    }
 }
 
 /// `name` (already cleaned) as its `n`th copy: "a (2).pdf". The number goes in
@@ -385,6 +408,39 @@ mod tests {
         );
         assert!(dir.join("9").exists(), "a file isn't an account's folder");
         remove_unlisted_account_folders(&dir.join("missing"), &[]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saves_at_the_same_moment_each_get_a_file() {
+        let dir = std::env::temp_dir().join(format!("save-new-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        const SAVES: usize = 8;
+        // Several rounds, all let go together, so some look for a free name
+        // before another has taken it.
+        for round in 0..50 {
+            let name = format!("report {round}.pdf");
+            let start = std::sync::Barrier::new(SAVES);
+            let saved: Vec<(PathBuf, String)> = std::thread::scope(|scope| {
+                let threads: Vec<_> = (0..SAVES)
+                    .map(|i| {
+                        let (dir, name, start) = (&dir, &name, &start);
+                        scope.spawn(move || {
+                            let bytes = format!("file {i}");
+                            start.wait();
+                            (save_new(dir, name, bytes.as_bytes()).unwrap(), bytes)
+                        })
+                    })
+                    .collect();
+                threads.into_iter().map(|t| t.join().unwrap()).collect()
+            });
+            for (path, bytes) in &saved {
+                assert_eq!(&std::fs::read_to_string(path).unwrap(), bytes);
+            }
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 50 * SAVES);
+        assert!(save_new(&dir.join("missing"), "a.pdf", b"x").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

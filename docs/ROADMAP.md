@@ -14740,12 +14740,13 @@ shouldn't wait for one, it moves out again, with a note.*
 
 - [x] Save all attachments *(app survey, owner, 2026-12-28)*. An email with
       two or more files gets a button that saves them all to Downloads, with
-      one toast. Today each file is saved on its own. A file that fails is
-      named, and the others are still saved.
+      one toast. A file that fails is named, and the others are still saved.
       Permission: existing. Effort: low
       Built on 2026-12-28: Save all, after the last file. The files are saved
-      one after another, so two with the same name don't take each other's
-      place, and the toast's button shows the last one saved.
+      one after another, and the toast's button shows the last one saved.
+      The review found that two saves at the same moment (attachments, images
+      or originals) could take the same name in Downloads, so one file
+      replaced the other. A name is now taken as the file is created.
 
 - [ ] Send and archive *(app survey, owner, 2026-12-28)*. A second way to
       send a reply, which also archives the conversation. To decide: where

@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useIsMutating, useMutation } from "@tanstack/react-query";
 import { commands } from "../../../platform/tauri/bindings";
 import type { Attachment } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
@@ -49,25 +49,36 @@ export function AttachmentList({ attachments }: { attachments: Attachment[] }) {
       {attachments.map((a) => (
         <AttachmentChip key={a.id} attachment={a} />
       ))}
-      {attachments.length > 1 && <SaveAllButton attachments={attachments} />}
+      {attachments.length > 1 && (
+        <SaveAllButton messageId={attachments[0]!.messageId} attachments={attachments} />
+      )}
     </ul>
   );
 }
 
 /**
- * Saves every file to Downloads, one after another: two files with the same
- * name must each see the names already taken. One that fails doesn't stop
- * the rest.
+ * Saves every file to Downloads, one download at a time. One that fails
+ * doesn't stop the rest. It goes on if the conversation is left, so the
+ * button waits by the email, not by itself: coming back finds it waiting.
  */
-function SaveAllButton({ attachments }: { attachments: Attachment[] }) {
+function SaveAllButton({
+  messageId,
+  attachments,
+}: {
+  messageId: number;
+  attachments: Attachment[];
+}) {
+  const mutationKey = ["save-all-attachments", messageId];
+  const working = useIsMutating({ mutationKey }) > 0;
   const run = useMutation({
+    mutationKey,
     mutationFn: async (files: Attachment[]) => {
       const saved: Attachment[] = [];
       const failed: string[] = [];
       let error = "";
       for (const file of files) {
         try {
-          // oxlint-disable-next-line no-await-in-loop -- in order, so each sees the names already taken
+          // oxlint-disable-next-line no-await-in-loop -- one download at a time
           await unwrap(commands.attachmentSave(file.id));
           saved.push(file);
         } catch (e) {
@@ -78,12 +89,10 @@ function SaveAllButton({ attachments }: { attachments: Attachment[] }) {
       return { saved, failed, error };
     },
     onSuccess: ({ saved, failed, error }) => {
-      const message = saveAllMessage(saved.length, failed);
       const last = saved.at(-1);
       showToast({
         tone: failed.length > 0 ? "error" : undefined,
-        message: failed.length > 0 ? `${message}: ${error}` : message,
-        // The names of the files that failed come last.
+        message: saveAllMessage(saved.length, failed, error),
         wrap: failed.length > 0,
         action: last && {
           label: revealLabel(),
@@ -92,14 +101,14 @@ function SaveAllButton({ attachments }: { attachments: Attachment[] }) {
       });
     },
   });
-  const shown = useTrueAfter(run.isPending, OPENING_DELAY_MS);
+  const shown = useTrueAfter(working, OPENING_DELAY_MS);
 
   return (
     <li>
       <button
         type="button"
         title="Save all to Downloads"
-        disabled={run.isPending}
+        disabled={working}
         onClick={() => run.mutate(attachments)}
         className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs text-content/60 hover:bg-selection hover:text-content"
       >
