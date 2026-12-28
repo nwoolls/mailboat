@@ -11,7 +11,13 @@ import type {
 import { rowLabels } from "../model/rowLabels";
 import { rowName } from "../model/rowName";
 import { AiIcon, AttachmentIcon, MutedIcon, ReplyIcon, StarIcon } from "../../../shared/ui/icons";
-import { useAiStatus, useAppSettings, useContactPhotos } from "../../../shared/lib/queries";
+import {
+  useAiStatus,
+  useAppSettings,
+  useContactPhotos,
+  useIdentities,
+} from "../../../shared/lib/queries";
+import { listOwnAddresses } from "../../../shared/lib/ownAddresses";
 import { rowPicture } from "../../../shared/lib/contactPhotos";
 import { ContactPhoto, RoundPicture } from "../../../shared/ui/ContactPhoto";
 import { useLineSummaries } from "../../ai/ui/lineSummaries";
@@ -155,9 +161,10 @@ export function ThreadList({
   const summarize = listProvider !== null && isReady(aiStatus, listProvider);
   const onScreen = items.flatMap((i) => (threads[i.index] ? [threads[i.index]!.id] : []));
   const lines = useLineSummaries(onScreen, summarize && !placeholder);
-  const selfEmails = useMemo(() => [...accounts.values()].map((a) => a.email), [accounts]);
   const { data: photos } = useContactPhotos();
+  const { data: identities } = useIdentities();
   const accountList = useMemo(() => [...accounts.values()], [accounts]);
+  const own = useMemo(() => listOwnAddresses(accountList, identities), [accountList, identities]);
 
   // Fetch the next page when the user nears the end.
   const lastIndex = items.at(-1)?.index ?? 0;
@@ -255,8 +262,8 @@ export function ThreadList({
           const out = swiped?.mode === "out" || swiped?.mode === "gone";
           const back = swiped?.mode === "back";
           const chips = rowLabels(t.labelIds, labelsById, viewingLabel);
-          const senders = senderParts(t.senders, selfEmails);
-          const picture = rowPicture(t.senders, accountList, t.accountId, photos);
+          const senders = senderParts(t.senders, own.get(t.accountId));
+          const picture = rowPicture(t.senders, accountList, identities, t.accountId, photos);
           // An empty summary shows the email's first words instead.
           const summary = (summarize && lines.get(t.id)) || undefined;
           const nudge = rowNudge(t, view);

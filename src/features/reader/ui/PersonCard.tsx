@@ -8,7 +8,7 @@ import { Menu, type MenuAnchor } from "../../../shared/ui/Menu";
 import { personName, personSearch } from "../model/personCard";
 import { imeKey } from "../../../shared/lib/platform";
 import { ownPicture, photoFor } from "../../../shared/lib/contactPhotos";
-import { useAccounts, useContactPhotos } from "../../../shared/lib/queries";
+import { useAccounts, useContactPhotos, useIdentities } from "../../../shared/lib/queries";
 import { ContactPhoto, RoundPicture } from "../../../shared/ui/ContactPhoto";
 
 /** What a person's card can do outside the reader. */
@@ -57,9 +57,9 @@ function anchorBy(el: Element): MenuAnchor {
 
 /**
  * A person's photo, or their initial in a circle, as on an email's header.
- * For one of your accounts, its Google profile picture, as in the sidebar;
- * for anyone else, the photo they have in the conversation's account
- * (`contact_photos`).
+ * For one of your addresses, the account's Google profile picture, as in the
+ * sidebar; for anyone else, the photo they have in the conversation's
+ * account (`contact_photos`).
  */
 export function PersonInitial({
   name,
@@ -74,6 +74,7 @@ export function PersonInitial({
 }) {
   const { data: photos } = useContactPhotos();
   const { data: accounts } = useAccounts();
+  const { data: identities } = useIdentities();
   const size = large ? "h-11 w-11" : "h-7 w-7";
   const initial = (
     <span
@@ -85,7 +86,7 @@ export function PersonInitial({
       {name.trim().charAt(0).toUpperCase() || "?"}
     </span>
   );
-  const own = ownPicture(accounts, email);
+  const own = ownPicture(accounts, identities, accountId, email);
   if (own) return <RoundPicture key={own} src={own} className={size} fallback={initial} />;
   const photo = photoFor(photos, accountId, email);
   if (photo === undefined) return initial;

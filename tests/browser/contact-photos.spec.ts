@@ -66,3 +66,17 @@ test("your own card shows your account's picture", async ({ page }) => {
   await expect(own).toHaveAttribute("src", /^data:image\//);
   expect(await own.getAttribute("src")).not.toBe(mayaSrc);
 });
+
+// `ownAddresses`: a send-as address is you too, in its own account's mail.
+test("mail you sent from an alias shows as you", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&photos=demo&alias=1&from=alias");
+  const row = page.getByRole("option").first();
+  await expect(row.getByText("me", { exact: true })).toBeVisible();
+  await expect(row.getByText("Alex Rivera")).toHaveCount(0);
+  await expect(row.locator("img")).toHaveAttribute("src", /^data:image\//);
+  await row.click();
+  const head = page.locator("section[data-message-id] .email-head").first();
+  await expect(head.getByText("me", { exact: true })).toBeVisible();
+  await expect(head.locator("img")).toHaveAttribute("src", /^data:image\//);
+});

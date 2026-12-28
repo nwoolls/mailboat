@@ -25,8 +25,11 @@ export function formatFullDate(ms: number, locale?: string): string {
   });
 }
 
+const isSelf = (a: Address, selfEmails: string[]) =>
+  selfEmails.some((e) => e.toLowerCase() === a.email.toLowerCase());
+
 export function displayName(a: Address, selfEmails: string[] = []): string {
-  if (selfEmails.some((e) => e.toLowerCase() === a.email.toLowerCase())) return "me";
+  if (isSelf(a, selfEmails)) return "me";
   if (a.name) return a.name;
   return a.email.split("@")[0] ?? a.email;
 }
@@ -38,18 +41,22 @@ export type SenderPart = { key: string; text: string; unread: boolean };
  * A row's sender line, as Gmail shows it: first names when several people
  * wrote ("Jane, me"), "me" for you, and with more than three, the first,
  * "…" and the last two. Each part says whether that person has unread
- * mail in the conversation. The message count is shown separately.
+ * mail in the conversation. You are one person, whichever of your addresses
+ * you wrote from. The message count is shown separately.
  */
 export function senderParts(senders: ThreadSender[], selfEmails: string[] = []): SenderPart[] {
   if (senders.length === 0) return [{ key: "none", text: "(no sender)", unread: false }];
-  const parts = senders.map((s) => {
+  const mine = senders.filter((s) => isSelf(s, selfEmails));
+  const people = senders.filter((s) => s === mine[0] || !mine.includes(s));
+  const parts = people.map((s) => {
     const name = displayName(s, selfEmails);
     // Use first names when several people are listed.
     const text =
-      senders.length > 1 && name !== "me" && !name.includes(",")
+      people.length > 1 && name !== "me" && !name.includes(",")
         ? (name.split(/\s+/)[0] ?? name)
         : name;
-    return { key: s.email.toLowerCase(), text, unread: s.unread ?? false };
+    const unread = s === mine[0] ? mine.some((m) => m.unread) : (s.unread ?? false);
+    return { key: s.email.toLowerCase(), text, unread };
   });
   return parts.length > 3
     ? [parts[0]!, { key: "…", text: "…", unread: false }, ...parts.slice(-2)]

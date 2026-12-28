@@ -8,7 +8,8 @@ import type {
   ThreadId,
 } from "../../../platform/tauri/bindings";
 import { isNotFound } from "../../../platform/tauri/ipc";
-import { useMessageBcc, useThread } from "../../../shared/lib/queries";
+import { useIdentities, useMessageBcc, useThread } from "../../../shared/lib/queries";
+import { ownAddresses } from "../../../shared/lib/ownAddresses";
 import { AccountDot } from "../../../shared/ui/AccountDot";
 import { BackIcon } from "../../../shared/ui/icons";
 import { useStuck } from "../../../shared/ui/useStuck";
@@ -374,7 +375,7 @@ function ThreadBody({
   const account = accounts.get(data.thread.accountId);
   // The mute label is the banner below the subject, not a chip.
   const labels = data.labels.filter((l) => !isMuteLabel(l));
-  const selfEmails = account ? [account.email] : [];
+  const selfEmails = ownAddresses(account, useIdentities().data);
   // Which account it's in matters only when there's more than one.
   const showAccount = accounts.size > 1;
   const [landed] = useState(() => landingMessage(shown.filter((m) => !folded.has(m.id))));
