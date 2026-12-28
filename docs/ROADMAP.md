@@ -14467,8 +14467,8 @@ Releasing).*
       - AI takes the time, the place and an agenda for the notes from the
         email. The defaults, used without AI and for any field it isn't
         confident about, are the subject as the title, the next whole hour
-        for an hour, no place, and the email's text as notes. The app doesn't
-        look for dates itself.
+        for an hour, no place, and the email's text as notes. With AI off,
+        the app doesn't look for dates itself.
       Built on 2026-12-27 (`docs/ARCHITECTURE.md` → Events from emails).
       Settings → AI now has "Tasks and events". The guests can be left out one
       by one, but the form can't add others. An event that ends before it

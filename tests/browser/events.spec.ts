@@ -16,6 +16,7 @@ const EMAIL_TEXT = "Let’s meet at the trailhead on Saturday at 10.";
 type W = {
   __order?: string[];
   __fillEvent?: (fields: EventFields) => void;
+  __lateFill?: (fields: EventFields) => void;
   __startEvent?: () => void;
   __failEvent?: string;
   __failSignIn?: boolean;
@@ -204,6 +205,32 @@ test("AI fills in what the email says, the times as one", async ({ page }) => {
   await expect(form(page).getByLabel("Start")).toHaveValue("14:00");
 });
 
+test("AI leaves the day and times alone once one is changed", async ({ page }) => {
+  await open(page, "&fill=apple");
+  await create(page);
+  await expect.poll(() => asked(page, "ai_event_fields")).not.toEqual([]);
+  await page.evaluate(() => {
+    const w = window as unknown as W;
+    w.__lateFill = w.__fillEvent;
+  });
+  // Skip shows the fields, and the answer then comes too late for any.
+  await form(page).getByRole("button", { name: "Skip" }).click();
+  await form(page).getByLabel("Date").fill("2027-02-03");
+  await page.evaluate(() =>
+    (window as unknown as W).__lateFill!({
+      title: "Cabin weekend",
+      date: "2027-01-02",
+      start: "14:00",
+      end: null,
+      allDay: false,
+      place: null,
+      notes: null,
+    }),
+  );
+  await expect(form(page).getByLabel("Date")).toHaveValue("2027-02-03");
+  await expect(form(page).getByLabel("Start")).toHaveValue("10:00");
+});
+
 test("the email's people and text come late without replacing anything", async ({ page }) => {
   await open(page, "&start=held");
   await create(page);
@@ -255,9 +282,7 @@ test("an event refused for its sign-in offers a new one", async ({ page }) => {
   await form(page).getByLabel("Title").fill("Call Priya");
   await add(page).click();
   await page.evaluate(() => {
-    const w = window as unknown as W;
-    w.__failEvent = "Your Google sign-in has ended.";
-    w.__failSignIn = true;
+    (window as unknown as W).__failSignIn = true;
   });
   await page.clock.fastForward(UNDO_OVER_MS);
   await expect(form(page).getByRole("alert")).toBeVisible();
@@ -265,6 +290,27 @@ test("an event refused for its sign-in offers a new one", async ({ page }) => {
   await form(page).getByRole("button", { name: "Sign in again…" }).click();
   await expect(add(page)).toBeEnabled();
   await expect(form(page).getByLabel("Title")).toHaveValue("Call Priya");
+});
+
+test("one sign-in is enough for two events refused for it", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    (window as unknown as W).__failSignIn = true;
+  });
+  for (const title of ["First", "Second"]) {
+    await create(page);
+    await form(page).getByLabel("Title").fill(title);
+    await add(page).click();
+    await expect(form(page)).toHaveCount(0);
+  }
+  await page.clock.fastForward(UNDO_OVER_MS);
+  const signIn = form(page).getByRole("button", { name: "Sign in again…" });
+  await signIn.click();
+  await expect(add(page)).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(form(page).getByLabel("Title")).toHaveValue("Second");
+  await expect(add(page)).toBeEnabled();
+  await expect(signIn).toHaveCount(0);
 });
 
 test("two events refused close together open one form each", async ({ page }) => {

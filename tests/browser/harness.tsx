@@ -2188,8 +2188,8 @@ const answer = (cmd: string, args: unknown): unknown => {
       }
       return { waiting: left === "waiting" ? [90] : [], refused: [...refusedTasks] };
     }
-    // Events: `__failEvent` refuses the next one sent (`__failSignIn`: for its
-    // account's sign-in), `&unsent=event` starts with one an earlier run left,
+    // Events: `__failEvent` refuses the next one sent (`__failSignIn`: all
+    // of them, for the account's sign-in), `&unsent=event` starts with one an earlier run left,
     // and `&calendar=0` is an account whose sign-in doesn't cover the
     // calendar. `&start=held`: the people and text the form starts with come
     // when the test calls `__startEvent()`. `&refused=held`: every event is
@@ -2238,6 +2238,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         w.__failEvent = "Couldn’t reach Google Calendar.";
         if (id === 1) w.__holdThreads = true;
       }
+      if (w.__failSignIn) w.__failEvent ??= "Your Google sign-in has ended.";
       if (w.__failEvent) {
         const error = w.__failEvent;
         w.__failEvent = undefined;

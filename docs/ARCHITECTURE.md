@@ -712,6 +712,8 @@ account without it gets "Sign in again…" in the form in place of Add.
   model gives none of them and the email has only one, the app takes that one
   and guesses the half of the day ("dinner around 6" is 6 pm, "at 9" is 9 am).
   If the day isn't clear, the form puts the time on the next day it comes round.
+  Before any of this the app sets aside when to reply by ("RSVP by Friday") and
+  sentences about the past ("We met last Friday at 3 pm"), in English.
   The place must be in the email too. A day in an email that names no time makes an all-day event. If
   there are times but it isn't clear which is the start, the form keeps its
   default hour on that day. A changed date, time or "All day" keeps AI from

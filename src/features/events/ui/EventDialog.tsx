@@ -37,6 +37,7 @@ export function EventDialog({
   form,
   refused,
   provider,
+  onSignedIn,
   onAdd,
   onClose,
 }: {
@@ -45,6 +46,8 @@ export function EventDialog({
   refused: RefusedEmailEvent | null;
   /** Who fills in the fields; null for no one. */
   provider: AiProvider | null;
+  /** The account signed in again, which goes for its other forms too. */
+  onSignedIn: () => void;
   /** Saves the event; the form stays open, saying why, if that fails. */
   onAdd: (event: NewEmailEvent, archive: boolean) => Promise<void>;
   onClose: () => void;
@@ -94,10 +97,9 @@ export function EventDialog({
     (s) => s.accountId === accountId && s.status === "authError",
   );
   // Calendar can refuse a sign-in before the account's next sync notices.
-  const [refusedSignIn, setRefusedSignIn] = useState(refused?.needsSignIn ?? false);
   // An account added before the app asked for the calendar, or signed out.
   const needsSignIn =
-    refusedSignIn || signedOut || account?.missingPermissions.includes("calendar");
+    refused?.needsSignIn || signedOut || account?.missingPermissions.includes("calendar");
   const signIn = useSignIn();
 
   return (
@@ -139,7 +141,7 @@ export function EventDialog({
             onClick={() => {
               setError(null);
               signIn.start(account?.email ?? null, null, (signedIn) => {
-                if (signedIn?.id === accountId) setRefusedSignIn(false);
+                if (signedIn?.id === accountId) onSignedIn();
               });
             }}
             className={PRIMARY}

@@ -463,13 +463,18 @@ pub fn parse_task_fields(
     let Some(title) = title else {
         return TaskFields::default();
     };
+    let email = thread
+        .messages
+        .last()
+        .map(|last| format!("{} {}", thread.subject, last.text))
+        .unwrap_or_default();
     TaskFields {
         title: Some(context::shorten(
             &capitalized(title.trim_end_matches('.')),
             120,
         )),
         due: due
-            .and_then(|d| due_date(&d, thread, today, written, false))
+            .and_then(|d| due_date(&d, &email, today, written, false))
             .map(|d| d.to_string()),
         notes: notes.map(|n| context::shorten(&capitalized(&n), 1_000)),
     }
@@ -595,18 +600,19 @@ pub fn parse_event_fields(
     let email = thread
         .messages
         .last()
-        .map(|last| format!("{} {}", thread.subject, last.text))
+        .map(|last| format!("{}\n{}", thread.subject, last.text))
         .unwrap_or_default();
+    let words = plain_words(&email);
+    let email = about_the_event(&email);
     // Small models can miss the day and the time, or make one up. Then the
     // email's only date, or time, is the event's.
     let date = day
-        .and_then(|d| due_date(&d, thread, today, written, true))
+        .and_then(|d| due_date(&d, &email, today, written, true))
         .or_else(|| only_date(&email, today, written))
         .or_else(|| only_weekday(&email, today, written));
     let named = times_named(&email);
-    // "Reply by 5 pm" isn't when it starts.
+    // "Done by 5 pm" isn't when it starts.
     let starts: Vec<_> = named.iter().filter(|t| !t.deadline).cloned().collect();
-    let words = plain_words(&email);
     let only_time = || match &named[..] {
         [t] if date.is_some() && !(t.unsettled || t.deadline) => {
             let hour = if t.either_half {
@@ -619,13 +625,11 @@ pub fn parse_event_fields(
         _ => None,
     };
     let start = start
-        .and_then(|time| clock_time(&time, &starts))
-        // Dinner "at 6" isn't at six in the morning, whatever the model says.
-        .filter(|time| time.as_str() >= "07:00" || part_of_day(&words) != Some(true))
+        .and_then(|time| clock_time(&time, &starts, part_of_day(&words) == Some(true)))
         .or_else(only_time);
     let end = end
         .filter(|_| start.is_some())
-        .and_then(|t| clock_time(&t, &named))
+        .and_then(|t| clock_time(&t, &named, false))
         .filter(|end| Some(end) != start.as_ref());
     let place = place.filter(|p| {
         let place = plain_words(p);
@@ -644,6 +648,97 @@ pub fn parse_event_fields(
         place: place.map(line),
         notes: notes.map(|n| context::shorten(&capitalized(&n), 1_000)),
     }
+}
+
+/// An event's email without what isn't about when it happens: when to reply
+/// by ("RSVP by Friday at noon"), and sentences about the past ("We met last
+/// Friday at 3 pm").
+fn about_the_event(email: &str) -> String {
+    let bare = |word: &str| -> String {
+        word.trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase()
+    };
+    // Words of a day or a time, and those that can stand between them.
+    let names_when = |word: &str| {
+        word.starts_with(|c: char| c.is_ascii_digit())
+            || month(word).is_some()
+            || WEEK.contains(&word)
+            || matches!(
+                word,
+                "today"
+                    | "tonight"
+                    | "tomorrow"
+                    | "noon"
+                    | "midnight"
+                    | "am"
+                    | "pm"
+                    | "a.m"
+                    | "p.m"
+            )
+    };
+    let between = |word: &str| matches!(word, "the" | "this" | "next" | "end" | "of" | "at" | "on");
+    let ends = |word: &str| {
+        let word = word.trim_end();
+        let marked = word.ends_with(['.', '?', '!', ';']);
+        marked && !matches!(bare(word).as_str(), "a.m" | "p.m")
+    };
+    let words: Vec<&str> = email.split_inclusive(char::is_whitespace).collect();
+    let mut kept = String::new();
+    // Where the sentence starts in `kept`, and whether it asks for a reply.
+    let (mut sentence, mut reply, mut past) = (0, false, false);
+    let mut i = 0;
+    while i < words.len() {
+        let word = bare(words[i]);
+        let before = i.checked_sub(1).map_or(String::new(), |b| bare(words[b]));
+        reply |= matches!(
+            word.as_str(),
+            "rsvp" | "reply" | "respond" | "answer" | "confirm" | "register"
+        ) || matches!(
+            (before.as_str(), word.as_str()),
+            ("me" | "us", "know") | ("sign", "up")
+        );
+        past |= word == "yesterday"
+            || before == "last"
+                && (WEEK.contains(&word.as_str())
+                    || matches!(word.as_str(), "week" | "night" | "month" | "year"));
+        let mut last = i;
+        if reply && matches!(word.as_str(), "by" | "before") {
+            // As far as the day or time goes, on the same line.
+            for (j, w) in words.iter().enumerate().skip(i + 1) {
+                let w = bare(w);
+                if names_when(&w) {
+                    last = j;
+                } else if !between(&w) {
+                    break;
+                }
+                if ends(words[j]) || words[j].ends_with('\n') {
+                    break;
+                }
+            }
+        }
+        if last == i {
+            kept.push_str(words[i]);
+        } else {
+            // What ended the sentence or the line still does.
+            kept.push_str(words[last].trim_start_matches(|c: char| !".?!;\n".contains(c)));
+            kept.push(' ');
+        }
+        let line = words[last].ends_with('\n');
+        if ends(words[last]) || line {
+            if past {
+                kept.truncate(sentence);
+                kept.push('\n');
+            }
+            (sentence, past) = (kept.len(), false);
+            // A line can break before the "by".
+            reply &= line && !ends(words[last]);
+        }
+        i = last + 1;
+    }
+    if past {
+        kept.truncate(sentence);
+    }
+    kept
 }
 
 /// Whether an email is about the evening (`true`) or the morning (`false`),
@@ -666,8 +761,9 @@ fn likely_hour(hour: u8, words: &[String]) -> u8 {
 }
 
 /// The model's time, as `HH:MM`, when the email names it. "7 pm" is 19:00
-/// whichever half of the day the model gives; for "at 7" the model says which.
-fn clock_time(answer: &str, named: &[NamedTime]) -> Option<String> {
+/// whichever half of the day the model gives; for "at 7" the model says which,
+/// though in an email about the `evening` that isn't before 7 am.
+fn clock_time(answer: &str, named: &[NamedTime], evening: bool) -> Option<String> {
     let model = times_named(answer).pop()?;
     // It says "19:00", so what it doesn't say to be in the afternoon isn't.
     let model = (model.hour, model.minute);
@@ -675,6 +771,7 @@ fn clock_time(answer: &str, named: &[NamedTime]) -> Option<String> {
     let settled = || named.iter().filter(|t| !t.unsettled);
     let time = settled().find(|t| (t.hour, t.minute) == model);
     let time = match time.or_else(|| settled().find(same))? {
+        t if t.either_half && evening && model.0 < 7 => (model.0 + 12, model.1),
         t if t.either_half => model,
         t => (t.hour, t.minute),
     };
@@ -850,15 +947,9 @@ fn tokens(text: &str) -> Vec<Token> {
 /// its number, or by its weekday in another language (`weekday`).
 /// `week_on`: "Sunday" written on a Sunday is a week later. It's unclear
 /// otherwise.
-fn due_date(
-    answer: &str,
-    thread: &ThreadText,
-    today: Date,
-    written: Date,
-    week_on: bool,
-) -> Option<Date> {
-    let last = thread.messages.last()?;
-    let email = plain_words(&format!("{} {}", thread.subject, last.text));
+fn due_date(answer: &str, text: &str, today: Date, written: Date, week_on: bool) -> Option<Date> {
+    let email = plain_words(text);
+    let ranges = day_ranges(text);
     let places = |words: &[String]| -> Vec<Range<usize>> {
         if words.is_empty() {
             return Vec::new();
@@ -881,7 +972,7 @@ fn due_date(
     let mut named = start
         .iter()
         .map(|at| match named_day(&email, at, written, week_on) {
-            Named::No => month_day(&email, at, written, today),
+            Named::No => month_day(&email, at, written, today, &ranges),
             named => named,
         });
     match named.next() {
@@ -983,15 +1074,6 @@ fn weekday(word: &str) -> Option<i8> {
 /// they were written: a weekday is the next one. On that weekday itself it's
 /// unclear (today, or in a week), unless `week_on` settles it.
 fn named_day(email: &[String], at: &Range<usize>, written: Date, week_on: bool) -> Named {
-    const WEEK: [&str; 7] = [
-        "monday",
-        "tuesday",
-        "wednesday",
-        "thursday",
-        "friday",
-        "saturday",
-        "sunday",
-    ];
     let words = &email[at.clone()];
     // "Thursday, January 14" is that date, not the next Thursday.
     if words.iter().any(|w| day_number(w).is_some()) {
@@ -1041,6 +1123,16 @@ fn named_day(email: &[String], at: &Range<usize>, written: Date, week_on: bool) 
     }
 }
 
+const WEEK: [&str; 7] = [
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+];
+
 const MONTH_NAMES: [&str; 12] = [
     "january",
     "february",
@@ -1064,10 +1156,31 @@ fn month(word: &str) -> Option<i8> {
     i8::try_from(at + 1).ok()
 }
 
+/// The numbers a text joins as "16–23", "16th - 23rd" or "16 to 23".
+fn day_ranges(text: &str) -> Vec<(i64, i64)> {
+    let tokens: Vec<_> = tokens(text)
+        .into_iter()
+        .map(|t| t.text)
+        .filter(|t| !matches!(t.as_str(), "st" | "nd" | "rd" | "th"))
+        .collect();
+    let joined = tokens
+        .windows(3)
+        .filter(|w| matches!(w[1].as_str(), "-" | "–" | "—" | "to" | "until"));
+    joined
+        .filter_map(|w| Some((w[0].parse().ok()?, w[2].parse().ok()?)))
+        .collect()
+}
+
 /// The date the email's words at `at` give as "January 8", "Jan 8th" or
 /// "8 January", with the year after it if there is one. Without, the year it
 /// was written, or the next (`coming`).
-fn month_day(email: &[String], at: &Range<usize>, written: Date, today: Date) -> Named {
+fn month_day(
+    email: &[String],
+    at: &Range<usize>,
+    written: Date,
+    today: Date,
+    ranges: &[(i64, i64)],
+) -> Named {
     let number = |i: usize| email.get(i).and_then(|w| day_number(w));
     let day = |i: usize| {
         number(i)
@@ -1102,8 +1215,11 @@ fn month_day(email: &[String], at: &Range<usize>, written: Date, today: Date) ->
             .and_then(|y| i16::try_from(y).ok())
             .filter(|y| *y >= 1000);
         // "16–23 June" and "16 to 23 June" start on the 16th.
-        let before = |n: usize| first.checked_sub(n).and_then(number);
-        if first < i && (before(1).is_some() || (dated == "to" && before(2).is_some())) {
+        let ends_range = [1, 2].iter().any(|n| {
+            let from = first.checked_sub(*n).and_then(number);
+            from.is_some_and(|from| ranges.contains(&(from, i64::from(day))))
+        });
+        if first < i && ends_range {
             return Named::Unclear;
         }
         // "June 3 or 4", "3 or 4 June".
@@ -2040,6 +2156,7 @@ mod tests {
             ("breakfast at 6", "none", "06:00"),
             // A flight can be that early.
             ("take off at 6", "06:00", "06:00"),
+            ("dinner prep from 6 am", "06:00", "06:00"),
         ] {
             assert_eq!(start(email, answer).as_deref(), Some(time), "{email}");
         }
@@ -2144,6 +2261,73 @@ mod tests {
     }
 
     #[test]
+    fn a_reply_deadline_or_the_past_isnt_when_an_event_happens() {
+        let when = |email: &str, answer: &str| {
+            let f = event_from(email, answer);
+            (f.date, f.start, f.end, f.all_day)
+        };
+        let at = |date: &str, start: &str| {
+            let start = (!start.is_empty()).then(|| start.to_string());
+            (Some(date.to_string()), start.clone(), None, start.is_none())
+        };
+        for (email, answer, expected) in [
+            (
+                "Please RSVP by Friday. The workshop is Tuesday at 2 pm.",
+                "Day: Friday = 2027-01-01\nStart: 14:00",
+                at("2026-12-29", "14:00"),
+            ),
+            (
+                "The workshop is Friday at 2 pm. Please RSVP by 1 pm.",
+                "Day: Friday = 2027-01-01\nStart: 14:00\nEnd: 13:00",
+                at("2027-01-01", "14:00"),
+            ),
+            (
+                "Reply by January 8. The workshop is Tuesday.",
+                "Day: none",
+                at("2026-12-29", ""),
+            ),
+            (
+                "Let me know by Friday, January 8 at 5 p.m. The workshop is Tuesday.",
+                "Day: none",
+                at("2026-12-29", ""),
+            ),
+            (
+                "Please confirm by Friday for the workshop on Tuesday at 2 pm.",
+                "Day: Friday = 2027-01-01\nStart: 14:00",
+                at("2026-12-29", "14:00"),
+            ),
+            (
+                "RSVP by Thursday\nTuesday 2 pm, main hall",
+                "Day: none",
+                at("2026-12-29", "14:00"),
+            ),
+            (
+                "The office is closed Friday. Please RSVP\nby noon.",
+                "Day: Friday = 2027-01-01",
+                at("2027-01-01", ""),
+            ),
+            (
+                "The workshop is on June 17. We met last Friday at 3 pm.",
+                "Day: none\nStart: 15:00",
+                at("2027-06-17", ""),
+            ),
+            (
+                "We met yesterday at 3 pm.",
+                "Day: none\nStart: 15:00",
+                (None, None, None, false),
+            ),
+            // Not a deadline to reply by.
+            (
+                "Reply C to confirm. Meet by the lake on Tuesday at 2 pm.",
+                "Day: none",
+                at("2026-12-29", "14:00"),
+            ),
+        ] {
+            assert_eq!(when(email, answer), expected, "{email}");
+        }
+    }
+
+    #[test]
     fn a_tasks_day_is_one_the_email_names() {
         let due =
             |email: &str, answer: &str| task_from(email, &format!("Title: Go\nDue: {answer}")).due;
@@ -2185,6 +2369,14 @@ mod tests {
                 "may send it by January 8 = 2027-01-08",
                 "2027-01-08",
             ),
+            // Only a dash or "to" makes a range.
+            (
+                "Please finish item 16. 23 June is the deadline",
+                "23 June = 2027-06-23",
+                "2027-06-23",
+            ),
+            // A task's deadline is just what it wants.
+            ("Reply by Thursday", "Thursday = 2026-12-31", "2026-12-31"),
             ("bis zum 30.12.", "30.12. = 2026-12-30", "2026-12-30"),
             ("bis Mittwoch", "Mittwoch = 2026-12-30", "2026-12-30"),
             ("bis Mittwoch", "Mittwoch 2026-12-30", "2026-12-30"),
@@ -2204,6 +2396,8 @@ mod tests {
             ("by Jun 8, please", "Jun 8 = 2026-12-26"),
             ("June 3 or 4", "June 3 = 2027-06-03"),
             ("June 3 or 4", "June 4 = 2027-06-04"),
+            ("free 16–23 June", "23 June = 2027-06-23"),
+            ("free 16th to 23rd June", "23rd June = 2027-06-23"),
             ("on 3 or 4 January", "4 January = 2027-01-04"),
             ("Please send the report", "send the report = 2027-01-12"),
             ("bis Mittwoch", "Mittwoch = 2026-12-31"),

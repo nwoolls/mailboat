@@ -3293,6 +3293,15 @@ export function Shell() {
           form={emailForm}
           refused={emailForm.refused}
           provider={fillsIn(ai, aiStatus)}
+          onSignedIn={() =>
+            setEmailForms((forms) =>
+              forms.map((f) =>
+                f.kind === "event" && f.accountId === emailForm.accountId && f.refused
+                  ? { ...f, refused: { ...f.refused, needsSignIn: false } }
+                  : f,
+              ),
+            )
+          }
           onAdd={(event, archive) => submitEvent(emailForm, event, archive)}
           onClose={() => closeEmailForm(emailForm)}
         />

@@ -290,6 +290,16 @@ async fn events_belong_to_one_accounts_email() {
     assert!(email_events::for_message(&db.conn(), other)
         .unwrap()
         .is_empty());
+
+    // One account's event doesn't replace another's refused one.
+    let id = email_events::add(&db.conn(), &event(message), None)
+        .unwrap()
+        .id;
+    let refusal = Err(CoreError::Invalid("no".into()));
+    email_events::send(&db, refusal, id).await.unwrap_err();
+    email_events::add(&db.conn(), &event(other), Some(id)).unwrap();
+    let refused = email_events::unsent(&db.conn()).unwrap().refused;
+    assert_eq!(refused.iter().map(|r| r.id).collect::<Vec<_>>(), [id]);
 }
 
 #[tokio::test]

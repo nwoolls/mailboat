@@ -245,8 +245,8 @@ fn times_in(zone: &TimeZone, date: &str, hours: Option<&Hours>) -> Result<(Value
     // An hour the clocks skip becomes the one after.
     let at = |time: DateTime| time.to_zoned_datetime(zone.clone()).map_err(bad);
     let (starts, mut ends) = (at(start)?, at(end)?);
-    if ends < starts {
-        // Only the start was skipped: the event stays as long as it was.
+    if ends <= starts && end > start {
+        // The start was skipped: the event stays as long as it was.
         ends = starts.checked_add(start.duration_until(end)).map_err(bad)?;
     }
     let said = |time: &ZonedDateTime| {
@@ -515,6 +515,11 @@ mod tests {
         assert_eq!(
             skipped("02:30", "03:00"),
             ("2027-03-14T03:30".into(), "2027-03-14T04:00".into())
+        );
+        // Both would be 3:30.
+        assert_eq!(
+            skipped("02:30", "03:30"),
+            ("2027-03-14T03:30".into(), "2027-03-14T04:30".into())
         );
         assert_eq!(
             skipped("01:30", "03:30"),
