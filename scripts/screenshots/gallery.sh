@@ -61,10 +61,10 @@ shoot() {
 # Settings sidebar rows (capture y); the sidebar is at x=113.
 settings_y() {
   case "$1" in
-    general) echo 132 ;; accounts) echo 160 ;; notifications) echo 188 ;; appearance) echo 216 ;;
-    list) echo 244 ;; viewing) echo 272 ;; composing) echo 300 ;; ai) echo 328 ;;
-    signatures) echo 356 ;; templates) echo 384 ;; rules) echo 412 ;; vacation) echo 440 ;;
-    keyboard) echo 468 ;; toybox) echo 496 ;; privacy) echo 524 ;; advanced) echo 552 ;;
+    general) echo 132 ;; accounts) echo 160 ;; subscription) echo 188 ;; notifications) echo 216 ;;
+    appearance) echo 244 ;; list) echo 272 ;; viewing) echo 300 ;; composing) echo 328 ;; ai) echo 356 ;;
+    integrations) echo 384 ;; signatures) echo 412 ;; templates) echo 440 ;; rules) echo 468 ;;
+    vacation) echo 496 ;; keyboard) echo 524 ;; toybox) echo 552 ;; privacy) echo 580 ;; advanced) echo 608 ;;
   esac
 }
 dismiss_toast() { [ -n "${KEEP_TOAST:-}" ] || { "$OUT/bin/click" $((WX + 1393)) $((WY + 64)); sleep 0.8; }; }   # the demo's sign-in code alert, top right (KEEP_TOAST=1 leaves it)
@@ -74,7 +74,7 @@ leave_settings() { click 111 830 1.5; }   # the Back button
 # Twice: on a fresh demo the first visit to Settings can miss its clicks.
 set_theme() { local i; for i in 1 2; do settings appearance; click "$theme_x" 268 2.5; leave_settings; done; }
 # Opening conversations must not change the unread counts shown in the sidebar.
-keep_unread() { settings viewing; click 1108 368 1; leave_settings; }
+keep_unread() { settings viewing; click 1108 340 1; leave_settings; }
 
 # 0.6.0. Search options: the form under the search box, filled in, writing
 # its search into the box. Tab takes From's suggestion (Maya's address) and
@@ -195,7 +195,7 @@ feature_shipment() { main_view; pclick 56 482 1.5; pclick 500 620 2.6; shoot shi
 # Inbox categories: Settings -> Viewing's switch for the first account (off on a
 # fresh demo; turning it on picks Promotions and Social), then back off, so the
 # other pictures have no tabs. Tabs in window coordinates: Primary 330, Promotions 412, Social 489 (y 62).
-categories_switch() { settings viewing; pclick 1092 730 1.2; leave_settings; }
+categories_switch() { settings viewing; pclick 1092 666 1.2; leave_settings; }
 feature_categories() { categories_switch; main_view; shoot categories; categories_switch; }
 step_categories() { pclick 412 62 2.2; pclick 489 62 2.2; pclick 330 62 2.2; }
 feature_loop_categories() { categories_switch; main_view; record inbox-categories 12 step_categories; categories_switch; }
@@ -473,6 +473,15 @@ feature_loop_compose_image() { leaf_bag; main_view; sclick 600 444 2.2; record c
 # loop changes the demo (the list is then unsubscribed), so it goes last.
 feature_contact_photos() { open_lisbon; shoot contact-photos; }
 feature_move_to() { open_lisbon; key v "" 1.5; shoot move-to; esc; }   # the Move to menu, over Lisbon
+# A task and an event from an email: the form over the email, filled in by
+# Apple Intelligence (the wait), then canceled. The email is found by search,
+# since the Inbox's rows move when the sign-in code arrives. Todoist is
+# connected first (the demo's Connect… opens no browser) and disconnected after.
+todoist_switch() { settings integrations; pclick 1070 238 2; leave_settings; }   # Connect…, or Disconnect
+open_found() { main_view; sclick 800 60 1; typing "$1"; sleep 2.5; pclick 480 110 2.4; }
+close_found() { esc; esc; pclick 888 20 0.8; esc; }   # the form, then the search
+feature_task() { todoist_switch; open_found onboarding; key T shift 12; shoot task; close_found; todoist_switch; }
+feature_event() { open_found cleaning; key k command 1.4; typing "create an event"; sleep 1; keycode 36; sleep 12; shoot event; close_found; }
 open_subscriptions() { main_view; sclick 170 330 3; }
 feature_subscriptions() { open_subscriptions; shoot subscriptions; }
 unsubscribe_steps() { hover 1303 169 1.2; sclick 1391 209 2.4; hover 816 463 0.6; sclick 904 503 3; }   # hover: window points
@@ -497,7 +506,7 @@ features=("$@")
 # which every other feature dismisses. Take them on their own (README).
 [ ${#features[@]} -gt 0 ] || features=( inbox categories conversation invitation shipment palette shortcuts search
   saved_searches email_menu person_card compose_image licenses
-  search_options mail_server writing_style mute contact_photos move_to subscriptions import
+  search_options mail_server writing_style mute contact_photos move_to task event subscriptions import
   rules vacation signatures ai ai_apps appearance keyboard list privacy notifications outside labels templates send_again
   toybox screensaver_settings bubbles sky screensaver screensaver_ascii
   write_with_ai )   # last: its discard click does not always work, and a draft would stay open
