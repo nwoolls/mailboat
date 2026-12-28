@@ -335,6 +335,8 @@ change what is still Polar's:
 - screen text that depends on the store: where the license key is shown, the
   trial without a card, prices in US dollars, renewing in the portal, and
   what the store receives (Settings → Privacy)
+- how a pasted key is cleaned up (`bare` in `license/mod.rs`), if the new
+  store's keys can end in punctuation
 - how soon the app asks again when someone comes back from paying
 - the keychain entry: if the new module uses another, deleting the app's data
   must still delete Polar's
@@ -342,8 +344,10 @@ change what is still Polar's:
 - internal names and comments, such as `polarUse` in Settings → Privacy
 - this file, and the website's terms and privacy policy once they name Polar
 
-A license is kept with the store it came from, so a build for another store
-ignores a license from Polar and never sends its key there.
+A license is saved with the API address and seller ID it was activated with,
+and a build with a different address or seller ID ignores it and doesn't send
+its key. The store's name isn't saved, so the new store must differ from Polar
+in one of the two.
 
 ### What's new
 
