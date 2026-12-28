@@ -206,32 +206,37 @@ impl Todoist {
     /// A token request. `TaskAppSignedOut`: Todoist refused the code or
     /// the refresh token itself.
     async fn ask_for_tokens(&self, form: &[(&str, &str)]) -> Result<Tokens> {
-        let send = || {
-            self.http
+        let send = || async {
+            let response = self
+                .http
                 .post(&self.endpoints.token)
                 .timeout(TIMEOUT)
                 .form(form)
                 .send()
+                .await?;
+            let status = response.status().as_u16();
+            Ok::<_, reqwest::Error>((status, response.bytes().await?))
         };
         let mut answer = send().await;
         if answer.as_ref().is_err_and(|e| !e.is_connect()) {
-            // It may have arrived and used the refresh token up. Todoist
+            // It may have arrived (its answer can break off halfway) and
+            // used the refresh token up. Todoist
             // takes the same one again for a minute, and only then.
             answer = send().await;
         }
-        let response = answer.map_err(|_| CoreError::TaskApp(UNREACHABLE.into()))?;
-        let status = response.status().as_u16();
+        let (status, body) = answer.map_err(|_| CoreError::TaskApp(UNREACHABLE.into()))?;
         match status {
-            200..=299 => response
-                .json()
-                .await
-                .map_err(|_| CoreError::TaskApp(UNREACHABLE.into())),
+            200..=299 => {
+                serde_json::from_slice(&body).map_err(|_| CoreError::TaskApp(UNREACHABLE.into()))
+            }
             400 | 401 | 403 => {
                 #[derive(Deserialize)]
                 struct Refusal {
                     error: Option<String>,
                 }
-                let refusal = response.json::<Refusal>().await.ok().and_then(|r| r.error);
+                let refusal = serde_json::from_slice::<Refusal>(&body)
+                    .ok()
+                    .and_then(|r| r.error);
                 Err(if refusal.as_deref() == Some("invalid_grant") {
                     CoreError::TaskAppSignedOut(SIGNED_OUT.into())
                 } else {
@@ -280,11 +285,12 @@ impl Todoist {
         };
         // Before anything else: the one just used no longer works.
         if let Some(next) = &tokens.refresh_token {
-            sign_in.unsaved = self
-                .secrets
-                .set(REFRESH_TOKEN_KEY, next)
-                .is_err()
-                .then(|| next.clone());
+            sign_in.unsaved = None;
+            if self.secrets.set(REFRESH_TOKEN_KEY, next).is_err() {
+                sign_in.unsaved = Some(next.clone());
+                // Used up, so it mustn't be tried at the next start.
+                let _ = self.secrets.delete(REFRESH_TOKEN_KEY);
+            }
         }
         sign_in.session = Some(session(&tokens));
         Ok(tokens.access_token)

@@ -11,7 +11,13 @@ import {
 } from "./task";
 import { parseTaskPrefs } from "./taskPrefs";
 
-const form: TaskForm = { threadId: 7, messageId: 3, subject: "Rental form", inInbox: true };
+const form: TaskForm = {
+  threadId: 7,
+  messageId: 3,
+  subject: "Rental form",
+  inInbox: true,
+  more: false,
+};
 const now = new Date(2026, 11, 27, 23, 30);
 
 describe("the form's fields", () => {
@@ -26,7 +32,8 @@ describe("the form's fields", () => {
 
   it("are what was typed when it opens again", () => {
     const typed = { messageId: 3, title: "Call Priya", due: null, notes: "At noon", link: false };
-    expect(startingDraft({ ...form, typed }, "2026-12-27")).toEqual({
+    const refused = { id: 1, task: typed, threadId: 7, error: "Couldn’t reach Todoist." };
+    expect(startingDraft({ ...form, refused }, "2026-12-27")).toEqual({
       title: "Call Priya",
       due: null,
       notes: "At noon",

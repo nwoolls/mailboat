@@ -147,6 +147,7 @@ import settingsDefaults from "./settingsDefaults.json";
 import type {
   EmailTask,
   NewEmailTask,
+  RefusedEmailTask,
   TaskApp,
   TaskFields,
 } from "../../src/platform/tauri/bindings";
@@ -438,6 +439,10 @@ const onboardingParams = new URLSearchParams(location.search);
 /** The made-up Todoist (`todoist_connect` and the `email_task` commands). */
 let taskApp: TaskApp | null = onboardingParams.has("todoist") ? "todoist" : null;
 const emailTasks: (EmailTask & { messageId: number })[] = [];
+/** The ones it didn't take, until their forms are sent again or closed. */
+let refusedTasks: RefusedEmailTask[] = [];
+const sentTasks = new Map<number, NewEmailTask>();
+let leftAsked = false;
 const currentSettings = () => answer("settings_get", {}) as object;
 /** `?mode=shell`: whether the account was removed (the fake list then answers empty). */
 let shellAccountRemoved = false;
@@ -2095,6 +2100,13 @@ const answer = (cmd: string, args: unknown): unknown => {
     // recorded; `__failTask(kind, message)` refuses the next task sent, and
     // `&unsent=waiting` or `maybe` starts with one an earlier run left.
     case "todoist_connect":
+      // `__failConnect`: the next one ends with this message.
+      if ((window as unknown as { __failConnect?: string }).__failConnect) {
+        const w = window as unknown as { __failConnect?: string };
+        const refusal = { kind: "task_app", message: w.__failConnect };
+        w.__failConnect = undefined;
+        throw refusal;
+      }
       taskApp = "todoist";
       return { ...currentSettings(), taskApp };
     case "todoist_disconnect":
@@ -2103,10 +2115,12 @@ const answer = (cmd: string, args: unknown): unknown => {
     case "todoist_connect_cancel":
       return null;
     case "email_task_add": {
-      const { task } = args as { task: NewEmailTask };
+      const { task, replaces } = args as { task: NewEmailTask; replaces: number | null };
       record(`email_task_add ${JSON.stringify(task)}`);
+      refusedTasks = refusedTasks.filter((t) => t.id !== replaces);
       const { messageId, title, due } = task;
-      const id = emailTasks.length + 1;
+      const id = sentTasks.size + 1;
+      sentTasks.set(id, task);
       emailTasks.push({ messageId, id, app: "todoist", title, due, canOpen: false });
       return emailTasks.at(-1);
     }
@@ -2126,15 +2140,20 @@ const answer = (cmd: string, args: unknown): unknown => {
       if (refused) {
         w.__failTask = undefined;
         emailTasks.splice(at, 1);
+        const task = sentTasks.get(id)!;
+        refusedTasks.push({ id, task, threadId: openedThread ?? 1, error: refused.message });
         if (refused.kind === "task_app_signed_out") taskApp = null;
         throw refused;
       }
       if (at >= 0) emailTasks[at]!.canOpen = true;
       return null;
     }
-    case "email_task_forget":
-      record(`email_task_forget ${(args as { id: number }).id}`);
+    case "email_task_forget": {
+      const { id } = args as { id: number };
+      record(`email_task_forget ${id}`);
+      refusedTasks = refusedTasks.filter((t) => t.id !== id);
       return null;
+    }
     case "email_task_open":
       record(`email_task_open ${(args as { id: number }).id}`);
       return null;
@@ -2146,10 +2165,17 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "email_tasks_unsent": {
       const left = new URLSearchParams(location.search).get("unsent");
-      if (!left) return [];
-      const task = { messageId: 1, title: "Call Priya", due: null, notes: "At noon", link: true };
-      return [{ id: 90, task, threadId: 1, maybeAdded: left === "maybe" }];
+      if (left === "maybe" && !leftAsked) {
+        leftAsked = true;
+        const task = { messageId: 1, title: "Call Priya", due: null, notes: "At noon", link: true };
+        const error = "This may already be in Todoist. Check there before adding it again.";
+        refusedTasks.push({ id: 90, task, threadId: 1, error });
+      }
+      return { waiting: left === "waiting" ? [90] : [], refused: [...refusedTasks] };
     }
+    case "ai_cancel":
+      record(`ai_cancel ${(args as { requestId: number }).requestId}`);
+      return null;
     case "ai_task_fields":
       record("ai_task_fields");
       // Answers when the test says.

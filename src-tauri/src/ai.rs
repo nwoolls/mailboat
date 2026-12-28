@@ -46,6 +46,9 @@ pub struct AiState {
     helper: Option<PathBuf>,
     /// Requests that can be cancelled, by the window's request ID.
     jobs: Mutex<HashMap<u32, tauri::async_runtime::JoinHandle<()>>>,
+    /// Requests still getting ready (`starting`), and whether they were
+    /// cancelled meanwhile.
+    starting: Mutex<HashMap<u32, bool>>,
     /// Signalled by `ai_connect_cancel` to stop waiting for a sign-in.
     connect_cancel: tokio::sync::Notify,
     /// Claude's subscription limits, as of its latest answer.
@@ -67,6 +70,7 @@ impl AiState {
         Self {
             helper,
             jobs: Mutex::new(HashMap::new()),
+            starting: Mutex::new(HashMap::new()),
             connect_cancel: tokio::sync::Notify::new(),
             limits: Mutex::new(Vec::new()),
             codex_catalog: Mutex::new(None),
@@ -80,6 +84,9 @@ impl AiState {
     /// stops the provider's program, and the queue of one-line summaries is
     /// emptied. The one summary being written at that moment isn't stopped.
     pub fn stop_all(&self) {
+        for cancelled in self.starting.lock().unwrap().values_mut() {
+            *cancelled = true;
+        }
         let jobs: Vec<_> = self.jobs.lock().unwrap().drain().collect();
         for (_, job) in jobs {
             job.abort();
@@ -167,10 +174,17 @@ async fn cancellable<T: Send + 'static>(
     work: impl std::future::Future<Output = mail_core::Result<T>> + Send + 'static,
 ) -> CmdResult<T> {
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let handle = tauri::async_runtime::spawn(async move {
-        let _ = tx.send(work.await);
-    });
-    ai.jobs.lock().unwrap().insert(request_id, handle);
+    {
+        // Held until it's in `jobs`, so `ai_cancel` finds it in one or the other.
+        let mut starting = ai.starting.lock().unwrap();
+        if starting.remove(&request_id) == Some(true) {
+            return Err(CoreError::Cancelled.into());
+        }
+        let handle = tauri::async_runtime::spawn(async move {
+            let _ = tx.send(work.await);
+        });
+        ai.jobs.lock().unwrap().insert(request_id, handle);
+    }
     let result = rx.await;
     ai.jobs.lock().unwrap().remove(&request_id);
     match result {
@@ -665,6 +679,9 @@ pub async fn ai_task_fields(
     let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
     let gmail = state.gmail_for(account).ok().map(|g| g.interactive());
     let db = state.db.clone();
+    // Finding the programs can take a moment (Codex lists its models), and
+    // the form may be closed or skipped by then.
+    ai.starting.lock().unwrap().insert(request_id, false);
     let programs = ai.programs_for(&saved).await;
     let (fields, raw) = cancellable(&ai, request_id, async move {
         tasks::task_fields(&db, gmail.as_ref(), &programs, provider, message_id).await
@@ -677,6 +694,11 @@ pub async fn ai_task_fields(
 #[tauri::command]
 #[specta::specta]
 pub fn ai_cancel(ai: State<'_, AiState>, request_id: u32) {
+    let mut starting = ai.starting.lock().unwrap();
+    if let Some(cancelled) = starting.get_mut(&request_id) {
+        *cancelled = true;
+        return;
+    }
     let job = ai.jobs.lock().unwrap().remove(&request_id);
     if let Some(job) = job {
         // Drops the request, which stops the provider's program.

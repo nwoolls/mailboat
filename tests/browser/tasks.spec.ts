@@ -16,6 +16,8 @@ type W = {
   __order?: string[];
   __fillTask?: (fields: { title: string | null; due: string | null; notes: string | null }) => void;
   __failTask?: { kind: string; message: string };
+  __failConnect?: string;
+  __refuseThreads?: number[];
 };
 const asked = (page: Page, name: string) =>
   page.evaluate(
@@ -164,8 +166,11 @@ test("Skip, or an answer with nothing in it, shows the defaults", async ({ page 
   const requests = async () => (await asked(page, "ai_task_fields")).length;
   await page.keyboard.press("Shift+T");
   await expect.poll(requests).toBeGreaterThan(0);
+  const stopped = (await asked(page, "ai_cancel")).length;
   await form(page).getByRole("button", { name: "Skip" }).click();
   await defaults();
+  // The provider is told to stop, too.
+  await expect.poll(async () => (await asked(page, "ai_cancel")).length).toBe(stopped + 1);
   await expect(title).toBeFocused();
   // Its late answer changes nothing.
   await answer("Too late");
@@ -201,6 +206,12 @@ test("a task that couldn't be added comes back with what was typed", async ({ pa
   await expect(card(page)).toHaveCount(0);
   // Archived already, so that isn't offered again.
   await expect(form(page).getByLabel("Archive the email")).toHaveCount(0);
+  // Why connecting failed is said in the form, not under it.
+  await page.evaluate(() => {
+    (window as unknown as W).__failConnect = "Couldn’t reach Todoist.";
+  });
+  await form(page).getByRole("button", { name: "Connect Todoist…" }).click();
+  await expect(form(page).getByRole("alert")).toHaveText("Couldn’t reach Todoist.");
   // Connected again from here, which adds nothing by itself.
   await form(page).getByRole("button", { name: "Connect Todoist…" }).click();
   await expect(form(page).getByRole("button", { name: "Add to Todoist" })).toBeEnabled();
@@ -221,7 +232,43 @@ test("what an earlier run left is sent, or asked about if it may have arrived", 
   await page.goto(`${SHELL}&todoist=1&unsent=maybe`);
   await expect(form(page).getByRole("alert")).toContainText("may already be in Todoist");
   await expect(form(page).getByLabel("Title")).toHaveValue("Call Priya");
-  expect(await asked(page, "email_task_")).toEqual(["email_task_forget 90"]);
+  // Rust keeps it until the form is closed.
+  expect(await asked(page, "email_task_")).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(form(page)).toHaveCount(0);
+  await expect.poll(() => asked(page, "email_task_")).toEqual(["email_task_forget 90"]);
+});
+
+test("a second press doesn't add a second task", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Shift+T");
+  // Both before React draws the button off, as a double click can be.
+  await form(page)
+    .getByRole("button", { name: "Add to Todoist" })
+    .evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
+  await expect(form(page)).toHaveCount(0);
+  expect(await asked(page, "email_task_add")).toHaveLength(1);
+});
+
+test("when the archive is refused, its toast's Undo still takes back the task", async ({
+  page,
+}) => {
+  await open(page);
+  await page.keyboard.press("Shift+T");
+  await page.evaluate(() => {
+    (window as unknown as W).__refuseThreads = Array.from({ length: 50 }, (_, i) => i);
+  });
+  await form(page).getByRole("button", { name: "Add to Todoist" }).click();
+  await expect(page.getByText(/^Task added, but couldn’t archive the email/)).toBeVisible();
+  await expect(card(page)).toBeVisible();
+  await undo(page).click();
+  await expect(card(page)).toHaveCount(0);
+  await page.clock.fastForward(UNDO_OVER_MS);
+  expect(await asked(page, "email_task_undo")).toEqual(["email_task_undo 1"]);
+  expect(await asked(page, "email_task_send")).toEqual([]);
 });
 
 test("the menus have it once Todoist is connected, and ⌘K shows where to connect it", async ({
@@ -254,4 +301,12 @@ test("the menus have it once Todoist is connected, and ⌘K shows where to conne
   });
   await page.getByRole("menuitem", { name: "Create a task…" }).click();
   await expect(form(page)).toBeVisible();
+});
+
+test("with several emails, the form says the whole conversation is archived", async ({ page }) => {
+  await open(page, "&todoist=1&conversation=all");
+  await page.keyboard.press("Shift+T");
+  await expect(form(page).getByLabel("Archive the conversation")).toBeChecked();
+  await form(page).getByRole("button", { name: "Add to Todoist" }).click();
+  await expect(page.getByText("Task added and conversation archived")).toBeVisible();
 });

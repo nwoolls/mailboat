@@ -254,10 +254,10 @@ import {
   useThreads,
   useLicense,
 } from "../shared/lib/queries";
-import type { NewEmailTask, SavedSearch } from "../platform/tauri/bindings";
+import type { NewEmailTask, RefusedEmailTask, SavedSearch } from "../platform/tauri/bindings";
 import { taskEmail, type TaskForm } from "../features/tasks/model/task";
 import { TaskDialog } from "../features/tasks/ui/TaskDialog";
-import { useSendTasks } from "../features/tasks/ui/useSendTasks";
+import { useSendTasks, type WaitingTask } from "../features/tasks/ui/useSendTasks";
 import {
   draftSelection,
   keepsRead,
@@ -1253,7 +1253,7 @@ export function Shell() {
       said = false,
       // Something else done with it, said in the same toast: what the toast
       // says instead, and what its Undo also takes back.
-      also?: { message: string; undo: () => void },
+      also?: { message: string; refused: string } & WaitingTask,
     ) {
       if (ids.length === 0) return;
       // Marked read or unread by hand: the button follows that from now on,
@@ -1369,7 +1369,10 @@ export function Shell() {
           if (undoPressed) undoOf(result);
           // An Undo that failed says so instead: what was refused stayed
           // where Undo would have left it.
-          if (result.error && !result.undoFailed)
+          if (result.error && !result.undoFailed) {
+            // What Undo also takes back waits for this toast's too, or has
+            // gone by now; with it goes all there is to undo here.
+            const held = !undoPressed && (also?.hold() ?? true);
             showToast({
               tone: "error",
               message: partlyRefusedMessage(
@@ -1381,7 +1384,7 @@ export function Shell() {
               // Undo here puts back what went through, as the toast it
               // replaces would have.
               action:
-                message && !fromUndo && !undoPressed
+                message && !fromUndo && !undoPressed && held
                   ? {
                       label: "Undo",
                       undo: true,
@@ -1398,12 +1401,16 @@ export function Shell() {
                     }
                   : undefined,
             });
+          }
           return result;
         },
         (error: Error) => {
+          // The task waits for this toast's Undo, unless it has gone by now.
+          const task = !undoPressed && also?.hold() ? also : null;
           showToast({
             tone: "error",
-            message: `Couldn’t ${actionVerb(action)}: ${error.message}`,
+            message: `${also?.refused ?? `Couldn’t ${actionVerb(action)}`}: ${error.message}`,
+            action: task ? { label: "Undo", undo: true, run: task.undo } : undefined,
           });
           return null;
         },
@@ -1514,11 +1521,35 @@ export function Shell() {
   // "Create a task…": the form for one email, or for a conversation's
   // newest (`taskEmail`). Without a task app yet, where to connect one.
   const taskApp = useAppSettings().data?.taskApp ?? null;
-  const showTaskForm = (form: TaskForm) => {
-    const run = ++taskFormRuns;
-    setTaskForms((forms) => [...forms, { ...form, run }]);
+  // Tasks that weren't added: a form each, unless it's open already.
+  const askAboutTasks = (refused: RefusedEmailTask[]) => {
+    for (const task of refused)
+      void unwrap(commands.threadGet(task.threadId)).then(
+        ({ thread, messages }) => {
+          const run = ++taskFormRuns;
+          setTaskForms((forms) =>
+            forms.some((f) => f.refused?.id === task.id)
+              ? forms
+              : [
+                  ...forms,
+                  {
+                    run,
+                    threadId: task.threadId,
+                    messageId: task.task.messageId,
+                    subject: task.task.title,
+                    inInbox: thread.inInbox,
+                    more: messages.length > 1,
+                    refused: task,
+                  },
+                ],
+          );
+        },
+        () => {
+          // Kept in Rust, which asks about it at the next start.
+        },
+      );
   };
-  const addTask = useSendTasks(showTaskForm, accountsQuery.isSuccess);
+  const addTask = useSendTasks(askAboutTasks, accountsQuery.isSuccess);
   const createTask = async (threadId: ThreadId, messageId?: MessageId) => {
     if (taskApp === null) {
       setSubscriptions(null);
@@ -1542,6 +1573,7 @@ export function Shell() {
                 messageId: email.id,
                 subject: email.subject,
                 inInbox: thread.inInbox,
+                more: messages.length > 1,
               },
             ],
       );
@@ -1557,12 +1589,16 @@ export function Shell() {
     task: NewEmailTask,
     archive: boolean,
   ) => {
-    // Should it fail, the form comes back for an email that is archived by then.
-    const undo = await addTask({ ...form, inInbox: form.inInbox && !archive }, task);
+    const waiting = await addTask(task, form.refused?.id ?? null);
     setTaskForms((forms) => forms.filter((f) => f.run !== form.run));
     if (archive) {
       // One toast for both, whose Undo takes back both.
-      const also = { message: "Task added and email archived", undo };
+      const what = form.more ? "conversation" : "email";
+      const also = {
+        ...waiting,
+        message: `Task added and ${what} archived`,
+        refused: `Task added, but couldn’t archive the ${what}`,
+      };
       actNow.current(
         { kind: "archive", archived: true },
         [form.threadId],
@@ -1571,7 +1607,15 @@ export function Shell() {
         false,
         also,
       );
-    } else showToast({ message: "Task added", action: { label: "Undo", undo: true, run: undo } });
+    } else
+      showToast({
+        message: "Task added",
+        action: { label: "Undo", undo: true, run: waiting.undo },
+      });
+  };
+  const closeTaskForm = (form: TaskForm & { run: number }) => {
+    setTaskForms((forms) => forms.filter((f) => f.run !== form.run));
+    if (form.refused) void commands.emailTaskForget(form.refused.id);
   };
   // One email's own actions (its buttons and menu in the reader, and ⌘K's
   // "This email"), each as the conversation's command does it, for that
@@ -3189,7 +3233,7 @@ export function Shell() {
           form={taskForms[0]}
           provider={fillsIn(ai, aiStatus)}
           onAdd={(task, archive) => submitTask(taskForms[0]!, task, archive)}
-          onClose={() => setTaskForms((forms) => forms.slice(1))}
+          onClose={() => closeTaskForm(taskForms[0]!)}
         />
       )}
       {originalFor !== null && (

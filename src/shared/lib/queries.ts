@@ -924,9 +924,9 @@ const TODOIST_CONNECT = ["todoistConnect"];
 /**
  * Connects Todoist through the browser (Settings → Integrations, and a task
  * whose sign-in had ended). `waiting` is for the browser, wherever it was
- * started.
+ * started. `onFailed`: for a failure said somewhere else than in a toast.
  */
-export function useTodoistConnect() {
+export function useTodoistConnect(onFailed?: (message: string) => void) {
   const qc = useQueryClient();
   const waiting = useIsMutating({ mutationKey: TODOIST_CONNECT }) > 0;
   const { mutate } = useMutation({
@@ -938,7 +938,8 @@ export function useTodoistConnect() {
     },
     onError: (e) => {
       if (e instanceof IpcError && e.kind === "cancelled") return;
-      showToast({ tone: "error", message: e.message });
+      if (onFailed) onFailed(e.message);
+      else showToast({ tone: "error", message: e.message });
     },
   });
   return { waiting, connect: () => mutate(), cancel: () => void commands.todoistConnectCancel() };

@@ -2,7 +2,7 @@
 //! task app they go to (Settings → Integrations). In demo mode the task app
 //! is made up: connecting and adding ask nothing of anyone.
 
-use mail_core::email_tasks::{self, EmailTask, NewEmailTask, Target, UnsentEmailTask};
+use mail_core::email_tasks::{self, EmailTask, NewEmailTask, Target, UnsentEmailTasks};
 use mail_core::model::{EmailTaskId, MessageId};
 use mail_core::settings::{self, AppSettings, TaskApp};
 use mail_core::CoreError;
@@ -61,15 +61,19 @@ pub async fn todoist_disconnect(state: State<'_, AppState>) -> CmdResult<AppSett
 }
 
 /// Saves the form's task. `email_task_send` takes it to the task app, once
-/// it can no longer be undone.
+/// it can no longer be undone. `replaces`: the refused task whose form it is.
 #[tauri::command]
 #[specta::specta]
-pub fn email_task_add(state: State<'_, AppState>, task: NewEmailTask) -> CmdResult<EmailTask> {
+pub fn email_task_add(
+    state: State<'_, AppState>,
+    task: NewEmailTask,
+    replaces: Option<EmailTaskId>,
+) -> CmdResult<EmailTask> {
     let conn = state.db.conn();
     let app = settings::load(&conn)?.task_app.ok_or_else(|| {
         CoreError::TaskAppSignedOut("Connect a task app in Settings → Integrations first.".into())
     })?;
-    Ok(email_tasks::add(&conn, app, &task)?)
+    Ok(email_tasks::add(&conn, app, &task, replaces)?)
 }
 
 /// Undo: false when the task has already gone.
@@ -79,8 +83,8 @@ pub fn email_task_undo(state: State<'_, AppState>, id: EmailTaskId) -> CmdResult
     Ok(email_tasks::undo(&state.db.conn(), id)?)
 }
 
-/// Takes a saved task to the task app. When that fails it's no longer saved
-/// here. A sign-in that ended counts as disconnected from here on.
+/// Takes a saved task to the task app. When that fails, `email_tasks_unsent`
+/// has it with the reason. A sign-in that ended counts as disconnected from here on.
 #[tauri::command]
 #[specta::specta]
 pub async fn email_task_send(state: State<'_, AppState>, id: EmailTaskId) -> CmdResult<()> {
@@ -103,14 +107,14 @@ pub fn email_tasks(state: State<'_, AppState>, message_id: MessageId) -> CmdResu
     Ok(email_tasks::for_message(&state.db.conn(), message_id)?)
 }
 
-/// What the last run left unsent, to send now.
+/// The tasks still to send, and the ones to ask the person about.
 #[tauri::command]
 #[specta::specta]
-pub fn email_tasks_unsent(state: State<'_, AppState>) -> CmdResult<Vec<UnsentEmailTask>> {
+pub fn email_tasks_unsent(state: State<'_, AppState>) -> CmdResult<UnsentEmailTasks> {
     Ok(email_tasks::unsent(&state.db.conn())?)
 }
 
-/// Forgets a task here without sending it (its form is open again).
+/// Forgets a refused task: its form was closed.
 #[tauri::command]
 #[specta::specta]
 pub fn email_task_forget(state: State<'_, AppState>, id: EmailTaskId) -> CmdResult<()> {

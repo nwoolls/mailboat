@@ -52,7 +52,7 @@ export function TaskDialog({
   const title = useRef<HTMLInputElement>(null);
   const notes = useRef<HTMLTextAreaElement>(null);
   // Read when the form opens; it opens again (a new one) for another email.
-  const [asked] = useState(form.typed ? null : provider);
+  const [asked] = useState(form.refused ? null : provider);
   const [{ draft, changed, fill }, setState] = useState<State>(() => ({
     draft: startingDraft(form, localDay(new Date())),
     changed: new Set(),
@@ -70,7 +70,7 @@ export function TaskDialog({
   const look = (key: keyof TaskDraft) =>
     fill === "filled" && !changed.has(key) ? "ai-arrive" : "";
   const { archive } = taskPrefs.use();
-  const [error, setError] = useState(form.error ?? null);
+  const [error, setError] = useState(form.refused?.error ?? null);
   const [busy, setBusy] = useState(false);
   // The date's field and its "Add a due date" take each other's place, so
   // the one that comes takes the focus the other had.
@@ -83,17 +83,18 @@ export function TaskDialog({
   };
   const app = TASK_APP_NAMES.todoist;
   const connected = useAppSettings().data?.taskApp != null;
-  const todoist = useTodoistConnect();
+  // Said here: a toast would be under the form.
+  const todoist = useTodoistConnect(setError);
 
   useEffect(() => {
     const el = ref.current;
     el?.showModal();
     // One that opens again by itself can come while the person is typing
     // somewhere else, so no field takes what they type next.
-    if (form.error) el?.focus();
+    if (form.refused) el?.focus();
     else title.current?.select();
     return () => el?.close();
-  }, [form.error]);
+  }, [form.refused]);
 
   const { messageId } = form;
   useEffect(() => {
@@ -121,13 +122,17 @@ export function TaskDialog({
 
   // Not while fields wait: what's added is what the form shows.
   const canAdd = connected && !busy && !reading && draft.title.trim() !== "";
+  // A second press can come before the button is seen to be off.
+  const adding = useRef(false);
   const add = () => {
-    if (!canAdd) return;
+    if (!canAdd || adding.current) return;
+    adding.current = true;
     setBusy(true);
     setError(null);
     onAdd({ messageId, ...draft }, form.inInbox && archive).catch((e: unknown) => {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
+      adding.current = false;
     });
   };
 
@@ -302,7 +307,7 @@ export function TaskDialog({
                 checked={archive}
                 onChange={(e) => taskPrefs.set({ archive: e.target.checked })}
               />
-              Archive the email
+              Archive the {form.more ? "conversation" : "email"}
             </label>
           )}
           <button type="button" disabled={busy} onClick={onClose} className={BUTTON}>
@@ -320,7 +325,15 @@ export function TaskDialog({
             </button>
           ) : (
             // The sign-in ended: connected again here, so nothing typed is lost.
-            <button key="connect" type="button" onClick={todoist.connect} className={PRIMARY}>
+            <button
+              key="connect"
+              type="button"
+              onClick={() => {
+                setError(null);
+                todoist.connect();
+              }}
+              className={PRIMARY}
+            >
               Connect {app}…
             </button>
           )}

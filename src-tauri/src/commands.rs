@@ -410,6 +410,8 @@ pub async fn data_delete_all(
     ai: State<'_, crate::ai::AiState>,
 ) -> CmdResult<DataDeleted> {
     let _signing_in = take_sign_in_lock(&state).await;
+    // Nor to Todoist, whose sign-in may be waiting for the browser.
+    state.todoist_cancel.notify_waiters();
     // Nothing from an AI request may be written into what is being deleted.
     ai.stop_all();
     // Nor from an import, which ends before any sign-in does.

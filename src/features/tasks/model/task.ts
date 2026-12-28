@@ -3,6 +3,7 @@ import type {
   MessageId,
   MessageMeta,
   NewEmailTask,
+  RefusedEmailTask,
   TaskApp,
   TaskFields,
   ThreadId,
@@ -10,7 +11,7 @@ import type {
 
 export const TASK_APP_NAMES: Record<TaskApp, string> = { todoist: "Todoist" };
 
-/** A task's form to show: a new one, or one that couldn't be added. */
+/** A task's form to show: a new one, or one for a task that wasn't added. */
 export type TaskForm = {
   threadId: ThreadId;
   messageId: MessageId;
@@ -18,10 +19,10 @@ export type TaskForm = {
   subject: string;
   /** The conversation is in the Inbox, so archiving it can be offered. */
   inInbox: boolean;
-  /** What was typed, when the form opens again after a failure. */
-  typed?: NewEmailTask;
-  /** Why it opened again. */
-  error?: string;
+  /** The conversation has other emails, which archiving takes along. */
+  more: boolean;
+  /** The task that wasn't added, when the form opens again for it. */
+  refused?: RefusedEmailTask;
 };
 
 /** The fields a person can change. */
@@ -36,8 +37,8 @@ export function localDay(day: Date): string {
 
 /** The form's starting fields: the subject, due today, with the link. */
 export function startingDraft(form: TaskForm, today: string): TaskDraft {
-  if (form.typed) {
-    const { title, due, notes, link } = form.typed;
+  if (form.refused) {
+    const { title, due, notes, link } = form.refused.task;
     return { title, due, notes, link };
   }
   return { title: form.subject, due: today, notes: "", link: true };

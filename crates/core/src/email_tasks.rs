@@ -4,8 +4,9 @@
 //! The form's task is saved here first (`add`), and goes to the task app
 //! (`todoist`) a few seconds later (`send`), once Undo is over: the app may
 //! only add tasks, so it couldn't take one back. Saved, so quitting in
-//! between doesn't lose it: the next start sends it (`unsent`). One whose
-//! sending was cut off may have arrived, so it's never sent again on its own.
+//! between doesn't lose it: the next start sends it (`unsent`). One that
+//! wasn't added, or may have been, stays here until the person has sent its
+//! form again or closed it. It's never sent again on its own.
 //!
 //! What's kept is only for the line on the email. The app can't read the
 //! task app, so it doesn't know what became of the task there.
@@ -15,7 +16,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::db::{now_millis, store, Db};
+use crate::db::{accounts, now_millis, store, Db};
 use crate::error::{CoreError, Result};
 use crate::model::{EmailTaskId, MessageId, ThreadId};
 use crate::settings::TaskApp;
@@ -47,16 +48,28 @@ pub struct EmailTask {
     pub can_open: bool,
 }
 
-/// A task from an earlier run that never got its answer.
+/// The tasks not in the task app that are still to be dealt with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub struct UnsentEmailTask {
+pub struct UnsentEmailTasks {
+    /// Still to send, oldest first.
+    pub waiting: Vec<EmailTaskId>,
+    /// To ask the person about, oldest first.
+    pub refused: Vec<RefusedEmailTask>,
+}
+
+/// A task that wasn't added, or may not have been.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RefusedEmailTask {
     pub id: EmailTaskId,
     pub task: NewEmailTask,
     pub thread_id: ThreadId,
-    /// The app quit while the task app was being asked: it may be there.
-    pub maybe_added: bool,
+    /// Why, for people.
+    pub error: String,
 }
+
+const CUT_OFF: &str = "This may already be in Todoist. Check there before adding it again.";
 
 /// Where tasks go: the person's own task app, or the demo's made-up one,
 /// which asks nothing of anyone.
@@ -75,8 +88,14 @@ pub fn gmail_link(account_email: &str, gmail_message_id: &str) -> String {
     )
 }
 
-/// Saves a task for `send` to take to `app`.
-pub fn add(conn: &Connection, app: TaskApp, task: &NewEmailTask) -> Result<EmailTask> {
+/// Saves a task for `send` to take to `app`. `replaces`: the refused one
+/// whose form this comes from.
+pub fn add(
+    conn: &Connection,
+    app: TaskApp,
+    task: &NewEmailTask,
+    replaces: Option<EmailTaskId>,
+) -> Result<EmailTask> {
     let title = task.title.trim();
     if title.is_empty() {
         return Err(CoreError::Invalid("The task needs a title.".into()));
@@ -84,15 +103,21 @@ pub fn add(conn: &Connection, app: TaskApp, task: &NewEmailTask) -> Result<Email
     if title.chars().count() > todoist::MAX_TITLE {
         return Err(CoreError::Invalid("The title is too long.".into()));
     }
-    if task.notes.chars().count() > todoist::MAX_NOTES {
-        return Err(CoreError::Invalid("The notes are too long.".into()));
-    }
     if let Some(due) = &task.due {
         due.parse::<jiff::civil::Date>()
             .map_err(|_| CoreError::Invalid("The due date isn’t a date.".into()))?;
     }
     let (account, gmail_id) = store::message_gmail_ref(conn, task.message_id)?;
-    conn.execute(
+    let email = accounts::get(conn, account)?.email;
+    let link = task.link.then(|| gmail_link(&email, &gmail_id));
+    if with_link(task.notes.trim(), link).chars().count() > todoist::MAX_NOTES {
+        return Err(CoreError::Invalid("The notes are too long.".into()));
+    }
+    let tx = conn.unchecked_transaction()?;
+    if let Some(id) = replaces {
+        forget(&tx, id)?;
+    }
+    tx.execute(
         "INSERT INTO email_tasks
            (account_id, gmail_message_id, app, title, due, notes, link, state, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'waiting', ?8)",
@@ -107,13 +132,24 @@ pub fn add(conn: &Connection, app: TaskApp, task: &NewEmailTask) -> Result<Email
             now_millis()
         ],
     )?;
+    let id = EmailTaskId(tx.last_insert_rowid());
+    tx.commit()?;
     Ok(EmailTask {
-        id: EmailTaskId(conn.last_insert_rowid()),
+        id,
         app,
         title: title.into(),
         due: task.due.clone(),
         can_open: false,
     })
+}
+
+/// The notes as they're sent, ending with the link.
+fn with_link(notes: &str, link: Option<String>) -> String {
+    match link {
+        Some(link) if notes.is_empty() => link,
+        Some(link) => format!("{notes}\n\n{link}"),
+        None => notes.into(),
+    }
 }
 
 /// Drops a task that hasn't been sent; false when it's too late for that.
@@ -124,8 +160,8 @@ pub fn undo(conn: &Connection, id: EmailTaskId) -> Result<bool> {
     )? > 0)
 }
 
-/// Takes a saved task to the task app. One that isn't added is forgotten
-/// here: the window has it, and opens its form again with the reason.
+/// Takes a saved task to the task app. One that isn't added stays, with the
+/// reason, for `unsent` to give to the window.
 pub async fn send(db: &Db, target: Target<'_>, id: EmailTaskId) -> Result<()> {
     let task = {
         let conn = db.conn();
@@ -152,13 +188,8 @@ pub async fn send(db: &Db, target: Target<'_>, id: EmailTaskId) -> Result<()> {
             },
         )?
     };
-    let (title, due, mut notes, link, gmail_id, email) = task;
-    if link {
-        if !notes.is_empty() {
-            notes.push_str("\n\n");
-        }
-        notes.push_str(&gmail_link(&email, &gmail_id));
-    }
+    let (title, due, notes, link, gmail_id, email) = task;
+    let notes = with_link(&notes, link.then(|| gmail_link(&email, &gmail_id)));
     let added = match target {
         Target::Todoist(todoist) => todoist.add(&title, &notes, due.as_deref()).await,
         Target::Demo => Ok(Some("demo".into())),
@@ -173,24 +204,45 @@ pub async fn send(db: &Db, target: Target<'_>, id: EmailTaskId) -> Result<()> {
             Ok(())
         }
         Err(e) => {
-            forget(&conn, id)?;
+            let state = match e {
+                CoreError::MaybeSent(_) => "unsure",
+                _ => "failed",
+            };
+            conn.execute(
+                "UPDATE email_tasks SET state = ?2, error = ?3 WHERE id = ?1",
+                params![id, state, e.to_string()],
+            )?;
             Err(e)
         }
     }
 }
 
-/// Forgets a task here (one in the task app stays there).
+/// Forgets a refused task: its form was closed.
 pub fn forget(conn: &Connection, id: EmailTaskId) -> Result<()> {
-    conn.execute("DELETE FROM email_tasks WHERE id = ?1", [id])?;
+    conn.execute(
+        "DELETE FROM email_tasks WHERE id = ?1 AND state IN ('failed', 'unsure')",
+        [id],
+    )?;
     Ok(())
 }
 
-/// The tasks made from an email, oldest first.
+/// At the app's start, before anything is sent: a task the last run was
+/// sending when it ended may be in the task app.
+pub fn settle_cut_off(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "UPDATE email_tasks SET state = 'unsure', error = ?1 WHERE state = 'sending'",
+        [CUT_OFF],
+    )?;
+    Ok(())
+}
+
+/// The tasks made from an email, oldest first, without the refused ones.
 pub fn for_message(conn: &Connection, message: MessageId) -> Result<Vec<EmailTask>> {
     let (account, gmail_id) = store::message_gmail_ref(conn, message)?;
     let mut stmt = conn.prepare(
         "SELECT id, title, due, state = 'added' AND app_task_id IS NOT NULL
-         FROM email_tasks WHERE account_id = ?1 AND gmail_message_id = ?2 ORDER BY id",
+         FROM email_tasks WHERE account_id = ?1 AND gmail_message_id = ?2
+           AND state NOT IN ('failed', 'unsure') ORDER BY id",
     )?;
     let tasks = stmt
         .query_map(params![account, gmail_id], |r| {
@@ -221,18 +273,23 @@ pub fn url(conn: &Connection, id: EmailTaskId) -> Result<String> {
         .ok_or_else(|| CoreError::NotFound("That task can’t be opened.".into()))
 }
 
-/// What an earlier run left unsent, oldest first. One whose email is no
-/// longer in the cache is left out until it is again.
-pub fn unsent(conn: &Connection) -> Result<Vec<UnsentEmailTask>> {
-    let mut stmt = conn.prepare(
-        "SELECT t.id, m.id, t.title, t.due, t.notes, t.link, t.state = 'sending', m.thread_id
-         FROM email_tasks t
-         JOIN messages m ON m.account_id = t.account_id AND m.gmail_message_id = t.gmail_message_id
-         WHERE t.state <> 'added' ORDER BY t.id",
-    )?;
-    let tasks = stmt
+/// What is still to be dealt with. One on its way now isn't: a window that
+/// reloads meanwhile must leave it alone. A refused one whose email isn't in
+/// the cache is left out until it is again, as its form is about that email.
+pub fn unsent(conn: &Connection) -> Result<UnsentEmailTasks> {
+    let waiting = conn
+        .prepare("SELECT id FROM email_tasks WHERE state = 'waiting' ORDER BY id")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let refused = conn
+        .prepare(
+            "SELECT t.id, m.id, t.title, t.due, t.notes, t.link, t.error, m.thread_id
+             FROM email_tasks t
+             JOIN messages m ON m.account_id = t.account_id AND m.gmail_message_id = t.gmail_message_id
+             WHERE t.state IN ('failed', 'unsure') ORDER BY t.id",
+        )?
         .query_map([], |r| {
-            Ok(UnsentEmailTask {
+            Ok(RefusedEmailTask {
                 id: r.get(0)?,
                 task: NewEmailTask {
                     message_id: r.get(1)?,
@@ -241,10 +298,10 @@ pub fn unsent(conn: &Connection) -> Result<Vec<UnsentEmailTask>> {
                     notes: r.get(4)?,
                     link: r.get(5)?,
                 },
-                maybe_added: r.get(6)?,
+                error: r.get::<_, Option<String>>(6)?.unwrap_or_default(),
                 thread_id: r.get(7)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
-    Ok(tasks)
+    Ok(UnsentEmailTasks { waiting, refused })
 }

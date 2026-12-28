@@ -99,13 +99,17 @@ fn tasks() -> wiremock::MockBuilder {
 impl Setup {
     async fn send(&self) -> mail_core::Result<EmailTaskId> {
         let added =
-            email_tasks::add(&self.db.conn(), TaskApp::Todoist, &task(self.message)).unwrap();
+            email_tasks::add(&self.db.conn(), TaskApp::Todoist, &task(self.message), None).unwrap();
         email_tasks::send(&self.db, Target::Todoist(&self.todoist), added.id).await?;
         Ok(added.id)
     }
 
     fn saved_token(&self) -> Option<String> {
         self.secrets.get(REFRESH_TOKEN_KEY).unwrap()
+    }
+
+    fn refused(&self) -> Vec<email_tasks::RefusedEmailTask> {
+        email_tasks::unsent(&self.db.conn()).unwrap().refused
     }
 
     fn shown(&self) -> Vec<email_tasks::EmailTask> {
@@ -133,7 +137,7 @@ async fn a_task_goes_to_the_inbox_with_its_link_and_the_email_shows_it() {
         .mount(&s.server)
         .await;
 
-    let added = email_tasks::add(&s.db.conn(), TaskApp::Todoist, &task(s.message)).unwrap();
+    let added = email_tasks::add(&s.db.conn(), TaskApp::Todoist, &task(s.message), None).unwrap();
     assert!(!s.shown()[0].can_open, "still waiting out its Undo");
     email_tasks::send(&s.db, Target::Todoist(&s.todoist), added.id)
         .await
@@ -154,7 +158,8 @@ async fn a_task_goes_to_the_inbox_with_its_link_and_the_email_shows_it() {
             .query_row("SELECT notes FROM email_tasks", [], |r| r.get(0))
             .unwrap();
     assert_eq!(notes, "");
-    assert!(email_tasks::unsent(&s.db.conn()).unwrap().is_empty());
+    let left = email_tasks::unsent(&s.db.conn()).unwrap();
+    assert!(left.waiting.is_empty() && left.refused.is_empty());
 }
 
 #[tokio::test]
@@ -174,7 +179,7 @@ async fn a_task_without_link_or_date_sends_neither() {
         notes: "".into(),
         link: false,
     };
-    let added = email_tasks::add(&s.db.conn(), TaskApp::Todoist, &bare).unwrap();
+    let added = email_tasks::add(&s.db.conn(), TaskApp::Todoist, &bare, None).unwrap();
     email_tasks::send(&s.db, Target::Todoist(&s.todoist), added.id)
         .await
         .unwrap();
@@ -258,7 +263,61 @@ async fn an_error_of_todoists_own_may_have_added_the_task_and_isnt_retried() {
         s.send().await.unwrap_err(),
         CoreError::MaybeSent(_)
     ));
+    // Kept until the person deals with it, however often the window asks.
     assert!(s.shown().is_empty());
+    for _ in 0..2 {
+        let left = s.refused();
+        assert_eq!(left.len(), 1);
+        assert!(left[0].error.contains("may have been added"));
+        assert_eq!(left[0].task.notes, "To Priya.");
+    }
+    // Sent again from its form, it's one task, not two.
+    let id = s.refused()[0].id;
+    let again =
+        email_tasks::add(&s.db.conn(), TaskApp::Todoist, &task(s.message), Some(id)).unwrap();
+    assert!(s.refused().is_empty());
+    assert_eq!(s.shown().len(), 1);
+    // Closing a form forgets only a refused task.
+    email_tasks::forget(&s.db.conn(), again.id).unwrap();
+    assert_eq!(s.shown().len(), 1);
+}
+
+/// The answer to a refresh can break off halfway, with the token used up.
+#[tokio::test]
+async fn a_refresh_whose_answer_breaks_off_is_asked_again() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let s = setup().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let token = r#"{"access_token":"a1","refresh_token":"r2","expires_in":3600}"#;
+        for body in [&token[..20], token] {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = stream.read(&mut [0u8; 4096]).await.unwrap();
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                token.len()
+            );
+            stream.write_all(head.as_bytes()).await.unwrap();
+            stream.write_all(body.as_bytes()).await.unwrap();
+        }
+    });
+    tasks()
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": "1" })))
+        .expect(1)
+        .mount(&s.server)
+        .await;
+    let todoist = Todoist::with_endpoints(
+        reqwest::Client::new(),
+        s.secrets.clone(),
+        Endpoints {
+            authorize: String::new(),
+            token: base,
+            tasks: format!("{}/tasks", s.server.uri()),
+        },
+    );
+    todoist.add("Call", "", None).await.unwrap();
+    assert_eq!(s.saved_token().as_deref(), Some("r2"));
 }
 
 #[tokio::test]
@@ -274,7 +333,7 @@ async fn offline_says_so_and_keeps_the_sign_in() {
             tasks: "http://127.0.0.1:1/tasks".into(),
         },
     );
-    let added = email_tasks::add(&s.db.conn(), TaskApp::Todoist, &task(s.message)).unwrap();
+    let added = email_tasks::add(&s.db.conn(), TaskApp::Todoist, &task(s.message), None).unwrap();
     let error = email_tasks::send(&s.db, Target::Todoist(&nowhere), added.id)
         .await
         .unwrap_err();
@@ -285,7 +344,7 @@ async fn offline_says_so_and_keeps_the_sign_in() {
 #[tokio::test]
 async fn undo_works_until_the_task_is_sent() {
     let s = setup().await;
-    let added = email_tasks::add(&s.db.conn(), TaskApp::Todoist, &task(s.message)).unwrap();
+    let added = email_tasks::add(&s.db.conn(), TaskApp::Todoist, &task(s.message), None).unwrap();
     assert!(email_tasks::undo(&s.db.conn(), added.id).unwrap());
     // Undone: sending it does nothing (no request is expected).
     let error = email_tasks::send(&s.db, Target::Demo, added.id)
@@ -293,7 +352,7 @@ async fn undo_works_until_the_task_is_sent() {
         .unwrap_err();
     assert_eq!(error.kind(), "not_found");
 
-    let sent = email_tasks::add(&s.db.conn(), TaskApp::Todoist, &task(s.message)).unwrap();
+    let sent = email_tasks::add(&s.db.conn(), TaskApp::Todoist, &task(s.message), None).unwrap();
     email_tasks::send(&s.db, Target::Demo, sent.id)
         .await
         .unwrap();
@@ -304,23 +363,25 @@ async fn undo_works_until_the_task_is_sent() {
 #[tokio::test]
 async fn a_task_the_app_quit_on_is_found_at_the_next_start() {
     let s = setup().await;
-    let waiting = email_tasks::add(&s.db.conn(), TaskApp::Todoist, &task(s.message)).unwrap();
-    let cut_off = email_tasks::add(&s.db.conn(), TaskApp::Todoist, &task(s.message)).unwrap();
+    let waiting = email_tasks::add(&s.db.conn(), TaskApp::Todoist, &task(s.message), None).unwrap();
+    let cut_off = email_tasks::add(&s.db.conn(), TaskApp::Todoist, &task(s.message), None).unwrap();
     s.db.conn()
         .execute(
             "UPDATE email_tasks SET state = 'sending' WHERE id = ?1",
             [cut_off.id],
         )
         .unwrap();
+    // A window that reloads while one is on its way leaves it alone.
     let unsent = email_tasks::unsent(&s.db.conn()).unwrap();
-    assert_eq!(
-        unsent
-            .iter()
-            .map(|u| (u.id, u.maybe_added))
-            .collect::<Vec<_>>(),
-        [(waiting.id, false), (cut_off.id, true)]
-    );
-    assert_eq!(unsent[0].task.notes, "To Priya.");
+    assert_eq!(unsent.waiting, [waiting.id]);
+    assert!(unsent.refused.is_empty());
+    // The app starting again means it was cut off.
+    email_tasks::settle_cut_off(&s.db.conn()).unwrap();
+    let unsent = email_tasks::unsent(&s.db.conn()).unwrap();
+    assert_eq!(unsent.waiting, [waiting.id]);
+    assert_eq!(unsent.refused.len(), 1);
+    assert_eq!(unsent.refused[0].id, cut_off.id);
+    assert_eq!(unsent.refused[0].task.notes, "To Priya.");
     // One that may have arrived is never sent again.
     assert!(email_tasks::send(&s.db, Target::Demo, cut_off.id)
         .await
@@ -332,7 +393,7 @@ async fn tasks_stay_with_their_own_account_and_outlive_the_cached_mail() {
     let s = setup().await;
     // The same Gmail IDs in a second account.
     let other = add_email(&s.db, "jordan");
-    email_tasks::add(&s.db.conn(), TaskApp::Todoist, &task(s.message)).unwrap();
+    email_tasks::add(&s.db.conn(), TaskApp::Todoist, &task(s.message), None).unwrap();
     assert!(email_tasks::for_message(&s.db.conn(), other)
         .unwrap()
         .is_empty());
@@ -359,7 +420,7 @@ fn a_task_needs_a_title_and_a_real_date() {
     let add = |change: fn(&mut NewEmailTask)| {
         let mut t = task(message);
         change(&mut t);
-        email_tasks::add(&db.conn(), TaskApp::Todoist, &t).map_err(|e| e.kind())
+        email_tasks::add(&db.conn(), TaskApp::Todoist, &t, None).map_err(|e| e.kind())
     };
     assert_eq!(add(|t| t.title = "  ".into()).unwrap_err(), "invalid");
     assert_eq!(add(|t| t.title = "x".repeat(501)).unwrap_err(), "invalid");
@@ -367,6 +428,16 @@ fn a_task_needs_a_title_and_a_real_date() {
         add(|t| t.due = Some("2026-02-30".into())).unwrap_err(),
         "invalid"
     );
+    // The link counts too: it's sent at the end of the notes.
+    assert_eq!(
+        add(|t| t.notes = "x".repeat(16_000)).unwrap_err(),
+        "invalid"
+    );
+    assert!(add(|t| {
+        t.notes = "x".repeat(16_000);
+        t.link = false;
+    })
+    .is_ok());
     assert!(add(|_| ()).is_ok());
 }
 

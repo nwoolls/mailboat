@@ -515,6 +515,7 @@ pub fn run() {
                 },
                 WorkerTiming::default(),
             );
+            mail_core::email_tasks::settle_cut_off(&db.conn())?;
             let state = AppState::new(
                 db.clone(),
                 http,

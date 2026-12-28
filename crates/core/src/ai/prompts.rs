@@ -8,6 +8,8 @@
 //! sending), and no provider has tools, so the worst a steered model can
 //! do is write a bad summary.
 
+use std::ops::Range;
+
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -524,37 +526,66 @@ fn capitalized(text: &str) -> String {
 /// small models give a date to emails that name none. They also get the sums
 /// wrong ("Thursday" as the one after) and run the two together
 /// ("Thursday-1-31"), so where the answer starts with English words the
-/// email uses, the app works out their day itself. Otherwise all the words
-/// must be the email's, and a number in them the date's day.
+/// email uses, the app works out their day itself, reading them where they
+/// stand in the email. Words that could mean another day give none.
+/// Otherwise all the words must be the email's, and a number in them the
+/// date's day.
 fn due_date(answer: &str, thread: &ThreadText, today: Date, written: Date) -> Option<Date> {
     let last = thread.messages.last()?;
-    let email = format!(
-        " {} ",
-        plain_words(&format!("{} {}", thread.subject, last.text)).join(" ")
-    );
-    let quoted =
-        |words: &[String]| !words.is_empty() && email.contains(&format!(" {} ", words.join(" ")));
+    let email = plain_words(&format!("{} {}", thread.subject, last.text));
+    let places = |words: &[String]| -> Vec<Range<usize>> {
+        if words.is_empty() {
+            return Vec::new();
+        }
+        let at = email.windows(words.len()).enumerate();
+        at.filter(|(_, w)| *w == words)
+            .map(|(i, w)| i..i + w.len())
+            .collect()
+    };
+    let dated = answer.char_indices().find_map(|(i, _)| {
+        let date: Date = answer.get(i..i + 10)?.parse().ok()?;
+        Some((i, date))
+    });
     let said = plain_words(answer);
     let start = (1..=said.len())
         .rev()
-        .find(|n| quoted(&said[..*n]))
-        .map_or(&[][..], |n| &said[..n]);
-    if let Some(day) = named_day(start, written) {
-        return (day >= today).then_some(day);
+        .map(|n| places(&said[..n]))
+        .find(|p| !p.is_empty())
+        .unwrap_or_default();
+    let mut named = start.iter().map(|at| match named_day(&email, at, written) {
+        Named::No => month_day(&email, at, written, today),
+        named => named,
+    });
+    match named.next() {
+        // Used twice, it must mean the same day each time.
+        Some(Named::Day(day)) if named.all(|n| n == Named::Day(day)) => {
+            // A month the model reads otherwise ("mar" in Spanish) isn't sure.
+            let agreed = start.iter().all(|at| {
+                !email[at.clone()].iter().any(|w| month(w).is_some())
+                    || dated.is_none_or(|(_, d)| d.month() == day.month())
+            });
+            return (agreed && day >= today).then_some(day);
+        }
+        Some(Named::No) if named.all(|n| n == Named::No) => {}
+        Some(_) => return None,
+        None => {}
     }
-    if let Some(day) = month_day(start, written) {
-        return coming(day, today);
-    }
-    let (at, date) = answer.char_indices().find_map(|(i, _)| {
-        let date: Date = answer.get(i..i + 10)?.parse().ok()?;
-        Some((i, date))
-    })?;
+    let (at, date) = dated?;
     let words = plain_words(&answer[..at]);
     let numbers: Vec<i64> = words.iter().filter_map(|w| day_number(w)).collect();
     let fits = numbers.is_empty() || numbers.contains(&i64::from(date.day()));
-    (quoted(&words) && fits)
+    (!places(&words).is_empty() && fits)
         .then(|| coming(date, today))
         .flatten()
+}
+
+/// What English words say about a day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Named {
+    Day(Date),
+    /// A day, but not surely which.
+    Unclear,
+    No,
 }
 
 /// The words and numbers of a text, in lower case.
@@ -571,9 +602,9 @@ fn day_number(word: &str) -> Option<i64> {
     digits.parse().ok()
 }
 
-/// The day English words name, counted from the day they were written: a
-/// weekday is the next one, never the same day a week before.
-fn named_day(words: &[String], written: Date) -> Option<Date> {
+/// The day the email's words at `at` name in English, counted from the day
+/// they were written: a weekday is the next one.
+fn named_day(email: &[String], at: &Range<usize>, written: Date) -> Named {
     const WEEK: [&str; 7] = [
         "monday",
         "tuesday",
@@ -583,34 +614,58 @@ fn named_day(words: &[String], written: Date) -> Option<Date> {
         "saturday",
         "sunday",
     ];
+    let words = &email[at.clone()];
     // "Thursday, January 14" is that date, not the next Thursday.
     if words.iter().any(|w| day_number(w).is_some()) {
-        return None;
+        return Named::No;
     }
-    let has = |w: &str| words.iter().any(|x| x == w);
-    let days = if has("today") || has("tonight") {
-        0
-    } else if has("tomorrow") {
-        1
-    } else {
-        let mut named = WEEK.iter().enumerate().filter(|(_, d)| has(d));
-        let (day, _) = named.next()?;
-        // "Monday or Tuesday", "next Friday": not one sure day.
-        if named.next().is_some() || has("next") || has("after") {
-            return None;
-        }
-        let from = written.weekday().to_monday_zero_offset() as i64;
-        match (day as i64 - from).rem_euclid(7) {
-            0 => 7,
-            n => n,
-        }
+    let is_day = |w: &String| {
+        WEEK.contains(&w.as_str()) || matches!(w.as_str(), "today" | "tonight" | "tomorrow")
     };
-    written.checked_add(jiff::Span::new().days(days)).ok()
+    let mut days = at.clone().filter(|i| is_day(&email[*i]));
+    let Some(i) = days.next() else {
+        return Named::No;
+    };
+    let before = |n: usize| i.checked_sub(n).map_or("", |b| email[b].as_str());
+    let after = email.get(i + 1).map_or("", String::as_str);
+    let word = email[i].as_str();
+    let in_days = |n: i64| {
+        written
+            .checked_add(jiff::Span::new().days(n))
+            .map_or(Named::Unclear, Named::Day)
+    };
+    // "Monday or Tuesday", "next Friday", "don't come tomorrow".
+    if days.next().is_some()
+        || after == "or"
+        || matches!(before(1), "or" | "next" | "last" | "every" | "since")
+        || (1..=4).any(|n| matches!(before(n), "not" | "t" | "never" | "cannot"))
+    {
+        return Named::Unclear;
+    }
+    if before(1) == "after" {
+        return match (before(2), word) {
+            ("day", "tomorrow") => in_days(2),
+            _ => Named::Unclear,
+        };
+    }
+    match word {
+        "today" | "tonight" => in_days(0),
+        "tomorrow" => in_days(1),
+        _ => {
+            let day = WEEK.iter().position(|d| *d == word).unwrap_or_default() as i64;
+            let from = i64::from(written.weekday().to_monday_zero_offset());
+            match (day - from).rem_euclid(7) {
+                // "This Saturday", on a Saturday.
+                0 if before(1) == "this" => Named::Unclear,
+                0 => in_days(7),
+                n => in_days(n),
+            }
+        }
+    }
 }
 
-/// The date of "January 8", "Jan 8th" or "8 January", in the year it was
-/// written (`coming` moves one that is over).
-fn month_day(words: &[String], written: Date) -> Option<Date> {
+/// "January" and "Jan" as 1.
+fn month(word: &str) -> Option<i8> {
     const MONTHS: [&str; 12] = [
         "january",
         "february",
@@ -625,23 +680,60 @@ fn month_day(words: &[String], written: Date) -> Option<Date> {
         "november",
         "december",
     ];
-    let (at, month) = words.iter().enumerate().find_map(|(i, w)| {
-        let m = MONTHS
-            .iter()
-            .position(|m| w.len() >= 3 && m.starts_with(w.as_str()))?;
-        Some((i, m + 1))
-    })?;
-    let before = at.checked_sub(1).and_then(|i| words.get(i));
-    let day = words
-        .get(at + 1)
-        .and_then(|w| day_number(w))
-        .or_else(|| before.and_then(|w| day_number(w)))?;
-    Date::new(
-        written.year(),
-        i8::try_from(month).ok()?,
-        i8::try_from(day).ok()?,
-    )
-    .ok()
+    let at = MONTHS
+        .iter()
+        .position(|m| word.len() >= 3 && m.starts_with(word))?;
+    i8::try_from(at + 1).ok()
+}
+
+/// The date the email's words at `at` give as "January 8", "Jan 8th" or
+/// "8 January", with the year after it if there is one. Without, the year it
+/// was written, or the next (`coming`).
+fn month_day(email: &[String], at: &Range<usize>, written: Date, today: Date) -> Named {
+    let number = |i: usize| email.get(i).and_then(|w| day_number(w));
+    let day = |i: usize| {
+        number(i)
+            .and_then(|n| i8::try_from(n).ok())
+            .filter(|n| *n > 0)
+    };
+    // One without a day beside it ("in May", "you may have 8") is no date.
+    let mut found = Named::No;
+    for i in at.clone() {
+        let Some(month) = month(&email[i]) else {
+            continue;
+        };
+        let (day, first, last) = match (
+            day(i + 1),
+            i.checked_sub(1).and_then(|b| Some((b, day(b)?))),
+        ) {
+            (Some(day), _) => (day, i, i + 1),
+            (None, Some((b, day))) => (day, b, i),
+            (None, None) => {
+                found = Named::Unclear;
+                continue;
+            }
+        };
+        // Words of their own too: "you may 3 copies", "March 3 miles".
+        let dated = first.checked_sub(1).map_or("", |b| email[b].as_str());
+        if matches!(email[i].as_str(), "may" | "march")
+            && !matches!(dated, "by" | "before" | "on" | "until" | "till" | "due")
+        {
+            return Named::Unclear;
+        }
+        let year = number(last + 1)
+            .and_then(|y| i16::try_from(y).ok())
+            .filter(|y| *y >= 1000);
+        let Ok(date) = Date::new(year.unwrap_or(written.year()), month, day) else {
+            return Named::Unclear;
+        };
+        let date = if year.is_some() {
+            Some(date)
+        } else {
+            coming(date, today)
+        };
+        return date.map_or(Named::Unclear, Named::Day);
+    }
+    found
 }
 
 /// A due date that is still to come. "January 8" in an email from December
@@ -1375,6 +1467,23 @@ mod tests {
                 "Wednesday-2026-12-30.",
                 "2026-12-30",
             ),
+            // As the email has it, whatever the answer leaves out.
+            (
+                "the day after tomorrow",
+                "tomorrow = 2026-12-27",
+                "2026-12-28",
+            ),
+            (
+                "by December 30, 2027",
+                "December 30 = 2027-12-30",
+                "2027-12-30",
+            ),
+            ("by May 3, please", "May 3 = 2027-05-03", "2027-05-03"),
+            (
+                "You may send it by January 8",
+                "may send it by January 8 = 2027-01-08",
+                "2027-01-08",
+            ),
             ("bis zum 30.12.", "30.12. = 2026-12-30", "2026-12-30"),
             ("bis Mittwoch", "Mittwoch = 2026-12-30", "2026-12-30"),
             ("bis Mittwoch", "Mittwoch 2026-12-30", "2026-12-30"),
@@ -1383,6 +1492,16 @@ mod tests {
         }
         for (email, answer) in [
             // Not in the email, or no words for it.
+            // Another day than it seems, or not surely one.
+            ("Don't come tomorrow", "tomorrow = 2026-12-27"),
+            ("not today, but Friday", "today = 2026-12-26"),
+            ("today or tomorrow", "tomorrow = 2026-12-27"),
+            ("next Friday", "Friday = 2027-01-01"),
+            ("this Saturday", "Saturday = 2027-01-02"),
+            ("Friday's fine. Or next Friday", "Friday = 2027-01-01"),
+            ("Will May 3 copies be enough?", "May 3 = 2027-05-03"),
+            ("You may have 8 of them", "may have 8 = 2027-05-08"),
+            ("el mar 5 de enero", "mar 5 de enero = 2027-01-05"),
             ("Have a look when you can", "Friday = 2027-01-01"),
             ("Have a look when you can", "2026-12-28"),
             ("Have a look when you can", "= 2026-12-28"),

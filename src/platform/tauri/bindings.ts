@@ -847,21 +847,21 @@ export const commands = {
 	todoistDisconnect: () => typedError<AppSettings_Serialize, AppError>(__TAURI_INVOKE("todoist_disconnect")),
 	/**
 	 *  Saves the form's task. `email_task_send` takes it to the task app, once
-	 *  it can no longer be undone.
+	 *  it can no longer be undone. `replaces`: the refused task whose form it is.
 	 */
-	emailTaskAdd: (task: NewEmailTask) => typedError<EmailTask, AppError>(__TAURI_INVOKE("email_task_add", { task })),
+	emailTaskAdd: (task: NewEmailTask, replaces: number | null) => typedError<EmailTask, AppError>(__TAURI_INVOKE("email_task_add", { task, replaces })),
 	/**  Undo: false when the task has already gone. */
 	emailTaskUndo: (id: EmailTaskId) => typedError<boolean, AppError>(__TAURI_INVOKE("email_task_undo", { id })),
 	/**
-	 *  Takes a saved task to the task app. When that fails it's no longer saved
-	 *  here. A sign-in that ended counts as disconnected from here on.
+	 *  Takes a saved task to the task app. When that fails, `email_tasks_unsent`
+	 *  has it with the reason. A sign-in that ended counts as disconnected from here on.
 	 */
 	emailTaskSend: (id: EmailTaskId) => typedError<null, AppError>(__TAURI_INVOKE("email_task_send", { id })),
 	/**  The tasks made from an email, for the line above it. */
 	emailTasks: (messageId: MessageId) => typedError<EmailTask[], AppError>(__TAURI_INVOKE("email_tasks", { messageId })),
-	/**  What the last run left unsent, to send now. */
-	emailTasksUnsent: () => typedError<UnsentEmailTask[], AppError>(__TAURI_INVOKE("email_tasks_unsent")),
-	/**  Forgets a task here without sending it (its form is open again). */
+	/**  The tasks still to send, and the ones to ask the person about. */
+	emailTasksUnsent: () => typedError<UnsentEmailTasks, AppError>(__TAURI_INVOKE("email_tasks_unsent")),
+	/**  Forgets a refused task: its form was closed. */
 	emailTaskForget: (id: EmailTaskId) => typedError<null, AppError>(__TAURI_INVOKE("email_task_forget", { id })),
 	/**  Opens a task in the browser. */
 	emailTaskOpen: (id: EmailTaskId) => typedError<null, AppError>(__TAURI_INVOKE("email_task_open", { id })),
@@ -2620,6 +2620,15 @@ export type ReaderSummary = "off" |
 /**  By itself, for conversations long enough to need one. */
 "auto";
 
+/**  A task that wasn't added, or may not have been. */
+export type RefusedEmailTask = {
+	id: EmailTaskId,
+	task: NewEmailTask,
+	threadId: ThreadId,
+	/**  Why, for people. */
+	error: string,
+};
+
 /**
  *  Whether remote images load for senders without a saved choice
  *  (Settings → Viewing).
@@ -3215,13 +3224,12 @@ export type TranslateAnswer = {
 	by: string,
 };
 
-/**  A task from an earlier run that never got its answer. */
-export type UnsentEmailTask = {
-	id: EmailTaskId,
-	task: NewEmailTask,
-	threadId: ThreadId,
-	/**  The app quit while the task app was being asked: it may be there. */
-	maybeAdded: boolean,
+/**  The tasks not in the task app that are still to be dealt with. */
+export type UnsentEmailTasks = {
+	/**  Still to send, oldest first. */
+	waiting: EmailTaskId[],
+	/**  To ask the person about, oldest first. */
+	refused: RefusedEmailTask[],
 };
 
 /**  Whether an email offers Unsubscribe, for the reader. */
