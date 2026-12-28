@@ -39,7 +39,8 @@ pub enum CoreError {
     #[error("{0}")]
     Ai(String),
     /// Sending through the person's own mail server broke off after the
-    /// message was handed over (`smtp`): it may have gone, so it must not
+    /// message was handed over (`smtp`), or a task app stopped answering
+    /// once it had the task (`todoist`): it may have gone, so it must not
     /// be sent again on its own. The message says so, for people.
     #[error("{0}")]
     MaybeSent(String),
@@ -58,6 +59,14 @@ pub enum CoreError {
     /// (`compose::kept`). The message is the app's own, for people.
     #[error("{0}")]
     ClientRetired(String),
+    /// A task couldn't be added to the task app (`todoist`), and wasn't.
+    /// The message is the app's own, for people.
+    #[error("{0}")]
+    TaskApp(String),
+    /// The task app no longer takes this app's sign-in: it has to be
+    /// connected again. The message is the app's own, for people.
+    #[error("{0}")]
+    TaskAppSignedOut(String),
     #[error("{0}")]
     Other(String),
 }
@@ -82,6 +91,8 @@ impl CoreError {
             CoreError::License(_) => "license",
             CoreError::PaidRoute(_) => "paid_route",
             CoreError::ClientRetired(_) => "client_retired",
+            CoreError::TaskApp(_) => "task_app",
+            CoreError::TaskAppSignedOut(_) => "task_app_signed_out",
             CoreError::Other(_) => "other",
         }
     }

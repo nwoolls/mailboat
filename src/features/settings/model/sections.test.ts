@@ -13,6 +13,7 @@ describe("settings sections", () => {
       "viewing",
       "composing",
       "ai",
+      "integrations",
       "signatures",
       "templates",
       "rules",

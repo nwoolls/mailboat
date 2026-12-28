@@ -144,6 +144,12 @@ import "./slowMachine";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import settingsDefaults from "./settingsDefaults.json";
+import type {
+  EmailTask,
+  NewEmailTask,
+  TaskApp,
+  TaskFields,
+} from "../../src/platform/tauri/bindings";
 
 /** Whether this page is a Settings section (`?mode=settings`). */
 const settingsMode = () => new URLSearchParams(location.search).get("mode") === "settings";
@@ -429,6 +435,10 @@ const detail = unreadMode
     };
 
 const onboardingParams = new URLSearchParams(location.search);
+/** The made-up Todoist (`todoist_connect` and the `email_task` commands). */
+let taskApp: TaskApp | null = onboardingParams.has("todoist") ? "todoist" : null;
+const emailTasks: (EmailTask & { messageId: number })[] = [];
+const currentSettings = () => answer("settings_get", {}) as object;
 /** `?mode=shell`: whether the account was removed (the fake list then answers empty). */
 let shellAccountRemoved = false;
 const onboardingAccounts =
@@ -2014,7 +2024,7 @@ const answer = (cmd: string, args: unknown): unknown => {
     case "settings_get":
       // The Settings pages need every setting: Rust's defaults, kept
       // current by a core test. Elsewhere only what the modes rely on.
-      if (settingsMode()) return settingsDefaults;
+      if (settingsMode()) return { ...settingsDefaults, taskApp };
       // `&categories=…`: Inbox categories on, every category shown;
       // `&settingsDelay=ms`: answered late, as on a slow start.
       if (categoriesMode) {
@@ -2032,7 +2042,9 @@ const answer = (cmd: string, args: unknown): unknown => {
         return delay ? new Promise((done) => setTimeout(() => done(settings), delay)) : settings;
       }
       return {
-        ai: { writingProvider: "apple" },
+        taskApp,
+        // `&fill=apple`: AI fills in a task's form.
+        ai: { writingProvider: "apple", fillProvider: onboardingParams.get("fill") },
         // `&autoCheck=off`: looks for updates only when asked.
         autoCheckUpdates: onboardingParams.get("autoCheck") !== "off",
       };
@@ -2079,6 +2091,71 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "ai_translation_languages":
       return ["de", "fr", "fr-CA"];
+    // Todoist, made up (`&todoist=1` starts connected). What's asked of it is
+    // recorded; `__failTask(kind, message)` refuses the next task sent, and
+    // `&unsent=waiting` or `maybe` starts with one an earlier run left.
+    case "todoist_connect":
+      taskApp = "todoist";
+      return { ...currentSettings(), taskApp };
+    case "todoist_disconnect":
+      taskApp = null;
+      return { ...currentSettings(), taskApp };
+    case "todoist_connect_cancel":
+      return null;
+    case "email_task_add": {
+      const { task } = args as { task: NewEmailTask };
+      record(`email_task_add ${JSON.stringify(task)}`);
+      const { messageId, title, due } = task;
+      const id = emailTasks.length + 1;
+      emailTasks.push({ messageId, id, app: "todoist", title, due, canOpen: false });
+      return emailTasks.at(-1);
+    }
+    case "email_task_undo": {
+      const { id } = args as { id: number };
+      record(`email_task_undo ${id}`);
+      const at = emailTasks.findIndex((t) => t.id === id && !t.canOpen);
+      if (at >= 0) emailTasks.splice(at, 1);
+      return at >= 0;
+    }
+    case "email_task_send": {
+      const { id } = args as { id: number };
+      record(`email_task_send ${id}`);
+      const at = emailTasks.findIndex((t) => t.id === id);
+      const w = window as unknown as { __failTask?: { kind: string; message: string } };
+      const refused = w.__failTask;
+      if (refused) {
+        w.__failTask = undefined;
+        emailTasks.splice(at, 1);
+        if (refused.kind === "task_app_signed_out") taskApp = null;
+        throw refused;
+      }
+      if (at >= 0) emailTasks[at]!.canOpen = true;
+      return null;
+    }
+    case "email_task_forget":
+      record(`email_task_forget ${(args as { id: number }).id}`);
+      return null;
+    case "email_task_open":
+      record(`email_task_open ${(args as { id: number }).id}`);
+      return null;
+    case "email_tasks": {
+      const { messageId } = args as { messageId: number };
+      return emailTasks
+        .filter((t) => t.messageId === messageId)
+        .map(({ id, app, title, due, canOpen }) => ({ id, app, title, due, canOpen }));
+    }
+    case "email_tasks_unsent": {
+      const left = new URLSearchParams(location.search).get("unsent");
+      if (!left) return [];
+      const task = { messageId: 1, title: "Call Priya", due: null, notes: "At noon", link: true };
+      return [{ id: 90, task, threadId: 1, maybeAdded: left === "maybe" }];
+    }
+    case "ai_task_fields":
+      record("ai_task_fields");
+      // Answers when the test says.
+      return new Promise((done) => {
+        (window as unknown as { __fillTask?: (fields: TaskFields) => void }).__fillTask = done;
+      });
     case "ai_reply_ideas": {
       // A moment later, as from a model, so the stand-ins show first.
       const ideas = ["Say yes", "Ask for details"];
@@ -2142,6 +2219,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           ...detail.thread,
           id,
           unread,
+          inInbox: shellChanges.get(id)?.inInbox ?? row?.inInbox ?? detail.thread.inInbox,
           accountId: at < 0 ? 1 : accountOfRow(at),
         },
       };

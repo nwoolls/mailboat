@@ -3,6 +3,7 @@ import {
   onlineManager,
   type QueryClient,
   useInfiniteQuery,
+  useIsMutating,
   useMutation,
   useQuery,
   useQueryClient,
@@ -34,7 +35,7 @@ import type {
   ThreadId,
   VacationSettings,
 } from "../../platform/tauri/bindings";
-import { IS_TAURI, isNotFound, unwrap } from "../../platform/tauri/ipc";
+import { IpcError, IS_TAURI, isNotFound, unwrap } from "../../platform/tauri/ipc";
 import { showToast } from "./toast";
 import { photoLookup } from "./contactPhotos";
 import { newRequestId } from "../../features/ai/ui/stream";
@@ -120,6 +121,7 @@ export const keys = {
   imageCache: ["imageCache"] as const,
   cacheSize: ["cacheSize"] as const,
   invite: (id: MessageId) => ["invite", id] as const,
+  emailTasks: (id: MessageId) => ["emailTasks", id] as const,
   rules: ["rules"] as const,
   vacations: ["vacations"] as const,
   ruleMatch: (account: AccountId, criteria: RuleCriteria) =>
@@ -913,6 +915,50 @@ export function useAiDisconnect() {
   return useMutation({
     mutationFn: (provider: AiProvider) => unwrap(commands.aiDisconnect(provider)),
     onSuccess: (saved) => qc.setQueryData(keys.appSettings, saved),
+  });
+}
+
+/** Marks the sign-in to Todoist, so every place that offers it knows it's on. */
+const TODOIST_CONNECT = ["todoistConnect"];
+
+/**
+ * Connects Todoist through the browser (Settings → Integrations, and a task
+ * whose sign-in had ended). `waiting` is for the browser, wherever it was
+ * started.
+ */
+export function useTodoistConnect() {
+  const qc = useQueryClient();
+  const waiting = useIsMutating({ mutationKey: TODOIST_CONNECT }) > 0;
+  const { mutate } = useMutation({
+    mutationKey: TODOIST_CONNECT,
+    mutationFn: () => unwrap(commands.todoistConnect()),
+    onSuccess: (saved) => {
+      qc.setQueryData(keys.appSettings, saved);
+      showToast({ message: "Todoist connected" });
+    },
+    onError: (e) => {
+      if (e instanceof IpcError && e.kind === "cancelled") return;
+      showToast({ tone: "error", message: e.message });
+    },
+  });
+  return { waiting, connect: () => mutate(), cancel: () => void commands.todoistConnectCancel() };
+}
+
+export function useTodoistDisconnect() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(commands.todoistDisconnect()),
+    onSuccess: (saved) => qc.setQueryData(keys.appSettings, saved),
+    onError: (e) => showToast({ tone: "error", message: e.message }),
+  });
+}
+
+/** The tasks made from an email, for the line above it. */
+export function useEmailTasks(id: MessageId) {
+  return useQuery({
+    queryKey: keys.emailTasks(id),
+    queryFn: () => unwrap(commands.emailTasks(id)),
+    enabled: IS_TAURI,
   });
 }
 

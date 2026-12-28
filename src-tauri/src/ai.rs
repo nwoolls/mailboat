@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use mail_core::ai::codex::CodexModel;
-use mail_core::ai::prompts::RewriteStyle;
+use mail_core::ai::prompts::{RewriteStyle, TaskFields};
 use mail_core::ai::summaries::{self, Summary, SummaryKind};
 use mail_core::ai::tasks::{
     self, RewriteAnswer, Summarized, SummaryRequest, TranslateAnswer, WriteAnswer, WriteRequest,
@@ -341,19 +341,20 @@ pub fn ai_connect_cancel(ai: State<'_, AiState>) {
 
 /// Stops using a provider in the app. Its tool stays signed in (Claude Code
 /// and Codex have other uses). Features that used it go back to Apple
-/// (where there is none, list summaries turn off).
+/// (where there is none, list summaries and filling in tasks turn off).
 #[tauri::command]
 #[specta::specta]
 pub fn ai_disconnect(state: State<'_, AppState>, provider: AiProvider) -> CmdResult<AppSettings> {
     let mut saved = load_settings(&state)?;
     saved.ai.connected.retain(|p| *p != provider);
     let fallback = |p: AiProvider| if p == provider { AiProvider::Apple } else { p };
-    // Without Apple Intelligence (Windows), list summaries turn off instead.
-    saved.ai.list_summaries = saved
-        .ai
-        .list_summaries
-        .map(fallback)
-        .filter(|p| *p != AiProvider::Apple || ai::APPLE_ON_THIS_SYSTEM);
+    // Without Apple Intelligence (Windows), what can be off turns off instead.
+    let or_off = |p: Option<AiProvider>| {
+        p.map(fallback)
+            .filter(|p| *p != AiProvider::Apple || ai::APPLE_ON_THIS_SYSTEM)
+    };
+    saved.ai.list_summaries = or_off(saved.ai.list_summaries);
+    saved.ai.fill_provider = or_off(saved.ai.fill_provider);
     saved.ai.reader_provider = fallback(saved.ai.reader_provider);
     saved.ai.writing_provider = fallback(saved.ai.writing_provider);
     settings::save(&state.db.conn(), &saved)?;
@@ -644,6 +645,33 @@ pub async fn ai_reply_ideas(
     .await?;
     ai.note(&raw);
     Ok(ideas)
+}
+
+/// What an email suggests for a task made from it, for the open form.
+/// Empty when that's off (Settings → AI → Tasks).
+#[tauri::command]
+#[specta::specta]
+pub async fn ai_task_fields(
+    state: State<'_, AppState>,
+    ai: State<'_, AiState>,
+    message_id: MessageId,
+    request_id: u32,
+) -> CmdResult<TaskFields> {
+    let saved = load_settings(&state)?;
+    let Some(provider) = saved.ai.fill_provider else {
+        return Ok(TaskFields::default());
+    };
+    check_usable(&saved, provider)?;
+    let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
+    let gmail = state.gmail_for(account).ok().map(|g| g.interactive());
+    let db = state.db.clone();
+    let programs = ai.programs_for(&saved).await;
+    let (fields, raw) = cancellable(&ai, request_id, async move {
+        tasks::task_fields(&db, gmail.as_ref(), &programs, provider, message_id).await
+    })
+    .await?;
+    ai.note(&raw);
+    Ok(fields)
 }
 
 #[tauri::command]

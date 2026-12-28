@@ -465,6 +465,7 @@ async fn delete_everything(
         )?;
     }
     crate::license::forget(&state.db, state.secrets.as_ref()).await?;
+    state.todoist.disconnect().await?;
     erase::erase_all(&mut state.db.conn())?;
     // A cache set aside after its key was lost goes too.
     tauri::Manager::state::<crate::startup::Startup>(app).forget_reset()?;

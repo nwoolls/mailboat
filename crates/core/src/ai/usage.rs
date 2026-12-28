@@ -21,6 +21,8 @@ pub enum Purpose {
     Rewrite,
     /// Translating, when Apple's translation couldn't.
     Translate,
+    /// Filling in a task's form from the email.
+    Task,
 }
 
 impl Purpose {
@@ -32,6 +34,7 @@ impl Purpose {
             Purpose::ReplyIdeas => "replyIdeas",
             Purpose::Rewrite => "rewrite",
             Purpose::Translate => "translate",
+            Purpose::Task => "task",
         }
     }
 }

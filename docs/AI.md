@@ -30,6 +30,11 @@ forward's note. It stays on the
 computer, and goes to the provider only with that account's writing
 requests.
 
+Settings → AI → Tasks chooses who fills in the form when you create a task
+from an email (connect the task app in Settings → Integrations). The default is
+Apple Intelligence on a Mac, and Off elsewhere. With Claude or ChatGPT chosen,
+opening the form sends them the conversation.
+
 If Connect's browser sign-in doesn't finish, run the sign-in command in
 Terminal once, then press Connect again. Disconnecting only stops Mailboat
 using it; the tool stays signed in.

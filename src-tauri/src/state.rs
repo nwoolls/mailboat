@@ -15,6 +15,7 @@ use mail_core::model::{AccountId, AttachmentId};
 use mail_core::reqwest;
 use mail_core::sealed::{FileKey, OpenedCopies, Sealed};
 use mail_core::sync::{OlderCursor, Supervisor};
+use mail_core::todoist::Todoist;
 use mail_core::Result;
 
 /// The cache folder's encrypted attachments and images (`mail_core::sealed`).
@@ -86,6 +87,10 @@ pub struct AppState {
     pub sign_in: tokio::sync::Mutex<()>,
     /// Signalled by `account_add_cancel` to stop waiting for the browser.
     pub sign_in_cancel: tokio::sync::Notify,
+    /// The person's Todoist, if they connected it (`crate::tasks`).
+    pub todoist: Todoist,
+    /// Signalled by `todoist_connect_cancel` to stop waiting for the browser.
+    pub todoist_cancel: tokio::sync::Notify,
     /// How far "load older mail" has walked each account's views.
     older: Mutex<HashMap<(AccountId, String), OlderCursor>>,
     /// The Subscriptions view's fill-ins under way, per account.
@@ -123,6 +128,8 @@ impl AppState {
         accounts_changed: Arc<dyn Fn() + Send + Sync>,
     ) -> Self {
         Self {
+            todoist: Todoist::new(http.clone(), secrets.clone()),
+            todoist_cancel: tokio::sync::Notify::new(),
             db,
             http,
             secrets,

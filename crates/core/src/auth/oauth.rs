@@ -376,14 +376,25 @@ pub async fn user_info(
     response.json().await.map_err(net_error)
 }
 
-/// A started loopback listener, waiting for Google's redirect.
+/// A started loopback listener, waiting for the redirect of Google, or of
+/// another service signed in to the same way (`todoist`).
 pub struct Loopback {
     listener: TcpListener,
     pub redirect_uri: String,
+    /// The path the service redirects to.
+    path: &'static str,
+    /// Whose redirect it is, for errors.
+    service: &'static str,
 }
 
 impl Loopback {
+    /// For Google, whose redirect address has no path.
     pub async fn bind() -> Result<Self> {
+        Self::bind_for("Google", "/").await
+    }
+
+    /// For `service`, which redirects to `path`.
+    pub async fn bind_for(service: &'static str, path: &'static str) -> Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .map_err(|e| CoreError::Other(format!("could not open loopback port: {e}")))?;
@@ -393,7 +404,9 @@ impl Loopback {
             .port();
         Ok(Self {
             listener,
-            redirect_uri: format!("http://127.0.0.1:{port}"),
+            redirect_uri: format!("http://127.0.0.1:{port}{}", path.trim_end_matches('/')),
+            path,
+            service,
         })
     }
 
@@ -410,7 +423,7 @@ impl Loopback {
                 let mut buf = vec![0u8; 8192];
                 let n = stream.read(&mut buf).await.unwrap_or(0);
                 let request = String::from_utf8_lossy(&buf[..n]);
-                let outcome = parse_callback(&request, expected_state);
+                let outcome = parse_callback(&request, expected_state, self.path, self.service);
                 let page = match &outcome {
                     Some(Ok(_)) => concat!(
                         "You're signed in. You can close this tab and return to ",
@@ -447,10 +460,15 @@ impl Loopback {
 
 /// `None` if this request isn't the OAuth callback; otherwise the code or
 /// the reason it failed.
-fn parse_callback(request: &str, expected_state: &str) -> Option<Result<String>> {
+fn parse_callback(
+    request: &str,
+    expected_state: &str,
+    path: &str,
+    service: &str,
+) -> Option<Result<String>> {
     let target = request.lines().next()?.split_whitespace().nth(1)?;
     let url = url::Url::parse(&format!("http://127.0.0.1{target}")).ok()?;
-    if url.path() != "/" {
+    if url.path() != path {
         return None;
     }
     let get = |k: &str| {
@@ -465,7 +483,7 @@ fn parse_callback(request: &str, expected_state: &str) -> Option<Result<String>>
         )));
     }
     if let Some(error) = get("error") {
-        return Some(Err(CoreError::Auth(format!("Google returned: {error}"))));
+        return Some(Err(CoreError::Auth(format!("{service} returned: {error}"))));
     }
     Some(get("code").ok_or_else(|| CoreError::Auth("no authorization code".into())))
 }
@@ -634,20 +652,42 @@ mod tests {
 
     #[test]
     fn callback_parsing() {
-        let ok = parse_callback("GET /?state=s&code=abc HTTP/1.1\r\n", "s")
+        let ok = parse_callback("GET /?state=s&code=abc HTTP/1.1\r\n", "s", "/", "Google")
             .unwrap()
             .unwrap();
         assert_eq!(ok, "abc");
-        assert!(parse_callback("GET /favicon.ico HTTP/1.1\r\n", "s").is_none());
+        assert!(parse_callback("GET /favicon.ico HTTP/1.1\r\n", "s", "/", "Google").is_none());
         assert!(
-            parse_callback("GET /?state=evil&code=abc HTTP/1.1\r\n", "s")
+            parse_callback("GET /?state=evil&code=abc HTTP/1.1\r\n", "s", "/", "Google")
                 .unwrap()
                 .is_err()
         );
-        assert!(
-            parse_callback("GET /?state=s&error=access_denied HTTP/1.1\r\n", "s")
-                .unwrap()
-                .is_err()
+        assert!(parse_callback(
+            "GET /?state=s&error=access_denied HTTP/1.1\r\n",
+            "s",
+            "/",
+            "Google"
+        )
+        .unwrap()
+        .is_err());
+    }
+
+    #[test]
+    fn a_callback_counts_only_at_its_own_path() {
+        let at = |target: &str| {
+            parse_callback(
+                &format!("GET {target} HTTP/1.1\r\n"),
+                "s",
+                "/callback",
+                "Todoist",
+            )
+        };
+        assert_eq!(at("/callback?state=s&code=abc").unwrap().unwrap(), "abc");
+        assert!(at("/?state=s&code=abc").is_none());
+        let refused = at("/callback?state=s&error=access_denied").unwrap();
+        assert_eq!(
+            refused.unwrap_err().to_string(),
+            "sign-in required: Todoist returned: access_denied"
         );
     }
 

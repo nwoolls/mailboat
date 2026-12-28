@@ -10,11 +10,13 @@ import {
   ReplyAllIcon,
   ReplyIcon,
   SourceIcon,
+  TaskIcon,
   TranslateIcon,
   TrashIcon,
   UnsubscribeIcon,
 } from "../../../shared/ui/icons";
 import { Menu, type MenuAnchor, MenuItem, MenuSeparator } from "../../../shared/ui/Menu";
+import { useAppSettings } from "../../../shared/lib/queries";
 import {
   EMAIL_BUTTONS,
   EMAIL_MENU,
@@ -28,6 +30,7 @@ export const EMAIL_ACTION_ICONS: Record<EmailAction, (props: IconProps) => React
   reply: ReplyIcon,
   replyAll: ReplyAllIcon,
   forward: ForwardIcon,
+  task: TaskIcon,
   print: PrintIcon,
   translate: TranslateIcon,
   original: SourceIcon,
@@ -117,10 +120,11 @@ export function EmailMenu({
   onAction: (action: EmailAction) => void;
   onClose: () => void;
 }) {
+  const tasks = useAppSettings().data?.taskApp != null;
   // A separator only between two groups that both still have an item.
-  const items = EMAIL_MENU.filter((a) => a === null || emailActionApplies(a.id, email)).filter(
-    (a, i, all) => a !== null || (i > 0 && all[i - 1] !== null && i < all.length - 1),
-  );
+  const items = EMAIL_MENU.filter(
+    (a) => a === null || emailActionApplies(a.id, email, tasks),
+  ).filter((a, i, all) => a !== null || (i > 0 && all[i - 1] !== null && i < all.length - 1));
   return (
     <Menu
       anchor={anchor}

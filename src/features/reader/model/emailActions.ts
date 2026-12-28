@@ -9,6 +9,7 @@ export type EmailAction =
   | "reply"
   | "replyAll"
   | "forward"
+  | "task"
   | "print"
   | "translate"
   | "original"
@@ -31,6 +32,10 @@ export const EMAIL_MENU: (EmailActionInfo | null)[] = [
   { id: "reply", title: "Reply", paletteTitle: "Reply to this email" },
   { id: "replyAll", title: "Reply all", paletteTitle: "Reply all to this email" },
   { id: "forward", title: "Forward", paletteTitle: "Forward this email" },
+  null,
+  // In the menu once a task app is connected; always in ⌘K, which opens
+  // Settings → Integrations before that (owner, 2026-12-27).
+  { id: "task", title: "Create a task…", paletteTitle: "Create a task from this email…" },
   null,
   { id: "print", title: "Print this email…", paletteTitle: "Print this email…" },
   { id: "translate", title: "Translate", paletteTitle: "Translate this email" },
@@ -64,12 +69,14 @@ export const EMAIL_ACTIONS: EmailActionInfo[] = EMAIL_MENU.filter(
  * for), and has Move this email to Inbox instead (owner, 2026-12-05),
  * which a conversation only partly in the Trash has no other way to do.
  * Unsubscribe is there only while the email offers it (not for a list
- * already left: its line says so).
+ * already left: its line says so). `tasks`: a task app is connected.
  */
 export function emailActionApplies(
   id: EmailAction,
   email: { trashed: boolean; unsubscribe: Unsubscribe },
+  tasks: boolean,
 ): boolean {
+  if (id === "task") return tasks;
   if (id === "delete") return !email.trashed;
   if (id === "toInbox") return email.trashed;
   if (id === "unsubscribe") return email.unsubscribe.state === "offered";

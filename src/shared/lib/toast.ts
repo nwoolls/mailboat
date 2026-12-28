@@ -1,6 +1,9 @@
 import { useSyncExternalStore } from "react";
 import type { ToastData } from "../ui/Toast";
 
+/** How long a toast stays up. */
+export const TOAST_MS = 6000;
+
 /**
  * The one toast on screen, shared app-wide so anything (the toolbar's
  * actions, an attachment save) can show a line at the bottom of the window.

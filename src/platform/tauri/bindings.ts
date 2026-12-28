@@ -763,7 +763,7 @@ export const commands = {
 	/**
 	 *  Stops using a provider in the app. Its tool stays signed in (Claude Code
 	 *  and Codex have other uses). Features that used it go back to Apple
-	 *  (where there is none, list summaries turn off).
+	 *  (where there is none, list summaries and filling in tasks turn off).
 	 */
 	aiDisconnect: (provider: AiProvider) => typedError<AppSettings_Serialize, AppError>(__TAURI_INVOKE("ai_disconnect", { provider })),
 	/**
@@ -831,6 +831,40 @@ export const commands = {
 	 *  writing provider).
 	 */
 	aiReplyIdeas: (threadId: ThreadId, replyingTo: number | null, forward: boolean, requestId: number) => typedError<string[], AppError>(__TAURI_INVOKE("ai_reply_ideas", { threadId, replyingTo, forward, requestId })),
+	/**
+	 *  What an email suggests for a task made from it, for the open form.
+	 *  Empty when that's off (Settings → AI → Tasks).
+	 */
+	aiTaskFields: (messageId: MessageId, requestId: number) => typedError<TaskFields, AppError>(__TAURI_INVOKE("ai_task_fields", { messageId, requestId })),
+	/**  Connects Todoist through the browser, and returns the settings with it. */
+	todoistConnect: () => typedError<AppSettings_Serialize, AppError>(__TAURI_INVOKE("todoist_connect")),
+	/**  Stops waiting for the browser. */
+	todoistConnectCancel: () => __TAURI_INVOKE<void>("todoist_connect_cancel"),
+	/**
+	 *  Forgets the sign-in to Todoist. The tasks stay there, and the emails
+	 *  they came from still show them.
+	 */
+	todoistDisconnect: () => typedError<AppSettings_Serialize, AppError>(__TAURI_INVOKE("todoist_disconnect")),
+	/**
+	 *  Saves the form's task. `email_task_send` takes it to the task app, once
+	 *  it can no longer be undone.
+	 */
+	emailTaskAdd: (task: NewEmailTask) => typedError<EmailTask, AppError>(__TAURI_INVOKE("email_task_add", { task })),
+	/**  Undo: false when the task has already gone. */
+	emailTaskUndo: (id: EmailTaskId) => typedError<boolean, AppError>(__TAURI_INVOKE("email_task_undo", { id })),
+	/**
+	 *  Takes a saved task to the task app. When that fails it's no longer saved
+	 *  here. A sign-in that ended counts as disconnected from here on.
+	 */
+	emailTaskSend: (id: EmailTaskId) => typedError<null, AppError>(__TAURI_INVOKE("email_task_send", { id })),
+	/**  The tasks made from an email, for the line above it. */
+	emailTasks: (messageId: MessageId) => typedError<EmailTask[], AppError>(__TAURI_INVOKE("email_tasks", { messageId })),
+	/**  What the last run left unsent, to send now. */
+	emailTasksUnsent: () => typedError<UnsentEmailTask[], AppError>(__TAURI_INVOKE("email_tasks_unsent")),
+	/**  Forgets a task here without sending it (its form is open again). */
+	emailTaskForget: (id: EmailTaskId) => typedError<null, AppError>(__TAURI_INVOKE("email_task_forget", { id })),
+	/**  Opens a task in the browser. */
+	emailTaskOpen: (id: EmailTaskId) => typedError<null, AppError>(__TAURI_INVOKE("email_task_open", { id })),
 	/**  The ChatGPT models Codex offers, for Settings → AI (read afresh). */
 	aiChatgptModels: () => typedError<CodexModel[], AppError>(__TAURI_INVOKE("ai_chatgpt_models")),
 	aiCancel: (requestId: number) => __TAURI_INVOKE<void>("ai_cancel", { requestId }),
@@ -1041,6 +1075,11 @@ export type AiSettings = {
 	 *  lives only as long as the app stays open.
 	 */
 	keepSummaries?: boolean,
+	/**
+	 *  Who suggests a task's title, date and notes from the email it's made
+	 *  from; `None` is off (the form keeps its own defaults).
+	 */
+	fillProvider?: AiProvider | null,
 };
 
 /**  Part of an answer as it's written: the whole text so far. */
@@ -1141,6 +1180,11 @@ export type AppSettings_Deserialize = {
 	 *  whether its tabs are on, and sorts mail into categories either way.
 	 */
 	inboxCategories?: InboxCategories[],
+	/**
+	 *  The task app connected in Settings → Integrations, where "Create a
+	 *  task" puts tasks. Its sign-in is in the keychain (`todoist`).
+	 */
+	taskApp?: TaskApp | null,
 };
 
 export type AppSettings_Serialize = {
@@ -1204,6 +1248,11 @@ export type AppSettings_Serialize = {
 	 *  whether its tabs are on, and sorts mail into categories either way.
 	 */
 	inboxCategories: InboxCategories[],
+	/**
+	 *  The task app connected in Settings → Integrations, where "Create a
+	 *  task" puts tasks. Its sign-in is in the keychain (`todoist`).
+	 */
+	taskApp: TaskApp | null,
 };
 
 /**  What applying a rule to mail already received changed. */
@@ -1540,6 +1589,21 @@ export type EmailMenuEvent = {
 	image: boolean,
 	link: boolean,
 };
+
+/**  A task as its email shows it. */
+export type EmailTask = {
+	id: EmailTaskId,
+	app: TaskApp,
+	title: string,
+	due: string | null,
+	/**
+	 *  It is in the task app, and can be opened there. Until then it waits
+	 *  out its Undo, or is on its way.
+	 */
+	canOpen: boolean,
+};
+
+export type EmailTaskId = number;
 
 /**  What "Empty Spam" did. */
 export type EmptiedSpam = {
@@ -2171,6 +2235,17 @@ export type MovedEmail = {
 	gmailMessageId: string,
 	added: string[],
 	removed: string[],
+};
+
+/**  A task as the form has it. */
+export type NewEmailTask = {
+	messageId: MessageId,
+	title: string,
+	/**  `YYYY-MM-DD`. */
+	due: string | null,
+	notes: string,
+	/**  End the notes with a link to the email in Gmail. */
+	link: boolean,
 };
 
 /**  An import to start. */
@@ -2965,6 +3040,20 @@ export type SyncStatusEvent = AccountSyncState;
 /**  Gmail system labels that unify across accounts. */
 export type SystemLabel = "inbox" | "unread" | "starred" | "important" | "sent" | "draft" | "spam" | "trash";
 
+/**  An app that emails can be turned into tasks in. */
+export type TaskApp = "todoist";
+
+/**
+ *  What an email suggests for a task's form. `None`: it doesn't say, so
+ *  the form keeps its own default.
+ */
+export type TaskFields = {
+	title: string | null,
+	/**  `YYYY-MM-DD`. */
+	due: string | null,
+	notes: string | null,
+};
+
 /**  A saved template. */
 export type Template = {
 	id: TemplateId,
@@ -3124,6 +3213,15 @@ export type TranslateAnswer = {
 	source: string | null,
 	/**  Who translated it: "Apple Translation", or the writing provider's name. */
 	by: string,
+};
+
+/**  A task from an earlier run that never got its answer. */
+export type UnsentEmailTask = {
+	id: EmailTaskId,
+	task: NewEmailTask,
+	threadId: ThreadId,
+	/**  The app quit while the task app was being asked: it may be there. */
+	maybeAdded: boolean,
 };
 
 /**  Whether an email offers Unsubscribe, for the reader. */

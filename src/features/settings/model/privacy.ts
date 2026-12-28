@@ -23,6 +23,7 @@ export type PrivacyRow = {
     | "mailServers"
     | "images"
     | "unsubscribe"
+    | "tasks"
     | "updates"
     | "cloudAi"
     | "aiApps";
@@ -65,7 +66,10 @@ export function cloudUses(ai: AiSettings): string[] {
   }
   if (isCloudProvider(ai.writingProvider)) {
     // Translation only where Apple can't do it.
-    uses.push(`writing help and translation (${providerName(ai.writingProvider)})`);
+    uses.push(`writing and translation (${providerName(ai.writingProvider)})`);
+  }
+  if (isCloudProvider(ai.fillProvider)) {
+    uses.push(`tasks (${providerName(ai.fillProvider)})`);
   }
   return uses;
 }
@@ -184,6 +188,15 @@ export function leavesRows(
       now: null,
       change: null,
     },
+    // `mail_core::todoist`: what the task form shows, a few seconds after
+    // it's added. The link to the email names the account it's in.
+    {
+      id: "tasks",
+      where: "Todoist",
+      gets: "Tasks you create from an email, with a link to it.",
+      now: settings.taskApp === "todoist" ? "Connected." : "Not connected.",
+      change: { section: "integrations", label: "Integrations" },
+    },
     // The update check's file carries no version; a What's new page's address
     // names its version (`mail_core::whats_new`). After an update, with
     // `showWhatsNew` on, the app asks for that page at each start until it's
@@ -292,9 +305,10 @@ export function staysOnThisComputer(
     },
     // Templates, per-sender image and color choices and removed suggestions
     // are kept for every account, so removing one keeps them; an account's
-    // saved searches, writing style and the lists it left go with it.
+    // saved searches, writing style, the lists it left and what its emails
+    // say of tasks made from them (`email_tasks`) go with it.
     {
-      title: "Templates, searches and choices",
+      title: "Templates, searches, tasks and choices",
       text: "Delete all data removes all of these.",
     },
     { title: "New-mail notifications", text: notificationsLine(settings) },

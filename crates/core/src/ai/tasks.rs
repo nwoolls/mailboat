@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use super::context::{self, thread_text, ThreadText};
-use super::prompts::{self, ChatTurn, RewriteStyle, WritingContext};
+use super::prompts::{self, ChatTurn, RewriteStyle, TaskFields, WritingContext};
 use super::summaries::{self, Summary, SummaryKind};
 use super::usage::{self, Purpose};
 use super::{ask, AiProvider, Answer, Programs, Prompt, Quality};
@@ -452,6 +452,36 @@ pub async fn reply_ideas(
         summaries::store_ideas(&db.conn(), thread, forward, covers, &ideas)?;
     }
     Ok((ideas, answer))
+}
+
+/// What the email suggests for a task made from it (Settings → AI → Tasks).
+pub async fn task_fields(
+    db: &Db,
+    gmail: Option<&GmailClient>,
+    programs: &Programs,
+    provider: AiProvider,
+    message: MessageId,
+) -> Result<(TaskFields, Answer)> {
+    let today = jiff::ZonedDateTime::now().date();
+    let thread: ThreadId = db.conn().query_row(
+        "SELECT thread_id FROM messages WHERE id = ?1",
+        [message],
+        |r| r.get(0),
+    )?;
+    let text = read_thread_to(db, gmail, thread, Some(message)).await?;
+    let written = text
+        .messages
+        .last()
+        .and_then(|m| jiff::Timestamp::from_millisecond(m.date).ok())
+        .map_or(today, |t| {
+            t.to_zoned_datetime(jiff::tz::TimeZone::system()).date()
+        });
+    let prompt = prompts::task_fields(&text, written, provider);
+    let answer = ask_recorded(db, programs, provider, Purpose::Task, &prompt, &|_| {}).await?;
+    Ok((
+        prompts::parse_task_fields(&answer.text, &text, today, written),
+        answer,
+    ))
 }
 
 #[cfg(test)]

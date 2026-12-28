@@ -174,6 +174,30 @@ pub struct AppSettings {
     /// Off for an account until chosen: Gmail doesn't tell other apps
     /// whether its tabs are on, and sorts mail into categories either way.
     pub inbox_categories: Vec<InboxCategories>,
+    /// The task app connected in Settings → Integrations, where "Create a
+    /// task" puts tasks. Its sign-in is in the keychain (`todoist`).
+    pub task_app: Option<TaskApp>,
+}
+
+/// An app that emails can be turned into tasks in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum TaskApp {
+    Todoist,
+}
+
+impl TaskApp {
+    pub fn name(self) -> &'static str {
+        match self {
+            TaskApp::Todoist => "Todoist",
+        }
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            TaskApp::Todoist => "todoist",
+        }
+    }
 }
 
 /// One account's Inbox categories. While `on`, its Inbox shows Primary
@@ -272,12 +296,16 @@ pub struct AiSettings {
     /// and at the next launch (`ai::summaries::forget_unless_kept`), so one
     /// lives only as long as the app stays open.
     pub keep_summaries: bool,
+    /// Who suggests a task's title, date and notes from the email it's made
+    /// from; `None` is off (the form keeps its own defaults).
+    pub fill_provider: Option<AiProvider>,
 }
 
 impl Default for AiSettings {
     /// Apple Intelligence for everything, as it keeps mail on the Mac.
-    /// Elsewhere list summaries start off: they'd send every conversation
-    /// scrolled past to a cloud provider, which has to be chosen.
+    /// Elsewhere list summaries and filling in tasks start off: they'd send
+    /// mail to a cloud provider just by scrolling, or by opening a form, and
+    /// that provider has to be chosen.
     fn default() -> Self {
         Self {
             connected: Vec::new(),
@@ -288,6 +316,7 @@ impl Default for AiSettings {
             writing_quality: Quality::Best,
             chatgpt_model: None,
             keep_summaries: true,
+            fill_provider: cfg!(target_os = "macos").then_some(AiProvider::Apple),
         }
     }
 }
@@ -312,14 +341,17 @@ impl Default for AppSettings {
             update_channel: UpdateChannel::Stable,
             show_whats_new: true,
             inbox_categories: Vec::new(),
+            task_app: None,
         }
     }
 }
 
 /// Every setting back to its default ("Restore default settings"), except
-/// which AI providers are connected: that's a sign-in, not a preference.
+/// which AI providers and task app are connected: those are sign-ins, not
+/// preferences.
 pub fn defaults_from(current: &AppSettings) -> AppSettings {
     AppSettings {
+        task_app: current.task_app,
         ai: AiSettings {
             connected: current.ai.connected.clone(),
             ..AiSettings::default()
@@ -364,7 +396,7 @@ mod tests {
     /// file; it fails when the file had to change, so the change is
     /// committed. The browser tests show the app as on a Mac, so the file
     /// holds the Mac's defaults whichever system runs this (list summaries
-    /// start off elsewhere).
+    /// and filling in tasks start off elsewhere).
     #[test]
     fn the_browser_tests_have_the_default_settings() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -372,6 +404,7 @@ mod tests {
         let before = std::fs::read_to_string(&path).unwrap_or_default();
         let mut mac = AppSettings::default();
         mac.ai.list_summaries = Some(AiProvider::Apple);
+        mac.ai.fill_provider = Some(AiProvider::Apple);
         let after = serde_json::to_string_pretty(&mac).unwrap() + "\n";
         if before != after {
             std::fs::write(&path, &after).unwrap();
@@ -403,6 +436,8 @@ mod tests {
         "ai.readerProvider",
         "ai.writingProvider",
         "ai.keepSummaries",
+        "ai.fillProvider",
+        "taskApp",
         "mcp.read",
         "mcp.drafts",
     ];
@@ -508,6 +543,7 @@ mod tests {
                 writing_quality: Quality::Strongest,
                 chatgpt_model: Some("gpt-6-astra".into()),
                 keep_summaries: false,
+                fill_provider: Some(AiProvider::Claude),
             },
             mcp: McpSettings {
                 read: vec![AccountId(1), AccountId(2)],
@@ -520,6 +556,7 @@ mod tests {
                 on: true,
                 shown: vec![crate::model::Category::Promotions],
             }],
+            task_app: Some(TaskApp::Todoist),
         };
         save(&conn, &off).unwrap();
         save(&conn, &off).unwrap();
@@ -565,8 +602,9 @@ mod tests {
     }
 
     #[test]
-    fn restoring_defaults_keeps_ai_connections_only() {
+    fn restoring_defaults_keeps_connections_only() {
         let changed = AppSettings {
+            task_app: Some(TaskApp::Todoist),
             new_mail_notifications: false,
             theme: Theme::Dark,
             dock_badge: DockBadge::Off,
@@ -582,6 +620,7 @@ mod tests {
         assert_eq!(
             restored,
             AppSettings {
+                task_app: Some(TaskApp::Todoist),
                 ai: AiSettings {
                     connected: vec![AiProvider::Claude],
                     ..AiSettings::default()

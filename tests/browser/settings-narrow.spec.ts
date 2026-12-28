@@ -20,6 +20,7 @@ const SECTIONS = [
   "viewing",
   "composing",
   "ai",
+  "integrations",
   "signatures",
   "rules",
   "vacation",

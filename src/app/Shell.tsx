@@ -254,7 +254,10 @@ import {
   useThreads,
   useLicense,
 } from "../shared/lib/queries";
-import type { SavedSearch } from "../platform/tauri/bindings";
+import type { NewEmailTask, SavedSearch } from "../platform/tauri/bindings";
+import { taskEmail, type TaskForm } from "../features/tasks/model/task";
+import { TaskDialog } from "../features/tasks/ui/TaskDialog";
+import { useSendTasks } from "../features/tasks/ui/useSendTasks";
 import {
   draftSelection,
   keepsRead,
@@ -275,7 +278,7 @@ import {
   TEMPLATE_SETTINGS_EVENT,
   type TemplateSettingsTarget,
 } from "../features/templates/ui/TemplatePicker";
-import { aiChoices, canSummarize, canWrite } from "../features/ai/model/providers";
+import { aiChoices, canSummarize, canWrite, fillsIn } from "../features/ai/model/providers";
 import { openAssistantForNextReply } from "../features/ai/ui/assistantOpen";
 import { requestSummary } from "../features/ai/ui/summaryRequests";
 import { translateInMessage, translateMessage } from "../features/ai/ui/translations";
@@ -768,6 +771,9 @@ export function Shell() {
   } | null>(null);
   // The email whose mailing list is being left, while its dialog asks.
   const [unsubscribeFor, setUnsubscribeFor] = useState<EmailRef | null>(null);
+  // The task forms to show, one at a time: one the person opened, then any
+  // whose task couldn't be added. `run` tells two for one email apart.
+  const [taskForms, setTaskForms] = useState<(TaskForm & { run: number })[]>([]);
   // The conversation being printed (`run` tells two prints of it apart).
   const [printFor, setPrintFor] = useState<{
     threadId: ThreadId;
@@ -1245,6 +1251,9 @@ export function Shell() {
       undoWith?: () => void,
       // Its line was shown already, as Undo was pressed.
       said = false,
+      // Something else done with it, said in the same toast: what the toast
+      // says instead, and what its Undo also takes back.
+      also?: { message: string; undo: () => void },
     ) {
       if (ids.length === 0) return;
       // Marked read or unread by hand: the button follows that from now on,
@@ -1294,7 +1303,7 @@ export function Shell() {
       // first, does nothing to an action that failed (code review), and
       // puts back only the conversations that changed when Gmail refused
       // some of them.
-      const message = actionMessage(action, ids.length);
+      const message = also?.message ?? actionMessage(action, ids.length);
       // Undo runs once, from whichever toast it's pressed on; pressed
       // before Gmail answers, the error toast that follows offers none.
       let undone = false;
@@ -1377,6 +1386,7 @@ export function Shell() {
                       label: "Undo",
                       undo: true,
                       run: () => {
+                        also?.undo();
                         // After the toast is dismissed (the button and z
                         // do it as Undo runs), so the line Undo shows stays
                         // (code review).
@@ -1407,6 +1417,7 @@ export function Shell() {
                 undo: true,
                 run: () => {
                   undoPressed = true;
+                  also?.undo();
                   // Once Gmail has answered, the Undo's own action says it.
                   if (undoneByEmail(action) || (!answered && !undoWith)) {
                     say(undoMessage(action, ids, shown));
@@ -1500,6 +1511,68 @@ export function Shell() {
           : undefined,
       });
   };
+  // "Create a task…": the form for one email, or for a conversation's
+  // newest (`taskEmail`). Without a task app yet, where to connect one.
+  const taskApp = useAppSettings().data?.taskApp ?? null;
+  const showTaskForm = (form: TaskForm) => {
+    const run = ++taskFormRuns;
+    setTaskForms((forms) => [...forms, { ...form, run }]);
+  };
+  const addTask = useSendTasks(showTaskForm, accountsQuery.isSuccess);
+  const createTask = async (threadId: ThreadId, messageId?: MessageId) => {
+    if (taskApp === null) {
+      setSubscriptions(null);
+      setSettings("integrations");
+      return;
+    }
+    try {
+      const { thread, messages } = await unwrap(commands.threadGet(threadId));
+      const email =
+        messageId === undefined ? taskEmail(messages) : messages.find((m) => m.id === messageId);
+      if (!email) return;
+      const run = ++taskFormRuns;
+      // Pressed twice, it's one form.
+      setTaskForms((forms) =>
+        forms.length > 0
+          ? forms
+          : [
+              {
+                run,
+                threadId,
+                messageId: email.id,
+                subject: email.subject,
+                inInbox: thread.inInbox,
+              },
+            ],
+      );
+    } catch (e) {
+      showToast({
+        tone: "error",
+        message: `Couldn’t open the email: ${e instanceof Error ? e.message : String(e)}`,
+      });
+    }
+  };
+  const submitTask = async (
+    form: TaskForm & { run: number },
+    task: NewEmailTask,
+    archive: boolean,
+  ) => {
+    // Should it fail, the form comes back for an email that is archived by then.
+    const undo = await addTask({ ...form, inInbox: form.inInbox && !archive }, task);
+    setTaskForms((forms) => forms.filter((f) => f.run !== form.run));
+    if (archive) {
+      // One toast for both, whose Undo takes back both.
+      const also = { message: "Task added and email archived", undo };
+      actNow.current(
+        { kind: "archive", archived: true },
+        [form.threadId],
+        false,
+        undefined,
+        false,
+        also,
+      );
+    } else showToast({ message: "Task added", action: { label: "Undo", undo: true, run: undo } });
+  };
   // One email's own actions (its buttons and menu in the reader, and ⌘K's
   // "This email"), each as the conversation's command does it, for that
   // email alone.
@@ -1518,6 +1591,9 @@ export function Shell() {
       return;
     }
     switch (action) {
+      case "task":
+        void createTask(threadId, messageId);
+        return;
       case "reply":
       case "replyAll":
       case "forward":
@@ -1723,6 +1799,7 @@ export function Shell() {
       canFilter: criteriaLikeThreads(rows, selfEmailsOf) !== null,
       blockEmail: senderToBlock(rows, selfEmailsOf)?.email ?? null,
       ai: { summarize: canSummarize(ai, aiStatus), write: canWrite(ai, aiStatus) },
+      tasks: taskApp !== null,
     });
   const conversationList = commandsFor(targets);
   const appList = appCommands({
@@ -1836,6 +1913,9 @@ export function Shell() {
         );
         return;
       }
+      case "createTask":
+        if (ids[0] !== undefined) void createTask(ids[0]);
+        return;
       case "original":
         setOriginalFor(ids[0] === undefined ? null : { threadId: ids[0] });
         return;
@@ -1906,15 +1986,18 @@ export function Shell() {
     commandsRef.current = allCommands;
   });
   const menuStatesKey = JSON.stringify(menuStates(allCommands));
-  const menuBuilt = useRef(false);
+  // The commands it was built with: one that comes or goes (Create a task,
+  // with its task app) builds it again.
+  const menuBuilt = useRef<string | null>(null);
   useEffect(() => {
     if (!IS_TAURI) return;
     const states: MenuState[] = JSON.parse(menuStatesKey);
-    if (menuBuilt.current) {
+    const listed = states.map((s) => s.id).join();
+    if (menuBuilt.current === listed) {
       void commands.menuBarUpdate(states.map(({ id, title, enabled }) => ({ id, title, enabled })));
       return;
     }
-    menuBuilt.current = true;
+    menuBuilt.current = listed;
     void commands.menuBarSet(menuBarSpecs(MENU_BAR, states));
   }, [menuStatesKey]);
   useEffect(() => {
@@ -2133,6 +2216,11 @@ export function Shell() {
         e.preventDefault();
         const button = moveMenuButton();
         if (button) setMoveMenu({ anchor: anchorBelow(button), ids: null });
+        return;
+      }
+      if (plain && e.shiftKey && e.key === "T") {
+        e.preventDefault();
+        runRef.current("createTask");
         return;
       }
       if (plain && e.key === "l" && targets.length > 0) {
@@ -3008,6 +3096,7 @@ export function Shell() {
       {rowMenu && menuRows.length > 0 && (
         <Menu anchor={rowMenu.at} onClose={() => setRowMenu(null)} label="Conversation">
           {commandsFor(menuRows).map((c, _i, list) => {
+            if (c.unlisted) return null;
             // Replies only for one conversation; a line after them, and
             // before the rules (where Gmail and Mail draw one too).
             // The AI ones too, while AI isn't set up (Settings → AI).
@@ -3018,6 +3107,7 @@ export function Shell() {
               "forward",
               "replyAi",
               "sendAgain",
+              "createTask",
               "summarize",
               "saveAsTemplate",
             ];
@@ -3093,6 +3183,15 @@ export function Shell() {
       {unsubscribeFor !== null && (
         <UnsubscribeDialog email={unsubscribeFor} onClose={() => setUnsubscribeFor(null)} />
       )}
+      {taskForms[0] && (
+        <TaskDialog
+          key={taskForms[0].run}
+          form={taskForms[0]}
+          provider={fillsIn(ai, aiStatus)}
+          onAdd={(task, archive) => submitTask(taskForms[0]!, task, archive)}
+          onClose={() => setTaskForms((forms) => forms.slice(1))}
+        />
+      )}
       {originalFor !== null && (
         <ShowOriginalDialog
           threadId={originalFor.threadId}
@@ -3157,8 +3256,11 @@ export function Shell() {
                   const m = queryClient
                     .getQueryData<ThreadDetail>(keys.thread(paletteEmail.threadId))
                     ?.messages.find((e) => e.id === paletteEmail.messageId);
-                  // Unsubscribe only for an email known to offer it.
-                  return m === undefined ? a.id !== "unsubscribe" : emailActionApplies(a.id, m);
+                  // Unsubscribe only for an email known to offer it. Create a
+                  // task is always here: it can open Settings first.
+                  return m === undefined
+                    ? a.id !== "unsubscribe"
+                    : emailActionApplies(a.id, m, true);
                 }).map((a) => ({
                   id: `email:${a.id}`,
                   group: "This email",
@@ -3233,6 +3335,9 @@ export function Shell() {
     </div>
   );
 }
+
+/** Numbers the task forms (`taskForms`). */
+let taskFormRuns = 0;
 
 /** Says a saved search couldn't be saved, and why. */
 function savedFailed(e: unknown) {

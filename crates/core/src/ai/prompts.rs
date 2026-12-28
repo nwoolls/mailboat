@@ -8,6 +8,7 @@
 //! sending), and no provider has tools, so the worst a steered model can
 //! do is write a bad summary.
 
+use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -391,6 +392,259 @@ pub fn parse_ideas(answer: &str) -> Vec<String> {
         }
     }
     ideas
+}
+
+/// What an email suggests for a task's form. `None`: it doesn't say, so
+/// the form keeps its own default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskFields {
+    pub title: Option<String>,
+    /// `YYYY-MM-DD`.
+    pub due: Option<String>,
+    pub notes: Option<String>,
+}
+
+/// How many days after the email the prompt names, so a model needn't work
+/// out dates itself, which the small ones get wrong.
+const DAYS_NAMED: i64 = 14;
+
+/// A task's title, due date and notes from the conversation's last email.
+/// `written` is the email's date.
+pub fn task_fields(thread: &ThreadText, written: Date, provider: AiProvider) -> Prompt {
+    let name = |d: Date| d.strftime("%A %Y-%m-%d").to_string();
+    let days: Vec<String> = (0..=DAYS_NAMED)
+        .filter_map(|n| written.checked_add(jiff::Span::new().days(n)).ok())
+        .map(name)
+        .collect();
+    // The request comes after the email, as in `reply_ideas`.
+    let mut input = context::render(thread, context::budget(provider).min(6_000));
+    input.push_str(&format!(
+        "\n\n---\n\nThe latest message was written on {}. The days from then on: {}.\n\n\
+Turn what the latest message above asks of me into one task for my to-do list. Answer with three lines:\n\
+Title: what I have to do, as a short command starting with a verb, in at most 10 words; if it asks nothing of me, the word none\n\
+Due: only if the message names a day to do it by: the words it uses for that day, exactly as written there, then an equals sign, then the date as year-month-day; otherwise the word none\n\
+Notes: one or two short sentences with the details I need to do it, such as amounts, places, names or numbers; otherwise the word none",
+        name(written),
+        days.join(", "),
+    ));
+    Prompt {
+        instructions: format!(
+            "You turn an email into a to-do item for the person who received it. \
+Use only facts that appear in the email, and never guess a date. Answer with exactly the three lines asked for, \
+in plain text and in the email's language, with no introduction. {UNTRUSTED}"
+        ),
+        input,
+        quality: Quality::Fast,
+        max_tokens: Some(200),
+    }
+}
+
+/// The fields from the model's answer to `task_fields`. Anything that isn't
+/// one of the three, a "none", and a day the email doesn't name are left out.
+pub fn parse_task_fields(
+    answer: &str,
+    thread: &ThreadText,
+    today: Date,
+    written: Date,
+) -> TaskFields {
+    let mut found: [String; 3] = Default::default();
+    let mut at: Option<usize> = None;
+    for line in answer.lines() {
+        let line = line.trim().trim_start_matches(['-', '*', '•', ' ']);
+        let label = line.split_once(':').and_then(|(label, rest)| {
+            let label = label.trim_matches(|c: char| c == '*' || c.is_whitespace());
+            let i = ["title", "due", "notes"]
+                .iter()
+                .position(|l| label.eq_ignore_ascii_case(l))?;
+            Some((i, rest.trim_start_matches('*')))
+        });
+        let text = match label {
+            // The first of each counts.
+            Some((i, _)) if !found[i].is_empty() => {
+                at = None;
+                continue;
+            }
+            Some((i, rest)) => {
+                at = Some(i);
+                rest
+            }
+            None => line,
+        };
+        // Notes may go on over lines; the others are one line each.
+        if let Some(i) = at.filter(|i| label.is_some() || *i == 2) {
+            if !found[i].is_empty() && !text.trim().is_empty() {
+                found[i].push('\n');
+            }
+            found[i].push_str(text.trim());
+        }
+    }
+    let [title, due, notes] = found.map(|text| {
+        let text = text.trim_matches(|c: char| c.is_whitespace() || "\"“”".contains(c));
+        let bare = text.trim_end_matches('.');
+        let none = ["", "none", "n/a", "not specified", "not stated"]
+            .iter()
+            .any(|n| bare.eq_ignore_ascii_case(n));
+        (!none).then(|| text.to_string())
+    });
+    // Nothing to do, so nothing it says about it counts either.
+    let Some(title) = title else {
+        return TaskFields::default();
+    };
+    TaskFields {
+        title: Some(context::shorten(
+            &capitalized(title.trim_end_matches('.')),
+            120,
+        )),
+        due: due
+            .and_then(|d| due_date(&d, thread, today, written))
+            .map(|d| d.to_string()),
+        notes: notes.map(|n| context::shorten(&n, 1_000)),
+    }
+}
+
+/// The text with a capital first letter, as a subject has.
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
+/// The date of a "words = date" answer. The words must be the email's own:
+/// small models give a date to emails that name none. They also get the sums
+/// wrong ("Thursday" as the one after) and run the two together
+/// ("Thursday-1-31"), so where the answer starts with English words the
+/// email uses, the app works out their day itself. Otherwise all the words
+/// must be the email's, and a number in them the date's day.
+fn due_date(answer: &str, thread: &ThreadText, today: Date, written: Date) -> Option<Date> {
+    let last = thread.messages.last()?;
+    let email = format!(
+        " {} ",
+        plain_words(&format!("{} {}", thread.subject, last.text)).join(" ")
+    );
+    let quoted =
+        |words: &[String]| !words.is_empty() && email.contains(&format!(" {} ", words.join(" ")));
+    let said = plain_words(answer);
+    let start = (1..=said.len())
+        .rev()
+        .find(|n| quoted(&said[..*n]))
+        .map_or(&[][..], |n| &said[..n]);
+    if let Some(day) = named_day(start, written) {
+        return (day >= today).then_some(day);
+    }
+    if let Some(day) = month_day(start, written) {
+        return coming(day, today);
+    }
+    let (at, date) = answer.char_indices().find_map(|(i, _)| {
+        let date: Date = answer.get(i..i + 10)?.parse().ok()?;
+        Some((i, date))
+    })?;
+    let words = plain_words(&answer[..at]);
+    let numbers: Vec<i64> = words.iter().filter_map(|w| day_number(w)).collect();
+    let fits = numbers.is_empty() || numbers.contains(&i64::from(date.day()));
+    (quoted(&words) && fits)
+        .then(|| coming(date, today))
+        .flatten()
+}
+
+/// The words and numbers of a text, in lower case.
+fn plain_words(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// "8", "8th" and "8pm" as 8.
+fn day_number(word: &str) -> Option<i64> {
+    let digits = word.trim_end_matches(char::is_alphabetic);
+    digits.parse().ok()
+}
+
+/// The day English words name, counted from the day they were written: a
+/// weekday is the next one, never the same day a week before.
+fn named_day(words: &[String], written: Date) -> Option<Date> {
+    const WEEK: [&str; 7] = [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+    ];
+    // "Thursday, January 14" is that date, not the next Thursday.
+    if words.iter().any(|w| day_number(w).is_some()) {
+        return None;
+    }
+    let has = |w: &str| words.iter().any(|x| x == w);
+    let days = if has("today") || has("tonight") {
+        0
+    } else if has("tomorrow") {
+        1
+    } else {
+        let mut named = WEEK.iter().enumerate().filter(|(_, d)| has(d));
+        let (day, _) = named.next()?;
+        // "Monday or Tuesday", "next Friday": not one sure day.
+        if named.next().is_some() || has("next") || has("after") {
+            return None;
+        }
+        let from = written.weekday().to_monday_zero_offset() as i64;
+        match (day as i64 - from).rem_euclid(7) {
+            0 => 7,
+            n => n,
+        }
+    };
+    written.checked_add(jiff::Span::new().days(days)).ok()
+}
+
+/// The date of "January 8", "Jan 8th" or "8 January", in the year it was
+/// written (`coming` moves one that is over).
+fn month_day(words: &[String], written: Date) -> Option<Date> {
+    const MONTHS: [&str; 12] = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ];
+    let (at, month) = words.iter().enumerate().find_map(|(i, w)| {
+        let m = MONTHS
+            .iter()
+            .position(|m| w.len() >= 3 && m.starts_with(w.as_str()))?;
+        Some((i, m + 1))
+    })?;
+    let before = at.checked_sub(1).and_then(|i| words.get(i));
+    let day = words
+        .get(at + 1)
+        .and_then(|w| day_number(w))
+        .or_else(|| before.and_then(|w| day_number(w)))?;
+    Date::new(
+        written.year(),
+        i8::try_from(month).ok()?,
+        i8::try_from(day).ok()?,
+    )
+    .ok()
+}
+
+/// A due date that is still to come. "January 8" in an email from December
+/// comes back with this year's number, so a day that is over counts as next
+/// year's when that is within half a year.
+fn coming(due: Date, today: Date) -> Option<Date> {
+    if due >= today {
+        return Some(due);
+    }
+    let next = due.checked_add(jiff::Span::new().years(1)).ok()?;
+    let limit = today.checked_add(jiff::Span::new().months(6)).ok()?;
+    (next >= today && next <= limit).then_some(next)
 }
 
 /// How text selected in the composer is rewritten.
@@ -1004,6 +1258,124 @@ fn only_what_was_read(line: &str, known: &Known) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Maya's email of Saturday, December 26, 2026, read the day after.
+    fn task_from(email: &str, answer: &str) -> TaskFields {
+        let thread = ThreadText {
+            subject: "The plan".into(),
+            messages: vec![super::super::context::ContextMessage {
+                id: crate::model::MessageId(1),
+                from: crate::model::Address {
+                    name: None,
+                    email: "maya@x.example".into(),
+                },
+                to: vec![],
+                date: 0,
+                mine: false,
+                text: email.into(),
+            }],
+            missing_bodies: vec![],
+        };
+        parse_task_fields(
+            answer,
+            &thread,
+            "2026-12-27".parse().unwrap(),
+            "2026-12-26".parse().unwrap(),
+        )
+    }
+
+    #[test]
+    fn a_tasks_fields_are_read_from_the_three_lines() {
+        let email = "Can you send it by Thursday?";
+        assert_eq!(
+            task_from(
+                email,
+                "Title: send Priya the plan.\nDue: by Thursday = 2026-12-31\nNotes: She needs the budget.\nRoom 4B."
+            ),
+            TaskFields {
+                title: Some("Send Priya the plan".into()),
+                due: Some("2026-12-31".into()),
+                notes: Some("She needs the budget.\nRoom 4B.".into()),
+            }
+        );
+        // Dressed up, as models do.
+        assert_eq!(
+            task_from(
+                email,
+                "Here is the task:\n- **Title:** \"Call the bank\"\n- **Due:** \"Thursday\" = 2026-12-31\n- **Notes:** None."
+            ),
+            TaskFields {
+                title: Some("Call the bank".into()),
+                due: Some("2026-12-31".into()),
+                notes: None,
+            }
+        );
+        assert_eq!(
+            task_from(email, "I can't help with that."),
+            TaskFields::default()
+        );
+        // An email that asks nothing suggests nothing.
+        assert_eq!(
+            task_from(
+                email,
+                "Title: none\nDue: Thursday = 2026-12-31\nNotes: A newsletter."
+            ),
+            TaskFields::default()
+        );
+        // Only the first answer counts, and text after a title isn't notes.
+        assert_eq!(
+            task_from(email, "Title: One\nmore\nDue: none\nTitle: Two\nleft over"),
+            TaskFields {
+                title: Some("One".into()),
+                ..TaskFields::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_tasks_day_is_one_the_email_names() {
+        let due =
+            |email: &str, answer: &str| task_from(email, &format!("Title: Go\nDue: {answer}")).due;
+        // The app counts the days itself.
+        for (email, answer, day) in [
+            ("By Thursday, please", "Thursday = 2027-01-31", "2026-12-31"),
+            ("Dinner tomorrow?", "tomorrow = 2026-12-28", "2026-12-27"),
+            ("See you Saturday", "Saturday = 2026-12-26", "2027-01-02"),
+            // This year's number for a day in January.
+            ("Before January 8.", "January 8 = 2026-01-08", "2027-01-08"),
+            ("Before January 8.", "before January-8-2027", "2027-01-08"),
+            ("Before January 8.", "January 8 = 2027-01-09", "2027-01-08"),
+            ("by 14 Jan, please", "14 Jan", "2027-01-14"),
+            ("by Thu, Jan 14th at 5", "Jan 14th at 5", "2027-01-14"),
+            // Run together, as Apple's model sometimes answers.
+            ("By Thursday, please", "Thursday-1-31", "2026-12-31"),
+            (
+                "before Wednesday's call",
+                "Wednesday-2026-12-30.",
+                "2026-12-30",
+            ),
+            ("bis zum 30.12.", "30.12. = 2026-12-30", "2026-12-30"),
+            ("bis Mittwoch", "Mittwoch = 2026-12-30", "2026-12-30"),
+            ("bis Mittwoch", "Mittwoch 2026-12-30", "2026-12-30"),
+        ] {
+            assert_eq!(due(email, answer).as_deref(), Some(day), "{email}");
+        }
+        for (email, answer) in [
+            // Not in the email, or no words for it.
+            ("Have a look when you can", "Friday = 2027-01-01"),
+            ("Have a look when you can", "2026-12-28"),
+            ("Have a look when you can", "= 2026-12-28"),
+            // Another day than its number, over, or no date.
+            ("bis zum 30.12.", "30.12. = 2026-12-29"),
+            ("before the call", "before Wednesday 2026-12-30"),
+            ("Monday or Tuesday", "Monday or Tuesday"),
+            ("It was due December 1", "December 1 = 2026-12-01"),
+            ("Dinner today?", "today = 2026-12-27"),
+            ("bis Mittwoch", "Mittwoch = Mittwoch"),
+        ] {
+            assert_eq!(due(email, answer), None, "{email}: {answer}");
+        }
+    }
+
     #[test]
     fn summaries_are_told_a_code_is_asked_of_the_reader_and_read_no_long_links() {
         use super::super::context::{ContextMessage, ThreadText};

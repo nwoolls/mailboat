@@ -14,6 +14,7 @@ export type SettingsSectionId =
   | "viewing"
   | "composing"
   | "ai"
+  | "integrations"
   | "signatures"
   | "templates"
   | "rules"
@@ -62,6 +63,11 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     id: "ai",
     label: "AI",
     description: "Summaries, help writing, and AI apps that can use your mail.",
+  },
+  {
+    id: "integrations",
+    label: "Integrations",
+    description: `Other apps ${APP_NAME} works with.`,
   },
   {
     id: "signatures",

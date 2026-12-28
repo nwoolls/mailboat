@@ -95,6 +95,8 @@ import MagicWand01 from "@hugeicons/core-free-icons/MagicWand01Icon";
 import ArrowShrink02 from "@hugeicons/core-free-icons/ArrowShrink02Icon";
 import Smile from "@hugeicons/core-free-icons/SmileIcon";
 import Tie from "@hugeicons/core-free-icons/TieIcon";
+import CheckmarkCircle02 from "@hugeicons/core-free-icons/CheckmarkCircle02Icon";
+import Puzzle from "@hugeicons/core-free-icons/PuzzleIcon";
 import SpellCheck from "@hugeicons/core-free-icons/SpellCheckIcon";
 import Translate from "@hugeicons/core-free-icons/TranslateIcon";
 import ArrowUp02 from "@hugeicons/core-free-icons/ArrowUp02Icon";
@@ -227,6 +229,10 @@ export const UnsubscribeIcon = wrap(MailRemove01);
 export const SourceIcon = wrap(SourceCode);
 export const CheckIcon = wrap(Tick02);
 export const CalendarIcon = wrap(Calendar03);
+/** A task made from an email, and Create a task. */
+export const TaskIcon = wrap(CheckmarkCircle02);
+/** Settings → Integrations. */
+export const IntegrationsIcon = wrap(Puzzle);
 export const PackageIcon = wrap(Package01);
 /** AI: summaries and writing help. */
 export const AiIcon = wrap(Sparkles);

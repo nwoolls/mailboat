@@ -26,6 +26,7 @@ mod spelling;
 mod startup;
 mod state;
 mod sync_log;
+mod tasks;
 mod theme;
 mod tooltips;
 mod trackpad;
@@ -232,6 +233,17 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             mcp::mcp_connect_claude_desktop,
             mcp::mcp_log,
             ai::ai_reply_ideas,
+            ai::ai_task_fields,
+            tasks::todoist_connect,
+            tasks::todoist_connect_cancel,
+            tasks::todoist_disconnect,
+            tasks::email_task_add,
+            tasks::email_task_undo,
+            tasks::email_task_send,
+            tasks::email_tasks,
+            tasks::email_tasks_unsent,
+            tasks::email_task_forget,
+            tasks::email_task_open,
             ai::ai_chatgpt_models,
             ai::ai_cancel,
             ai::ai_usage,
