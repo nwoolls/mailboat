@@ -23,6 +23,8 @@ export type Command = {
   enabled: boolean;
   key?: string;
   accel?: string;
+  /** Left out of the menus, as it needs setting up first; ⌘K still has it. */
+  unlisted?: boolean;
   /** For a conversation action: what it does to them. */
   action?: ThreadAction;
 };
@@ -33,6 +35,7 @@ export type ConversationCommandId =
   | "reply"
   | "replyAll"
   | "forward"
+  | "createTask"
   | "replyAi"
   | "sendAgain"
   | "summarize"
@@ -98,6 +101,8 @@ export function conversationCommands(
     canFilter: boolean;
     blockEmail: string | null;
     ai: { summarize: boolean; write: boolean };
+    /** A task app is connected (Settings → Integrations). */
+    tasks: boolean;
   },
 ): Command[] {
   const one = rows.length === 1 && !rows[0]!.onlyDraft;
@@ -114,6 +119,15 @@ export function conversationCommands(
       title: "Send again…",
       accel: "Shift+Cmd+D",
       enabled: one && rows[0]!.inSent,
+    },
+    // Before a task app is connected it opens Settings → Integrations, and
+    // the menus leave it out (owner, 2026-12-27).
+    {
+      id: "createTask",
+      title: "Create a task…",
+      key: accelLabel("Shift+T"),
+      enabled: one,
+      unlisted: !o.tasks,
     },
   ];
   const toggle = (t: (typeof TOGGLES)[number], on: Rows = rows): Command => {
@@ -283,6 +297,8 @@ export const MENU_BAR: MenuSpec[] = [
       "replyAi",
       "sendAgain",
       "-",
+      "createTask",
+      "-",
       "archive",
       "trash",
       "read",
@@ -310,6 +326,7 @@ export const NO_CONVERSATION = {
   canFilter: false,
   blockEmail: null,
   ai: { summarize: false, write: false },
+  tasks: false,
 };
 
 const ALL_IDS = new Set<string>(
@@ -328,12 +345,24 @@ export function isCommandId(id: string): id is CommandId {
 export type MenuState = { id: string; title: string; enabled: boolean; accel: string | null };
 
 export function menuStates(commands: Command[]): MenuState[] {
-  return commands.map(({ id, title, enabled, accel }) => ({
-    id,
-    title,
-    enabled,
-    accel: accel ?? null,
-  }));
+  return commands
+    .filter((c) => !c.unlisted)
+    .map(({ id, title, enabled, accel }) => ({
+      id,
+      title,
+      enabled,
+      accel: accel ?? null,
+    }));
+}
+
+/** A menu's commands, split at its separators. */
+function groups(items: MenuSpec["items"]): CommandId[][] {
+  const out: CommandId[][] = [[]];
+  for (const item of items) {
+    if (item === "-") out.push([]);
+    else out.at(-1)!.push(item);
+  }
+  return out;
 }
 
 /** The menus for Rust to build (`menu_bar_set`), commands filled in. */
@@ -341,11 +370,18 @@ export function menuBarSpecs(layout: MenuSpec[], states: MenuState[]): MenuBarSp
   const byId = new Map(states.map((s) => [s.id, s]));
   return layout.map((menu) => ({
     title: menu.title,
-    items: menu.items.flatMap((item): MenuEntry[] => {
-      if (item === "-") return [{ kind: "separator" as const }];
-      const state = byId.get(item);
-      return state ? [{ kind: "item" as const, ...state }] : [];
-    }),
+    // Each group that has something in it, with a line between them.
+    items: groups(menu.items)
+      .map((group) =>
+        group.flatMap((item): MenuEntry[] => {
+          const state = byId.get(item);
+          return state ? [{ kind: "item" as const, ...state }] : [];
+        }),
+      )
+      .filter((group) => group.length > 0)
+      .flatMap((group, i) =>
+        i === 0 ? group : [{ kind: "separator" } as MenuEntry].concat(group),
+      ),
   }));
 }
 

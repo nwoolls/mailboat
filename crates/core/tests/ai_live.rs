@@ -847,3 +847,96 @@ async fn codex_cannot_read_the_home_folder() {
     .await;
     assert!(!answer.contains(&code), "Codex read the file");
 }
+
+/// A task's fields from made-up emails, on this Mac only (Apple). Prints
+/// the answers to read; checks only what must hold: a stated day is right,
+/// and no day is made up.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn apple_fills_in_a_task() {
+    use mail_core::ai::context::{ContextMessage, ThreadText};
+    use mail_core::ai::prompts;
+    use mail_core::model::{Address, MessageId};
+    let today: jiff::civil::Date = "2026-12-27".parse().unwrap();
+    let written: jiff::civil::Date = "2026-12-26".parse().unwrap();
+    // Subject, text, and the day it must be done by.
+    let emails = [
+        (
+            "Lease renewal",
+            "Hi Maya,\n\nThe renewal papers are attached. Could you sign them and send them back by Thursday? The new rent is $1,450 a month.\n\nThanks,\nTomás",
+            Some("2026-12-31"),
+        ),
+        (
+            "Permission slip",
+            "Hello,\n\nPlease return the museum trip permission slip before January 8, with $12 for the bus.\n\nMs. Alvarez",
+            Some("2027-01-08"),
+        ),
+        (
+            "Quick question about the deck",
+            "Hey, can you look over the slides when you get a chance? Slide 7 has the numbers I'm not sure about.\n\nJordan",
+            None,
+        ),
+        (
+            "Dinner tomorrow",
+            "Could you book a table for six at Casa Azul for tomorrow at 7? Priya is vegetarian.\n\nSam",
+            Some("2026-12-27"),
+        ),
+        (
+            "The Slow Web, issue 41",
+            "This week: why small sites last, a love letter to RSS, and three reader projects. Thanks for reading.",
+            None,
+        ),
+        (
+            "Angebot",
+            "Hallo Maya,\n\nkannst du mir bitte bis Mittwoch das Angebot für die Werkstatt schicken? Es sollte unter 900 Euro bleiben.\n\nLena",
+            Some("2026-12-30"),
+        ),
+        (
+            "Can you review the onboarding flow?",
+            "Hey Alex,\n\nI put the new onboarding flow for the Fernhill app in the shared folder. Could you take a look before Wednesday's call? Mostly worried about the second screen; it might be asking for too much too soon.\n\nThanks!\nJordan",
+            Some("2026-12-30"),
+        ),
+    ];
+    let programs = programs();
+    let mut wrong = Vec::new();
+    let mut missing = Vec::new();
+    for (subject, text, due) in emails {
+        let thread = ThreadText {
+            subject: subject.into(),
+            messages: vec![ContextMessage {
+                id: MessageId(1),
+                from: Address {
+                    name: Some("Someone".into()),
+                    email: "someone@x.example".into(),
+                },
+                to: vec![Address {
+                    name: Some("Maya Chen".into()),
+                    email: "maya@chen.example".into(),
+                }],
+                date: 1_798_300_800_000,
+                mine: false,
+                text: text.into(),
+            }],
+            missing_bodies: vec![],
+        };
+        let prompt = prompts::task_fields(&thread, written, AiProvider::Apple);
+        let started = std::time::Instant::now();
+        let answer = ai::ask(&programs, AiProvider::Apple, &prompt, &|_| {})
+            .await
+            .unwrap();
+        let fields = prompts::parse_task_fields(&answer.text, &thread, today, written);
+        println!(
+            "\n{subject} ({:.1}s)\n{}\n=> {fields:?}",
+            started.elapsed().as_secs_f64(),
+            answer.text
+        );
+        if fields.due.is_none() && due.is_some() {
+            missing.push(subject);
+        } else if fields.due.as_deref() != due {
+            wrong.push((subject, fields.due, due));
+        }
+    }
+    assert!(wrong.is_empty(), "wrong days: {wrong:?}");
+    // The model can miss one now and then, and the form keeps its default.
+    assert!(missing.len() <= 1, "missed days: {missing:?}");
+}

@@ -21,6 +21,7 @@ import {
   type AiChoices,
   aiChoices,
   appleSupported,
+  fillTrainingProviders,
   leavesMac,
   offered,
   PROVIDER_NAMES,
@@ -217,6 +218,26 @@ export function AiSection() {
         <WritingStyles />
       </Group>
       <TrainingNote providers={writingTrainingProviders(ai)} />
+      <Group title="Tasks">
+        <Row
+          label="Fill in from the email"
+          description={
+            ai.fillProvider && leavesMac(ai.fillProvider)
+              ? `Creating a task from an email sends the conversation to ${PROVIDER_NAMES[ai.fillProvider]}.`
+              : "Suggests the title, date and notes when you create a task."
+          }
+        >
+          <ProviderSelect
+            label="Fill in from the email"
+            value={ai.fillProvider}
+            options={choices}
+            allowOff
+            disabled={!settings}
+            onChange={(fillProvider) => update({ fillProvider })}
+          />
+        </Row>
+      </Group>
+      <TrainingNote providers={fillTrainingProviders(ai)} />
       <AiAppsGroups />
       <UsageGroup />
     </>

@@ -86,6 +86,11 @@ Newer features to try in the demo:
   Details shows them all.
 - **Links without tracking codes.** The link in "Autumn notebooks are here"
   carries `utm_` codes; it opens in the browser without them.
+- **Tasks.** The Connect button in Settings → Integrations connects a made-up
+  Todoist without opening the browser. Then open "Can you review the onboarding
+  flow?" and press `⇧T`. Adding, Undo and the line on the email work; Open
+  task says there's nothing to open. Apple Intelligence (or the provider
+  chosen in Settings → AI → Tasks) really reads the demo's email.
 - **The update notice.** About 20 seconds after the demo opens, if Settings
   → About → "Check for updates automatically" is on (it is at first), the
   notice offers an update; "Check for updates" offers it at any time. The

@@ -631,6 +631,50 @@ stale, so one moved elsewhere is read again the next time it's shown.
 `subject_if_shown` reads the database and `from_body` reads the email
 after the lock is let go.
 
+## Tasks from emails
+
+"Create a task…" opens a form over the reader (`features/tasks`,
+`TaskDialog`) with the email's subject, today as the due date and a link to
+the email in Gmail. Settings → Integrations connects the app the tasks go to:
+Todoist, for now (`AppSettings.task_app`).
+
+- **Signing in** (`mail_core::todoist`) reuses Gmail's loopback server and
+  PKCE, with `task:add` as the only permission and no app secret: the client ID
+  is the address of `website/oauth/todoist.json`, which Todoist reads. The
+  refresh token is in the keychain, and each use replaces it. Todoist
+  ends the whole sign-in if an old one is used again, so refreshes run one at
+  a time, and the new token is saved before anything uses it. If the keychain
+  refuses the new token, the app keeps it in memory until it quits and deletes
+  the old one. The next start then needs a new sign-in.
+- **Undo before sending.** The form's task is saved in `email_tasks`
+  first (`email_task_add`) and sent when its toast's Undo is over
+  (`email_task_send`), because the app has no permission to delete one.
+  The app's window times the Undo. If the app quits before the Undo is over,
+  the next start sends the task.
+- **No second send by itself.** A task whose sending got no clear answer (a
+  timeout, an error from Todoist's server, the app quitting while it was being
+  sent) may be in Todoist, so the app doesn't try again by itself. The form
+  opens again with what was typed and says to check there first. Any other
+  failure opens the form again too. The task stays in `email_tasks` until that
+  form is closed or its task is added again, so quitting before then loses
+  nothing, and the next start opens the form.
+- **The line on the email** (`TaskCards`) shows the title and due date the form
+  sent, kept with the mail under the email's Gmail ID, so it comes back when
+  the cache is filled again. The notes are deleted once the task is sent.
+- **Filling in** (`ai::tasks::task_fields`, Settings → AI → Tasks) asks the
+  chosen provider for a title, a due date and notes while the form is open.
+  The fields stay empty until the answer comes or "Skip" is pressed, and
+  nothing can be added before that. A field changed by hand is never replaced.
+  The model quotes the words the email uses for the day, and the app works out
+  English weekdays, "today", "tomorrow" and month names itself. It reads the
+  words where they stand in the email. A day the email doesn't name is dropped,
+  and so are words that could mean another day ("next Friday", "not Monday",
+  "June 3 or 4", or "Monday" in an email sent on a Monday) or a month that
+  doesn't match the model's date. The form then keeps today.
+- **Demo mode** connects a made-up Todoist and adds tasks to it, with no
+  request to Todoist. The AI provider, if one is chosen, does read the demo's
+  made-up email.
+
 ## Rules
 
 Rules are Gmail's filters (`settings.filters`, needs `gmail.settings.basic`).
@@ -1263,4 +1307,5 @@ made-up mail.
 | 2026-12-27 | `deny.toml` ignores RUSTSEC-2026-0724 for now, a denial of service in zbus 5 (Linux only) | The fix is only in zbus 6.9.0, and Tauri's notification and single-instance plugins still need zbus 5, and the app uses the same version as they do (decided 2026-12-14). Without the ignore, the required `cargo-deny` check fails on every pull request. Another program that can send the app D-Bus messages could stop the connection a message arrives on. For notifications, the app connects again when it finds the connection gone. The single-instance plugin doesn't, so a second launch couldn't be handed to the running copy until the app restarts. The advisory rates it as affecting availability only. Remove the ignore when zbus moves to a fixed version. `cargo deny` only warns about an ignore it no longer needs, so a test in `scripts/tauriAligned.test.ts` fails if zbus changes while the ignore is still there. The steps are in the roadmap, under "Issues filed upstream". |
 | 2026-12-27 | A release has no approval steps: the required reviewer is off for the `release` and `publish` environments, and a tag ruleset lets only a repository admin make, move or delete `v*` tags (owner) | Each release asked for three approvals from the same person who had decided on it, and then waited for that person to publish the draft. Publishing by hand stays, and nothing reaches users before it. The `release` approval also stopped a `v*` tag on an unreviewed commit from using the signing secrets, since the check that a tag is on `main` runs from the tagged commit's own workflow; the ruleset now covers that for anyone who isn't an admin. The cost, accepted: a tag pushed with the owner's login, or a run started by hand, signs at once. The environments still limit which branches and tags can use them, and Azure's trust still names `release` |
 | 2026-12-27 | The help text on every Settings page is at most two short sentences and 110 characters, and is left out where the label and the control already say it. A test reads the text from the source of each page, so a new row is checked without being listed (owner) | The text had grown the way Settings → Privacy had (2026-12-26 row): some rows explained their own switches, and one took a paragraph to say when summaries are cleared. The test parses the source instead of drawing the pages, because a drawn page shows only the wording for the current settings. Text returned by a helper is listed in the test by hand |
-| 2026-12-27 | Tasks go to Todoist through its API, after a browser sign-in that asks only to add tasks (`task:add`) (owner; not built yet) | The app then can't read, change or delete anything in someone's Todoist, at the cost of a project picker and of knowing when a task is done. Undo needs no permission to delete, because the task is sent only after a few seconds. Turned down: Todoist's email-in address (it leaves an email in Sent, puts the text in an attachment, and has no Undo or link to the task), a pasted API token (the person has to find it, and it doesn't offer narrower permissions), and Todoist's command-line tool (it has to be installed with npm) |
+| 2026-12-27 | Tasks go to Todoist through its API, after a browser sign-in that asks only to add tasks (`task:add`) (owner) | The app then can't read, change or delete anything in someone's Todoist, at the cost of having no project picker and not knowing when a task is done. Undo needs no permission to delete, because the task is sent only after a few seconds. Turned down: Todoist's email-in address (it leaves an email in Sent, puts the text in an attachment, and has no Undo or link to the task), a pasted API token (the person has to find it, and it doesn't offer narrower permissions), and Todoist's command-line tool (it has to be installed with npm) |
+| 2026-12-27 | When AI fills in a task's due date, the model gives the email's own words for the day and its date, and the app works out the days it knows by name | Tried on the Mac with Apple Intelligence and made-up emails: asked for a date alone, the model gave one to emails that named no day, turned "Thursday" into a day weeks away, and used the old year for a day in January. A wrong due date is worse than none, so a day whose words aren't in the email, or could mean another day ("next Friday"), is dropped and the form keeps today. The day names are English only; in other languages the model's date is used only if the words it quotes are in the email and give its day, by number or as a weekday in one of six languages |

@@ -10,7 +10,7 @@ import { APP_NAME } from "../../../shared/lib/brand";
 
 /**
  * The AI settings with Rust's defaults filled in (Apple for everything;
- * without it, list summaries off).
+ * without it, list summaries and filling in tasks off).
  */
 export type AiChoices = Required<AiSettings>;
 
@@ -22,6 +22,7 @@ export const AI_DEFAULTS: AiChoices = {
   writingProvider: "apple",
   writingQuality: "best",
   chatgptModel: null,
+  fillProvider: IS_MAC ? "apple" : null,
   keepSummaries: true,
 };
 
@@ -35,6 +36,7 @@ export function aiChoices(settings: AppSettings | undefined): AiChoices {
     writingProvider: ai.writingProvider ?? AI_DEFAULTS.writingProvider,
     writingQuality: ai.writingQuality ?? AI_DEFAULTS.writingQuality,
     chatgptModel: ai.chatgptModel ?? AI_DEFAULTS.chatgptModel,
+    fillProvider: ai.fillProvider === undefined ? AI_DEFAULTS.fillProvider : ai.fillProvider,
     keepSummaries: ai.keepSummaries ?? AI_DEFAULTS.keepSummaries,
   };
 }
@@ -84,6 +86,11 @@ export function canSummarize(ai: AiChoices, statuses: ProviderStatus[] | undefin
 /** Whether the writing assistant (Reply with AI) can be offered. */
 export function canWrite(ai: AiChoices, statuses: ProviderStatus[] | undefined): boolean {
   return usable(ai, statuses, ai.writingProvider);
+}
+
+/** Who fills in a task's form from its email; null when it's off or not ready. */
+export function fillsIn(ai: AiChoices, statuses: ProviderStatus[] | undefined): AiProvider | null {
+  return ai.fillProvider && usable(ai, statuses, ai.fillProvider) ? ai.fillProvider : null;
 }
 
 /**
@@ -170,6 +177,11 @@ export function summaryTrainingProviders(ai: AiChoices): AiProvider[] {
 /** Who the Writing group sends mail to (writing, rewriting, reply ideas, translation). */
 export function writingTrainingProviders(ai: AiChoices): AiProvider[] {
   return mayTrain(ai, [ai.writingProvider]);
+}
+
+/** Who the Tasks group sends mail to. */
+export function fillTrainingProviders(ai: AiChoices): AiProvider[] {
+  return mayTrain(ai, [ai.fillProvider]);
 }
 
 /**

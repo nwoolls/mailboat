@@ -27,6 +27,7 @@ const none = {
   canFilter: true,
   blockEmail: "x@y.example",
   ai: { summarize: true, write: true },
+  tasks: true,
 };
 
 describe("conversationCommands", () => {
@@ -127,6 +128,32 @@ describe("Print", () => {
   it("is in the File menu, with Mail's shortcut", () => {
     expect(MENU_BAR.find((m) => m.title === "File")?.items).toContain("print");
     expect(byId([row()]).get("print")?.accel).toBe("Cmd+P");
+  });
+});
+
+describe("Create a task", () => {
+  it("is for one conversation with mail in it, on ⇧T", () => {
+    expect(byId([row()]).get("createTask")).toMatchObject({
+      title: "Create a task…",
+      key: accelLabel("Shift+T"),
+      enabled: true,
+    });
+    expect(byId([row(), row()]).get("createTask")?.enabled).toBe(false);
+    expect(byId([row({ onlyDraft: true })]).get("createTask")?.enabled).toBe(false);
+  });
+
+  it("is left out of the menus until a task app is connected, but can still run", () => {
+    const o = { ...none, tasks: false };
+    expect(byId([row()], o).get("createTask")).toMatchObject({ enabled: true, unlisted: true });
+    const message = (tasks: boolean) => {
+      const states = menuStates(conversationCommands([row()], { ...none, tasks }));
+      const { items } = menuBarSpecs(MENU_BAR, states).find((m) => m.title === "Message")!;
+      return items.map((i) => (i.kind === "item" ? i.id : "-")).slice(0, 9);
+    };
+    const replies = ["reply", "replyAll", "forward", "replyAi", "sendAgain"];
+    expect(message(true)).toEqual([...replies, "-", "createTask", "-", "archive"]);
+    // Its line goes with it.
+    expect(message(false)).toEqual([...replies, "-", "archive", "trash", "read"]);
   });
 });
 

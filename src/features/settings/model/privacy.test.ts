@@ -59,7 +59,14 @@ function everyText(): string[] {
   for (const listSummaries of providers) {
     for (const readerProvider of providers) {
       for (const writingProvider of providers) {
-        const ai = { listSummaries, readerProvider, writingProvider, keepSummaries: false };
+        const fillProvider = writingProvider;
+        const ai = {
+          listSummaries,
+          readerProvider,
+          writingProvider,
+          fillProvider,
+          keepSummaries: false,
+        };
         add(settings({ ai: ai as AiSettings }), 0, "none");
       }
     }
@@ -87,12 +94,13 @@ it("keeps every text to two short sentences", () => {
 });
 
 describe("what leaves the computer", () => {
-  it("lists the seven places, in order", () => {
+  it("lists the eight places, in order", () => {
     expect(leavesRows(settings(), ids(2)).map((r) => r.id)).toEqual([
       "google",
       "mailServers",
       "images",
       "unsubscribe",
+      "tasks",
       "updates",
       "cloudAi",
       "aiApps",
@@ -114,15 +122,22 @@ describe("what leaves the computer", () => {
       readerSummary: "button",
       readerProvider: "chatgpt",
       writingProvider: "claude",
+      fillProvider: "chatgpt",
     } as AiSettings;
     expect(cloudUses(ai)).toEqual([
       "list summaries (Claude)",
       "conversation summaries (ChatGPT)",
-      "writing help and translation (Claude)",
+      "writing and translation (Claude)",
+      "tasks (ChatGPT)",
     ]);
     expect(row(settings({ ai }), "cloudAi").now).toBe(
-      "Used for list summaries (Claude), conversation summaries (ChatGPT), writing help and translation (Claude).",
+      "Used for list summaries (Claude), conversation summaries (ChatGPT), writing and translation (Claude), tasks (ChatGPT).",
     );
+  });
+
+  it("says whether tasks can go to Todoist", () => {
+    expect(row(settings(), "tasks").now).toBe("Not connected.");
+    expect(row(settings({ taskApp: "todoist" }), "tasks").now).toBe("Connected.");
   });
 
   it("leaves out a summary that is off, even with a cloud provider chosen", () => {
@@ -215,6 +230,7 @@ describe("what leaves the computer", () => {
       images: "viewing",
       // Nothing changes it: it happens only when you ask.
       unsubscribe: null,
+      tasks: "integrations",
       updates: "general",
       cloudAi: "ai",
       aiApps: "ai",
@@ -293,7 +309,7 @@ describe("what stays on the computer", () => {
       "Copied sign-in codes",
       "Apple Intelligence",
       "Saved summaries and translations",
-      "Templates, searches and choices",
+      "Templates, searches, tasks and choices",
       "New-mail notifications",
       "App accounts, analytics and crash reports",
     ]);
@@ -333,7 +349,9 @@ describe("what stays on the computer", () => {
   it("says what removes templates, searches and choices", () => {
     // Not "until you remove the account": templates, removed suggestions and
     // per-sender choices are kept for every account (`sender_image_prefs`).
-    expect(text("Templates, searches and choices")).toBe("Delete all data removes all of these.");
+    expect(text("Templates, searches, tasks and choices")).toBe(
+      "Delete all data removes all of these.",
+    );
   });
 
   it("says what notifications show, as Settings → Notifications has it", () => {

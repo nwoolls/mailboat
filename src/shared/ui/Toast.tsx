@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { accelLabel, IS_MAC } from "../lib/platform";
+import { TOAST_MS } from "../lib/toast";
 
 export type ToastData = {
   /** New for every toast, so the timer and entrance restart. */
@@ -14,9 +15,6 @@ export type ToastData = {
   /** Let a long message wrap instead of being cut off with an ellipsis. */
   wrap?: boolean;
 };
-
-/** How long a toast stays up. */
-const TOAST_MS = 6000;
 
 /**
  * One line at the bottom of the window after an action, with an optional

@@ -13577,7 +13577,7 @@ Releasing).*
       by default. Settings → Viewing already offers the stricter choices.
       Nothing in the app, the policy or Settings → Privacy changed.)*
 
-- [ ] Task-app integrations: "add to Todoist and archive" *(owner idea,
+- [x] Task-app integrations: "add to Todoist and archive" *(owner idea,
       2026-10-29; wanted soon after the first release, the owner would use
       it often)*: one way the owner keeps an empty inbox is turning an email that
       needs action into a task in Todoist, then archiving it. A button on
@@ -13659,16 +13659,25 @@ Releasing).*
         task…" only once Todoist is connected. ⌘K always shows it, and
         choosing it before Todoist is connected opens Settings →
         Integrations.
-      - To try first: whether the sign-in works without an app secret.
-        Todoist reads the app's details from a file on a website (a client ID
-        metadata document). Its documentation allows the browser to return to
-        a `localhost` address only "for testing", but Todoist's own
-        command-line tool does this.
+      - The sign-in works without an app secret. Todoist reads the app's
+        details from a file on the website (a client ID metadata document).
+        Its documentation allows the browser to return to a `localhost`
+        address only "for testing", but Todoist's own command-line tool does
+        this. *(tried with a test program and the owner's Todoist, 2026-12-27)*
       - Settings → AI gets a "Tasks and events" section with the AI provider
         for this, or Off. Using the one under Writing was considered (owner,
         2026-12-27) and turned down. Someone who chose Claude or ChatGPT for
         Writing would then send it an email just by opening the form, and
         couldn't turn off only this.
+      Built on 2026-12-27 (`docs/ARCHITECTURE.md` → Tasks from emails). Settings
+      → AI calls its section "Tasks" until events are built, and then "Tasks and
+      events". "Create a task…" isn't in the toolbar's More menu
+      (see "What the toolbar's More menu holds" under "Later / unscheduled").
+      Changed after the owner tried it (2026-12-27): with AI on, the form
+      no longer shows the subject and then replaces it. The fields stay empty while the provider reads the email, with
+      only the line above them moving, and then they show its answer, or the
+      defaults where it has none. "Skip" shows the defaults without waiting, and the task can't be
+      added until one or the other.
 
 - [x] What's new in an available update *(owner idea, 2026-11-08; maybe for
       the Polish Spike, not likely)*: when the update notice says a version
@@ -14582,6 +14591,17 @@ Releasing).*
         made-up Apple Mail export to pick (made-up people and subjects, a
         few nested mailboxes, an email over 150 MB to show a skip), made
         for the session and never from real mail.
+      - Tasks: the policy's list of what leaves the computer says that a task
+        you create from an email goes to Todoist: its title, due date, notes
+        and the link to the email, which has the account's address in it. Its
+        Limited Use paragraph covers this too. The list of what is
+        stored adds each task's title and due date and the sign-in to Todoist
+        (in the keychain, deleted on Disconnect and by Delete all data). The
+        AI lines name filling in a task, sent to Claude or ChatGPT only if one
+        is chosen for it. A feature card, a `docs/FEATURES.md` line, and `⇧T`
+        in the README's shortcuts. All of it shows in demo mode: connect Todoist
+        in Settings → Integrations, then press `⇧T` on "Can you review the
+        onboarding flow?".
 
 ## 1.0.0
 
@@ -14644,6 +14664,11 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       app runs (Mute) go on. Closing the window quits on Windows by
       convention, so it's a choice and not the default as on the Mac.
       Mockup first.
+
+- [ ] What the toolbar's More menu holds *(owner, 2026-12-27)*: compare it
+      with the right-click menu, and decide for each action that is only in
+      the right-click menu whether More should have it too. "Create a task…"
+      is one of them.
 
 - [ ] Outlook and Microsoft 365 accounts through Microsoft Graph
       *(owner, 2026-12-21)*. Graph is a REST API with OAuth (PKCE) and

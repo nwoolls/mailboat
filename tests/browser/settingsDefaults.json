@@ -22,7 +22,8 @@
     "writingProvider": "apple",
     "writingQuality": "best",
     "chatgptModel": null,
-    "keepSummaries": true
+    "keepSummaries": true,
+    "fillProvider": "apple"
   },
   "mcp": {
     "read": [],
@@ -33,5 +34,6 @@
   "autoCheckUpdates": true,
   "updateChannel": "stable",
   "showWhatsNew": true,
-  "inboxCategories": []
+  "inboxCategories": [],
+  "taskApp": null
 }

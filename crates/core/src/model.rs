@@ -40,6 +40,7 @@ id_type!(SavedSearchId);
 id_type!(ContactPhotoId);
 id_type!(ImportId);
 id_type!(ImportItemId);
+id_type!(EmailTaskId);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]

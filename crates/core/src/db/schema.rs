@@ -904,3 +904,29 @@ BEGIN
   ON CONFLICT (name) DO UPDATE SET last = excluded.last;
 END;
 "#;
+
+/// Tasks made from emails (`email_tasks`), which the email then shows. A
+/// task waits here (`waiting`) for the seconds it can be undone in, so
+/// quitting doesn't lose it; it is `sending` while the task app is asked,
+/// then `added`, with the app's own ID for it. One that wasn't added is
+/// `failed`, or `unsure` when it may have been, with the reason in `error`,
+/// until its form is sent again or closed. The notes go once it's added,
+/// since nothing shows them. Filed under Gmail's ID for the email, so
+/// emptying the cached mail keeps them; they go with their account.
+pub const MIGRATION_V45: &str = r#"
+CREATE TABLE IF NOT EXISTS email_tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  gmail_message_id TEXT NOT NULL,
+  app TEXT NOT NULL,
+  title TEXT NOT NULL,
+  due TEXT,
+  notes TEXT NOT NULL DEFAULT '',
+  link INTEGER NOT NULL DEFAULT 1,
+  state TEXT NOT NULL CHECK (state IN ('waiting', 'sending', 'failed', 'unsure', 'added')),
+  app_task_id TEXT,
+  error TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS email_tasks_email ON email_tasks (account_id, gmail_message_id);
+"#;

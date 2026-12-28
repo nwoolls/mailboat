@@ -14,6 +14,8 @@ import {
   trainingNote,
   summaryTrainingProviders,
   writingTrainingProviders,
+  fillsIn,
+  fillTrainingProviders,
 } from "./providers";
 import { APP_NAME } from "../../../shared/lib/brand";
 
@@ -25,6 +27,7 @@ const ai: AiChoices = {
   writingProvider: "apple",
   writingQuality: "best",
   chatgptModel: null,
+  fillProvider: "apple",
   keepSummaries: true,
 };
 
@@ -187,5 +190,30 @@ describe("the AI choices with their defaults filled in", () => {
     expect(aiChoices(undefined).keepSummaries).toBe(true);
     expect(aiChoices({ ai: {} } as never).keepSummaries).toBe(true);
     expect(aiChoices({ ai: { keepSummaries: false } } as never).keepSummaries).toBe(false);
+  });
+});
+
+describe("filling in a task from its email", () => {
+  const signedIn = [
+    { provider: "apple", state: "ready", account: null },
+    { provider: "chatgpt", state: "ready", account: null },
+    { provider: "claude", state: "ready", account: null },
+  ] as Parameters<typeof fillsIn>[1];
+
+  it("asks the chosen provider while it's ready and connected", () => {
+    expect(fillsIn(ai, signedIn)).toBe("apple");
+    expect(fillsIn({ ...ai, fillProvider: "chatgpt" }, signedIn)).toBe("chatgpt");
+    expect(fillsIn({ ...ai, fillProvider: "claude" }, signedIn)).toBeNull();
+    expect(fillsIn(ai, undefined)).toBeNull();
+  });
+
+  it("asks no one when it's off, whatever writing uses", () => {
+    expect(fillsIn({ ...ai, fillProvider: null, writingProvider: "chatgpt" }, signedIn)).toBeNull();
+  });
+
+  it("names who may train on it", () => {
+    expect(fillTrainingProviders(ai)).toEqual([]);
+    expect(fillTrainingProviders({ ...ai, fillProvider: "chatgpt" })).toEqual(["chatgpt"]);
+    expect(fillTrainingProviders({ ...ai, fillProvider: null })).toEqual([]);
   });
 });

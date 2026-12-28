@@ -25,6 +25,7 @@ import {
   SpamIcon,
   StarIcon,
   SyncIcon,
+  TaskIcon,
   TemplateIcon,
   TrashIcon,
 } from "../shared/ui/icons";
@@ -34,6 +35,7 @@ const COMMAND_ICONS: Partial<Record<CommandId, (props: IconProps) => React.React
   reply: ReplyIcon,
   replyAll: ReplyAllIcon,
   forward: ForwardIcon,
+  createTask: TaskIcon,
   replyAi: AiIcon,
   sendAgain: SentIcon,
   summarize: AiIcon,

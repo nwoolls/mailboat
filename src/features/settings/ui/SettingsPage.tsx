@@ -8,6 +8,7 @@ import { TemplatesSection } from "../../templates/ui/TemplatesSection";
 import type { TemplateSettingsTarget } from "../../templates/ui/TemplatePicker";
 import { VacationSection } from "../../vacation/ui/VacationSection";
 import { SubscriptionSection } from "../../license/ui/SubscriptionSection";
+import { IntegrationsSection } from "../../tasks/ui/IntegrationsSection";
 import { PageHeader } from "./controls";
 import {
   AccountsSection,
@@ -134,6 +135,7 @@ export function SettingsPage({
           {section === "viewing" && <ViewingSection />}
           {section === "composing" && <ComposingSection />}
           {section === "ai" && <AiSection />}
+          {section === "integrations" && <IntegrationsSection />}
           {section === "signatures" && <SignaturesSection accounts={accounts} />}
           {section === "templates" && (
             <TemplatesSection target={templateTarget} onTargetSeen={onTemplateTargetSeen} />
