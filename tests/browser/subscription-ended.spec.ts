@@ -56,7 +56,7 @@ test("no banner while the license holds, or on the free route", async ({ page })
 test("a license Polar hasn't confirmed for a week says it may come back", async ({ page }) => {
   await open(page, "&license=ended&paused");
   await expect(banner(page).getByText("Can’t confirm your subscription")).toBeVisible();
-  await expect(banner(page).getByText(/start again once Polar confirms it/)).toBeVisible();
+  await expect(banner(page).getByText(/paused until it does/)).toBeVisible();
 });
 
 test("renewing comes first for an ended subscription, a key when there's no license here", async ({

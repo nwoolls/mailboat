@@ -151,10 +151,10 @@ describe("the model-training note", () => {
   it("says it once for one provider, and for both when two are used", () => {
     expect(trainingNote([])).toBeNull();
     expect(trainingNote(["claude"])).toBe(
-      "Claude may use what it receives to train its models, depending on your account’s settings. We recommend turning that off in Claude’s privacy settings.",
+      "Claude may train on what it receives. We recommend turning that off in its privacy settings.",
     );
     expect(trainingNote(["chatgpt", "claude"])).toBe(
-      "ChatGPT and Claude may use what they receive to train their models, depending on your accounts’ settings. We recommend turning that off in each one’s privacy settings.",
+      "ChatGPT and Claude may train on what they receive. We recommend turning that off in their privacy settings.",
     );
   });
 });

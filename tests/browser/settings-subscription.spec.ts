@@ -232,7 +232,7 @@ test("a switch finished later picks up where it was left", async ({ page }) => {
 
 test("without a limit from Polar, the page names no number", async ({ page }) => {
   await openSubscription(page, "&license=active&limit=none");
-  await expect(page.getByText(/^Removing this (Mac|computer) frees its place/)).toBeVisible();
+  await expect(page.getByText(/^Sync and sending pause here/)).toBeVisible();
   await expect(page.getByText(/covers/)).toHaveCount(0);
 });
 

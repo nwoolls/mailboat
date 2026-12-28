@@ -19,13 +19,13 @@ export function defaultMailAppRow(
   const system = platform === "windows" ? "Windows" : "macOS";
   switch (app.kind) {
     case "this":
-      return { description: `${APP_NAME} is your default email reader: email links open here.` };
+      return { description: `${APP_NAME} opens email links.` };
     case "otherCopy":
       // macOS keeps the default by app ID, which every copy shares, and
       // chooses the copy itself: a button couldn't change it. Windows
       // starts the copy its installer registered.
       return {
-        description: `${APP_NAME} is your default email reader. ${system} sends email links to the copy at ${app.path}.`,
+        description: `${system} opens email links with the copy at ${app.path}.`,
       };
     case "other":
       return { description: `${app.name} opens email links.`, action };

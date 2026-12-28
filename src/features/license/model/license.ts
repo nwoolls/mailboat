@@ -101,7 +101,7 @@ function paidStatus(info: LicenseInfo, now: number): LicenseStatus {
       return {
         tone: "off",
         label: "Paused",
-        text: `Polar hasn’t confirmed the license for 7 days. ${PAUSED} They start again once Polar confirms it.`,
+        text: `Polar hasn’t confirmed the license for 7 days. Gmail sync and sending are paused until it does.`,
         needsKey: true,
       };
     case "endedRefused":

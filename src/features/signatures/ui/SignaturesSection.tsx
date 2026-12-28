@@ -145,13 +145,11 @@ function SignatureEditor({ identity, onClose }: { identity: Identity; onClose: (
         Signature
       </h2>
       <p className="mb-3 text-xs text-content/50">
-        For {identity.email}. Used for new mail and replies from this address, in {APP_NAME} and
-        Gmail.
+        For {identity.email}, in {APP_NAME} and Gmail.
       </p>
       {simplifies && (
         <p className="mb-3 rounded-md bg-warn/10 px-3 py-2 text-xs text-warn">
-          This signature is laid out with a table, which this editor can’t keep. Saving here will
-          simplify its layout; Cancel leaves it as it is.
+          This signature uses a table, which this editor can’t keep. Saving simplifies its layout.
         </p>
       )}
       <div className="rounded-lg ring-1 ring-stroke">

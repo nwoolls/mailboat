@@ -1,5 +1,5 @@
 import type { OpenAtLogin } from "../../../platform/tauri/bindings";
-import { PLATFORM, type Platform } from "../../../shared/lib/platform";
+
 import { APP_NAME } from "../../../shared/lib/brand";
 
 /**
@@ -9,19 +9,16 @@ import { APP_NAME } from "../../../shared/lib/brand";
  */
 export function openAtLoginRow(
   state: OpenAtLogin,
-  platform: Platform = PLATFORM,
-): { on: boolean; description: string; action?: string } | undefined {
-  const loginWhen = platform === "windows" ? "sign in to Windows" : "log in";
-  const description = `Opens when you ${loginWhen}, so it syncs mail and shows notifications from the start.`;
+): { on: boolean; description?: string; action?: string } | undefined {
   switch (state.kind) {
     case "on":
-      return { on: true, description };
+      return { on: true };
     case "off":
-      return { on: false, description };
+      return { on: false };
     case "needsApproval":
       return {
         on: true,
-        description: `Allow ${APP_NAME} in System Settings → General → Login Items for it to open when you log in.`,
+        description: `Allow ${APP_NAME} in System Settings → General → Login Items.`,
         action: "Open System Settings",
       };
     case "unsupported":

@@ -72,7 +72,7 @@ describe("AiSection's model-training notes", () => {
     expect(screen.getAllByRole("note")).toHaveLength(1);
     expect(groupAbove(noteAt(0))).toBe("Writing");
     expect(noteAt(0).textContent).toBe(
-      "Claude may use what it receives to train its models, depending on your account’s settings. We recommend turning that off in Claude’s privacy settings.",
+      "Claude may train on what it receives. We recommend turning that off in its privacy settings.",
     );
   });
 
@@ -89,7 +89,7 @@ describe("AiSection's model-training notes", () => {
     render(<AiSection />);
     expect(screen.getAllByRole("note")).toHaveLength(1);
     expect(groupAbove(noteAt(0))).toBe("Summaries");
-    expect(noteAt(0).textContent).toMatch(/^ChatGPT may use what it receives/);
+    expect(noteAt(0).textContent).toMatch(/^ChatGPT may train on what it receives/);
   });
 
   it("give each group its own providers when both use one", () => {
@@ -103,9 +103,9 @@ describe("AiSection's model-training notes", () => {
     render(<AiSection />);
     expect(screen.getAllByRole("note")).toHaveLength(2);
     expect(groupAbove(noteAt(0))).toBe("Summaries");
-    expect(noteAt(0).textContent).toContain("ChatGPT and Claude may use");
+    expect(noteAt(0).textContent).toContain("ChatGPT and Claude may train");
     expect(groupAbove(noteAt(1))).toBe("Writing");
-    expect(noteAt(1).textContent).toMatch(/^Claude may use/);
+    expect(noteAt(1).textContent).toMatch(/^Claude may train/);
   });
 });
 

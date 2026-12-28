@@ -27,10 +27,7 @@ export function InboxCategoriesGroup({
   if (accounts.length === 0) return null;
   const all = settings?.inboxCategories ?? [];
   return (
-    <Group
-      title="Inbox categories"
-      description="Gmail sorts mail into Primary, Promotions, Social, Updates and Forums. Turn this on to see Primary on its own, with the others as tabs beside the Inbox’s title. Gmail doesn’t tell other apps which of its tabs you use, so each account starts with this off."
-    >
+    <Group title="Inbox categories" description="Shows Gmail’s categories as tabs in the Inbox.">
       {accounts.map((account) => {
         const mine = accountCategories(all, account.id);
         const save = (on: boolean, shown: Category[]) =>
@@ -44,8 +41,8 @@ export function InboxCategoriesGroup({
             description={
               mine.on ? (
                 <>
-                  Mail in a category you don’t pick stays in Primary. The Inbox count shows Primary
-                  only, and so do the Dock badge and notifications while they’re set to Inbox.
+                  Categories you don’t pick stay in Primary. Inbox counts and Inbox notifications
+                  cover only Primary.
                   <span
                     role="group"
                     aria-label={`Categories shown for ${account.email}`}
@@ -81,9 +78,7 @@ export function InboxCategoriesGroup({
                     })}
                   </span>
                 </>
-              ) : (
-                "Off: the Inbox shows all of this account’s mail together."
-              )
+              ) : undefined
             }
           >
             <Toggle

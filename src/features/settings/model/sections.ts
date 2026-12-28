@@ -29,61 +29,59 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     id: "general",
     label: "General",
-    description: `Open at login, email links, and which version of ${APP_NAME} this is.`,
+    description: "Open at login, email links and updates.",
   },
   {
     id: "accounts",
     label: "Accounts",
-    description: "Your Gmail accounts: their color, sign-in and addresses.",
+    description: "Your Gmail accounts.",
   },
   {
     id: "subscription",
     label: "Subscription",
-    description: `How ${APP_NAME} signs in to Gmail, and the license for its own sign-in.`,
+    description: `How ${APP_NAME} signs in to Gmail.`,
   },
   {
     id: "notifications",
     label: "Notifications",
-    description: "New-mail alerts, and the unread count on the Dock.",
+    description: "New-mail alerts and the unread count.",
   },
   { id: "appearance", label: "Appearance", description: `How ${APP_NAME} looks.` },
   {
     id: "list",
     label: "List",
-    description: "The list of conversations: how rows look, and what swipes do.",
+    description: "How conversations look in the list, and what swipes do.",
   },
   {
     id: "viewing",
     label: "Viewing",
-    description: "Reading, moving through conversations, and remote images.",
+    description: "Reading, search and images.",
   },
   { id: "composing", label: "Composing", description: "Writing and sending mail." },
   {
     id: "ai",
     label: "AI",
-    description:
-      "Summaries and help writing, with Apple Intelligence, ChatGPT or Claude, and AI apps that can read your mail.",
+    description: "Summaries, help writing, and AI apps that can use your mail.",
   },
   {
     id: "signatures",
     label: "Signatures",
-    description: "Added to new mail and replies from each address, here and in Gmail.",
+    description: "Added to mail from each address, here and in Gmail.",
   },
   {
     id: "templates",
     label: "Templates",
-    description:
-      "Emails you write often, to start from or put in a message, with fields you fill in each time. Kept on this computer, for all your accounts.",
+    description: "Emails you write often, for all your accounts.",
   },
   {
     id: "rules",
     label: "Rules",
-    description: `Gmail filters: what happens to mail as it arrives, even when ${APP_NAME} is closed.`,
+    description: `Gmail filters, which work even when ${APP_NAME} is closed.`,
   },
   {
     id: "vacation",
     label: "Vacation responder",
-    description: `Gmail's automatic reply while you're away, sent even when ${APP_NAME} is closed.`,
+    description: `Gmail’s automatic reply, sent even when ${APP_NAME} is closed.`,
   },
   { id: "keyboard", label: "Keyboard", description: "Every keyboard shortcut." },
   {
@@ -99,7 +97,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     id: "advanced",
     label: "Advanced",
-    description: "For when something goes wrong: the cache and the sync log.",
+    description: "For when something goes wrong.",
   },
 ];
 

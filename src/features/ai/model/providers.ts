@@ -114,7 +114,7 @@ export function statusLine(status: ProviderStatus | undefined, connected: boolea
   if (!status) return "Checking…";
   switch (status.state) {
     case "ready":
-      if (status.provider === "apple") return "Ready. Runs on this Mac: mail never leaves it.";
+      if (status.provider === "apple") return "Ready. Runs on this Mac.";
       if (!connected) return `Signed in, not used by ${APP_NAME} yet.`;
       return status.account ? `Connected as ${status.account}.` : "Connected.";
     case "signedOut":
@@ -181,9 +181,9 @@ export function trainingNote(providers: AiProvider[]): string | null {
   const names = providers.map((p) => PROVIDER_NAMES[p]);
   if (names.length === 0) return null;
   if (names.length === 1) {
-    return `${names[0]} may use what it receives to train its models, depending on your account’s settings. We recommend turning that off in ${names[0]}’s privacy settings.`;
+    return `${names[0]} may train on what it receives. We recommend turning that off in its privacy settings.`;
   }
-  return `${names.join(" and ")} may use what they receive to train their models, depending on your accounts’ settings. We recommend turning that off in each one’s privacy settings.`;
+  return `${names.join(" and ")} may train on what they receive. We recommend turning that off in their privacy settings.`;
 }
 
 /**

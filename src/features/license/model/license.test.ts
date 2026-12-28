@@ -192,7 +192,7 @@ describe("endedBanner", () => {
     // Not a refusal: Polar hasn't answered for 7 days, so it may come back.
     const unconfirmed = endedBanner(info("ended"), paid);
     expect(unconfirmed?.title).toBe("Can’t confirm your subscription");
-    expect(unconfirmed?.text).toMatch(/start again once Polar confirms it/);
+    expect(unconfirmed?.text).toMatch(/paused until it does/);
     for (const state of ["ended", "endedRefused", "none"] as const)
       expect(endedBanner(info(state), paid)?.text).toMatch(/paused/);
   });

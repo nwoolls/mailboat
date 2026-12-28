@@ -89,7 +89,7 @@ export function AiAppsGroups() {
     <>
       <Group
         title="AI apps"
-        description={`Let Claude Desktop, Claude Code or another MCP app search and read your mail through ${APP_NAME}, while ${APP_NAME} is open. Off for every account until you turn it on. Each account can also let them save drafts, label conversations or archive them. Spam and Trash are never shared, and nothing is ever sent: drafts wait in Drafts for you.`}
+        description={`Let AI apps use your mail while ${APP_NAME} is open. They can’t send mail or see Spam and Trash.`}
       >
         {accounts.map((a) => (
           <Row
@@ -102,7 +102,7 @@ export function AiAppsGroups() {
             }
             description={
               access.read.includes(a.id)
-                ? "Its mail is sent to the AI app (and its AI provider) when it asks."
+                ? "Apps may send what they read to an AI provider."
                 : undefined
             }
           >
@@ -124,10 +124,10 @@ export function AiAppsGroups() {
           label="Claude Code"
           description={
             setup?.claudeCodeConnected
-              ? `Connected: new Claude Code sessions can use ${APP_NAME}.`
+              ? "Connected."
               : setup?.claudeCodeInstalled === false
                 ? "Not installed."
-                : `Adds ${APP_NAME} to Claude Code for every project.`
+                : undefined
           }
         >
           {setup?.claudeCodeInstalled && (
@@ -140,8 +140,8 @@ export function AiAppsGroups() {
           label="Claude Desktop"
           description={
             setup?.claudeDesktopConnected
-              ? `Connected. If ${APP_NAME}’s tools don’t show, quit and reopen Claude.`
-              : `Adds ${APP_NAME} to Claude Desktop’s settings (a copy of the old file is kept).`
+              ? `Connected. Restart Claude if ${APP_NAME} doesn’t show.`
+              : undefined
           }
         >
           <Button disabled={connect.isPending} onClick={() => connectApp("desktop")}>
@@ -172,12 +172,9 @@ export function AiAppsGroups() {
           </Row>
         )}
       </Group>
-      <Group
-        title="What AI apps asked for"
-        description="The last 30 days: what was searched and read, never the emails themselves."
-      >
+      <Group title="What AI apps asked for" description="The last 30 days.">
         {log.length === 0 ? (
-          <Row label="Nothing yet" description="Requests from AI apps will show here." />
+          <Row label="Nothing yet" />
         ) : (
           log.map((e) => (
             <Row

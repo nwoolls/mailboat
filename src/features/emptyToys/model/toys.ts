@@ -10,25 +10,22 @@ export const TOYS: readonly { id: ToyId; label: string; description: string }[] 
   {
     id: "glow",
     label: "Glow",
-    description: "A soft glow drifts behind the empty view and follows the pointer.",
+    description: "A soft glow that follows the pointer.",
   },
   {
     id: "ripples",
     label: "Pond",
-    description:
-      "Move the pointer over the empty view and the water stirs faintly. Click and rings spread out, like a stone dropped in still water.",
+    description: "Water that stirs under the pointer. Click to make rings.",
   },
   {
     id: "bubbles",
     label: "Bubble wrap",
-    description:
-      "A sheet of bubbles to pop. Click one, or hold and drag across a row. Each pop bursts into confetti, quick pops in a row burst bigger, and when they're all popped a fresh sheet inflates.",
+    description: "Bubbles to pop. Click one, or drag across a row.",
   },
   {
     id: "sky",
     label: "Sky",
-    description:
-      "Mountains and fields under a sky that follows the time of day: dawn, noon, dusk and night, with the sun or tonight's moon moving across it. Click for a shooting star at night, or a cloud by day.",
+    description: "A sky that follows the time of day. Click for a shooting star or a cloud.",
   },
 ];
 

@@ -80,8 +80,12 @@ export function Row({
       data-settings-row
       className="flex flex-wrap items-start gap-x-6 gap-y-3 border-b border-content/5 px-4 py-3.5 last:border-b-0"
     >
-      {/* At least 14rem for the words; past that the control wraps below. */}
-      <div data-settings-row-text className="min-w-0 flex-[1_1_14rem]">
+      {/* At least 14rem for the words; past that the control wraps below. A
+          label alone takes its own width, centered on its control. */}
+      <div
+        data-settings-row-text
+        className={`min-w-0 ${description ? "flex-[1_1_14rem]" : "flex-auto self-center"}`}
+      >
         <div className="text-[13px] font-medium text-content">{label}</div>
         {description && (
           <div id={descriptionId} className="mt-1 text-[12px] leading-relaxed text-muted">

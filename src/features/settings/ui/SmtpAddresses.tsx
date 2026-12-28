@@ -47,8 +47,7 @@ export function SmtpAddressesRow({ account }: { account: Account }) {
         label="Send through your own mail server"
         description={
           <>
-            For an address at another provider. Mail goes through its server, and the copy goes in
-            this account’s Sent.
+            For addresses at other providers. A copy goes in this account’s Sent.
             {mine.length > 0 && (
               <ul className="mt-2 divide-y divide-content/8 rounded-md border border-content/10">
                 {mine.map((a) => (

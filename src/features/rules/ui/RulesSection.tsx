@@ -163,7 +163,7 @@ function AccountRulesGroup({
       ) : state.rules.length === 0 ? (
         <Row
           label="No rules yet"
-          description={`Rules sort mail as it arrives, in Gmail, even when ${APP_NAME} is closed. Make one here, or from a message with “Filter messages like this”.`}
+          description="Make one here, or from a message with “Filter messages like this”."
         />
       ) : shown.length === 0 ? (
         <Row label="No rules match the search" />

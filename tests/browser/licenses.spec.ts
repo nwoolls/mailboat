@@ -11,7 +11,6 @@ import { expect, type Page, test } from "@playwright/test";
 const open = async (page: Page, query = "") => {
   await page.goto(`/tests/browser/harness.html?mode=settings&section=general${query}`);
   const row = page.locator("[data-settings-row]", { hasText: "Open-source licenses" });
-  await expect(row).toContainText("is built with open-source packages");
   await row.getByRole("button", { name: "Show licenses" }).click();
   return page.getByRole("dialog", { name: "Open-source licenses" });
 };

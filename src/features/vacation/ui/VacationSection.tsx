@@ -146,7 +146,10 @@ function VacationEditor({
           className={field}
         />
       </Row>
-      <Row label="Last day" description="Leave it off to reply until you turn it off.">
+      <Row
+        label="Last day"
+        description="Without a last day, replies go on until you turn them off."
+      >
         <label className="flex items-center gap-2 text-[12px] text-content/70">
           <input
             type="checkbox"
