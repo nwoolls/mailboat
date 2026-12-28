@@ -1,14 +1,11 @@
-import type { InfiniteData } from "@tanstack/react-query";
 import type {
   AccountFilter,
   MailView,
   Nudge,
   NudgeCount,
-  ThreadDetail,
-  ThreadId,
-  ThreadPage,
   ThreadSummary,
 } from "../../../platform/tauri/bindings";
+import { nudgeKey } from "../../../shared/lib/dismissedNudges";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -78,34 +75,18 @@ export function nudgeWords(nudge: Nudge, now?: number) {
       };
 }
 
-/** Whether a view lists mail by its nudge. */
-export const isNudgeView = (view: MailView | undefined): boolean =>
-  view !== undefined && countKey(view) !== null;
-
 /**
- * Cached list pages once a conversation's nudge is dismissed (null) or put
- * back. To Reply and Waiting lose the row; Undo there waits for the read.
+ * A list's rows without the nudges just dismissed: unmarked, and gone from
+ * To Reply and Waiting. The same rows when none was, so nothing redraws.
  */
-export function withNudge(
-  data: InfiniteData<ThreadPage> | undefined,
-  id: ThreadId,
-  nudge: Nudge | null,
-  view: MailView | undefined,
-): InfiniteData<ThreadPage> | undefined {
-  if (!data?.pages.some((p) => p.threads.some((t) => t.id === id))) return data;
-  return {
-    ...data,
-    pages: data.pages.map((page) => ({
-      ...page,
-      threads: page.threads.flatMap((t) =>
-        t.id !== id ? [t] : nudge === null && isNudgeView(view) ? [] : [{ ...t, nudge }],
-      ),
-    })),
-  };
+export function withoutDismissed(
+  threads: ThreadSummary[],
+  dismissed: ReadonlySet<string>,
+  view: MailView,
+): ThreadSummary[] {
+  const gone = (t: ThreadSummary) => t.nudge != null && dismissed.has(nudgeKey(t.nudge));
+  if (!threads.some((t) => gone(t))) return threads;
+  return countKey(view) === null
+    ? threads.map((t) => (gone(t) ? { ...t, nudge: null } : t))
+    : threads.filter((t) => !gone(t));
 }
-
-/** The same for an open conversation. */
-export const withDetailNudge = (
-  detail: ThreadDetail | undefined,
-  nudge: Nudge | null,
-): ThreadDetail | undefined => detail && { ...detail, thread: { ...detail.thread, nudge } };

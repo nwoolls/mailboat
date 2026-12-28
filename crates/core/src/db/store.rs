@@ -639,7 +639,10 @@ pub fn set_calendar(
 /// do): worth re-reading a body cached before calendar parts were kept.
 pub fn has_calendar_attachment(conn: &Connection, message: MessageId) -> Result<bool> {
     Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM attachments WHERE message_id = ?1 AND
+        "SELECT EXISTS (SELECT 1 FROM attachments
+           -- The account too, as the index starts with it.
+           WHERE account_id = (SELECT account_id FROM messages WHERE id = ?1)
+             AND message_id = ?1 AND
            (lower(mime_type) IN ('text/calendar', 'application/ics') OR lower(filename) LIKE '%.ics'))",
         [message],
         |r| r.get(0),

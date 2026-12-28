@@ -845,6 +845,8 @@ const shellRows = () => shellRowsPlain().map((t) => ({ ...t, nudge: nudgeOf(t.id
  */
 let nudgesOn = { reply: true, waiting: true };
 let nudgeTextRead = false;
+// One moment, as an email's date is the same each time it's read.
+const nudgesFrom = Date.now();
 const nudgesDismissed = new Set<number>();
 const nudgeOf = (id: number) => {
   const at = inbox().findIndex((t) => t.id === id);
@@ -854,7 +856,7 @@ const nudgeOf = (id: number) => {
   if (!onboardingParams.has("nudges") || (at !== 1 && at !== 2) || nudgesDismissed.has(messageId))
     return null;
   const kind = at === 1 ? ("reply" as const) : ("waiting" as const);
-  return { kind, messageId, at: Date.now() - (at === 1 ? 3.5 : 5.5) * 86_400_000 };
+  return { kind, messageId, at: nudgesFrom - (at === 1 ? 3.5 : 5.5) * 86_400_000 };
 };
 
 const shellRowsPlain = () =>

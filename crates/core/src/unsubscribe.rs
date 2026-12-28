@@ -121,7 +121,10 @@ impl ListHeaders {
                 .any(|name| parse::header(part, name).is_some())
                 // RFC 3834: "no" is a person's own email.
                 || parse::header(part, "Auto-Submitted")
-                    .is_some_and(|v| !v.trim().to_ascii_lowercase().starts_with("no")),
+                    .is_some_and(|v| {
+                        let value = v.split([';', '(', ' ']).find(|s| !s.is_empty());
+                        !value.is_some_and(|s| s.trim().eq_ignore_ascii_case("no"))
+                    }),
         }
     }
 

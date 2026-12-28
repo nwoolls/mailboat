@@ -221,6 +221,8 @@ import {
   minimizeOpenCard,
   replyKeptIn,
 } from "../features/compose/ui/useCompose";
+import { useDismissedNudges } from "../shared/lib/dismissedNudges";
+import { withoutDismissed } from "../features/mailbox/model/nudges";
 import { useFeatureFlags } from "../shared/lib/featureFlags";
 import { accelMatches, imeKey, IS_MAC, primaryKey } from "../shared/lib/platform";
 import { focusSearch, SEARCH_INPUT_ID } from "./TitleSearch";
@@ -482,6 +484,7 @@ export function Shell() {
   const [chosen, setChosen] = useState<Selection | null>(null);
   const savedSearchList = useSavedSearches().data;
   const nudgeCounts = useNudgeCounts().data;
+  const dismissedNudges = useDismissedNudges();
   const savedGone = (id: number) =>
     savedSearchList !== undefined && !savedSearchList.some((s) => s.id === id);
   // A saved search deleted (from its menu, or with its account) while it's
@@ -606,11 +609,15 @@ export function Shell() {
   const standingIn = threadsQuery.isPlaceholderData;
   const threads = useMemo(
     () =>
-      markPartlyTrashed(
-        threadsQuery.data?.pages.flatMap((p) => p.threads) ?? [],
-        inTrashView || standingIn,
+      withoutDismissed(
+        markPartlyTrashed(
+          threadsQuery.data?.pages.flatMap((p) => p.threads) ?? [],
+          inTrashView || standingIn,
+        ),
+        dismissedNudges,
+        selection.view,
       ),
-    [threadsQuery.data, inTrashView, standingIn],
+    [threadsQuery.data, inTrashView, standingIn, dismissedNudges, selection.view],
   );
   // Past the last cached page, ask Gmail for older mail. Not while the
   // list is refreshing or standing in for the previous view.

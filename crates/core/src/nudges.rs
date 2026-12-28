@@ -237,7 +237,10 @@ fn find(
             message_id: c.message,
             at: c.at,
         };
-        out.push((key(&c.from), (c.thread, c.account, nudge)));
+        out.push((
+            c.from.trim().to_ascii_lowercase(),
+            (c.thread, c.account, nudge),
+        ));
     }
     // Last, and once for all of them: it reads all the sent mail.
     let senders: HashSet<String> = out
@@ -472,12 +475,19 @@ fn body_text(text: Option<String>, html: Option<String>) -> Option<String> {
     let text = text.filter(|t| !t.trim().is_empty());
     let Some(html) = html else { return text };
     let (own, quotes) = html_lines(&html);
-    // Nothing above the quote: the answer is under it, and only the plain
-    // text has that.
-    if quotes && !own.trim().is_empty() {
-        return Some(own);
+    if !quotes {
+        return text.or(Some(own));
     }
-    text.or(Some(own))
+    // Nothing above the quote: the answer is under it. Only a plain text
+    // with its quotes marked tells them apart; one made from the HTML, or
+    // Outlook's, would pass the quoted question off as the writer's.
+    if own.trim().is_empty() {
+        return Some(
+            text.filter(|t| t.lines().any(|l| l.starts_with('>')))
+                .unwrap_or_default(),
+        );
+    }
+    Some(own)
 }
 
 /// The first `limit` bytes of `text`, cut between characters.
@@ -513,28 +523,33 @@ fn html_lines(html: &str) -> (String, bool) {
                 if q.starts_with('<') {
                     return Some(at);
                 }
-                // Only inside a tag, and from where the tag starts: a style
-                // sheet names the same classes.
-                let tag = lower[..at].rfind('<')?;
-                (!lower[tag..at].contains('>') && !lower[tag..].starts_with("<style"))
-                    .then_some(tag)
+                // Only as a class or an ID, and from where the tag starts:
+                // a style sheet or a link can have the same words.
+                let tag = lower[..at]
+                    .rfind(['<', '>'])
+                    .filter(|&i| lower[i..].starts_with('<'))?;
+                let (names, value) = lower[tag..at].rsplit_once('=')?;
+                let named = [" class", " id", "\nclass", "\nid"]
+                    .iter()
+                    .any(|n| names.trim_end().ends_with(n));
+                let words = value
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || " \"'-_".contains(c));
+                (named && words).then_some(tag)
             })
         })
         .min();
     let end = quote.unwrap_or(html.len());
     let mut marked = String::with_capacity(end);
     let mut at = 0;
-    while let Some(next) = BREAKS
-        .iter()
-        .filter_map(|b| lower[at..end].find(b).map(|i| at + i))
-        .min()
-    {
-        // `html_to_text` runs lines together, so each break is marked with
-        // a character it keeps.
-        marked.push_str(&html[at..next]);
-        marked.push('\u{1}');
-        marked.push('<');
-        at = next + 1;
+    for (next, _) in lower[..end].match_indices('<') {
+        if BREAKS.iter().any(|b| lower[next..end].starts_with(b)) {
+            // `html_to_text` runs lines together, so each break is marked
+            // with a character it keeps.
+            marked.push_str(&html[at..next]);
+            marked.push('\u{1}');
+            at = next;
+        }
     }
     marked.push_str(&html[at..end]);
     let text = html_to_text(&marked).replace('\u{1}', "\n");
@@ -891,6 +906,14 @@ mod tests {
         let (text, quotes) = html_lines(html);
         assert_eq!(text.trim(), "Is Friday still good for you?");
         assert!(!quotes);
+        let link = "<a href=\"https://x.example/?class=gmail_quote\">Look</a> Is Friday good?";
+        assert!(!html_lines(link).1);
+        for quote in [
+            "<div dir=ltr class='x gmail_quote_container'>",
+            "<div\nid=\"divRplyFwdMsg\">",
+        ] {
+            assert!(html_lines(quote).1, "{quote}");
+        }
     }
 
     #[test]
@@ -905,8 +928,11 @@ mod tests {
             body_text(text(), html("Kiitos.")).unwrap().trim(),
             "Kiitos."
         );
-        // An answer under the quote is only in the plain text.
-        assert_eq!(body_text(text(), html("")), text());
+        // An answer under the quote is read only where the plain text marks
+        // what's quoted.
+        assert_eq!(body_text(text(), html("")).unwrap(), "");
+        let marked = || Some("> Can you?\nKiitos.".to_string());
+        assert_eq!(body_text(marked(), html("")), marked());
         assert_eq!(body_text(text(), Some("<p>Kiitos.</p>".into())), text());
         assert_eq!(body_text(None, None), None);
     }

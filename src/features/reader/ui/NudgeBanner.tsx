@@ -1,4 +1,4 @@
-import type { Nudge, ThreadId } from "../../../platform/tauri/bindings";
+import type { Nudge } from "../../../platform/tauri/bindings";
 import { useDismissNudge } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
 import { ReplyIcon, WaitingIcon } from "../../../shared/ui/icons";
@@ -9,12 +9,12 @@ import { nudgeWords } from "../../mailbox/model/nudges";
  * it's there, and the way to take it out. Dismissing is about its last
  * email, so a later one can bring the conversation back.
  */
-export function NudgeBanner({ thread, nudge }: { thread: ThreadId; nudge: Nudge }) {
+export function NudgeBanner({ nudge }: { nudge: Nudge }) {
   const dismiss = useDismissNudge();
   const words = nudgeWords(nudge);
   const Icon = nudge.kind === "reply" ? ReplyIcon : WaitingIcon;
   const set = (dismissed: boolean) =>
-    dismiss(thread, nudge, dismissed).catch((e: unknown) => {
+    dismiss(nudge, dismissed).catch((e: unknown) => {
       showToast({
         tone: "error",
         message: `Couldn’t save: ${e instanceof Error ? e.message : String(e)}`,

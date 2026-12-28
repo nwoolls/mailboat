@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import type { MailView, Nudge, NudgeCount, ThreadSummary } from "../../../platform/tauri/bindings";
-import { nudgeDate, nudgeViewHidden, nudgeWords, rowNudge, withNudge } from "./nudges";
+import { nudgeKey } from "../../../shared/lib/dismissedNudges";
+import { nudgeDate, nudgeViewHidden, nudgeWords, rowNudge, withoutDismissed } from "./nudges";
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = 1_800_000_000_000;
@@ -41,20 +42,13 @@ it("says what waits above the conversation", () => {
   expect(nudgeWords(waiting, NOW).line).toBe("No answer yet. Sent 5 days ago.");
 });
 
-it("changes a dismissed conversation's rows, and drops it from its own view", () => {
+it("leaves out what was just dismissed: the mark, or the row in its own view", () => {
   const row = (id: number, nudge: Nudge | null) => ({ id, nudge }) as ThreadSummary;
-  const data = {
-    pageParams: [null],
-    pages: [{ threads: [row(1, reply), row(2, waiting)], nextCursor: null }],
-  };
-  const rows = (view: MailView, nudge: Nudge | null) =>
-    withNudge(data, 1, nudge, view)!.pages[0]!.threads.map((t) => [t.id, t.nudge]);
-  expect(rows(INBOX, null)).toEqual([
-    [1, null],
-    [2, waiting],
-  ]);
-  expect(rows({ kind: "toReply" }, null)).toEqual([[2, waiting]]);
-  expect(rows(INBOX, reply)[0]).toEqual([1, reply]);
-  // Untouched, and so not drawn again, when it isn't in the list.
-  expect(withNudge(data, 3, null, INBOX)).toBe(data);
+  const rows = [row(1, reply), row(2, waiting)];
+  const dismissed = new Set([nudgeKey(reply)]);
+  expect(withoutDismissed(rows, dismissed, INBOX)).toEqual([row(1, null), row(2, waiting)]);
+  expect(withoutDismissed(rows, dismissed, { kind: "toReply" })).toEqual([row(2, waiting)]);
+  // Another email in the conversation nudges on its own.
+  const newer = [row(1, { ...reply, messageId: 9 })];
+  expect(withoutDismissed(newer, dismissed, INBOX)).toBe(newer);
 });

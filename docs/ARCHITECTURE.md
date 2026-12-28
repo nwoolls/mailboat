@@ -735,7 +735,8 @@ A conversation is listed only if all of this holds:
 
 - Its last email, unsent drafts and spam aside, is the one that waits. A
   later email from anyone ends it.
-- It is between people. Mailing lists (any list header, signed or not),
+- It is between people. Mailing lists (`List-Id`, `List-Post` or
+  `List-Unsubscribe`, signed or not),
   emails a program marks as its own (`Auto-Submitted`), addresses that
   programs or departments use, calendar answers, invitations and automatic
   replies are left out, and so is mail between the person's own accounts.
@@ -754,6 +755,9 @@ A conversation is listed only if all of this holds:
 An email whose text isn't downloaded yet is judged by Gmail's snippet, so a
 conversation can come or go once the text arrives.
 
+A dismissal shows at once: the window hides that email's nudge as it draws
+(`dismissedNudges`) and doesn't touch the lists it has read, so a late read
+or a change still on its way to Gmail can't undo what's shown.
 Dismissing writes the email's Gmail ID to `nudges_dismissed`, so it lasts
 through a new sync of the cache and ends with the next email. Rows
 over 60 days old, whose emails are too old to be listed anyway, are dropped

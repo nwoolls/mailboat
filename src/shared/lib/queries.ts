@@ -1,5 +1,4 @@
 import {
-  type InfiniteData,
   keepPreviousData,
   onlineManager,
   type QueryClient,
@@ -36,7 +35,6 @@ import type {
   TemplateInput,
   ThreadDetail,
   ThreadId,
-  ThreadPage,
   VacationSettings,
 } from "../../platform/tauri/bindings";
 import { IpcError, IS_TAURI, isNotFound, unwrap } from "../../platform/tauri/ipc";
@@ -47,7 +45,7 @@ import type { Draft } from "../../features/compose/model/draft";
 import { replyTarget } from "../../features/compose/model/replyTarget";
 import { selectedInMessage } from "../../features/reader/ui/MessageFrame";
 import { upsertSyncState } from "../../features/accounts/model/accounts";
-import { isNudgeView, withDetailNudge, withNudge } from "../../features/mailbox/model/nudges";
+import { setNudgeDismissed } from "./dismissedNudges";
 import { mailChanges } from "../../features/mailbox/model/accountQueue";
 import { signInReturns } from "../../features/mailbox/model/signInReturns";
 import { type Selection, selectionKey, toListQuery } from "../../features/mailbox/model/views";
@@ -281,34 +279,19 @@ export function useNudgeCounts() {
   });
 }
 
-/** Takes an email's conversation out of To Reply or Waiting, or puts it back. */
+/**
+ * Takes an email's conversation out of To Reply or Waiting, or puts it
+ * back: at once on screen (`dismissedNudges`), and in the lists when
+ * they're next read.
+ */
 export function useDismissNudge() {
   const qc = useQueryClient();
-  return async (thread: ThreadId, nudge: Nudge, dismissed: boolean) => {
+  return async (nudge: Nudge, dismissed: boolean) => {
     await unwrap(commands.nudgeDismiss(nudge.messageId, dismissed));
-    const now = dismissed ? null : nudge;
-    // Shown at once: `readAgainWhenIdle` waits while another change is on
-    // its way to Gmail (code review).
-    for (const [key, data] of qc.getQueriesData<InfiniteData<ThreadPage>>({
-      queryKey: ["threads"],
-    }))
-      qc.setQueryData(key, withNudge(data, thread, now, key[2] as MailView | undefined));
-    qc.setQueryData<ThreadDetail>(keys.thread(thread), (d) => withDetailNudge(d, now));
-    refreshNudgeViews(qc);
+    setNudgeDismissed(nudge, dismissed);
+    void qc.invalidateQueries({ queryKey: keys.nudgeCounts });
     readAgainWhenIdle(qc);
   };
-}
-
-/**
- * Reads To Reply, Waiting and their counts again, even while a change is
- * on its way to Gmail: the rest of the lists would show that one undone.
- */
-function refreshNudgeViews(qc: QueryClient) {
-  void qc.invalidateQueries({ queryKey: keys.nudgeCounts });
-  void qc.invalidateQueries({
-    queryKey: ["threads"],
-    predicate: ({ queryKey }) => isNudgeView(queryKey[2] as MailView | undefined),
-  });
 }
 
 /**
@@ -912,7 +895,7 @@ export function useSaveAppSettings() {
         void qc.invalidateQueries({ queryKey: keys.imageCache });
       // To Reply, Waiting and the marks on rows are worked out in Rust.
       if (JSON.stringify(context?.previous?.nudges) !== JSON.stringify(next.nudges)) {
-        refreshNudgeViews(qc);
+        void qc.invalidateQueries({ queryKey: keys.nudgeCounts });
         readAgainWhenIdle(qc);
       }
       // Inbox categories sort the Inbox's lists and counts in Rust.

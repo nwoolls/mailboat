@@ -223,8 +223,8 @@ pub fn wrote_to(conn: &Connection, email: &str) -> Result<bool> {
     )?)
 }
 
-/// Which of `emails` (lower case) [`wrote_to`] is true for, in one read of
-/// the sent mail rather than one for each.
+/// Which of `emails` [`wrote_to`] is true for, in one read of the sent mail
+/// rather than one for each. In ASCII lower case, as SQLite's `lower` gives.
 pub fn wrote_to_any(conn: &Connection, emails: &HashSet<String>) -> Result<HashSet<String>> {
     if emails.is_empty() {
         return Ok(HashSet::new());

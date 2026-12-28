@@ -362,10 +362,15 @@ fn a_program_the_person_once_wrote_to_never_nudges() {
 #[test]
 fn a_person_marking_their_email_not_automatic_still_nudges() {
     let (db, thread) = alone(&[Email {
-        header: Some(("Auto-Submitted", "no")),
+        header: Some(("Auto-Submitted", "No; x=y")),
         ..RECEIVED
     }]);
     assert_eq!(kind(&db, thread), Some(NudgeKind::Reply));
+    let (db, thread) = alone(&[Email {
+        header: Some(("Auto-Submitted", "notification")),
+        ..RECEIVED
+    }]);
+    assert_eq!(kind(&db, thread), None);
 }
 
 /// The last of two emails at the same time is the one stored last, as the
