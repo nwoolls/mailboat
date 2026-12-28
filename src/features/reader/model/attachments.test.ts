@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fileKind, formatSize, shownName } from "./attachments";
+import { fileKind, formatSize, saveAllMessage, shownName } from "./attachments";
 
 describe("attachments", () => {
   it("formats sizes like Finder", () => {
@@ -20,5 +20,14 @@ describe("attachments", () => {
   it("shows names without folders", () => {
     expect(shownName({ filename: "../../Quarterly report.pdf" })).toBe("Quarterly report.pdf");
     expect(shownName({ filename: "" })).toBe("attachment");
+  });
+
+  it("says what saving them all came to", () => {
+    expect(saveAllMessage(3, [])).toBe("Saved 3 files to Downloads");
+    expect(saveAllMessage(2, ["Plan.pdf"])).toBe("Saved 2 of 3 files. Couldn’t save “Plan.pdf”");
+    expect(saveAllMessage(1, ["a.pdf", "b.pdf"])).toBe(
+      "Saved 1 of 3 files. Couldn’t save “a.pdf”, “b.pdf”",
+    );
+    expect(saveAllMessage(0, ["a.pdf", "b.pdf"])).toBe("Couldn’t save the attachments");
   });
 });

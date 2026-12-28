@@ -14652,6 +14652,8 @@ Releasing).*
         the account). All of it shows in demo mode: Lena
         Fischer's "Photos for the launch page" needs a reply, and two emails
         to Ben Adler and Sam Okafor wait for an answer.
+      - Save all attachments: a `docs/FEATURES.md` line. Nothing new leaves
+        the computer. No demo email has two files, so a picture needs one.
 
 ### Added while the paid option waits
 
@@ -14736,11 +14738,14 @@ shouldn't wait for one, it moves out again, with a note.*
       Send.
       Permission: none. Effort: low
 
-- [ ] Save all attachments *(app survey, owner, 2026-12-28)*. An email with
+- [x] Save all attachments *(app survey, owner, 2026-12-28)*. An email with
       two or more files gets a button that saves them all to Downloads, with
       one toast. Today each file is saved on its own. A file that fails is
       named, and the others are still saved.
       Permission: existing. Effort: low
+      Built on 2026-12-28: Save all, after the last file. The files are saved
+      one after another, so two with the same name don't take each other's
+      place, and the toast's button shows the last one saved.
 
 - [ ] Send and archive *(app survey, owner, 2026-12-28)*. A second way to
       send a reply, which also archives the conversation. To decide: where

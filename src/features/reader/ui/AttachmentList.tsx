@@ -13,7 +13,13 @@ import {
   PreviewIcon,
   SaveIcon,
 } from "../../../shared/ui/icons";
-import { type FileKind, fileKind, formatSize, shownName } from "../model/attachments";
+import {
+  type FileKind,
+  fileKind,
+  formatSize,
+  saveAllMessage,
+  shownName,
+} from "../model/attachments";
 
 const KIND_ICONS: Record<FileKind, (props: IconProps) => React.ReactNode> = {
   image: ImageIcon,
@@ -43,7 +49,64 @@ export function AttachmentList({ attachments }: { attachments: Attachment[] }) {
       {attachments.map((a) => (
         <AttachmentChip key={a.id} attachment={a} />
       ))}
+      {attachments.length > 1 && <SaveAllButton attachments={attachments} />}
     </ul>
+  );
+}
+
+/**
+ * Saves every file to Downloads, one after another: two files with the same
+ * name must each see the names already taken. One that fails doesn't stop
+ * the rest.
+ */
+function SaveAllButton({ attachments }: { attachments: Attachment[] }) {
+  const run = useMutation({
+    mutationFn: async (files: Attachment[]) => {
+      const saved: Attachment[] = [];
+      const failed: string[] = [];
+      let error = "";
+      for (const file of files) {
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- in order, so each sees the names already taken
+          await unwrap(commands.attachmentSave(file.id));
+          saved.push(file);
+        } catch (e) {
+          failed.push(shownName(file));
+          error ||= e instanceof Error ? e.message : String(e);
+        }
+      }
+      return { saved, failed, error };
+    },
+    onSuccess: ({ saved, failed, error }) => {
+      const message = saveAllMessage(saved.length, failed);
+      const last = saved.at(-1);
+      showToast({
+        tone: failed.length > 0 ? "error" : undefined,
+        message: failed.length > 0 ? `${message}: ${error}` : message,
+        // The names of the files that failed come last.
+        wrap: failed.length > 0,
+        action: last && {
+          label: revealLabel(),
+          run: () => void unwrap(commands.attachmentReveal(last.id)).catch(() => {}),
+        },
+      });
+    },
+  });
+  const shown = useTrueAfter(run.isPending, OPENING_DELAY_MS);
+
+  return (
+    <li>
+      <button
+        type="button"
+        title="Save all to Downloads"
+        disabled={run.isPending}
+        onClick={() => run.mutate(attachments)}
+        className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs text-content/60 hover:bg-selection hover:text-content"
+      >
+        <SaveIcon size={14} className="shrink-0" />
+        {shown ? "Saving…" : "Save all"}
+      </button>
+    </li>
   );
 }
 

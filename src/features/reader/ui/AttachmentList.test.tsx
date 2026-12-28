@@ -4,15 +4,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Attachment } from "../../../platform/tauri/bindings";
 
 const attachmentPreview = vi.fn();
+const attachmentSave = vi.fn();
+const attachmentReveal = vi.fn();
+const showToast = vi.fn();
 vi.mock("../../../platform/tauri/bindings", () => ({
-  commands: { attachmentPreview: (id: number) => attachmentPreview(id) },
+  commands: {
+    attachmentPreview: (id: number) => attachmentPreview(id),
+    attachmentSave: (id: number) => attachmentSave(id),
+    attachmentReveal: (id: number) => attachmentReveal(id),
+  },
   events: {},
 }));
 vi.mock("../../../platform/tauri/ipc", () => ({
   IS_TAURI: true,
   unwrap: async (p: Promise<unknown>) => p,
 }));
-vi.mock("../../../shared/lib/toast", () => ({ showToast: () => {} }));
+vi.mock("../../../shared/lib/toast", () => ({ showToast: (toast: unknown) => showToast(toast) }));
 
 const { AttachmentList, OPENING_DELAY_MS } = await import("./AttachmentList");
 
@@ -23,7 +30,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  attachmentPreview.mockReset();
+  for (const mock of [attachmentPreview, attachmentSave, attachmentReveal, showToast])
+    mock.mockReset();
 });
 
 const advance = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
@@ -43,11 +51,11 @@ const file = (id: number, filename: string): Attachment => ({
   size: 2048,
 });
 
-function show() {
+function show(files = [file(1, "Itinerary.pdf"), file(2, "Invoice.pdf")]) {
   const client = new QueryClient();
   render(
     <QueryClientProvider client={client}>
-      <AttachmentList attachments={[file(1, "Itinerary.pdf"), file(2, "Invoice.pdf")]} />
+      <AttachmentList attachments={files} />
     </QueryClientProvider>,
   );
 }
@@ -113,5 +121,65 @@ describe("AttachmentList", () => {
     expect(opening("Invoice.pdf")).toBe(false);
     advance(1);
     expect(opening("Invoice.pdf")).toBe(true);
+  });
+});
+
+describe("Save all", () => {
+  const saveAll = () => screen.getByRole<HTMLButtonElement>("button", { name: "Save all" });
+  const settle = () => act(() => vi.advanceTimersByTimeAsync(10));
+
+  it("shows only with two files or more", () => {
+    show([file(1, "Itinerary.pdf")]);
+    expect(screen.queryByRole("button", { name: "Save all" })).toBeNull();
+  });
+
+  it("saves one file after another, then says so once", async () => {
+    let finishFirst!: (name: string) => void;
+    attachmentSave
+      .mockReturnValueOnce(new Promise<string>((r) => (finishFirst = r)))
+      .mockResolvedValueOnce("Itinerary (1).pdf");
+    attachmentReveal.mockResolvedValue(null);
+    // The same name twice: the second must see the first one's file.
+    show([file(1, "Itinerary.pdf"), file(2, "Itinerary.pdf")]);
+    click(saveAll());
+    await settle();
+    expect(attachmentSave.mock.calls).toEqual([[1]]);
+    expect(saveAll().disabled).toBe(true);
+
+    finishFirst("Itinerary.pdf");
+    await settle();
+    expect(attachmentSave.mock.calls).toEqual([[1], [2]]);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    const toast = showToast.mock.calls[0]![0];
+    expect(toast).toMatchObject({ message: "Saved 2 files to Downloads", tone: undefined });
+    toast.action.run();
+    expect(attachmentReveal).toHaveBeenCalledWith(2);
+    expect(saveAll().disabled).toBe(false);
+  });
+
+  it("goes on after a file that fails, and names it", async () => {
+    attachmentSave
+      .mockRejectedValueOnce(new Error("no connection"))
+      .mockResolvedValueOnce("Invoice.pdf");
+    show();
+    click(saveAll());
+    await settle();
+    expect(attachmentSave.mock.calls).toEqual([[1], [2]]);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast.mock.calls[0]![0]).toMatchObject({
+      tone: "error",
+      message: "Saved 1 of 2 files. Couldn’t save “Itinerary.pdf”: no connection",
+    });
+  });
+
+  it("offers nothing to show when every file failed", async () => {
+    attachmentSave.mockRejectedValue(new Error("no connection"));
+    show();
+    click(saveAll());
+    await settle();
+    expect(showToast.mock.calls[0]![0]).toMatchObject({
+      message: "Couldn’t save the attachments: no connection",
+      action: undefined,
+    });
   });
 });
