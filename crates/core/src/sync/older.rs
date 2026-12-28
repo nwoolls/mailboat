@@ -82,6 +82,8 @@ pub fn gmail_filter(
         // asks with the Inbox view, so they share a cursor); the app's
         // query sorts what arrives (owner, 2026-11-28, review round 3).
         MailView::InboxCategory { .. } => Some((Some("INBOX".into()), None)),
+        // Only recent mail, which the cache already has.
+        MailView::ToReply | MailView::Waiting => None,
         MailView::Archive => Some((None, Some("-in:inbox".into()))),
         // Gmail's own search, with the text as typed (its operators, like
         // `from:` or `has:attachment`, work too).

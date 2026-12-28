@@ -71,6 +71,13 @@ export const commands = {
 	 */
 	threadsKept: (view: MailView, ids: ThreadId[]) => typedError<ThreadSummary[], AppError>(__TAURI_INVOKE("threads_kept", { view, ids })),
 	/**
+	 *  How many conversations need a reply or wait on one, per account, for the
+	 *  sidebar.
+	 */
+	nudgeCounts: () => typedError<NudgeCount[], AppError>(__TAURI_INVOKE("nudge_counts")),
+	/**  "No reply needed" and "Stop waiting", or their Undo (`dismissed` false). */
+	nudgeDismiss: (messageId: MessageId, dismissed: boolean) => typedError<null, AppError>(__TAURI_INVOKE("nudge_dismiss", { messageId, dismissed })),
+	/**
 	 *  Fetches conversations older than the cache for a view, from each
 	 *  account in the filter at once (each has its own quota). Rows appear as
 	 *  they arrive (`MailChangedEvent`). One account failing doesn't stop the
@@ -662,6 +669,10 @@ export const commands = {
  *  just means not in INBOX.
  */
 { kind: "archive" } | 
+/**  Conversations that need the person's reply (`nudges`). */
+{ kind: "toReply" } | 
+/**  Conversations waiting on someone else's reply (`nudges`). */
+{ kind: "waiting" } | 
 /**
  *  One category of the Inbox (Settings → Viewing → Inbox categories),
  *  unified across accounts. An account whose categories are off, or
@@ -1212,6 +1223,8 @@ export type AppSettings_Deserialize = {
 	 *  task" puts tasks. Its sign-in is in the keychain (`todoist`).
 	 */
 	taskApp?: TaskApp | null,
+	/**  Mail that needs a reply and mail waiting on one (`nudges`). */
+	nudges?: NudgeSettings,
 };
 
 export type AppSettings_Serialize = {
@@ -1280,6 +1293,8 @@ export type AppSettings_Serialize = {
 	 *  task" puts tasks. Its sign-in is in the keychain (`todoist`).
 	 */
 	taskApp: TaskApp | null,
+	/**  Mail that needs a reply and mail waiting on one (`nudges`). */
+	nudges: NudgeSettings,
 };
 
 /**  What applying a rule to mail already received changed. */
@@ -2116,6 +2131,10 @@ export type MailView =
  *  just means not in INBOX.
  */
 { kind: "archive" } | 
+/**  Conversations that need the person's reply (`nudges`). */
+{ kind: "toReply" } | 
+/**  Conversations waiting on someone else's reply (`nudges`). */
+{ kind: "waiting" } | 
 /**
  *  One category of the Inbox (Settings → Viewing → Inbox categories),
  *  unified across accounts. An account whose categories are off, or
@@ -2410,6 +2429,44 @@ export type NotificationOpenedEvent = {
  *  anything new except Spam and Trash (mail a rule skipped the Inbox for).
  */
 export type NotifyFor = "inbox" | "allNew";
+
+/**  Why a conversation is in To Reply or Waiting. */
+export type Nudge = {
+	kind: NudgeKind,
+	/**
+	 *  The email that waits: what dismissing is about, so a later email
+	 *  can nudge again.
+	 */
+	messageId: MessageId,
+	/**  When it was received or sent (Unix milliseconds). */
+	at: number,
+};
+
+/**
+ *  How many conversations wait in one account, for the sidebar, which hides
+ *  a view with none. Accounts with none at all are left out.
+ */
+export type NudgeCount = {
+	accountId: AccountId,
+	reply: number,
+	waiting: number,
+};
+
+/**  Who has to write next. */
+export type NudgeKind = 
+/**  The person does: the last email asks them something. */
+"reply" | 
+/**  Someone else does: the person asked, and nobody has answered. */
+"waiting";
+
+/**
+ *  Which conversations the To Reply and Waiting views look for (`nudges`).
+ *  One that's off is hidden, and its mail isn't read for it.
+ */
+export type NudgeSettings = {
+	reply?: boolean,
+	waiting?: boolean,
+};
 
 export type OAuthSetup = {
 	/**  True if a Google OAuth client is available (file or env vars). */
@@ -3289,6 +3346,11 @@ export type ThreadSummary = {
 	signInCode: string | null,
 	/**  Muted (`mute`): carries the app's mute label in its account. */
 	muted: boolean,
+	/**
+	 *  Needs the person's reply, or waits on someone else's (`nudges`).
+	 *  Only the app's own lists and reader fill it in (`nudges::mark`).
+	 */
+	nudge: Nudge | null,
 };
 
 /**

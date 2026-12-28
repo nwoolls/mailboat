@@ -14,7 +14,7 @@ use mail_core::compose::identities::{self, Identity};
 use mail_core::compose::kept::{DraftRefs, KeptDraft};
 use mail_core::compose::outside::OutsideRule;
 use mail_core::compose::{self, OpenedDraft, OutgoingMessage, ReplySource};
-use mail_core::db::{accounts, erase, query, store};
+use mail_core::db::{accounts, erase, now_millis, query, store};
 use mail_core::mail::images::{self, ImagePolicy};
 use mail_core::mail::invite::Answer;
 use mail_core::mail::mailto::Mailto;
@@ -24,6 +24,7 @@ use mail_core::model::{
     DraftId, KeptDraftId, Label, LabelId, LabelUnread, ListQuery, MailView, MessageId,
     SavedSearchId, TemplateId, ThreadDetail, ThreadId, ThreadPage, ThreadSummary,
 };
+use mail_core::nudges;
 use mail_core::rules::{
     self, AccountRules, MatchCount, RuleActions, RuleCriteria, RulesState, SavedRule,
 };
@@ -514,7 +515,34 @@ pub fn threads_list(state: State<'_, AppState>, query: ListQuery) -> CmdResult<T
     };
     let conn = state.db.conn();
     let split = mail_core::settings::load(&conn)?.category_split();
-    Ok(query::list_threads_split(&conn, &query, &split)?)
+    let mut page = query::list_threads_split(&conn, &query, &split)?;
+    nudges::mark(&conn, &mut page.threads, now_millis())?;
+    Ok(page)
+}
+
+/// How many conversations need a reply or wait on one, per account, for the
+/// sidebar.
+#[tauri::command]
+#[specta::specta]
+pub fn nudge_counts(state: State<'_, AppState>) -> CmdResult<Vec<nudges::NudgeCount>> {
+    let conn = state.db.conn();
+    Ok(nudges::counts(&conn, &AccountFilter::All, now_millis())?)
+}
+
+/// "No reply needed" and "Stop waiting", or their Undo (`dismissed` false).
+#[tauri::command]
+#[specta::specta]
+pub fn nudge_dismiss(
+    state: State<'_, AppState>,
+    message_id: MessageId,
+    dismissed: bool,
+) -> CmdResult<()> {
+    Ok(nudges::dismiss(
+        &state.db.conn(),
+        message_id,
+        dismissed,
+        now_millis(),
+    )?)
 }
 
 /// Conversations a list keeps after they were read (the Unread view, a
@@ -532,7 +560,9 @@ pub fn threads_kept(
     let conn = state.db.conn();
     let text = mail_core::db::local_search::view_text(&conn, &view)?;
     let with_spam_trash = text.is_some_and(|t| mail_core::db::local_search::spam_trash_for(&t));
-    Ok(query::threads_still_there(&conn, &ids, with_spam_trash)?)
+    let mut kept = query::threads_still_there(&conn, &ids, with_spam_trash)?;
+    nudges::mark(&conn, &mut kept, now_millis())?;
+    Ok(kept)
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -684,7 +714,14 @@ enum OlderCursorResult {
 #[tauri::command]
 #[specta::specta]
 pub fn thread_get(state: State<'_, AppState>, thread_id: ThreadId) -> CmdResult<ThreadDetail> {
-    Ok(query::thread_detail(&state.db.conn(), thread_id)?)
+    let conn = state.db.conn();
+    let mut detail = query::thread_detail(&conn, thread_id)?;
+    nudges::mark(
+        &conn,
+        std::slice::from_mut(&mut detail.thread),
+        now_millis(),
+    )?;
+    Ok(detail)
 }
 
 #[tauri::command]

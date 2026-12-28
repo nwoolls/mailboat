@@ -177,6 +177,26 @@ pub struct AppSettings {
     /// The task app connected in Settings → Integrations, where "Create a
     /// task" puts tasks. Its sign-in is in the keychain (`todoist`).
     pub task_app: Option<TaskApp>,
+    /// Mail that needs a reply and mail waiting on one (`nudges`).
+    pub nudges: NudgeSettings,
+}
+
+/// Which conversations the To Reply and Waiting views look for (`nudges`).
+/// One that's off is hidden, and its mail isn't read for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NudgeSettings {
+    pub reply: bool,
+    pub waiting: bool,
+}
+
+impl Default for NudgeSettings {
+    fn default() -> Self {
+        Self {
+            reply: true,
+            waiting: true,
+        }
+    }
 }
 
 /// An app that emails can be turned into tasks in.
@@ -342,6 +362,7 @@ impl Default for AppSettings {
             show_whats_new: true,
             inbox_categories: Vec::new(),
             task_app: None,
+            nudges: NudgeSettings::default(),
         }
     }
 }
@@ -462,6 +483,9 @@ mod tests {
         // more of the mail goes to the AI app for it.
         "mcp.labels",
         "mcp.archive",
+        // Worked out on the computer from mail it already has.
+        "nudges.reply",
+        "nudges.waiting",
     ];
 
     #[test]
@@ -557,6 +581,10 @@ mod tests {
                 shown: vec![crate::model::Category::Promotions],
             }],
             task_app: Some(TaskApp::Todoist),
+            nudges: NudgeSettings {
+                reply: false,
+                waiting: false,
+            },
         };
         save(&conn, &off).unwrap();
         save(&conn, &off).unwrap();

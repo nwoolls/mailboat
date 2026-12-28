@@ -30,21 +30,30 @@ export const SYSTEM_VIEW_TITLES: Record<SystemLabel, string> = {
 const system = (label: SystemLabel): MailView => ({ kind: "system", label });
 const ALL_MAIL: MailView = { kind: "allMail" };
 const ARCHIVE: MailView = { kind: "archive" };
+const TO_REPLY: MailView = { kind: "toReply" };
+const WAITING: MailView = { kind: "waiting" };
 
-/** Views listed under "All accounts" (they unify across accounts). */
+/**
+ * Views listed under "All accounts" (they unify across accounts). To Reply
+ * and Waiting show only while they hold something (`nudgeViewHidden`).
+ */
 export const UNIFIED_VIEWS: MailView[] = [
   system("inbox"),
   system("unread"),
   system("starred"),
+  TO_REPLY,
+  WAITING,
   system("sent"),
   system("draft"),
   ARCHIVE,
   ALL_MAIL,
 ];
-/** The everyday views under each account, always shown. */
+/** The everyday views under each account, outside More. */
 export const PRIMARY_ACCOUNT_VIEWS: MailView[] = [
   system("inbox"),
   system("starred"),
+  TO_REPLY,
+  WAITING,
   system("sent"),
   system("draft"),
   ARCHIVE,
@@ -68,6 +77,10 @@ export function viewTitle(view: MailView): string {
       return "All Mail";
     case "archive":
       return "Archive";
+    case "toReply":
+      return "To Reply";
+    case "waiting":
+      return "Waiting";
     case "userLabel":
       return "Label";
     case "search":

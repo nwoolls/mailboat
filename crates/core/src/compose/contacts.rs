@@ -6,6 +6,8 @@
 //! type: a query per keystroke (plus the trip over IPC) made suggestions
 //! lag behind typing.
 
+use std::collections::HashSet;
+
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -219,6 +221,29 @@ pub fn wrote_to(conn: &Connection, email: &str) -> Result<bool> {
         [email.trim()],
         |r| r.get(0),
     )?)
+}
+
+/// Which of `emails` [`wrote_to`] is true for, in one read of the sent mail
+/// rather than one for each. In ASCII lower case, as SQLite's `lower` gives.
+pub fn wrote_to_any(conn: &Connection, emails: &HashSet<String>) -> Result<HashSet<String>> {
+    if emails.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut stmt = conn.prepare(
+        "WITH wanted AS MATERIALIZED (SELECT value AS email FROM json_each(?1)),
+         sent AS MATERIALIZED (
+           SELECT m.to_json, m.cc_json FROM labels l
+           JOIN message_labels ml ON ml.label_id = l.id
+           JOIN messages m ON m.id = ml.message_id
+           WHERE l.gmail_label_id = 'SENT')
+         SELECT lower(json_extract(j.value, '$.email')) FROM sent, json_each(sent.to_json) j
+         WHERE lower(json_extract(j.value, '$.email')) IN (SELECT email FROM wanted)
+         UNION
+         SELECT lower(json_extract(j.value, '$.email')) FROM sent, json_each(sent.cc_json) j
+         WHERE lower(json_extract(j.value, '$.email')) IN (SELECT email FROM wanted)",
+    )?;
+    let found = stmt.query_map([serde_json::to_string(emails)?], |r| r.get(0))?;
+    Ok(found.collect::<rusqlite::Result<_>>()?)
 }
 
 #[cfg(test)]
@@ -526,5 +551,9 @@ mod tests {
             "received from, never wrote to"
         );
         assert!(!wrote_to(&conn, "nobody@z.example").unwrap());
+        // All at once, the same answers.
+        let asked = ["sally@y.example", "sam@x.example", "nobody@z.example"];
+        let found = wrote_to_any(&conn, &asked.map(String::from).into()).unwrap();
+        assert_eq!(found, ["sally@y.example".to_string()].into());
     }
 }

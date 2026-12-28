@@ -40,12 +40,14 @@ use crate::mail::local_hosts::is_local_host;
 use crate::model::{AccountId, Address, MessageId};
 
 /// The headers this reads, which sync asks Gmail for.
-pub const HEADERS: [&str; 5] = [
+pub const HEADERS: [&str; 7] = [
     "List-Unsubscribe",
     "List-Unsubscribe-Post",
     "List-Id",
     "Authentication-Results",
     "DKIM-Signature",
+    "List-Post",
+    "Auto-Submitted",
 ];
 
 /// The longest address kept; a longer one isn't offered.
@@ -78,6 +80,11 @@ pub struct ListHeaders {
     /// condition for one-click).
     #[serde(default)]
     pub post_signed: bool,
+    /// Any header says a list or a program sent it, signed or not. Only for
+    /// leaving mail out of To Reply (`nudges`), never for unsubscribing:
+    /// anyone can write one.
+    #[serde(default)]
+    pub automatic: bool,
 }
 
 impl ListHeaders {
@@ -109,6 +116,15 @@ impl ListHeaders {
                 .is_some_and(|v| v.trim().eq_ignore_ascii_case("List-Unsubscribe=One-Click")),
             signed: covered(&["list-unsubscribe"]),
             post_signed: covered(&["list-unsubscribe", "list-unsubscribe-post"]),
+            automatic: ["List-Id", "List-Post", "List-Unsubscribe"]
+                .iter()
+                .any(|name| parse::header(part, name).is_some())
+                // RFC 3834: "no" is a person's own email.
+                || parse::header(part, "Auto-Submitted")
+                    .is_some_and(|v| {
+                        let value = v.split([';', '(', ' ']).find(|s| !s.is_empty());
+                        !value.is_some_and(|s| s.trim().eq_ignore_ascii_case("no"))
+                    }),
         }
     }
 

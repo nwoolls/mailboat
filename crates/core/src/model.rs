@@ -293,6 +293,10 @@ pub enum MailView {
     /// All Mail minus the Inbox. Gmail has no "archived" label: archived
     /// just means not in INBOX.
     Archive,
+    /// Conversations that need the person's reply (`nudges`).
+    ToReply,
+    /// Conversations waiting on someone else's reply (`nudges`).
+    Waiting,
     /// One category of the Inbox (Settings → Viewing → Inbox categories),
     /// unified across accounts. An account whose categories are off, or
     /// that doesn't show this one, counts its Inbox mail as Primary.
@@ -369,6 +373,9 @@ pub struct ThreadSummary {
     pub sign_in_code: Option<String>,
     /// Muted (`mute`): carries the app's mute label in its account.
     pub muted: bool,
+    /// Needs the person's reply, or waits on someone else's (`nudges`).
+    /// Only the app's own lists and reader fill it in (`nudges::mark`).
+    pub nudge: Option<crate::nudges::Nudge>,
 }
 
 /// Someone who wrote in a conversation, for its list row.

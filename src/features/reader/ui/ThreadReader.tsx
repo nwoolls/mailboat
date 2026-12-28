@@ -28,6 +28,8 @@ import { anchorBelow, type MenuAnchor } from "../../../shared/ui/Menu";
 import { ThreadSummaryCard } from "../../ai/ui/ThreadSummaryCard";
 import { isMuteLabel } from "../../mailbox/model/mute";
 import { MuteBanner } from "./MuteBanner";
+import { NudgeBanner } from "./NudgeBanner";
+import { nudgeKey, useDismissedNudges } from "../../../shared/lib/dismissedNudges";
 import { UnsubscribeLink } from "./Unsubscribe";
 import { EMAIL_LOADING_ATTR, MessageFrame } from "./MessageFrame";
 import { REPLY_STOP, useReaderKeyboard } from "./useReaderKeyboard";
@@ -279,6 +281,7 @@ function ThreadBody({
   /** Unmute from the banner, through the app's actions (toast, Undo, errors). */
   onUnmute?: (thread: ThreadId) => void;
 }) {
+  const dismissedNudges = useDismissedNudges();
   const contentRef = useWholePixelHeight();
   // Settings → Appearance → Text size. Zoomed piece by piece, never around
   // an email: WebKit misreports a frame's size inside a zoomed parent, so
@@ -480,6 +483,11 @@ function ThreadBody({
                   : act({ ids: [threadId], action: { kind: "mute", muted: false } })
               }
             />
+          </div>
+        )}
+        {data.thread.nudge && !dismissedNudges.has(nudgeKey(data.thread.nudge)) && !leaving && (
+          <div style={{ zoom }}>
+            <NudgeBanner nudge={data.thread.nudge} />
           </div>
         )}
         <ThreadSummaryCard detail={data} zoom={zoom} />

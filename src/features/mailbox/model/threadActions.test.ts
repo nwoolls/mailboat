@@ -52,6 +52,7 @@ const thread = (id: number, over: Partial<ThreadSummary> = {}): ThreadSummary =>
   inSpam: false,
   signInCode: null,
   muted: false,
+  nudge: null,
   ...over,
 });
 
@@ -153,6 +154,14 @@ describe("a conversation only partly in the Trash", () => {
 });
 
 describe("leavesView", () => {
+  it("takes a muted conversation out of To Reply and Waiting", () => {
+    const mute = { kind: "mute", muted: true } as const;
+    expect(leavesView(mute, { kind: "toReply" })).toBe(true);
+    expect(leavesView(mute, { kind: "waiting" })).toBe(true);
+    // Archived ones stay: the question still waits.
+    expect(leavesView({ kind: "archive", archived: true }, { kind: "toReply" })).toBe(false);
+  });
+
   it("knows which views lose a conversation", () => {
     expect(leavesView({ kind: "archive", archived: true }, inbox)).toBe(true);
     expect(

@@ -1,10 +1,16 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { labelChipColors } from "../../accounts/model/labelColors";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Label, LabelId, ThreadId, ThreadSummary } from "../../../platform/tauri/bindings";
+import type {
+  Label,
+  LabelId,
+  MailView,
+  ThreadId,
+  ThreadSummary,
+} from "../../../platform/tauri/bindings";
 import { rowLabels } from "../model/rowLabels";
 import { rowName } from "../model/rowName";
-import { AiIcon, AttachmentIcon, MutedIcon, StarIcon } from "../../../shared/ui/icons";
+import { AiIcon, AttachmentIcon, MutedIcon, ReplyIcon, StarIcon } from "../../../shared/ui/icons";
 import { useAiStatus, useAppSettings, useContactPhotos } from "../../../shared/lib/queries";
 import { rowPicture } from "../../../shared/lib/contactPhotos";
 import { ContactPhoto, RoundPicture } from "../../../shared/ui/ContactPhoto";
@@ -13,6 +19,7 @@ import { CodePill } from "../../codes/ui/CodePill";
 import { aiChoices, isReady } from "../../ai/model/providers";
 import type { AccountIndex } from "../../accounts/model/accounts";
 import { formatListDate, senderParts } from "../model/format";
+import { rowNudge } from "../model/nudges";
 import { swipeActions, swipePose } from "../model/swipe";
 import { rowStep as listRowStep } from "../model/listPrefs";
 import { listPrefs } from "./listPrefs";
@@ -43,6 +50,8 @@ type Props = {
    * scrolled as far as it was left; one not seen yet starts at the top.
    */
   viewKey: string;
+  /** The view itself: what a row says of its nudge depends on it. */
+  view: MailView;
   /** `threads` are still the previous view's, until this one's arrive. */
   placeholder: boolean;
   threads: ThreadSummary[];
@@ -88,6 +97,7 @@ export function ThreadList({
   labels = NO_LABELS,
   viewingLabel = null,
   viewKey,
+  view,
   placeholder,
   threads,
   accounts,
@@ -249,6 +259,8 @@ export function ThreadList({
           const picture = rowPicture(t.senders, accountList, t.accountId, photos);
           // An empty summary shows the email's first words instead.
           const summary = (summarize && lines.get(t.id)) || undefined;
+          const nudge = rowNudge(t, view);
+          const date = nudge.date ?? formatListDate(t.lastMessageAt);
           return (
             <Fragment key={t.id}>
               {swiped && pose && !bare && !back && (
@@ -283,7 +295,8 @@ export function ThreadList({
                   muted: t.muted,
                   senders: senders.map((p) => p.text),
                   subject: t.subject,
-                  date: formatListDate(t.lastMessageAt),
+                  needsReply: nudge.mark,
+                  date,
                   messageCount: t.messageCount,
                   hasAttachments: t.hasAttachments,
                   labels: { shown: chips.shown.map((l) => l.name), more: chips.more },
@@ -411,7 +424,7 @@ export function ThreadList({
                     <span
                       className={`${t.muted ? "" : "ml-auto "}shrink-0 text-xs text-content/40`}
                     >
-                      {formatListDate(t.lastMessageAt)}
+                      {date}
                     </span>
                   </div>
                   <div
@@ -441,6 +454,15 @@ export function ThreadList({
                     <span className="truncate">{t.subject || "(no subject)"}</span>
                     {t.signInCode && <CodePill code={t.signInCode} />}
                     <RowLabels {...chips} />
+                    {nudge.mark && (
+                      <span
+                        data-needs-reply
+                        className="ml-auto flex shrink-0 items-center gap-1 pl-2 text-xs font-normal text-content/45"
+                      >
+                        <ReplyIcon size={11} strokeWidth={2} aria-hidden />
+                        Needs reply
+                      </span>
+                    )}
                   </div>
                   {previewLines > 0 && (
                     <div

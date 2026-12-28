@@ -721,6 +721,50 @@ account without it gets "Sign in again…" in the form in place of Add.
 - **Demo mode** adds the event to the demo's own calendar, where the clashes
   on invitations see it.
 
+## Mail that waits for an answer
+
+`mail_core::nudges`. To Reply lists conversations whose last email asks the
+person something, and Waiting those whose last email is a question the
+person sent. They are `MailView::ToReply` and `MailView::Waiting`, and each
+`ThreadSummary` carries a `nudge` saying which applies, for the Inbox's
+"Needs reply" and the line above an open conversation. Everything is worked
+out from the cache when a list is read. Nothing runs on a timer, and no AI
+is asked.
+
+A conversation is listed only if all of this holds:
+
+- Its last email, unsent drafts and spam aside, is the one that waits. A
+  later email from anyone ends it.
+- It is between people. Mailing lists (`List-Id`, `List-Post` or
+  `List-Unsubscribe`, signed or not),
+  emails a program marks as its own (`Auto-Submitted`), addresses that
+  programs or departments use, calendar answers, invitations and automatic
+  replies are left out, and so is mail between the person's own accounts.
+- A received email has one of the account's addresses in To, at most four
+  people in To and Cc, and a sender the person has written to. A sent one
+  goes to at most two other people, Bcc included.
+- The writer's own words, without quoted emails and signature, have a
+  question or a request (`asks`). The HTML's own marks say where the
+  quoted emails start, in any language; without one, the plain text's
+  headers do, in the most common languages. Small talk and "let me know if you have
+  any questions" don't count. A question mark works in most languages; the
+  requests without one are English phrases.
+- It has waited 3 to 14 days (To Reply) or 5 to 21 days (Waiting).
+- The conversation isn't muted. An archived one still counts.
+
+An email whose text isn't downloaded yet is judged by Gmail's snippet, so a
+conversation can come or go once the text arrives.
+
+A dismissal shows at once: the window hides that email's nudge as it draws
+(`dismissedNudges`) and doesn't touch the lists it has read, so a late read
+or a change still on its way to Gmail can't undo what's shown.
+Dismissing writes the email's Gmail ID to `nudges_dismissed`, so it lasts
+through a new sync of the cache and ends with the next email. Rows
+over 60 days old, whose emails are too old to be listed anyway, are dropped
+at the next dismissal. The
+sidebar and the palette leave out a view with nothing in it
+(`nudge_counts`), though the sidebar keeps the one on screen.
+
 ## Rules
 
 Rules are Gmail's filters (`settings.filters`, needs `gmail.settings.basic`).
@@ -1358,3 +1402,6 @@ made-up mail.
 | 2026-12-27 | An event made from an email gets its Calendar ID from the app, before it is sent | Google Calendar accepts an ID chosen by the caller and refuses a second event with it, though Google doesn't promise to catch every one. The app can then send again after a timeout or a quit with little risk of a duplicate, so events have no "may already be there" message, which tasks need because Todoist's answer is the only sign of one |
 | 2026-12-27 | When AI fills in an event's time, the app finds the times in the email and the model only picks between them | Tried on the Mac with Apple Intelligence and made-up emails: asked to quote the email's words for the time, the model answered "19:00" for "7 pm", and most times were dropped for not being quoted. It also missed a time that was the only one in the email, so the app takes that one itself, unless it follows "by" or "before". The same goes for the day: the model sometimes gave none, or a weekday the email doesn't have, so the app takes the email's only day. A guess ("around 6" as 6 pm, "Sunday" in an email sent on a Sunday as the next one) is shown in the form before anything is added, and the form would otherwise show today and the next hour. Task due dates don't guess this way |
 | 2026-12-28 | The store that sells the subscription sits behind one module (`mail_core::license::store`), and only one store is built in (owner) | Whether Polar can be used was still open, and most of the license code doesn't depend on the store. Two stores in one app was turned down: the subscription is sold in one place, and a second store would add settings, wording and privacy text that nobody uses. The build settings keep their `PAID_POLAR_…` names, because another store would need different ones |
+| 2026-12-28 | To Reply and Waiting go by fixed rules, and every rule has to hold (owner) | The owner wants this only if it's unobtrusive and rarely wrong. Going by who wrote last isn't enough: most last emails are news or thanks. Asking for a question in the writer's own words, from someone the person has written to, was right for most of what it found when the owner tried it on their own mail. It misses requests with no question mark in languages other than English, which was judged better than a wrong one. AI was left out: it would need every candidate email read by a model, on by default |
+| 2026-12-28 | The views have no counts and hide while empty, and the Inbox marks only mail to reply to (owner, from mockups) | A count that rarely reaches zero would nag. Mail waiting on someone else needs nothing from the person that day, so it stays in its own view |
+| 2026-12-28 | Archived conversations are listed in To Reply and Waiting | People archive an email they mean to answer, and a sent email is rarely in the Inbox. "No reply needed" and Mute take one out |

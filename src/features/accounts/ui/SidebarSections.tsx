@@ -73,6 +73,7 @@ export function SidebarSections(props: SidebarBodyProps) {
     accounts,
     labels,
     countFor,
+    isHidden,
     syncStates,
     selection,
     onSelect,
@@ -86,6 +87,8 @@ export function SidebarSections(props: SidebarBodyProps) {
         <Section title="All accounts">
           {UNIFIED_VIEWS.map((view) => {
             const s = viewSelection(view);
+            // The one being viewed stays when its last conversation goes.
+            if (isHidden(view, s.accounts) && !sameSelection(selection, s)) return null;
             return (
               <ViewItem
                 key={selectionKey(s)}
@@ -160,6 +163,7 @@ export function SidebarSections(props: SidebarBodyProps) {
             <Fold open={accountOpen}>
               {PRIMARY_ACCOUNT_VIEWS.map((view) => {
                 const s = viewSelection(view, account.id);
+                if (isHidden(view, filter) && !sameSelection(selection, s)) return null;
                 return (
                   <ViewItem
                     key={selectionKey(s)}

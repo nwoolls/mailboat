@@ -31,9 +31,9 @@ pub struct UserProfile {
 }
 
 /// Headers requested with `format=metadata`. Gmail charges the same for a
-/// metadata request however many it names. The last five are a mailing
-/// list's way out (`unsubscribe::HEADERS`).
-pub const METADATA_HEADERS: [&str; 15] = [
+/// metadata request however many it names. The last ones are a mailing
+/// list's way out and what else marks automatic mail (`unsubscribe::HEADERS`).
+pub const METADATA_HEADERS: [&str; 17] = [
     "From",
     "Reply-To",
     "To",
@@ -49,6 +49,8 @@ pub const METADATA_HEADERS: [&str; 15] = [
     "List-Id",
     "Authentication-Results",
     "DKIM-Signature",
+    "List-Post",
+    "Auto-Submitted",
 ];
 
 /// Supplies access tokens for one account. `invalidate` is called after a

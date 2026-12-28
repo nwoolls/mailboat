@@ -24,6 +24,7 @@ import type {
   MailView,
   MessageId,
   MessageMeta,
+  Nudge,
   RuleActions,
   AccountVacation,
   RuleCriteria,
@@ -32,6 +33,7 @@ import type {
   SmtpIdentityInput,
   TemplateId,
   TemplateInput,
+  ThreadDetail,
   ThreadId,
   VacationSettings,
 } from "../../platform/tauri/bindings";
@@ -43,6 +45,7 @@ import type { Draft } from "../../features/compose/model/draft";
 import { replyTarget } from "../../features/compose/model/replyTarget";
 import { selectedInMessage } from "../../features/reader/ui/MessageFrame";
 import { upsertSyncState } from "../../features/accounts/model/accounts";
+import { setNudgeDismissed } from "./dismissedNudges";
 import { mailChanges } from "../../features/mailbox/model/accountQueue";
 import { signInReturns } from "../../features/mailbox/model/signInReturns";
 import { type Selection, selectionKey, toListQuery } from "../../features/mailbox/model/views";
@@ -112,6 +115,7 @@ export const keys = {
   // Under the unread counts' key, so whatever refreshes those (new mail,
   // an action) refreshes these too.
   savedSearchCounts: ["unreadCounts", "savedSearches"] as const,
+  nudgeCounts: ["unreadCounts", "nudges"] as const,
   appInfo: ["appInfo"] as const,
   whatsNewPage: (version: string) => ["whatsNewPage", version] as const,
   thirdPartyNotices: ["thirdPartyNotices"] as const,
@@ -264,6 +268,33 @@ export function useCategoryCounts(enabled: boolean) {
 }
 
 /**
+ * Conversations in To Reply and Waiting, per account, for the sidebar.
+ * Under the unread counts' key, so whatever refreshes those refreshes these.
+ */
+export function useNudgeCounts() {
+  return useQuery({
+    queryKey: keys.nudgeCounts,
+    queryFn: () => unwrap(commands.nudgeCounts()),
+    enabled: IS_TAURI,
+  });
+}
+
+/**
+ * Takes an email's conversation out of To Reply or Waiting, or puts it
+ * back: at once on screen (`dismissedNudges`), and in the lists when
+ * they're next read.
+ */
+export function useDismissNudge() {
+  const qc = useQueryClient();
+  return async (nudge: Nudge, dismissed: boolean) => {
+    await unwrap(commands.nudgeDismiss(nudge.messageId, dismissed));
+    setNudgeDismissed(nudge, dismissed);
+    void qc.invalidateQueries({ queryKey: keys.nudgeCounts });
+    readAgainWhenIdle(qc);
+  };
+}
+
+/**
  * `ready`: false holds the list back (the Inbox, until the settings say
  * whether it's split). `keepRead`: a saved search that asks for unread mail
  * keeps the rows read during the visit, as Unread does (`keepReadRows`).
@@ -342,9 +373,20 @@ export function useLabelPalette() {
 }
 
 export function useOpenedMessage(id: MessageId) {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: keys.message(id),
-    queryFn: () => unwrap(commands.messageOpen(id)),
+    queryFn: async () => {
+      const opened = await unwrap(commands.messageOpen(id));
+      // Its text may have been downloaded just now. If the conversation is
+      // in To Reply or Waiting because of this email, that was judged by
+      // Gmail's snippet, so it's judged again (code review).
+      const nudged = qc
+        .getQueriesData<ThreadDetail>({ queryKey: ["thread"] })
+        .some(([, detail]) => detail?.thread.nudge?.messageId === id);
+      if (nudged) readAgainWhenIdle(qc);
+      return opened;
+    },
     enabled: IS_TAURI,
     // An email with a shipment card is read again each time it's shown,
     // since the account's other emails about the package (`join`) may
@@ -851,6 +893,11 @@ export function useSaveAppSettings() {
       // A smaller limit trims the cache at once.
       if (context?.previous?.imageCacheMb !== next.imageCacheMb)
         void qc.invalidateQueries({ queryKey: keys.imageCache });
+      // To Reply, Waiting and the marks on rows are worked out in Rust.
+      if (JSON.stringify(context?.previous?.nudges) !== JSON.stringify(next.nudges)) {
+        void qc.invalidateQueries({ queryKey: keys.nudgeCounts });
+        readAgainWhenIdle(qc);
+      }
       // Inbox categories sort the Inbox's lists and counts in Rust.
       if (
         JSON.stringify(context?.previous?.inboxCategories) !== JSON.stringify(next.inboxCategories)

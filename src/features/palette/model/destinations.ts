@@ -1,4 +1,5 @@
-import type { Account, Label } from "../../../platform/tauri/bindings";
+import type { Account, Label, NudgeCount } from "../../../platform/tauri/bindings";
+import { nudgeViewHidden } from "../../mailbox/model/nudges";
 import {
   ACCOUNT_VIEWS,
   labelSelection,
@@ -19,21 +20,28 @@ export type Destination = {
 };
 
 /**
- * Every view the sidebar offers, in its order: the unified ones (with
+ * Every view the sidebar offers (To Reply and Waiting only while it shows
+ * them), in its order: the unified ones (with
  * more than one account), then each account's views and labels.
  */
-export function destinations(accounts: Account[], labels: Label[]): Destination[] {
+export function destinations(
+  accounts: Account[],
+  labels: Label[],
+  nudges: NudgeCount[] = [],
+): Destination[] {
   const out: Destination[] = [];
   const add = (title: string, detail: string | null, selection: Selection) =>
     out.push({ key: selectionKey(selection), title, detail, selection });
   if (accounts.length > 1)
     for (const view of UNIFIED_VIEWS) {
-      add(viewTitle(view), "All accounts", viewSelection(view));
+      if (!nudgeViewHidden(nudges, view, { kind: "all" }))
+        add(viewTitle(view), "All accounts", viewSelection(view));
     }
   const detail = (a: Account) => (accounts.length > 1 ? a.email : null);
   for (const account of accounts) {
     for (const view of ACCOUNT_VIEWS)
-      add(viewTitle(view), detail(account), viewSelection(view, account.id));
+      if (!nudgeViewHidden(nudges, view, { kind: "only", ids: [account.id] }))
+        add(viewTitle(view), detail(account), viewSelection(view, account.id));
     const own = labels
       .filter((l) => l.accountId === account.id && l.kind === "user")
       .toSorted((a, b) => a.name.localeCompare(b.name));

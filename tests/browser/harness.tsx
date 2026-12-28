@@ -117,6 +117,9 @@
  *   &codes                        (shell, with `&rows=1`) the demo's
  *                                 sign-in code shows in its row, and
  *                                 `window.__arriveCode()` brings its notice
+ *   &nudges=1                     (shell, with `&rows=1`) one conversation
+ *                                 needs a reply and one waits for an answer;
+ *                                 `=snippet`: the first until its email opens
  *   &openDelay=ms                 (any mode) each email's text answers
  *                                 late, as on a busy machine: the reader
  *                                 shows its cards with the text still
@@ -832,7 +835,31 @@ const ruleLoads = (rule: FakeImageRule) =>
 /** The fake Rust side's answer to each command. */
 
 /** (shell) The demo's Inbox rows, with what the app changed. */
-const shellRows = () =>
+const shellRows = () => shellRowsPlain().map((t) => ({ ...t, nudge: nudgeOf(t.id) }));
+
+/**
+ * `&nudges=1` (with `&rows=1`): the second conversation needs a reply, and
+ * the third waits for an answer, until dismissed (`nudge_dismiss`) or
+ * turned off (`settings_set`). `=snippet`: the first is only so by Gmail's
+ * snippet, and ends once its email's text is read (`message_open`).
+ */
+let nudgesOn = { reply: true, waiting: true };
+let nudgeTextRead = false;
+// One moment, as an email's date is the same each time it's read.
+const nudgesFrom = Date.now();
+const nudgesDismissed = new Set<number>();
+const nudgeOf = (id: number) => {
+  const at = inbox().findIndex((t) => t.id === id);
+  // The reader's own email, so opening it is reading the nudge's text.
+  const messageId = at === 1 ? detail.messages.at(-1)!.id : id * 1000 + 1;
+  if (at === 1 ? !nudgesOn.reply || nudgeTextRead : !nudgesOn.waiting) return null;
+  if (!onboardingParams.has("nudges") || (at !== 1 && at !== 2) || nudgesDismissed.has(messageId))
+    return null;
+  const kind = at === 1 ? ("reply" as const) : ("waiting" as const);
+  return { kind, messageId, at: nudgesFrom - (at === 1 ? 3.5 : 5.5) * 86_400_000 };
+};
+
+const shellRowsPlain = () =>
   inbox().map((t, i) => ({
     ...t,
     ...(withLabels ? { labelIds: rowLabelIds[i] ?? [] } : {}),
@@ -1429,6 +1456,29 @@ const answer = (cmd: string, args: unknown): unknown => {
       return savedSearches
         .filter((f) => f.local)
         .map((f) => ({ id: f.id, count: savedCounts.get(f.id) ?? 2 }));
+    case "nudge_counts": {
+      const kinds = shellRows().map((t) => t.nudge?.kind);
+      return [
+        {
+          accountId: 1,
+          reply: kinds.filter((k) => k === "reply").length,
+          waiting: kinds.filter((k) => k === "waiting").length,
+        },
+      ];
+    }
+    case "nudge_dismiss": {
+      const a = args as { messageId: number; dismissed: boolean };
+      record(`nudge_dismiss:${a.dismissed}`);
+      // `window.__refuseNudge = true`: the next one fails to save.
+      const w = window as unknown as { __refuseNudge?: boolean };
+      if (w.__refuseNudge) {
+        w.__refuseNudge = false;
+        throw { kind: "db", message: "database is locked" };
+      }
+      if (a.dismissed) nudgesDismissed.add(a.messageId);
+      else nudgesDismissed.delete(a.messageId);
+      return null;
+    }
     case "search_is_local":
       return !(args as { query: string }).query.includes("has:");
     case "saved_search_rename":
@@ -1621,6 +1671,8 @@ const answer = (cmd: string, args: unknown): unknown => {
             (t) =>
               !movedThreads.has(t.id) &&
               (!inInboxOnly || t.inInbox !== false) &&
+              (view.kind !== "toReply" || t.nudge?.kind === "reply") &&
+              (view.kind !== "waiting" || t.nudge?.kind === "waiting") &&
               (spamToo || !shellChanges.get(t.id)?.inSpam),
           ),
           nextCursor: null,
@@ -2042,10 +2094,14 @@ const answer = (cmd: string, args: unknown): unknown => {
         claudeCodeConnected: false,
         claudeDesktopConnected: false,
       };
+    case "settings_set":
+      nudgesOn = (args as { settings: { nudges?: typeof nudgesOn } }).settings.nudges ?? nudgesOn;
+      return null;
     case "settings_get":
       // The Settings pages need every setting: Rust's defaults, kept
       // current by a core test. Elsewhere only what the modes rely on.
-      if (settingsMode()) return { ...settingsDefaults, taskApp };
+      if (settingsMode() || onboardingParams.has("nudges"))
+        return { ...settingsDefaults, taskApp, nudges: nudgesOn };
       // `&categories=…`: Inbox categories on, every category shown;
       // `&settingsDelay=ms`: answered late, as on a slow start.
       if (categoriesMode) {
@@ -2363,6 +2419,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           ...detail.thread,
           id,
           unread,
+          nudge: nudgeOf(id),
           inInbox: shellChanges.get(id)?.inInbox ?? row?.inInbox ?? detail.thread.inInbox,
           accountId: at < 0 ? 1 : accountOfRow(at),
         },
@@ -2743,6 +2800,11 @@ const answer = (cmd: string, args: unknown): unknown => {
       return null;
     }
     case "message_open": {
+      if (
+        onboardingParams.get("nudges") === "snippet" &&
+        (args as { messageId: number }).messageId === detail.messages.at(-1)!.id
+      )
+        nudgeTextRead = true;
       // `?mode=sizes`: made-up images sized by only a height, only a width,
       // both and neither, as the Rust sanitizer gave them.
       if (harnessMode === "sizes") {

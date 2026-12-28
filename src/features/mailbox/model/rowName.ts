@@ -10,6 +10,8 @@ export function rowName(row: {
   starred: boolean;
   /** Muted (the crossed-out bell); left out when absent. */
   muted?: boolean;
+  /** The "Needs reply" mark; left out when absent. */
+  needsReply?: boolean;
   /** The sender line's names (`senderParts`); "…" is left out. */
   senders: string[];
   subject: string;
@@ -30,6 +32,7 @@ export function rowName(row: {
     row.unread && "unread",
     row.starred && "starred",
     row.muted && "muted",
+    row.needsReply && "needs reply",
     senders.length > 0 ? senders.join(", ") : "(no sender)",
     row.subject.trim() || "(no subject)",
     row.date,
