@@ -13611,9 +13611,64 @@ Releasing).*
       *(planned for 0.3.0 and moved back here the same day, owner,
       2026-11-14: held until Google answers the verification)*
       *(moved from "Later / unscheduled": the policy can change now, 2026-12-17)*
-      Start with the cheapest way, the task app's email-in address sent
-      through the existing send path; the command-line tool and REST
-      clients wait until that is in use.
+      *(Until 2026-12-27 the plan was to start with the email-in address.
+      The design below replaces that, and anything else above that differs
+      from it.)*
+      Designed with the owner on 2026-12-27, together with "Create a
+      calendar event from an email" (under "If there's room"), so the two
+      match. Each gets its own pull request, tasks first. The mockups are the
+      artifact "Create a task or an event from an email"
+      (https://claude.ai/artifact/FVVYMyRRUSheF69Rrjw6CM).
+      Both:
+      - They are two actions, "Create a task…" and "Create an event…", next
+        to each other in the email's ⋯ menu, the right-click and Message
+        menus and ⌘K. `⇧T` creates a task. Events have no key for now.
+      - Each opens a form over the reader. It opens at once with the
+        subject, then AI fills in the fields the email supports, and the
+        others keep their defaults. It never replaces something the person
+        typed. One choice of AI provider covers tasks and events.
+      - An "Archive the email" checkbox, remembered separately for each: on
+        for tasks and off for events until changed.
+      - The form shows a link to the email in Gmail on its own row, with an ✕
+        to leave it out. It is saved at the end of the task's or event's
+        notes. It contains the account's address, so that the right account
+        opens.
+      - A toast with Undo. The task or event is sent only after a few
+        seconds, so Undo needs no permission to delete, and no guest gets an
+        email about an event that was undone. Undo also brings back an email
+        the form archived.
+      - A line on the email in the invitation card's style, with a button
+        that opens the task or event. What the line shows is kept on this
+        computer.
+      - Not in this design: creating a task or event without the form. It
+        may come later, if the AI's answers prove good enough.
+      Tasks:
+      - The fields are title, due date and notes, which Google Tasks has too,
+        so it can be added later (its API needs a new Google permission; see
+        "Later / unscheduled"). Google Keep's API is for company
+        administrators only.
+      - Tasks go to Todoist's Inbox. The defaults, used without AI and for
+        any field it isn't confident about, are the subject as the title,
+        today as the due date, and no notes besides the link.
+      - The app calls Todoist's API, after a sign-in in the browser, with
+        permission only to add tasks (`task:add`). It can't read, change or
+        delete anything in Todoist, so there is no project picker, and the
+        line on the email can't say whether the task is done.
+      - Settings → Integrations has Todoist under Tasks, with Connect and
+        Disconnect. The ⋯, right-click and Message menus show "Create a
+        task…" only once Todoist is connected. ⌘K always shows it, and
+        choosing it before Todoist is connected opens Settings →
+        Integrations.
+      - To try first: whether the sign-in works without an app secret.
+        Todoist reads the app's details from a file on a website (a client ID
+        metadata document). Its documentation allows the browser to return to
+        a `localhost` address only "for testing", but Todoist's own
+        command-line tool does this.
+      - Settings → AI gets a "Tasks and events" section with the AI provider
+        for this, or Off. Using the one under Writing was considered (owner,
+        2026-12-27) and turned down. Someone who chose Claude or ChatGPT for
+        Writing would then send it an email just by opening the form, and
+        couldn't turn off only this.
 
 - [x] What's new in an available update *(owner idea, 2026-11-08; maybe for
       the Polish Spike, not likely)*: when the update notice says a version
@@ -14370,6 +14425,20 @@ Releasing).*
       shows the event afterwards in the invitation card's style; and
       whether, without AI, the app should find plain dates ("Friday at 4")
       itself)*
+      *(2026-12-27: designed with the owner together with task-app
+      integrations, under "Held for Google's verification", which has what
+      the two share and the new mockups. This replaces the defaults above
+      where they differ.)*
+      - The fields are title, date and time (or all day), place, guests and
+        notes. The event goes on the calendar of the account the email came
+        to.
+      - The people on the email are listed as guests, but they are added to
+        the event only when "Invite" is ticked, and Google then emails them.
+      - AI takes the time, the place and an agenda for the notes from the
+        email. The defaults, used without AI and for any field it isn't
+        confident about, are the subject as the title, the next whole hour
+        for an hour, no place, and the email's text as notes. The app doesn't
+        look for dates itself.
 
 - [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply
       from the GotEmail and bytemail notes in "Later / unscheduled", and
@@ -15598,7 +15667,9 @@ Settings → Privacy, as `AGENTS.md` says.
       email too large for Gmail in Drive and import the email with links to
       them, instead of skipping it (owner, 2026-12-21).
 - [ ] Google Tasks: turn an email into a task, as Gmail's side panel does.
-      Ties in with "add to Todoist and archive" above.
+      Ties in with "add to Todoist and archive" (0.7.0), whose form has only
+      fields Google Tasks has too. Its API takes a due date without a time,
+      and can't set a task's link to an email, so the link goes in the notes.
       Permission: new (`tasks`). Competitors: none confirmed. Effort:
       medium
 - [ ] Save a sender to Google Contacts, or edit a contact.
