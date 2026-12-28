@@ -14653,6 +14653,151 @@ Releasing).*
         Fischer's "Photos for the launch page" needs a reply, and two emails
         to Ben Adler and Sam Okafor wait for an answer.
 
+### Added while the paid option waits
+
+*The paid option (1.0.0) is waiting for a store, so the owner pulled these
+into 0.7.0 on 2026-12-28. The first six come from "Later / unscheduled".
+The rest come from a survey that day of other mail apps' own feature lists
+and release notes, without trying the apps; a search of the code found none
+of them here. All of them are planned and none is built. If the release
+shouldn't wait for one, it moves out again, with a note.*
+
+- [ ] Send-as aliases count as you in the list and the reader. "me", the
+      sender names and your own picture (contact photos, 0.7.0) match only
+      each account's own address, so mail from one of its Gmail aliases
+      shows the alias as another person. Effort: small (the identities are
+      already loaded). *(Found in the contact photos review, 2026-12-21.)*
+      *(moved from "Later / unscheduled", owner, 2026-12-28)*
+
+- [ ] What the toolbar's More menu holds *(owner, 2026-12-27)*: compare it
+      with the right-click menu, and decide for each action that is only in
+      the right-click menu whether More should have it too. "Create a task…"
+      is one of them.
+      *(moved from "Later / unscheduled", owner, 2026-12-28)*
+
+- [ ] Calendar events over several days *(owner, 2026-12-28; follows
+      0.7.0's "Create a calendar event from an email")*. The form has one
+      day, so for "16–23 May" AI fills in only the first. It needs an end
+      date in the form, in the saved event and on the email's line, and AI
+      reading the last day of a range. Mockup first.
+      *(moved from "Later / unscheduled", owner, 2026-12-28)*
+
+- [ ] Leave an account out of the unified folders *(owner, 2026-12-23)*:
+      a setting per account in Settings → Accounts. The account keeps
+      syncing and keeps its own section in the sidebar, but its mail
+      stays out of the unified Inbox, Starred and the other unified
+      views, and out of their unread counts. Still to decide with the
+      owner: whether it also stays out of notifications, the Dock badge
+      and search across all accounts. The unified views are one query
+      with an account filter (`mail_core::db::query`), so this would
+      narrow the filter rather than add a second path.
+      *(moved from "Later / unscheduled", owner, 2026-12-28)*
+
+- [ ] Turn an account off without removing it *(owner, 2026-12-23)*: a
+      setting per account in Settings → Accounts. An account that's off
+      stops syncing and drops out of the sidebar, the unified views,
+      notifications, search and AI apps, and keeps its sign-in and cache,
+      so turning it back on picks up from its history cursor (or a full
+      resync if Gmail has expired it) without signing in again. Still to
+      decide with the owner: whether the cache is kept or cleared while
+      it's off, and what Settings → Privacy says about it.
+      *(moved from "Later / unscheduled", owner, 2026-12-28)*
+
+- [ ] Keep running in the notification area on Windows *(moved from
+      0.6.0's "Keep running when the window closes", owner, 2026-12-11)*:
+      a setting, off by default, that makes closing the window keep the
+      app running with an icon in the notification area (open the window,
+      quit), so sync, notifications and features that act only while the
+      app runs (Mute) go on. Closing the window quits on Windows by
+      convention, so it's a choice and not the default as on the Mac.
+      Mockup first.
+      *(moved from "Later / unscheduled", owner, 2026-12-28)*
+
+- [ ] Warn when an attachment seems to be missing *(app survey, owner,
+      2026-12-28)*. The app warns before sending when the text the person
+      wrote mentions an attachment and the message has no file. The quoted email and the
+      signature don't count, or replies to emails with files would ask
+      every time. The wording it looks for needs a list, in English at
+      first, with look-alike tests like those for sign-in codes. One
+      dialog, or one line above Send, for this and the next two warnings:
+      mockup first.
+      Permission: none. Effort: low
+
+- [ ] Warn before sending with no subject *(app survey, owner,
+      2026-12-28)*. This is mostly for new messages, since a reply or a
+      forward takes its subject from the email it answers or passes on.
+      Permission: none. Effort: low
+
+- [ ] Warn on Reply all when the person was Bcc'd *(app survey, owner,
+      2026-12-28)*. When none of the account's addresses, aliases included,
+      is in the email's To or Cc, Reply all tells everyone that the person
+      got it. Mail from a mailing list also names only the list, so it has
+      to be left out. The mockup decides whether it shows on Reply all or on
+      Send.
+      Permission: none. Effort: low
+
+- [ ] Save all attachments *(app survey, owner, 2026-12-28)*. An email with
+      two or more files gets a button that saves them all to Downloads, with
+      one toast. Today each file is saved on its own. A file that fails is
+      named, and the others are still saved.
+      Permission: existing. Effort: low
+
+- [ ] Send and archive *(app survey, owner, 2026-12-28)*. A second way to
+      send a reply, which also archives the conversation. To decide: where
+      it goes beside Send, its shortcut, and what Undo send does (it should
+      bring the conversation back to the Inbox too). If the send fails, the
+      conversation must stay in the Inbox.
+      Permission: existing (`gmail.modify`). Effort: low to medium
+
+- [ ] Mark as important, or not important *(app survey, owner,
+      2026-12-28)*. An action on conversations, with Undo, in the menus and
+      ⌘K. Today the app shows Important and rules can set it, but a person
+      can't. Gmail's keys are `=` or `+` for important and `-` for not
+      important.
+      Permission: existing (`gmail.modify`). Effort: low
+
+- [ ] Find in this conversation *(app survey, owner, 2026-12-28)*. ⌘F
+      (Ctrl+F on Windows and Linux) opens a small bar in the reader with
+      the number of matches, next and previous. ⌘F was kept free for this
+      when search got its keys in 0.5.0. Each email is in its own frame
+      where no script runs, so the app has to find and mark the text from
+      outside, across every email in the conversation, and open a
+      collapsed one that holds a match. Mockup first.
+      Permission: none. Effort: medium
+
+- [ ] Buttons on new-mail notifications *(app survey, owner, 2026-12-28)*:
+      Archive, Mark as read and Reply, where Reply opens the app with a
+      reply started. macOS, Windows and Linux each do this their own way,
+      so each needs its own work and a try on a real computer, and a Linux
+      desktop may not show buttons at all. An archive that fails has to
+      say so, since the window may be closed.
+      Permission: existing (`gmail.modify`). Effort: medium
+
+- [ ] Warn about a suspicious sender *(app survey, owner, 2026-12-28;
+      "Phishing warnings" in the notes under "Later / unscheduled" → From
+      the AI Spike)*. A line above the email when the sender's domain
+      imitates one the person knows, or when a link's text shows one
+      address and the link goes to another. A wrong warning teaches people
+      to ignore the right ones, so the rules start strict and are tried on
+      the owner's own mail before anything is shown, as To Reply's were.
+      It's worked out on the computer, with no lookup service.
+      Permission: existing. Effort: medium
+
+- [ ] Notify only for chosen people *(app survey, owner, 2026-12-28;
+      "VIP" in the settings plan of 2026-10-17, never built)*. A third
+      choice under Settings → Notifications → Notify about, beside Inbox
+      and All new mail, with a list of people. To decide: whether sign-in
+      codes still notify, and whether the choice is for each account.
+      Settings → Privacy may need a row for the list.
+      Permission: none. Effort: medium
+
+- [ ] Gmail's emoji reactions *(app survey, owner, 2026-12-28)*. First find
+      out how a reaction someone sends looks in the app today, and what
+      Gmail's API gives for it. Then show it as an emoji on the email it
+      answers, with who sent it. Sending one is a separate step, to decide
+      after that.
+      Permission: to check. Effort: medium
+
 ## 1.0.0
 
 *Opened by the owner on 2026-12-15. 1.0.0 is the release that adds the
@@ -14706,25 +14851,14 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       and place the bar over the image on its own page, following scrolls
       and text size. The right-click menu has the same items meanwhile.
 
-- [ ] Keep running in the notification area on Windows *(moved from
-      0.6.0's "Keep running when the window closes", owner, 2026-12-11)*:
-      a setting, off by default, that makes closing the window keep the
-      app running with an icon in the notification area (open the window,
-      quit), so sync, notifications and features that act only while the
-      app runs (Mute) go on. Closing the window quits on Windows by
-      convention, so it's a choice and not the default as on the Mac.
-      Mockup first.
+- Keep running in the notification area on Windows: *moved to
+  0.7.0 (owner, 2026-12-28)*
 
-- [ ] Calendar events over several days *(owner, 2026-12-28; follows
-      0.7.0's "Create a calendar event from an email")*. The form has one
-      day, so for "16–23 May" AI fills in only the first. It needs an end
-      date in the form, in the saved event and on the email's line, and AI
-      reading the last day of a range. Mockup first.
+- Calendar events over several days: *moved to
+  0.7.0 (owner, 2026-12-28)*
 
-- [ ] What the toolbar's More menu holds *(owner, 2026-12-27)*: compare it
-      with the right-click menu, and decide for each action that is only in
-      the right-click menu whether More should have it too. "Create a task…"
-      is one of them.
+- What the toolbar's More menu holds: *moved to
+  0.7.0 (owner, 2026-12-28)*
 
 - [ ] Outlook and Microsoft 365 accounts through Microsoft Graph
       *(owner, 2026-12-21)*. Graph is a REST API with OAuth (PKCE) and
@@ -14749,24 +14883,11 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       Proton through its Bridge) stay out, as the 2026-10-24 survey decided
       in its "Not for Mailboat" list.
 
-- [ ] Leave an account out of the unified folders *(owner, 2026-12-23)*:
-      a setting per account in Settings → Accounts. The account keeps
-      syncing and keeps its own section in the sidebar, but its mail
-      stays out of the unified Inbox, Starred and the other unified
-      views, and out of their unread counts. Still to decide with the
-      owner: whether it also stays out of notifications, the Dock badge
-      and search across all accounts. The unified views are one query
-      with an account filter (`mail_core::db::query`), so this would
-      narrow the filter rather than add a second path.
+- Leave an account out of the unified folders: *moved to
+  0.7.0 (owner, 2026-12-28)*
 
-- [ ] Turn an account off without removing it *(owner, 2026-12-23)*: a
-      setting per account in Settings → Accounts. An account that's off
-      stops syncing and drops out of the sidebar, the unified views,
-      notifications, search and AI apps, and keeps its sign-in and cache,
-      so turning it back on picks up from its history cursor (or a full
-      resync if Gmail has expired it) without signing in again. Still to
-      decide with the owner: whether the cache is kept or cleared while
-      it's off, and what Settings → Privacy says about it.
+- Turn an account off without removing it: *moved to
+  0.7.0 (owner, 2026-12-28)*
 
 - Uninstalling on Windows: *moved to 0.7.0 (2026-12-17)*
 
@@ -15717,11 +15838,8 @@ Settings → Privacy, as `AGENTS.md` says.
 - Act on a single message in a conversation: *moved to 0.5.0 (owner, 2026-11-30)*
 - Create a calendar event from an email: *moved to 0.7.0 (2026-12-17)*
 - Contact photos next to people: *moved to 0.7.0 (2026-12-17)*
-- [ ] Send-as aliases count as you in the list and the reader. "me", the
-      sender names and your own picture (contact photos, 0.7.0) match only
-      each account's own address, so mail from one of its Gmail aliases
-      shows the alias as another person. Effort: small (the identities are
-      already loaded). *(Found in the contact photos review, 2026-12-21.)*
+- Send-as aliases count as you in the list and the reader: *moved to
+  0.7.0 (owner, 2026-12-28)*
 - [ ] IMAP, POP and language settings. Gmail's settings API reads and
       changes them (`settings.imap`, `settings.pop`, `settings.language`).
       Few people would need them in a client.
