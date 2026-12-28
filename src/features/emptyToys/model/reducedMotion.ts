@@ -34,9 +34,9 @@ export const REDUCED_MOTION_EFFECTS: readonly { label: string; effect: string }[
   { label: "Glow", effect: "stays still behind the icon." },
   { label: "Pond", effect: "the water stays calm." },
   { label: "Bubble wrap", effect: "bubbles still pop, without confetti." },
-  { label: "Sky", effect: "the sky still follows the time of day, but nothing else moves." },
+  { label: "Sky", effect: "follows the time of day, but nothing else moves." },
   {
     label: "Screensaver",
-    effect: "doesn't start, even from the command palette, and the previews above don't move.",
+    effect: "doesn’t start, and its previews don’t move.",
   },
 ];

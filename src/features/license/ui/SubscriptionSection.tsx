@@ -2,7 +2,6 @@ import { useIsMutating } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { LicenseInfo, LicensePrice } from "../../../platform/tauri/bindings";
 import { IS_MAC } from "../../../shared/lib/platform";
-import { APP_NAME } from "../../../shared/lib/brand";
 import {
   ACTIVATE_LICENSE,
   useAccounts,
@@ -75,10 +74,7 @@ export function SubscriptionSection({
           <LicenseGroup info={info} paid keyWanted={keyWanted} onKeySeen={onKeySeen} />
           {info.portal && (
             <Group title="Plan and billing">
-              <Row
-                label="Polar"
-                description="Change your plan, payment, or the computers on your license, on Polar."
-              >
+              <Row label="Polar" description="Change your plan, payment or computers.">
                 <Button onClick={() => void openPolar("portal")}>Open Polar</Button>
               </Row>
             </Group>
@@ -87,7 +83,7 @@ export function SubscriptionSection({
           <Group title="Sign-in">
             <Row
               label="Use your own Google credentials"
-              description="Sign in through a Google Cloud project you set up, for free, instead of a subscription."
+              description="Free, through a Google Cloud project you set up."
             >
               <Button onClick={() => setSwitching({ to: "own" })}>Switch…</Button>
             </Row>
@@ -164,9 +160,8 @@ function Pitch({
         own={<p className="text-[13px] text-content/60">You’re signed in this way now.</p>}
       />
       <p className="mt-5 text-[12px] leading-relaxed text-content/55">
-        Switching signs each account in once more, and your mail stays.{" "}
-        {checkout && !price && "The trial needs no card. "}Polar sells the subscription; {APP_NAME}{" "}
-        never sends Polar your mail or anything from your Google accounts.
+        {checkout && !price && "The trial needs no card. "}Polar, which sells the subscription,
+        never gets your mail.
       </p>
     </>
   );
@@ -343,7 +338,7 @@ function ComputerGroup({ limit }: { limit: number | null }) {
     <Group title={This}>
       <Row
         label={`Remove ${THIS}`}
-        description={`${covers(limit)}Removing ${THIS} frees its place; Gmail sync and sending pause here until you enter a key again.`}
+        description={`${covers(limit)}Sync and sending pause here until you enter a key.`}
       >
         <Button danger disabled={activating} onClick={() => setConfirming(true)}>
           Remove {THIS}
@@ -362,10 +357,7 @@ function ComputerGroup({ limit }: { limit: number | null }) {
           }}
           onConfirm={() => remove.mutate(undefined, { onSuccess: () => setConfirming(false) })}
         >
-          <p>
-            Its place on the license is freed for another computer. Your mail stays here to read and
-            search, and syncs again once you enter a key.
-          </p>
+          <p>Your mail stays here to read and search, and syncs again once you enter a key.</p>
         </ConfirmDialog>
       )}
     </Group>

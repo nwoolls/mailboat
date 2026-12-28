@@ -155,6 +155,14 @@ How this is enforced:
   row, reword or generalize it, never add a sentence, and put the details
   in the comment above the row in `privacy.ts`. A row that is still
   true needs no change (owner, 2026-12-26).
+- The help text on every other Settings page follows the same rule (owner,
+  2026-12-27): at most two short sentences, and none where the label and the
+  control already say it. Leave out how it works, what happens in rare cases
+  and what a switch in plain sight does. When a feature changes, reword the
+  text, never add a sentence. `src/features/settings/model/settingsText.test.ts`
+  caps it, reading every row, group and paragraph from the source; text built
+  in a helper is listed there by hand, so add a new helper's. Don't raise its
+  limits, and turn down review findings that only ask for more detail.
 - `README.md`: what it is and why, for people. Setup and running live in
   `docs/DEVELOPMENT.md`, Google credentials in `docs/GOOGLE-SETUP.md`, AI in
   `docs/AI.md`.

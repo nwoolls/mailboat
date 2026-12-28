@@ -74,7 +74,7 @@ export function AiSection() {
       <CodexNoticeCard connected={ai.connected.includes("chatgpt")} />
       <Group
         title="Providers"
-        description={`${apple ? "Apple Intelligence runs on this Mac. " : ""}ChatGPT and Claude use your own subscription: connecting signs in through their apps in the browser, with no API key.`}
+        description="ChatGPT and Claude use your own subscription, with no API key."
       >
         {PROVIDERS.filter((p) => p !== "apple" || apple).map((p) => (
           <ProviderRow key={p} provider={p} connected={p === "apple" || ai.connected.includes(p)} />
@@ -85,12 +85,11 @@ export function AiSection() {
           label="In the list"
           description={
             <>
-              A one-line summary in place of each conversation’s first words, written as rows come
-              into view. Hover one to see the email’s own words.
+              Replaces each conversation’s first words.
               {ai.listSummaries && leavesMac(ai.listSummaries) && (
                 <span className="text-warn">
                   {" "}
-                  Every conversation you scroll past is sent to {PROVIDER_NAMES[ai.listSummaries]}.
+                  Conversations you scroll past are sent to {PROVIDER_NAMES[ai.listSummaries]}.
                 </span>
               )}
             </>
@@ -110,7 +109,7 @@ export function AiSection() {
         </Row>
         <Row
           label="Above a conversation"
-          description="A few points above the messages. Automatically: for conversations long enough to need one. With a button: only when you ask. Choosing Claude or ChatGPT below starts it as a button."
+          description="Automatic summaries are only for long conversations."
         >
           <Segmented
             label="Summary above a conversation"
@@ -144,7 +143,7 @@ export function AiSection() {
         )}
         <Row
           label="Keep saved summaries"
-          description="On: a saved summary is reused until new mail arrives in its conversation, and stays on this computer until it is written again or cleared. Off: summaries are forgotten when the app quits, so each lives only while it stays open and is written again the next time it is needed (sent again, if Claude or ChatGPT writes it). Translations shown above emails follow this switch too, and are deleted when you close them."
+          description="When off, summaries and translations are cleared when you quit."
         >
           <Toggle
             label="Keep saved summaries"
@@ -153,10 +152,7 @@ export function AiSection() {
             onChange={(keepSummaries) => update({ keepSummaries })}
           />
         </Row>
-        <Row
-          label="Saved summaries"
-          description="Clear them now to have them written again. This also clears saved translations."
-        >
+        <Row label="Saved summaries" description="Clears translations too.">
           <Button
             onClick={() => {
               // Stopped first, so a translation finishing meanwhile isn't
@@ -183,11 +179,9 @@ export function AiSection() {
           label="Help writing with"
           description={
             <>
-              In a reply or new message, {accelLabel("Cmd+J")} (or the ✦ button) opens a chat beside
-              it: ask for a draft, refine it, then Insert or Replace. It reads the conversation
-              you’re answering. Nothing is sent until you ask.
+              Press {accelLabel("Cmd+J")} while writing.
               {leavesMac(ai.writingProvider) &&
-                ` Your request, the conversation and the account’s writing style go to ${PROVIDER_NAMES[ai.writingProvider]}.`}
+                ` Your request, the conversation and your writing style go to ${PROVIDER_NAMES[ai.writingProvider]}.`}
             </>
           }
         >
@@ -202,7 +196,7 @@ export function AiSection() {
         {qualityChoices(ai.writingProvider) && (
           <Row
             label="Model"
-            description="Haiku is quickest, Opus writes best but uses more of your plan. Summaries and suggestions always use Haiku."
+            description="Haiku is quickest. Opus writes best but uses more of your plan."
           >
             <Segmented
               label="Model"
@@ -261,13 +255,7 @@ function ChatgptModelRow({
   // One chosen before Codex dropped it still shows as chosen.
   const listed = value && !models.some((m) => m.slug === value);
   return (
-    <Row
-      label="Model"
-      description={`${
-        models.find((m) => m.slug === value)?.description ??
-        "Whichever model Codex uses by default."
-      } Summaries and suggestions always use Codex’s fast model.`}
-    >
+    <Row label="Model" description={models.find((m) => m.slug === value)?.description}>
       <select
         aria-label="ChatGPT model"
         value={value ?? "default"}
@@ -412,20 +400,7 @@ function ProviderRow({ provider, connected }: { provider: AiProvider; connected:
   }
 
   return (
-    <Row
-      label={PROVIDER_NAMES[provider]}
-      description={
-        <>
-          {statusLine(status, connected)}
-          {tool && !ready && status?.state !== "notInstalled" && (
-            <>
-              {" "}
-              Uses your {PROVIDER_NAMES[provider]} plan through {tool.name}.
-            </>
-          )}
-        </>
-      }
-    >
+    <Row label={PROVIDER_NAMES[provider]} description={statusLine(status, connected)}>
       {control}
     </Row>
   );
@@ -437,10 +412,10 @@ function UsageGroup() {
   return (
     <Group
       title="Usage"
-      description={`Requests made from ${APP_NAME}, and the tokens and cost they reported (Claude reports an API-price estimate; a subscription isn’t billed it). What was sent is never recorded.`}
+      description={`Requests from ${APP_NAME}. Claude’s costs are estimates, not charges.`}
     >
       {!used || used.length === 0 ? (
-        <Row label="Nothing yet" description="Summaries and writing help will show here." />
+        <Row label="Nothing yet" />
       ) : (
         used.map((p) => (
           <Row

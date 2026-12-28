@@ -14320,6 +14320,10 @@ Releasing).*
       Remotion, the trailers' tool, asks for exactly that version, so it takes
       a Remotion update.
 
+- [x] Shorten the help text on every Settings page, as Settings → Privacy was
+      *(owner, 2026-12-27)*. Each text is at most two short sentences, and rows
+      whose label and control say enough have none. A test caps the length.
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'

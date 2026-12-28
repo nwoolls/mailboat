@@ -70,8 +70,7 @@ export function TemplatesSection({
       </div>
       {templates.length === 0 && !query.isPending ? (
         <p className="rounded-lg px-4 py-6 text-center text-[13px] text-content/50 ring-1 ring-stroke">
-          No templates yet. Make one here, or save a message you’re writing as one from its
-          Templates button.
+          No templates yet. Make one here, or with Templates while writing.
         </p>
       ) : (
         <ul className="rounded-lg ring-1 ring-stroke">

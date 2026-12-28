@@ -25,8 +25,7 @@ export function WritingStyles() {
     <div data-settings-row className="border-b border-content/5 px-4 py-3.5 last:border-b-0">
       <div className="text-[13px] font-medium text-content">Writing style</div>
       <p className="mt-1 max-w-xl text-[12px] leading-relaxed text-muted">
-        How drafts should sound for each account. The assistant follows it when it writes an email
-        from that account. Leave it empty for natural, friendly and concise.
+        How drafts from each account should sound. The default is natural, friendly and concise.
       </p>
       <div className="mt-3 flex flex-col gap-4">
         {accounts.map((a) => (

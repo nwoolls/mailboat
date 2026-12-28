@@ -95,7 +95,7 @@ import { setFeatureFlag, useFeatureFlags } from "../../../shared/lib/featureFlag
 import { useAppearance } from "./useAppearance";
 import { LicensesDialog } from "./LicensesDialog";
 import { AppIconPicker } from "./AppIconPicker";
-import { IS_MAC, PLATFORM, revealLabel, systemName } from "../../../shared/lib/platform";
+import { IS_MAC, PLATFORM, revealLabel } from "../../../shared/lib/platform";
 import { iconSetting, shownIcon } from "../model/appIcon";
 import { defaultMailAppRow } from "../model/mailApp";
 import { openAtLoginRow } from "../model/openAtLogin";
@@ -116,7 +116,7 @@ export function GeneralSection() {
   const settings = useAppSettings().data;
   const save = useSaveAppSettings();
   const update = useUpdateState();
-  const whatsNewDescription = useId();
+
   const [showingLicenses, setShowingLicenses] = useState(false);
   return (
     <>
@@ -140,7 +140,11 @@ export function GeneralSection() {
         </Row>
         <Row
           label="Update channel"
-          description="Stable gets finished releases only. Beta also gets test versions first, which may have bugs. Going back to Stable doesn’t install an older version: it waits for the next finished release."
+          description={
+            settings?.updateChannel === "beta"
+              ? "Switching back to Stable waits for its next release."
+              : "Beta gets test versions first, which may have bugs."
+          }
         >
           <select
             aria-label="Update channel"
@@ -167,7 +171,7 @@ export function GeneralSection() {
         </Row>
         <Row
           label="Check for updates automatically"
-          description="Looks when the app starts and about once a day, and tells you when there is a new version. It never installs one by itself. A look fetches one file from the update server, which passes it on to GitHub, so both see your IP address. Installing an update also tells GitHub your kind of computer."
+          description="About once a day. Updates never install on their own."
         >
           <Toggle
             label="Check for updates automatically"
@@ -185,14 +189,10 @@ export function GeneralSection() {
             }
           />
         </Row>
-        <Row
-          label="Show what’s new after an update"
-          description={`After an update, the app asks ${APP_NAME}’s website for the new version’s page when it starts, until it finds it, and shows it once. The website sees your IP address and that version.`}
-          descriptionId={whatsNewDescription}
-        >
+        <Row label="Show what’s new after an update">
           <Toggle
             label="Show what’s new after an update"
-            describedBy={whatsNewDescription}
+
             on={settings?.showWhatsNew ?? true}
             disabled={!settings}
             onChange={(showWhatsNew) =>
@@ -207,10 +207,7 @@ export function GeneralSection() {
             }
           />
         </Row>
-        <Row
-          label="Open-source licenses"
-          description={`${APP_NAME} is built with open-source packages. These are their licenses.`}
-        >
+        <Row label="Open-source licenses">
           <Button onClick={() => setShowingLicenses(true)}>Show licenses</Button>
         </Row>
       </Group>
@@ -306,7 +303,7 @@ function SystemGroup() {
           )}
           <Toggle
             label="Open at login"
-            describedBy={descriptionId}
+            describedBy={loginRow.description && descriptionId}
             on={loginRow.on}
             disabled={setOn.isPending}
             onChange={(on) =>
@@ -402,7 +399,7 @@ export function AccountsSection({
       <Group title="Delete everything">
         <Row
           label={`Delete all ${APP_NAME} data`}
-          description={`Removes every account and deletes all the mail, files, summaries and settings ${APP_NAME} keeps on this computer, as on a first launch. Gmail itself isn't changed.`}
+          description={`Removes every account and everything ${APP_NAME} keeps on this computer. Gmail isn’t changed.`}
         >
           <Button onClick={() => setDeletingAll(true)}>Delete all data…</Button>
         </Row>
@@ -460,10 +457,7 @@ function AccountGroup({
         </>
       }
     >
-      <Row
-        label="Color"
-        description="Marks its conversations where several accounts show together."
-      >
+      <Row label="Color" description="Marks this account’s conversations in shared lists.">
         <Swatches
           label="Account color"
           value={account.color.toLowerCase()}
@@ -489,11 +483,11 @@ function AccountGroup({
         label="Sign in again"
         description={
           waiting ? (
-            "Waiting for you to finish in the browser. Google showing “Access blocked”? Add this address under Test users in Google Cloud, then start again."
+            "Finish in your browser. If Google says “Access blocked”, add this address as a test user in Google Cloud."
           ) : reason ? (
             <span className="text-warn">{reason}</span>
           ) : (
-            `If Google signed this account out, or to give ${APP_NAME} new permissions.`
+            "For when Google signs this account out."
           )
         }
       >
@@ -520,9 +514,6 @@ function AccountGroup({
                 </li>
               ))}
             </ul>
-            <p className="mt-2">
-              Addresses are changed in Gmail; signatures in Settings → Signatures.
-            </p>
           </>
         }
       >
@@ -544,15 +535,11 @@ function AccountGroup({
       {outsideRule?.workspace && (
         <Row
           label="Warn about outside recipients"
-          description={`While you write, marks anyone not at ${
-            outsideRule.domains.length > 1
-              ? `${outsideRule.domains[0]} or your aliases’ domains`
-              : outsideRule.domains[0]
-          }, as Gmail does. People in your Google Contacts and Other contacts aren’t marked, as of the last sync.${
+          description={
             account.missingPermissions.includes("contacts")
-              ? " This account hasn’t allowed Contacts, so they’re marked too until you sign in again."
-              : ""
-          }`}
+              ? "Marks people outside your domain, contacts too until you sign in again."
+              : "Marks people outside your domain who aren’t in your contacts."
+          }
         >
           <Toggle
             label="Warn about outside recipients"
@@ -570,7 +557,7 @@ function AccountGroup({
       )}
       <Row
         label="Remove account"
-        description={`Stops syncing it, asks Google to end its sign-in, and deletes its mail saved on this computer. Ending the sign-in can also sign it out of ${APP_NAME} on your other computers. Nothing changes in Gmail.`}
+        description="Signs the account out and deletes its mail from this computer. Gmail isn’t changed."
       >
         <Button danger onClick={onRemove}>
           Remove…
@@ -604,10 +591,7 @@ export function NotificationsSection() {
   return (
     <>
       <Group title="New mail">
-        <Row
-          label="Notify me about new mail"
-          description="When new mail arrives. Not your own messages or drafts, and not while an account first syncs."
-        >
+        <Row label="Notify me about new mail">
           <Toggle
             label="Notify me about new mail"
             on={settings?.newMailNotifications ?? true}
@@ -626,7 +610,7 @@ export function NotificationsSection() {
         </Row>
         <Row
           label="Notify about"
-          description="Mail in an Inbox, or anything new except Spam and Trash (such as mail a rule skipped the Inbox for)."
+          description="All new mail includes mail that skips the Inbox, but not Spam or Trash."
         >
           <Segmented
             label="Notify about"
@@ -638,7 +622,7 @@ export function NotificationsSection() {
         </Row>
         <Row
           label="Show"
-          description="How much of each email a notification shows. Notifications stay in the system's list of notifications, where anyone at this computer can read them. Everything is the sender, the subject, and a sign-in code if the email has one."
+          description="Everything means the sender, the subject and any sign-in code."
         >
           <Segmented
             label="Notifications show"
@@ -648,10 +632,7 @@ export function NotificationsSection() {
             onChange={(notificationContent) => update({ notificationContent })}
           />
         </Row>
-        <Row
-          label="Quiet hours"
-          description="No notifications between these times, every day. Mail still arrives."
-        >
+        <Row label="Quiet hours" description="The same hours every day.">
           <div className="flex items-center gap-2 text-[12px] text-content/60">
             {settings && quiet.on && (
               <>
@@ -690,10 +671,7 @@ export function NotificationsSection() {
             no one place for this (each desktop keeps its own), and Windows'
             would need its own page. */}
         {PLATFORM === "mac" && (
-          <Row
-            label="Style and sound"
-            description="macOS decides whether they show, as banners or alerts, and with what sound."
-          >
+          <Row label="Style and sound" description="Banners, alerts and sounds are set in macOS.">
             <Button
               onClick={() =>
                 void unwrap(commands.notificationSettingsOpen()).catch((e: unknown) =>
@@ -714,8 +692,8 @@ export function NotificationsSection() {
           label="Unread count"
           description={
             PLATFORM === "linux"
-              ? `On ${APP_NAME}’s icon, on desktops that show a count there: unread conversations in Inbox or in Unread (every account’s), as the sidebar counts them.`
-              : `On ${APP_NAME}’s Dock icon: unread conversations in Inbox or in Unread (every account’s), as the sidebar counts them.`
+              ? "The sidebar’s count, for all your accounts. Some desktops don’t show a count."
+              : "The sidebar’s count, for all your accounts."
           }
         >
           <Segmented
@@ -784,8 +762,8 @@ const PREVIEW_LINES: { value: string; label: string }[] = [
 /** Settings → List: how rows look, and what the list's swipes do. */
 export function ListSection() {
   const prefs = listPrefs.use();
-  const choice = (side: "swipeLeft" | "swipeRight", label: string, description: string) => (
-    <Row label={label} description={description}>
+  const choice = (side: "swipeLeft" | "swipeRight", label: string) => (
+    <Row label={label}>
       <select
         aria-label={label}
         value={prefs[side]}
@@ -803,7 +781,7 @@ export function ListSection() {
   return (
     <>
       <Group title="Rows">
-        <Row label="Density" description="How much room each conversation has.">
+        <Row label="Density">
           <Segmented
             label="Density"
             value={prefs.density}
@@ -811,10 +789,7 @@ export function ListSection() {
             onChange={(density) => listPrefs.set({ ...prefs, density })}
           />
         </Row>
-        <Row
-          label="Preview"
-          description="Lines of each conversation’s first words (or its AI summary) under the subject."
-        >
+        <Row label="Preview" description="The first words, or the AI summary, under the subject.">
           <Segmented
             label="Preview"
             value={String(prefs.previewLines)}
@@ -825,17 +800,12 @@ export function ListSection() {
           />
         </Row>
       </Group>
-      <Group title="Swipes">
-        {choice(
-          "swipeLeft",
-          "Swipe left",
-          "Two fingers to the left on a conversation. Archive moves to Trash where there’s no Inbox to leave, and back to the Inbox from Trash.",
-        )}
-        {choice(
-          "swipeRight",
-          "Swipe right",
-          "Two fingers to the right. Each choice undoes itself where it’s already done (Restore in Trash, Not spam in Spam).",
-        )}
+      <Group
+        title="Swipes"
+        description="Two fingers across a conversation. Archive moves mail that’s already archived to Trash."
+      >
+        {choice("swipeLeft", "Swipe left")}
+        {choice("swipeRight", "Swipe right")}
       </Group>
     </>
   );
@@ -858,10 +828,7 @@ export function ViewingSection() {
   return (
     <>
       <Group title="Conversations">
-        <Row
-          label="After archiving or deleting"
-          description="What opens when the open conversation leaves the list."
-        >
+        <Row label="After archiving or deleting" description="Which conversation opens next.">
           <Segmented
             label="After archiving or deleting"
             value={prefs.afterRemoval}
@@ -869,10 +836,7 @@ export function ViewingSection() {
             onChange={(afterRemoval) => viewingPrefs.set({ ...prefs, afterRemoval })}
           />
         </Row>
-        <Row
-          label="Mark as read"
-          description="When opening an unread conversation marks it read. With a delay, moving on sooner leaves it unread."
-        >
+        <Row label="Mark as read">
           <Segmented
             label="Mark as read"
             value={prefs.markRead}
@@ -880,10 +844,7 @@ export function ViewingSection() {
             onChange={(markRead) => viewingPrefs.set({ ...prefs, markRead })}
           />
         </Row>
-        <Row
-          label="Delete key"
-          description="What Delete does to the selected conversations. # and e still trash and archive."
-        >
+        <Row label="Delete key">
           <Segmented
             label="Delete key"
             value={prefs.deleteKey}
@@ -891,7 +852,7 @@ export function ViewingSection() {
             onChange={(deleteKey) => viewingPrefs.set({ ...prefs, deleteKey })}
           />
         </Row>
-        <Row label="Message order" description="Within a conversation.">
+        <Row label="Message order">
           <Segmented
             label="Message order"
             value={prefs.order}
@@ -901,7 +862,7 @@ export function ViewingSection() {
         </Row>
         <Row
           label="Email colors"
-          description="Adapted emails follow the theme, with their colors adjusted in dark mode. Original shows formatted emails on white, as their senders made them; plain text still follows the theme. A sender you switch in the reader keeps that choice."
+          description="Adapted changes emails to suit dark mode. Original shows them as they were sent."
         >
           <Segmented
             label="Email colors"
@@ -914,10 +875,7 @@ export function ViewingSection() {
       </Group>
       <InboxCategoriesGroup settings={settings} update={update} />
       <Group title="Search">
-        <Row
-          label="Include Spam and Trash"
-          description="Searches look in Spam and Trash too. Gmail leaves them out."
-        >
+        <Row label="Include Spam and Trash">
           <Toggle
             label="Include Spam and Trash"
             on={prefs.searchSpamTrash}
@@ -928,7 +886,7 @@ export function ViewingSection() {
       <Group title="Privacy">
         <Row
           label="Remote images"
-          description="Whether pictures from the web load in emails, for senders you haven’t chosen for. Spam never loads them, and known trackers are always removed."
+          description="Spam never loads images, and known trackers are always removed."
         >
           <select
             aria-label="Remote images"
@@ -955,7 +913,7 @@ export function ViewingSection() {
         </Row>
         <Row
           label="Download images when mail arrives"
-          description="Like Apple Mail’s Protect Mail Activity: images of new mail are saved as it arrives, so opening an email later doesn’t tell the sender when. Unlike Apple’s, they come straight from this computer, so senders still see your IP address. Only images that would load anyway."
+          description="Helps keep senders from knowing when you read. They still see your IP address."
         >
           <Toggle
             label="Download images when mail arrives"
@@ -964,12 +922,7 @@ export function ViewingSection() {
             onChange={(imagePrefetch) => update({ imagePrefetch })}
           />
         </Row>
-        <Row
-          label="Space for saved images"
-          description={`The least recently viewed are removed past this. ${
-            cache ? describeImageCache(cache) : ""
-          }`}
-        >
+        <Row label="Space for saved images" description={cache && describeImageCache(cache)}>
           <div className="flex items-center gap-2">
             <Segmented
               label="Space for saved images"
@@ -1016,10 +969,7 @@ export function ComposingSection() {
   return (
     <>
       <Group title="New mail">
-        <Row
-          label="Send from"
-          description="The address new messages start from. Replies start from the address the conversation was sent to."
-        >
+        <Row label="Send from" description="Replies use the address the conversation was sent to.">
           <select
             aria-label="Send new mail from"
             value={fromValue}
@@ -1051,10 +1001,7 @@ export function ComposingSection() {
             ))}
           </select>
         </Row>
-        <Row
-          label="Font"
-          description="What new messages and replies start in, as Gmail sends it. Text you format in the message keeps its own."
-        >
+        <Row label="Font" description="Used in replies too.">
           <div className="flex gap-2">
             <select
               aria-label="Starting font"
@@ -1089,10 +1036,7 @@ export function ComposingSection() {
         </Row>
       </Group>
       <Group title="Sending">
-        <Row
-          label="Undo send"
-          description="How long Undo can stop a message after you send it. It waits that long before going to Gmail."
-        >
+        <Row label="Undo send">
           <Segmented
             label="Undo send"
             value={String(prefs.undoSendSeconds)}
@@ -1120,15 +1064,9 @@ function RemovedSuggestionsGroup() {
   const hidden = useHiddenContacts().data ?? [];
   const hideContact = useHideContact();
   return (
-    <Group
-      title="Removed from suggestions"
-      description="Addresses you took out of the To, Cc and Bcc suggestions. Your Google contacts aren't changed, and you can still type these addresses in full."
-    >
+    <Group title="Removed from suggestions">
       {hidden.length === 0 ? (
-        <Row
-          label="None"
-          description="Remove an address with the × beside a suggestion, or Shift+Delete."
-        />
+        <Row label="None" description="Use the × beside a suggestion, or Shift+Delete." />
       ) : (
         hidden.map((email) => (
           <Row key={email} label={<span className="selectable">{email}</span>}>
@@ -1247,7 +1185,7 @@ export function AppearanceSection({
         </Button>,
       )}
       <Group title="Theme">
-        <Row label="Theme" description={`System follows ${systemName()}, light or dark.`}>
+        <Row label="Theme">
           <Segmented
             label="Theme"
             value={theme}
@@ -1256,10 +1194,7 @@ export function AppearanceSection({
             disabled={!settings}
           />
         </Row>
-        <Row
-          label="Accent color"
-          description="Buttons, switches, the focused conversation and other highlights."
-        >
+        <Row label="Accent color">
           <Swatches
             label="Accent color"
             value={appearance.accent}
@@ -1269,20 +1204,14 @@ export function AppearanceSection({
         </Row>
       </Group>
       <Group title="Text">
-        <Row
-          label="Text size"
-          description="The conversation list, and conversations and emails in the reader."
-        >
+        <Row label="Text size" description="In the list and the reader.">
           <Segmented label="Text size" value={size} options={TEXT_SIZES} onChange={textSize.set} />
         </Row>
       </Group>
       {/* Mac only: Windows shows the Start menu shortcut's icon in the
           taskbar, whatever the window sets (tried 2026-10-25). */}
       {IS_MAC && (
-        <Group
-          title="App icon"
-          description={`Shows in the Dock while ${APP_NAME} is open. Finder, and the Dock once ${APP_NAME} quits, keep the built-in icon.`}
-        >
+        <Group title="App icon" description={`Shows in the Dock while ${APP_NAME} is open.`}>
           <div className="px-4 pt-0.5 pb-3.5">
             <AppIconPicker
               choices={iconChoices}
@@ -1299,22 +1228,12 @@ export function AppearanceSection({
       {PLATFORM !== "linux" && (
         <Group
           title="Transparency"
-          description="How much of what’s behind the window shows through. More see-through looks lighter; less is easier to read."
+          description="How much of what’s behind the window shows through."
         >
           {(
             [
-              [
-                "sidebarTint",
-                "Window",
-                "--glass-sidebar-base",
-                "The glass behind everything: sidebar, reader and list. In the light theme, also how much shows through under an open email.",
-              ],
-              [
-                "listTint",
-                "Conversation list",
-                "--glass-panel-base",
-                "The list’s own panel, on top of the window’s glass.",
-              ],
+              ["sidebarTint", "Window", "--glass-sidebar-base", "Changes the list too."],
+              ["listTint", "Conversation list", "--glass-panel-base", undefined],
             ] as const
           ).map(([key, label, baseVar, about]) => (
             <Row key={key} label={label} description={about}>
@@ -1382,7 +1301,7 @@ export function AdvancedSection() {
           label="Mail on this computer"
           description={
             size
-              ? `${formatSize(size.mailKilobytes * 1024)} of mail and its search index, and ${formatSize(size.filesKilobytes * 1024)} of opened attachments and downloaded images.`
+              ? `${formatSize(size.mailKilobytes * 1024)} of mail, and ${formatSize(size.filesKilobytes * 1024)} of attachments and images.`
               : "Working out its size…"
           }
         >
@@ -1394,7 +1313,7 @@ export function AdvancedSection() {
       <Group title="Settings">
         <Row
           label="Restore default settings"
-          description={`Every setting in ${APP_NAME} back to how it started. Your accounts, mail, signatures, templates, rules and connected AI stay.`}
+          description="Your accounts, mail, signatures, templates and rules stay."
         >
           <Button onClick={() => setRestoring(true)}>Restore defaults…</Button>
         </Row>
@@ -1402,7 +1321,7 @@ export function AdvancedSection() {
       <Group title="Diagnostics">
         <Row
           label="Sync log"
-          description="What syncing did, and why it waited or failed: useful when mail is missing or late. It never holds email content or passwords."
+          description="For when mail is missing or late. Never contains email content or passwords."
         >
           <Button
             onClick={() =>
@@ -1423,14 +1342,7 @@ export function AdvancedSection() {
           onCancel={() => setRestoring(false)}
           onConfirm={() => void restore()}
         >
-          <p>
-            Every choice in Settings goes back to how it started: appearance, notifications,
-            viewing, the list, composing, AI choices and the Toybox.
-          </p>
-          <p>
-            Kept: your accounts and mail, signatures, rules and the vacation responder (they’re in
-            Gmail), templates, connected AI, choices made for senders, and recent searches.
-          </p>
+          <p>Your accounts, mail, signatures, templates, rules and connected AI stay.</p>
         </ConfirmDialog>
       )}
       {confirming && (
@@ -1452,11 +1364,8 @@ export function AdvancedSection() {
             })
           }
         >
-          <p>
-            {APP_NAME} forgets the mail it has stored and downloads each account’s again, as when it
-            was added. That can take a while, and searches find less until it’s done.
-          </p>
-          <p>Nothing changes in Gmail. Accounts, settings and rules stay.</p>
+          <p>Downloading your mail again can take a while. Searches find less until it’s done.</p>
+          <p>Nothing changes in Gmail.</p>
         </ConfirmDialog>
       )}
     </>
@@ -1482,7 +1391,7 @@ export function ToyboxSection() {
   const reduced = useReducedMotion();
   return (
     <>
-      <Group title="Style" description="How the toys and the screensavers are drawn.">
+      <Group title="Style" description="For the toys and the screensavers.">
         <div className="px-4 py-3.5">
           <ChoiceGrid
             label="Style"
@@ -1501,7 +1410,7 @@ export function ToyboxSection() {
       </Group>
       <Group
         title="Something to play with"
-        description="In any view with no mail, behind the icon and words. Put away while a screensaver plays."
+        description="Shows in any view with no mail."
         action={
           <Toggle label="Something to play with" on={toyOn} onChange={(on) => setToyOn(on)} />
         }
@@ -1525,7 +1434,7 @@ export function ToyboxSection() {
       </Group>
       <Group
         title="Screensaver"
-        description="After a minute without input at Inbox Zero. Also “Start screensaver” in the command palette."
+        description="Starts after a minute without input at Inbox Zero."
         action={
           <Toggle
             label="Screensaver"
@@ -1564,9 +1473,6 @@ export function ToyboxSection() {
             </div>
             <div className="px-4 pb-2">
               <div className="text-[13px] font-medium text-content">Colors</div>
-              <div className="mt-1 text-[12px] leading-relaxed text-muted">
-                “Mono + accent” and “Accent” follow the accent color in Appearance.
-              </div>
             </div>
             <div className="px-4 pb-3.5">
               <ChoiceGrid
