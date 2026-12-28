@@ -36,6 +36,13 @@ function stepItem(menu: HTMLElement | null, key: "ArrowDown" | "ArrowUp") {
   else if (next === list.length - 1) menu.scrollTop = menu.scrollHeight;
 }
 
+/** After a resize: the menu's highlighted item, back in view if it was cut off. */
+function revealItem(menu: HTMLElement) {
+  ownItems(menu)
+    .find((item) => item === document.activeElement)
+    ?.scrollIntoView({ block: "nearest" });
+}
+
 /** Never taller than the window: a longer menu scrolls. */
 const FITS_WINDOW = "max-h-[calc(100vh-16px)] overflow-x-hidden overflow-y-auto overscroll-contain";
 
@@ -117,6 +124,10 @@ export function Menu({
       el.style.top = `${menuTop(anchor.y, el.offsetHeight, window.innerHeight)}px`;
     };
     place();
+    const onResize = () => {
+      place();
+      revealItem(el);
+    };
     // The menu itself takes focus, so keys reach it without highlighting
     // an item.
     if (takeFocus) el.focus();
@@ -130,11 +141,11 @@ export function Menu({
     // can't close it.
     document.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("blur", onBlur);
-    window.addEventListener("resize", place);
+    window.addEventListener("resize", onResize);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("blur", onBlur);
-      window.removeEventListener("resize", place);
+      window.removeEventListener("resize", onResize);
       if (el.matches(":popover-open")) el.hidePopover();
     };
   }, [anchor, takeFocus, trigger]);
@@ -345,13 +356,17 @@ export function MenuSubmenu({
     // resize (the parent listens first, so it has moved by then).
     const parent = at.closest("[role=menu]");
     parent?.addEventListener("scroll", place);
-    window.addEventListener("resize", place);
+    const onResize = () => {
+      place();
+      revealItem(el);
+    };
+    window.addEventListener("resize", onResize);
     // Opened by hover, focus stays on the item.
     if (focusFirst.current) ownItems(el)[0]?.focus();
     focusFirst.current = false;
     return () => {
       parent?.removeEventListener("scroll", place);
-      window.removeEventListener("resize", place);
+      window.removeEventListener("resize", onResize);
       if (el.matches(":popover-open")) el.hidePopover();
     };
   }, [open]);

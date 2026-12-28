@@ -171,6 +171,30 @@ test("an open menu and its submenu stay inside a window made smaller", async ({ 
   await insideWindow(page, sub);
 });
 
+test("a window made too short for a menu keeps its highlighted item in view", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.goto("/tests/browser/harness.html?mode=menu&items=8");
+  const menu = page.getByRole("menu", { name: "Long" });
+  const sub = page.getByRole("menu", { name: "More" });
+  const scrolls = (l: Locator) => l.evaluate((el) => el.scrollHeight > el.clientHeight);
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("ArrowUp");
+  await expect(menu.getByRole("menuitem", { name: "More", exact: true })).toBeFocused();
+  await page.setViewportSize({ width: 800, height: 200 });
+  await expect.poll(() => scrolls(menu)).toBe(true);
+  await expect.poll(() => shownWhole(menu, "More")).toBe(true);
+
+  // The same for a submenu, opened with room for all of it.
+  await page.setViewportSize({ width: 800, height: 900 });
+  await expect.poll(() => scrolls(menu)).toBe(false);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowUp");
+  await expect(sub.getByRole("menuitem", { name: "Sub 8", exact: true })).toBeFocused();
+  await page.setViewportSize({ width: 800, height: 200 });
+  await expect.poll(() => scrolls(sub)).toBe(true);
+  await expect.poll(() => shownWhole(sub, "Sub 8")).toBe(true);
+});
+
 test("an open submenu follows its item when the menu scrolls", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 360 });
   await page.goto("/tests/browser/harness.html?mode=menu&items=20&sub=2&more=first");
