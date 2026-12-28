@@ -310,7 +310,9 @@ export function staysOnThisComputer(
     // are kept for every account, so removing one keeps them; an account's
     // saved searches, writing style, the lists it left and what its emails
     // say of tasks and events made from them (`email_tasks`,
-    // `email_events`) go with it.
+    // `email_events`) go with it, and so do the Gmail IDs of emails marked
+    // "No reply needed" or "Stop waiting" (`nudges_dismissed`, those
+    // over 60 days old dropped at the next one).
     {
       title: "Templates, searches, tasks, events and choices",
       text: "Delete all data removes all of these.",

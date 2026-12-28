@@ -14499,8 +14499,9 @@ Releasing).*
       "Received 3 days ago. Reply?" or "Sent 5 days ago. Follow up?". It
       works them out on its own servers, and the API has nothing for
       them: no label, field or setting. The app can work out the same
-      from mail it already has, so nothing is kept and nothing runs on a
-      timer: a nudge is there the next time the person looks, as in Gmail.
+      from mail it already has, so nothing runs on a timer: a nudge is
+      there the next time the person looks, as in Gmail. All it keeps is
+      which emails were dismissed.
       - Waiting on you (To Reply): the last email is from someone else,
         addressed to the person, a few days old, and not answered.
       - Waiting on them: the last email is one the person sent, a few

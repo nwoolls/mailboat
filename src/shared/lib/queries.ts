@@ -1,4 +1,5 @@
 import {
+  type InfiniteData,
   keepPreviousData,
   onlineManager,
   type QueryClient,
@@ -24,6 +25,7 @@ import type {
   MailView,
   MessageId,
   MessageMeta,
+  Nudge,
   RuleActions,
   AccountVacation,
   RuleCriteria,
@@ -32,7 +34,9 @@ import type {
   SmtpIdentityInput,
   TemplateId,
   TemplateInput,
+  ThreadDetail,
   ThreadId,
+  ThreadPage,
   VacationSettings,
 } from "../../platform/tauri/bindings";
 import { IpcError, IS_TAURI, isNotFound, unwrap } from "../../platform/tauri/ipc";
@@ -43,6 +47,7 @@ import type { Draft } from "../../features/compose/model/draft";
 import { replyTarget } from "../../features/compose/model/replyTarget";
 import { selectedInMessage } from "../../features/reader/ui/MessageFrame";
 import { upsertSyncState } from "../../features/accounts/model/accounts";
+import { isNudgeView, withDetailNudge, withNudge } from "../../features/mailbox/model/nudges";
 import { mailChanges } from "../../features/mailbox/model/accountQueue";
 import { signInReturns } from "../../features/mailbox/model/signInReturns";
 import { type Selection, selectionKey, toListQuery } from "../../features/mailbox/model/views";
@@ -279,10 +284,31 @@ export function useNudgeCounts() {
 /** Takes an email's conversation out of To Reply or Waiting, or puts it back. */
 export function useDismissNudge() {
   const qc = useQueryClient();
-  return async (message: MessageId, dismissed: boolean) => {
-    await unwrap(commands.nudgeDismiss(message, dismissed));
+  return async (thread: ThreadId, nudge: Nudge, dismissed: boolean) => {
+    await unwrap(commands.nudgeDismiss(nudge.messageId, dismissed));
+    const now = dismissed ? null : nudge;
+    // Shown at once: `readAgainWhenIdle` waits while another change is on
+    // its way to Gmail (code review).
+    for (const [key, data] of qc.getQueriesData<InfiniteData<ThreadPage>>({
+      queryKey: ["threads"],
+    }))
+      qc.setQueryData(key, withNudge(data, thread, now, key[2] as MailView | undefined));
+    qc.setQueryData<ThreadDetail>(keys.thread(thread), (d) => withDetailNudge(d, now));
+    refreshNudgeViews(qc);
     readAgainWhenIdle(qc);
   };
+}
+
+/**
+ * Reads To Reply, Waiting and their counts again, even while a change is
+ * on its way to Gmail: the rest of the lists would show that one undone.
+ */
+function refreshNudgeViews(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: keys.nudgeCounts });
+  void qc.invalidateQueries({
+    queryKey: ["threads"],
+    predicate: ({ queryKey }) => isNudgeView(queryKey[2] as MailView | undefined),
+  });
 }
 
 /**
@@ -364,9 +390,20 @@ export function useLabelPalette() {
 }
 
 export function useOpenedMessage(id: MessageId) {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: keys.message(id),
-    queryFn: () => unwrap(commands.messageOpen(id)),
+    queryFn: async () => {
+      const opened = await unwrap(commands.messageOpen(id));
+      // Its text may have been downloaded just now. If the conversation is
+      // in To Reply or Waiting because of this email, that was judged by
+      // Gmail's snippet, so it's judged again (code review).
+      const nudged = qc
+        .getQueriesData<ThreadDetail>({ queryKey: ["thread"] })
+        .some(([, detail]) => detail?.thread.nudge?.messageId === id);
+      if (nudged) readAgainWhenIdle(qc);
+      return opened;
+    },
     enabled: IS_TAURI,
     // An email with a shipment card is read again each time it's shown,
     // since the account's other emails about the package (`join`) may
@@ -874,8 +911,10 @@ export function useSaveAppSettings() {
       if (context?.previous?.imageCacheMb !== next.imageCacheMb)
         void qc.invalidateQueries({ queryKey: keys.imageCache });
       // To Reply, Waiting and the marks on rows are worked out in Rust.
-      if (JSON.stringify(context?.previous?.nudges) !== JSON.stringify(next.nudges))
+      if (JSON.stringify(context?.previous?.nudges) !== JSON.stringify(next.nudges)) {
+        refreshNudgeViews(qc);
         readAgainWhenIdle(qc);
+      }
       // Inbox categories sort the Inbox's lists and counts in Rust.
       if (
         JSON.stringify(context?.previous?.inboxCategories) !== JSON.stringify(next.inboxCategories)

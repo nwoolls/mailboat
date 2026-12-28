@@ -1,8 +1,12 @@
+import type { InfiniteData } from "@tanstack/react-query";
 import type {
   AccountFilter,
   MailView,
   Nudge,
   NudgeCount,
+  ThreadDetail,
+  ThreadId,
+  ThreadPage,
   ThreadSummary,
 } from "../../../platform/tauri/bindings";
 
@@ -73,3 +77,35 @@ export function nudgeWords(nudge: Nudge, now?: number) {
         dismissed: "Stopped waiting",
       };
 }
+
+/** Whether a view lists mail by its nudge. */
+export const isNudgeView = (view: MailView | undefined): boolean =>
+  view !== undefined && countKey(view) !== null;
+
+/**
+ * Cached list pages once a conversation's nudge is dismissed (null) or put
+ * back. To Reply and Waiting lose the row; Undo there waits for the read.
+ */
+export function withNudge(
+  data: InfiniteData<ThreadPage> | undefined,
+  id: ThreadId,
+  nudge: Nudge | null,
+  view: MailView | undefined,
+): InfiniteData<ThreadPage> | undefined {
+  if (!data?.pages.some((p) => p.threads.some((t) => t.id === id))) return data;
+  return {
+    ...data,
+    pages: data.pages.map((page) => ({
+      ...page,
+      threads: page.threads.flatMap((t) =>
+        t.id !== id ? [t] : nudge === null && isNudgeView(view) ? [] : [{ ...t, nudge }],
+      ),
+    })),
+  };
+}
+
+/** The same for an open conversation. */
+export const withDetailNudge = (
+  detail: ThreadDetail | undefined,
+  nudge: Nudge | null,
+): ThreadDetail | undefined => detail && { ...detail, thread: { ...detail.thread, nudge } };

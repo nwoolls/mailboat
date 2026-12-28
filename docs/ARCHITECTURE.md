@@ -735,14 +735,17 @@ A conversation is listed only if all of this holds:
 
 - Its last email, unsent drafts and spam aside, is the one that waits. A
   later email from anyone ends it.
-- It is between people. Mailing lists (any list header), addresses that
+- It is between people. Mailing lists (any list header, signed or not),
+  emails a program marks as its own (`Auto-Submitted`), addresses that
   programs or departments use, calendar answers, invitations and automatic
   replies are left out, and so is mail between the person's own accounts.
 - A received email has one of the account's addresses in To, at most four
   people in To and Cc, and a sender the person has written to. A sent one
-  goes to at most two other people.
+  goes to at most two other people, Bcc included.
 - The writer's own words, without quoted emails and signature, have a
-  question or a request (`asks`). Small talk and "let me know if you have
+  question or a request (`asks`). The HTML's own marks say where the
+  quoted emails start, in any language; without one, the plain text's
+  headers do, in the most common languages. Small talk and "let me know if you have
   any questions" don't count. A question mark works in most languages; the
   requests without one are English phrases.
 - It has waited 3 to 14 days (To Reply) or 5 to 21 days (Waiting).
@@ -755,8 +758,8 @@ Dismissing writes the email's Gmail ID to `nudges_dismissed`, so it lasts
 through a new sync of the cache and ends with the next email. Rows
 over 60 days old, whose emails are too old to be listed anyway, are dropped
 at the next dismissal. The
-sidebar and the palette hide a view with nothing in it (`nudge_counts`),
-except the one on screen.
+sidebar and the palette leave out a view with nothing in it
+(`nudge_counts`), though the sidebar keeps the one on screen.
 
 ## Rules
 

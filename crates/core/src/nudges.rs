@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::compose::{contacts, identities};
-use crate::db::{placeholders, store::PARTS_VERSION};
+use crate::db::{placeholders, store, store::PARTS_VERSION};
 use crate::error::Result;
 use crate::gmail::parse::html_to_text;
 use crate::model::{AccountFilter, AccountId, Address, MessageId, ThreadId, ThreadSummary};
@@ -101,6 +101,8 @@ struct Candidate {
     from: String,
     to: Vec<Address>,
     cc: Vec<Address>,
+    /// Only on sent mail. Empty too when cached before the app kept it.
+    bcc: Vec<Address>,
     list: Option<ListHeaders>,
     sent: bool,
 }
@@ -227,20 +229,28 @@ fn find(
         let Some(text) = own_words(conn, &c)? else {
             continue;
         };
-        if !asks(&text) || (kind == NudgeKind::Reply && !contacts::wrote_to(conn, &c.from)?) {
+        if !asks(&text) {
             continue;
         }
-        out.push((
-            c.thread,
-            c.account,
-            Nudge {
-                kind,
-                message_id: c.message,
-                at: c.at,
-            },
-        ));
+        let nudge = Nudge {
+            kind,
+            message_id: c.message,
+            at: c.at,
+        };
+        out.push((key(&c.from), (c.thread, c.account, nudge)));
     }
-    Ok(out)
+    // Last, and once for all of them: it reads all the sent mail.
+    let senders: HashSet<String> = out
+        .iter()
+        .filter(|(_, (_, _, n))| n.kind == NudgeKind::Reply)
+        .map(|(from, _)| from.clone())
+        .collect();
+    let known = contacts::wrote_to_any(conn, &senders)?;
+    Ok(out
+        .into_iter()
+        .filter(|(from, (_, _, n))| n.kind == NudgeKind::Waiting || known.contains(from))
+        .map(|(_, found)| found)
+        .collect())
 }
 
 /// The last email of each conversation in `scope`, if it has waited long
@@ -279,7 +289,8 @@ fn candidates(conn: &Connection, scope: Scope<'_>, now: i64) -> Result<Vec<Candi
     };
     let sql = format!(
         "SELECT m.id, m.thread_id, m.account_id, m.internal_date, m.subject, m.snippet,
-                m.from_email, m.to_json, m.cc_json, m.list_json, {sent}
+                m.from_email, m.to_json, m.cc_json, m.list_json, {sent},
+                COALESCE(m.bcc_json, '[]')
          FROM messages m
          WHERE m.internal_date >= ? AND m.internal_date <= ?
            AND NOT EXISTS (SELECT 1 FROM thread_labels tl JOIN labels l ON l.id = tl.label_id
@@ -315,6 +326,7 @@ fn candidates(conn: &Connection, scope: Scope<'_>, now: i64) -> Result<Vec<Candi
                 .get::<_, Option<String>>(9)?
                 .and_then(|json| serde_json::from_str(&json).ok()),
             sent: r.get(10)?,
+            bcc: people(r.get(11)?),
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -326,7 +338,7 @@ fn key(email: &str) -> String {
 }
 
 fn is_list(h: &ListHeaders) -> bool {
-    h.list_id.is_some() || h.web.is_some() || h.mailto.is_some()
+    h.automatic || h.list_id.is_some() || h.web.is_some() || h.mailto.is_some()
 }
 
 /// Whether the email is from one person to another, or among a few. `own`
@@ -340,7 +352,12 @@ fn is_direct(c: &Candidate, own: &HashSet<String>, everyone: &HashSet<String>) -
         .chain(c.cc.iter().map(|a| key(&a.email)))
         .collect();
     if c.sent {
-        let others: Vec<&String> = all.iter().filter(|a| !everyone.contains(*a)).collect();
+        let bcc = c.bcc.iter().map(|a| key(&a.email));
+        let others: HashSet<String> = all
+            .into_iter()
+            .chain(bcc)
+            .filter(|a| !everyone.contains(a))
+            .collect();
         !others.is_empty()
             && others.len() <= MAX_ASKED
             && !others.iter().any(|a| is_automatic_address(a))
@@ -436,13 +453,31 @@ fn own_words(conn: &Connection, c: &Candidate) -> Result<Option<String>> {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
+    // An invitation can also be only an attached file.
+    if store::has_calendar_attachment(conn, c.message)? {
+        return Ok(None);
+    }
     let text = match body {
         Some((_, _, true)) => return Ok(None),
-        Some((Some(text), _, _)) if !text.trim().is_empty() => text,
-        Some((_, Some(html), _)) => html_lines(&html),
-        _ => c.snippet.clone(),
+        Some((text, html, _)) => body_text(text, html).unwrap_or_else(|| c.snippet.clone()),
+        None => c.snippet.clone(),
     };
     Ok(Some(without_quotes(start_of(&text, TEXT_LIMIT))))
+}
+
+/// A body's text. The HTML's when it marks where the earlier emails start,
+/// as that doesn't depend on the language their headers are in; else the
+/// plain text, which `without_quotes` has to work out.
+fn body_text(text: Option<String>, html: Option<String>) -> Option<String> {
+    let text = text.filter(|t| !t.trim().is_empty());
+    let Some(html) = html else { return text };
+    let (own, quotes) = html_lines(&html);
+    // Nothing above the quote: the answer is under it, and only the plain
+    // text has that.
+    if quotes && !own.trim().is_empty() {
+        return Some(own);
+    }
+    text.or(Some(own))
 }
 
 /// The first `limit` bytes of `text`, cut between characters.
@@ -455,8 +490,8 @@ fn start_of(text: &str, limit: usize) -> &str {
 }
 
 /// An HTML email as lines of text, up to where mail apps put the emails
-/// before it.
-fn html_lines(html: &str) -> String {
+/// before it, and whether it has a mark of theirs.
+fn html_lines(html: &str) -> (String, bool) {
     const QUOTES: &[&str] = &[
         "<blockquote",
         "gmail_quote",
@@ -471,18 +506,22 @@ fn html_lines(html: &str) -> String {
     let html = start_of(html, HTML_LIMIT);
     // ASCII only, so places in it are places in `html`.
     let lower = html.to_ascii_lowercase();
-    let end = QUOTES
+    let quote = QUOTES
         .iter()
-        .filter_map(|q| lower.find(q))
-        .min()
-        // Back to the start of the tag the marker is in.
-        .map(|at| {
-            html[..at]
-                .rfind('<')
-                .filter(|_| !lower[at..].starts_with('<'))
-                .unwrap_or(at)
+        .filter_map(|q| {
+            lower.match_indices(q).find_map(|(at, _)| {
+                if q.starts_with('<') {
+                    return Some(at);
+                }
+                // Only inside a tag, and from where the tag starts: a style
+                // sheet names the same classes.
+                let tag = lower[..at].rfind('<')?;
+                (!lower[tag..at].contains('>') && !lower[tag..].starts_with("<style"))
+                    .then_some(tag)
+            })
         })
-        .unwrap_or(html.len());
+        .min();
+    let end = quote.unwrap_or(html.len());
     let mut marked = String::with_capacity(end);
     let mut at = 0;
     while let Some(next) = BREAKS
@@ -498,7 +537,8 @@ fn html_lines(html: &str) -> String {
         at = next + 1;
     }
     marked.push_str(&html[at..end]);
-    html_to_text(&marked).replace('\u{1}', "\n")
+    let text = html_to_text(&marked).replace('\u{1}', "\n");
+    (text, quote.is_some())
 }
 
 /// The text up to the quoted emails or the signature, without quoted lines.
@@ -542,12 +582,12 @@ fn without_quotes(text: &str) -> String {
     let mut out = Vec::new();
     for (i, line) in lines.iter().enumerate() {
         let plain = line.replace('*', "");
-        // Outlook's block of headers: From, then Sent, Date or To.
-        let headers = plain.starts_with("From:")
-            && lines.iter().skip(i + 1).take(3).any(|l| {
-                let l = l.replace('*', "");
-                ["Sent:", "Date:", "To:"].iter().any(|h| l.starts_with(h))
-            });
+        let headers = starts_with_header(&plain, FROM)
+            && lines
+                .iter()
+                .skip(i + 1)
+                .take(3)
+                .any(|l| starts_with_header(&l.replace('*', ""), SENT_OR_TO));
         let rule = line.len() >= 8 && line.chars().all(|c| c == '_');
         if headers
             || rule
@@ -562,6 +602,53 @@ fn without_quotes(text: &str) -> String {
         }
     }
     out.join("\n")
+}
+
+/// The headers Outlook writes above the email being answered: From, then
+/// Sent, Date or To, in the languages people most often have it in.
+const FROM: &[&str] = &[
+    "From",
+    "Von",
+    "De",
+    "Da",
+    "Van",
+    "Från",
+    "Fra",
+    "Od",
+    "Lähettäjä",
+];
+const SENT_OR_TO: &[&str] = &[
+    "Sent",
+    "Date",
+    "To",
+    "Gesendet",
+    "Datum",
+    "An",
+    "Envoyé",
+    "À",
+    "Enviado",
+    "Enviada",
+    "Fecha",
+    "Para",
+    "Inviato",
+    "Data",
+    "A",
+    "Verzonden",
+    "Aan",
+    "Skickat",
+    "Till",
+    "Sendt",
+    "Til",
+    "Wysłano",
+    "Do",
+    "Lähetetty",
+];
+
+/// Whether a line is one of these headers. French puts a space before the
+/// colon.
+fn starts_with_header(line: &str, names: &[&str]) -> bool {
+    line.split_once(':')
+        .is_some_and(|(name, _)| names.contains(&name.trim()))
 }
 
 /// Whether the text asks its reader for something: a question, or a request
@@ -664,8 +751,6 @@ fn is_courtesy(sentence: &str) -> bool {
         "right?",
         "hope you",
         "feel free",
-        "if you have any",
-        "if you need any",
     ];
     if SMALL_TALK.iter().any(|p| has_phrase(sentence, p)) {
         return true;
@@ -675,6 +760,8 @@ fn is_courtesy(sentence: &str) -> bool {
         "let me know if there",
         "let me know if i can",
         "let me know if anything",
+        "if you have any",
+        "if you need any",
     ];
     const OF: &[&str] = &[
         "question", "need", "issue", "problem", "help", "else", "concern",
@@ -710,6 +797,7 @@ mod tests {
             "Thanks! Can you confirm the count (it was 12 last time?)",
             "木曜日の会議は大丈夫ですか？",
             "¿Te viene bien el jueves?",
+            "Could you look at the plans if you have any time today?",
         ] {
             assert!(asks(text), "{text}");
         }
@@ -724,6 +812,7 @@ mod tests {
             "Let me know if you have any questions.",
             "Please let me know if there is anything else you need.",
             "Feel free to call me.",
+            "Could you call me if you have any questions?",
             "Really?",
             "The page is at https://x.example/find?q=a b c",
             "",
@@ -758,6 +847,14 @@ mod tests {
                 "Done.\n\n*From:* Maya Chen\n*Date:* Monday\n\nCan you send it?",
                 "Done.",
             ),
+            (
+                "Danke.\n\nVon: Maya Chen\nGesendet: Montag\nAn: Alex\n\nCan you send it?",
+                "Danke.",
+            ),
+            (
+                "Merci.\n\nDe : Maya Chen\nEnvoyé : lundi\nÀ : Alex\n\nCan you send it?",
+                "Merci.",
+            ),
             ("Done.\n________________________________\nCan you send it?", "Done."),
             ("Done.\n-- \nNeed a hand with that?", "Done."),
             ("Done.\n\nSent from my phone\nCan you send it?", "Done."),
@@ -771,7 +868,8 @@ mod tests {
     fn html_keeps_its_lines_and_loses_its_quote() {
         let html = "<div>Yes, done.</div><div>Is Friday still good</div><br>\
                     <div class=\"gmail_quote\">Can you send it?</div>";
-        let text = html_lines(html);
+        let (text, quotes) = html_lines(html);
+        assert!(quotes);
         let lines: Vec<&str> = text
             .lines()
             .map(str::trim)
@@ -779,9 +877,38 @@ mod tests {
             .collect();
         assert_eq!(lines, ["Yes, done.", "Is Friday still good"]);
         assert_eq!(
-            html_lines("Oui, à jeudi<blockquote>Can you?</blockquote>").trim(),
+            html_lines("Oui, à jeudi<blockquote>Can you?</blockquote>")
+                .0
+                .trim(),
             "Oui, à jeudi"
         );
+    }
+
+    #[test]
+    fn a_style_sheet_that_names_the_quote_doesnt_end_the_email() {
+        let html = "<style>.gmail_quote { margin: 0 } td > .gmail_signature { color: red }</style>\
+                    <p>Is Friday still good for you?</p>";
+        let (text, quotes) = html_lines(html);
+        assert_eq!(text.trim(), "Is Friday still good for you?");
+        assert!(!quotes);
+    }
+
+    #[test]
+    fn the_html_says_where_the_quote_starts_if_it_can() {
+        let html = |own: &str| {
+            Some(format!(
+                "<div>{own}</div><div id=\"divRplyFwdMsg\">Can you?</div>"
+            ))
+        };
+        let text = || Some("Kiitos.\n\nKeneltä: Maya\nCan you?".to_string());
+        assert_eq!(
+            body_text(text(), html("Kiitos.")).unwrap().trim(),
+            "Kiitos."
+        );
+        // An answer under the quote is only in the plain text.
+        assert_eq!(body_text(text(), html("")), text());
+        assert_eq!(body_text(text(), Some("<p>Kiitos.</p>".into())), text());
+        assert_eq!(body_text(None, None), None);
     }
 
     #[test]

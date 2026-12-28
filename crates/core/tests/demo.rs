@@ -14,6 +14,7 @@ use mail_core::demo::{self, DemoData, FakeGoogle, Timing};
 use mail_core::gmail::GmailClient;
 use mail_core::labels;
 use mail_core::model::*;
+use mail_core::nudges;
 use mail_core::sync::*;
 
 fn quick() -> Timing {
@@ -756,7 +757,7 @@ async fn muting_in_the_demo_labels_and_archives_the_conversation() {
 async fn the_demo_has_mail_to_reply_to_and_mail_waiting_for_an_answer() {
     let (google, data) = start().await;
     let db = Db::open_in_memory().unwrap();
-    demo::prepare(&db, &http(), &google, &data).await.unwrap();
+    let added = demo::prepare(&db, &http(), &google, &data).await.unwrap();
     let subjects = |view: MailView| -> Vec<String> {
         let query = ListQuery {
             accounts: AccountFilter::All,
@@ -772,6 +773,19 @@ async fn the_demo_has_mail_to_reply_to_and_mail_waiting_for_an_answer() {
         subjects(MailView::Waiting),
         ["That book I mentioned", "Font license for Fernhill"]
     );
+    // The Inbox marks the one to answer, still so with the emails' whole
+    // text downloaded, and dismissing it empties the view.
+    let account = |email: &str| added.iter().find(|(_, e)| e == email).unwrap().0;
+    let gmail = demo::client(http(), &google, "alex@northwind.example");
+    let mut row = subject_in(&inbox(&db), "Photos for the launch page").clone();
+    assert_eq!(row.account_id, account("alex@northwind.example"));
+    let message = query::thread_detail(&db.conn(), row.id).unwrap().messages[0].id;
+    fetch_body(&db, &gmail, message).await.unwrap();
+    let now = mail_core::db::now_millis();
+    nudges::mark(&db.conn(), std::slice::from_mut(&mut row), now).unwrap();
+    assert_eq!(row.nudge.map(|n| n.kind), Some(nudges::NudgeKind::Reply));
+    nudges::dismiss(&db.conn(), message, true, now).unwrap();
+    assert!(subjects(MailView::ToReply).is_empty());
 }
 
 #[tokio::test]

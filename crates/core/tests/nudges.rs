@@ -29,6 +29,7 @@ fn add_account(db: &Db, name: &str) -> AccountId {
     .id
 }
 
+#[derive(Clone, Copy)]
 struct Email {
     from: &'static str,
     to: &'static str,
@@ -37,7 +38,8 @@ struct Email {
     text: &'static str,
     days: i64,
     labels: &'static [&'static str],
-    list: bool,
+    /// Any other header.
+    header: Option<(&'static str, &'static str)>,
 }
 
 /// Maya asks the account "alex" something, four days ago.
@@ -49,7 +51,7 @@ const RECEIVED: Email = Email {
     text: ASK,
     days: 4,
     labels: &["INBOX"],
-    list: false,
+    header: None,
 };
 
 /// "alex" asks Maya something, six days ago.
@@ -82,10 +84,8 @@ fn add(db: &Db, account: AccountId, id: &str, emails: &[Email]) -> ThreadId {
             if !e.cc.is_empty() {
                 headers.push(json!({ "name": "Cc", "value": e.cc }));
             }
-            if e.list {
-                headers.push(json!({
-                    "name": "List-Unsubscribe", "value": "<mailto:leave@list.example>"
-                }));
+            if let Some((name, value)) = e.header {
+                headers.push(json!({ "name": name, "value": value }));
             }
             json!({
                 "id": format!("{id}-{i}"),
@@ -258,8 +258,29 @@ fn only_direct_mail_between_people_counts() {
         (
             "a mailing list",
             Email {
-                list: true,
+                header: Some(("List-Unsubscribe", "<mailto:leave@list.example>")),
                 ..RECEIVED
+            },
+        ),
+        (
+            "a list with only an unsigned ID",
+            Email {
+                header: Some(("List-Id", "<climbers.x.example>")),
+                ..RECEIVED
+            },
+        ),
+        (
+            "an automatic reply in any language",
+            Email {
+                header: Some(("Auto-Submitted", "auto-replied")),
+                ..RECEIVED
+            },
+        ),
+        (
+            "asked a crowd in Bcc",
+            Email {
+                header: Some(("Bcc", "a@y.example, b@y.example")),
+                ..SENT
             },
         ),
         (
@@ -309,6 +330,124 @@ fn only_direct_mail_between_people_counts() {
         let (db, thread) = alone(&[email]);
         assert_eq!(kind(&db, thread), None, "{why}");
     }
+}
+
+/// Someone the person has written to, so only the address rules it out.
+#[test]
+fn a_program_the_person_once_wrote_to_never_nudges() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "alex");
+    let program = "no-reply@harborbank.example";
+    add(
+        &db,
+        a,
+        "before",
+        &[Email {
+            to: program,
+            ..WROTE_HER
+        }],
+    );
+    let thread = add(
+        &db,
+        a,
+        "t",
+        &[Email {
+            from: program,
+            ..RECEIVED
+        }],
+    );
+    assert_eq!(kind(&db, thread), None);
+}
+
+#[test]
+fn a_person_marking_their_email_not_automatic_still_nudges() {
+    let (db, thread) = alone(&[Email {
+        header: Some(("Auto-Submitted", "no")),
+        ..RECEIVED
+    }]);
+    assert_eq!(kind(&db, thread), Some(NudgeKind::Reply));
+}
+
+/// The last of two emails at the same time is the one stored last, as the
+/// reader orders them; spam ends nothing, and a reply in the Trash does.
+#[test]
+fn the_last_email_is_picked_as_the_reader_shows_it() {
+    let news = Email {
+        text: "The photos are up.",
+        ..RECEIVED
+    };
+    let at_once = |emails: &[Email]| {
+        let (db, thread) = alone(emails);
+        db.conn()
+            .execute(
+                "UPDATE messages SET internal_date = ?1 WHERE thread_id = ?2",
+                rusqlite::params![now_millis() - 4 * DAY, thread],
+            )
+            .unwrap();
+        kind(&db, thread)
+    };
+    assert_eq!(at_once(&[news, RECEIVED]), Some(NudgeKind::Reply));
+    assert_eq!(at_once(&[RECEIVED, news]), None);
+    let later = |labels| Email {
+        labels,
+        days: 3,
+        ..news
+    };
+    let (db, thread) = alone(&[RECEIVED, later(&["SPAM"])]);
+    assert_eq!(kind(&db, thread), Some(NudgeKind::Reply));
+    let (db, thread) = alone(&[RECEIVED, later(&["TRASH"])]);
+    assert_eq!(kind(&db, thread), None);
+    // Sent to a list the person is on: in both Sent and the Inbox.
+    let (db, thread) = alone(&[Email {
+        labels: &["SENT", "INBOX"],
+        ..SENT
+    }]);
+    assert_eq!(kind(&db, thread), Some(NudgeKind::Waiting));
+}
+
+#[test]
+fn an_attached_invitation_isnt_a_question() {
+    let (db, thread) = alone(&[RECEIVED]);
+    let message = nudge(&db, thread).unwrap().message_id;
+    let body = StoredBody {
+        text: Some(ASK.into()),
+        html: None,
+    };
+    let invite = store::IncomingAttachment {
+        part_id: "2".into(),
+        gmail_attachment_id: Some("a1".into()),
+        filename: "invite.ics".into(),
+        mime_type: "application/octet-stream".into(),
+        size: 900,
+        content_id: None,
+        inline: false,
+    };
+    store::set_body(&mut db.conn(), message, &body, &[invite]).unwrap();
+    assert_eq!(kind(&db, thread), None);
+}
+
+#[test]
+fn the_views_page_like_any_other() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "alex");
+    add(&db, a, "before", &[WROTE_HER]);
+    let mut all: Vec<ThreadId> = [4, 5, 6, 7, 8]
+        .map(|days| add(&db, a, &format!("t{days}"), &[Email { days, ..RECEIVED }]))
+        .into();
+    let mut query = ListQuery {
+        accounts: AccountFilter::All,
+        view: MailView::ToReply,
+        cursor: None,
+        limit: 2,
+    };
+    for _ in 0..3 {
+        let page = query::list_threads(&db.conn(), &query).unwrap();
+        for t in page.threads {
+            assert_eq!(all.remove(0), t.id);
+        }
+        query.cursor = page.next_cursor;
+    }
+    assert!(all.is_empty() && query.cursor.is_none());
 }
 
 #[test]
@@ -375,11 +514,18 @@ fn dismissing_lasts_until_a_new_email_and_can_be_undone() {
     nudges::dismiss(&db.conn(), message, false, now_millis()).unwrap();
     assert_eq!(kind(&db, thread), Some(NudgeKind::Reply));
 
-    // Another email with a question of its own nudges again.
+    // It holds when the cache is synced from the start, with new row IDs.
     nudges::dismiss(&db.conn(), message, true, now_millis()).unwrap();
     let account = query::thread_summary(&db.conn(), thread)
         .unwrap()
         .account_id;
+    db.conn()
+        .execute("DELETE FROM threads WHERE id = ?1", [thread])
+        .unwrap();
+    let thread = add(&db, account, "t", &[RECEIVED]);
+    assert_eq!(kind(&db, thread), None);
+
+    // Another email with a question of its own nudges again.
     let again = add(
         &db,
         account,

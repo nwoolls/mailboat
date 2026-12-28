@@ -485,7 +485,7 @@ function ThreadBody({
         )}
         {data.thread.nudge && !leaving && (
           <div style={{ zoom }}>
-            <NudgeBanner nudge={data.thread.nudge} />
+            <NudgeBanner thread={data.thread.id} nudge={data.thread.nudge} />
           </div>
         )}
         <ThreadSummaryCard detail={data} zoom={zoom} />
