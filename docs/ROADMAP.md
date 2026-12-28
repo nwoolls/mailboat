@@ -14380,6 +14380,23 @@ Releasing).*
       *(owner, 2026-12-27)*. Each text is at most two short sentences, and rows
       whose label and control say enough have none. A test caps the length.
 
+- [ ] The right-click menu on a conversation can run off the top of the
+      window *(owner, seen in demo mode, 2026-12-27)*.
+      The menu keeps getting longer. When it doesn't fit below the pointer,
+      `Menu` (`src/shared/ui/Menu.tsx`) puts all of it above the
+      pointer without checking that it fits there, so the first items are cut
+      off and can't be clicked. There are two cases:
+      - The window is tall enough for the whole menu, but neither side of the
+        pointer is. Move the menu up or down just enough to stay inside the
+        window, as submenus already do.
+      - The window is shorter than the menu. Cap the menu's height to the
+        window and let it scroll, by wheel and by arrow keys. Submenus need
+        the cap too.
+
+      The fix belongs in `Menu`, so every menu built on it is covered. Browser
+      tests should cover both cases. Whether the menu should also get shorter
+      (fewer items, or some in a submenu) is a separate choice for the owner.
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'
