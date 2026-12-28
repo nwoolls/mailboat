@@ -7316,6 +7316,29 @@ the way, and one bug in the app caused flaky failures; all three are in
         100 (20 repeats, 2 workers), and the file 18 of 18 on the slowed
         page.
 
+- [x] `reply-esc.spec.ts`: "in a wide window, Esc in a reply outlines an
+      email, then goes to the list, then hides the reader" (line 49).
+      - 2026-12-28, CI on `main` after #607 (To Reply and Waiting; nothing
+        about replies or focus), browser tests part 2 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/52377970885)):
+        after Esc in the reply's text, nothing was outlined for 15 s
+        (`toHaveCount`, expected 1, received 0, line 56). The other 267
+        tests in that part passed, and so had the pull request's own run,
+        before the package updates in #604 and #606. The job wasn't run
+        again.
+      - Fixed 2026-12-28, branch `flaky-reply-esc`, in the test. The cause
+        is the one found in `ime-keys.spec.ts` on 2026-12-12: in WebKit,
+        TipTap gives a new reply's text focus at once and again a frame
+        later. CI's trace shows the text focused, then Esc, and the text
+        still focused at the end, so the late focus most likely came after
+        Esc and took the keyboard back. #606 updated TipTap, but not that
+        part of it. The file's tests now wait for the text to have the
+        keyboard and for two frames to pass before pressing anything. With
+        the late focus made to come just after Esc, both tests that check
+        the outline failed 8 of 8 with CI's error, and passed 8 of 8 with
+        the fix. The file then passed 60 of 60 (20 repeats, 4 workers) and
+        6 of 6 on the slowed page.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
