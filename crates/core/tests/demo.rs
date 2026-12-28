@@ -1148,3 +1148,58 @@ async fn the_demo_upload_takes_pieces_in_order_and_only_whole() {
     let again: serde_json::Value = r.json().await.unwrap();
     assert_eq!(again["id"], added["id"]);
 }
+
+#[tokio::test]
+async fn an_event_made_from_a_demo_email_goes_on_the_demos_calendar() {
+    use mail_core::email_events::{self, Hours, NewEmailEvent};
+    let (google, data) = start().await;
+    let db = Db::open_in_memory().unwrap();
+    let added = demo::prepare(&db, &http(), &google, &data).await.unwrap();
+    let row = subject_in(&inbox(&db), "Reminder: your cleaning on Thursday").id;
+    let ThreadDetail {
+        thread, messages, ..
+    } = query::thread_detail(&db.conn(), row).unwrap();
+    let message = messages.last().unwrap().id;
+    let form = email_events::start(&db, message).unwrap();
+    assert!(!form.guests.is_empty() && !form.notes.is_empty());
+    let event = NewEmailEvent {
+        message_id: message,
+        title: "Cleaning".into(),
+        date: "2031-03-04".into(),
+        hours: Some(Hours {
+            start: "09:30".into(),
+            end: "10:30".into(),
+        }),
+        place: "Brightside Dental".into(),
+        guests: form.guests,
+        invite: false,
+        notes: form.notes,
+        link: true,
+    };
+    let (_, email) = added
+        .iter()
+        .find(|(id, _)| *id == thread.account_id)
+        .unwrap();
+    let gmail = demo::client(http(), &google, email);
+    let id = email_events::add(&db.conn(), &event, None).unwrap().id;
+    email_events::send(&db, Ok(gmail.clone()), id)
+        .await
+        .unwrap();
+    let shown = email_events::for_message(&db.conn(), message).unwrap();
+    assert!(shown[0].can_open);
+    // Where an invitation at that time finds it, begun already or not.
+    let at = |time: &str| {
+        let time: jiff::civil::DateTime = format!("2031-03-04T{time}").parse().unwrap();
+        let zoned = time.to_zoned_datetime(jiff::tz::TimeZone::system());
+        zoned.unwrap().timestamp().as_millisecond()
+    };
+    let gmail = &gmail;
+    let found = |from: i64, to: i64| async move {
+        let events = gmail.calendar_events_between(from, to).await.unwrap();
+        events
+            .iter()
+            .any(|e| e.summary.as_deref() == Some("Cleaning"))
+    };
+    assert!(found(at("10:00:00"), at("10:15:00")).await);
+    assert!(!found(at("10:30:00"), at("11:00:00")).await);
+}

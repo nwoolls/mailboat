@@ -148,12 +148,22 @@ describe("Create a task", () => {
     const message = (tasks: boolean) => {
       const states = menuStates(conversationCommands([row()], { ...none, tasks }));
       const { items } = menuBarSpecs(MENU_BAR, states).find((m) => m.title === "Message")!;
-      return items.map((i) => (i.kind === "item" ? i.id : "-")).slice(0, 9);
+      return items.map((i) => (i.kind === "item" ? i.id : "-")).slice(0, 10);
     };
     const replies = ["reply", "replyAll", "forward", "replyAi", "sendAgain"];
-    expect(message(true)).toEqual([...replies, "-", "createTask", "-", "archive"]);
-    // Its line goes with it.
-    expect(message(false)).toEqual([...replies, "-", "archive", "trash", "read"]);
+    expect(message(true)).toEqual([...replies, "-", "createTask", "createEvent", "-", "archive"]);
+    expect(message(false)).toEqual([...replies, "-", "createEvent", "-", "archive", "trash"]);
+  });
+});
+
+describe("Create an event", () => {
+  it("is for one conversation with mail in it, with no key", () => {
+    const event = byId([row()], { ...none, tasks: false }).get("createEvent");
+    expect(event).toMatchObject({ title: "Create an event…", enabled: true });
+    expect(event?.key).toBeUndefined();
+    expect(event?.unlisted).toBeFalsy();
+    expect(byId([row(), row()]).get("createEvent")?.enabled).toBe(false);
+    expect(byId([row({ onlyDraft: true })]).get("createEvent")?.enabled).toBe(false);
   });
 });
 

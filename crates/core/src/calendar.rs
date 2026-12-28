@@ -241,6 +241,34 @@ impl GmailClient {
         response.json().await.map_err(net_error)
     }
 
+    /// `events.insert` with an ID of the app's own (`email_events`). When
+    /// Calendar has that ID already, an earlier try arrived: it's left as it
+    /// is, or with `resent` (its form was sent again) replaced by this one.
+    /// `invite`: Google emails the guests.
+    pub async fn calendar_insert(
+        &self,
+        id: &str,
+        event: &serde_json::Value,
+        resent: bool,
+        invite: bool,
+    ) -> Result<CalendarEvent> {
+        let updates = [("sendUpdates", if invite { "all" } else { "none" })];
+        let url = self.calendar_url("events");
+        let one = self.calendar_url(&format!("events/{}", path_segment(id)));
+        let response = match self
+            .send(|| self.http.post(&url).query(&updates).json(event))
+            .await
+        {
+            Err(CoreError::Api { status: 409, .. }) if resent => {
+                self.send(|| self.http.put(&one).query(&updates).json(event))
+                    .await?
+            }
+            Err(CoreError::Api { status: 409, .. }) => self.send(|| self.http.get(&one)).await?,
+            answer => answer?,
+        };
+        response.json().await.map_err(net_error)
+    }
+
     /// Removes a cancelled event from your calendar.
     pub async fn calendar_remove(&self, event_id: &str) -> Result<()> {
         let url = self.calendar_url(&format!("events/{}", path_segment(event_id)));
@@ -347,7 +375,7 @@ pub async fn invite_for(
     Ok(invite::parse(&ics, &mine))
 }
 
-fn your_addresses(db: &Db, account: crate::model::AccountId) -> Result<Vec<String>> {
+pub(crate) fn your_addresses(db: &Db, account: crate::model::AccountId) -> Result<Vec<String>> {
     let all = identities::list(&db.conn())?;
     Ok(all
         .into_iter()
@@ -425,7 +453,27 @@ async fn clashes_with(gmail: &GmailClient, event: &CalendarEvent) -> Result<Vec<
 }
 
 fn unavailable(e: CoreError) -> CalendarState {
-    let message = match &e {
+    if needs_sign_in(&e) {
+        return CalendarState::NeedsSignIn;
+    }
+    CalendarState::Unavailable {
+        message: problem(&e),
+    }
+}
+
+/// The account signed in without the Calendar permission.
+fn needs_sign_in(e: &CoreError) -> bool {
+    matches!(e, CoreError::Api { status: 403, message } if message.contains("insufficient"))
+}
+
+/// The account's sign-in ended, or doesn't cover the calendar.
+pub(crate) fn signing_in_helps(e: &CoreError) -> bool {
+    needs_sign_in(e) || matches!(e, CoreError::Auth(_))
+}
+
+/// Why Calendar couldn't be asked, for people.
+pub(crate) fn problem(e: &CoreError) -> String {
+    match e {
         CoreError::Api {
             status: 403,
             message,
@@ -435,14 +483,10 @@ fn unavailable(e: CoreError) -> CalendarState {
             "'s Google Cloud project."
         )
         .into(),
-        CoreError::Api {
-            status: 403,
-            message,
-        } if message.contains("insufficient") => return CalendarState::NeedsSignIn,
+        e if signing_in_helps(e) => "Sign in to this account again to use its calendar.".into(),
         CoreError::Network(_) => "Couldn’t reach Google Calendar.".into(),
         other => other.to_string(),
-    };
-    CalendarState::Unavailable { message }
+    }
 }
 
 /// Answers an invitation: on the calendar already, or added there first.

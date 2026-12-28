@@ -930,3 +930,32 @@ CREATE TABLE IF NOT EXISTS email_tasks (
 );
 CREATE INDEX IF NOT EXISTS email_tasks_email ON email_tasks (account_id, gmail_message_id);
 "#;
+
+/// Calendar events made from emails (`email_events`), which the email then
+/// shows, keyed by the email's Gmail ID as tasks are. `event_id` is the ID
+/// the app gives the event in Google Calendar; `resent` marks one whose form
+/// was sent before, so what may be there already is updated.
+pub const MIGRATION_V46: &str = r#"
+CREATE TABLE IF NOT EXISTS email_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  gmail_message_id TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  resent INTEGER NOT NULL DEFAULT 0,
+  title TEXT NOT NULL,
+  date TEXT NOT NULL,
+  starts TEXT,
+  ends TEXT,
+  place TEXT NOT NULL DEFAULT '',
+  guests TEXT NOT NULL DEFAULT '[]',
+  invite INTEGER NOT NULL DEFAULT 0,
+  notes TEXT NOT NULL DEFAULT '',
+  link INTEGER NOT NULL DEFAULT 1,
+  state TEXT NOT NULL CHECK (state IN ('waiting', 'sending', 'failed', 'added')),
+  web_link TEXT,
+  error TEXT,
+  needs_sign_in INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS email_events_email ON email_events (account_id, gmail_message_id);
+"#;

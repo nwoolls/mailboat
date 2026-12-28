@@ -14432,7 +14432,7 @@ Releasing).*
       too, so a person's own profile photo shows when their contact entry has
       none (owner, 2026-12-21).
 
-- [ ] Create a calendar event from an email. Gmail's "Create event" fills
+- [x] Create a calendar event from an email. Gmail's "Create event" fills
       the title, guests and description from the email. The app already
       reads and answers invitations through Calendar.
       Permission: existing (`events.insert` accepts
@@ -14467,8 +14467,12 @@ Releasing).*
       - AI takes the time, the place and an agenda for the notes from the
         email. The defaults, used without AI and for any field it isn't
         confident about, are the subject as the title, the next whole hour
-        for an hour, no place, and the email's text as notes. The app doesn't
-        look for dates itself.
+        for an hour, no place, and the email's text as notes. With AI off,
+        the app doesn't look for dates itself.
+      Built on 2026-12-27 (`docs/ARCHITECTURE.md` → Events from emails).
+      Settings → AI now has "Tasks and events". The guests can be left out one
+      by one, but the form can't add others. An event that ends before it
+      starts ends on the next day.
 
 - [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply
       from the GotEmail and bytemail notes in "Later / unscheduled", and
@@ -14602,6 +14606,14 @@ Releasing).*
         in the README's shortcuts. All of it shows in demo mode: connect Todoist
         in Settings → Integrations, then press `⇧T` on "Can you review the
         onboarding flow?".
+      - Events: the policy's Google Calendar line (`SCOPE_LABELS`) says the app
+        also adds the events you create from an email, and that Google emails
+        the guests if you invite them. The list of what is stored adds each
+        event's title, day, time and place (deleted with the account and by
+        Delete all data). The AI lines name filling in an event. The feature
+        card and the `docs/FEATURES.md` line can cover tasks and events
+        together. All of it shows in demo mode: right-click "Reminder: your
+        cleaning on Thursday" and choose Create an event….
 
 ## 1.0.0
 
@@ -14664,6 +14676,12 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       app runs (Mute) go on. Closing the window quits on Windows by
       convention, so it's a choice and not the default as on the Mac.
       Mockup first.
+
+- [ ] Calendar events over several days *(owner, 2026-12-28; follows
+      0.7.0's "Create a calendar event from an email")*. The form has one
+      day, so for "16–23 May" AI fills in only the first. It needs an end
+      date in the form, in the saved event and on the email's line, and AI
+      reading the last day of a range. Mockup first.
 
 - [ ] What the toolbar's More menu holds *(owner, 2026-12-27)*: compare it
       with the right-click menu, and decide for each action that is only in

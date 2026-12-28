@@ -1,5 +1,6 @@
 import type { Unsubscribe } from "../../../platform/tauri/bindings";
 import {
+  CalendarIcon,
   ForwardIcon,
   type IconProps,
   LabelIcon,
@@ -31,6 +32,7 @@ export const EMAIL_ACTION_ICONS: Record<EmailAction, (props: IconProps) => React
   replyAll: ReplyAllIcon,
   forward: ForwardIcon,
   task: TaskIcon,
+  event: CalendarIcon,
   print: PrintIcon,
   translate: TranslateIcon,
   original: SourceIcon,

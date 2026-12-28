@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use mail_core::ai::codex::CodexModel;
-use mail_core::ai::prompts::{RewriteStyle, TaskFields};
+use mail_core::ai::prompts::{EventFields, RewriteStyle, TaskFields};
 use mail_core::ai::summaries::{self, Summary, SummaryKind};
 use mail_core::ai::tasks::{
     self, RewriteAnswer, Summarized, SummaryRequest, TranslateAnswer, WriteAnswer, WriteRequest,
@@ -661,8 +661,40 @@ pub async fn ai_reply_ideas(
     Ok(ideas)
 }
 
+/// Who fills in the form an email's task or event is made in, ready to be
+/// asked. `None` when that's off (Settings → AI → Tasks and events).
+struct FormFiller {
+    provider: AiProvider,
+    gmail: Option<mail_core::gmail::GmailClient>,
+    programs: Programs,
+}
+
+async fn form_filler(
+    state: &AppState,
+    ai: &AiState,
+    message_id: MessageId,
+    request_id: u32,
+) -> CmdResult<Option<FormFiller>> {
+    let saved = load_settings(state)?;
+    let Some(provider) = saved.ai.fill_provider else {
+        return Ok(None);
+    };
+    check_usable(&saved, provider)?;
+    let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
+    let gmail = state.gmail_for(account).ok().map(|g| g.interactive());
+    // Finding the programs can take a moment (Codex lists its models), and
+    // the form may be closed or skipped by then.
+    ai.starting.lock().unwrap().insert(request_id, false);
+    let programs = ai.programs_for(&saved).await;
+    Ok(Some(FormFiller {
+        provider,
+        gmail,
+        programs,
+    }))
+}
+
 /// What an email suggests for a task made from it, for the open form.
-/// Empty when that's off (Settings → AI → Tasks).
+/// Empty when that's off.
 #[tauri::command]
 #[specta::specta]
 pub async fn ai_task_fields(
@@ -671,20 +703,33 @@ pub async fn ai_task_fields(
     message_id: MessageId,
     request_id: u32,
 ) -> CmdResult<TaskFields> {
-    let saved = load_settings(&state)?;
-    let Some(provider) = saved.ai.fill_provider else {
+    let Some(f) = form_filler(&state, &ai, message_id, request_id).await? else {
         return Ok(TaskFields::default());
     };
-    check_usable(&saved, provider)?;
-    let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
-    let gmail = state.gmail_for(account).ok().map(|g| g.interactive());
     let db = state.db.clone();
-    // Finding the programs can take a moment (Codex lists its models), and
-    // the form may be closed or skipped by then.
-    ai.starting.lock().unwrap().insert(request_id, false);
-    let programs = ai.programs_for(&saved).await;
     let (fields, raw) = cancellable(&ai, request_id, async move {
-        tasks::task_fields(&db, gmail.as_ref(), &programs, provider, message_id).await
+        tasks::task_fields(&db, f.gmail.as_ref(), &f.programs, f.provider, message_id).await
+    })
+    .await?;
+    ai.note(&raw);
+    Ok(fields)
+}
+
+/// The same for an event.
+#[tauri::command]
+#[specta::specta]
+pub async fn ai_event_fields(
+    state: State<'_, AppState>,
+    ai: State<'_, AiState>,
+    message_id: MessageId,
+    request_id: u32,
+) -> CmdResult<EventFields> {
+    let Some(f) = form_filler(&state, &ai, message_id, request_id).await? else {
+        return Ok(EventFields::default());
+    };
+    let db = state.db.clone();
+    let (fields, raw) = cancellable(&ai, request_id, async move {
+        tasks::event_fields(&db, f.gmail.as_ref(), &f.programs, f.provider, message_id).await
     })
     .await?;
     ai.note(&raw);

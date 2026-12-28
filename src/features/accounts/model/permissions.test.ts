@@ -9,10 +9,10 @@ describe("signInAgainReason", () => {
 
   it("names what's missing", () => {
     expect(signInAgainReason(["calendar"])).toBe(
-      `Sign in again so ${APP_NAME} can answer meeting invitations.`,
+      `Sign in again so ${APP_NAME} can use your calendar.`,
     );
     expect(signInAgainReason(["contacts", "calendar", "gmailSettings"])).toBe(
-      `Sign in again so ${APP_NAME} can suggest addresses from Google Contacts, answer meeting invitations and manage rules and signatures.`,
+      `Sign in again so ${APP_NAME} can suggest addresses from Google Contacts, use your calendar and manage rules and signatures.`,
     );
   });
 });

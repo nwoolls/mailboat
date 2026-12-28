@@ -801,6 +801,20 @@ impl FakeGoogle {
                 mb.events.push(body.clone());
                 Ok(body)
             }
+            ("POST", ["events"]) => {
+                if mb.events.iter().any(|e| e["id"] == body["id"]) {
+                    return Err(error(409, "The requested identifier already exists."));
+                }
+                body["htmlLink"] = json!("https://calendar.google.com/calendar/event?eid=demo");
+                mb.events.push(body.clone());
+                Ok(body)
+            }
+            ("GET", ["events", id]) => mb
+                .events
+                .iter()
+                .find(|e| e["id"] == *id)
+                .cloned()
+                .ok_or_else(not_found),
             ("PATCH", ["events", id]) => {
                 let event = mb.events.iter_mut().find(|e| e["id"] == *id);
                 let event = event.ok_or_else(not_found)?;
@@ -1076,13 +1090,16 @@ fn send_as(mb: &Mailbox) -> Value {
     })
 }
 
-/// Whether an event's start falls between two RFC 3339 times.
+/// Whether any of an event is between two RFC 3339 times.
 fn overlaps(event: &Value, from: Option<&str>, to: Option<&str>) -> bool {
     let parse = |s: &str| s.parse::<jiff::Timestamp>().ok();
     let Some(start) = event["start"]["dateTime"].as_str().and_then(parse) else {
         return false;
     };
-    from.and_then(parse).is_none_or(|f| start >= f) && to.and_then(parse).is_none_or(|t| start < t)
+    let end = event["end"]["dateTime"].as_str().and_then(parse);
+    from.and_then(parse)
+        .is_none_or(|f| start >= f || end.is_some_and(|e| e > f))
+        && to.and_then(parse).is_none_or(|t| start < t)
 }
 
 struct Query(Vec<(String, String)>);

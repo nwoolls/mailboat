@@ -46,5 +46,7 @@ describe("which actions an email has", () => {
     const email = { trashed: false, unsubscribe: none };
     expect(emailActionApplies("task", email, true)).toBe(true);
     expect(emailActionApplies("task", email, false)).toBe(false);
+    // An event needs no app.
+    expect(emailActionApplies("event", email, false)).toBe(true);
   });
 });

@@ -35,6 +35,10 @@ const added = async (page: Page) => {
   return task;
 };
 const form = (page: Page) => page.getByRole("dialog", { name: "New task" });
+const notesTop = (page: Page) =>
+  form(page)
+    .getByLabel("Notes")
+    .evaluate((el: HTMLElement) => el.offsetTop);
 const card = (page: Page) => page.getByText(/^Task in Todoist/);
 const undo = (page: Page) =>
   page.getByRole("status").getByRole("button", { name: "Undo", exact: true });
@@ -136,7 +140,8 @@ test("AI fills in what the email says, never what was typed", async ({ page }) =
   // Typed while it reads.
   await form(page).getByLabel("Title").fill("My own words");
   await expect(form(page).getByLabel("Title")).toHaveValue("My own words");
-  const top = (await form(page).getByLabel("Notes").boundingBox())!.y;
+  // Its place in the form, which is still growing in.
+  const top = await notesTop(page);
   await page.evaluate(() =>
     (window as unknown as W).__fillTask!({
       title: "Send Priya the signed form",
@@ -149,7 +154,7 @@ test("AI fills in what the email says, never what was typed", async ({ page }) =
   await expect(form(page).getByLabel("Due", { exact: true })).toHaveValue("2026-12-31");
   await expect(form(page).getByLabel("Notes")).toHaveValue("The office closes early");
   // The answer moves nothing.
-  expect((await form(page).getByLabel("Notes").boundingBox())!.y).toBeCloseTo(top, 1);
+  expect(await notesTop(page)).toBe(top);
 });
 
 test("Skip, or an answer with nothing in it, shows the defaults", async ({ page }) => {

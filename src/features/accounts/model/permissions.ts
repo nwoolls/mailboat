@@ -3,13 +3,13 @@ import { APP_NAME } from "../../../shared/lib/brand";
 
 const FEATURES: Record<Permission, string> = {
   contacts: "suggest addresses from Google Contacts",
-  calendar: "answer meeting invitations",
+  calendar: "use your calendar",
   gmailSettings: "manage rules and signatures",
 };
 
 /**
  * Why an account should sign in again, or null if its sign-in covers
- * everything: "Sign in again to answer meeting invitations and manage
+ * everything: "Sign in again to use your calendar and manage
  * rules and signatures."
  */
 export function signInAgainReason(missing: readonly Permission[]): string | null {

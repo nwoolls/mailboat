@@ -10,6 +10,7 @@ export type EmailAction =
   | "replyAll"
   | "forward"
   | "task"
+  | "event"
   | "print"
   | "translate"
   | "original"
@@ -36,6 +37,7 @@ export const EMAIL_MENU: (EmailActionInfo | null)[] = [
   // In the menu once a task app is connected; always in ⌘K, which opens
   // Settings → Integrations before that (owner, 2026-12-27).
   { id: "task", title: "Create a task…", paletteTitle: "Create a task from this email…" },
+  { id: "event", title: "Create an event…", paletteTitle: "Create an event from this email…" },
   null,
   { id: "print", title: "Print this email…", paletteTitle: "Print this email…" },
   { id: "translate", title: "Translate", paletteTitle: "Translate this email" },

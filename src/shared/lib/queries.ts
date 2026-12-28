@@ -122,6 +122,7 @@ export const keys = {
   cacheSize: ["cacheSize"] as const,
   invite: (id: MessageId) => ["invite", id] as const,
   emailTasks: (id: MessageId) => ["emailTasks", id] as const,
+  emailEvents: (id: MessageId) => ["emailEvents", id] as const,
   rules: ["rules"] as const,
   vacations: ["vacations"] as const,
   ruleMatch: (account: AccountId, criteria: RuleCriteria) =>
@@ -959,6 +960,15 @@ export function useEmailTasks(id: MessageId) {
   return useQuery({
     queryKey: keys.emailTasks(id),
     queryFn: () => unwrap(commands.emailTasks(id)),
+    enabled: IS_TAURI,
+  });
+}
+
+/** The calendar events made from an email, for the line above it. */
+export function useEmailEvents(id: MessageId) {
+  return useQuery({
+    queryKey: keys.emailEvents(id),
+    queryFn: () => unwrap(commands.emailEvents(id)),
     enabled: IS_TAURI,
   });
 }
