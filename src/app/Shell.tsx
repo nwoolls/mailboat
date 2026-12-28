@@ -243,6 +243,7 @@ import {
   useIdentities,
   useLabels,
   useMailEvents,
+  useNudgeCounts,
   useOAuthSetup,
   usePrefetchAiReplyIdeas,
   useCreateSavedSearch,
@@ -480,6 +481,7 @@ export function Shell() {
   // there is only one account.
   const [chosen, setChosen] = useState<Selection | null>(null);
   const savedSearchList = useSavedSearches().data;
+  const nudgeCounts = useNudgeCounts().data;
   const savedGone = (id: number) =>
     savedSearchList !== undefined && !savedSearchList.some((s) => s.id === id);
   // A saved search deleted (from its menu, or with its account) while it's
@@ -2861,6 +2863,7 @@ export function Shell() {
                   labels={labels}
                   viewingLabel={selection.view.kind === "userLabel" ? selection.view.labelId : null}
                   viewKey={selectionKey(selection)}
+                  view={selection.view}
                   placeholder={threadsQuery.isPlaceholderData}
                   threads={threads}
                   onSwipe={(id, action) => act(action, [id])}
@@ -3393,7 +3396,7 @@ export function Shell() {
                   : [],
               startScreensaver: (id) =>
                 window.dispatchEvent(new CustomEvent(SCREENSAVER_EVENT, { detail: id })),
-              destinations: destinations(accountList, labels),
+              destinations: destinations(accountList, labels, nudgeCounts),
               goTo,
               templates: accountList.length ? (templates ?? []) : [],
               startFromTemplate,

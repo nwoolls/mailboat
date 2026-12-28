@@ -20,6 +20,8 @@ import {
   TrashIcon,
   MoreVerticalIcon,
   UnreadIcon,
+  ReplyIcon,
+  WaitingIcon,
 } from "../../../shared/ui/icons";
 import { anchorBelow, type MenuAnchor } from "../../../shared/ui/Menu";
 import { labelSelection, sameSelection, type Selection } from "../../mailbox/model/views";
@@ -35,6 +37,8 @@ export type SidebarBodyProps = {
   labels: Label[];
   /** The unread count a row shows for a view (zero shows nothing). */
   countFor: CountFor;
+  /** Views left out: To Reply and Waiting while they're empty. */
+  isHidden: (view: MailView, accounts: AccountFilter) => boolean;
   syncStates: AccountSyncState[];
   selection: Selection;
   onSelect: (s: Selection) => void;
@@ -61,6 +65,10 @@ export function viewIcon(view: MailView): Icon {
       return AllMailIcon;
     case "archive":
       return ArchiveIcon;
+    case "toReply":
+      return ReplyIcon;
+    case "waiting":
+      return WaitingIcon;
     case "system":
       return {
         inbox: InboxIcon,

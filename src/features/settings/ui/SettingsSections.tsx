@@ -874,6 +874,30 @@ export function ViewingSection() {
         </Row>
       </Group>
       <InboxCategoriesGroup settings={settings} update={update} />
+      <Group title="Replies">
+        <Row
+          label="Mail that needs a reply"
+          description="Shows questions from people you’ve written to, after 3 days."
+        >
+          <Toggle
+            label="Mail that needs a reply"
+            on={settings?.nudges.reply ?? true}
+            disabled={!settings}
+            onChange={(reply) => settings && update({ nudges: { ...settings.nudges, reply } })}
+          />
+        </Row>
+        <Row
+          label="Mail you’re waiting on"
+          description="Shows questions you sent that have no answer after 5 days."
+        >
+          <Toggle
+            label="Mail you’re waiting on"
+            on={settings?.nudges.waiting ?? true}
+            disabled={!settings}
+            onChange={(waiting) => settings && update({ nudges: { ...settings.nudges, waiting } })}
+          />
+        </Row>
+      </Group>
       <Group title="Search">
         <Row label="Include Spam and Trash">
           <Toggle

@@ -176,6 +176,7 @@ describe("an email's change, at once", () => {
       onlyDraft: false,
       signInCode: null,
       muted: false,
+      nudge: null,
     },
     labels: [work],
     messages: [email(1, { labelIds: [8] }), email(2)],

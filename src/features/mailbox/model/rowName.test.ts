@@ -46,6 +46,12 @@ describe("rowName", () => {
     );
   });
 
+  it("says a row needs a reply first, as it's shown apart from the rest", () => {
+    expect(rowName({ ...row, unread: true, needsReply: true })).toBe(
+      "unread, needs reply, Maya Chen, Lunch on Friday?, Nov 3",
+    );
+  });
+
   it("fills in a missing sender or subject", () => {
     expect(rowName({ ...row, senders: [], subject: "  " })).toBe(
       "(no sender), (no subject), Nov 3",

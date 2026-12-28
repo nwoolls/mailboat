@@ -959,3 +959,14 @@ CREATE TABLE IF NOT EXISTS email_events (
 );
 CREATE INDEX IF NOT EXISTS email_events_email ON email_events (account_id, gmail_message_id);
 "#;
+
+/// Emails whose nudge was dismissed ("No reply needed", "Stop waiting";
+/// `nudges::dismiss`), by Gmail's ID, so it holds after a full resync.
+pub const MIGRATION_V47: &str = r#"
+CREATE TABLE IF NOT EXISTS nudges_dismissed (
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  gmail_message_id TEXT NOT NULL,
+  dismissed_at INTEGER NOT NULL,
+  PRIMARY KEY (account_id, gmail_message_id)
+);
+"#;

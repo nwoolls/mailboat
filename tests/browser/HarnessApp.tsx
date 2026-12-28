@@ -217,6 +217,7 @@ export function Harness({
       <div style={{ height: 600, width: 420, display: "flex", flexDirection: "column" }}>
         <ThreadList
           viewKey="harness"
+          view={{ kind: "system", label: "inbox" }}
           placeholder={false}
           threads={listRows as never}
           accounts={new Map([[account.id, account]])}

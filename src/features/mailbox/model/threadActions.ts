@@ -167,7 +167,9 @@ export function leavesView(action: ThreadAction, view: MailView): boolean {
     // Muting archives, as Gmail's Mute does; unmuting leaves it where it
     // is (the mute label's own view is read again after the action).
     case "mute":
-      return action.muted && system === "inbox";
+      return (
+        action.muted && (system === "inbox" || view.kind === "toReply" || view.kind === "waiting")
+      );
     case "labels":
       return view.kind === "userLabel" && action.remove.some((l) => l.id === view.labelId);
     // Every other label comes off, so it leaves any label's view but the

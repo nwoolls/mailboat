@@ -14,6 +14,7 @@ use crate::model::{
     LabelSidebar, LabelUnread, ListCursor, ListQuery, MailView, MessageMeta, SystemLabel,
     ThreadDetail, ThreadId, ThreadPage, ThreadSender, ThreadSummary,
 };
+use crate::nudges::{self, NudgeKind};
 use crate::unsubscribe::Unsubscribe;
 
 const MAX_LIMIT: u32 = 500;
@@ -210,6 +211,8 @@ fn thread_from_row(row: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         // Filled in by `add_code`, which needs the newest message.
         sign_in_code: None,
         muted: row.get(16)?,
+        // Filled in by `nudges::mark`, which reads the settings.
+        nudge: None,
     })
 }
 
@@ -341,6 +344,17 @@ fn list(
             clauses.push(IN_ALL_MAIL.into());
             let inbox = if visible { VISIBLE_IN_INBOX } else { IN_INBOX };
             clauses.push(format!("NOT {inbox}"));
+        }
+        // Worked out in Rust, as an email's words decide it: a handful of
+        // conversations from the last few weeks at most.
+        MailView::ToReply | MailView::Waiting => {
+            let kind = match &query.view {
+                MailView::ToReply => NudgeKind::Reply,
+                _ => NudgeKind::Waiting,
+            };
+            let ids = nudges::threads(conn, &query.accounts, kind, super::now_millis())?;
+            clauses.push(format!("t.id IN ({})", placeholders(ids.len())));
+            values.extend(ids.iter().map(|id| Value::Integer(id.0)));
         }
         MailView::Search {
             text,

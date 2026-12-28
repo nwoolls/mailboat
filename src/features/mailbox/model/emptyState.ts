@@ -75,6 +75,10 @@ export function emptyStateFor(view: MailView, syncing = false, noAccounts = fals
         title: "Nothing here yet",
         detail: "Mail shows up here as it syncs.",
       };
+    case "toReply":
+      return { icon: "caughtUp", title: "No replies needed" };
+    case "waiting":
+      return { icon: "caughtUp", title: "Not waiting on anyone" };
     case "userLabel":
       return {
         icon: "label",

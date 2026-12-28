@@ -28,6 +28,7 @@ import { anchorBelow, type MenuAnchor } from "../../../shared/ui/Menu";
 import { ThreadSummaryCard } from "../../ai/ui/ThreadSummaryCard";
 import { isMuteLabel } from "../../mailbox/model/mute";
 import { MuteBanner } from "./MuteBanner";
+import { NudgeBanner } from "./NudgeBanner";
 import { UnsubscribeLink } from "./Unsubscribe";
 import { EMAIL_LOADING_ATTR, MessageFrame } from "./MessageFrame";
 import { REPLY_STOP, useReaderKeyboard } from "./useReaderKeyboard";
@@ -480,6 +481,11 @@ function ThreadBody({
                   : act({ ids: [threadId], action: { kind: "mute", muted: false } })
               }
             />
+          </div>
+        )}
+        {data.thread.nudge && !leaving && (
+          <div style={{ zoom }}>
+            <NudgeBanner nudge={data.thread.nudge} />
           </div>
         )}
         <ThreadSummaryCard detail={data} zoom={zoom} />

@@ -753,6 +753,28 @@ async fn muting_in_the_demo_labels_and_archives_the_conversation() {
 }
 
 #[tokio::test]
+async fn the_demo_has_mail_to_reply_to_and_mail_waiting_for_an_answer() {
+    let (google, data) = start().await;
+    let db = Db::open_in_memory().unwrap();
+    demo::prepare(&db, &http(), &google, &data).await.unwrap();
+    let subjects = |view: MailView| -> Vec<String> {
+        let query = ListQuery {
+            accounts: AccountFilter::All,
+            view,
+            cursor: None,
+            limit: 50,
+        };
+        let page = query::list_threads(&db.conn(), &query).unwrap();
+        page.threads.into_iter().map(|t| t.subject).collect()
+    };
+    assert_eq!(subjects(MailView::ToReply), ["Photos for the launch page"]);
+    assert_eq!(
+        subjects(MailView::Waiting),
+        ["That book I mentioned", "Font license for Fernhill"]
+    );
+}
+
+#[tokio::test]
 async fn a_first_run_demo_starts_empty_and_each_sign_in_adds_the_next_account() {
     let (google, data) = start().await;
     let db = Db::open_in_memory().unwrap();

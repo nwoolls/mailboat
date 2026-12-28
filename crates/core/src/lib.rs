@@ -26,6 +26,7 @@ pub mod mcp;
 pub mod model;
 pub mod mute;
 pub mod notices;
+pub mod nudges;
 pub mod owner_only;
 /// Checks for the readers of untrusted text other than HTML: for the property
 /// tests and the fuzz targets in `fuzz/` (the `fuzzing` feature). Not in the app.

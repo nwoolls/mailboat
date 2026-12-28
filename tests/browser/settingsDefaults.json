@@ -35,5 +35,9 @@
   "updateChannel": "stable",
   "showWhatsNew": true,
   "inboxCategories": [],
-  "taskApp": null
+  "taskApp": null,
+  "nudges": {
+    "reply": true,
+    "waiting": true
+  }
 }

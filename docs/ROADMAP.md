@@ -14487,7 +14487,7 @@ Releasing).*
       Tried by the owner on a real Google Calendar in 0.7.0-beta.6,
       2026-12-28: it works.
 
-- [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply
+- [x] Waiting on you and waiting on them, like Gmail's nudges *(To Reply
       from the GotEmail and bytemail notes in "Later / unscheduled", and
       nudges from "Only in Gmail's own app"; owner, 2026-12-10)* *(Moved
       out of 0.6.0 by the owner on 2026-12-14, before it was built.)*
@@ -14509,6 +14509,20 @@ Releasing).*
       the number of days, and what to leave out (mailing lists, receipts,
       newsletters, automatic replies).
       *(moved from "Later / unscheduled", if there's room, 2026-12-17)*
+      Built on 2026-12-28 (`docs/ARCHITECTURE.md` → Mail that waits for an
+      answer). The owner wanted it only if it's unobtrusive and rarely
+      wrong, tried the rule on their own mail and picked the layout from
+      mockups:
+      - The sidebar has To Reply and Waiting, each only while something is
+        in it, and with no count. Their rows show "Received 3 days ago" or
+        "Sent 5 days ago" in place of the date.
+      - In the Inbox, a conversation in To Reply has a small gray "Needs
+        reply". One in Waiting has no mark there.
+      - An open conversation has a line with "No reply needed" or "Stop
+        waiting", which takes it out until a new email, and can be undone.
+      - Settings → Viewing → Replies has a switch for each, both on.
+      Nothing notifies, moves mail or adds to the unread counts. Left to do:
+      the owner tries it on a real account in the next beta.
 
 - [x] Tab from To goes to the subject *(owner, 2026-12-19)*. Tab used to
       stop on the closed Cc and Bcc buttons (and, in a reply, the
@@ -14627,6 +14641,12 @@ Releasing).*
         card and the `docs/FEATURES.md` line can cover tasks and events
         together. All of it shows in demo mode: right-click "Reminder: your
         cleaning on Thursday" and choose Create an event….
+      - To Reply and Waiting: a feature card and a `docs/FEATURES.md` line.
+        Nothing new leaves the computer. The policy's list of what is stored
+        may need the emails you dismissed (Gmail's ID of each, deleted with
+        the account). All of it shows in demo mode: Lena
+        Fischer's "Photos for the launch page" needs a reply, and two emails
+        to Ben Adler and Sam Okafor wait for an answer.
 
 ## 1.0.0
 
@@ -15805,9 +15825,8 @@ runs, as with Snooze and Schedule send above.
 - Confidential mode: can't be built outside Gmail, and such emails arrive
   as a link to read in Gmail.
 - Templates: Mailboat's own, in 0.4.0 ("Templates").
-- Nudges (Gmail brings back mail you haven't answered): in "Later /
-  unscheduled" (moved out of 0.6.0), worked out from the cache ("Waiting
-  on you and waiting on them"). "Remind me if no reply" in the bytemail
+- Nudges (Gmail brings back mail you haven't answered): in 0.7.0, worked
+  out from the cache ("Waiting on you and waiting on them"). "Remind me if no reply" in the bytemail
   notes is the version with a time the person picks.
 - Smart Compose: the AI writing features cover a similar need.
 

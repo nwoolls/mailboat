@@ -38,3 +38,16 @@ it("lists unified views only with several accounts, then each account's views an
   expect(two.find((d) => d.title === "Bills")?.detail).toBe("b@y.example");
   expect(new Set(two.map((d) => d.key)).size).toBe(two.length);
 });
+
+it("lists To Reply and Waiting only where something is in them", () => {
+  const accounts = [account(1, "a@x.example"), account(2, "b@y.example")];
+  const named = (nudges: Parameters<typeof destinations>[2]) =>
+    destinations(accounts, [], nudges)
+      .filter((d) => d.title === "To Reply" || d.title === "Waiting")
+      .map((d) => `${d.title}, ${d.detail}`);
+  expect(named([])).toEqual([]);
+  expect(named([{ accountId: 2, reply: 1, waiting: 0 }])).toEqual([
+    "To Reply, All accounts",
+    "To Reply, b@y.example",
+  ]);
+});

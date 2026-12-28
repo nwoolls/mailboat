@@ -1,5 +1,6 @@
 import { HugeiconsIcon, type HugeiconsIconProps, type IconSvgElement } from "@hugeicons/react";
 import Add01 from "@hugeicons/core-free-icons/Add01Icon";
+import Clock01 from "@hugeicons/core-free-icons/Clock01Icon";
 import Copy01 from "@hugeicons/core-free-icons/Copy01Icon";
 import LinkSquare02 from "@hugeicons/core-free-icons/LinkSquare02Icon";
 import SquareLock02 from "@hugeicons/core-free-icons/SquareLock02Icon";
@@ -210,6 +211,8 @@ export const AccountsIcon = wrap(UserMultiple);
 export const NotificationIcon = wrap(Notification01);
 /** A muted conversation (`mail_core::mute`), and Mute. */
 export const MutedIcon = wrap(NotificationOff01);
+/** The Waiting view: mail with no answer yet (`mail_core::nudges`). */
+export const WaitingIcon = wrap(Clock01);
 export const AppearanceIcon = wrap(Palette);
 export const KeyboardIcon = wrap(Keyboard);
 export const RulesIcon = wrap(Filter);

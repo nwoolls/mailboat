@@ -472,7 +472,7 @@
               "to": ["sam"],
               "ago": "5d",
               "subject": "That book I mentioned",
-              "text": "Hey Sam,\n\nThe book I was talking about is \"The Design of Everyday Things\". You can borrow mine.\n\nAlex"
+              "text": "Hey Sam,\n\nThe book I was talking about is \"The Design of Everyday Things\". You can borrow mine. Want me to bring it next week?\n\nAlex"
             }
           ]
         },
@@ -687,6 +687,31 @@
               "ago": "1w",
               "subject": "1:1 notes",
               "text": "Thanks for today, Alex. Notes:\n\n- You'll lead the Fernhill rebrand through launch\n- Let's find you a conference talk for spring\n- Next 1:1 in two weeks\n\nPriya"
+            }
+          ]
+        },
+        {
+          "labels": ["INBOX", "Clients/Fernhill"],
+          "summary": "Lena asks which photos to use on the launch page.",
+          "messages": [
+            {
+              "from": "lena",
+              "ago": "4d",
+              "subject": "Photos for the launch page",
+              "text": "Hi Alex,\n\nOur photographer sent a folder of forty pictures of the café. Which three should we use on the launch page?\n\nLena"
+            }
+          ]
+        },
+        {
+          "labels": ["Clients/Fernhill"],
+          "summary": "You asked Ben whether the font license covers packaging.",
+          "messages": [
+            {
+              "from": "me",
+              "to": ["ben"],
+              "ago": "6d",
+              "subject": "Font license for Fernhill",
+              "text": "Hi Ben,\n\nFernhill wants the typeface on cups and bags too. Could you check whether our license covers packaging?\n\nAlex"
             }
           ]
         },

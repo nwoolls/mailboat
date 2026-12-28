@@ -112,6 +112,7 @@ export const keys = {
   // Under the unread counts' key, so whatever refreshes those (new mail,
   // an action) refreshes these too.
   savedSearchCounts: ["unreadCounts", "savedSearches"] as const,
+  nudgeCounts: ["unreadCounts", "nudges"] as const,
   appInfo: ["appInfo"] as const,
   whatsNewPage: (version: string) => ["whatsNewPage", version] as const,
   thirdPartyNotices: ["thirdPartyNotices"] as const,
@@ -261,6 +262,27 @@ export function useCategoryCounts(enabled: boolean) {
     // unread counts already have the Inbox's.
     enabled: IS_TAURI && enabled,
   });
+}
+
+/**
+ * Conversations in To Reply and Waiting, per account, for the sidebar.
+ * Under the unread counts' key, so whatever refreshes those refreshes these.
+ */
+export function useNudgeCounts() {
+  return useQuery({
+    queryKey: keys.nudgeCounts,
+    queryFn: () => unwrap(commands.nudgeCounts()),
+    enabled: IS_TAURI,
+  });
+}
+
+/** Takes an email's conversation out of To Reply or Waiting, or puts it back. */
+export function useDismissNudge() {
+  const qc = useQueryClient();
+  return async (message: MessageId, dismissed: boolean) => {
+    await unwrap(commands.nudgeDismiss(message, dismissed));
+    readAgainWhenIdle(qc);
+  };
 }
 
 /**
@@ -851,6 +873,9 @@ export function useSaveAppSettings() {
       // A smaller limit trims the cache at once.
       if (context?.previous?.imageCacheMb !== next.imageCacheMb)
         void qc.invalidateQueries({ queryKey: keys.imageCache });
+      // To Reply, Waiting and the marks on rows are worked out in Rust.
+      if (JSON.stringify(context?.previous?.nudges) !== JSON.stringify(next.nudges))
+        readAgainWhenIdle(qc);
       // Inbox categories sort the Inbox's lists and counts in Rust.
       if (
         JSON.stringify(context?.previous?.inboxCategories) !== JSON.stringify(next.inboxCategories)
