@@ -4,6 +4,7 @@ import { AdvancedIcon, CheckIcon, PrivacyIcon } from "../../../shared/ui/icons";
 import { BUILT_IN_ICON } from "../../settings/model/appIcon";
 import { previewFor } from "../../settings/ui/AppIconPicker";
 import type { LicensePrice } from "../../../platform/tauri/bindings";
+import { STORE_NAME } from "../../../platform/tauri/bindings";
 import type { Route } from "../model/onboarding";
 
 /**
@@ -145,8 +146,9 @@ export function RouteStage({
         className="onb-rise mt-6 max-w-[36rem] text-center text-[12px] text-content/55"
         style={{ animationDelay: "180ms" }}
       >
-        {onTrial && !price && "The trial needs no card. "}Polar sells the subscription; {APP_NAME}{" "}
-        never sends Polar your mail or anything from your Google accounts.
+        {onTrial && !price && "The trial needs no card. "}
+        {STORE_NAME} sells the subscription; {APP_NAME} never sends {STORE_NAME} your mail or
+        anything from your Google accounts.
       </p>
     </div>
   );

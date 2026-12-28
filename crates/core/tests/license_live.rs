@@ -13,7 +13,7 @@
 use mail_core::auth::pinned;
 use mail_core::auth::tokens::{MemoryStore, SecretStore};
 use mail_core::db::Db;
-use mail_core::license::{self, polar, Endpoint, LastAnswer, Status, KEY_SECRET};
+use mail_core::license::{self, store, Endpoint, LastAnswer, Status};
 
 const SANDBOX: &str = "https://sandbox-api.polar.sh";
 
@@ -70,15 +70,15 @@ async fn sandbox_activate_check_again_and_deactivate() {
         .await
         .expect("deactivate");
     assert_eq!(license::record(&db.conn()).unwrap(), None);
-    assert_eq!(secrets.get(KEY_SECRET).unwrap(), None);
+    assert_eq!(secrets.get(store::KEY_SECRET).unwrap(), None);
 
     // Polar now refuses the removed activation, the way the app sees a
     // device removed in the customer portal.
-    let answer = polar::validate(&http, &endpoint, &key, &r.activation_id)
+    let answer = store::validate(&http, &endpoint, &key, &r.activation_id)
         .await
         .expect("validate");
     println!("removed activation validates as: {answer:?}");
-    assert_eq!(answer, polar::Answer::Refused);
+    assert_eq!(answer, store::Answer::Refused);
 }
 
 #[tokio::test]
@@ -87,14 +87,14 @@ async fn sandbox_a_fourth_computer_is_refused() {
     let (endpoint, key, http) = setup();
     let mut ids = Vec::new();
     for _ in 0..3 {
-        let a = polar::activate(&http, &endpoint, &key, polar::device_label())
+        let a = store::activate(&http, &endpoint, &key, store::device_label())
             .await
             .expect("one of three");
         ids.push(a.activation_id);
     }
-    let fourth = polar::activate(&http, &endpoint, &key, polar::device_label()).await;
+    let fourth = store::activate(&http, &endpoint, &key, store::device_label()).await;
     for id in &ids {
-        polar::deactivate(&http, &endpoint, &key, id)
+        store::deactivate(&http, &endpoint, &key, id)
             .await
             .expect("cleanup");
     }
@@ -108,11 +108,11 @@ async fn sandbox_a_fourth_computer_is_refused() {
 #[ignore]
 async fn sandbox_an_unknown_key_is_not_recognized() {
     let (endpoint, _key, http) = setup();
-    let err = polar::activate(
+    let err = store::activate(
         &http,
         &endpoint,
         "MADEUP-00000000-0000-0000-0000-000000000000",
-        polar::device_label(),
+        store::device_label(),
     )
     .await
     .expect_err("a made-up key");

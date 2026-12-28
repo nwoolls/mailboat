@@ -15,44 +15,47 @@
 
 use serde::Deserialize;
 
+use super::store::{Activated, Answer, Build, Granted, CANT_USE_HERE, NOT_RECOGNIZED};
 use super::Endpoint;
 use crate::auth::pinned::net_error;
 use crate::error::{CoreError, Result};
 
-/// Polar's 403 to an activation: every device the license allows is taken,
-/// or the license is no longer active. Polar doesn't tell the two apart.
-pub const CANT_USE_HERE: &str = "This license can't be used on this computer. It may already \
-    be in use on as many computers as it allows, or it may no longer be active.";
+/// The store's name, as the screens show it.
+pub const NAME: &str = "Polar";
 
-/// Polar's 404 to an activation: it doesn't know the key.
-pub const NOT_RECOGNIZED: &str =
-    "This license key wasn't recognized. Check that it was copied in full.";
+/// The keychain entry that holds the license key.
+pub const KEY_SECRET: &str = "polar-license-key";
 
-/// What Settings shows of a key Polar accepted.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Granted {
-    /// The key as Polar shows it, partly hidden.
-    pub display_key: String,
-    /// The email address the license was bought with, if Polar gave one.
-    pub email: Option<String>,
-    /// How many computers the license covers; none when it has no limit.
-    pub device_limit: Option<i64>,
-}
+/// Polar's production API, used unless the build names another (its
+/// sandbox, `https://sandbox-api.polar.sh`).
+pub const API: &str = "https://api.polar.sh";
 
-/// What Polar said about a key on this device.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Answer {
-    /// The key is valid, and so is this device's activation.
-    Granted(Granted),
-    /// Polar doesn't accept the key or this device's activation any more.
-    Refused,
-}
+/// What this build was given about the store (docs/DEVELOPMENT.md): its
+/// organization in Polar, one of its checkout links, its customer portal,
+/// and its prices.
+pub const BUILD: Build = Build {
+    api: option_env!("PAID_POLAR_API"),
+    organization: option_env!("PAID_POLAR_ORGANIZATION"),
+    checkout: option_env!("PAID_POLAR_CHECKOUT"),
+    portal: option_env!("PAID_POLAR_PORTAL"),
+    monthly_price: option_env!("PAID_POLAR_MONTHLY_PRICE"),
+    yearly_price: option_env!("PAID_POLAR_YEARLY_PRICE"),
+};
 
-/// A device that Polar has just counted against the license.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Activated {
-    pub activation_id: String,
-    pub key: Granted,
+/// Whether `word` is shaped like Polar's own keys: a UUID, alone or after a
+/// prefix and a hyphen.
+pub fn looks_like_key(word: &str) -> bool {
+    const UUID: usize = 36;
+    let Some(start) = word.len().checked_sub(UUID) else {
+        return false;
+    };
+    let Some(uuid) = word.get(start..) else {
+        return false;
+    };
+    let shaped = uuid.split('-').map(str::len).eq([8, 4, 4, 4, 12])
+        && uuid.chars().all(|c| c == '-' || c.is_ascii_hexdigit());
+    let prefix_ok = start == 0 || (start > 1 && word[..start].ends_with('-'));
+    shaped && prefix_ok
 }
 
 /// The parts of Polar's license key the app reads; the rest of the
@@ -134,8 +137,8 @@ pub async fn validate(
 }
 
 /// Counts this device against the license. Polar refuses with 403 when the
-/// key is no longer active or every device it allows is taken, and with 404
-/// when it doesn't know the key.
+/// key is no longer active or every device it allows is taken (it doesn't
+/// tell the two apart), and with 404 when it doesn't know the key.
 pub async fn activate(
     http: &reqwest::Client,
     endpoint: &Endpoint,
@@ -187,16 +190,5 @@ pub async fn deactivate(
     match response.status().as_u16() {
         204 | 404 => Ok(()),
         status => Err(unexpected(status)),
-    }
-}
-
-/// The name Polar shows for this device in its customer portal, where the
-/// person can remove a device: the kind of computer, nothing that names
-/// the person or the machine.
-pub fn device_label() -> &'static str {
-    match std::env::consts::OS {
-        "macos" => "Mac",
-        "windows" => "Windows PC",
-        _ => "Linux computer",
     }
 }

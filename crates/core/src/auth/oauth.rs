@@ -934,7 +934,7 @@ mod tests {
             api: format!("https://localhost:{}", server.port),
             organization_id: "00000000-0000-4000-8000-000000000000".into(),
         };
-        let err = crate::license::polar::activate(&pinned, &polar, "KEY", "Mac")
+        let err = crate::license::store::activate(&pinned, &polar, "KEY", "Mac")
             .await
             .unwrap_err();
         assert_eq!(err.kind(), "paid_route");

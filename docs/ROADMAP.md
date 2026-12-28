@@ -4138,6 +4138,10 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       card, and 100% discount codes for free licenses (owner, friends,
       testers). A sandbox purchase first, which also confirms a fully
       discounted subscription keeps its key; price decided then
+- [x] Keep what is specific to Polar in one module, so the store can be
+      replaced if Polar can't be used *(owner, 2026-12-28)*. Nothing changes
+      on screen. What a move to another store still takes is in
+      `docs/PAID.md` → Changing the store
 - [ ] License in the app: key in the keychain, checked with Polar's
       public API about once a day, 7 days' grace offline; Settings shows
       the license, "Remove this Mac" and a link to Polar's customer

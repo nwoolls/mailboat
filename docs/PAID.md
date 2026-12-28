@@ -314,6 +314,41 @@ people already using the free route.
   Google verification; changing the consent screen's links, name, logo or
   home page, or adding a permission, does.
 
+### Changing the store
+
+The app takes the store's name from one place, so that Polar can be replaced
+if it can't be used (owner, 2026-12-28). One store is built in at a time.
+`mail_core::license::store` says what the app needs from it, and
+`mail_core::license::polar` is Polar's version: its requests, its name, what
+its keys look like, and the settings a build is given. The screens take the
+name from there (`STORE_NAME`).
+
+A store has to offer license checks that need no secret (there is no server
+to keep one on), an activation for each computer, an answer that tells "no"
+apart from an outage, and a customer portal.
+
+To move to another store, write its module and name it in `store.rs`, then
+change what is still Polar's:
+
+- the price lookup in `scripts/paid-client.sh`, the `PAID_POLAR_…` settings
+  in `.github/workflows/release.yml`, and their steps in `docs/DEVELOPMENT.md`
+- screen text that depends on the store: where the license key is shown, the
+  trial without a card, prices in US dollars, renewing in the portal, and
+  what the store receives (Settings → Privacy)
+- how a pasted key is cleaned up (`bare` in `license/mod.rs`), if the new
+  store's keys can end in punctuation
+- how soon the app asks again when someone comes back from paying
+- the keychain entry: if the new module uses another, deleting the app's data
+  must still delete Polar's
+- the tests that answer as Polar does, and the ones that expect its name
+- internal names and comments, such as `polarUse` in Settings → Privacy
+- this file, and the website's terms and privacy policy once they name Polar
+
+A license is saved with the API address and seller ID it was activated with,
+and a build with a different address or seller ID ignores it and doesn't send
+its key. The store's name isn't saved, so the new store must differ from Polar
+in one of the two.
+
 ### What's new
 
 - The in-app What's new (moved from "Later / unscheduled" into 1.0.0) is
