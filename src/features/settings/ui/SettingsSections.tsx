@@ -142,7 +142,7 @@ export function GeneralSection() {
           label="Update channel"
           description={
             settings?.updateChannel === "beta"
-              ? "Switching back to Stable waits for its next release."
+              ? "Switching to Stable never installs an older version."
               : "Beta gets test versions first, which may have bugs."
           }
         >
@@ -537,8 +537,8 @@ function AccountGroup({
           label="Warn about outside recipients"
           description={
             account.missingPermissions.includes("contacts")
-              ? "Marks people outside your domain, contacts too until you sign in again."
-              : "Marks people outside your domain who aren’t in your contacts."
+              ? "Marks people outside your domains, even your contacts."
+              : "Marks people outside your domains who aren’t in your contacts."
           }
         >
           <Toggle
@@ -862,7 +862,7 @@ export function ViewingSection() {
         </Row>
         <Row
           label="Email colors"
-          description="Adapted changes emails to suit dark mode. Original shows them as they were sent."
+          description="Adapted changes emails to suit dark mode. Original keeps the sender’s colors."
         >
           <Segmented
             label="Email colors"

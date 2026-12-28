@@ -43,6 +43,8 @@ function wordings(node: Node | null | undefined): string[] {
         [quasis[0]!.value.cooked],
       );
     }
+    case "BinaryExpression":
+      return node.operator === "+" ? all([node.left as Node, node.right as Node]) : [VALUE];
     case "ConditionalExpression":
       return [...wordings(node.consequent as Node), ...wordings(node.alternate as Node)];
     case "LogicalExpression":
@@ -64,8 +66,8 @@ function wordings(node: Node | null | undefined): string[] {
 }
 
 /** The texts in a file: each `description`, and each paragraph. */
-function textsIn(file: string): string[] {
-  const { program, errors } = parseSync(file, readFileSync(file, "utf8"));
+function textsIn(file: string, source = readFileSync(file, "utf8")): string[] {
+  const { program, errors } = parseSync(file, source);
   expect(errors, file).toEqual([]);
   const texts: string[] = [];
   const visit = (value: unknown) => {
@@ -126,6 +128,15 @@ function helperTexts(): string[] {
     trainingNote(["chatgpt", "claude"]) ?? "",
   ];
 }
+
+it("reads each way of writing a description", () => {
+  const texts = (description: string) => textsIn("a.tsx", `<Row description=${description} />`);
+  expect(texts('"One."')).toEqual(["One."]);
+  expect(texts('{"One. " + "Two."}')).toEqual(["One. Two."]);
+  expect(texts("{`One ${name}.`}")).toEqual([`One ${VALUE}.`]);
+  expect(texts('{on ? "One." : "Two."}')).toEqual(["One.", "Two."]);
+  expect(texts('{<>One.{on && " Two."}</>}')).toEqual(["One.", "One. Two."]);
+});
 
 // When this fails, shorten the text or leave it out: say only what the label
 // and the control don't. Don't raise the limits.

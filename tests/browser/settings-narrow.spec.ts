@@ -111,8 +111,10 @@ for (const id of SECTIONS) {
       expect(problems).toEqual([]);
       // With room for both, a row keeps its control beside its text: the
       // wrap is for narrow widths only (review, round 1).
-      if (id === "ai" && width === 720) {
-        const row = page.locator("[data-settings-row]", { hasText: "In the list" });
+      // One with a description, and one that is only a label.
+      const wide = width === 720 && { ai: "In the list", viewing: "Mark as read" }[id];
+      if (wide) {
+        const row = page.locator("[data-settings-row]", { hasText: wide });
         const text = await row.locator("[data-settings-row-text]").boundingBox();
         const control = await row.locator("[data-settings-row-control]").boundingBox();
         expect(control!.x).toBeGreaterThanOrEqual(text!.x + text!.width - 1);
