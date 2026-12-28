@@ -14677,6 +14677,12 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       convention, so it's a choice and not the default as on the Mac.
       Mockup first.
 
+- [ ] Calendar events over several days *(owner, 2026-12-28; follows
+      0.7.0's "Create a calendar event from an email")*. The form has one
+      day, so for "16–23 May" AI fills in only the first. It needs an end
+      date in the form, in the saved event and on the email's line, and AI
+      reading the last day of a range. Mockup first.
+
 - [ ] What the toolbar's More menu holds *(owner, 2026-12-27)*: compare it
       with the right-click menu, and decide for each action that is only in
       the right-click menu whether More should have it too. "Create a task…"
