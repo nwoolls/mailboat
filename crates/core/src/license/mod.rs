@@ -1,65 +1,61 @@
-//! The paid option's license (docs/PAID.md → The license): a Polar license
-//! key, kept in the keychain, activated on this device and checked with
-//! Polar about once a day. The paid client is used while Polar's last yes
-//! is less than 7 days old (`GRACE`): through a day without a connection,
-//! and through the days after Polar starts saying no (a subscription that
-//! ended, a trial that ran out, this device removed), which then takes the
-//! same path once the 7 days are over.
+//! The paid option's license (docs/PAID.md → The license): a license key, kept
+//! in the keychain, activated on this device and checked with the store about
+//! once a day. The paid client is used while the store's last yes is less than
+//! 7 days old (`GRACE`): through a day without a connection, and through the
+//! days after the store starts saying no (a subscription that ended, a trial
+//! that ran out, this device removed), which then takes the same path once the
+//! 7 days are over.
 //!
-//! Only a build with the paid client and a Polar organization has an
-//! `Endpoint`, and nothing here contacts Polar before someone activates a
-//! key: the free route makes no request it didn't make before.
+//! Only a build with the paid client and the store's organization
+//! (`store::BUILD`) has an `Endpoint`, and nothing here contacts the store
+//! before someone activates a key: the free route makes no request it didn't
+//! make before.
 
-pub mod polar;
+mod polar;
+pub mod store;
 
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::auth::tokens::SecretStore;
 use crate::db::{now_millis, Db};
 use crate::error::{CoreError, Result};
+use store::{looks_like_key, KEY_SECRET};
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
 
-/// How long the paid client stays in use after Polar's last yes.
+/// How long the paid client stays in use after the store's last yes.
 pub const GRACE: i64 = 7 * DAY;
-/// How often Polar is asked.
+/// How often the store is asked.
 pub const CHECK_EVERY: i64 = DAY;
-/// How soon to ask again after Polar couldn't be reached.
+/// How soon to ask again after the store couldn't be reached.
 pub const RETRY_EVERY: i64 = 60 * 60 * 1000;
 
-/// How soon Polar is asked again when someone comes back to the app and its
+/// How soon the store is asked again when someone comes back to the app and its
 /// last answer wasn't a yes: they may have renewed meanwhile.
 pub const BACK_EVERY: i64 = 60 * 1000;
-/// The same when the app had opened one of Polar's pages for them: Polar
-/// may take a moment to count a payment, so it's asked a few times.
-pub const BACK_FROM_POLAR_EVERY: i64 = 5 * 1000;
+/// The same when the app had opened one of the store's pages for them: the
+/// store may take a moment to count a payment, so it's asked a few times.
+pub const BACK_FROM_STORE_EVERY: i64 = 5 * 1000;
 
-/// The keychain entry that holds the license key.
-pub const KEY_SECRET: &str = "polar-license-key";
-
-/// Polar, as this build talks to it.
+/// The store, as this build talks to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
-    /// The API's address: Polar's own, or its sandbox for a test build.
+    /// The API's address: the store's own, or its sandbox for a test build.
     pub api: String,
-    /// The store's organization in Polar.
+    /// Which of the store's sellers this is (Polar's organization ID).
     pub organization_id: String,
 }
 
-/// Polar's production API.
-pub const POLAR_API: &str = "https://api.polar.sh";
-
 impl Endpoint {
-    /// The build's, set while building: `PAID_POLAR_ORGANIZATION`, and
-    /// `PAID_POLAR_API` for Polar's sandbox (`https://sandbox-api.polar.sh`).
+    /// The build's, set while building (`store::BUILD`).
     /// None in a build without the paid client, or without an organization.
     /// It can't be changed when the app runs: a license from a store of
     /// someone's own would otherwise pass.
     pub fn built_in() -> Option<Endpoint> {
         Self::from_parts(
             crate::auth::paid::available(),
-            option_env!("PAID_POLAR_API"),
-            option_env!("PAID_POLAR_ORGANIZATION"),
+            store::BUILD.api,
+            store::BUILD.organization,
         )
     }
 
@@ -75,7 +71,7 @@ impl Endpoint {
         let api = api
             .map(str::trim)
             .filter(|a| !a.is_empty())
-            .unwrap_or(POLAR_API);
+            .unwrap_or(store::API);
         api.starts_with("https://").then(|| Endpoint {
             api: api.to_string(),
             organization_id: organization.to_string(),
@@ -83,23 +79,16 @@ impl Endpoint {
     }
 }
 
-/// Polar's checkout for this build, set while building with the endpoint
-/// (`PAID_POLAR_CHECKOUT`, one of the store's checkout links), where the
-/// trial starts. None without the endpoint, or when it isn't set.
+/// The store's checkout for this build (`store::BUILD`), where the trial
+/// starts. None without the endpoint, or when it isn't set.
 pub fn checkout_page() -> Option<&'static str> {
-    page(
-        Endpoint::built_in().is_some(),
-        option_env!("PAID_POLAR_CHECKOUT"),
-    )
+    page(Endpoint::built_in().is_some(), store::BUILD.checkout)
 }
 
-/// Polar's customer portal for this build (`PAID_POLAR_PORTAL`), where
+/// The store's customer portal for this build (`store::BUILD`), where
 /// people find their key, change their plan and remove computers.
 pub fn portal_page() -> Option<&'static str> {
-    page(
-        Endpoint::built_in().is_some(),
-        option_env!("PAID_POLAR_PORTAL"),
-    )
+    page(Endpoint::built_in().is_some(), store::BUILD.portal)
 }
 
 /// What the subscription costs, as the screens show it ("$3").
@@ -110,14 +99,14 @@ pub struct Price {
 }
 
 /// The price this build shows beside the checkout, set while building
-/// (`PAID_POLAR_MONTHLY_PRICE` and `PAID_POLAR_YEARLY_PRICE`, in US
-/// dollars: `3` or `3.50`). None without the checkout, or unless both are
-/// amounts. Polar's checkout shows what is really charged.
+/// (`store::BUILD`, in US dollars: `3` or `3.50`). None without the checkout,
+/// or unless both are amounts. The store's checkout shows what is really
+/// charged.
 pub fn price() -> Option<Price> {
     price_from(
         checkout_page().is_some(),
-        option_env!("PAID_POLAR_MONTHLY_PRICE"),
-        option_env!("PAID_POLAR_YEARLY_PRICE"),
+        store::BUILD.monthly_price,
+        store::BUILD.yearly_price,
     )
 }
 
@@ -149,16 +138,16 @@ fn page(endpoint: bool, url: Option<&'static str>) -> Option<&'static str> {
 }
 
 /// What a paste without one license key in it is told.
-pub const NOT_ONE_KEY: &str = "Paste only the license key, as Polar shows it.";
+pub fn not_one_key() -> String {
+    format!("Paste only the license key, as {} shows it.", store::NAME)
+}
 
-/// The license key in `text`. A paste that is one word is the key, as
-/// typed: Polar keeps a store's prefix as it was set, and a store can
-/// import keys of any shape. In a longer paste (a line from Polar's
-/// email), the one word shaped like Polar's own keys: a prefix, a hyphen
-/// and a UUID, or a UUID alone. A word is taken as it is when it has that
-/// shape, and otherwise without what wraps it (see `bare`). None when it
-/// can't tell: two different key-shaped words, or none. Nothing else in a
-/// paste is sent.
+/// The license key in `text`. A paste that is one word is the key, as typed,
+/// whatever its shape. In a longer paste (a line from an email), it's the one
+/// word shaped like the store's keys (`store::looks_like_key`). A word is taken
+/// as it is when it has that shape, and otherwise without what wraps it (see
+/// `bare`). None when it can't tell: two different key-shaped words, or none.
+/// Nothing else in a paste is sent.
 pub fn key_in(text: &str) -> Option<&str> {
     let text = text.trim();
     if !text.contains(char::is_whitespace) {
@@ -185,10 +174,11 @@ fn key_shaped(word: &str) -> &str {
     }
 }
 
-/// `word` without what wraps it: punctuation after it (a key ends in its
-/// UUID's last digit), then quotes and brackets only in matching pairs,
-/// from the outside in. A prefix may itself start with punctuation, so
-/// nothing in front is dropped without its partner after.
+/// `word` without what wraps it: punctuation after it (this assumes that no key
+/// of the store's ends in punctuation; Polar's end in a UUID), then quotes and
+/// brackets only in matching pairs, from the outside in. A prefix may itself
+/// start with punctuation, so nothing in front is dropped without its partner
+/// after.
 fn bare(word: &str) -> &str {
     const PAIRS: [(char, char); 7] = [
         ('(', ')'),
@@ -213,22 +203,7 @@ fn bare(word: &str) -> &str {
     }
 }
 
-/// A UUID, alone or after a prefix and a hyphen.
-fn looks_like_key(word: &str) -> bool {
-    const UUID: usize = 36;
-    let Some(start) = word.len().checked_sub(UUID) else {
-        return false;
-    };
-    let Some(uuid) = word.get(start..) else {
-        return false;
-    };
-    let shaped = uuid.split('-').map(str::len).eq([8, 4, 4, 4, 12])
-        && uuid.chars().all(|c| c == '-' || c.is_ascii_hexdigit());
-    let prefix_ok = start == 0 || (start > 1 && word[..start].ends_with('-'));
-    shaped && prefix_ok
-}
-
-/// Polar's last answer, as recorded.
+/// The store's last answer, as recorded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LastAnswer {
     Granted,
@@ -258,20 +233,20 @@ impl LastAnswer {
 /// the keychain). Times are milliseconds since 1970.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Record {
-    /// The Polar store it was activated with (`Endpoint`): a build with
+    /// The store it was activated with (`Endpoint`): a build with
     /// another one, or none, doesn't honor it or send its key anywhere.
     pub api: String,
     pub organization_id: String,
     pub activation_id: String,
-    /// The key as Polar shows it, partly hidden, for Settings.
+    /// The key as the store shows it, partly hidden, for Settings.
     pub display_key: String,
     /// The email address the license was bought with, for Settings.
     pub email: Option<String>,
     /// How many computers the license covers, for Settings.
     pub device_limit: Option<i64>,
-    /// When Polar last said yes.
+    /// When the store last said yes.
     pub granted_at: i64,
-    /// When Polar was last asked, and what came of it.
+    /// When the store was last asked, and what came of it.
     pub checked_at: i64,
     pub answer: LastAnswer,
     /// The latest time the app has seen, so setting the computer's clock
@@ -290,14 +265,15 @@ impl Record {
 pub enum Status {
     /// No license on this device.
     None,
-    /// Polar's last answer was yes. Usable until `until`.
+    /// The store's last answer was yes. Usable until `until`.
     Active { until: i64 },
-    /// Polar couldn't be reached since its last yes. Usable until `until`.
+    /// The store couldn't be reached since its last yes. Usable until `until`.
     Unverified { until: i64 },
-    /// Polar stopped accepting the key or this device. Usable until `until`.
+    /// The store stopped accepting the key or this device. Usable until
+    /// `until`.
     Refused { until: i64 },
-    /// 7 days have passed since Polar's last yes: the paid client isn't
-    /// used. `refused` says whether Polar said no, or couldn't be reached.
+    /// 7 days have passed since the store's last yes: the paid client isn't
+    /// used. `refused` says whether the store said no, or couldn't be reached.
     Ended { refused: bool },
 }
 
@@ -330,7 +306,7 @@ pub fn status(record: Option<&Record>, now: i64) -> Status {
     }
 }
 
-/// Whether Polar should be asked again at `now`.
+/// Whether the store should be asked again at `now`.
 pub fn check_due(record: &Record, now: i64) -> bool {
     let every = match record.answer {
         LastAnswer::Unreachable => RETRY_EVERY,
@@ -340,15 +316,16 @@ pub fn check_due(record: &Record, now: i64) -> bool {
     now < record.checked_at || now - record.checked_at >= every
 }
 
-/// Whether Polar should be asked as someone comes back to the app
-/// (`from_polar`: from a page of Polar's the app opened). Never while its
-/// last answer, still good, was a yes: that waits for the daily check.
-pub fn check_due_back(record: &Record, now: i64, from_polar: bool) -> bool {
+/// Whether the store should be asked as someone comes back to the app
+/// (`from_store`: from one of the store's pages, opened by the app). Never
+/// while its last answer, still good, was a yes: that waits for the daily
+/// check.
+pub fn check_due_back(record: &Record, now: i64, from_store: bool) -> bool {
     if matches!(status(Some(record), now), Status::Active { .. }) {
         return false;
     }
-    let every = if from_polar {
-        BACK_FROM_POLAR_EVERY
+    let every = if from_store {
+        BACK_FROM_STORE_EVERY
     } else {
         BACK_EVERY
     };
@@ -467,16 +444,16 @@ fn key(secrets: &dyn SecretStore) -> Result<String> {
 /// removed. (Two copies on one database is a developer's setup only.)
 static CHANGING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Activates `key` on this device: Polar counts the device against the
+/// Activates `key` on this device: the store counts the device against the
 /// license, then the key goes in the keychain and the activation in the
-/// database. A license already here stays until the new one is saved; then
-/// its place on Polar is freed (if that fails, it can be removed in Polar's
-/// customer portal). The same key again is checked, not counted twice,
-/// unless Polar refuses it (this device removed in the portal, say): then
-/// it's activated again, and unless Polar couldn't be reached and the
-/// license no longer allows the paid client: then it fails as a network
-/// error, as a new key would. If saving fails after Polar counted the
-/// device, the place is given back.
+/// database. A license already here stays until the new one is saved; then its
+/// place with the store is freed (if that fails, it can be removed in the
+/// store's customer portal). The same key again is checked, not counted twice,
+/// unless the store refuses it (this device removed in the portal, say): then
+/// it's activated again, and unless the store couldn't be reached and the
+/// license no longer allows the paid client: then it fails as a network error,
+/// as a new key would. If saving fails after the store counted the device, the
+/// place is given back.
 pub async fn activate(
     db: &Db,
     secrets: &dyn SecretStore,
@@ -484,7 +461,7 @@ pub async fn activate(
     endpoint: &Endpoint,
     key: &str,
 ) -> Result<Status> {
-    let key = key_in(key).ok_or_else(|| CoreError::Invalid(NOT_ONE_KEY.into()))?;
+    let key = key_in(key).ok_or_else(|| CoreError::Invalid(not_one_key()))?;
     if key.is_empty() {
         return Err(CoreError::Invalid("Enter a license key.".into()));
     }
@@ -495,13 +472,16 @@ pub async fn activate(
         let status = check_now(db, secrets, http, endpoint).await?;
         let answer = record_for(&db.conn(), endpoint)?.map(|r| r.answer);
         if answer == Some(LastAnswer::Unreachable) && !status.allows_paid_client() {
-            return Err(CoreError::Network("Polar couldn't be reached".into()));
+            return Err(CoreError::Network(format!(
+                "{} couldn't be reached",
+                store::NAME
+            )));
         }
         if answer != Some(LastAnswer::Refused) {
             return Ok(status);
         }
     }
-    let activated = polar::activate(http, endpoint, key, polar::device_label()).await?;
+    let activated = store::activate(http, endpoint, key, store::device_label()).await?;
     let now = now_millis();
     let saved = save_activation(
         db,
@@ -515,13 +495,13 @@ pub async fn activate(
     let new = match saved {
         Ok(new) => new,
         Err((e, activation_id)) => {
-            let _ = polar::deactivate(http, endpoint, key, &activation_id).await;
+            let _ = store::deactivate(http, endpoint, key, &activation_id).await;
             return Err(e);
         }
     };
     if let (Some(old), Some(old_key)) = (old, old_key) {
         if old.activation_id != new.activation_id {
-            let _ = polar::deactivate(http, endpoint, &old_key, &old.activation_id).await;
+            let _ = store::deactivate(http, endpoint, &old_key, &old.activation_id).await;
         }
     }
     Ok(status(Some(&new), new.seen_at))
@@ -536,7 +516,7 @@ fn save_activation(
     endpoint: &Endpoint,
     key: &str,
     old_key: Option<&str>,
-    activated: polar::Activated,
+    activated: store::Activated,
     now: i64,
 ) -> std::result::Result<Record, (CoreError, String)> {
     let seen = match record(&db.conn()) {
@@ -569,8 +549,8 @@ fn save_activation(
     Ok(new)
 }
 
-/// Asks Polar about this device's license and records the answer. Without
-/// a license with `endpoint` it asks nothing. An answer Polar couldn't give
+/// Asks the store about this device's license and records the answer. Without
+/// a license with `endpoint` it asks nothing. An answer the store couldn't give
 /// (no connection, an error on its side) is recorded as unreachable, not as
 /// a no. The answer is recorded only for the activation it was about.
 pub async fn check(
@@ -594,11 +574,11 @@ async fn check_now(
         return Ok(Status::None);
     };
     let key = key(secrets)?;
-    let answer = polar::validate(http, endpoint, &key, &r.activation_id).await;
+    let answer = store::validate(http, endpoint, &key, &r.activation_id).await;
     let now = now_millis();
     let (answer, granted) = match answer {
-        Ok(polar::Answer::Granted(g)) => (LastAnswer::Granted, Some(g)),
-        Ok(polar::Answer::Refused) => (LastAnswer::Refused, None),
+        Ok(store::Answer::Granted(g)) => (LastAnswer::Granted, Some(g)),
+        Ok(store::Answer::Refused) => (LastAnswer::Refused, None),
         Err(_) => (LastAnswer::Unreachable, None),
     };
     // A yes counts from the latest time seen, so a clock set back neither
@@ -645,10 +625,10 @@ pub async fn check_back(
     secrets: &dyn SecretStore,
     http: &reqwest::Client,
     endpoint: &Endpoint,
-    from_polar: bool,
+    from_store: bool,
 ) -> Result<Status> {
     check_when(db, secrets, http, endpoint, |r| {
-        check_due_back(r, now_millis(), from_polar)
+        check_due_back(r, now_millis(), from_store)
     })
     .await
 }
@@ -671,10 +651,10 @@ async fn check_when(
     }
 }
 
-/// Frees this device's place on the license with Polar, then forgets the
-/// key and the activation. If Polar can't be reached, nothing is forgotten,
+/// Frees this device's place on the license with the store, then forgets the
+/// key and the activation. If the store can't be reached, nothing is forgotten,
 /// so the place isn't left taken without a way to free it from here. A
-/// license from another Polar store is only forgotten: its key isn't sent
+/// license from another store is only forgotten: its key isn't sent
 /// to this one.
 pub async fn deactivate(
     db: &Db,
@@ -694,33 +674,33 @@ async fn deactivate_now(
 ) -> Result<()> {
     let saved = record_for(&db.conn(), endpoint)?;
     if let (Some(r), Some(key)) = (saved, secrets.get(KEY_SECRET)?) {
-        polar::deactivate(http, endpoint, &key, &r.activation_id).await?;
+        store::deactivate(http, endpoint, &key, &r.activation_id).await?;
     }
     forget(db, secrets)
 }
 
-/// Delete all data: frees this device's place with Polar when `polar` is
+/// Delete all data: frees this device's place with the store when `store` is
 /// given and can be reached, then forgets the license either way.
 pub async fn erase(
     db: &Db,
     secrets: &dyn SecretStore,
-    polar: Option<(&reqwest::Client, &Endpoint)>,
+    store: Option<(&reqwest::Client, &Endpoint)>,
 ) -> Result<()> {
     let _one = CHANGING.lock().await;
-    if let Some((http, endpoint)) = polar {
+    if let Some((http, endpoint)) = store {
         let _ = deactivate_now(db, secrets, http, endpoint).await;
     }
     forget(db, secrets)
 }
 
-/// Forgets the license here without telling Polar.
+/// Forgets the license here without telling the store.
 pub fn forget(db: &Db, secrets: &dyn SecretStore) -> Result<()> {
     secrets.delete(KEY_SECRET)?;
     db.conn().execute("DELETE FROM license", [])?;
     Ok(())
 }
 
-/// Whether this device has a license recorded, from any Polar store.
+/// Whether this device has a license recorded, from any store.
 pub fn has_record(db: &Db) -> Result<bool> {
     Ok(record(&db.conn())?.is_some())
 }

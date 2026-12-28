@@ -3,6 +3,7 @@ import type {
   AppSettings_Serialize,
   LicenseInfo,
 } from "../../../platform/tauri/bindings";
+import { STORE_NAME } from "../../../platform/tauri/bindings";
 import { subscriptionRoute } from "../../license/model/license";
 import type { SettingsSectionId } from "./sections";
 
@@ -133,7 +134,7 @@ export function leavesRows(
       ? [
           {
             id: "polar" as const,
-            where: "Polar, which sells the subscription",
+            where: `${STORE_NAME}, which sells the subscription`,
             gets: "Your license key and type of computer, to check your subscription. Nothing from your Google accounts.",
             now: polar === "unread" ? "Your license couldn't be read." : null,
             // Settings lists Subscription only once the license is read.

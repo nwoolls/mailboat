@@ -1,4 +1,5 @@
 import type { LicenseInfo } from "../../../platform/tauri/bindings";
+import { STORE_NAME } from "../../../platform/tauri/bindings";
 import { IpcError } from "../../../platform/tauri/ipc";
 import { APP_NAME } from "../../../shared/lib/brand";
 import { accountsRoute, plainError, type Route } from "../../onboarding/model/onboarding";
@@ -19,7 +20,7 @@ export function isLicensed(info: LicenseInfo | undefined): boolean {
 /** What to tell someone whose key wasn't activated. */
 export function activationError(error: unknown): string {
   if (error instanceof IpcError && error.kind === "network")
-    return "Can’t reach Polar right now. Check your connection, then try again.";
+    return `Can’t reach ${STORE_NAME} right now. Check your connection, then try again.`;
   return plainError(error);
 }
 
@@ -62,13 +63,13 @@ export function licenseStatus(info: LicenseInfo, now: number, paid = true): Lice
   if (info.state === "unverified")
     return {
       ...status,
-      text: "Can’t reach Polar right now. Your accounts don’t use this license.",
+      text: `Can’t reach ${STORE_NAME} right now. Your accounts don’t use this license.`,
     };
   if (info.state === "ended")
     return {
       ...status,
       label: "Not confirmed",
-      text: "Polar hasn’t confirmed the license for 7 days. Your accounts don’t use this license.",
+      text: `${STORE_NAME} hasn’t confirmed the license for 7 days. Your accounts don’t use this license.`,
     };
   return { ...status, text: "Your accounts don’t use this license." };
 }
@@ -80,28 +81,29 @@ function paidStatus(info: LicenseInfo, now: number): LicenseStatus {
       return {
         tone: "ok",
         label: "Active",
-        text: info.checkedAt === null ? "" : `Checked with Polar ${when(info.checkedAt, now)}.`,
+        text:
+          info.checkedAt === null ? "" : `Checked with ${STORE_NAME} ${when(info.checkedAt, now)}.`,
         needsKey: false,
       };
     case "unverified":
       return {
         tone: "warn",
         label: "Active",
-        text: `Can’t reach Polar right now. ${APP_NAME} keeps working${until ? ` until ${until}` : ""}, and keeps trying.`,
+        text: `Can’t reach ${STORE_NAME} right now. ${APP_NAME} keeps working${until ? ` until ${until}` : ""}, and keeps trying.`,
         needsKey: false,
       };
     case "refused":
       return {
         tone: "warn",
         label: "Ending",
-        text: `Polar no longer accepts this license here. ${APP_NAME} keeps working${until ? ` until ${until}` : ""}.`,
+        text: `${STORE_NAME} no longer accepts this license here. ${APP_NAME} keeps working${until ? ` until ${until}` : ""}.`,
         needsKey: true,
       };
     case "ended":
       return {
         tone: "off",
         label: "Paused",
-        text: `Polar hasn’t confirmed the license for 7 days. Gmail sync and sending are paused until it does.`,
+        text: `${STORE_NAME} hasn’t confirmed the license for 7 days. Gmail sync and sending are paused until it does.`,
         needsKey: true,
       };
     case "endedRefused":

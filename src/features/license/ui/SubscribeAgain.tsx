@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { commands, type PolarPage } from "../../../platform/tauri/bindings";
+import { commands, type StorePage } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 
 /** Opens Polar's page in the browser; false when it couldn't be opened. */
-export const openPolar = (page: PolarPage): Promise<boolean> =>
+export const openStore = (page: StorePage): Promise<boolean> =>
   unwrap(commands.licenseOpen(page)).then(
     () => true,
     () => false,
@@ -35,7 +35,7 @@ export function SubscribeAgain({
       <button
         type="button"
         onClick={() =>
-          void openPolar("checkout").then((opened) => {
+          void openStore("checkout").then((opened) => {
             setFailed(!opened);
             if (opened) onKey();
           })
