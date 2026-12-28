@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0-beta.6
+
+### New
+
+- **Create a task from an email.** Press `⇧T` (Shift+T), or use the email's menu, to add a task to Todoist. You can archive the email in the same step. Apple Intelligence, Claude or ChatGPT can suggest the title, due date and notes. Connect Todoist in Settings → Integrations.
+- **Create an event from an email.** Right-click an email and choose Create an event… to add it to your Google Calendar. The form starts with the email's subject, people and text. Apple Intelligence, Claude or ChatGPT can suggest the title, time and place. The people are listed as guests, and are only invited if you check Invite.
+
+### Settings
+
+- The explanations in Settings are shorter, and settings that are clear on their own no longer have one.
+
 ## 0.7.0-beta.5
 
 ### Linux
