@@ -6,7 +6,7 @@ import { MinimizedTabs } from "../../src/features/compose/ui/MinimizedTabs";
 import { ReplyArea } from "../../src/features/compose/ui/ReplyArea";
 import { ThreadReader } from "../../src/features/reader/ui/ThreadReader";
 import { pageReader, stepEmail } from "../../src/features/reader/ui/readerKeys";
-import { Menu, MenuItem } from "../../src/shared/ui/Menu";
+import { Menu, MenuHeader, MenuItem, MenuSubmenu } from "../../src/shared/ui/Menu";
 import { ShortcutsHelp } from "../../src/features/mailbox/ui/ShortcutsHelp";
 import { ShowOriginalDialog } from "../../src/features/reader/ui/ShowOriginalDialog";
 import { ThreadList } from "../../src/features/mailbox/ui/ThreadList";
@@ -240,6 +240,12 @@ export function Harness({
     );
   if (mode === "original")
     return <ShowOriginalDialog threadId={detail.thread.id} onClose={() => {}} />;
+  // `&items=N`: a heading, N items and a submenu of N more (or `&sub=N`),
+  // opened halfway down the window, at `&x=`. `&more=first`: the submenu's
+  // item comes before the others.
+  const items = Number(params.get("items") ?? 0);
+  if (mode === "menu" && items > 0)
+    return <LongMenu items={items} sub={Number(params.get("sub") ?? items)} />;
   // A menu with one very long item (Bug Spike 2: it stretched the menu).
   if (mode === "menu")
     return (
@@ -398,6 +404,33 @@ function OnboardingHarness() {
     <div style={{ height: "100vh" }}>
       <Onboarding setup={setup} accounts={accounts} />
     </div>
+  );
+}
+
+/** One anchor for the menu's life: a new one would place it again. */
+const HALFWAY = { x: Number(params.get("x") ?? 100), y: Math.round(window.innerHeight / 2) };
+
+/** A menu too long for a short window, and its submenu (`?mode=menu&items=N`). */
+function LongMenu({ items, sub }: { items: number; sub: number }) {
+  const list = (name: string, length: number) =>
+    Array.from({ length }, (_, i) => (
+      <MenuItem key={i} icon={ArchiveIcon} onSelect={() => {}}>
+        {`${name} ${i + 1}`}
+      </MenuItem>
+    ));
+  const more = (
+    <MenuSubmenu icon={ArchiveIcon} title="More" label="More">
+      {list("Sub", sub)}
+    </MenuSubmenu>
+  );
+  const first = params.get("more") === "first";
+  return (
+    <Menu anchor={HALFWAY} onClose={() => {}} label="Long">
+      <MenuHeader>Heading</MenuHeader>
+      {first && more}
+      {list("Item", items)}
+      {!first && more}
+    </Menu>
   );
 }
 

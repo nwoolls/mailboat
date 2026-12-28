@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { nextMenuIndex } from "../lib/menuNavigation";
+import { MENU_MARGIN, menuTop } from "../lib/menuPlace";
 import { ChevronIcon, type IconProps } from "./icons";
 import { imeKey } from "../lib/platform";
 
@@ -16,6 +17,34 @@ function ownItems(menu: HTMLElement | null): HTMLElement[] {
     (item) => item.closest("[role=menu]") === menu,
   );
 }
+
+/**
+ * What the arrow keys do in a menu: highlight the next or previous item and,
+ * in a menu too tall for the window, scroll it into view. The first and last
+ * items scroll all the way, so a heading above the first shows again.
+ */
+function stepItem(menu: HTMLElement | null, key: "ArrowDown" | "ArrowUp") {
+  const list = ownItems(menu);
+  const at = list.indexOf(document.activeElement as HTMLElement);
+  const next = nextMenuIndex(at, list.length, key);
+  const item = list[next];
+  if (!menu || !item) return;
+  item.focus({ preventScroll: true });
+  // Every scroller around it: a menu can hold a scrolling list of its own.
+  item.scrollIntoView({ block: "nearest" });
+  if (next === 0) menu.scrollTop = 0;
+  else if (next === list.length - 1) menu.scrollTop = menu.scrollHeight;
+}
+
+/** After a resize: the menu's highlighted item, back in view if it was cut off. */
+function revealItem(menu: HTMLElement) {
+  ownItems(menu)
+    .find((item) => item === document.activeElement)
+    ?.scrollIntoView({ block: "nearest" });
+}
+
+/** Never taller than the window: a longer menu scrolls. */
+const FITS_WINDOW = "max-h-[calc(100vh-16px)] overflow-x-hidden overflow-y-auto overscroll-contain";
 
 /**
  * Where a menu opens: below a point (the pointer, or a button's corner).
@@ -83,14 +112,22 @@ export function Menu({
     const el = ref.current;
     if (!el) return;
     el.showPopover();
-    // Sizes from offsetWidth/Height, which the pop-in scale doesn't affect.
-    const width = el.offsetWidth;
-    const height = el.offsetHeight;
-    let left = anchor.align === "end" ? anchor.x - width : anchor.x;
-    // Keep it inside the window when opened near an edge.
-    if (left + width > window.innerWidth - 8) left = anchor.x - width;
-    el.style.left = `${Math.max(8, left)}px`;
-    if (anchor.y + height > window.innerHeight - 8) el.style.top = `${anchor.y - height}px`;
+    const place = () => {
+      // Sizes from offsetWidth/Height, which the pop-in scale doesn't affect.
+      const width = el.offsetWidth;
+      let left = anchor.align === "end" ? anchor.x - width : anchor.x;
+      // Keep it inside the window when opened near an edge.
+      if (left + width > window.innerWidth - MENU_MARGIN) left = anchor.x - width;
+      // The window can have shrunk past the point it opened at.
+      left = Math.min(left, window.innerWidth - MENU_MARGIN - width);
+      el.style.left = `${Math.max(MENU_MARGIN, left)}px`;
+      el.style.top = `${menuTop(anchor.y, el.offsetHeight, window.innerHeight)}px`;
+    };
+    place();
+    const onResize = () => {
+      place();
+      revealItem(el);
+    };
     // The menu itself takes focus, so keys reach it without highlighting
     // an item.
     if (takeFocus) el.focus();
@@ -104,14 +141,44 @@ export function Menu({
     // can't close it.
     document.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("blur", onBlur);
+    window.addEventListener("resize", onResize);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("resize", onResize);
       if (el.matches(":popover-open")) el.hidePopover();
     };
   }, [anchor, takeFocus, trigger]);
 
-  const items = () => ownItems(ref.current);
+  // Where the pointer last was. WebKit also sends moves without movement when
+  // the menu opens or scrolls under a still pointer; those mustn't take the
+  // highlight from the arrow keys. A right-click's menu opens at the pointer.
+  const pointer = useRef({ x: anchor.x, y: anchor.y });
+  const onPointerMoveCapture = (e: React.PointerEvent) => {
+    const { x, y } = pointer.current;
+    if (e.clientX === x && e.clientY === y) e.stopPropagation();
+    else keyed.current = false;
+    pointer.current = { x: e.clientX, y: e.clientY };
+  };
+  // Whether the keyboard was used last, so a scroll is the arrow keys' own.
+  const keyed = useRef(false);
+  const onWheel = (e: React.WheelEvent) => {
+    keyed.current = false;
+    pointer.current = { x: e.clientX, y: e.clientY };
+  };
+  // Any other scroll (this menu's, a submenu's) highlights what it brings
+  // under the pointer, or nothing over a line or a heading, so Return never
+  // acts on an item scrolled out of view.
+  const onScrollCapture = () => {
+    if (keyed.current) return;
+    const hit = document.elementFromPoint(pointer.current.x, pointer.current.y);
+    if (!hit || !ref.current?.contains(hit)) return;
+    const item = hit.closest<HTMLElement>(ITEM);
+    if (item) item.focus({ preventScroll: true });
+    else if (ref.current.contains(document.activeElement))
+      hit.closest<HTMLElement>("[role=menu]")?.focus({ preventScroll: true });
+  };
+
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (imeKey(e)) return;
     if (e.key === "Escape") {
@@ -121,9 +188,7 @@ export function Menu({
     }
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
-    const list = items();
-    const at = list.indexOf(document.activeElement as HTMLElement);
-    list[nextMenuIndex(at, list.length, e.key)]?.focus();
+    stepItem(ref.current, e.key);
   };
 
   return (
@@ -135,22 +200,30 @@ export function Menu({
       tabIndex={-1}
       aria-label={label}
       onKeyDown={onKeyDown}
+      onPointerMoveCapture={onPointerMoveCapture}
+      onWheel={onWheel}
+      onScrollCapture={onScrollCapture}
+      onKeyDownCapture={() => {
+        keyed.current = true;
+      }}
       // The pointer moves the highlight, so it and the keyboard never
-      // highlight two different items.
+      // highlight two different items. An item cut off at the edge doesn't
+      // scroll into view, or the menu would move under the pointer.
       onPointerMove={(e) => {
         const item = (e.target as Element).closest<HTMLElement>(ITEM);
-        if (item && item !== document.activeElement) item.focus();
+        if (item && item !== document.activeElement) item.focus({ preventScroll: true });
       }}
       onPointerEnter={onPointerEnter}
       // Back to the menu itself, so no item stays highlighted; only when
       // focus is in it, so a hover card never takes focus on its own.
       onPointerLeave={() => {
-        if (ref.current?.contains(document.activeElement)) ref.current.focus();
+        if (ref.current?.contains(document.activeElement))
+          ref.current.focus({ preventScroll: true });
         onPointerLeave?.();
       }}
-      // Capped, so a long item ("Block <a very long address>") is cut off
-      // with "…" rather than stretching the menu across the window.
-      className="menu fixed m-0 max-w-80 min-w-52 rounded-lg p-1 text-[13px] font-normal text-content outline-none"
+      // Its width is capped, so a long item ("Block <a very long address>")
+      // is cut off with "…" rather than stretching it across the window.
+      className={`menu fixed m-0 max-w-80 min-w-52 rounded-lg p-1 text-[13px] font-normal text-content outline-none ${FITS_WINDOW}`}
       style={{ inset: "auto", left: anchor.x, top: anchor.y }}
     >
       {children}
@@ -267,20 +340,33 @@ export function MenuSubmenu({
     const at = item.current;
     if (!open || !el || !at) return;
     el.showPopover();
-    const r = at.getBoundingClientRect();
-    // Beside the item, overlapping the parent's edge a little so the
-    // pointer never crosses a gap; on the left if there's no room.
-    let left = r.right - 4;
-    if (left + el.offsetWidth > window.innerWidth - 8) left = r.left - el.offsetWidth + 4;
-    let top = r.top - 5;
-    if (top + el.offsetHeight > window.innerHeight - 8)
-      top = window.innerHeight - 8 - el.offsetHeight;
-    el.style.left = `${Math.max(8, left)}px`;
-    el.style.top = `${Math.max(8, top)}px`;
+    const place = () => {
+      const r = at.getBoundingClientRect();
+      // Beside the item, overlapping the parent's edge a little so the
+      // pointer never crosses a gap; on the left if there's no room.
+      let left = r.right - 4;
+      if (left + el.offsetWidth > window.innerWidth - MENU_MARGIN)
+        left = r.left - el.offsetWidth + 4;
+      const top = Math.min(r.top - 5, window.innerHeight - MENU_MARGIN - el.offsetHeight);
+      el.style.left = `${Math.max(MENU_MARGIN, left)}px`;
+      el.style.top = `${Math.max(MENU_MARGIN, top)}px`;
+    };
+    place();
+    // Its item moves when the parent menu scrolls, or is placed again after a
+    // resize (the parent listens first, so it has moved by then).
+    const parent = at.closest("[role=menu]");
+    parent?.addEventListener("scroll", place);
+    const onResize = () => {
+      place();
+      revealItem(el);
+    };
+    window.addEventListener("resize", onResize);
     // Opened by hover, focus stays on the item.
     if (focusFirst.current) ownItems(el)[0]?.focus();
     focusFirst.current = false;
     return () => {
+      parent?.removeEventListener("scroll", place);
+      window.removeEventListener("resize", onResize);
       if (el.matches(":popover-open")) el.hidePopover();
     };
   }, [open]);
@@ -376,16 +462,14 @@ export function MenuSubmenu({
             }
             if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
             e.preventDefault();
-            const list = ownItems(sub.current);
-            const at = list.indexOf(document.activeElement as HTMLElement);
-            list[nextMenuIndex(at, list.length, e.key)]?.focus();
+            stepItem(sub.current, e.key);
           }}
           onPointerMove={(e) => {
             e.stopPropagation();
             const hit = (e.target as Element).closest<HTMLElement>(ITEM);
-            if (hit && hit !== document.activeElement) hit.focus();
+            if (hit && hit !== document.activeElement) hit.focus({ preventScroll: true });
           }}
-          className="menu fixed m-0 max-w-80 min-w-44 rounded-lg p-1 text-[13px] font-normal text-content outline-none"
+          className={`menu fixed m-0 max-w-80 min-w-44 rounded-lg p-1 text-[13px] font-normal text-content outline-none ${FITS_WINDOW}`}
           style={{ inset: "auto" }}
         >
           {children}

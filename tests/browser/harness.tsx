@@ -39,6 +39,7 @@
  *                                 without it), enough for the pager
  *   ?mode=shortcuts               the `?` keyboard shortcuts sheet
  *   ?mode=menu                    a pop-up menu with a very long item
+ *   ?mode=menu&items=N            a menu and a submenu of N items each
  *   ?mode=inline                  a conversation's inline reply, in a
  *                                 scrolled reader with mail above it
  *   ?mode=original                Show original for a conversation of
@@ -2110,6 +2111,9 @@ const answer = (cmd: string, args: unknown): unknown => {
       };
     }
     case "ai_translation_languages":
+      // `&languages=many`: more than its menu shows at once.
+      if (new URLSearchParams(location.search).get("languages") === "many")
+        return ["ar", "da", "de", "el", "es", "fi", "fr", "it", "ja", "ko", "nl", "pl", "pt", "sv"];
       return ["de", "fr", "fr-CA"];
     // Todoist, made up (`&todoist=1` starts connected). What's asked of it is
     // recorded; `__failTask(kind, message)` refuses the next task sent, and

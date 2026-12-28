@@ -14394,7 +14394,7 @@ Releasing).*
       *(owner, 2026-12-27)*. Each text is at most two short sentences, and rows
       whose label and control say enough have none. A test caps the length.
 
-- [ ] The right-click menu on a conversation can run off the top of the
+- [x] The right-click menu on a conversation can run off the top of the
       window *(owner, seen in demo mode, 2026-12-27)*.
       The menu keeps getting longer. When it doesn't fit below the pointer,
       `Menu` (`src/shared/ui/Menu.tsx`) puts all of it above the
@@ -14410,6 +14410,12 @@ Releasing).*
       The fix belongs in `Menu`, so every menu built on it is covered. Browser
       tests should cover both cases. Whether the menu should also get shorter
       (fewer items, or some in a submenu) is a separate choice for the owner.
+      *Built (2026-12-28)* in `Menu`, with the placement in
+      `src/shared/lib/menuPlace.ts`. The menu still opens below the pointer,
+      or above it when it only fits there. When it fits on neither side, it
+      moves up just enough and covers the pointer. In a shorter window it
+      scrolls, and the arrow keys keep the highlighted item in view. An open
+      menu also moves back inside when the window is made smaller.
 
 ### If there's room
 
