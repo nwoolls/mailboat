@@ -954,7 +954,7 @@ async fn apple_fills_in_an_event() {
     let written: jiff::civil::Date = "2026-12-26".parse().unwrap();
     // Subject, text, and the day, start, end and place they name.
     type Named = [Option<&'static str>; 4];
-    let emails: [(&str, &str, Named); 9] = [
+    let emails: [(&str, &str, Named); 12] = [
         (
             "Cabin weekend",
             "Booked it. Let's meet at the trailhead on Friday at 10 am and drive up together. Bring the board games and maybe the good kettle.\n\nJordan",
@@ -1000,6 +1000,18 @@ async fn apple_fills_in_an_event() {
             "Hallo Maya,\n\nder Elternabend ist am Mittwoch um 19:30 in der Aula. Bitte bring den Anmeldebogen mit.\n\nLena",
             [Some("2026-12-30"), Some("19:30"), None, Some("Aula")],
         ),
+        // Written on a Saturday, for the next one.
+        (
+            "Saturday dinner",
+            "Hi sweetheart,\n\nAre you free for dinner on Saturday around 6? Your aunt is visiting. Could you bring a dessert?\n\nLove,\nMom",
+            [Some("2027-01-02"), Some("18:00"), None, None],
+        ),
+        (
+            "Your stay at Casa Azul",
+            "Olá Alex,\n\nThank you for your interest in Casa Azul! The apartment is available 16–23 May. Check-in is from 3 pm; I'll meet you at the door with the keys.\n\nI attached a short guide to the neighborhood: bakeries, the best viewpoint, and where to hear fado.\n\nAté breve,\nTomás",
+            [Some("2027-05-16"), Some("15:00"), None, Some("")],
+        ),
+        ("Lunch?", "Noodles at 12:30?\n\nJordan", [None, Some("12:30"), None, None]),
     ];
     let programs = programs();
     let mut wrong = Vec::new();

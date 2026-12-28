@@ -58,7 +58,8 @@ export function startingEvent(
 }
 
 /** What AI read in the email, without what it says nothing about. For a time
- *  it couldn't tell, the day keeps the default one. */
+ *  it couldn't tell, the day keeps the default one; for a day, the time is
+ *  the next one to come. */
 export function foundInEmail(fields: EventFields, now: Date): Partial<EventDraft> {
   const { title, date, start, end, allDay, place, notes } = fields;
   const hours = start
@@ -68,9 +69,12 @@ export function foundInEmail(fields: EventFields, now: Date): Partial<EventDraft
     : allDay
       ? null
       : nextHour(now).hours;
+  const next = new Date(now);
+  if (start && minutes(start) <= now.getHours() * 60 + now.getMinutes())
+    next.setDate(now.getDate() + 1);
   return {
     ...(title !== null && { title }),
-    ...(date !== null && { when: { date, hours } }),
+    ...((date !== null || start !== null) && { when: { date: date ?? localDay(next), hours } }),
     ...(place !== null && { place }),
     ...(notes !== null && { notes }),
   };

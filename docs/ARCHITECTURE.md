@@ -704,9 +704,15 @@ account without it gets "Sign in again…" in the form in place of Add.
 - **Times** are in this computer's time zone. An end earlier than the start is
   on the next day, and the form says so.
 - **Filling in** (`ai::tasks::event_fields`) finds the day as a task's due date
-  is found. The app reads the times in the email itself (`times_named`) and
-  accepts the model's time only if it is one of them. The place must be in the
-  email too. A day in an email that names no time makes an all-day event. If
+  is found, except that a weekday in an email sent on that weekday is a week
+  later. If the model gives no usable day, the app takes the one date the email
+  writes out ("January 9"), the first day of a range ("16–23 May"), or the one
+  weekday it names in English. The app reads the times in the email itself
+  (`times_named`) and accepts the model's time only if it is one of them. If the
+  model gives none of them and the email has only one, the app takes that one
+  and guesses the half of the day ("dinner around 6" is 6 pm, "at 9" is 9 am).
+  If the day isn't clear, the form puts the time on the next day it comes round.
+  The place must be in the email too. A day in an email that names no time makes an all-day event. If
   there are times but it isn't clear which is the start, the form keeps its
   default hour on that day. A changed date, time or "All day" keeps AI from
   changing any of the three.
@@ -1348,4 +1354,4 @@ made-up mail.
 | 2026-12-27 | Tasks go to Todoist through its API, after a browser sign-in that asks only to add tasks (`task:add`) (owner) | The app then can't read, change or delete anything in someone's Todoist, at the cost of having no project picker and not knowing when a task is done. Undo needs no permission to delete, because the task is sent only after a few seconds. Turned down: Todoist's email-in address (it leaves an email in Sent, puts the text in an attachment, and has no Undo or link to the task), a pasted API token (the person has to find it, and it doesn't offer narrower permissions), and Todoist's command-line tool (it has to be installed with npm) |
 | 2026-12-27 | When AI fills in a task's due date, the model gives the email's own words for the day and its date, and the app works out the days it knows by name | Tried on the Mac with Apple Intelligence and made-up emails: asked for a date alone, the model gave one to emails that named no day, turned "Thursday" into a day weeks away, and used the old year for a day in January. A wrong due date is worse than none, so a day whose words aren't in the email, or could mean another day ("next Friday"), is dropped and the form keeps today. The day names are English only; in other languages the model's date is used only if the words it quotes are in the email and give its day, by number or as a weekday in one of six languages |
 | 2026-12-27 | An event made from an email gets its Calendar ID from the app, before it is sent | Google Calendar accepts an ID chosen by the caller and refuses a second event with it, though Google doesn't promise to catch every one. The app can then send again after a timeout or a quit with little risk of a duplicate, so events have no "may already be there" message, which tasks need because Todoist's answer is the only sign of one |
-| 2026-12-27 | When AI fills in an event's time, the app finds the times in the email and the model only picks between them | Tried on the Mac with Apple Intelligence and made-up emails: asked to quote the email's words for the time, the model answered "19:00" for "7 pm", and most times were dropped for not being quoted. It also missed a time that was the only one in the email, so the app takes that one itself, unless it follows "by" or "before" |
+| 2026-12-27 | When AI fills in an event's time, the app finds the times in the email and the model only picks between them | Tried on the Mac with Apple Intelligence and made-up emails: asked to quote the email's words for the time, the model answered "19:00" for "7 pm", and most times were dropped for not being quoted. It also missed a time that was the only one in the email, so the app takes that one itself, unless it follows "by" or "before". The same goes for the day: the model sometimes gave none, or a weekday the email doesn't have, so the app takes the email's only day. A guess ("around 6" as 6 pm, "Sunday" in an email sent on a Sunday as the next one) is shown in the form before anything is added, and the form would otherwise show today and the next hour. Task due dates don't guess this way |

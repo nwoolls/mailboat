@@ -81,6 +81,10 @@ describe("filling in from the email", () => {
     expect(when({ start: "10:00", end: "14:30" })?.hours).toEqual({ start: "10:00", end: "14:30" });
     expect(when({ allDay: true })).toEqual({ date: "2027-01-02", hours: null });
     expect(when({})?.hours).toEqual({ start: "10:00", end: "11:00" });
+    // A time without its day is the next one to come.
+    const time = (start: string) => foundInEmail({ ...nothing, start }, now).when?.date;
+    expect(time("12:30")).toBe("2026-12-27");
+    expect(time("08:00")).toBe("2026-12-28");
   });
 });
 

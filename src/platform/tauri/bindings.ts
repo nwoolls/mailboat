@@ -1661,7 +1661,7 @@ export type EventFields = {
 	title: string | null,
 	/**  `YYYY-MM-DD`. */
 	date: string | null,
-	/**  `HH:MM`, only with a date. */
+	/**  `HH:MM`. Without a date, the email gives a time but no sure day. */
 	start: string | null,
 	/**  `HH:MM`, only with a start. */
 	end: string | null,
