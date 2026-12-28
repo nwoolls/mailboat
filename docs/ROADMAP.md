@@ -14406,11 +14406,11 @@ Releasing).*
       tests should cover both cases. Whether the menu should also get shorter
       (fewer items, or some in a submenu) is a separate choice for the owner.
       *Built (2026-12-28)* in `Menu`, with the placement in
-      `src/shared/lib/menuPlace.ts`. The menu still opens above the pointer
-      when it fits there. Otherwise it moves up just enough and covers the
-      pointer. In a shorter window it scrolls, and the arrow keys keep the
-      highlighted item in view. An open menu also moves back inside when the
-      window is made smaller.
+      `src/shared/lib/menuPlace.ts`. The menu still opens below the pointer,
+      or above it when it only fits there. When it fits on neither side, it
+      moves up just enough and covers the pointer. In a shorter window it
+      scrolls, and the arrow keys keep the highlighted item in view. An open
+      menu also moves back inside when the window is made smaller.
 
 ### If there's room
 

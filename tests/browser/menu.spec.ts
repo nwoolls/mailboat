@@ -22,14 +22,16 @@ test("a long item doesn't widen the menu", async ({ page }) => {
   await expect(menu.getByRole("menuitem", { name: /^Archive/ }).locator("kbd")).toBeInViewport();
 });
 
-/** Whether all of `target` is inside the window, clear of its edges. */
+/** Checks that all of `target` is inside the window, clear of its edges. */
 async function insideWindow(page: Page, target: Locator) {
   // The menu's own size: its opening animation scales what's painted.
   await expect
     .poll(() => target.evaluate((el) => el.getAnimations().every((a) => a.playState !== "running")))
     .toBe(true);
   const box = (await target.boundingBox())!;
-  const height = page.viewportSize()!.height;
+  const { width, height } = page.viewportSize()!;
+  expect(box.x).toBeGreaterThanOrEqual(8);
+  expect(box.x + box.width).toBeLessThanOrEqual(width - 8);
   expect(box.y).toBeGreaterThanOrEqual(8);
   expect(box.y + box.height).toBeLessThanOrEqual(height - 8);
   return box;
@@ -147,14 +149,87 @@ test("a submenu taller than the window stays in it and scrolls", async ({ page }
   expect(await shownWhole(sub, "Sub 20")).toBe(true);
 });
 
-test("an open menu stays inside a window made shorter", async ({ page }) => {
-  await page.setViewportSize({ width: 800, height: 900 });
-  await page.goto("/tests/browser/harness.html?mode=menu&items=8");
+test("an open menu and its submenu stay inside a window made smaller", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await page.goto("/tests/browser/harness.html?mode=menu&items=8&x=900");
   const menu = page.getByRole("menu", { name: "Long" });
+  const sub = page.getByRole("menu", { name: "More" });
   await expect(menu).toBeVisible();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowRight");
+  await expect(sub).toBeVisible();
   const before = await insideWindow(page, menu);
-  expect(before.y).toBe(450);
-  await page.setViewportSize({ width: 800, height: 500 });
+  expect([before.x, before.y]).toEqual([900, 450]);
+  // Shorter only, then narrower only.
+  await page.setViewportSize({ width: 1200, height: 500 });
   await expect.poll(async () => (await menu.boundingBox())!.y).toBeLessThan(450);
   await insideWindow(page, menu);
+  await insideWindow(page, sub);
+  await page.setViewportSize({ width: 600, height: 500 });
+  await expect.poll(async () => (await menu.boundingBox())!.x).toBeLessThan(600);
+  await insideWindow(page, menu);
+  await insideWindow(page, sub);
+});
+
+test("an open submenu follows its item when the menu scrolls", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 360 });
+  await page.goto("/tests/browser/harness.html?mode=menu&items=20&sub=2&more=first");
+  const menu = page.getByRole("menu", { name: "Long" });
+  const sub = page.getByRole("menu", { name: "More" });
+  await expect(menu).toBeVisible();
+  // Opened, and its opening animation over: the submenu is placed by where
+  // the item is painted.
+  await insideWindow(page, menu);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowRight");
+  await expect(sub).toBeVisible();
+  const before = await insideWindow(page, sub);
+  await menu.evaluate((el) => el.scrollBy(0, 20));
+  await expect.poll(async () => (await sub.boundingBox())!.y).toBe(before.y - 20);
+});
+
+test("highlighting a cut-off item with the pointer doesn't scroll the menu", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 360 });
+  await page.goto("/tests/browser/harness.html?mode=menu&items=20");
+  const menu = page.getByRole("menu", { name: "Long" });
+  await expect(menu).toBeVisible();
+  const { x, y, height } = await insideWindow(page, menu);
+  // Half a row down, so the last row in view is cut off.
+  const cutOff = () =>
+    menu.evaluate((el) => {
+      const bottom = el.getBoundingClientRect().bottom;
+      return [...el.querySelectorAll<HTMLElement>(":scope > button")]
+        .filter((b) => {
+          const r = b.getBoundingClientRect();
+          return r.top < bottom - 4 && r.bottom > bottom + 4;
+        })
+        .map((b) => b.textContent);
+    });
+  let names = await cutOff();
+  if (names.length === 0) {
+    await menu.evaluate((el) => el.scrollBy(0, 14));
+    names = await cutOff();
+  }
+  expect(names).toHaveLength(1);
+  const before = await scrollTop(menu);
+  await page.mouse.move(x + 60, y + height - 20);
+  await page.mouse.move(x + 60, y + height - 2, { steps: 3 });
+  await expect(menu.getByRole("menuitem", { name: names[0]!, exact: true })).toBeFocused();
+  await stillPointerTold(page);
+  expect(await scrollTop(menu)).toBe(before);
+});
+
+test("a wheel that leaves a heading under the pointer highlights nothing", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 360 });
+  await page.goto("/tests/browser/harness.html?mode=menu&items=20");
+  const menu = page.getByRole("menu", { name: "Long" });
+  await expect(menu).toBeVisible();
+  const { x, y } = await insideWindow(page, menu);
+  await menu.evaluate((el) => el.scrollTo(0, 140));
+  await page.mouse.move(x + 60, y + 60);
+  await page.mouse.move(x + 60, y + 14, { steps: 3 });
+  await expect(menu.locator(":focus")).toHaveCount(1);
+  await page.mouse.wheel(0, -140);
+  await expect.poll(() => scrollTop(menu)).toBe(0);
+  await expect(menu).toBeFocused();
 });

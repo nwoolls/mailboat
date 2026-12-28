@@ -30,9 +30,10 @@ function stepItem(menu: HTMLElement | null, key: "ArrowDown" | "ArrowUp") {
   const item = list[next];
   if (!menu || !item) return;
   item.focus({ preventScroll: true });
+  // Every scroller around it: a menu can hold a scrolling list of its own.
+  item.scrollIntoView({ block: "nearest" });
   if (next === 0) menu.scrollTop = 0;
   else if (next === list.length - 1) menu.scrollTop = menu.scrollHeight;
-  else item.scrollIntoView({ block: "nearest" });
 }
 
 /** Never taller than the window: a longer menu scrolls. */
@@ -110,6 +111,8 @@ export function Menu({
       let left = anchor.align === "end" ? anchor.x - width : anchor.x;
       // Keep it inside the window when opened near an edge.
       if (left + width > window.innerWidth - MENU_MARGIN) left = anchor.x - width;
+      // The window can have shrunk past the point it opened at.
+      left = Math.min(left, window.innerWidth - MENU_MARGIN - width);
       el.style.left = `${Math.max(MENU_MARGIN, left)}px`;
       el.style.top = `${menuTop(anchor.y, el.offsetHeight, window.innerHeight)}px`;
     };
@@ -143,12 +146,26 @@ export function Menu({
   const onPointerMoveCapture = (e: React.PointerEvent) => {
     const { x, y } = pointer.current;
     if (e.clientX === x && e.clientY === y) e.stopPropagation();
+    else keyed.current = false;
     pointer.current = { x: e.clientX, y: e.clientY };
   };
-  // Scrolling by wheel is the pointer's doing: the item it brings under the
-  // pointer is highlighted, so Return never acts on one scrolled out of view.
-  const onWheel = () => {
-    pointer.current = { x: NaN, y: NaN };
+  // Whether the keyboard was used last, so a scroll is the arrow keys' own.
+  const keyed = useRef(false);
+  const onWheel = (e: React.WheelEvent) => {
+    keyed.current = false;
+    pointer.current = { x: e.clientX, y: e.clientY };
+  };
+  // Any other scroll (this menu's, a submenu's) highlights what it brings
+  // under the pointer, or nothing over a line or a heading, so Return never
+  // acts on an item scrolled out of view.
+  const onScrollCapture = () => {
+    if (keyed.current) return;
+    const hit = document.elementFromPoint(pointer.current.x, pointer.current.y);
+    if (!hit || !ref.current?.contains(hit)) return;
+    const item = hit.closest<HTMLElement>(ITEM);
+    if (item) item.focus({ preventScroll: true });
+    else if (ref.current.contains(document.activeElement))
+      hit.closest<HTMLElement>("[role=menu]")?.focus({ preventScroll: true });
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -174,6 +191,10 @@ export function Menu({
       onKeyDown={onKeyDown}
       onPointerMoveCapture={onPointerMoveCapture}
       onWheel={onWheel}
+      onScrollCapture={onScrollCapture}
+      onKeyDownCapture={() => {
+        keyed.current = true;
+      }}
       // The pointer moves the highlight, so it and the keyboard never
       // highlight two different items. An item cut off at the edge doesn't
       // scroll into view, or the menu would move under the pointer.
@@ -320,14 +341,17 @@ export function MenuSubmenu({
       el.style.top = `${Math.max(MENU_MARGIN, top)}px`;
     };
     place();
-    // Its item moves when the parent menu scrolls.
+    // Its item moves when the parent menu scrolls, or is placed again after a
+    // resize (the parent listens first, so it has moved by then).
     const parent = at.closest("[role=menu]");
     parent?.addEventListener("scroll", place);
+    window.addEventListener("resize", place);
     // Opened by hover, focus stays on the item.
     if (focusFirst.current) ownItems(el)[0]?.focus();
     focusFirst.current = false;
     return () => {
       parent?.removeEventListener("scroll", place);
+      window.removeEventListener("resize", place);
       if (el.matches(":popover-open")) el.hidePopover();
     };
   }, [open]);

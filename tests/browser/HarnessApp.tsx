@@ -240,10 +240,12 @@ export function Harness({
     );
   if (mode === "original")
     return <ShowOriginalDialog threadId={detail.thread.id} onClose={() => {}} />;
-  // `&items=N`: a heading, N items and a submenu of N more, opened halfway
-  // down the window.
+  // `&items=N`: a heading, N items and a submenu of N more (or `&sub=N`),
+  // opened halfway down the window, at `&x=`. `&more=first`: the submenu's
+  // item comes before the others.
   const items = Number(params.get("items") ?? 0);
-  if (mode === "menu" && items > 0) return <LongMenu items={items} />;
+  if (mode === "menu" && items > 0)
+    return <LongMenu items={items} sub={Number(params.get("sub") ?? items)} />;
   // A menu with one very long item (Bug Spike 2: it stretched the menu).
   if (mode === "menu")
     return (
@@ -406,23 +408,28 @@ function OnboardingHarness() {
 }
 
 /** One anchor for the menu's life: a new one would place it again. */
-const HALFWAY = { x: 100, y: Math.round(window.innerHeight / 2) };
+const HALFWAY = { x: Number(params.get("x") ?? 100), y: Math.round(window.innerHeight / 2) };
 
 /** A menu too long for a short window, and its submenu (`?mode=menu&items=N`). */
-function LongMenu({ items }: { items: number }) {
-  const list = (name: string) =>
-    Array.from({ length: items }, (_, i) => (
+function LongMenu({ items, sub }: { items: number; sub: number }) {
+  const list = (name: string, length: number) =>
+    Array.from({ length }, (_, i) => (
       <MenuItem key={i} icon={ArchiveIcon} onSelect={() => {}}>
         {`${name} ${i + 1}`}
       </MenuItem>
     ));
+  const more = (
+    <MenuSubmenu icon={ArchiveIcon} title="More" label="More">
+      {list("Sub", sub)}
+    </MenuSubmenu>
+  );
+  const first = params.get("more") === "first";
   return (
     <Menu anchor={HALFWAY} onClose={() => {}} label="Long">
       <MenuHeader>Heading</MenuHeader>
-      {list("Item")}
-      <MenuSubmenu icon={ArchiveIcon} title="More" label="More">
-        {list("Sub")}
-      </MenuSubmenu>
+      {first && more}
+      {list("Item", items)}
+      {!first && more}
     </Menu>
   );
 }

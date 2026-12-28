@@ -51,3 +51,24 @@ test("translates the selection into a chosen language", async ({ page }) => {
   await languages.getByRole("menuitem", { name: "French" }).click();
   await expect(editor).toHaveText("[fr] See you soon");
 });
+
+test("the arrow keys keep the highlighted language in view in a long list", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=card&languages=many");
+  const editor = page.getByRole("textbox", { name: "Message" });
+  await expect(editor).toBeVisible();
+  await editor.click();
+  await page.keyboard.type("See you soon");
+  await page.keyboard.press("Meta+a");
+  await page.getByRole("button", { name: /^Rewrite or translate/ }).click();
+  await page.getByRole("menuitem", { name: "Translate into…" }).click();
+  const languages = page.getByRole("menu", { name: "Translate into" }).getByRole("menuitem");
+  await expect(languages).toHaveCount(14);
+  await expect(languages.last()).not.toBeInViewport();
+  // Up from nothing highlighted is the last; Down wraps to the first.
+  await page.keyboard.press("ArrowUp");
+  await expect(languages.last()).toBeFocused();
+  await expect(languages.last()).toBeInViewport({ ratio: 0.99 });
+  await page.keyboard.press("ArrowDown");
+  await expect(languages.first()).toBeFocused();
+  await expect(languages.first()).toBeInViewport({ ratio: 0.99 });
+});

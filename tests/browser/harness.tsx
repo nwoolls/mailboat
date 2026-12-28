@@ -2111,6 +2111,9 @@ const answer = (cmd: string, args: unknown): unknown => {
       };
     }
     case "ai_translation_languages":
+      // `&languages=many`: more than its menu shows at once.
+      if (new URLSearchParams(location.search).get("languages") === "many")
+        return ["ar", "da", "de", "el", "es", "fi", "fr", "it", "ja", "ko", "nl", "pl", "pt", "sv"];
       return ["de", "fr", "fr-CA"];
     // Todoist, made up (`&todoist=1` starts connected). What's asked of it is
     // recorded; `__failTask(kind, message)` refuses the next task sent, and
