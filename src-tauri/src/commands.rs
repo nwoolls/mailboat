@@ -1439,8 +1439,7 @@ pub async fn attachment_save(
         .clone()
         .ok_or_else(|| CoreError::Config("couldn't find the Downloads folder".into()))?;
     let (filename, bytes) = downloaded(&state, attachment_id).await?;
-    let target = attachments::unique_path(&downloads, &filename);
-    std::fs::write(&target, &bytes)
+    let target = attachments::save_new(&downloads, &filename, &bytes)
         .map_err(|e| CoreError::Other(format!("could not save to Downloads: {e}")))?;
     files::quarantine(&target);
     let name = target
@@ -1474,8 +1473,7 @@ pub async fn email_image_save(state: State<'_, AppState>, src: String) -> CmdRes
         .clone()
         .ok_or_else(|| CoreError::Config("couldn't find the Downloads folder".into()))?;
     let image = email_image(&src).await?;
-    let target = attachments::unique_path(&downloads, &image.filename);
-    std::fs::write(&target, &image.bytes)
+    let target = attachments::save_new(&downloads, &image.filename, &image.bytes)
         .map_err(|e| CoreError::Other(format!("could not save to Downloads: {e}")))?;
     files::quarantine(&target);
     Ok(target
@@ -1519,8 +1517,7 @@ pub async fn message_original_save(
     let raw = raw_message(&state, message_id).await?;
     let subject = mail::original::read(&raw).subject;
     let filename = attachments::safe_filename(&mail::original::file_name(subject.as_deref()));
-    let target = attachments::unique_path(&downloads, &filename);
-    std::fs::write(&target, &raw)
+    let target = attachments::save_new(&downloads, &filename, &raw)
         .map_err(|e| CoreError::Other(format!("could not save to Downloads: {e}")))?;
     files::quarantine(&target);
     Ok(target
